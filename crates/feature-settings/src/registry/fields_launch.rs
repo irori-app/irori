@@ -1,4 +1,4 @@
-use super::options::{AURELIA_STEAM_MODE, LUDUSAVI_INTERVAL, STEAM_RUNTIME};
+use super::options::{AURELIA_STEAM_MODE, GOG_LAUNCH_MODE, LUDUSAVI_INTERVAL, STEAM_RUNTIME};
 use super::types::{
     CustomKind,
     FieldKind::{Choice, Custom, Panel, Text, Toggle},
@@ -89,6 +89,23 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "bridge",
         "launch target",
         "steamclient",
+    ]),
+    game_only(
+        "iroriGogLaunchMode",
+        "settings.field.gog_launch_mode.label",
+        Launch,
+        "settings.group.command",
+        Choice(GOG_LAUNCH_MODE),
+    )
+    .help("settings.field.gog_launch_mode.help")
+    .tooltip("settings.field.gog_launch_mode.tip")
+    .keywords(&[
+        "gog",
+        "galaxy",
+        "galaxyclient",
+        "direct",
+        "launcher",
+        "handoff",
     ]),
     game_only(
         "targetExe",

@@ -442,7 +442,7 @@ impl FieldSpec {
         // Windows' own graphics preference stands in for the card chooser
         // there, which only Linux can apply.
         match self.path {
-            "iroriWindowsGpu" | "iroriHideGpu" | "panel.windows-sandbox" => {
+            "iroriWindowsGpu" | "iroriHideGpu" | "panel.windows-sandbox" | "iroriGogLaunchMode" => {
                 return host == HostPlatform::Windows;
             }
             "iroriSandbox.noNetwork" | "iroriSandbox.noHome" | "panel.store-sandbox" => {

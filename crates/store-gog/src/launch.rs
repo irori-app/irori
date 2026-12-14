@@ -394,7 +394,10 @@ impl GogStore {
         let without_wine = request.environment.without_wine;
         let native = !rec.platform.needs_wine() || without_wine;
         if native {
-            if rec.platform == irori_core::InstallPlatform::Windows && !without_wine {
+            if rec.platform == irori_core::InstallPlatform::Windows
+                && !without_wine
+                && !self.is_galaxy_owned(&rec).await
+            {
                 return self
                     .prepare_prefix(
                         &rec,
@@ -441,8 +444,45 @@ impl GogStore {
         // the Windows build's setup isn't run for it.
         let without_wine = request.environment.without_wine;
         let native = !rec.platform.needs_wine() || without_wine;
+        let override_exe = match &request.option {
+            Some(LaunchOption::AltExe { executable }) => Some(executable.clone()),
+            _ => Some(request.settings.target_exe.clone()),
+        }
+        .filter(|e| !e.is_empty());
+
+        if let Some(client_exe) = self
+            .galaxy_handoff_client(
+                &rec,
+                &request.settings,
+                override_exe.is_some(),
+                without_wine,
+                request.offline,
+            )
+            .await
+        {
+            let cmd = crate::galaxy::galaxy_run_command(&client_exe, app_name, &install);
+            self.galaxy_opener
+                .open(&cmd)
+                .await
+                .context("GOG Galaxy didn't open")?;
+            crate::galaxy::log_handover(&request.log_file, &cmd).await;
+            self.galaxy_delegated.lock().insert(app_name.to_string());
+            return Ok(LaunchPlan {
+                command: crate::galaxy::handed_over(),
+                track_wineserver: false,
+                watch: Some(std::sync::Arc::new(
+                    crate::galaxy_watch::GalaxyFolderWatch::new(
+                        install.to_string_lossy().into_owned(),
+                    ),
+                )),
+            });
+        }
+
         let wine = if native {
-            if rec.platform == irori_core::InstallPlatform::Windows && !without_wine {
+            if rec.platform == irori_core::InstallPlatform::Windows
+                && !without_wine
+                && !self.is_galaxy_owned(&rec).await
+            {
                 let _ = self
                     .prepare_prefix(
                         &rec,
@@ -493,11 +533,6 @@ impl GogStore {
             task_app = REDMOD_ID.into();
             prefer = Some(0);
         }
-        let override_exe = match &request.option {
-            Some(LaunchOption::AltExe { executable }) => Some(executable.clone()),
-            _ => Some(request.settings.target_exe.clone()),
-        }
-        .filter(|e| !e.is_empty());
         let task = match override_exe {
             Some(exe) => {
                 let exe = case_insensitive(&install.join(exe));
@@ -537,6 +572,94 @@ impl GogStore {
             track_wineserver: false,
             watch: None,
         })
+    }
+
+    /// Resolve `GalaxyClient.exe` (using the test override when set).
+    async fn resolve_galaxy_client(&self) -> Option<PathBuf> {
+        #[cfg(test)]
+        if let Some(path) = self.galaxy_client_override.lock().clone() {
+            return Some(path);
+        }
+        irori_core::task::spawn_blocking(crate::galaxy::galaxy_client_exe)
+            .await
+            .ok()
+            .flatten()
+    }
+
+    /// Whether `rec` was installed by GOG Galaxy on Windows.
+    async fn is_galaxy_owned(&self, rec: &InstalledRecord) -> bool {
+        if rec.imported_from_galaxy {
+            return true;
+        }
+        if !cfg!(windows) || rec.platform != InstallPlatform::Windows {
+            return false;
+        }
+        let app = rec.app_name.clone();
+        let path = rec.path();
+        irori_core::task::spawn_blocking(move || {
+            crate::galaxy::is_galaxy_owned_install(&app, &path)
+        })
+        .await
+        .unwrap_or(false)
+    }
+
+    /// Return `GalaxyClient.exe` when this launch should hand off to GOG Galaxy.
+    async fn galaxy_handoff_client(
+        &self,
+        rec: &InstalledRecord,
+        settings: &irori_core::GameSettings,
+        has_override_exe: bool,
+        without_wine: bool,
+        offline: bool,
+    ) -> Option<PathBuf> {
+        if rec.platform != InstallPlatform::Windows || without_wine {
+            return None;
+        }
+        #[cfg(not(test))]
+        if !cfg!(windows) {
+            return None;
+        }
+        let client_exe = self.resolve_galaxy_client().await?;
+        let global_galaxy = (self.settings)().gog_launch_via_galaxy;
+        let galaxy_owned = self.is_galaxy_owned(rec).await;
+        crate::galaxy::should_delegate_launch(
+            settings.gog_launch_mode,
+            global_galaxy,
+            galaxy_owned,
+            true,
+            has_override_exe,
+            offline,
+        )
+        .then_some(client_exe)
+    }
+
+    pub(crate) async fn will_delegate_to_galaxy(
+        &self,
+        app_name: &str,
+        settings: &irori_core::GameSettings,
+        offline: bool,
+    ) -> bool {
+        let Some(rec) = self.record(app_name) else {
+            return false;
+        };
+        let has_override_exe = !settings.target_exe.trim().is_empty();
+        self.galaxy_handoff_client(&rec, settings, has_override_exe, settings.no_wine, offline)
+            .await
+            .is_some()
+    }
+
+    pub(crate) async fn can_delegate_to_galaxy(&self, app_name: &str) -> bool {
+        let Some(rec) = self.record(app_name) else {
+            return false;
+        };
+        if rec.platform != InstallPlatform::Windows {
+            return false;
+        }
+        #[cfg(not(test))]
+        if !cfg!(windows) {
+            return false;
+        }
+        self.resolve_galaxy_client().await.is_some()
     }
 
     /// Start the Galaxy service for a game session (shared by all sessions).

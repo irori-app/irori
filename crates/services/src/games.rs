@@ -133,6 +133,9 @@ pub(crate) struct SessionEnd {
     /// Whether the game actually started (false when a deferred launcher watch
     /// was cancelled or timed out before any game process appeared).
     pub record_session: bool,
+    /// The launch was handed off to an external store client (such as GOG
+    /// Galaxy), which owns cloud save sync for the session.
+    pub delegated_launch: bool,
     pub log_file: PathBuf,
 }
 
@@ -585,5 +588,42 @@ impl Backend {
             Some(entries) => irori_runtime::umu::suggestions(&entries, query, limit),
             None => Vec::new(),
         }
+    }
+
+    /// Plan the game's programs alongside, if it has any. Steam games reach
+    /// Steam's Proton prefix through `protontricks-launch`.
+    fn plan_programs(
+        &self,
+        id: &GameId,
+        game: &GameInfo,
+        settings: &irori_core::GameSettings,
+        environment: &irori_core::LaunchEnvironment,
+    ) -> Option<crate::programs::Plan> {
+        let programs = &settings.launch_programs;
+        if !programs.iter().any(|p| p.enabled) {
+            return None;
+        }
+        let steam_launch = (cfg!(target_os = "linux")
+            && id.runner == irori_core::Runner::Steam
+            && programs.iter().any(|p| p.enabled && p.in_prefix))
+        .then(|| {
+            let install = game.install_path()?;
+            let prefix = irori_runtime::protontricks::prefix_of(&install, &id.app_name)?;
+            if !prefix.is_dir() {
+                return None;
+            }
+            let mut argv = irori_runtime::protontricks::launch_command()?;
+            argv.extend(["--appid".to_string(), id.app_name.to_string()]);
+            Some(argv)
+        })
+        .flatten();
+        let plan = crate::programs::plan(&crate::programs::PlanInput {
+            programs,
+            environment,
+            host: irori_core::HostPlatform::current(),
+            identity: crate::programs::identity_env(game),
+            steam_launch,
+        });
+        Some(plan)
     }
 }

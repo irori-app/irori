@@ -31,6 +31,7 @@ impl AccountsView {
         let muted = theme.muted_foreground;
         let comet_on = app.comet_support;
         let presence_on = !app.disable_gog_presence;
+        let galaxy_launch_on = app.gog_launch_via_galaxy;
         card(cx)
             .id("store-gog-settings")
             .debug_selector(|| "store-gog-settings".into())
@@ -128,7 +129,48 @@ impl AccountsView {
                                         });
                                     }),
                             ),
-                    ),
+                    )
+                    .when(cfg!(windows), |el| {
+                        el.child(irori_ui::surface::hairline(cx)).child(
+                            h_flex()
+                                .w_full()
+                                .items_center()
+                                .justify_between()
+                                .gap_3()
+                                .px_3p5()
+                                .py_3()
+                                .child(
+                                    h_flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .font_medium()
+                                                .child(t("manage.gog.galaxy_launch.label")),
+                                        )
+                                        .child(info_tip(
+                                            "gog-galaxy-launch-tip",
+                                            t("manage.gog.galaxy_launch.tip"),
+                                            cx,
+                                        )),
+                                )
+                                .child(
+                                    Switch::new("gog-galaxy-launch-switch")
+                                        .checked(galaxy_launch_on)
+                                        .on_click(|checked: &bool, _, cx| {
+                                            let on = *checked;
+                                            backend_op(cx, move |b| {
+                                                b.settings.update_app(|s| {
+                                                    s.gog_launch_via_galaxy = on;
+                                                });
+                                            });
+                                        }),
+                                ),
+                        )
+                    }),
             )
             .into_any_element()
     }

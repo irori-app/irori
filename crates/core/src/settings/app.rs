@@ -122,6 +122,10 @@ serde_flat::define_app_settings! {
     )]
     pub legacy_steam_grid_db_api_key: String,
     pub comet_support: bool,
+    /// On Windows, hand GOG Galaxy-installed games over to `GalaxyClient.exe`
+    /// by default instead of starting their `.exe` directly. Irori-only.
+    #[serde(rename = "iroriGogLaunchViaGalaxy")]
+    pub gog_launch_via_galaxy: bool,
     pub zoom_platform: bool,
     /// The itch.io store (on by default; can be turned off). Irori-only.
     #[serde(rename = "iroriItchIo", alias = "emberItchIo")]
@@ -577,6 +581,7 @@ impl Default for AppSettings {
             show_valve_proton: false,
             legacy_steam_grid_db_api_key: String::new(),
             comet_support: true,
+            gog_launch_via_galaxy: false,
             zoom_platform: true,
             itch_io: true,
             game_jolt: false,

@@ -574,6 +574,8 @@
   "manage.gamejolt.section_title": "Game Jolt library",
   "manage.github.add_token": "GitHub belirteci ekle…",
   "manage.gog.comet.label": "Başarımlar ve çevrimiçi özellikler",
+  "manage.gog.galaxy_launch.label": "Galaxy kurulumlarını GOG Galaxy ile başlat",
+  "manage.gog.galaxy_launch.tip": "Windows'ta GOG Galaxy tarafından kurulan oyunları doğrudan çalıştırmak yerine GalaxyClient.exe'ye devreder. GOG Galaxy dışında çöken oyunlar için yararlıdır.",
   "manage.hub.close": "Bitti",
   "manage.hub.games.emulation": "Öykünme ve ROM’lar",
   "manage.hub.games.log_in": "Mağazalarda oturum aç",

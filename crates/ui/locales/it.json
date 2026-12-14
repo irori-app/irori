@@ -165,6 +165,7 @@
   "ui.diagnostics.fix.copy_command": "Copia comando",
   "ui.diagnostics.fix.dxvk": "Attiva DXVK e gioca",
   "ui.diagnostics.fix.fsync": "Usa Fsync e avvia",
+  "ui.diagnostics.fix.gog_galaxy": "Avvia tramite GOG Galaxy",
   "ui.diagnostics.fix.programs": "Apri impostazioni di avvio",
   "ui.diagnostics.fix.redist_url": "Scarica {name}",
   "ui.diagnostics.fix.steam_runtime": "Steam Runtime e avvia",

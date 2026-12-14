@@ -89,6 +89,7 @@ async fn connect(
     let (socket, _) = listener.accept().await.unwrap();
     let (topics, topics_rx) = broadcast::channel(4);
     let (overlay, _) = broadcast::channel(4);
+    let (_peer_tx, peer_rx) = tokio::sync::watch::channel(context::PeerState::Ready);
     let stop = CancellationToken::new();
     tokio::spawn(entry_point(
         socket,
@@ -98,6 +99,7 @@ async fn connect(
         user(),
         topics_rx,
         overlay,
+        peer_rx,
         stop.clone(),
     ));
     (client, stop, topics)
@@ -435,4 +437,69 @@ async fn topics_wait_for_sign_in() {
     assert!(!context.is_subscribed(&topic).await);
     context.identify_client(GAME_CLIENT, "secret", 1).await;
     assert!(context.is_subscribed(&topic).await);
+}
+
+#[tokio::test]
+async fn library_info_reports_peer_download_readiness() {
+    use crate::proto::galaxy_protocols_communication_service::{
+        CompilerType, LibraryInfoRequest, LibraryInfoResponse, UpdateStatus,
+    };
+
+    let build_req = || {
+        let mut req = LibraryInfoRequest::new();
+        req.set_compiler_type(CompilerType::COMPILER_TYPE_MSVC);
+        req.set_compiler_version("18".to_string());
+        message(
+            1,
+            Service::LIBRARY_INFO_REQUEST.value() as u32,
+            req.write_to_bytes().unwrap(),
+        )
+    };
+
+    // Failed peer download reports UPDATE_FAILED instead of UPDATE_COMPLETE.
+    let (ctx, _client) = context(allowed(&[])).await;
+    let (_tx, rx) = tokio::sync::watch::channel(context::PeerState::Failed);
+    let ctx = ctx.with_peer_state(rx);
+    let raw = handle(&ctx, build_req(), Connection::Game).await.unwrap();
+    let header_len = u16::from_be_bytes([raw[0], raw[1]]) as usize;
+    let resp = LibraryInfoResponse::parse_from_bytes(&raw[2 + header_len..]).unwrap();
+    assert_eq!(resp.update_status(), UpdateStatus::UPDATE_FAILED);
+
+    // Pending peer download waits for readiness transition and then returns UPDATE_COMPLETE.
+    let (ctx, _client) = context(allowed(&[])).await;
+    let (tx, rx) = tokio::sync::watch::channel(context::PeerState::Pending);
+    let ctx = ctx.with_peer_state(rx);
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let _ = tx.send(context::PeerState::Ready);
+    });
+    let raw = handle(&ctx, build_req(), Connection::Game).await.unwrap();
+    let header_len = u16::from_be_bytes([raw[0], raw[1]]) as usize;
+    let resp = LibraryInfoResponse::parse_from_bytes(&raw[2 + header_len..]).unwrap();
+    assert_eq!(resp.update_status(), UpdateStatus::UPDATE_COMPLETE);
+}
+
+#[test]
+fn resolve_peer_dir_falls_back_to_msvc_18_and_blocks_traversal() {
+    use crate::proto::galaxy_protocols_communication_service::CompilerType;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let msvc18 = tmp.path().join("peer").join("msvc-18");
+    std::fs::create_dir_all(&msvc18).unwrap();
+
+    assert_eq!(
+        peer_library::resolve_peer_dir(tmp.path(), CompilerType::COMPILER_TYPE_MSVC, "19"),
+        msvc18
+    );
+    assert_eq!(
+        peer_library::resolve_peer_dir(tmp.path(), CompilerType::COMPILER_TYPE_MSVC, "../../evil"),
+        msvc18
+    );
+
+    let msvc17 = tmp.path().join("peer").join("msvc-17");
+    std::fs::create_dir_all(&msvc17).unwrap();
+    assert_eq!(
+        peer_library::resolve_peer_dir(tmp.path(), CompilerType::COMPILER_TYPE_MSVC, "17"),
+        msvc17
+    );
 }

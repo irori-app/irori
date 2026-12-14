@@ -221,6 +221,9 @@ pub fn setup_commands(i: &SetupInputs<'_>) -> Vec<SetupCommand> {
         .and_then(Value::as_bool)
         .unwrap_or(false)
     {
+        if !i.support_dir.is_dir() {
+            return out;
+        }
         let isi = i
             .redist_dir
             .join("__redist")
@@ -474,6 +477,9 @@ impl GogStore {
             return false;
         };
         if rec.platform != InstallPlatform::Windows {
+            return false;
+        }
+        if prefix.is_none() && rec.imported_from_galaxy {
             return false;
         }
         let setup_path = prefix.map(Path::to_path_buf).unwrap_or_else(|| rec.path());

@@ -574,6 +574,8 @@
   "manage.gamejolt.section_title": "Game Jolt library",
   "manage.github.add_token": "Adaugă token GitHub…",
   "manage.gog.comet.label": "Realizări și funcții online",
+  "manage.gog.galaxy_launch.label": "Lansează jocurile Galaxy prin GOG Galaxy",
+  "manage.gog.galaxy_launch.tip": "Pe Windows, predă jocurile instalate de GOG Galaxy către GalaxyClient.exe în loc să ruleze executabilul direct. Util pentru jocurile care se închid în afara GOG Galaxy.",
   "manage.hub.close": "Gata",
   "manage.hub.games.emulation": "Emulare și ROM-uri",
   "manage.hub.games.log_in": "Conectează-te la magazine",

@@ -8,7 +8,7 @@ use anyhow::{Context as _, Result, bail};
 use irori_core::log_cap;
 use irori_core::process::{self, CancellationToken};
 use irori_core::{
-    Event, GameId, GameInfo, InstallPlatform, LaunchOption, LaunchRequest, Paths, SaveConflict,
+    Event, GameId, InstallPlatform, LaunchOption, LaunchRequest, Paths, SaveConflict,
     SaveDownloadFailed, SyncDirection, util,
 };
 use irori_runtime::Target;
@@ -155,7 +155,16 @@ impl Backend {
             platform: Self::target_platform(&game),
         };
 
+        let offline = settings.offline_mode || !self.is_online();
+        let delegated_launch = launch_step(&cancel, async {
+            Ok(store
+                .delegates_launch(&id.app_name, &settings, offline)
+                .await)
+        })
+        .await?;
+
         if settings.auto_sync_saves
+            && !delegated_launch
             && store.supports_cloud_saves()
             && game.cloud_save_enabled
             && !skip_save_download
@@ -312,7 +321,7 @@ impl Backend {
         let request = LaunchRequest {
             option,
             extra_args,
-            offline: settings.offline_mode || !self.is_online(),
+            offline,
             skip_version_check,
             log_file: log_file.clone(),
             environment,
@@ -651,6 +660,7 @@ impl Backend {
                 exit: Some(status),
                 mods,
                 record_session,
+                delegated_launch,
                 log_file,
             })
             .await;
@@ -671,6 +681,7 @@ impl Backend {
             exit,
             mods,
             record_session,
+            delegated_launch,
             log_file,
         } = end;
         crate::running::forget(&id);
@@ -726,7 +737,7 @@ impl Backend {
             if !settings.after_launch_script_path.is_empty() {
                 let _ = run_script(&settings.after_launch_script_path, game, &log_file, None).await;
             }
-            if settings.auto_sync_saves && self.is_online() {
+            if settings.auto_sync_saves && !delegated_launch && self.is_online() {
                 self.upload_after_session(&id, game).await;
             }
         }
@@ -749,42 +760,5 @@ impl Backend {
             crashed,
             exit_code,
         });
-    }
-
-    /// Plan the game's programs alongside, if it has any. Steam games reach
-    /// Steam's Proton prefix through `protontricks-launch`.
-    fn plan_programs(
-        &self,
-        id: &GameId,
-        game: &GameInfo,
-        settings: &irori_core::GameSettings,
-        environment: &irori_core::LaunchEnvironment,
-    ) -> Option<crate::programs::Plan> {
-        let programs = &settings.launch_programs;
-        if !programs.iter().any(|p| p.enabled) {
-            return None;
-        }
-        let steam_launch = (cfg!(target_os = "linux")
-            && id.runner == irori_core::Runner::Steam
-            && programs.iter().any(|p| p.enabled && p.in_prefix))
-        .then(|| {
-            let install = game.install_path()?;
-            let prefix = irori_runtime::protontricks::prefix_of(&install, &id.app_name)?;
-            if !prefix.is_dir() {
-                return None;
-            }
-            let mut argv = irori_runtime::protontricks::launch_command()?;
-            argv.extend(["--appid".to_string(), id.app_name.to_string()]);
-            Some(argv)
-        })
-        .flatten();
-        let plan = crate::programs::plan(&crate::programs::PlanInput {
-            programs,
-            environment,
-            host: irori_core::HostPlatform::current(),
-            identity: crate::programs::identity_env(game),
-            steam_launch,
-        });
-        Some(plan)
     }
 }

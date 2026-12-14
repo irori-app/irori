@@ -4,6 +4,7 @@ pub mod error;
 mod overlay_client;
 mod overlay_peer;
 mod overlay_service;
+mod peer_library;
 pub mod utils;
 mod webbroker;
 
@@ -26,7 +27,10 @@ use sqlx::Acquire;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
-    sync::broadcast::{Receiver, Sender},
+    sync::{
+        broadcast::{Receiver, Sender},
+        watch,
+    },
     time,
 };
 use tokio_util::sync::CancellationToken;
@@ -52,6 +56,7 @@ pub async fn entry_point(
     user_info: Arc<UserInfo>,
     mut topic_receiver: Receiver<PusherEvent>,
     overlay_event_sender: Sender<(u32, OverlayPeerMessage)>,
+    peer_state: watch::Receiver<context::PeerState>,
     shutdown_token: CancellationToken,
 ) {
     if let Err(err) = socket.readable().await {
@@ -60,12 +65,10 @@ pub async fn entry_point(
         return;
     }
     let overlay_event_receiver = overlay_event_sender.subscribe();
-    let context = Arc::new(HandlerContext::new(
-        socket,
-        token_store,
-        allowed_clients,
-        overlay_event_sender,
-    ));
+    let context = Arc::new(
+        HandlerContext::new(socket, token_store, allowed_clients, overlay_event_sender)
+            .with_peer_state(peer_state),
+    );
     debug!("Awaiting messages");
 
     let shutdown_token_clone = shutdown_token.clone();

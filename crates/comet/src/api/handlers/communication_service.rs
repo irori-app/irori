@@ -1,6 +1,7 @@
 use crate::api::gog;
 use crate::api::gog::stats::FieldValue;
 use crate::api::handlers::context::HandlerContext;
+use crate::api::handlers::peer_library;
 use crate::api::structs::{DataSource, IDType, UserInfo};
 use crate::db::gameplay::{set_stat_float, set_stat_int};
 use crate::paths::REDISTS_STORAGE;
@@ -95,7 +96,7 @@ pub async fn entry_point(
 
 async fn library_info_request(
     payload: &ProtoPayload,
-    _context: &HandlerContext,
+    context: &HandlerContext,
     _user_info: Arc<UserInfo>,
     _reqwest_client: &Client,
 ) -> Result<ProtoPayload, MessageHandlingError> {
@@ -104,16 +105,10 @@ async fn library_info_request(
 
     let compiler_type = request_data.compiler_type();
     let compiler_version = request_data.compiler_version();
-
     log::debug!("Compiler {:?} Version: {}", compiler_type, compiler_version);
-    let path = match compiler_type {
-        CompilerType::COMPILER_TYPE_MSVC => {
-            REDISTS_STORAGE.join(format!("peer/msvc-{}", compiler_version))
-        }
-        #[cfg(target_os = "macos")]
-        CompilerType::COMPILER_TYPE_CLANG => REDISTS_STORAGE.join("peer"),
-        _ => REDISTS_STORAGE.join("peer/msvc-18"),
-    };
+
+    let update_status = peer_library::wait_update_status(context.peer_state()).await;
+    let path = peer_library::resolve_peer_dir(&REDISTS_STORAGE, compiler_type, compiler_version);
     let path_str = path.to_string_lossy().into_owned();
 
     let mut header = Header::new();
@@ -126,7 +121,7 @@ async fn library_info_request(
 
     let mut data = LibraryInfoResponse::new();
     data.set_location(path_str);
-    data.set_update_status(UpdateStatus::UPDATE_COMPLETE);
+    data.set_update_status(update_status);
 
     let payload = data.write_to_bytes().unwrap();
     header.set_size(payload.len().try_into().unwrap());

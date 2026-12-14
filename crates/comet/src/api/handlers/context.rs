@@ -9,7 +9,16 @@ use sqlx::SqlitePool;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::net::TcpStream;
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
-use tokio::sync::{Mutex, MutexGuard, broadcast};
+use tokio::sync::{Mutex, MutexGuard, broadcast, watch};
+
+/// Download readiness of the Galaxy peer library (`GalaxyPeer*.dll`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PeerState {
+    Pending,
+    #[default]
+    Ready,
+    Failed,
+}
 
 pub struct State {
     is_online: bool,
@@ -39,6 +48,8 @@ pub struct HandlerContext {
     state: Mutex<State>,
     #[getter(skip)]
     progress_workarounds: Mutex<Vec<StatAchievementWorkaround>>,
+    #[getter(skip)]
+    peer_state: watch::Receiver<PeerState>,
 }
 
 impl HandlerContext {
@@ -62,6 +73,7 @@ impl HandlerContext {
             updated_leaderboards: true,
             pid: 0,
         });
+        let (_peer_tx, peer_state) = watch::channel(PeerState::Ready);
         Self {
             socket_read: Mutex::new(socket_read),
             socket_write: Mutex::new(socket_write),
@@ -71,7 +83,17 @@ impl HandlerContext {
             db_connection: Mutex::new(None),
             progress_workarounds: Mutex::new(Vec::new()),
             state,
+            peer_state,
         }
+    }
+
+    pub fn with_peer_state(mut self, peer_state: watch::Receiver<PeerState>) -> Self {
+        self.peer_state = peer_state;
+        self
+    }
+
+    pub fn peer_state(&self) -> watch::Receiver<PeerState> {
+        self.peer_state.clone()
     }
 
     pub async fn socket_write_mut(&self) -> MutexGuard<'_, OwnedWriteHalf> {

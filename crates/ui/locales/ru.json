@@ -165,6 +165,7 @@
   "ui.diagnostics.fix.copy_command": "Копировать команду",
   "ui.diagnostics.fix.dxvk": "Включить DXVK и играть",
   "ui.diagnostics.fix.fsync": "Включить Fsync и запуск",
+  "ui.diagnostics.fix.gog_galaxy": "Запустить через GOG Galaxy",
   "ui.diagnostics.fix.programs": "Открыть настройки запуска",
   "ui.diagnostics.fix.redist_url": "Скачать {name}",
   "ui.diagnostics.fix.steam_runtime": "Steam Runtime и запуск",

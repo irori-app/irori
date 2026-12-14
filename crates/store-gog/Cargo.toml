@@ -29,6 +29,7 @@ flate2.workspace = true
 sha2.workspace = true
 hex.workspace = true
 dirs.workspace = true
+sysinfo.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 # GOG Galaxy's installs (`galaxy.rs`); irori-launchers-data reads the

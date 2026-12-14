@@ -1304,6 +1304,38 @@ fn aurelia_steam_mode_round_trips_and_overrides() {
 }
 
 #[test]
+fn gog_launch_mode_and_global_toggle_round_trip() {
+    let defaults = GameSettings::default();
+    assert_eq!(defaults.gog_launch_mode, GogLaunchMode::Auto);
+
+    let parsed: GameSettings = serde_json::from_str("{}").unwrap();
+    assert_eq!(parsed.gog_launch_mode, GogLaunchMode::Auto);
+
+    for (raw, expected) in [
+        ("auto", GogLaunchMode::Auto),
+        ("direct", GogLaunchMode::Direct),
+        ("galaxy", GogLaunchMode::Galaxy),
+    ] {
+        let mut ov = GameSettingsOverrides::default();
+        ov.set("iroriGogLaunchMode", serde_json::json!(raw));
+        let effective = ov.apply(&defaults);
+        assert_eq!(effective.gog_launch_mode, expected);
+        let serialized = serde_json::to_value(&effective).unwrap();
+        assert_eq!(serialized["iroriGogLaunchMode"], serde_json::json!(raw));
+    }
+
+    let app_default = AppSettings::default();
+    assert!(!app_default.gog_launch_via_galaxy);
+    let from_empty: AppSettings = serde_json::from_str("{}").unwrap();
+    assert!(!from_empty.gog_launch_via_galaxy);
+    let enabled: AppSettings =
+        serde_json::from_str(r#"{"iroriGogLaunchViaGalaxy": true}"#).unwrap();
+    assert!(enabled.gog_launch_via_galaxy);
+    let json = serde_json::to_value(&enabled).unwrap();
+    assert_eq!(json["iroriGogLaunchViaGalaxy"], Value::Bool(true));
+}
+
+#[test]
 fn ra_game_id_and_suppress_emulator_ra_osd_round_trip() {
     let defaults = GameSettings::default();
     assert_eq!(defaults.ra_game_id, None);

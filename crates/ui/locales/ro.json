@@ -165,6 +165,7 @@
   "ui.diagnostics.fix.copy_command": "Copiază comanda",
   "ui.diagnostics.fix.dxvk": "Activează DXVK și joacă",
   "ui.diagnostics.fix.fsync": "Folosește Fsync și joacă",
+  "ui.diagnostics.fix.gog_galaxy": "Lansează prin GOG Galaxy",
   "ui.diagnostics.fix.programs": "Deschide setările de pornire",
   "ui.diagnostics.fix.redist_url": "Descarcă {name}",
   "ui.diagnostics.fix.steam_runtime": "Steam Runtime și joacă",

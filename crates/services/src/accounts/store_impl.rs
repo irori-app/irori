@@ -495,6 +495,21 @@ impl<S: Store> Store for MultiAccountStore<S> {
         self.store_for(app_name).launch_options(app_name).await
     }
 
+    async fn delegates_launch(
+        &self,
+        app_name: &str,
+        settings: &irori_core::GameSettings,
+        offline: bool,
+    ) -> bool {
+        self.store_for(app_name)
+            .delegates_launch(app_name, settings, offline)
+            .await
+    }
+
+    async fn can_delegate_launch(&self, app_name: &str) -> bool {
+        self.store_for(app_name).can_delegate_launch(app_name).await
+    }
+
     async fn launch(
         &self,
         app_name: &str,

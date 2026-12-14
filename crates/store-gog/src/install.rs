@@ -1367,6 +1367,7 @@ impl GogStore {
             branch: request.branch.clone().filter(|b| !b.is_empty()),
             pinned_version: request.build.as_deref().is_some_and(|b| !b.is_empty()),
             cyberpunk: None,
+            imported_from_galaxy: false,
             rest: Default::default(),
         };
         self.put_record(rec.clone()).await?;
@@ -1683,6 +1684,7 @@ impl GogStore {
             branch: None,
             pinned_version: false,
             cyberpunk: None,
+            imported_from_galaxy: false,
             rest,
         };
         self.put_record(rec).await?;
@@ -1691,6 +1693,7 @@ impl GogStore {
                 tracing::warn!("recording the installed build of {app_name}: {e:#}");
             }
             if platform == InstallPlatform::Windows
+                && !crate::galaxy::is_galaxy_owned_path(app_name, path).await
                 && let Err(e) = self.ensure_redist(&[], &OpContext::detached()).await
             {
                 tracing::warn!("GOG redistributables: {e:#}");

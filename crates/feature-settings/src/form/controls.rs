@@ -48,6 +48,11 @@ impl SettingsForm {
             {
                 return false;
             }
+            if f.path == "iroriGogLaunchMode"
+                && !matches!(&self.target, FormTarget::Game(id) if id.runner == Runner::Gog)
+            {
+                return false;
+            }
             // Per-game OptiScaler appears only for installed Windows builds
             // (and Steam Proton builds) that Irori can install graphics mods into.
             if matches!(f.kind, FieldKind::Panel(PanelKind::Optiscaler))

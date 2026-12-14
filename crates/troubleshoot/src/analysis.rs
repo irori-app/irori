@@ -73,6 +73,9 @@ pub enum Fix {
     AntiCheatRuntimes,
     /// Verify the game's files and download broken ones.
     VerifyFiles,
+    /// Switch a Windows GOG game from direct launch to GOG Galaxy handoff,
+    /// then try again.
+    LaunchViaGogGalaxy,
     /// Start the game's own executable instead of the alternative one set.
     ClearTargetExe,
     /// Run a native game in the Steam Linux Runtime, then try again.
@@ -109,6 +112,7 @@ impl Fix {
             Fix::NativeLibraryCommand(_) => "native-lib-cmd".into(),
             Fix::AntiCheatRuntimes => "anticheat-runtimes".into(),
             Fix::VerifyFiles => "verify".into(),
+            Fix::LaunchViaGogGalaxy => "launch-via-gog-galaxy".into(),
             Fix::ClearTargetExe => "target-exe".into(),
             Fix::SteamRuntime => "steam-runtime".into(),
             Fix::ProgramSettings => "programs".into(),
@@ -131,6 +135,7 @@ impl Fix {
                 | Fix::ApplyGamingProfile
                 | Fix::AntiCheatRuntimes
                 | Fix::VerifyFiles
+                | Fix::LaunchViaGogGalaxy
                 | Fix::ClearTargetExe
                 | Fix::SteamRuntime
                 | Fix::EnableDxvk
@@ -217,6 +222,9 @@ pub struct FixContext {
     pub windows_host: bool,
     /// True for a Steam game on Linux when `protontricks` is not installed.
     pub steam_protontricks_missing: bool,
+    /// A Windows GOG game ran directly while `GalaxyClient.exe` is installed
+    /// and available as a handoff target.
+    pub gog_galaxy_launch_available: bool,
 }
 
 /// Everything the diagnosis reads.
@@ -710,6 +718,15 @@ pub fn diagnose(facts: &Facts, tried: &HashSet<String>) -> Diagnosis {
         .count();
     if ctx.needs_wine && !ctx.steam_protontricks_missing && missing_gaming_verbs >= 2 {
         let fix = Fix::ApplyGamingProfile;
+        if !fixes.iter().any(|o| o.fix == fix) {
+            fixes.push(OfferedFix {
+                tried: tried.contains(&fix.key()),
+                fix,
+            });
+        }
+    }
+    if ctx.gog_galaxy_launch_available && !findings.iter().any(|f| f.confirmed) {
+        let fix = Fix::LaunchViaGogGalaxy;
         if !fixes.iter().any(|o| o.fix == fix) {
             fixes.push(OfferedFix {
                 tried: tried.contains(&fix.key()),

@@ -57,6 +57,7 @@ Components (`api/gog/components.rs`):
   not of the zip, and is written in one step.
 - Manifest paths and symlinks must stay inside the component.
 - Files from before this check are downloaded once more.
+- `LIBRARY_INFO_REQUEST` waits briefly for an in-flight peer download and reports `UPDATE_PENDING`/`UPDATE_FAILED` rather than claiming `UPDATE_COMPLETE` before `GalaxyPeer*.dll` is on disk, builds paths with native separators, validates `compiler_version`, and falls back to `msvc-18` when a requested `msvc-*` folder is absent.
 
 Dependencies:
 

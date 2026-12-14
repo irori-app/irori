@@ -14,13 +14,23 @@ fn rec() -> InstalledRecord {
 
 #[test]
 fn script_interpreter_setup() {
+    let support_dir = tempfile::tempdir().unwrap();
     let m = serde_json::json!({"version": 2, "scriptInterpreter": true,
         "dependencies": ["MSVC2015"],
         "products": [{"productId": "1423049311"}, {"productId": "1256837418"}, {"productId": "999"}]});
+    // Missing support dir (imported or Galaxy-owned install) produces no setup commands.
+    let missing = setup_commands(&SetupInputs {
+        manifest: &m,
+        rec: &rec(),
+        support_dir: &support_dir.path().join("missing"),
+        redist_dir: Path::new("/r"),
+    });
+    assert!(missing.is_empty());
+
     let cmds = setup_commands(&SetupInputs {
         manifest: &m,
         rec: &rec(),
-        support_dir: Path::new("/s/1423049311"),
+        support_dir: support_dir.path(),
         redist_dir: Path::new("/r"),
     });
     assert_eq!(cmds.len(), 2);
@@ -41,16 +51,10 @@ fn script_interpreter_setup() {
     assert!(cmds[0].args.contains(&"/Language=English".to_string()));
     assert!(cmds[0].args.contains(&"/ProductId=1423049311".to_string()));
     assert!(cmds[0].args.contains(&"/buildId=600".to_string()));
-    assert!(
-        cmds[0].args.contains(
-            &(if cfg!(windows) {
-                r"/supportDir=\s\1423049311"
-            } else {
-                r"/supportDir=Z:\s\1423049311"
-            })
-            .to_string()
-        )
-    );
+    assert!(cmds[0].args.contains(&format!(
+        "/supportDir={}",
+        to_windows_path(support_dir.path())
+    )));
     assert!(cmds[1].args.contains(&"/ProductId=1256837418".to_string()));
 }
 

@@ -574,6 +574,8 @@
   "manage.gamejolt.section_title": "Biblioteca do Game Jolt",
   "manage.github.add_token": "Adicionar token do GitHub…",
   "manage.gog.comet.label": "Conquistas e recursos online",
+  "manage.gog.galaxy_launch.label": "Iniciar jogos do Galaxy pelo GOG Galaxy",
+  "manage.gog.galaxy_launch.tip": "No Windows, entrega jogos instalados pelo GOG Galaxy ao GalaxyClient.exe em vez de executar o ficheiro diretamente. Útil para jogos que falham fora do GOG Galaxy.",
   "manage.hub.close": "Concluído",
   "manage.hub.games.emulation": "Emulação e ROMs",
   "manage.hub.games.log_in": "Iniciar sessão nas lojas",
