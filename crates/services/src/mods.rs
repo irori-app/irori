@@ -566,13 +566,14 @@ impl Backend {
         let tree = staging.path().join("tree");
         let lib2 = lib.clone();
         self.spawn_blocking(move || -> Result<()> {
-            let root = layout::content_root(&unpacked, &game_dir);
-            let prefix = layout::target_prefix(&root, &game_dir);
+            let mut list = lib2.load()?;
+            let replaces = list.find_source(&entry.source).map(|m| m.id.clone());
+            let existing = enabled_mod_paths(&lib2, &list, replaces.as_deref());
+            let root = layout::content_root_with_mods(&unpacked, &game_dir, &existing);
+            let prefix = layout::target_prefix_with_mods(&root, &game_dir, &existing);
             layout::import(&root, &tree, &game_dir, |rel| {
                 Some(layout::prefixed(&prefix, rel))
             })?;
-            let mut list = lib2.load()?;
-            let replaces = list.find_source(&entry.source).map(|m| m.id.clone());
             lib2.add(&mut list, &tree, entry, replaces.as_deref(), &app)?;
             Ok(())
         })
@@ -607,12 +608,13 @@ impl Backend {
             if fomod::install(&root, &items, &built)? == 0 {
                 bail!("the choices install no files");
             }
-            let prefix = fomod_target_prefix(&built, &game_dir);
+            let mut list = lib.load()?;
+            let replaces = list.find_source(&entry.source).map(|m| m.id.clone());
+            let existing = enabled_mod_paths(&lib, &list, replaces.as_deref());
+            let prefix = fomod_target_prefix(&built, &game_dir, &existing);
             layout::import(&built, &tree, &game_dir, |rel| {
                 Some(layout::prefixed(&prefix, rel))
             })?;
-            let mut list = lib.load()?;
-            let replaces = list.find_source(&entry.source).map(|m| m.id.clone());
             lib.add(&mut list, &tree, entry, replaces.as_deref(), &app)?;
             Ok(())
         })
@@ -1549,10 +1551,28 @@ fn add_proxy_overrides(dlls: &[String], env: &mut std::collections::BTreeMap<Str
 }
 
 /// Prefix applied to files built by a FOMOD installer: Bethesda FOMODs always
-/// target `Data`, while other games fall back to [`layout::target_prefix`] so
-/// loose `.psarc` or Unreal packages still land in their mod folder.
-fn fomod_target_prefix(built: &Path, game_dir: &Path) -> String {
-    layout::data_dir(game_dir).unwrap_or_else(|| layout::target_prefix(built, game_dir))
+/// target `Data`, while other games fall back to [`layout::target_prefix_with_mods`]
+/// so loose `.psarc`, Unreal packages, or loader subfolders land in place.
+fn fomod_target_prefix(built: &Path, game_dir: &Path, existing_mod_files: &[String]) -> String {
+    layout::data_dir(game_dir)
+        .unwrap_or_else(|| layout::target_prefix_with_mods(built, game_dir, existing_mod_files))
+}
+
+/// File paths provided by enabled mods (preserving original spelling and
+/// respecting per-file exclusions), optionally omitting a mod being replaced
+/// so a previously mis-laid-out install cannot anchor its own update.
+fn enabled_mod_paths(lib: &ModLibrary, list: &ModList, exclude_id: Option<&str>) -> Vec<String> {
+    let mut out = Vec::new();
+    for m in list
+        .mods
+        .iter()
+        .filter(|m| m.enabled && exclude_id != Some(m.id.as_str()))
+    {
+        if let Ok(files) = lib.index(&m.id) {
+            out.extend(effective_mod_files(files, list.disabled_files.get(&m.id)));
+        }
+    }
+    out
 }
 
 /// Drop per-file exclusions recorded in `ModList::disabled_files` from a mod's
