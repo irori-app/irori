@@ -1,11 +1,7 @@
-//! OptiScaler for one game, in the game's Performance section below In-game
-//! stats: auto-detects the host GPU driver mode (NVIDIA or Mesa Auto with
-//! FakeNVAPI) when no default is saved, lets the user configure release channel
-//! (Stable or Nightly), GPU driver mode, proxy file name, OptiPatcher, and
-//! menu shortcut key (with a one-click option to apply that shortcut across
-//! installed games), inspect or choose the game executable and folder, install
-//! (asking first when the game has anticheat or when a proxy file already
-//! exists), toggle on or off, update, and remove.
+//! OptiScaler for one game: 3-lane master-detail pipeline (`Upscaling &
+//! spoofing`, `Frame generation`, `Low latency`), collapsible `Setup &
+//! integration` disclosure, actionable Helper executable warning, and pinned
+//! Apply/Discard save bar.
 
 use std::path::{Path, PathBuf};
 
@@ -25,7 +21,7 @@ use gpui_kit::{
     div, rems,
 };
 use irori_core::process::CancellationToken;
-use irori_core::{GameId, Runner};
+use irori_core::{FrameGenLayer, GameId, GameSettings, Runner};
 use irori_reshade::optiscaler::{
     FgInput, FgOutput, Fsr4GpuMode, GpuDriverMode, LowLatencyOutput, OptiscalerChannel,
     OptiscalerConfig, ProxyDll, UpscalerChoice, default_shortcut_from,
@@ -55,6 +51,17 @@ fn error_text(e: &anyhow::Error) -> SharedString {
 const OPTIPATCHER_SUPPORTED_GAMES_URL: &str =
     "https://github.com/optiscaler/OptiPatcher/blob/main/GameSupport.md";
 
+/// Which pipeline lane is expanded in the OptiScaler master-detail editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OptiLane {
+    Upscaling,
+    FrameGen,
+    Latency,
+}
+
+/// Emitted when the user clicks the cross-tab shortcut to open `Frame gen`.
+pub(crate) struct OpenFrameGenRequested;
+
 enum Load {
     Idle,
     Loading,
@@ -69,12 +76,14 @@ enum Busy {
     Removing,
 }
 
+pub(crate) use self::labels::fg_output_display;
 use self::labels::*;
 
 pub(crate) struct OptiscalerPanel {
     id: GameId,
     load: Load,
     load_gen: u64,
+    local_manifest: Option<Manifest>,
     busy: Option<Busy>,
     step: Option<Step>,
     percent: Option<f32>,
@@ -86,14 +95,10 @@ pub(crate) struct OptiscalerPanel {
     global_shortcut: Option<String>,
     /// True once loaded from an installed manifest or modified by the user.
     config_initialized: bool,
-    /// Progressive disclosure of configuration cards before OptiScaler is installed.
-    pre_install_open: bool,
+    active_lane: Option<OptiLane>,
+    setup_open: bool,
     chosen_exe: Option<PathBuf>,
     proxy_select: Entity<SelectState<Vec<ChoiceItem>>>,
-    dx12_upscaler_select: Entity<SelectState<Vec<ChoiceItem>>>,
-    dx11_upscaler_select: Entity<SelectState<Vec<ChoiceItem>>>,
-    fg_input_select: Entity<SelectState<Vec<ChoiceItem>>>,
-    fg_output_select: Entity<SelectState<Vec<ChoiceItem>>>,
     key_capture: Entity<OptiscalerKeyCapture>,
     labels: Labels,
     language: LanguageStamp,
@@ -101,6 +106,7 @@ pub(crate) struct OptiscalerPanel {
 }
 
 impl EventEmitter<GraphicsModsChanged> for OptiscalerPanel {}
+impl EventEmitter<OpenFrameGenRequested> for OptiscalerPanel {}
 
 fn resolve_default_config(defaults: &irori_core::OptiscalerDefaults) -> OptiscalerConfig {
     let mut cfg = OptiscalerConfig::from_defaults(defaults);
@@ -117,6 +123,29 @@ fn resolve_default_config(defaults: &irori_core::OptiscalerDefaults) -> Optiscal
     cfg
 }
 
+/// Name of the active Linux frame generation engine in `settings`, if any.
+pub(crate) fn active_frame_gen_engine_name(settings: &GameSettings) -> Option<&'static str> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    if settings.smooth_motion {
+        Some("Smooth Motion")
+    } else if settings.afmf.enabled {
+        Some("AFMF")
+    } else {
+        match settings.lsfg.active_layer() {
+            Some(FrameGenLayer::Mako) => Some("MAKO"),
+            Some(FrameGenLayer::LsfgVk) => Some("LSFG-VK"),
+            None => None,
+        }
+    }
+}
+
+/// Whether `out` actively generates frames inside OptiScaler.
+pub(crate) fn is_generating_fg_output(out: FgOutput) -> bool {
+    matches!(out, FgOutput::OptiFg | FgOutput::FsrFg | FgOutput::Nukems)
+}
+
 impl OptiscalerPanel {
     pub(crate) fn new(id: GameId, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let labels = Labels::load();
@@ -129,42 +158,6 @@ impl OptiscalerPanel {
             let mut s = SelectState::new(proxy_items(), None, window, cx);
             s.set_selected_value(
                 &SharedString::new_static(config.proxy_dll.file_name()),
-                window,
-                cx,
-            );
-            s
-        });
-        let dx12_upscaler_select = cx.new(|cx| {
-            let mut s = SelectState::new(dx12_upscaler_items(&labels), None, window, cx);
-            s.set_selected_value(
-                &SharedString::new_static(config.dx12_upscaler.as_ini_value()),
-                window,
-                cx,
-            );
-            s
-        });
-        let dx11_upscaler_select = cx.new(|cx| {
-            let mut s = SelectState::new(dx11_upscaler_items(&labels), None, window, cx);
-            s.set_selected_value(
-                &SharedString::new_static(config.dx11_upscaler.as_dx11_vk_ini_value()),
-                window,
-                cx,
-            );
-            s
-        });
-        let fg_input_select = cx.new(|cx| {
-            let mut s = SelectState::new(fg_input_items(&labels), None, window, cx);
-            s.set_selected_value(
-                &SharedString::new_static(config.fg_input.as_ini_value()),
-                window,
-                cx,
-            );
-            s
-        });
-        let fg_output_select = cx.new(|cx| {
-            let mut s = SelectState::new(fg_output_items(&labels), None, window, cx);
-            s.set_selected_value(
-                &SharedString::new_static(config.fg_output.as_ini_value()),
                 window,
                 cx,
             );
@@ -193,62 +186,6 @@ impl OptiscalerPanel {
                 }
             },
         );
-        let sub_dx12_upscaler = cx.subscribe_in(
-            &dx12_upscaler_select,
-            window,
-            |this, _, event: &SelectEvent<Vec<ChoiceItem>>, _, cx| {
-                let SelectEvent::Confirm(key) = event;
-                if let Some(key) = key
-                    && let Some(choice) = UpscalerChoice::from_ini_value(key.as_ref())
-                {
-                    this.config.dx12_upscaler = choice;
-                    this.config_initialized = true;
-                    cx.notify();
-                }
-            },
-        );
-        let sub_dx11_upscaler = cx.subscribe_in(
-            &dx11_upscaler_select,
-            window,
-            |this, _, event: &SelectEvent<Vec<ChoiceItem>>, _, cx| {
-                let SelectEvent::Confirm(key) = event;
-                if let Some(key) = key
-                    && let Some(choice) = UpscalerChoice::from_ini_value(key.as_ref())
-                {
-                    this.config.dx11_upscaler = choice;
-                    this.config_initialized = true;
-                    cx.notify();
-                }
-            },
-        );
-        let sub_fg_input = cx.subscribe_in(
-            &fg_input_select,
-            window,
-            |this, _, event: &SelectEvent<Vec<ChoiceItem>>, _, cx| {
-                let SelectEvent::Confirm(key) = event;
-                if let Some(key) = key
-                    && let Some(choice) = FgInput::from_ini_value(key.as_ref())
-                {
-                    this.config.fg_input = choice;
-                    this.config_initialized = true;
-                    cx.notify();
-                }
-            },
-        );
-        let sub_fg_output = cx.subscribe_in(
-            &fg_output_select,
-            window,
-            |this, _, event: &SelectEvent<Vec<ChoiceItem>>, _, cx| {
-                let SelectEvent::Confirm(key) = event;
-                if let Some(key) = key
-                    && let Some(choice) = FgOutput::from_ini_value(key.as_ref())
-                {
-                    this.config.fg_output = choice;
-                    this.config_initialized = true;
-                    cx.notify();
-                }
-            },
-        );
         let sub_key = cx.subscribe_in(
             &key_capture,
             window,
@@ -269,6 +206,7 @@ impl OptiscalerPanel {
             id,
             load: Load::Idle,
             load_gen: 0,
+            local_manifest: None,
             busy: None,
             step: None,
             percent: None,
@@ -277,25 +215,118 @@ impl OptiscalerPanel {
             global_config,
             global_shortcut,
             config_initialized: false,
-            pre_install_open: true,
+            active_lane: Some(OptiLane::Upscaling),
+            setup_open: false,
             chosen_exe: None,
             proxy_select,
-            dx12_upscaler_select,
-            dx11_upscaler_select,
-            fg_input_select,
-            fg_output_select,
             key_capture,
             labels,
             language: LanguageStamp::new(),
-            _subscriptions: vec![
-                sub_proxy,
-                sub_dx12_upscaler,
-                sub_dx11_upscaler,
-                sub_fg_input,
-                sub_fg_output,
-                sub_key,
-                sub_settings,
-            ],
+            _subscriptions: vec![sub_proxy, sub_key, sub_settings],
+        }
+    }
+
+    /// Lightweight local-only manifest check (zero network or directory scans)
+    /// so sidebar status dots and Frame gen conflict banners stay accurate even
+    /// before the user opens the OptiScaler section.
+    pub(crate) fn probe_local_manifest(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.applies(cx) {
+            return;
+        }
+        let b = backend(cx);
+        let id = self.id.clone();
+        let task = irori_ui::run(cx, async move { Ok(b.optiscaler_manifest(&id).await) });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(manifest) = task.await else {
+                return;
+            };
+            this.update_in(cx, |this, window, cx| {
+                if !this.config_initialized
+                    && let Some(installed) = manifest.as_ref().and_then(|m| m.optiscaler.clone())
+                {
+                    this.config = installed;
+                    this.config_initialized = true;
+                    this.sync_selects(window, cx);
+                }
+                this.local_manifest = manifest;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(crate) fn select_lane(&mut self, lane: OptiLane, cx: &mut Context<Self>) {
+        self.active_lane = Some(lane);
+        cx.notify();
+    }
+
+    fn current_manifest(&self) -> Option<&Manifest> {
+        self.status()
+            .and_then(|s| s.manifest.as_ref())
+            .or(self.local_manifest.as_ref())
+    }
+
+    pub(crate) fn is_installed_and_enabled(&self) -> bool {
+        self.current_manifest()
+            .is_some_and(|m| m.complete && m.enabled)
+    }
+
+    /// Active OptiScaler frame generation output when OptiScaler is installed
+    /// and enabled, used for cross-tab conflict detection with `Frame gen`.
+    pub(crate) fn active_fg_output(&self) -> Option<FgOutput> {
+        let manifest = self.current_manifest()?;
+        if !manifest.complete || !manifest.enabled {
+            return None;
+        }
+        let out = if self.config_initialized {
+            self.config.fg_output
+        } else {
+            manifest
+                .optiscaler
+                .as_ref()
+                .map(|c| c.fg_output)
+                .unwrap_or(self.config.fg_output)
+        };
+        is_generating_fg_output(out).then_some(out)
+    }
+
+    /// Name of the conflicting `Frame gen` engine when both OptiScaler FG and a
+    /// Linux frame generation layer are enabled for this game.
+    pub(crate) fn has_frame_gen_conflict(&self, cx: &App) -> Option<SharedString> {
+        let generating = if self.current_manifest().is_some() {
+            self.active_fg_output().is_some()
+        } else {
+            is_generating_fg_output(self.config.fg_output)
+        };
+        if !generating {
+            return None;
+        }
+        let game = backend(cx).settings.game(&self.id);
+        active_frame_gen_engine_name(&game).map(SharedString::new_static)
+    }
+
+    pub(super) fn lane_modified(&self, lane: OptiLane) -> bool {
+        let c = &self.config;
+        let g = &self.global_config;
+        match lane {
+            OptiLane::Upscaling => {
+                c.dx12_upscaler != g.dx12_upscaler
+                    || c.dx11_upscaler != g.dx11_upscaler
+                    || c.effective_fsr4_mode() != g.effective_fsr4_mode()
+                    || c.spoof_dxgi != g.spoof_dxgi
+            }
+            OptiLane::FrameGen => {
+                c.fg_input != g.fg_input
+                    || c.fg_output != g.fg_output
+                    || c.streamline_spoofing != g.streamline_spoofing
+                    || c.force_mlfg_rdna3 != g.force_mlfg_rdna3
+            }
+            OptiLane::Latency => {
+                c.effective_low_latency() != g.effective_low_latency()
+                    || c.latency_flex_mode != g.latency_flex_mode
+                    || c.force_reflex != g.force_reflex
+            }
         }
     }
 
@@ -339,7 +370,7 @@ impl OptiscalerPanel {
         self.key_capture
             .update(cx, |k, cx| k.set_inherited(next_shortcut, cx));
         // Before install and before any per-game edits, inherit global defaults live.
-        if !self.config_initialized && self.status().is_none_or(|s| s.manifest.is_none()) {
+        if !self.config_initialized && self.current_manifest().is_none() {
             self.config = next_global;
             self.sync_selects(window, cx);
             if channel_changed && !matches!(self.load, Load::Idle) && self.busy.is_none() {
@@ -378,53 +409,17 @@ impl OptiscalerPanel {
         }
     }
 
-    fn sync_selects(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn sync_selects(&self, window: &mut Window, cx: &mut Context<Self>) {
         let proxy = SharedString::new_static(self.config.proxy_dll.file_name());
-        let dx12_up = SharedString::new_static(self.config.dx12_upscaler.as_ini_value());
-        let dx11_up = SharedString::new_static(self.config.dx11_upscaler.as_dx11_vk_ini_value());
-        let fg_in = SharedString::new_static(self.config.fg_input.as_ini_value());
-        let fg_out = SharedString::new_static(self.config.fg_output.as_ini_value());
         self.proxy_select
             .update(cx, |s, cx| s.set_selected_value(&proxy, window, cx));
-        self.dx12_upscaler_select
-            .update(cx, |s, cx| s.set_selected_value(&dx12_up, window, cx));
-        self.dx11_upscaler_select
-            .update(cx, |s, cx| s.set_selected_value(&dx11_up, window, cx));
-        self.fg_input_select
-            .update(cx, |s, cx| s.set_selected_value(&fg_in, window, cx));
-        self.fg_output_select
-            .update(cx, |s, cx| s.set_selected_value(&fg_out, window, cx));
         let shortcut = self.config.shortcut_key.clone();
         self.key_capture
             .update(cx, |k, cx| k.set_value(shortcut, cx));
     }
 
-    fn refresh_language(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn refresh_language(&mut self, cx: &mut Context<Self>) {
         self.labels = Labels::load();
-        let dx12_items = dx12_upscaler_items(&self.labels);
-        let dx11_items = dx11_upscaler_items(&self.labels);
-        let fg_in_items = fg_input_items(&self.labels);
-        let fg_out_items = fg_output_items(&self.labels);
-        let dx12_up = SharedString::new_static(self.config.dx12_upscaler.as_ini_value());
-        let dx11_up = SharedString::new_static(self.config.dx11_upscaler.as_dx11_vk_ini_value());
-        let fg_in = SharedString::new_static(self.config.fg_input.as_ini_value());
-        let fg_out = SharedString::new_static(self.config.fg_output.as_ini_value());
-        self.dx12_upscaler_select.update(cx, |s, cx| {
-            s.set_items(dx12_items, window, cx);
-            s.set_selected_value(&dx12_up, window, cx);
-        });
-        self.dx11_upscaler_select.update(cx, |s, cx| {
-            s.set_items(dx11_items, window, cx);
-            s.set_selected_value(&dx11_up, window, cx);
-        });
-        self.fg_input_select.update(cx, |s, cx| {
-            s.set_items(fg_in_items, window, cx);
-            s.set_selected_value(&fg_in, window, cx);
-        });
-        self.fg_output_select.update(cx, |s, cx| {
-            s.set_items(fg_out_items, window, cx);
-            s.set_selected_value(&fg_out, window, cx);
-        });
         cx.notify();
     }
 
@@ -454,7 +449,10 @@ impl OptiscalerPanel {
                     return;
                 }
                 match result {
-                    Ok(status) => this.load = Load::Ready(Box::new(status)),
+                    Ok(status) => {
+                        this.local_manifest = status.manifest.clone();
+                        this.load = Load::Ready(Box::new(status));
+                    }
                     Err(e) => this.load = Load::Failed(error_text(&e)),
                 }
                 cx.notify();
@@ -488,10 +486,12 @@ impl OptiscalerPanel {
                             this.config = installed;
                             this.sync_selects(window, cx);
                             if channel_differs {
+                                this.local_manifest = status.manifest.clone();
                                 this.reload(window, cx);
                                 return;
                             }
                         }
+                        this.local_manifest = status.manifest.clone();
                         this.load = Load::Ready(Box::new(status));
                     }
                     Err(e) => this.load = Load::Failed(error_text(&e)),
@@ -504,7 +504,7 @@ impl OptiscalerPanel {
         cx.notify();
     }
 
-    fn status(&self) -> Option<&OptiscalerStatus> {
+    pub(super) fn status(&self) -> Option<&OptiscalerStatus> {
         match &self.load {
             Load::Ready(s) => Some(s),
             _ => None,
@@ -524,6 +524,7 @@ impl OptiscalerPanel {
 mod actions;
 mod labels;
 mod render_framegen;
+mod render_lanes;
 mod render_latency;
 mod render_ready;
 mod render_status;

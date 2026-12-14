@@ -185,3 +185,91 @@ fn recent_games_for_tray_is_empty_in_viewer_mode(cx: &mut TestAppContext) {
     );
     backend.settings.update_app(|s| s.ui.viewer_mode = false);
 }
+
+#[gpui_kit::test]
+fn tray_and_export_exclude_hidden_games_without_pin(cx: &mut TestAppContext) {
+    let _tour_lock = title_bar_tests::lock_tour_test();
+    let (backend, store) = title_bar_tests::start(cx);
+    assert!(
+        !backend.hidden_locked(),
+        "test must cover hiding games without a PIN"
+    );
+    backend.settings.update_app(|s| s.ui.viewer_mode = false);
+
+    let tmp = tempfile::tempdir().expect("temp dir for native sideload executables");
+    let visible_exe = tmp.path().join("visible-run");
+    let hidden_exe = tmp.path().join("hidden-run");
+    std::fs::write(&visible_exe, b"#!/bin/sh\n").expect("write visible exe");
+    std::fs::write(&hidden_exe, b"#!/bin/sh\n").expect("write hidden exe");
+
+    let add_native = |title: &str, exe: &std::path::Path| {
+        backend
+            .runtime()
+            .block_on(store.add_app(irori_sideload::SideloadApp {
+                title: title.into(),
+                platform: irori_sideload::SideloadPlatform::Linux,
+                executable: Some(exe.to_path_buf()),
+                ..Default::default()
+            }))
+            .expect("native sideload app is added")
+    };
+    let visible_id = add_native("Visible Game", &visible_exe);
+    let hidden_id = add_native("Hidden Game", &hidden_exe);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        cx.run_until_parked();
+        if cx.read(|cx| {
+            let snap = &models(cx).library.read(cx).snapshot;
+            snap.get(&visible_id).is_some() && snap.get(&hidden_id).is_some()
+        }) {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "library never picked up added native games"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+
+    backend.userdata.update(None, |u| {
+        u.recent = vec![hidden_id.key(), visible_id.key()];
+        u.favourites.insert(hidden_id.key());
+        u.favourites.insert(visible_id.key());
+    });
+    backend.userdata.set_hidden(&hidden_id, true);
+
+    let recent = crate::tray_recent::recent_tray_specs(&backend);
+    assert!(recent.iter().any(|s| s.id == visible_id));
+    assert!(
+        recent.iter().all(|s| s.id != hidden_id),
+        "system tray recent games must exclude hidden games"
+    );
+
+    let favorites = crate::tray_recent::favorite_tray_specs(&backend);
+    assert!(favorites.iter().any(|s| s.id == visible_id));
+    assert!(
+        favorites.iter().all(|s| s.id != hidden_id),
+        "system tray favorites must exclude hidden games"
+    );
+
+    for include_clients in [false, true] {
+        let export = backend.runtime().block_on(crate::export::collect(
+            &backend,
+            crate::export::CollectOptions { include_clients },
+        ));
+        let exported = serde_json::to_value(&export).expect("export serializes");
+        let games = exported["games"].as_array().expect("games array");
+        assert!(
+            games
+                .iter()
+                .any(|g| g["appName"] == visible_id.app_name.as_ref()),
+            "visible game must remain in list --json (include_clients={include_clients})"
+        );
+        assert!(
+            games
+                .iter()
+                .all(|g| g["appName"] != hidden_id.app_name.as_ref()),
+            "hidden game must stay out of list --json even without a PIN (include_clients={include_clients})"
+        );
+    }
+}

@@ -148,11 +148,15 @@ async fn lists_and_launches_installed_games() {
     let args = opened(&s);
     // Steam was handed the game; the plan's own command only exits.
     assert_eq!(plan.command.to_string(), client::handed_over().to_string());
-    // Arguments go through `-applaunch`, or Steam's `run` link when its
-    // program isn't found.
+    // Silent launch is on by default: arguments go through `-silent -applaunch`,
+    // or Steam's `run` link when its program isn't found.
     assert!(
-        args.ends_with(&["-applaunch".into(), "620".into(), "-novid".into()])
-            || args.last().unwrap() == "steam://run/620//-novid/",
+        args.ends_with(&[
+            "-silent".into(),
+            "-applaunch".into(),
+            "620".into(),
+            "-novid".into()
+        ]) || args.last().unwrap() == "steam://run/620//-novid/",
         "{args:?}"
     );
     assert!(plan.watch.is_some(), "the session follows the game");
@@ -164,7 +168,12 @@ async fn lists_and_launches_installed_games() {
         .launch("620", &plain, OpContext::detached())
         .await
         .unwrap();
-    assert_eq!(opened(&s).last().unwrap(), "steam://rungameid/620");
+    let plain_args = opened(&s);
+    assert!(
+        plain_args.ends_with(&["-silent".into(), "-applaunch".into(), "620".into()])
+            || plain_args.last().unwrap() == "steam://rungameid/620",
+        "{plain_args:?}"
+    );
     assert_eq!(plan.command.to_string(), client::handed_over().to_string());
     assert!(
         s.launch("1", &request, OpContext::detached())

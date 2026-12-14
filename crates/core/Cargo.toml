@@ -29,6 +29,7 @@ which.workspace = true
 sha2.workspace = true
 hex.workspace = true
 notify.workspace = true
+rusqlite.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 nix.workspace = true

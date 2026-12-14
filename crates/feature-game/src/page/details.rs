@@ -312,6 +312,13 @@ impl GamePage {
         if shows(DetailRow::Steam) {
             steam.extend(self.steam_rows(muted));
         }
+        if self.id.runner == irori_core::Runner::Emulation {
+            steam.push(crate::ra_link::render_detail_row(
+                &self.id,
+                self.ra_game_id,
+                muted,
+            ));
+        }
         if shows(DetailRow::SteamReception) {
             steam.extend(self.reception_rows(&|l, v, m| row(l, v, m), muted));
         }

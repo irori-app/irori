@@ -3,10 +3,11 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, div, rems,
 };
 use irori_core::util::format_bytes;
@@ -14,13 +15,17 @@ use irori_services::{WebDownload, WebDownloadKind, WebDownloadState};
 use irori_ui::components::SectionTitle;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
+use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
 
 use super::{DownloadsView, list_card};
 use crate::common::backend_op;
 use crate::format;
 
-pub(super) fn web_icon(kind: WebDownloadKind) -> IconName {
-    match kind {
+pub(super) fn web_icon(item: &WebDownload) -> IconName {
+    if item.transport.is_debrid() {
+        return IconName::CloudDownload;
+    }
+    match item.kind {
         WebDownloadKind::DirectUrl => IconName::Link,
         WebDownloadKind::TorrentFile | WebDownloadKind::Magnet => IconName::Globe,
     }
@@ -33,6 +38,8 @@ fn is_row_paused(item: &WebDownload, globally_paused: bool) -> bool {
                 item.state,
                 WebDownloadState::Queued
                     | WebDownloadState::FetchingMetadata
+                    | WebDownloadState::CloudResolving
+                    | WebDownloadState::CloudCaching
                     | WebDownloadState::Running
             ))
 }
@@ -44,6 +51,11 @@ fn active_status_right(item: &WebDownload, globally_paused: bool) -> SharedStrin
     match item.state {
         WebDownloadState::Queued => t("manage.downloads.web.state.queued"),
         WebDownloadState::FetchingMetadata => t("manage.downloads.web.state.fetching"),
+        WebDownloadState::CloudResolving => t("manage.downloads.web.state.cloud_resolving"),
+        WebDownloadState::CloudCaching => match item.cloud_progress {
+            Some(pct) => format!("{pct:.0}%").into(),
+            None => t("manage.downloads.web.state.cloud_caching"),
+        },
         WebDownloadState::Extracting => t("manage.downloads.web.state.extracting"),
         WebDownloadState::Installing => t("manage.downloads.web.state.installing"),
         WebDownloadState::Running => match item.progress_percent() {
@@ -52,6 +64,52 @@ fn active_status_right(item: &WebDownload, globally_paused: bool) -> SharedStrin
         },
         _ => "".into(),
     }
+}
+
+fn active_phase_pill(item: &WebDownload, paused: bool, cx: &App) -> Option<AnyElement> {
+    let theme = cx.theme();
+    let surface = theme.secondary;
+    let bg = theme.background;
+    if let Some(provider) = item.transport.debrid_provider() {
+        let (label, tone) = match item.state {
+            WebDownloadState::CloudResolving if !paused => {
+                (t("manage.downloads.web.pill.resolving"), theme.info)
+            }
+            WebDownloadState::CloudCaching if !paused => {
+                (t("manage.downloads.web.pill.caching"), theme.warning)
+            }
+            _ => (
+                SharedString::new_static(provider.display_name()),
+                theme.success,
+            ),
+        };
+        let fg = legible(tone, &[bg, surface], TEXT_CONTRAST, cx);
+        return Some(
+            Tag::custom(tone.opacity(0.14), fg, tone.opacity(0.32))
+                .xsmall()
+                .rounded_full()
+                .flex_shrink_0()
+                .whitespace_nowrap()
+                .child(label)
+                .into_any_element(),
+        );
+    }
+    if item.kind.is_bittorrent() {
+        return Some(
+            Tag::custom(
+                bg,
+                theme.muted_foreground,
+                irori_ui::surface::hairline_color(cx),
+            )
+            .xsmall()
+            .rounded_full()
+            .flex_shrink_0()
+            .whitespace_nowrap()
+            .child(t("manage.downloads.web.pill.p2p"))
+            .into_any_element(),
+        );
+    }
+    None
 }
 
 fn active_meta_line(item: &WebDownload, globally_paused: bool) -> String {
@@ -71,6 +129,34 @@ fn active_meta_line(item: &WebDownload, globally_paused: bool) -> String {
             parts.join(" · ")
         }
         WebDownloadState::FetchingMetadata => t("manage.downloads.add.magnet.reading").to_string(),
+        WebDownloadState::CloudResolving => {
+            let provider = item
+                .transport
+                .debrid_provider()
+                .map_or("Cloud", |p| p.display_name());
+            t_args(
+                "manage.downloads.web.meta.cloud_resolving",
+                &[("provider", provider)],
+            )
+            .to_string()
+        }
+        WebDownloadState::CloudCaching => {
+            let provider = item
+                .transport
+                .debrid_provider()
+                .map_or("Cloud", |p| p.display_name());
+            let mut parts = vec![
+                t_args(
+                    "manage.downloads.web.meta.cloud_caching",
+                    &[("provider", provider)],
+                )
+                .to_string(),
+            ];
+            if item.download_speed > 0 {
+                parts.push(format::rate(Some(item.download_speed)));
+            }
+            parts.join(" · ")
+        }
         WebDownloadState::Extracting => t("manage.downloads.web.meta.extracting").to_string(),
         WebDownloadState::Installing => t("manage.downloads.web.meta.installing").to_string(),
         WebDownloadState::Running => {
@@ -82,6 +168,7 @@ fn active_meta_line(item: &WebDownload, globally_paused: bool) -> String {
                 parts.push(format::rate(Some(item.download_speed)));
             }
             if item.kind.is_bittorrent()
+                && !item.transport.is_debrid()
                 && let Some(peers) = item.peers
             {
                 let count = peers.to_string();
@@ -203,6 +290,8 @@ impl DownloadsView {
             item.state,
             WebDownloadState::Queued
                 | WebDownloadState::FetchingMetadata
+                | WebDownloadState::CloudResolving
+                | WebDownloadState::CloudCaching
                 | WebDownloadState::Running
                 | WebDownloadState::Paused
         );
@@ -210,12 +299,31 @@ impl DownloadsView {
         let show_bar = !matches!(item.state, WebDownloadState::Queued) || item.bytes_done > 0;
         let progress_pct = match item.state {
             WebDownloadState::FetchingMetadata
+            | WebDownloadState::CloudResolving
             | WebDownloadState::Extracting
             | WebDownloadState::Installing => None,
+            WebDownloadState::CloudCaching => item.cloud_progress,
             _ => item.progress_percent(),
         };
         let status_right = active_status_right(item, globally_paused);
         let meta = active_meta_line(item, globally_paused);
+        let phase_pill = active_phase_pill(item, paused, cx);
+        let (icon_bg, icon_fg) = if item.transport.is_debrid() {
+            let tone = match item.state {
+                WebDownloadState::CloudResolving => theme.info,
+                WebDownloadState::CloudCaching => theme.warning,
+                _ => theme.success,
+            };
+            let ink = legible(
+                tone,
+                &[theme.background, theme.secondary],
+                ICON_CONTRAST,
+                cx,
+            );
+            (tone.opacity(0.14), ink)
+        } else {
+            (badge_bg, muted)
+        };
         let toggle_id = id.clone();
         let cancel_install_id = id.clone();
         let cancel_install_key = key.clone();
@@ -236,11 +344,11 @@ impl DownloadsView {
                     .size(rems(2.25))
                     .flex_shrink_0()
                     .rounded(radius_lg)
-                    .bg(badge_bg)
+                    .bg(icon_bg)
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(Icon::new(web_icon(item.kind)).small().text_color(muted)),
+                    .child(Icon::new(web_icon(item)).small().text_color(icon_fg)),
             )
             .child(
                 v_flex()
@@ -249,10 +357,18 @@ impl DownloadsView {
                     .gap_1p5()
                     .child(
                         h_flex()
-                            .items_baseline()
+                            .items_center()
                             .justify_between()
                             .gap_3()
-                            .child(div().text_sm().font_semibold().truncate().child(title))
+                            .child(
+                                h_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(div().text_sm().font_semibold().truncate().child(title))
+                                    .children(phase_pill),
+                            )
                             .child(
                                 div()
                                     .flex_shrink_0()
@@ -407,6 +523,8 @@ mod tests {
         for state in [
             WebDownloadState::Queued,
             WebDownloadState::FetchingMetadata,
+            WebDownloadState::CloudResolving,
+            WebDownloadState::CloudCaching,
             WebDownloadState::Running,
             WebDownloadState::Paused,
         ] {

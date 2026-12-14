@@ -20,10 +20,11 @@ use super::{
 };
 
 mod serde_flat;
-mod types;
+pub(super) mod types;
+use types::installs_per_store;
 pub use types::{
-    DEFAULT_SAVE_SNAPSHOTS, DealsLayout, LauncherImports, LibraryTopSection, NotificationTime,
-    TrayIconMode,
+    DEFAULT_SAVE_SNAPSHOTS, DealsLayout, LauncherImports, LibraryFolder, LibraryTopSection,
+    NotificationTime, TrayIconMode, folder_name, library_folder_of, same_folder,
 };
 
 serde_flat::define_app_settings! {
@@ -125,6 +126,18 @@ serde_flat::define_app_settings! {
     /// The itch.io store (on by default; can be turned off). Irori-only.
     #[serde(rename = "iroriItchIo", alias = "emberItchIo")]
     pub itch_io: bool,
+    /// The Game Jolt store (off until turned on). Irori-only.
+    #[serde(rename = "iroriGameJolt")]
+    pub game_jolt: bool,
+    /// Include followed games in the Game Jolt library (on by default). Irori-only.
+    #[serde(rename = "iroriGameJoltIncludeFollowed")]
+    pub game_jolt_include_followed: bool,
+    /// Include personal playlists in the Game Jolt library (on by default). Irori-only.
+    #[serde(rename = "iroriGameJoltIncludePlaylists")]
+    pub game_jolt_include_playlists: bool,
+    /// Include browser-only / non-downloadable titles in the Game Jolt library (off by default). Irori-only.
+    #[serde(rename = "iroriGameJoltShowBrowserOnly")]
+    pub game_jolt_show_browser_only: bool,
     /// The Xbox store: Microsoft Store and PC Game Pass games, Linux only
     /// (off until turned on). Irori-only.
     #[serde(rename = "iroriXbox")]
@@ -144,6 +157,11 @@ serde_flat::define_app_settings! {
     /// Steam in onboarding, Stores, or Accounts. Irori-only.
     #[serde(rename = "iroriSteamLocal")]
     pub steam_local: bool,
+    /// Start the Steam client silently in the system tray (`-silent`) when
+    /// launching Steam games so the main Steam window does not pop up.
+    /// Defaults to `true`. Irori-only.
+    #[serde(rename = "iroriSteamSilentLaunch")]
+    pub steam_silent_launch: bool,
     /// Optional external Aurelia backend for Steam installs, updates, cloud
     /// saves, and Steam Workshop (off by default). Irori-only.
     #[serde(rename = "iroriSteamUseAurelia")]
@@ -317,6 +335,11 @@ serde_flat::define_app_settings! {
     /// lines. Irori-only.
     #[serde(rename = "iroriAchievementToast")]
     pub achievement_toast: AchievementToastPrefs,
+    /// Suppress emulator-native RetroAchievements on-screen display (OSD)
+    /// notifications when Irori configures emulators so only Irori's own
+    /// achievement toast appears. Off by default. Irori-only.
+    #[serde(rename = "iroriSuppressEmulatorRaOsd", default)]
+    pub suppress_emulator_ra_osd: bool,
     /// Read the achievements that Steam API emulators (Goldberg, gbe_fork,
     /// CODEX-style) keep in a game's own files, for games Irori starts from
     /// their own executable. Irori-only.
@@ -439,10 +462,8 @@ serde_flat::define_app_settings! {
 impl Default for AppSettings {
     fn default() -> Self {
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
-        let games = home.join("Games").join("Irori");
-        let extras = dirs::download_dir()
-            .unwrap_or_else(|| home.join("Downloads"))
-            .join("Irori");
+        let (games, extras) =
+            types::default_folders_for(&home, dirs::download_dir(), crate::paths::portable_root());
         Self {
             extras_path: extras.to_string_lossy().into_owned(),
             crossover_bottles_path: String::new(),
@@ -478,6 +499,7 @@ impl Default for AppSettings {
             notification_emoji: true,
             notification_time: NotificationTime::Seconds15,
             achievement_toast: AchievementToastPrefs::default(),
+            suppress_emulator_ra_osd: false,
             file_achievements: false,
             igdb: false,
             vndb: false,
@@ -557,10 +579,15 @@ impl Default for AppSettings {
             comet_support: true,
             zoom_platform: true,
             itch_io: true,
+            game_jolt: false,
+            game_jolt_include_followed: true,
+            game_jolt_include_playlists: true,
+            game_jolt_show_browser_only: false,
             xbox: false,
             psn: false,
             xbox_market: String::new(),
             steam_local: true,
+            steam_silent_launch: true,
             steam_use_aurelia: false,
             steam_aurelia_launch: false,
             aurelia_path: None,
@@ -727,71 +754,4 @@ impl AppSettings {
             .copied()
             .unwrap_or(self.game.sandbox)
     }
-}
-
-/// A named folder games can be installed into (`iroriLibraryFolders`)
-/// beside the default install folder: another drive, an SD card.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct LibraryFolder {
-    /// What the user calls it; empty only for the default install folder.
-    pub name: String,
-    /// As the user chose it (`~` unexpanded).
-    pub path: String,
-}
-
-impl LibraryFolder {
-    /// Whether this is the default install folder (`defaultInstallPath`).
-    pub fn is_default(&self) -> bool {
-        self.name.is_empty()
-    }
-}
-
-/// Whether two folders as the user wrote them are one folder.
-pub fn same_folder(a: &str, b: &str) -> bool {
-    let normal = |p: &str| {
-        crate::paths::expand_home(p.trim())
-            .components()
-            .collect::<PathBuf>()
-    };
-    normal(a) == normal(b)
-}
-
-/// A folder's own name (`SD card` for `/run/media/me/SD card`), for a
-/// library folder the user gave no name.
-pub fn folder_name(path: &str) -> String {
-    let path = path.trim().trim_end_matches(['/', '\\']);
-    path.rsplit(['/', '\\'])
-        .next()
-        .filter(|n| !n.is_empty())
-        .unwrap_or(path)
-        .to_string()
-}
-
-/// The library folder holding `install` (an installed game's folder): the
-/// one whose folder is the longest start of it.
-pub fn library_folder_of(folders: &[LibraryFolder], install: &std::path::Path) -> Option<usize> {
-    folders
-        .iter()
-        .enumerate()
-        .filter(|(_, f)| !f.path.trim().is_empty())
-        .map(|(i, f)| (i, crate::paths::expand_home(f.path.trim())))
-        .filter(|(_, root)| install.starts_with(root))
-        .max_by_key(|(_, root)| root.components().count())
-        .map(|(i, _)| i)
-}
-
-/// Whether a store's games get a folder of the store's own with
-/// `iroriInstallPerStore`: the stores Irori downloads games from.
-fn installs_per_store(runner: Runner) -> bool {
-    matches!(
-        runner,
-        Runner::Legendary
-            | Runner::Gog
-            | Runner::Nile
-            | Runner::Zoom
-            | Runner::Itch
-            | Runner::Xbox
-            | Runner::Recomp
-    )
 }

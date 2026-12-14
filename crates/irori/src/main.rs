@@ -110,9 +110,46 @@ fn isolate_mangohud_env() {
     }
 }
 
+/// Keep user XDG base directories inside `<APPIMAGE>.home` when running as an
+/// isolated Linux AppImage so neither Irori nor child tools (`umu-run`, Wine,
+/// Proton, `bwrap`) leak into the host home when the host exports `XDG_*`.
+/// Runtime and session variables (`XDG_RUNTIME_DIR`, `XDG_CURRENT_DESKTOP`,
+/// `XDG_SESSION_TYPE`) are never touched.
+#[cfg(target_os = "linux")]
+fn isolate_appimage_portable_xdg() {
+    let Some(portable_home) = irori_core::paths::appimage_portable_home() else {
+        return;
+    };
+    let portable_config = irori_core::paths::appimage_portable_config();
+    for (var, sub) in [
+        ("XDG_CONFIG_HOME", ".config"),
+        ("XDG_DATA_HOME", ".local/share"),
+        ("XDG_CACHE_HOME", ".cache"),
+        ("XDG_STATE_HOME", ".local/state"),
+    ] {
+        let Some(val) = std::env::var_os(var).filter(|v| !v.is_empty()) else {
+            continue;
+        };
+        let path = std::path::Path::new(&val);
+        let inside_home = path.starts_with(&portable_home);
+        let is_portable_cfg =
+            var == "XDG_CONFIG_HOME" && portable_config.as_deref().is_some_and(|c| path == c);
+        if !inside_home && !is_portable_cfg {
+            // SAFETY: Called at the very beginning of `main()` on the main thread
+            // before any secondary threads (Tokio, GPUI, tracing, IPC) are spawned.
+            unsafe {
+                std::env::set_var(var, portable_home.join(sub));
+            }
+        }
+    }
+}
+
 fn main() -> Result<()> {
     #[cfg(target_os = "linux")]
-    isolate_mangohud_env();
+    {
+        isolate_mangohud_env();
+        isolate_appimage_portable_xdg();
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     helpers::maybe_run(&args);
     allocator::init();
@@ -150,6 +187,7 @@ fn main() -> Result<()> {
             irori_secrets::skip_os_keyring();
         }
         init_logging(false);
+        irori_core::relocation::relocate_current();
         let code = headless::run(&args)?;
         std::process::exit(code);
     }
@@ -177,6 +215,7 @@ fn main() -> Result<()> {
     init_logging(true);
     crash::install();
     tracing::info!("Irori {} starting", env!("CARGO_PKG_VERSION"));
+    irori_core::relocation::relocate_current();
     limit_malloc_arenas();
     irori_secrets::use_os_keyring();
 

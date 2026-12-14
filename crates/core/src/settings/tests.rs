@@ -111,6 +111,10 @@ fn ember_keys_load_under_irori_names() {
     let app: AppSettings =
         serde_json::from_str(r#"{"emberItchIo": true, "emberEngine": "mgba"}"#).unwrap();
     assert!(app.itch_io);
+    assert!(!app.game_jolt);
+    assert!(app.game_jolt_include_followed);
+    assert!(app.game_jolt_include_playlists);
+    assert!(!app.game_jolt_show_browser_only);
     assert_eq!(serde_json::to_value(&app).unwrap()["iroriEngine"], "mgba");
 }
 
@@ -173,6 +177,10 @@ fn stores_can_install_in_folders_of_their_own() {
         "~/Games/Irori/Epic Games"
     );
     assert_eq!(app.install_folder(Runner::Itch), "~/Games/Irori/itch.io");
+    assert_eq!(
+        app.install_folder(Runner::GameJolt),
+        "~/Games/Irori/Game Jolt"
+    );
     assert_eq!(app.install_folder(Runner::Recomp), "~/Games/Irori/Recomp");
     // Games Irori doesn't download keep the folder itself.
     assert_eq!(app.install_folder(Runner::Sideload), "~/Games/Irori/");
@@ -303,6 +311,18 @@ fn steam_local_defaults_on_for_legacy_configs_and_round_trips() {
     assert!(!off.steam_local);
     let serialized = serde_json::to_string(&off).expect("serializes");
     assert!(serialized.contains(r#""iroriSteamLocal":false"#));
+}
+
+#[test]
+fn steam_silent_launch_defaults_on_and_round_trips() {
+    assert!(AppSettings::default().steam_silent_launch);
+    let legacy: AppSettings = serde_json::from_str("{}").expect("empty config parses");
+    assert!(legacy.steam_silent_launch);
+    let off: AppSettings = serde_json::from_str(r#"{"iroriSteamSilentLaunch":false}"#)
+        .expect("steam_silent_launch parses");
+    assert!(!off.steam_silent_launch);
+    let serialized = serde_json::to_string(&off).expect("serializes");
+    assert!(serialized.contains(r#""iroriSteamSilentLaunch":false"#));
 }
 
 #[test]
@@ -1281,4 +1301,57 @@ fn aurelia_steam_mode_round_trips_and_overrides() {
         let serialized = serde_json::to_value(&effective).unwrap();
         assert_eq!(serialized["iroriAureliaSteamMode"], serde_json::json!(raw));
     }
+}
+
+#[test]
+fn ra_game_id_and_suppress_emulator_ra_osd_round_trip() {
+    let defaults = GameSettings::default();
+    assert_eq!(defaults.ra_game_id, None);
+    let parsed: GameSettings = serde_json::from_str("{}").unwrap();
+    assert_eq!(parsed.ra_game_id, None);
+
+    let mut ov = GameSettingsOverrides::default();
+    assert_eq!(ov.ra_game_id(), None);
+    ov.set_ra_game_id(Some(0));
+    assert_eq!(ov.ra_game_id(), None);
+    assert!(!ov.is_overridden(RA_GAME_ID_KEY));
+
+    ov.set_ra_game_id(Some(14402));
+    assert_eq!(ov.ra_game_id(), Some(14402));
+    let effective = ov.apply(&defaults);
+    assert_eq!(effective.ra_game_id, Some(14402));
+    let serialized = serde_json::to_value(&effective).unwrap();
+    assert_eq!(serialized[RA_GAME_ID_KEY], serde_json::json!(14402));
+    let diff = GameSettingsOverrides::diff(&defaults, &effective);
+    assert_eq!(diff.ra_game_id(), Some(14402));
+
+    ov.set_ra_game_id(None);
+    assert_eq!(ov.ra_game_id(), None);
+    assert_eq!(ov.apply(&defaults).ra_game_id, None);
+
+    let app_default = AppSettings::default();
+    assert!(!app_default.suppress_emulator_ra_osd);
+    let from_empty: AppSettings = serde_json::from_str("{}").unwrap();
+    assert!(!from_empty.suppress_emulator_ra_osd);
+    let enabled: AppSettings =
+        serde_json::from_str(r#"{"iroriSuppressEmulatorRaOsd": true}"#).unwrap();
+    assert!(enabled.suppress_emulator_ra_osd);
+    let json = serde_json::to_value(&enabled).unwrap();
+    assert_eq!(json["iroriSuppressEmulatorRaOsd"], Value::Bool(true));
+}
+
+#[test]
+fn default_folders_use_portable_root_when_present() {
+    let home = std::path::Path::new("/home/user");
+    let dl = std::path::PathBuf::from("/home/user/Downloads");
+    let portable = std::path::PathBuf::from("/portable/Irori");
+
+    let (games, extras) = super::app::types::default_folders_for(home, Some(dl.clone()), None);
+    assert_eq!(games, home.join("Games").join("Irori"));
+    assert_eq!(extras, dl.join("Irori"));
+
+    let (p_games, p_extras) =
+        super::app::types::default_folders_for(home, Some(dl), Some(portable.clone()));
+    assert_eq!(p_games, portable.join("Games"));
+    assert_eq!(p_extras, portable.join("Downloads"));
 }

@@ -958,6 +958,7 @@ mod env_tests {
             Runner::Nile,
             Runner::Zoom,
             Runner::Itch,
+            Runner::GameJolt,
             Runner::Xbox,
             Runner::Sideload,
             Runner::Recomp,

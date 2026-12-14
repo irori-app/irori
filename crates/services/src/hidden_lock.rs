@@ -1,12 +1,13 @@
 //! A PIN in front of hidden games.
 //!
-//! Hiding a game only takes it out of the library's usual view; anyone at
-//! the computer can show hidden games again. With a PIN set, hidden games
-//! stay out of every place that lists games until the PIN is entered: the
-//! library (its Filters, search and suggestions), Big Picture, the command
-//! palette, the stats page, the command line (`irori list`), Sunshine's
-//! applications and Discord's "Playing". Entering it unlocks them until
-//! Irori quits or the user locks them again.
+//! Hiding a game takes it out of the library's usual view, the system tray,
+//! Sunshine's applications and `irori list`, though anyone at the computer
+//! can still show hidden games again in the app. With a PIN set, hidden games
+//! stay locked out of every place that could reveal them until the PIN is
+//! entered: the library (its Filters, search and suggestions), Big Picture,
+//! the command palette, the stats page, Steam shortcut sync and Discord's
+//! "Playing". Entering it unlocks them until Irori quits or the user locks
+//! them again.
 //!
 //! This is a privacy screen, not encryption: the games' files and Irori's
 //! own data are untouched. The PIN is kept as a salted, stretched SHA-256

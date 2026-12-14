@@ -360,7 +360,8 @@ impl BigPictureView {
                     let lib = models(cx).library.read(cx);
                     (lib.snapshot.clone(), lib.user.clone())
                 };
-                let options = self.show_options(&snapshot, &user);
+                let achievements = irori_ui::backend(cx).cached_achievement_index();
+                let options = self.show_options(&snapshot, &user, &achievements);
                 let filter = &mut self.library.filter;
                 filter.show = cycle(&options, filter.show);
             }
@@ -449,7 +450,9 @@ impl BigPictureView {
                 };
                 page.pane_tab = page.pane_tab.step(step);
                 page.ach_ix = 0;
-                page.ach_scroll.scroll_to_item(0);
+                page.sync_ach_cache();
+                page.ach_scroll
+                    .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
                 cx.notify();
             }
             return;

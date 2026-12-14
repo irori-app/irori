@@ -729,7 +729,7 @@ impl BigPictureView {
                     if let Some(page) = &mut this.page
                         && page.id == id
                     {
-                        page.extras = extras;
+                        page.set_extras(extras);
                         let new_ix = prev_row.and_then(|prev| {
                             let game = this.page_game(cx)?;
                             this.current_page_rows(&game, cx)

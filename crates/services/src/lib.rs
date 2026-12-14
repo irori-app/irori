@@ -22,6 +22,7 @@ pub mod bluetooth;
 pub mod capture;
 pub mod category_file;
 pub mod copies;
+mod debrid;
 mod discord;
 pub mod displays;
 mod download_power;
@@ -189,7 +190,8 @@ pub use self_update::SelfUpdateChannel;
 pub use sessions::Session;
 pub use settings::SettingsService;
 pub use smart_categories::{
-    CategoryIndex, CategoryLook, CategoryRef, Condition, HltbTimes, Match, Rule, SmartCategory,
+    AchievementStatus, CategoryIndex, CategoryLook, CategoryRef, Condition, HltbTimes, Match, Rule,
+    SmartCategory, is_retroachievements_supported_system,
 };
 pub use status::StatusRegistry;
 pub use steam_launch_compose::compose_steam_launch_line;
@@ -207,9 +209,9 @@ pub use updates::{
 };
 pub use userdata::{BulkSnapshot, UserData, UserDataService};
 pub use web_downloads::{
-    Aria2Status, DownloadSource, PostAction, SideloadBridge, SideloadCandidate, TorrentFileEntry,
-    TorrentPreview, WebDownload, WebDownloadId, WebDownloadKind, WebDownloadRequest,
-    WebDownloadSnapshot, WebDownloadState,
+    Aria2Status, DebridAccountInfo, DownloadSource, PostAction, SideloadBridge, SideloadCandidate,
+    TorrentFileEntry, TorrentPreview, WebDownload, WebDownloadId, WebDownloadKind,
+    WebDownloadRequest, WebDownloadSnapshot, WebDownloadState, WebDownloadTransport,
 };
 pub use windows_files::{can_open_windows_files_by_default, opens_windows_files};
 pub use windows_sandbox::SandboxStatus as WindowsSandboxStatus;
@@ -289,6 +291,8 @@ pub struct Inner {
     /// Per-prefix async locks so concurrent preparations never race on the
     /// same Wine prefix / wineserver.
     prefix_locks: Mutex<std::collections::HashMap<std::path::PathBuf, Arc<tokio::sync::Mutex<()>>>>,
+    /// Per-config serialization and debounced coalescing for live MangoHud updates.
+    mangohud_sync: mangohud::LiveSyncCoordinator,
     /// Games currently running [`Backend::prepare_game`], notified when done so
     /// a `Play` click can wait and launch automatically ("Start when ready").
     preparing: Mutex<std::collections::HashMap<irori_core::GameId, Arc<Notify>>>,
@@ -371,6 +375,7 @@ pub struct Inner {
     last_refresh_rev: std::sync::atomic::AtomicU64,
     github: github::GithubState,
     steamgrid: steamgrid::SteamGridState,
+    debrid: debrid::DebridState,
     /// Unix timestamp (seconds) of the most recent external-client install,
     /// uninstall, or verify action (`0` when none is pending). Enables a
     /// lock-free fast path on window activation.
@@ -483,6 +488,7 @@ impl Backend {
             sideload_bridge: RwLock::new(None),
             running: Mutex::new(BTreeMap::new()),
             prefix_locks: Mutex::new(std::collections::HashMap::new()),
+            mangohud_sync: mangohud::LiveSyncCoordinator::default(),
             preparing: Mutex::new(std::collections::HashMap::new()),
             last_prepare_reports: Mutex::new(std::collections::HashMap::new()),
             open_sessions: tokio::sync::watch::Sender::new(0),
@@ -520,6 +526,7 @@ impl Backend {
             last_refresh_rev: std::sync::atomic::AtomicU64::new(0),
             github: Default::default(),
             steamgrid: Default::default(),
+            debrid: Default::default(),
             last_client_action_at: std::sync::atomic::AtomicU64::new(0),
             last_client_rescan_at: std::sync::atomic::AtomicU64::new(0),
             recent_client_actions: Mutex::new(BTreeMap::new()),
@@ -956,6 +963,8 @@ impl Backend {
                                 w.state,
                                 WebDownloadState::Queued
                                     | WebDownloadState::FetchingMetadata
+                                    | WebDownloadState::CloudResolving
+                                    | WebDownloadState::CloudCaching
                                     | WebDownloadState::Running
                             )
                     })

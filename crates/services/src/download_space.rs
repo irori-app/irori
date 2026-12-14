@@ -99,6 +99,8 @@ pub(crate) fn web_queue_needs(active: &[WebDownload]) -> Vec<(PathBuf, u64)> {
                 item.state,
                 WebDownloadState::Queued
                     | WebDownloadState::FetchingMetadata
+                    | WebDownloadState::CloudResolving
+                    | WebDownloadState::CloudCaching
                     | WebDownloadState::Running
                     | WebDownloadState::Paused
             ) {

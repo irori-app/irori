@@ -591,6 +591,7 @@ impl HudPanel {
         let [gpu_dot, cpu_dot, fps_dot, runtime_dot] = self.display.band_dots;
 
         let set_gpu = |p: &mut irori_core::MangoHudProfile, on: bool| {
+            let before = p.custom_snapshot();
             p.gpu_stats = on;
             p.gpu_temp = on;
             p.gpu_junction_temp = on;
@@ -600,18 +601,24 @@ impl HudPanel {
             p.gpu_power = on;
             p.gpu_fan = on;
             p.vram = on;
-            p.mark_custom();
+            if p.custom_snapshot() != before {
+                p.mark_custom();
+            }
         };
         let set_cpu = |p: &mut irori_core::MangoHudProfile, on: bool| {
+            let before = p.custom_snapshot();
             p.cpu_stats = on;
             p.core_load = on;
             p.cpu_temp = on;
             p.cpu_mhz = on;
             p.cpu_power = on;
             p.ram = on;
-            p.mark_custom();
+            if p.custom_snapshot() != before {
+                p.mark_custom();
+            }
         };
         let set_fps = |p: &mut irori_core::MangoHudProfile, on: bool| {
+            let before = p.custom_snapshot();
             p.fps = on;
             p.fps_avg = on;
             p.fps_1_low = on;
@@ -620,9 +627,12 @@ impl HudPanel {
             p.frame_timing = on;
             p.histogram = on;
             p.present_mode = on;
-            p.mark_custom();
+            if p.custom_snapshot() != before {
+                p.mark_custom();
+            }
         };
         let set_runtime = move |p: &mut irori_core::MangoHudProfile, on: bool| {
+            let before = p.custom_snapshot();
             p.resolution = on;
             p.refresh_rate = on;
             if show_wine || !on {
@@ -637,7 +647,9 @@ impl HudPanel {
                 p.device_battery = on;
             }
             p.gamepad_battery = on;
-            p.mark_custom();
+            if p.custom_snapshot() != before {
+                p.mark_custom();
+            }
         };
 
         let gpu_band = band(

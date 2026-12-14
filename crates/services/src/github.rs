@@ -65,6 +65,7 @@ impl Backend {
     pub(crate) async fn preload_optional_secrets(&self) {
         self.preload_steamgrid_key().await;
         self.preload_github_token().await;
+        self.preload_debrid_keys().await;
     }
 
     /// Preload the GitHub API token in the background strictly when

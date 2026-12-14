@@ -35,6 +35,7 @@ irori-emulation.workspace = true
 irori-launchers.workspace = true
 irori-steam.workspace = true
 irori-itch.workspace = true
+irori-gamejolt.workspace = true
 irori-xbox.workspace = true
 irori-recomp.workspace = true
 irori-psn.workspace = true

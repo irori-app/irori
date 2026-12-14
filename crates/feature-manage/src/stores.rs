@@ -55,6 +55,10 @@ pub(crate) fn store_site(runner: Runner) -> Option<StoreSite> {
             url: "https://itch.io/",
             blurb: t("manage.stores.blurb.itch"),
         },
+        Runner::GameJolt => StoreSite {
+            url: "https://gamejolt.com/",
+            blurb: t("manage.stores.blurb.gamejolt"),
+        },
         Runner::Xbox => StoreSite {
             url: "https://www.xbox.com/games/store",
             blurb: t("manage.stores.blurb.xbox"),

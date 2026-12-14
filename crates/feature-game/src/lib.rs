@@ -38,6 +38,7 @@ mod page;
 mod play_with;
 mod playtime_edit;
 mod prepare_sheet;
+mod ra_link;
 mod recomp_setup;
 mod redmod;
 mod save_snapshots;
@@ -80,6 +81,7 @@ pub use page::{
 pub use play_with::open_play_with_dialog;
 pub use playtime_edit::open_playtime_dialog;
 pub use prepare_sheet::{open_bundled_redists_sheet, open_prepare_result_sheet};
+pub use ra_link::open_ra_link_dialog;
 pub use recomp_setup::{
     install_recomp_store, intercept_before_launch as before_recomp_launch,
     resolve_launch_error as resolve_recomp_launch_error,

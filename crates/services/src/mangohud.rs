@@ -8,11 +8,120 @@
 pub mod install;
 
 pub use self::install::{MangoHudInstallMethod, MangoHudInstallPlan};
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
 use anyhow::{Context as _, Result};
 use irori_core::GameId;
 pub use irori_runtime::mangohud::MangoState;
+use parking_lot::Mutex;
+use tokio::sync::Notify;
 
 use crate::Backend;
+
+/// Default debounce window for UI-triggered live MangoHud updates.
+/// Fast enough to feel responsive while collapsing rapid clicks and slider
+/// drags into a single `inotify` reload.
+const LIVE_SYNC_DEBOUNCE: Duration = Duration::from_millis(250);
+
+enum PendingSyncJob {
+    Raw(LiveMangoHudSync),
+    Global {
+        fps_limit_update: Option<Option<u32>>,
+        no_display_update: Option<bool>,
+    },
+    PerGame {
+        id: GameId,
+        profile: Box<irori_core::MangoHudProfile>,
+        fps_limit_update: Option<Option<u32>>,
+        no_display_update: Option<bool>,
+    },
+}
+
+impl PendingSyncJob {
+    fn merge_over(self, previous: Option<Self>) -> Self {
+        let Some(prev) = previous else {
+            return self;
+        };
+        let (prev_fps, prev_no_display) = match prev {
+            Self::Raw(s) => (s.fps_limit_update, s.no_display_update),
+            Self::Global {
+                fps_limit_update,
+                no_display_update,
+            }
+            | Self::PerGame {
+                fps_limit_update,
+                no_display_update,
+                ..
+            } => (fps_limit_update, no_display_update),
+        };
+        match self {
+            Self::Raw(mut s) => {
+                s.fps_limit_update = s.fps_limit_update.or(prev_fps);
+                s.no_display_update = s.no_display_update.or(prev_no_display);
+                Self::Raw(s)
+            }
+            Self::Global {
+                fps_limit_update,
+                no_display_update,
+            } => Self::Global {
+                fps_limit_update: fps_limit_update.or(prev_fps),
+                no_display_update: no_display_update.or(prev_no_display),
+            },
+            Self::PerGame {
+                id,
+                profile,
+                fps_limit_update,
+                no_display_update,
+            } => Self::PerGame {
+                id,
+                profile,
+                fps_limit_update: fps_limit_update.or(prev_fps),
+                no_display_update: no_display_update.or(prev_no_display),
+            },
+        }
+    }
+}
+
+#[derive(Default)]
+struct PendingSlotState {
+    job: Option<PendingSyncJob>,
+    generation: u64,
+    worker_running: bool,
+}
+
+#[derive(Default)]
+struct PendingSlot {
+    state: Mutex<PendingSlotState>,
+    wake: Notify,
+}
+
+/// Serializes writes per MangoHud config stem and coalesces rapid UI edits
+/// behind a short event-driven debounce window.
+#[derive(Default)]
+pub(crate) struct LiveSyncCoordinator {
+    locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    pending: Mutex<HashMap<String, Arc<PendingSlot>>>,
+}
+
+impl LiveSyncCoordinator {
+    fn lock_handle(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
+        self.locks
+            .lock()
+            .entry(key.to_string())
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+            .clone()
+    }
+
+    fn slot(&self, key: &str) -> Arc<PendingSlot> {
+        self.pending
+            .lock()
+            .entry(key.to_string())
+            .or_insert_with(|| Arc::new(PendingSlot::default()))
+            .clone()
+    }
+}
 
 /// Live MangoHud configuration payload written from Settings so Steam games,
 /// external launchers, gamescope and running Irori-launched sessions all reload
@@ -152,18 +261,99 @@ impl Backend {
         Ok(next)
     }
 
+    /// Propagate updated shared `[preset 5]` / `[preset 6]` definitions to
+    /// sibling per-game `*_presets.conf` sidecars on disk (excluding `preview`),
+    /// poking each sibling `.conf` in place only when its presets file changed
+    /// so running Steam games pick up edits to the shared custom slots live.
+    async fn propagate_shared_presets(&self, skip_conf_name: &str, presets_body: &str) {
+        if skip_conf_name == "preview" {
+            return;
+        }
+        let paths = irori_core::Paths::get();
+        let dir = paths.mangohud_dir();
+        let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
+            return;
+        };
+        let mut stems = Vec::new();
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let name = entry.file_name();
+            let Some(name_str) = name.to_str() else {
+                continue;
+            };
+            let Some(stem) = name_str.strip_suffix("_presets.conf") else {
+                continue;
+            };
+            if stem == "preview" || stem == skip_conf_name {
+                continue;
+            }
+            stems.push(stem.to_string());
+        }
+        for stem in stems {
+            let lock = self.mangohud_sync.lock_handle(&stem);
+            let _guard = lock.lock().await;
+            let presets_path = paths.mangohud_presets_file(&stem);
+            match irori_runtime::hud::write_config_live_if_changed(
+                &presets_path,
+                presets_body,
+                false,
+            )
+            .await
+            {
+                Ok(true) => {
+                    let conf_path = paths.mangohud_config_file(&stem);
+                    if let Ok(existing_conf) = tokio::fs::read_to_string(&conf_path).await
+                        && let Err(err) = irori_runtime::hud::write_config_live_if_changed(
+                            &conf_path,
+                            &existing_conf,
+                            true,
+                        )
+                        .await
+                    {
+                        tracing::warn!("notifying MangoHud sidecar {stem}: {err:#}");
+                    }
+                }
+                Ok(false) => {}
+                Err(err) => {
+                    tracing::warn!("propagating shared MangoHud presets to {stem}: {err:#}");
+                }
+            }
+        }
+    }
+
     /// Write `<data>/mangohud/<conf_name>_presets.conf` and `<conf_name>.conf`
     /// in place and mirror the updated base config into any running game
-    /// sessions sourced from `conf_name`.
+    /// sessions sourced from `conf_name`. Serialized per `conf_name` so
+    /// concurrent writes never interleave on disk.
     pub async fn sync_live_mangohud(&self, sync: LiveMangoHudSync) -> Result<()> {
-        let paths = irori_core::Paths::get();
-        let presets_path = paths.mangohud_presets_file(&sync.conf_name);
-        let conf_path = paths.mangohud_config_file(&sync.conf_name);
+        let presets_changed = {
+            let lock = self.mangohud_sync.lock_handle(&sync.conf_name);
+            let _guard = lock.lock().await;
 
-        // Write presets before config so MangoHud's IN_MODIFY reload on the
-        // config file always reads the updated preset definitions at once.
-        irori_runtime::hud::write_config_live(&presets_path, &sync.presets_body).await?;
-        irori_runtime::hud::write_config_live(&conf_path, &sync.config_body).await?;
+            let paths = irori_core::Paths::get();
+            let presets_path = paths.mangohud_presets_file(&sync.conf_name);
+            let conf_path = paths.mangohud_config_file(&sync.conf_name);
+
+            // Write presets before config so MangoHud's IN_MODIFY reload on the
+            // config file always reads the updated preset definitions at once.
+            let presets_changed = irori_runtime::hud::write_config_live_if_changed(
+                &presets_path,
+                &sync.presets_body,
+                false,
+            )
+            .await?;
+            irori_runtime::hud::write_config_live_if_changed(
+                &conf_path,
+                &sync.config_body,
+                presets_changed,
+            )
+            .await?;
+            presets_changed
+        };
+
+        if presets_changed {
+            self.propagate_shared_presets(&sync.conf_name, &sync.presets_body)
+                .await;
+        }
 
         let running = self.running_games();
         if running.is_empty() {
@@ -191,6 +381,7 @@ impl Backend {
                     &base_config,
                     effective_fps,
                     no_display_update,
+                    presets_changed,
                 ) {
                     tracing::warn!("updating live MangoHud session for {id}: {err:#}");
                 }
@@ -233,11 +424,32 @@ impl Backend {
         let ctx = irori_runtime::hud::mangohud_conf::ConfRenderContext::default();
         let config_body = irori_runtime::hud::mangohud_conf::render_mangohud_conf(profile, &ctx);
         let presets_body = irori_runtime::hud::mangohud_conf::render_mangohud_presets(profile);
-        let paths = irori_core::Paths::get();
-        let presets_path = paths.mangohud_presets_file(&conf_name);
-        let conf_path = paths.mangohud_config_file(&conf_name);
-        irori_runtime::hud::write_config_live(&presets_path, &presets_body).await?;
-        irori_runtime::hud::write_config_live(&conf_path, &config_body).await?;
+        let presets_changed = {
+            let lock = self.mangohud_sync.lock_handle(&conf_name);
+            let _guard = lock.lock().await;
+
+            let paths = irori_core::Paths::get();
+            let presets_path = paths.mangohud_presets_file(&conf_name);
+            let conf_path = paths.mangohud_config_file(&conf_name);
+            let presets_changed = irori_runtime::hud::write_config_live_if_changed(
+                &presets_path,
+                &presets_body,
+                false,
+            )
+            .await?;
+            irori_runtime::hud::write_config_live_if_changed(
+                &conf_path,
+                &config_body,
+                presets_changed,
+            )
+            .await?;
+            presets_changed
+        };
+
+        if presets_changed {
+            self.propagate_shared_presets(&conf_name, &presets_body)
+                .await;
+        }
 
         let source_name = irori_core::hud::sanitize_game_id_for_filename(&conf_name);
         let target_id = id.clone();
@@ -253,6 +465,7 @@ impl Backend {
                 &base_config,
                 effective_fps,
                 no_display_update,
+                presets_changed,
             ) {
                 tracing::warn!("updating live MangoHud session for {target_id}: {err:#}");
             }
@@ -261,224 +474,132 @@ impl Backend {
         .context("synchronizing running game MangoHud session")?;
         Ok(())
     }
+
+    /// Schedule a debounced, coalesced live MangoHud sync for UI edits so
+    /// rapid clicks and slider drags collapse into one `inotify` reload.
+    pub fn schedule_live_mangohud_sync(&self, sync: LiveMangoHudSync) {
+        let key = sync.conf_name.clone();
+        self.schedule_live_sync_job(key, PendingSyncJob::Raw(sync), LIVE_SYNC_DEBOUNCE);
+    }
+
+    /// Schedule a debounced, coalesced live reload of the global MangoHud
+    /// profile from `AppSettings`.
+    pub fn schedule_global_mangohud_live(
+        &self,
+        fps_limit_update: Option<Option<u32>>,
+        no_display_update: Option<bool>,
+    ) {
+        self.schedule_live_sync_job(
+            "global".into(),
+            PendingSyncJob::Global {
+                fps_limit_update,
+                no_display_update,
+            },
+            LIVE_SYNC_DEBOUNCE,
+        );
+    }
+
+    /// Schedule a debounced, coalesced live reload of a per-game MangoHud
+    /// profile.
+    pub fn schedule_game_mangohud_live(
+        &self,
+        id: GameId,
+        profile: irori_core::MangoHudProfile,
+        fps_limit_update: Option<Option<u32>>,
+        no_display_update: Option<bool>,
+    ) {
+        let key = format!("{}_{}", id.runner.id(), id.app_name);
+        self.schedule_live_sync_job(
+            key,
+            PendingSyncJob::PerGame {
+                id,
+                profile: Box::new(profile),
+                fps_limit_update,
+                no_display_update,
+            },
+            LIVE_SYNC_DEBOUNCE,
+        );
+    }
+
+    fn schedule_live_sync_job(&self, key: String, job: PendingSyncJob, debounce: Duration) {
+        let slot = self.mangohud_sync.slot(&key);
+        let should_spawn = {
+            let mut state = slot.state.lock();
+            let prev = state.job.take();
+            state.job = Some(job.merge_over(prev));
+            state.generation = state.generation.wrapping_add(1);
+            if state.worker_running {
+                false
+            } else {
+                state.worker_running = true;
+                true
+            }
+        };
+        slot.wake.notify_one();
+        if !should_spawn {
+            return;
+        }
+        let backend = self.clone();
+        self.spawn(async move {
+            loop {
+                let generation = slot.state.lock().generation;
+                let sleep = tokio::time::sleep(debounce);
+                tokio::pin!(sleep);
+                tokio::select! {
+                    () = &mut sleep => {}
+                    () = slot.wake.notified() => continue,
+                }
+                let job = {
+                    let mut state = slot.state.lock();
+                    if state.generation != generation {
+                        continue;
+                    }
+                    match state.job.take() {
+                        Some(job) => job,
+                        None => {
+                            state.worker_running = false;
+                            break;
+                        }
+                    }
+                };
+                let res = match job {
+                    PendingSyncJob::Raw(sync) => backend.sync_live_mangohud(sync).await,
+                    PendingSyncJob::Global {
+                        fps_limit_update,
+                        no_display_update,
+                    } => {
+                        backend
+                            .sync_global_mangohud_live(fps_limit_update, no_display_update)
+                            .await
+                    }
+                    PendingSyncJob::PerGame {
+                        id,
+                        profile,
+                        fps_limit_update,
+                        no_display_update,
+                    } => {
+                        backend
+                            .sync_game_mangohud_live(
+                                &id,
+                                &profile,
+                                fps_limit_update,
+                                no_display_update,
+                            )
+                            .await
+                    }
+                };
+                if let Err(err) = res {
+                    tracing::warn!("writing live MangoHud config {key}: {err:#}");
+                }
+                let mut state = slot.state.lock();
+                if state.job.is_none() {
+                    state.worker_running = false;
+                    break;
+                }
+            }
+        });
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use std::time::Instant;
-
-    use irori_core::{Paths, Runner};
-
-    use super::*;
-    use crate::games::RunningGame;
-
-    #[tokio::test]
-    async fn sync_live_mangohud_updates_matching_running_sessions_in_place() {
-        static ROOT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
-        ROOT.get_or_init(|| {
-            let root = tempfile::tempdir().expect("temp dir").keep();
-            Paths::init(Paths::under(&root));
-            root
-        });
-        let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend");
-
-        let g_global = GameId::new(Runner::Gog, "sync_live_global_game");
-        let g_limited = GameId::new(Runner::Gog, "sync_live_other_limiter");
-        let g_custom = GameId::new(Runner::Gog, "sync_live_custom_game");
-
-        let seed = |id: &GameId, base: &str, state: MangoState, source: &str| {
-            let path = irori_runtime::mangohud::session_path(id);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(
-                &path,
-                irori_runtime::mangohud::session_config_with_source(base, state, Some(source)),
-            )
-            .unwrap();
-            path
-        };
-
-        let global_path = seed(
-            &g_global,
-            "legacy_layout=false\npreset=3,4,1,2\n",
-            MangoState {
-                visible: true,
-                fps_limit: Some(60),
-                limits: true,
-            },
-            "global",
-        );
-        let other_limiter_path = seed(
-            &g_limited,
-            "legacy_layout=false\npreset=3,4,1,2\n",
-            MangoState {
-                visible: false,
-                fps_limit: None,
-                limits: false,
-            },
-            "global",
-        );
-        let custom_path = seed(
-            &g_custom,
-            "legacy_layout=false\npreset=2,3,4,1\n",
-            MangoState {
-                visible: true,
-                fps_limit: Some(90),
-                limits: true,
-            },
-            "gog_sync_live_custom_game",
-        );
-
-        #[cfg(unix)]
-        let inode_before = {
-            use std::os::unix::fs::MetadataExt as _;
-            std::fs::metadata(&global_path).unwrap().ino()
-        };
-
-        {
-            let mut running = backend.running.lock();
-            for id in [&g_global, &g_limited, &g_custom] {
-                running.insert(
-                    id.clone(),
-                    RunningGame {
-                        pid: 1,
-                        started: Instant::now(),
-                        stopping: false,
-                        watch: None,
-                        sandbox: None,
-                        sandbox_job: None,
-                        handoff: None,
-                        wine_prefix: None,
-                        background: Default::default(),
-                    },
-                );
-            }
-        }
-
-        backend
-            .sync_live_mangohud(LiveMangoHudSync {
-                conf_name: "global".into(),
-                config_body: "legacy_layout=false\npreset=5,1,2,3,4\ntoggle_preset=Shift_L+F9\n"
-                    .into(),
-                presets_body: "[preset 1]\nfps_only=1\n".into(),
-                fps_limit_update: Some(Some(120)),
-                no_display_update: None,
-            })
-            .await
-            .unwrap();
-
-        let paths = Paths::get();
-        assert_eq!(
-            std::fs::read_to_string(paths.mangohud_presets_file("global")).unwrap(),
-            "[preset 1]\nfps_only=1\n"
-        );
-        assert!(
-            std::fs::read_to_string(paths.mangohud_config_file("global"))
-                .unwrap()
-                .contains("toggle_preset=Shift_L+F9")
-        );
-
-        // Matching session with MangoHud as limiter gets base config + new fps_limit, same inode.
-        let global_after = std::fs::read_to_string(&global_path).unwrap();
-        assert!(global_after.contains("preset=5,1,2,3,4"));
-        assert!(global_after.contains("toggle_preset=Shift_L+F9"));
-        assert_eq!(
-            irori_runtime::mangohud::parse_state(&global_after),
-            Some(MangoState {
-                visible: true,
-                fps_limit: Some(120),
-                limits: true,
-            })
-        );
-        assert_eq!(
-            irori_runtime::mangohud::parse_source(&global_after),
-            Some("global")
-        );
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt as _;
-            assert_eq!(
-                std::fs::metadata(&global_path).unwrap().ino(),
-                inode_before,
-                "in-place rewrite must preserve session inode for MangoHud inotify"
-            );
-        }
-
-        // Matching session with another limiter gets base config but keeps limits=false and visible=false.
-        let limited_after = std::fs::read_to_string(&other_limiter_path).unwrap();
-        assert!(limited_after.contains("preset=5,1,2,3,4"));
-        assert_eq!(
-            irori_runtime::mangohud::parse_state(&limited_after),
-            Some(MangoState {
-                visible: false,
-                fps_limit: None,
-                limits: false,
-            })
-        );
-
-        // Unrelated per-game custom session is untouched.
-        let custom_after = std::fs::read_to_string(&custom_path).unwrap();
-        assert!(custom_after.contains("preset=2,3,4,1"));
-        assert!(!custom_after.contains("toggle_preset=Shift_L+F9"));
-        assert_eq!(
-            irori_runtime::mangohud::parse_state(&custom_after),
-            Some(MangoState {
-                visible: true,
-                fps_limit: Some(90),
-                limits: true,
-            })
-        );
-
-        // Per-game live sync promotes a running global-sourced session in place.
-        let custom_profile = irori_core::MangoHudProfile {
-            fps_limit: Some(45),
-            ..Default::default()
-        };
-        backend
-            .sync_game_mangohud_live(&g_global, &custom_profile, Some(Some(45)), Some(false))
-            .await
-            .unwrap();
-        let promoted = std::fs::read_to_string(&global_path).unwrap();
-        assert_eq!(
-            irori_runtime::mangohud::parse_source(&promoted),
-            Some("gog_sync_live_global_game")
-        );
-        assert_eq!(
-            irori_runtime::mangohud::parse_state(&promoted),
-            Some(MangoState {
-                visible: true,
-                fps_limit: Some(45),
-                limits: true,
-            })
-        );
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt as _;
-            assert_eq!(std::fs::metadata(&global_path).unwrap().ino(), inode_before);
-        }
-
-        // Steam game without a runtime session file falls back to managed global.conf.
-        let steam_game = GameId::new(Runner::Steam, "1091500");
-        let steam_state = backend
-            .mangohud(&steam_game)
-            .await
-            .expect("Steam game falls back to global.conf");
-        assert!(steam_state.limits);
-        let updated_steam = backend
-            .set_mangohud(
-                &steam_game,
-                MangoState {
-                    visible: false,
-                    fps_limit: Some(72),
-                    limits: true,
-                },
-            )
-            .await
-            .unwrap();
-        assert_eq!(updated_steam.fps_limit, Some(72));
-        assert!(!updated_steam.visible);
-
-        for id in [&g_global, &g_limited, &g_custom] {
-            irori_runtime::mangohud::remove_session(id);
-        }
-    }
-}
+mod tests;

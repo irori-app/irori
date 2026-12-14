@@ -1,9 +1,9 @@
 use super::options::{NEEDS_AUTO_EXTRACT, NEEDS_BITTORRENT};
 use super::types::{
     CustomKind,
-    FieldKind::{Custom, Text, Toggle},
+    FieldKind::{Custom, Panel, Text, Toggle},
     FieldSection::General,
-    FieldSpec, TextKind, app,
+    FieldSpec, PanelKind, TextKind, app,
 };
 
 pub(super) const FIELDS: &[FieldSpec] = &[
@@ -62,6 +62,24 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     )
     .tooltip("settings.field.web_auto_add.tip")
     .keywords(&["library", "sideload", "add", "portable", "game", "play"]),
+    app(
+        "panel.web-debrid",
+        "settings.field.panel_web_debrid.label",
+        General,
+        "settings.group.web_downloads",
+        Panel(PanelKind::WebDebrid),
+    )
+    .tooltip("settings.field.panel_web_debrid.tip")
+    .keywords(&[
+        "debrid",
+        "real-debrid",
+        "torbox",
+        "alldebrid",
+        "cloud",
+        "torrent",
+        "magnet",
+        "api key",
+    ]),
     app(
         "iroriWebDownloads.bittorrent",
         "settings.field.web_bittorrent.label",

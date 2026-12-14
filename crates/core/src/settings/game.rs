@@ -516,6 +516,10 @@ pub struct GameSettings {
     /// Per game only. Irori-only.
     #[serde(rename = "iroriAureliaSteamMode", default)]
     pub aurelia_steam_mode: AureliaSteamMode,
+    /// RetroAchievements game id when the user manually linked an emulated
+    /// game, bypassing ROM hash lookup. Per game only. Irori-only.
+    #[serde(rename = "iroriRaGameId", default)]
+    pub ra_game_id: Option<u64>,
 }
 
 fn default_prefix_profile() -> String {
@@ -745,6 +749,7 @@ impl Default for GameSettings {
             controller_profile: String::new(),
             prefix_profile: default_prefix_profile(),
             aurelia_steam_mode: AureliaSteamMode::Auto,
+            ra_game_id: None,
         }
     }
 }

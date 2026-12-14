@@ -4,6 +4,7 @@
 //! Options bar.
 
 mod afmf_card;
+mod cadence;
 mod hero;
 mod logos;
 mod lsfg_card;
@@ -17,10 +18,11 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Div, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Window, div, rems,
+    AnyElement, App, Context, Div, ElementId, Entity, EventEmitter, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div, rems,
 };
 use irori_core::{AfmfSettings, FrameGenLayer, GameId, LAYER_LSFG_VK, LAYER_MAKO, LsfgSettings};
+use irori_reshade::FgOutput;
 use irori_runtime::frame_gen_install::{FrameGenTool, install_frame_gen_layer};
 use irori_runtime::graphics::HostGraphics;
 use irori_ui::backend;
@@ -29,9 +31,21 @@ use irori_ui::style::caption;
 use irori_ui::surface::hairline_color;
 
 pub(crate) use self::logos::drop_cached_logos;
+use crate::optiscaler::OptiscalerPanel;
 use crate::widgets::{
     SegmentedOption, capsule_choice, disclosure_row, group_panel, label_with_tooltip,
 };
+
+/// Emitted when the user clicks the cross-tab shortcut to open `OptiScaler`
+/// directly on its `Frame generation` lane.
+pub(crate) struct OpenOptiscalerFgRequested;
+
+/// Status dot shown on the `Frame gen` sidebar item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FrameGenDot {
+    Active,
+    Warning,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Method {
@@ -44,20 +58,50 @@ pub(super) enum Method {
 
 pub struct FrameGenPanel {
     id: GameId,
+    optiscaler: Option<Entity<OptiscalerPanel>>,
     graphics: Option<Arc<HostGraphics>>,
     probed: bool,
     pub(super) installing: Option<FrameGenTool>,
     pub(super) advanced_open: bool,
 }
 
+impl EventEmitter<OpenOptiscalerFgRequested> for FrameGenPanel {}
+
 impl FrameGenPanel {
     pub fn new(id: GameId) -> Self {
         Self {
             id,
+            optiscaler: None,
             graphics: None,
             probed: false,
             installing: None,
             advanced_open: false,
+        }
+    }
+
+    pub(crate) fn with_optiscaler(mut self, optiscaler: Option<Entity<OptiscalerPanel>>) -> Self {
+        self.optiscaler = optiscaler;
+        self
+    }
+
+    pub(super) fn optiscaler_fg_conflict(&self, method: Method, cx: &App) -> Option<FgOutput> {
+        if method == Method::None {
+            return None;
+        }
+        self.optiscaler.as_ref()?.read(cx).active_fg_output()
+    }
+
+    pub(crate) fn sidebar_dot(&self, cx: &App) -> Option<FrameGenDot> {
+        let method = self.current_method_app(cx);
+        if method == Method::None {
+            return None;
+        }
+        if self.optiscaler_fg_conflict(method, cx).is_some() {
+            return Some(FrameGenDot::Warning);
+        }
+        match self.method_ready(method) {
+            Some(false) => Some(FrameGenDot::Warning),
+            _ => Some(FrameGenDot::Active),
         }
     }
 
@@ -503,6 +547,7 @@ impl Render for FrameGenPanel {
 
         let is_bento = matches!(method, Method::Mako | Method::Afmf);
         let max_w = if is_bento { rems(72.) } else { rems(52.) };
+        let hard_blocked = self.is_hardware_blocked(method);
 
         let body: Option<AnyElement> = match method {
             Method::None => None,
@@ -517,9 +562,19 @@ impl Render for FrameGenPanel {
             .w_full()
             .max_w(max_w)
             .min_w_0()
-            .gap_3p5()
-            .child(self.render_hero_card(method, &lsfg, &afmf, smooth_queue, cx))
-            .children(body)
+            .gap_4()
+            .child(self.render_engine_tiles(method, cx))
+            .children(self.render_optifg_conflict_banner(method, cx))
+            .children(self.render_blocker_banner(method, cx))
+            .child(self.render_summary_card(method, &lsfg, &afmf, smooth_queue, cx))
+            .when_some(body, |col, content| {
+                col.child(
+                    div()
+                        .w_full()
+                        .when(hard_blocked, |d| d.opacity(0.45))
+                        .child(content),
+                )
+            })
             .into_any_element()
     }
 }

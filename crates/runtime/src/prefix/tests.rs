@@ -712,3 +712,69 @@ async fn create_game_prefix_initializes_idempotently_and_rejects_traversal() {
             .is_err()
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn repair_relocated_prefix_links_fixes_pfx_drive_c_and_user_folders() {
+    let tmp = tempfile::tempdir().unwrap();
+    let old_home = tmp.path().join("Downloads/Irori.AppImage.home");
+    let new_home = tmp.path().join("Documents/Irori.AppImage.home");
+    let prefix = new_home.join("Games/Irori/Prefixes/Hades");
+
+    std::fs::create_dir_all(prefix.join("dosdevices")).unwrap();
+    std::fs::create_dir_all(prefix.join("drive_c/users/steamuser")).unwrap();
+    std::fs::write(prefix.join("system.reg"), b"").unwrap();
+
+    // 1. Stale absolute `pfx` symlink pointing to the old prefix path.
+    let old_prefix = old_home.join("Games/Irori/Prefixes/Hades");
+    std::os::unix::fs::symlink(&old_prefix, prefix.join("pfx")).unwrap();
+    // 2. Dangling absolute `dosdevices/c:` symlink.
+    std::os::unix::fs::symlink(old_prefix.join("drive_c"), prefix.join("dosdevices/c:")).unwrap();
+    // 3. Wine user folder symlink into old home vs unrelated external folder.
+    let external = tmp.path().join("external/docs");
+    std::fs::create_dir_all(&external).unwrap();
+    std::os::unix::fs::symlink(
+        old_home.join("Documents"),
+        prefix.join("drive_c/users/steamuser/Documents"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&external, prefix.join("drive_c/users/steamuser/Music")).unwrap();
+
+    let prev = vec![old_home.to_string_lossy().into_owned()];
+    let cur = new_home.to_string_lossy().into_owned();
+    super::relocate::repair_prefix_links_with(&prefix, |p| {
+        irori_core::relocation::remap_home_path_with(p, &prev, &cur, false)
+    });
+
+    assert_eq!(
+        std::fs::read_link(prefix.join("pfx")).unwrap(),
+        Path::new(".")
+    );
+    assert_eq!(
+        std::fs::read_link(prefix.join("dosdevices/c:")).unwrap(),
+        Path::new("../drive_c")
+    );
+    let repointed_docs =
+        std::fs::read_link(prefix.join("drive_c/users/steamuser/Documents")).unwrap();
+    assert_eq!(repointed_docs, new_home.join("Documents"));
+    assert!(repointed_docs.is_dir());
+    assert_eq!(
+        std::fs::read_link(prefix.join("drive_c/users/steamuser/Music")).unwrap(),
+        external,
+        "external symlinks outside previous homes must stay untouched"
+    );
+
+    // After repair, direct Proton sees the prefix as valid (`pfx -> .`).
+    let wc = WineContext::new(
+        WineInstallation {
+            bin: "/opt/proton/proton".into(),
+            name: "Proton".into(),
+            kind: WineKind::Proton,
+            ..Default::default()
+        },
+        prefix,
+        false,
+        PathBuf::new(),
+    );
+    check_layout(&wc).unwrap();
+}

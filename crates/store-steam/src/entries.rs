@@ -16,7 +16,7 @@ use crate::scan::{InstalledApp, LocalArt};
 
 /// Fixed art addresses. Only older apps have their art there: newer ones
 /// keep it under hashed addresses that Steam's cache or store name.
-const STEAM_CDN: &str = "https://cdn.cloudflare.steamstatic.com/steam/apps";
+pub(crate) const STEAM_CDN: &str = "https://cdn.cloudflare.steamstatic.com/steam/apps";
 
 /// A local file as art URL.
 fn file_url(path: &Path) -> String {

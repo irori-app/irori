@@ -1426,7 +1426,7 @@ impl Backend {
 /// Whether Irori can make itself the `nxm://` handler here. macOS reads
 /// link handlers from the app bundle only.
 pub fn can_handle_nxm_links() -> bool {
-    cfg!(any(target_os = "linux", windows))
+    cfg!(any(target_os = "linux", windows)) && !irori_core::paths::is_portable()
 }
 
 #[cfg(target_os = "linux")]

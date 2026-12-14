@@ -131,6 +131,7 @@ fn gamescope_with_mangohud_uses_mangoapp_and_suppresses_wayland() {
     assert!(cmd.contains("--mangoapp"), "{cmd}");
     assert!(cmd.contains("-- gamemoderun %command%"), "{cmd}");
     assert!(cmd.contains("MANGOHUD_CONFIGFILE="), "{cmd}");
+    assert!(cmd.contains("MANGOHUD=0"), "{cmd}");
     assert!(!cmd.contains("MANGOHUD=1"), "{cmd}");
     assert!(!cmd.contains("mangohud --dlsym"), "{cmd}");
     assert!(!cmd.contains("PROTON_ENABLE_WAYLAND"), "{cmd}");
@@ -195,6 +196,41 @@ fn hidden_mangohud_enforces_fps_cap_and_vsync_when_hud_is_off() {
     assert!(sidecar.profile.no_display);
     assert_eq!(sidecar.profile.fps_limit, Some(90));
     assert_eq!(sidecar.profile.vsync, HudVsync::Mailbox);
+
+    // Under gamescope, hidden MangoHud uses `--mangoapp` with `MANGOHUD=0` so a
+    // session-level `MANGOHUD=1` cannot load a second Vulkan layer HUD.
+    let mut gs_game = game;
+    gs_game.gamescope.enabled = Some(true);
+    let gs_comp = compose_steam_launch_for_settings_with_extras(
+        &app,
+        &gs_game,
+        &scope,
+        HudBackend::MangoHud,
+        true,
+        None,
+        &SteamGameLaunchExtras::default(),
+    );
+    let gs_cmd = gs_comp.command.as_deref().expect("command");
+    assert!(gs_cmd.contains("--mangoapp"), "{gs_cmd}");
+    assert!(gs_cmd.contains("MANGOHUD=0"), "{gs_cmd}");
+    assert!(!gs_cmd.contains("MANGOHUD=1"), "{gs_cmd}");
+
+    // User-config MangoHud under gamescope also emits `MANGOHUD=0`.
+    let mut user_app = AppSettings::default();
+    user_app.hud.mode = irori_core::GlobalHudMode::MangoHudUserConfig;
+    let user_comp = compose_steam_launch_for_settings_with_extras(
+        &user_app,
+        &gs_game,
+        &scope,
+        HudBackend::MangoHud,
+        true,
+        None,
+        &SteamGameLaunchExtras::default(),
+    );
+    let user_cmd = user_comp.command.as_deref().expect("command");
+    assert!(user_cmd.contains("--mangoapp"), "{user_cmd}");
+    assert!(user_cmd.contains("MANGOHUD=0"), "{user_cmd}");
+    assert!(!user_cmd.contains("MANGOHUD=1"), "{user_cmd}");
 }
 
 #[test]

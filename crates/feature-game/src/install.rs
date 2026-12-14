@@ -559,7 +559,7 @@ impl InstallSheet {
     /// The store offers packages to choose between rather than builds to
     /// pin (the Microsoft Store's PC and Xbox packages, editions).
     fn package_choice(&self) -> bool {
-        self.id.runner == Runner::Xbox && !self.is_modify()
+        matches!(self.id.runner, Runner::Xbox | Runner::GameJolt) && !self.is_modify()
     }
 
     /// The build to install or describe: a pinned one, or the chosen package.

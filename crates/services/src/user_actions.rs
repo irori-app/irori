@@ -5,11 +5,11 @@
 //! playing holds the game's Playing status while it runs and adds its time
 //! to the game's playtime and session history, like a session Irori started.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use irori_core::process::{self, CommandSpec};
-use irori_core::{GameId, HostPlatform, InstallPlatform, StatusKind, UserAction};
+use irori_core::{GameId, HostPlatform, InstallPlatform, Runner, StatusKind, UserAction};
 
 use crate::Backend;
 
@@ -95,41 +95,96 @@ impl Backend {
                 .await
                 .with_context(|| format!("Could not open {url}")),
             ActionRun::Program(spec) => {
-                let mut child = process::spawn(&spec, None)
-                    .with_context(|| format!("Could not start {}", action.label()))?;
-                if counts {
-                    let (b, id) = (self.clone(), id.clone());
-                    let started = self.begin_action_session(&id);
-                    self.spawn(async move {
-                        let _ = child.wait().await;
-                        b.end_action_session(&id, started);
-                    });
-                } else {
-                    // Reaped so it never lingers as a zombie.
-                    self.spawn(async move {
-                        let _ = child.wait().await;
-                    });
-                }
-                Ok(())
+                let hint = (action.looks_like_windows() && prefix_backend(&game).is_some())
+                    .then_some(" Enable \"Run in the game's Wine prefix\" for Windows programs.");
+                self.spawn_action_process(id, &action.label(), &spec, counts, hint)
             }
             ActionRun::InPrefix(argv) => {
-                if !host_runs_in_prefix(&game) {
+                let Some(backend_kind) = prefix_backend(&game) else {
                     bail!("{} doesn't run through Wine", game.title);
+                };
+                let (program, program_args) = argv
+                    .split_first()
+                    .context("The action has nothing to run")?;
+                ensure!(
+                    tokio::fs::metadata(program)
+                        .await
+                        .is_ok_and(|m| m.is_file()),
+                    "{program} was not found"
+                );
+                match backend_kind {
+                    PrefixBackend::Irori => {
+                        let (b, id, label) = (self.clone(), id.clone(), action.label());
+                        let started = counts.then(|| self.begin_action_session(&id));
+                        self.spawn(async move {
+                            if let Err(e) = b.run_in_prefix(&id, argv).await {
+                                tracing::warn!("the action {label} of {id}: {e:#}");
+                            }
+                            if let Some(started) = started {
+                                b.end_action_session(&id, started);
+                            }
+                        });
+                        Ok(())
+                    }
+                    PrefixBackend::SteamProton => {
+                        let steam_dir = irori_runtime::locations::steam_path(&self.settings.app());
+                        let candidates = irori_runtime::protontricks::prefix_candidates(
+                            game.install_path().as_deref(),
+                            &steam_dir,
+                            &id.app_name,
+                        );
+                        let prefix_exists = has_any_dir(&candidates).await;
+                        let launcher = if prefix_exists {
+                            self.spawn_blocking(irori_runtime::protontricks::launch_command)
+                                .await?
+                        } else {
+                            None
+                        };
+                        let spec = build_steam_prefix_spec(
+                            &game.title,
+                            &id.app_name,
+                            &steam_dir,
+                            Path::new(program),
+                            program_args,
+                            prefix_exists,
+                            launcher,
+                        )?;
+                        self.spawn_action_process(id, &action.label(), &spec, counts, None)
+                    }
                 }
-                ensure!(Path::new(&argv[0]).is_file(), "{} was not found", argv[0]);
-                let (b, id, label) = (self.clone(), id.clone(), action.label());
-                let started = counts.then(|| self.begin_action_session(&id));
-                self.spawn(async move {
-                    if let Err(e) = b.run_in_prefix(&id, argv).await {
-                        tracing::warn!("the action {label} of {id}: {e:#}");
-                    }
-                    if let Some(started) = started {
-                        b.end_action_session(&id, started);
-                    }
-                });
-                Ok(())
             }
         }
+    }
+
+    fn spawn_action_process(
+        &self,
+        id: &GameId,
+        label: &str,
+        spec: &CommandSpec,
+        counts: bool,
+        error_hint: Option<&str>,
+    ) -> Result<()> {
+        let mut child = process::spawn(spec, None).with_context(|| match error_hint {
+            Some(hint) => format!("Could not start {label}.{hint}"),
+            None => format!("Could not start {label}"),
+        })?;
+        let started = counts.then(|| self.begin_action_session(id));
+        let (b, id, label) = (self.clone(), id.clone(), label.to_string());
+        self.spawn(async move {
+            match child.wait().await {
+                Ok(status) if !status.success() => {
+                    tracing::warn!("the action {label} of {id} exited with {status}");
+                }
+                Err(e) => {
+                    tracing::warn!("waiting for the action {label} of {id}: {e:#}");
+                }
+                Ok(_) => {}
+            }
+            if let Some(started) = started {
+                b.end_action_session(&id, started);
+            }
+        });
+        Ok(())
     }
 
     /// Mark `id` as playing, for an action that counts as playing.
@@ -164,19 +219,72 @@ impl Backend {
     }
 }
 
-/// Whether a game's prefix can take a Windows program: a Windows build run
-/// through Wine in an Irori-managed prefix.
-fn host_runs_in_prefix(game: &irori_core::GameInfo) -> bool {
-    host_runs_in_prefix_on(game, HostPlatform::current())
+/// Which runtime handles a game's prefix actions on the current host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PrefixBackend {
+    /// A Windows build run in an Irori-managed Wine or Proton prefix.
+    Irori,
+    /// A Steam game running through Proton on Linux (`protontricks-launch`).
+    SteamProton,
 }
 
-fn host_runs_in_prefix_on(game: &irori_core::GameInfo, host: HostPlatform) -> bool {
-    game.runner().manages_installs()
-        && host.needs_wine(
-            game.installed_platform()
-                .unwrap_or(InstallPlatform::Windows),
+fn prefix_backend(game: &irori_core::GameInfo) -> Option<PrefixBackend> {
+    prefix_backend_on(game, HostPlatform::current())
+}
+
+fn prefix_backend_on(game: &irori_core::GameInfo, host: HostPlatform) -> Option<PrefixBackend> {
+    if host == HostPlatform::Windows {
+        return None;
+    }
+    let platform = game
+        .installed_platform()
+        .unwrap_or(InstallPlatform::Windows);
+    if !host.needs_wine(platform) {
+        return None;
+    }
+    if game.runner().manages_installs() {
+        Some(PrefixBackend::Irori)
+    } else if game.runner() == Runner::Steam && host == HostPlatform::Linux {
+        Some(PrefixBackend::SteamProton)
+    } else {
+        None
+    }
+}
+
+async fn has_any_dir(paths: &[PathBuf]) -> bool {
+    for path in paths {
+        if tokio::fs::metadata(path)
+            .await
+            .is_ok_and(|meta| meta.is_dir())
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn build_steam_prefix_spec(
+    title: &str,
+    app_id: &str,
+    steam_dir: &Path,
+    program: &Path,
+    program_args: &[String],
+    prefix_exists: bool,
+    launcher: Option<Vec<String>>,
+) -> Result<CommandSpec> {
+    if !prefix_exists {
+        bail!(
+            "Steam hasn't made a Proton prefix for {title} yet. Play it once with Proton in Steam first."
+        );
+    }
+    let launcher = launcher.with_context(|| {
+        format!(
+            "Protontricks isn't installed. Install it with your package manager or from Flathub ({}).",
+            irori_runtime::protontricks::FLATPAK_ID
         )
-        && host != HostPlatform::Windows
+    })?;
+    irori_runtime::protontricks::launch_spec(launcher, steam_dir, app_id, program, program_args)
+        .context("Protontricks isn't installed")
 }
 
 #[cfg(test)]
@@ -225,9 +333,9 @@ mod tests {
     }
 
     #[test]
-    fn steam_proton_games_do_not_run_user_actions_in_irori_prefix() {
+    fn steam_proton_games_use_steam_prefix_backend_on_linux_only() {
         let steam_proton = irori_core::GameInfo {
-            runner: Some(irori_core::Runner::Steam),
+            runner: Some(Runner::Steam),
             is_installed: true,
             install: Some(irori_core::InstalledInfo {
                 platform: InstallPlatform::Windows,
@@ -235,13 +343,111 @@ mod tests {
             }),
             ..Default::default()
         };
-        assert!(!host_runs_in_prefix_on(&steam_proton, HostPlatform::Linux));
+        assert_eq!(
+            prefix_backend_on(&steam_proton, HostPlatform::Linux),
+            Some(PrefixBackend::SteamProton)
+        );
+        assert_eq!(prefix_backend_on(&steam_proton, HostPlatform::Mac), None);
+        assert_eq!(
+            prefix_backend_on(&steam_proton, HostPlatform::Windows),
+            None
+        );
+
+        let steam_native = irori_core::GameInfo {
+            install: Some(irori_core::InstalledInfo {
+                platform: InstallPlatform::Linux,
+                ..Default::default()
+            }),
+            ..steam_proton.clone()
+        };
+        assert_eq!(prefix_backend_on(&steam_native, HostPlatform::Linux), None);
 
         let gog_win = irori_core::GameInfo {
-            runner: Some(irori_core::Runner::Gog),
+            runner: Some(Runner::Gog),
+            ..steam_proton.clone()
+        };
+        assert_eq!(
+            prefix_backend_on(&gog_win, HostPlatform::Linux),
+            Some(PrefixBackend::Irori)
+        );
+        assert_eq!(prefix_backend_on(&gog_win, HostPlatform::Windows), None);
+
+        let launcher_game = irori_core::GameInfo {
+            runner: Some(Runner::Launchers),
             ..steam_proton
         };
-        assert!(host_runs_in_prefix_on(&gog_win, HostPlatform::Linux));
-        assert!(!host_runs_in_prefix_on(&gog_win, HostPlatform::Windows));
+        assert_eq!(prefix_backend_on(&launcher_game, HostPlatform::Linux), None);
+    }
+
+    #[test]
+    fn steam_prefix_spec_reports_missing_prefix_or_protontricks() {
+        let steam_dir = Path::new("/home/u/.local/share/Steam");
+        let program = std::env::temp_dir().join("smf").join("Mod Manager.exe");
+
+        let missing_pfx = build_steam_prefix_spec(
+            "HITMAN World of Assassination",
+            "1659040",
+            steam_dir,
+            &program,
+            &[],
+            false,
+            Some(vec!["/usr/bin/protontricks-launch".into()]),
+        )
+        .unwrap_err();
+        assert!(missing_pfx.to_string().contains("Proton prefix"));
+
+        let missing_pt = build_steam_prefix_spec(
+            "HITMAN World of Assassination",
+            "1659040",
+            steam_dir,
+            &program,
+            &[],
+            true,
+            None,
+        )
+        .unwrap_err();
+        assert!(
+            missing_pt
+                .to_string()
+                .contains("Protontricks isn't installed")
+        );
+
+        let spec = build_steam_prefix_spec(
+            "HITMAN World of Assassination",
+            "1659040",
+            steam_dir,
+            &program,
+            &["--auto".into()],
+            true,
+            Some(vec!["/usr/bin/protontricks-launch".into()]),
+        )
+        .unwrap();
+        assert_eq!(spec.program, Path::new("/usr/bin/protontricks-launch"));
+        assert_eq!(
+            spec.args,
+            ["--appid", "1659040", &program.to_string_lossy(), "--auto"]
+        );
+        assert_eq!(
+            spec.env.get("STEAM_DIR").map(String::as_str),
+            Some("/home/u/.local/share/Steam")
+        );
+        assert_eq!(spec.cwd.as_deref(), program.parent());
+    }
+
+    #[tokio::test]
+    async fn has_any_dir_finds_secondary_or_primary_compatdata() {
+        let tmp = tempfile::tempdir().unwrap();
+        let secondary_install = tmp.path().join("lib2/steamapps/common/HITMAN 3");
+        let primary_steam = tmp.path().join("steam");
+        let candidates = irori_runtime::protontricks::prefix_candidates(
+            Some(&secondary_install),
+            &primary_steam,
+            "1659040",
+        );
+        assert!(!has_any_dir(&candidates).await);
+
+        let primary_pfx = primary_steam.join("steamapps/compatdata/1659040/pfx");
+        std::fs::create_dir_all(&primary_pfx).unwrap();
+        assert!(has_any_dir(&candidates).await);
     }
 }

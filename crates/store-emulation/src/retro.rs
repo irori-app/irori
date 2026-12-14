@@ -17,12 +17,18 @@ use std::time::UNIX_EPOCH;
 
 use anyhow::{Context as _, Result};
 use irori_core::achievement_cache::AchievementCache;
-use irori_core::{Achievement, UserInfo, json_store, util};
+use irori_core::{
+    Achievement, AchievementKind, AchievementSignal, AchievementSource, GameId,
+    GameSettingsOverrides, Paths, Runner, UserInfo, json_store, util,
+};
 use irori_engines::cheevos;
+use irori_file_achievements::emulators::{self as local_trophies, EmulatorRoots};
 use irori_retroachievements_api::model::{hash_index, rfc3339};
 use irori_retroachievements_api::{
     Client, Credentials, Endpoints, GameProgress, badge_url, console_for, hash, locked_badge_url,
 };
+
+use crate::RomEntry;
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 
@@ -102,6 +108,12 @@ struct GameIndex {
     at: u64,
     /// Hash to game id.
     games: BTreeMap<String, u64>,
+    /// Game id to total achievement count (from `API_GetGameList`).
+    #[serde(default)]
+    counts: BTreeMap<u64, u64>,
+    /// Game id to RetroAchievements title (from `API_GetGameList`).
+    #[serde(default)]
+    titles: BTreeMap<u64, String>,
 }
 
 /// RetroAchievements state of the ROM library store.
@@ -185,8 +197,7 @@ impl Retro {
         .await
         .context("signing out stopped")?
         .context("Could not remove the RetroAchievements sign-in")?;
-        let progress = self.progress.path().to_path_buf();
-        let _ = tokio::fs::remove_file(progress).await;
+        self.progress.clear().await;
         Ok(())
     }
 
@@ -242,8 +253,8 @@ impl Retro {
         .context("hashing the game stopped")?
     }
 
-    /// The RetroAchievements game a hash belongs to, from the console's list.
-    async fn game_id(&self, account: &Account, console: u32, hash: &str) -> Result<Option<u64>> {
+    /// The cached console game index (hash -> game id, game id -> total count).
+    async fn game_index(&self, account: &Account, console: u32) -> Result<GameIndex> {
         let path = self.cache_dir.join(format!("games-{console}.json"));
         let read = path.clone();
         let cached: Option<GameIndex> = irori_core::task::spawn_blocking(move || {
@@ -256,7 +267,7 @@ impl Retro {
             .as_ref()
             .filter(|i| util::unix_now().saturating_sub(i.at) < GAMES_MAX_AGE_SECS)
         {
-            return Ok(index.games.get(hash).copied());
+            return Ok(index.clone());
         }
         let list = match self
             .client()?
@@ -266,18 +277,245 @@ impl Retro {
             Ok(list) => list,
             Err(e) => {
                 return match cached {
-                    Some(index) => Ok(index.games.get(hash).copied()),
+                    Some(index) => Ok(index),
                     None => Err(e),
                 };
             }
         };
+        let counts = list
+            .iter()
+            .map(|g| (g.id, g.num_achievements))
+            .collect::<BTreeMap<_, _>>();
+        let titles = list
+            .iter()
+            .filter(|g| !g.title.trim().is_empty())
+            .map(|g| (g.id, g.title.clone()))
+            .collect::<BTreeMap<_, _>>();
         let index = GameIndex {
             at: util::unix_now(),
             games: hash_index(&list),
+            counts,
+            titles,
         };
-        let found = index.games.get(hash).copied();
-        let _ = irori_core::task::spawn_blocking(move || json_store::write(&path, &index)).await;
-        Ok(found)
+        let to_save = index.clone();
+        let _ = irori_core::task::spawn_blocking(move || json_store::write(&path, &to_save)).await;
+        Ok(index)
+    }
+
+    /// The RetroAchievements game a hash belongs to, from the console's list.
+    async fn game_id(&self, account: &Account, console: u32, hash: &str) -> Result<Option<u64>> {
+        let index = self.game_index(account, console).await?;
+        Ok(index.games.get(hash).copied())
+    }
+
+    /// Search cached RetroAchievements games for `system` matching `query`
+    /// (fetches the console list once when signed in and titles are absent).
+    pub async fn search_games(
+        &self,
+        system: &str,
+        query: &str,
+    ) -> Vec<irori_core::AchievementGameCandidate> {
+        let Some(console) = console_for(system) else {
+            return Vec::new();
+        };
+        let path = self.cache_dir.join(format!("games-{}.json", console.id));
+        let read = path.clone();
+        let cached: Option<GameIndex> = irori_core::task::spawn_blocking(move || {
+            json_store::read::<GameIndex>(&read).ok().flatten()
+        })
+        .await
+        .ok()
+        .flatten();
+        let index = match cached {
+            Some(idx) if !idx.titles.is_empty() => idx,
+            _ => {
+                let account = self.account.read().clone();
+                match account {
+                    Some(account) => match self.game_index(&account, console.id).await {
+                        Ok(idx) => idx,
+                        Err(_) => return Vec::new(),
+                    },
+                    None => return Vec::new(),
+                }
+            }
+        };
+        let needle = query.trim().to_ascii_lowercase();
+        let words: Vec<&str> = needle.split_whitespace().collect();
+        let mut ranked: Vec<(u8, irori_core::AchievementGameCandidate)> = index
+            .titles
+            .iter()
+            .filter_map(|(&id, title)| {
+                let lower = title.to_ascii_lowercase();
+                let rank = if needle.is_empty() {
+                    2
+                } else if lower == needle {
+                    0
+                } else if lower.starts_with(&needle) {
+                    1
+                } else if lower.contains(&needle) {
+                    2
+                } else if !words.is_empty() && words.iter().all(|w| lower.contains(w)) {
+                    3
+                } else {
+                    return None;
+                };
+                Some((
+                    rank,
+                    irori_core::AchievementGameCandidate {
+                        id,
+                        title: title.clone(),
+                        achievements: index.counts.get(&id).copied().unwrap_or(0),
+                    },
+                ))
+            })
+            .collect();
+        irori_core::util::sort_by(&mut ranked, |(ra, a), (rb, b)| {
+            ra.cmp(rb)
+                .then_with(|| b.achievements.cmp(&a.achievements))
+                .then_with(|| a.title.cmp(&b.title))
+        });
+        ranked.truncate(12);
+        ranked.into_iter().map(|(_, c)| c).collect()
+    }
+
+    /// Achievements of `entry`: checks local PS3/PS4 emulator trophy sets first,
+    /// then RetroAchievements via explicit `manual_ra_id`, RomM's `ra_id` (even
+    /// before local install), RomM's `md5_hash` (for whole-file systems), or
+    /// local file hashing.
+    pub async fn achievements_for(
+        &self,
+        entry: &RomEntry,
+        manual_ra_id: Option<u64>,
+    ) -> Result<Vec<Achievement>> {
+        let romm_uninstalled = entry.romm.as_ref().is_some_and(|r| !r.installed);
+        if !romm_uninstalled && matches!(entry.system.as_str(), "ps3" | "ps4") {
+            let system = entry.system.clone();
+            let path = entry.path.clone();
+            let title = entry.title.clone();
+            let local = irori_core::task::spawn_blocking(move || {
+                local_trophies::discover_for_game(&system, &path, &title, &EmulatorRoots::current())
+                    .map(|set| set.achievements)
+            })
+            .await
+            .ok()
+            .flatten();
+            if let Some(list) = local
+                && !list.is_empty()
+            {
+                return Ok(list);
+            }
+        }
+
+        let explicit_ra_id = manual_ra_id.filter(|&id| id > 0).or_else(|| {
+            entry
+                .romm
+                .as_ref()
+                .and_then(|r| r.ra_id)
+                .filter(|&id| id > 0)
+        });
+        if let Some(ra_game_id) = explicit_ra_id {
+            return self.achievements_by_id(&entry.app_name, ra_game_id).await;
+        }
+        if romm_uninstalled {
+            if let Some(md5) = entry
+                .romm
+                .as_ref()
+                .and_then(|r| r.md5_hash.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                && let Some(console) = console_for(&entry.system)
+                && console.method == hash::Method::Whole
+            {
+                return self
+                    .achievements_by_hash(&entry.app_name, console.id, &md5.to_ascii_lowercase())
+                    .await;
+            }
+            return Ok(Vec::new());
+        }
+        // Multi-disc games are known by their first disc.
+        let file = entry.discs.first().unwrap_or(&entry.path);
+        if file.is_dir() {
+            return Ok(Vec::new());
+        }
+        self.achievements(&entry.app_name, &entry.system, file)
+            .await
+    }
+
+    /// Achievements for an explicit RetroAchievements game id (manual link or
+    /// RomM `ra_id`), independent of local ROM files or system hashers.
+    pub async fn achievements_by_id(
+        &self,
+        app_name: &str,
+        ra_game_id: u64,
+    ) -> Result<Vec<Achievement>> {
+        let Some(account) = self.account.read().clone() else {
+            return Ok(Vec::new());
+        };
+        if ra_game_id == 0 {
+            return Ok(Vec::new());
+        }
+        let variant = format!("ra:{ra_game_id}");
+        let cached = self.progress.get(app_name, &variant).await;
+        if let Some(c) = cached.as_ref().filter(|c| c.fresh) {
+            return Ok(c.list.clone());
+        }
+        let fetched = self
+            .client()?
+            .game_progress(&account.credentials(), ra_game_id)
+            .await
+            .map(|p| map_progress(&p));
+        match fetched {
+            Ok(list) => {
+                self.progress.put(app_name, &variant, &list).await;
+                Ok(list)
+            }
+            Err(e) => match cached {
+                Some(c) => {
+                    tracing::debug!("RetroAchievements of {app_name}: {e:#}");
+                    Ok(c.list)
+                }
+                None => Err(e),
+            },
+        }
+    }
+
+    async fn achievements_by_hash(
+        &self,
+        app_name: &str,
+        console_id: u32,
+        rom_hash: &str,
+    ) -> Result<Vec<Achievement>> {
+        let Some(account) = self.account.read().clone() else {
+            return Ok(Vec::new());
+        };
+        let cached = self.progress.get(app_name, "").await;
+        if let Some(c) = cached.as_ref().filter(|c| c.fresh) {
+            return Ok(c.list.clone());
+        }
+        let fetched = async {
+            let Some(game) = self.game_id(&account, console_id, rom_hash).await? else {
+                return Ok(Vec::new());
+            };
+            let progress = self
+                .client()?
+                .game_progress(&account.credentials(), game)
+                .await?;
+            anyhow::Ok(map_progress(&progress))
+        }
+        .await;
+        match fetched {
+            Ok(list) => {
+                self.progress.put(app_name, "", &list).await;
+                Ok(list)
+            }
+            Err(e) => match cached {
+                Some(c) => {
+                    tracing::debug!("RetroAchievements of {app_name}: {e:#}");
+                    Ok(c.list)
+                }
+                None => Err(e),
+            },
+        }
     }
 
     /// Achievements of the game in `file`: empty without an account, for a
@@ -328,6 +566,50 @@ impl Retro {
     }
 }
 
+/// Read an explicit `GameSettings::ra_game_id` (`iroriRaGameId`) override from
+/// disk when process paths have been initialized.
+pub(crate) async fn manual_ra_game_id(app_name: &str) -> Option<u64> {
+    let paths = Paths::try_get()?;
+    let path = paths.game_settings_file(&GameId::new(Runner::Emulation, app_name));
+    irori_core::task::spawn_blocking(move || {
+        json_store::read_or_default::<GameSettingsOverrides>(&path).ra_game_id()
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Watchable local trophy files for PS3/PS4 emulators (`AchievementSignal::Files`).
+pub(crate) async fn achievement_signal_for(entry: &RomEntry) -> AchievementSignal {
+    if entry.romm.as_ref().is_some_and(|r| !r.installed)
+        || !matches!(entry.system.as_str(), "ps3" | "ps4")
+    {
+        return AchievementSignal::None;
+    }
+    let system = entry.system.clone();
+    let path = entry.path.clone();
+    let title = entry.title.clone();
+    let files = irori_core::task::spawn_blocking(move || {
+        local_trophies::watch_files_for_game(&system, &path, &title, &EmulatorRoots::current())
+    })
+    .await
+    .unwrap_or_default();
+    if files.is_empty() {
+        AchievementSignal::None
+    } else {
+        AchievementSignal::Files(files)
+    }
+}
+
+fn map_achievement_kind(raw: Option<&str>) -> Option<AchievementKind> {
+    match raw.map(str::trim) {
+        Some(s) if s.eq_ignore_ascii_case("progression") => Some(AchievementKind::Progression),
+        Some(s) if s.eq_ignore_ascii_case("win_condition") => Some(AchievementKind::WinCondition),
+        Some(s) if s.eq_ignore_ascii_case("missable") => Some(AchievementKind::Missable),
+        _ => None,
+    }
+}
+
 /// Achievements of a progress answer, with rarity from the share of the
 /// game's players who unlocked each.
 pub(crate) fn map_progress(p: &GameProgress) -> Vec<Achievement> {
@@ -349,6 +631,9 @@ pub(crate) fn map_progress(p: &GameProgress) -> Vec<Achievement> {
             unlocked_at: a.date_earned.as_deref().and_then(rfc3339),
             hardcore_unlocked_at: a.date_earned_hardcore.as_deref().and_then(rfc3339),
             points: a.points.min(u32::MAX as u64) as u32,
+            kind: map_achievement_kind(a.kind.as_deref()),
+            true_points: a.true_ratio.min(u32::MAX as u64) as u32,
+            source: Some(AchievementSource::RetroAchievements),
             ..Default::default()
         })
         .collect()
@@ -371,7 +656,24 @@ pub async fn sign_in_emulators(
     password: &str,
     hardcore: bool,
 ) -> Result<Vec<EmulatorSignIn>> {
-    sign_in_emulators_at(Endpoints::default(), username, password, hardcore).await
+    sign_in_emulators_with_options(
+        username,
+        password,
+        hardcore,
+        cheevos::SignInOptions::default(),
+    )
+    .await
+}
+
+/// Like [`sign_in_emulators`], passing [`cheevos::SignInOptions`] (such as
+/// suppressing emulator-native RetroAchievements OSD popups).
+pub async fn sign_in_emulators_with_options(
+    username: &str,
+    password: &str,
+    hardcore: bool,
+    options: cheevos::SignInOptions,
+) -> Result<Vec<EmulatorSignIn>> {
+    sign_in_emulators_at(Endpoints::default(), username, password, hardcore, options).await
 }
 
 pub(crate) async fn sign_in_emulators_at(
@@ -379,6 +681,7 @@ pub(crate) async fn sign_in_emulators_at(
     username: &str,
     password: &str,
     hardcore: bool,
+    options: cheevos::SignInOptions,
 ) -> Result<Vec<EmulatorSignIn>> {
     let login = Client::with_endpoints(endpoints)?
         .connect_login(username, password)
@@ -396,11 +699,17 @@ pub(crate) async fn sign_in_emulators_at(
             .filter_map(|id| {
                 let manifest = irori_engines::engine(id)?;
                 let installs = irori_engines::discovery::find(&manifest, &state);
-                let install = installs.first()?;
+                let install = irori_engines::launch::resolve(
+                    &manifest,
+                    &installs,
+                    None,
+                    state.preferred.get(*id).map(String::as_str),
+                )
+                .ok()?;
                 Some(EmulatorSignIn {
                     engine: id.to_string(),
                     name: manifest.name.clone(),
-                    result: cheevos::sign_in(id, install, &login, &roots)
+                    result: cheevos::sign_in_with_options(id, install, &login, &options, &roots)
                         .map_err(|e| format!("{e:#}")),
                 })
             })
@@ -451,139 +760,7 @@ fn resolve_chd_disc(path: &Path) -> Option<PathBuf> {
     }
 }
 
+pub(crate) mod batch;
+
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use irori_depot::test_server::{Resp, TestServer};
-    use serde_json::json;
-
-    const KEY: &str = "AbCdEf0123456789AbCdEf0123456789";
-
-    #[test]
-    fn login_input_round_trips_and_checks_the_key() {
-        let a = parse_login_input(&login_input(" player ", KEY)).unwrap();
-        assert_eq!(a.username, "player");
-        assert!(!format!("{a:?}").contains(KEY));
-        assert!(parse_login_input(&login_input("player", "short")).is_err());
-        assert!(parse_login_input(&login_input("", KEY)).is_err());
-    }
-
-    #[tokio::test]
-    async fn matches_a_rom_by_hash_and_maps_progress() {
-        let dir = tempfile::tempdir().unwrap();
-        let rom = dir.path().join("game.gb");
-        std::fs::write(&rom, b"a game boy game").unwrap();
-        let rom_hash = hash::hash_file(hash::Method::Whole, &rom).unwrap();
-        let games = rom_hash.clone();
-        let server = TestServer::start(move |req| {
-            let p = req.path.as_str();
-            if !p.contains(KEY) {
-                return Resp::status(401);
-            }
-            if p.starts_with("/API/API_GetUserProfile.php") {
-                Resp::json(json!({"User": "Player"}))
-            } else if p.starts_with("/API/API_GetGameList.php") && p.contains("i=4") {
-                Resp::json(json!([{"ID": 77, "Title": "Game", "Hashes": [games.to_uppercase()]}]))
-            } else if p.starts_with("/API/API_GetGameInfoAndUserProgress.php") && p.contains("g=77")
-            {
-                Resp::json(
-                    json!({"ID": 77, "NumDistinctPlayers": 200, "Achievements": {
-                        "5": {"ID": 5, "Title": "First", "Description": "d", "Points": 10,
-                              "BadgeName": "123", "DisplayOrder": 1, "NumAwarded": 150,
-                              "DateEarned": "2024-02-03 04:05:06",
-                              "DateEarnedHardcore": "2024-02-03 04:05:06"},
-                        "6": {"ID": 6, "Title": "Second", "Points": 25, "BadgeName": "124",
-                              "DisplayOrder": 2, "NumAwarded": 10}
-                    }}),
-                )
-            } else {
-                Resp::status(404)
-            }
-        });
-        let retro = Retro::new(
-            &dir.path().join("config"),
-            &dir.path().join("cache"),
-            Endpoints {
-                site: server.base(),
-            },
-        );
-        assert!(
-            retro
-                .achievements("g", "gb", &rom)
-                .await
-                .unwrap()
-                .is_empty()
-        );
-        let user = retro.login(&login_input("player", KEY)).await.unwrap();
-        assert_eq!(user.display_name, "Player");
-        let list = retro.achievements("g", "gb", &rom).await.unwrap();
-        assert_eq!(list.len(), 2);
-        assert_eq!(list[0].rarity, 75.0);
-        assert_eq!(list[0].points, 10);
-        assert_eq!(list[0].unlocked_at.as_deref(), Some("2024-02-03T04:05:06Z"));
-        assert!(list[0].hardcore_unlocked_at.is_some());
-        assert!(!list[1].is_unlocked());
-        assert!(list[1].image_locked.ends_with("/Badge/124_lock.png"));
-        // A system RetroAchievements doesn't cover has none.
-        assert!(
-            retro
-                .achievements("d", "dos", &rom)
-                .await
-                .unwrap()
-                .is_empty()
-        );
-
-        // The sign-in survives a restart and goes on sign-out.
-        let again = Retro::new(
-            &dir.path().join("config"),
-            &dir.path().join("cache"),
-            Endpoints::default(),
-        );
-        again.load().await;
-        assert_eq!(again.user().unwrap().display_name, "Player");
-        again.logout().await.unwrap();
-        assert!(again.user().is_none());
-        again.load().await;
-        assert!(again.user().is_none());
-    }
-
-    #[test]
-    fn hashes_chd_discs_for_retroachievements() {
-        use irori_engines::chd::{SECTOR, TrackKind, builder};
-        let dir = tempfile::tempdir().unwrap();
-        let mut sectors = vec![[0u8; SECTOR]; 4];
-        sectors[0][..16].copy_from_slice(b"SEGA SEGASATURN ");
-        sectors[0][16..32].copy_from_slice(b"SATURN TEST DISC");
-        let meta = b"TRACK:1 TYPE:MODE1_RAW SUBTYPE:NONE FRAMES:4 PAD:0 PREGAP:0 PGTYPE:MODE1 PGSUB:NONE POSTGAP:0\0";
-        let chd_path = dir.path().join("nights.chd");
-        std::fs::write(
-            &chd_path,
-            builder::build_cd_chd(&sectors, TrackKind::Mode1Raw, *b"cdzl", &[(*b"CHT2", meta)]),
-        )
-        .unwrap();
-
-        let raw_head = dir.path().join("head.bin");
-        std::fs::write(&raw_head, &sectors[0][..512]).unwrap();
-        let expected_hash = hash::hash_file(hash::Method::Whole, &raw_head).unwrap();
-        let got = hash_game_file(hash::Method::SegaCd, &chd_path).unwrap();
-        assert_eq!(got, expected_hash);
-    }
-
-    #[tokio::test]
-    async fn emulator_sign_in_needs_the_right_password() {
-        let server = TestServer::start(|_| {
-            Resp::json(json!({"Success": false, "Error": "Invalid username/password."}))
-        });
-        let e = sign_in_emulators_at(
-            Endpoints {
-                site: server.base(),
-            },
-            "player",
-            "wrong",
-            false,
-        )
-        .await
-        .unwrap_err();
-        assert!(format!("{e:#}").contains("Invalid username/password"));
-    }
-}
+mod tests;

@@ -309,6 +309,25 @@ impl BigPictureView {
                 } else {
                     t("bigpicture.state.not_installed")
                 };
+                let ach_badge = irori_ui::backend(cx)
+                    .cached_achievement_index()
+                    .games
+                    .get(&game.id().key())
+                    .filter(|s| s.total > 0)
+                    .map(|s| {
+                        let pct = ((s.unlocked as f32 / s.total as f32) * 100.0).round() as u32;
+                        let accent = if s.unlocked >= s.total {
+                            Some(c.yellow)
+                        } else if s.unlocked > 0 {
+                            Some(c.primary)
+                        } else {
+                            None
+                        };
+                        (
+                            SharedString::from(format!("{}/{} · {pct}%", s.unlocked, s.total)),
+                            accent,
+                        )
+                    });
                 d.child(
                     h_flex()
                         .flex_1()
@@ -330,6 +349,37 @@ impl BigPictureView {
                                     state.installed.then_some(c.green),
                                 ))
                                 .child(meta_pill(playtime, None))
+                                .when_some(ach_badge, |h, (label, accent)| {
+                                    let icon_color = accent.unwrap_or(c.muted_foreground);
+                                    h.child(
+                                        h_flex()
+                                            .flex_shrink_0()
+                                            .px_2p5()
+                                            .py_0p5()
+                                            .gap_1p5()
+                                            .items_center()
+                                            .rounded_full()
+                                            .border_1()
+                                            .text_xs()
+                                            .font_semibold()
+                                            .map(|d| match accent {
+                                                Some(color) => d
+                                                    .bg(color.opacity(0.16))
+                                                    .border_color(color.opacity(0.36))
+                                                    .text_color(c.foreground),
+                                                None => d
+                                                    .bg(c.foreground.opacity(0.09))
+                                                    .border_color(c.foreground.opacity(0.12))
+                                                    .text_color(c.foreground.opacity(0.8)),
+                                            })
+                                            .child(
+                                                Icon::new(IconName::Trophy)
+                                                    .xsmall()
+                                                    .text_color(icon_color),
+                                            )
+                                            .child(label),
+                                    )
+                                })
                         }),
                 )
                 .child(

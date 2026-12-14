@@ -18,6 +18,7 @@ theme's text colour), at the size of an icon.
 | `epicgames.svg` | Epic Games | https://dev.epicgames.com/docs/services/en-US/EpicAccountServices/DesignGuidelines/index.html#epicgamesbrandguidelines | same as source |
 | `gogdotcom.svg` | GOG.com | https://www.cdprojekt.com/en/media/logotypes/ | none listed |
 | `itchdotio.svg` | itch.io | https://itch.io/press-kit | https://itch.io/press-kit |
+| `gamejolt.svg` | Game Jolt | https://gamejolt.com/ | none listed |
 | `playstation.svg` | PlayStation | https://www.playstation.com/ | none listed |
 | `battledotnet.svg` | Battle.net | https://battle.net | none listed |
 | `ea.svg` | EA | https://www.ea.com | none listed |

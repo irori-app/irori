@@ -1603,5 +1603,16 @@
   "library.romm.sync_done_other": "RomM sincronizado: {count} jogos",
   "library.romm.sync_failed": "Não foi possível sincronizar o RomM",
   "library.bulk.remove_romm_description": "Remove os jogos RomM selecionados da sua biblioteca e os exclui de futuras sincronizações do RomM. Os arquivos ROM baixados neste computador e os arquivos no seu servidor RomM são mantidos. Você pode restaurar jogos excluídos no RomM em Lojas.",
-  "library.bulk.remove_romm_note": "Os jogos do RomM também são excluídos de futuras sincronizações e podem ser restaurados no RomM em Lojas."
+  "library.bulk.remove_romm_note": "Os jogos do RomM também são excluídos de futuras sincronizações e podem ser restaurados no RomM em Lojas.",
+  "library.achievements.status.in_progress": "Em andamento",
+  "library.achievements.status.mastered": "Dominado",
+  "library.achievements.status.not_started": "Não iniciado",
+  "library.achievements.status.perfect": "Perfeito",
+  "library.filters.has_achievements": "Tem conquistas",
+  "library.filters.section.achievements": "Conquistas",
+  "library.smart.has_achievements_hint": "Jogos com conquistas acompanhadas",
+  "library.smart.ra_supported_hint": "Jogos emulados em sistemas compatíveis com RetroAchievements",
+  "library.smart.rule.achievement_status": "Status de conquistas",
+  "library.smart.rule.has_achievements": "Tem conquistas",
+  "library.smart.rule.ra_supported": "Compatível com RetroAchievements"
 }

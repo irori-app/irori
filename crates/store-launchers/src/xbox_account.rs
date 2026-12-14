@@ -457,11 +457,7 @@ impl XboxAccount {
         *self.titles.write() = TitlesFile::default();
         *self.session.lock().await = None;
         *self.friends.lock().await = XboxFriends::default();
-        let files = [
-            self.account_file.clone(),
-            self.titles_file.clone(),
-            self.achievements.path().to_path_buf(),
-        ];
+        let files = [self.account_file.clone(), self.titles_file.clone()];
         irori_core::task::spawn_blocking(move || {
             for file in files {
                 match std::fs::remove_file(&file) {
@@ -473,7 +469,9 @@ impl XboxAccount {
         })
         .await
         .context("signing out stopped")?
-        .context("Could not remove the Xbox sign-in")
+        .context("Could not remove the Xbox sign-in")?;
+        self.achievements.clear().await;
+        Ok(())
     }
 
     /// A valid XSTS session: the one in memory, else a new one from the

@@ -95,8 +95,8 @@ Store sessions, API keys, and sensitive local state are managed by [`crates/secr
 
 | What is sealed | How it is protected |
 | --- | --- |
-| Store logins and private branch passwords (Steam, Epic, GOG, Amazon, itch.io, ZOOM, Xbox/MS Store, PlayStation Network) | Encrypted with `AES-256-GCM` (`aes_gcm::Aes256Gcm`) inside a versioned JSON envelope (`irori_sealed`, `nonce`, `data`). |
-| Third-party API keys and sync logins (`<config>/steamgriddb.json`, `<config>/github.json`, `<config>/igdb.json`, `<config>/ggdeals.json`, Nexus Mods, RetroAchievements, RomM API tokens, Sunshine, WebDAV) | Sealed with `AES-256-GCM`. Legacy SteamGridDB keys from older `settings.json` files migrate automatically into `irori-secrets` on first read and are cleared from `settings.json`. |
+| Store logins and private branch passwords (Steam, Epic, GOG, Amazon, itch.io, Game Jolt, ZOOM, Xbox/MS Store, PlayStation Network) | Encrypted with `AES-256-GCM` (`aes_gcm::Aes256Gcm`) inside a versioned JSON envelope (`irori_sealed`, `nonce`, `data`). |
+| Third-party API keys and sync logins (`<config>/steamgriddb.json`, `<config>/github.json`, `<config>/igdb.json`, `<config>/ggdeals.json`, `<config>/debrid.json`, Nexus Mods, RetroAchievements, RomM API tokens, Sunshine, WebDAV) | Sealed with `AES-256-GCM`. Legacy SteamGridDB keys from older `settings.json` files migrate automatically into `irori-secrets` on first read and are cleared from `settings.json`. |
 | Hidden-library lock (`crates/services/src/hidden_lock.rs`) and Windows sandbox credentials (`<config>/windows-sandbox.json`) | Sealed through `irori-secrets` using the same envelope and OS keyring master key. |
 | Interactive web logins (`crates/sign-in`) | Run in the separate `irori-sign-in` helper process. OAuth codes, passwords, cookies, tokens, and authorization headers are kept out of logs and crash dumps. |
 
@@ -131,6 +131,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/feature-manage` (`crates/feature-manage/src/lib.rs`)
 - `crates/feature-settings` (`crates/feature-settings/src/lib.rs`)
 - `crates/file-achievements` (`crates/file-achievements/src/lib.rs`)
+- `crates/gamejolt` (`crates/gamejolt/src/lib.rs`)
 - `crates/gog` (`crates/gog/src/lib.rs`)
 - `crates/gog-galaxy` (`crates/gog-galaxy/src/lib.rs`)
 - `crates/itch` (`crates/itch/src/lib.rs`)
@@ -152,6 +153,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/store-amazon` (`crates/store-amazon/src/lib.rs`)
 - `crates/store-emulation` (`crates/store-emulation/src/lib.rs`)
 - `crates/store-epic` (`crates/store-epic/src/lib.rs`)
+- `crates/store-gamejolt` (`crates/store-gamejolt/src/lib.rs`)
 - `crates/store-gog` (`crates/store-gog/src/lib.rs`)
 - `crates/store-itch` (`crates/store-itch/src/lib.rs`)
 - `crates/store-launchers` (`crates/store-launchers/src/lib.rs`)
@@ -246,6 +248,7 @@ Outbound requests fall into four clear categories:
 | GOG | `gog.com`, `gog-statics.com`, `gogdb.org` |
 | Amazon Games | `amazon.com`, `gaming.amazon.com` |
 | itch.io | `itch.io` |
+| Game Jolt (opt-in) | `gamejolt.com`, `download.gamejolt.net` |
 | ZOOM Platform | `zoom-platform.com` |
 | Xbox / Microsoft Store | `xboxlive.com`, `xboxservices.com`, `xbox.com`, `microsoft.com`, `login.live.com`, `passport.net`, `gamepass.com` |
 | PlayStation Network (opt-in read-only) | `ca.account.sony.com`, `m.np.playstation.com`, `store.playstation.com`, `image.api.playstation.com` |
@@ -271,8 +274,9 @@ These stay completely idle until you enable them or click the feature:
 | Gaming news RSS/Atom feeds (when opening Gaming news) | `rockpapershotgun.com`, `eurogamer.net`, `gamingonlinux.com`, `pcgamesn.com`, `polygon.com`, plus any custom feeds you add |
 | Recompilations catalog (when opening Stores Recomp) | `recomplauncher.com`, `recompstore.com`, `github.com`, `gitlab.com` |
 | RomM self-hosted ROM library (opt-in, manual sync and downloads only) | User-configured RomM server URL (`https://` with OS trust store or opt-in TOFU certificate pinning for self-signed LAN servers; `http://` restricted to loopback and private LAN by default; Bearer token sent only to the configured server origin) |
-| Mods, runtimes, emulators, scripts, and tools | `nexusmods.com`, `thunderstore.io`, `gamebanana.com`, `lutris.net`, `reshade.me`, `github.com`, `githubusercontent.com`, `dawn.wine`, `umu.openwinecomponents.org`, `aarongiles.com` (DREAMM releases), `richwhitehouse.com` (BigPEmu releases), `aka.ms` (Windows runtime help links), `flathub.org`, `dl.flathub.org`, `lizardbyte.dev`, `rclone.org` |
+| Mods, runtimes, emulators, scripts, and tools | `nexusmods.com`, `thunderstore.io`, `gamebanana.com`, `lutris.net`, `reshade.me`, `github.com`, `githubusercontent.com`, `gitlab.com`, `codeberg.org`, `irori-app.github.io` (pre-resolved emulator catalog and release index), `dawn.wine`, `umu.openwinecomponents.org`, `aarongiles.com` (DREAMM releases), `richwhitehouse.com` (BigPEmu releases), `aka.ms` (Windows runtime help links), `flathub.org`, `dl.flathub.org`, `lizardbyte.dev`, `rclone.org` |
 | Voluntary log upload (explicit button click, paths redacted) | `dpaste.com` |
+| Cloud debrid for `.torrent` and `magnet:` downloads (opt-in, user API key in `<config>/debrid.json`) | `api.real-debrid.com`, `real-debrid.com`, `api.torbox.app`, `torbox.app`, `api.alldebrid.com`, `alldebrid.com` (zero startup traffic; Bearer/API key sent only to the selected provider; URLs stripped from transport errors) |
 
 <details>
 <summary><b>Optional external Aurelia Steam extension safeguards</b></summary>

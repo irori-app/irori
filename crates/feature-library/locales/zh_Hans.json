@@ -1569,5 +1569,16 @@
   "library.scores.load_any_other_estimated": "加载缺失评分 ({count} 款游戏，约 {minutes} 分钟)",
   "library.scores.loading_any_progress": "正在加载评分 ({fetched} / {total})",
   "library.look.focus_sidebar_covers": "封面",
-  "library.look.focus_sidebar_rows": "行"
+  "library.look.focus_sidebar_rows": "行",
+  "library.achievements.status.in_progress": "进行中",
+  "library.achievements.status.mastered": "精通",
+  "library.achievements.status.not_started": "未开始",
+  "library.achievements.status.perfect": "全成就",
+  "library.filters.has_achievements": "包含成就",
+  "library.filters.section.achievements": "成就",
+  "library.smart.has_achievements_hint": "包含已跟踪成就的游戏",
+  "library.smart.ra_supported_hint": "RetroAchievements 支持平台上的模拟游戏",
+  "library.smart.rule.achievement_status": "成就状态",
+  "library.smart.rule.has_achievements": "包含成就",
+  "library.smart.rule.ra_supported": "支持 RetroAchievements"
 }

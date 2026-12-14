@@ -268,3 +268,48 @@ fn formats_dns_and_stringified_check_errors_concisely() {
         "Unexpected response from lutris.net."
     );
 }
+
+#[test]
+fn managed_flatpak_is_one_click_and_track_only_stays_external() {
+    let managed =
+        flatpak_update_entry("org.DolphinEmu.dolphin-emu", "Dolphin", "2509", true, false);
+    assert!(!managed.external);
+    assert!(managed.in_place);
+    assert_eq!(
+        managed.target,
+        Target::ManagedFlatpak("org.DolphinEmu.dolphin-emu".into())
+    );
+
+    let unmanaged = flatpak_update_entry(
+        "org.DolphinEmu.dolphin-emu",
+        "Dolphin",
+        "2509",
+        false,
+        false,
+    );
+    assert!(unmanaged.external);
+    assert_eq!(unmanaged.target, Target::External);
+
+    let tracked_fp =
+        flatpak_update_entry("org.DolphinEmu.dolphin-emu", "Dolphin", "2509", true, true);
+    assert!(tracked_fp.external);
+    assert_eq!(tracked_fp.target, Target::External);
+
+    let rel = releases::Release {
+        version: "2.0".into(),
+        date: None,
+        url: "https://example.org/emu.zip".into(),
+        file_name: "emu.zip".into(),
+        size: None,
+        sha256: None,
+        checksum_url: None,
+        extras: Vec::new(),
+    };
+    let tracked_engine = engine_update_entry("emu", "Emu", "1.0".into(), rel.clone(), true);
+    assert!(tracked_engine.external);
+    assert_eq!(tracked_engine.target, Target::External);
+
+    let managed_engine = engine_update_entry("emu", "Emu", "1.0".into(), rel, false);
+    assert!(!managed_engine.external);
+    assert!(matches!(managed_engine.target, Target::Engine(ref id, _) if id == "emu"));
+}

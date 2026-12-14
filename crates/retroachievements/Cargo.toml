@@ -15,10 +15,14 @@ serde.workspace = true
 serde_json.workspace = true
 md-5.workspace = true
 tracing.workspace = true
+flate2.workspace = true
+sevenz-rust2.workspace = true
+tokio.workspace = true
+zip.workspace = true
+zstd.workspace = true
 
 [dev-dependencies]
 irori-depot = { workspace = true, features = ["test-server"] }
-tokio.workspace = true
 tempfile = "3"
 
 [lints]

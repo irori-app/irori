@@ -17,7 +17,7 @@ use gpui_kit::{
 };
 use irori_core::{GameMode, Runner};
 use irori_services::search::tag_key;
-use irori_services::{EffectiveStatus, LibrarySnapshot, Rule, UserData};
+use irori_services::{AchievementStatus, EffectiveStatus, LibrarySnapshot, Rule, UserData};
 use irori_ui::i18n::t_args;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 
@@ -96,6 +96,22 @@ pub(super) fn options_for_rule(
                 })
                 .collect()
         }
+        Rule::AchievementStatus { statuses } => AchievementStatus::ALL
+            .into_iter()
+            .map(|s| PickerOption {
+                id: format!("ach-{s:?}"),
+                label: crate::filter::achievement_status_label(s),
+                count: 0,
+                selected: statuses.contains(&s),
+                toggle: Rc::new(move |rule| {
+                    if let Rule::AchievementStatus { statuses } = rule
+                        && !statuses.remove(&s)
+                    {
+                        statuses.insert(s);
+                    }
+                }),
+            })
+            .collect(),
         Rule::Mode { modes } => {
             let mut counts: HashMap<GameMode, usize> = HashMap::new();
             for g in &snapshot.games {

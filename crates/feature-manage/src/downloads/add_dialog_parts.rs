@@ -25,7 +25,7 @@ use crate::common::PILL;
 
 impl AddDownloadDialog {
     pub(super) fn render_bt_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.is_bt_source() {
+        if !self.is_bt_source() || self.using_debrid() {
             return None;
         }
         let theme = cx.theme();
@@ -38,41 +38,55 @@ impl AddDownloadDialog {
         let fg = theme.foreground;
 
         if !self.bittorrent_enabled(cx) {
+            if self.active_debrid.is_none() {
+                return Some(self.render_bt_choice_tiles(cx));
+            }
             return Some(
-                h_flex()
+                v_flex()
                     .p_3()
-                    .gap_3()
-                    .items_center()
-                    .justify_between()
+                    .gap_2p5()
                     .rounded(radius_lg)
                     .bg(group_box)
                     .border_1()
                     .border_color(border)
                     .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_0p5()
+                        h_flex()
+                            .w_full()
+                            .gap_3()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_between()
                             .child(
-                                div()
-                                    .text_sm()
-                                    .font_medium()
-                                    .child(t("manage.downloads.add.bt.enable_title")),
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_0p5()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_medium()
+                                            .child(t("manage.downloads.add.bt.enable_title")),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(muted)
+                                            .child(t("manage.downloads.add.bt.consent")),
+                                    ),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(t("manage.downloads.add.bt.consent")),
-                            ),
+                            .when_some(self.active_debrid, |row, provider| {
+                                row.child(self.render_route_switcher(provider, cx))
+                            }),
                     )
                     .child(
-                        Button::new("add-bt-enable")
-                            .primary()
-                            .small()
-                            .rounded(PILL)
-                            .label(t("manage.downloads.add.bt.enable"))
-                            .on_click(cx.listener(|this, _, _, cx| this.enable_bittorrent(cx))),
+                        h_flex().justify_end().child(
+                            Button::new("add-bt-enable")
+                                .primary()
+                                .small()
+                                .rounded(PILL)
+                                .label(t("manage.downloads.add.bt.enable"))
+                                .on_click(cx.listener(|this, _, _, cx| this.enable_bittorrent(cx))),
+                        ),
                     )
                     .into_any_element(),
             );
@@ -186,25 +200,32 @@ impl AddDownloadDialog {
                 .child(
                     h_flex()
                         .items_start()
+                        .justify_between()
+                        .flex_wrap()
                         .gap_2p5()
                         .child(
-                            div().pt_0p5().flex_shrink_0().child(
-                                Icon::new(IconName::CircleAlert).small().text_color(warning),
-                            ),
-                        )
-                        .child(
-                            v_flex()
+                            h_flex()
                                 .flex_1()
                                 .min_w_0()
-                                .gap_0p5()
+                                .items_start()
+                                .gap_2p5()
+                                .child(div().pt_0p5().flex_shrink_0().child(
+                                    Icon::new(IconName::CircleAlert).small().text_color(warning),
+                                ))
                                 .child(
-                                    div()
-                                        .text_xs()
-                                        .font_semibold()
-                                        .child(t("manage.downloads.add.bt.aria2_missing_title")),
-                                )
-                                .child(div().text_xs().text_color(muted).child(body)),
-                        ),
+                                    v_flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .gap_0p5()
+                                        .child(div().text_xs().font_semibold().child(t(
+                                            "manage.downloads.add.bt.aria2_missing_title",
+                                        )))
+                                        .child(div().text_xs().text_color(muted).child(body)),
+                                ),
+                        )
+                        .when_some(self.active_debrid, |row, provider| {
+                            row.child(self.render_route_switcher(provider, cx))
+                        }),
                 )
                 .when(!can_auto, |box_el| {
                     box_el.when_some(command.clone(), |box_el, cmd| {
@@ -304,6 +325,31 @@ impl AddDownloadDialog {
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.check_aria2_status(window, cx)
                                     })),
+                            )
+                            .when_some(
+                                self.active_debrid,
+                                |row, provider| {
+                                    row.child(
+                                        Button::new("add-aria2-use-debrid")
+                                            .ghost()
+                                            .small()
+                                            .rounded(PILL)
+                                            .icon(IconName::CloudDownload)
+                                            .label(t_args(
+                                                "manage.downloads.add.debrid.use_provider",
+                                                &[("provider", provider.display_name())],
+                                            ))
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.set_transport(
+                                                    irori_services::WebDownloadTransport::Debrid(
+                                                        provider,
+                                                    ),
+                                                    window,
+                                                    cx,
+                                                );
+                                            })),
+                                    )
+                                },
                             )
                         }),
                 )
@@ -447,15 +493,17 @@ impl AddDownloadDialog {
                             h_flex()
                                 .items_center()
                                 .justify_between()
+                                .flex_wrap()
                                 .gap_2()
                                 .text_xs()
-                                .child(div().text_color(muted).child(t_args(
-                                    "manage.downloads.add.files_selected",
-                                    &[("size", &format_bytes(selected_bytes))],
-                                )))
                                 .child(
                                     h_flex()
-                                        .gap_1()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .child(div().text_color(muted).child(t_args(
+                                            "manage.downloads.add.files_selected",
+                                            &[("size", &format_bytes(selected_bytes))],
+                                        )))
                                         .child(
                                             Button::new("add-files-all")
                                                 .outline()
@@ -494,7 +542,10 @@ impl AddDownloadDialog {
                                                     }
                                                 })),
                                         ),
-                                ),
+                                )
+                                .when_some(self.active_debrid, |row, provider| {
+                                    row.child(self.render_route_switcher(provider, cx))
+                                }),
                         )
                         .child(
                             div()

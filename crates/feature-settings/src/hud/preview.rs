@@ -252,20 +252,13 @@ impl HudPreview {
         if self.running.is_none() || self.backend != HudBackend::MangoHud {
             return;
         }
-        let paths = Paths::get();
-        let conf_path: PathBuf = paths.mangohud_config_file("preview");
-        let presets_path: PathBuf = paths.mangohud_presets_file("preview");
         let (conf_body, presets_body) = self.render_preview_files(cx);
-        backend(cx).spawn(async move {
-            if let Err(err) =
-                irori_runtime::hud::write_config_live(&presets_path, &presets_body).await
-            {
-                tracing::warn!("updating live vkcube preview presets: {err:#}");
-                return;
-            }
-            if let Err(err) = irori_runtime::hud::write_config_live(&conf_path, &conf_body).await {
-                tracing::warn!("updating live vkcube preview config: {err:#}");
-            }
+        backend(cx).schedule_live_mangohud_sync(irori_services::mangohud::LiveMangoHudSync {
+            conf_name: "preview".into(),
+            config_body: conf_body,
+            presets_body,
+            fps_limit_update: None,
+            no_display_update: None,
         });
     }
 

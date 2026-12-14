@@ -25,6 +25,8 @@ pub enum Runner {
     Zoom,
     /// itch.io, driven through its public API with the user's API key.
     Itch,
+    /// Game Jolt, driven through its site API with the user's session cookie.
+    GameJolt,
     /// Microsoft Store and PC Game Pass games (GDK packages), installed and
     /// played through Wine with Irori's own Microsoft account, licence and
     /// package code. Linux only.
@@ -47,12 +49,13 @@ pub enum Runner {
 }
 
 impl Runner {
-    pub const ALL: [Runner; 12] = [
+    pub const ALL: [Runner; 13] = [
         Runner::Legendary,
         Runner::Gog,
         Runner::Nile,
         Runner::Zoom,
         Runner::Itch,
+        Runner::GameJolt,
         Runner::Xbox,
         Runner::Steam,
         Runner::Sideload,
@@ -70,6 +73,7 @@ impl Runner {
             Runner::Nile => "nile",
             Runner::Zoom => "zoom",
             Runner::Itch => "itch",
+            Runner::GameJolt => "gamejolt",
             Runner::Xbox => "xbox",
             Runner::Steam => "steam",
             Runner::Sideload => "sideload",
@@ -88,6 +92,7 @@ impl Runner {
             Runner::Nile => "Amazon Games",
             Runner::Zoom => "ZOOM Platform",
             Runner::Itch => "itch.io",
+            Runner::GameJolt => "Game Jolt",
             Runner::Xbox => "Xbox",
             Runner::Steam => "Steam",
             Runner::Sideload => "Added manually",
@@ -106,6 +111,7 @@ impl Runner {
             Runner::Nile => "Amazon",
             Runner::Zoom => "ZOOM",
             Runner::Itch => "itch.io",
+            Runner::GameJolt => "Game Jolt",
             Runner::Xbox => "Xbox",
             Runner::Steam => "Steam",
             Runner::Sideload => "Other",
@@ -123,6 +129,7 @@ impl Runner {
             "nile" | "amazon" => Runner::Nile,
             "zoom" => Runner::Zoom,
             "itch" | "itchio" => Runner::Itch,
+            "gamejolt" | "game_jolt" | "game-jolt" => Runner::GameJolt,
             "xbox" | "msstore" | "gamepass" => Runner::Xbox,
             "steam" => Runner::Steam,
             "sideload" => Runner::Sideload,

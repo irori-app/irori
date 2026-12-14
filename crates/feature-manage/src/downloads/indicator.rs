@@ -105,7 +105,10 @@ impl Indicator {
 
         let web_item_running = |w: &irori_services::WebDownload| match w.state {
             WebDownloadState::Extracting | WebDownloadState::Installing => true,
-            WebDownloadState::FetchingMetadata | WebDownloadState::Running => !web.paused,
+            WebDownloadState::FetchingMetadata
+            | WebDownloadState::CloudResolving
+            | WebDownloadState::CloudCaching
+            | WebDownloadState::Running => !web.paused,
             _ => false,
         };
         let web_all_paused = web.paused

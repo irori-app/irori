@@ -41,10 +41,11 @@ irori steam-shortcuts [--remove] [<runner>/<app>...]   bring Irori's Steam short
 
 `irori install` shows its progress in the terminal. <kbd>Ctrl</kbd> <kbd>C</kbd> stops it; run
 the same command again to resume. `irori steam-shortcuts` needs Steam closed, touches only the
-shortcuts Irori made and backs Steam's file up first. Read-only headless commands (`irori list`,
-`irori list --installed`, `irori list --json`, `irori displays`, and `irori playtime` for non-GOG
-runners) skip the OS keyring so they never trigger a desktop unlock prompt in scripts or locked
-sessions, while keeping PIN-protected hidden games sealed fail-closed.
+shortcuts Irori made and backs Steam's file up first. Hidden games are omitted from `irori list`,
+`irori list --installed` and `irori list --json` (with or without `--include-clients`). Read-only
+headless commands (`irori list`, `irori list --installed`, `irori list --json`, `irori displays`,
+and `irori playtime` for non-GOG runners) skip the OS keyring so they never trigger a desktop unlock
+prompt in scripts or locked sessions, while keeping PIN-protected hidden games sealed fail-closed.
 
 ## Installed games as JSON
 

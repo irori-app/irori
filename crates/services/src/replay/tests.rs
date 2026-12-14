@@ -293,3 +293,35 @@ fn memory_follows_length_and_quality() {
     };
     assert_eq!(buffer_mib(&short), 36);
 }
+
+#[test]
+fn user_flatpak_without_kms_falls_back_to_portal_capture() {
+    let mut s = settings();
+    s.capture = "screen".into();
+    s.monitor = "DP-1".into();
+
+    let with_kms = effective_settings_for_capture(&s, true);
+    let kms_args = args(&with_kms, Path::new("/v/Hades"), None);
+    assert!(kms_args.windows(2).any(|w| w == ["-w", "DP-1"]));
+    assert!(!kms_args.iter().any(|a| a == "-restore-portal-session"));
+
+    let without_kms = effective_settings_for_capture(&s, false);
+    let portal_args = args(&without_kms, Path::new("/v/Hades"), None);
+    assert!(portal_args.windows(2).any(|w| w == ["-w", "portal"]));
+    assert!(
+        portal_args
+            .windows(2)
+            .any(|w| w == ["-restore-portal-session", "yes"])
+    );
+}
+
+#[test]
+fn fatal_kms_startup_errors_do_not_retry() {
+    assert!(is_fatal_start_error(
+        "gsr error: gsr_kms_client_init: kms server died or never started, exit code: 1"
+    ));
+    assert!(is_fatal_start_error(
+        "Failed to execute child process \"/var/lib/flatpak/.../kms-server-proxy\""
+    ));
+    assert!(!is_fatal_start_error("exit code: 1"));
+}

@@ -21,8 +21,8 @@ use std::sync::Arc;
 
 use irori_core::{GameId, GameInfo, GameMode, InstallPlatform, Paths, Runner, json_store};
 use irori_services::{
-    CategoryIndex, CategoryRef, EffectiveStatus, LibraryFilter, LibrarySnapshot, LibrarySort,
-    ScoreProvider, StoreFilter, UserData,
+    AchievementIndex, AchievementStatus, CategoryIndex, CategoryRef, EffectiveStatus,
+    LibraryFilter, LibrarySnapshot, LibrarySort, ScoreProvider, StoreFilter, UserData,
 };
 use irori_ui::i18n::{t, t_args};
 use serde::{Deserialize, Serialize};
@@ -552,6 +552,12 @@ pub struct ViewFilter {
     /// Hide installed games whose files are missing (unmounted drive,
     /// deleted folder).
     pub hide_unavailable: bool,
+    /// Only games with tracked achievements (`total > 0` in the achievement index).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_achievements_only: bool,
+    /// Games matching any of these achievement completion statuses; empty shows every game.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub achievement_statuses: BTreeSet<AchievementStatus>,
     /// Games in any of these categories are shown; empty shows every game.
     #[serde(alias = "category", deserialize_with = "deserialize_categories")]
     pub categories: BTreeSet<CategoryFilter>,
@@ -673,6 +679,8 @@ impl ViewFilter {
             self.hide_third_party,
             self.updates_only,
             self.hide_unavailable,
+            self.has_achievements_only,
+            !self.achievement_statuses.is_empty(),
             self.has_categories(),
             self.has_excluded_categories(),
             self.released != ReleaseWindow::Any,
@@ -838,6 +846,17 @@ impl ViewFilter {
         }
         if self.hide_unavailable {
             out.push(text("library.filter.describe.missing_hidden"));
+        }
+        if self.has_achievements_only {
+            out.push(text("library.filters.has_achievements"));
+        }
+        if !self.achievement_statuses.is_empty() {
+            let names: Vec<String> = self
+                .achievement_statuses
+                .iter()
+                .map(|s| achievement_status_label(*s).to_string())
+                .collect();
+            out.push(names.join(&t("library.filter.list_separator")));
         }
         if self.released != ReleaseWindow::Any {
             let when = self.released.label();
@@ -1237,6 +1256,16 @@ pub fn controller_label(level: irori_core::ControllerSupport) -> gpui_kit::Share
     })
 }
 
+/// Display label for an [`AchievementStatus`] filter chip or smart rule option.
+pub fn achievement_status_label(status: AchievementStatus) -> gpui_kit::SharedString {
+    t(match status {
+        AchievementStatus::NotStarted => "library.achievements.status.not_started",
+        AchievementStatus::InProgress => "library.achievements.status.in_progress",
+        AchievementStatus::Perfect => "library.achievements.status.perfect",
+        AchievementStatus::Mastered => "library.achievements.status.mastered",
+    })
+}
+
 /// The age limits the Filters popover offers, after "Any": PEGI's steps,
 /// which ESRB's, USK's and the others' ages fall between.
 pub const AGE_LIMITS: [u8; 4] = [3, 7, 12, 16];
@@ -1285,6 +1314,25 @@ pub fn apply_in(
     categories: &CategoryIndex,
     updates: &HashSet<GameId>,
     missing: &HashSet<GameId>,
+) -> Vec<Arc<GameInfo>> {
+    let empty = AchievementIndex::default();
+    apply_in_with_achievements(
+        filter, stores, library, user, categories, updates, missing, &empty,
+    )
+}
+
+/// Apply the criteria to a library snapshot, including achievement filters
+/// evaluated against `achievements`.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_in_with_achievements(
+    filter: &ViewFilter,
+    stores: &[Runner],
+    library: &LibrarySnapshot,
+    user: &UserData,
+    categories: &CategoryIndex,
+    updates: &HashSet<GameId>,
+    missing: &HashSet<GameId>,
+    achievements: &AchievementIndex,
 ) -> Vec<Arc<GameInfo>> {
     let mut games = filter
         .to_library_filter(stores)
@@ -1441,6 +1489,26 @@ pub fn apply_in(
                 .is_some_and(|y| filter.release_years.contains(&y))
         });
     }
+    if filter.has_achievements_only || !filter.achievement_statuses.is_empty() {
+        games.retain(|g| {
+            let id = g.id();
+            let copies = library.copies_of(&id);
+            let check_key = |key: &str| {
+                let Some(ga) = achievements.games.get(key) else {
+                    return false;
+                };
+                let has_ok = !filter.has_achievements_only || ga.total > 0;
+                let status_ok = filter.achievement_statuses.is_empty()
+                    || filter.achievement_statuses.iter().any(|s| s.matches(ga));
+                has_ok && status_ok
+            };
+            if copies.is_empty() {
+                check_key(&id.key())
+            } else {
+                copies.iter().any(|c| check_key(&c.key()))
+            }
+        });
+    }
     games
 }
 
@@ -1451,6 +1519,7 @@ struct CacheKey {
     categories: usize,
     updates: usize,
     missing: usize,
+    achievements: usize,
     /// The play history's revision, for sorting by times played.
     plays: u64,
     stores: Vec<Runner>,
@@ -1491,6 +1560,7 @@ impl FilteredGames {
     /// Current list for these inputs, recomputed only when one changed.
     /// `user`, `categories`, `updates` and `missing` are compared by
     /// identity: a new `Arc` is published for every change.
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)] // One input per argument, all compared.
     pub fn get_in(
         &mut self,
@@ -1502,18 +1572,51 @@ impl FilteredGames {
         updates: &Arc<HashSet<GameId>>,
         missing: &Arc<HashSet<GameId>>,
     ) -> Arc<[Arc<GameInfo>]> {
+        thread_local! {
+            static EMPTY_ACH: Arc<AchievementIndex> = Arc::default();
+        }
+        let empty = EMPTY_ACH.with(Arc::clone);
+        self.get_in_with_achievements(
+            filter, stores, library, user, categories, updates, missing, &empty,
+        )
+    }
+
+    /// Current list for these inputs including achievement filters, recomputed
+    /// only when one changed.
+    #[allow(clippy::too_many_arguments)] // One input per argument, all compared.
+    pub fn get_in_with_achievements(
+        &mut self,
+        filter: &ViewFilter,
+        stores: &[Runner],
+        library: &LibrarySnapshot,
+        user: &Arc<UserData>,
+        categories: &Arc<CategoryIndex>,
+        updates: &Arc<HashSet<GameId>>,
+        missing: &Arc<HashSet<GameId>>,
+        achievements: &Arc<AchievementIndex>,
+    ) -> Arc<[Arc<GameInfo>]> {
         let key = CacheKey {
             revision: library.revision,
             user: Arc::as_ptr(user) as usize,
             categories: Arc::as_ptr(categories) as usize,
             updates: Arc::as_ptr(updates) as usize,
             missing: Arc::as_ptr(missing) as usize,
+            achievements: Arc::as_ptr(achievements) as usize,
             plays: irori_services::sessions::stats().revision,
             stores: stores.to_vec(),
             filter: filter.clone(),
         };
         if self.key.as_ref() != Some(&key) {
-            let mut games = apply_in(filter, stores, library, user, categories, updates, missing);
+            let mut games = apply_in_with_achievements(
+                filter,
+                stores,
+                library,
+                user,
+                categories,
+                updates,
+                missing,
+                achievements,
+            );
             self.groups = match filter.group {
                 Grouping::None => Arc::from(Vec::new()),
                 Grouping::Status => group_by_status(&mut games, user).into(),

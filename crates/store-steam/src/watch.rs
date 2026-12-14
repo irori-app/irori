@@ -244,6 +244,10 @@ impl GameWatch for SteamGameWatch {
             .is_some_and(|flags| flags & state::LAUNCHING_OR_RUNNING != 0)
     }
 
+    fn started(&self) -> bool {
+        self.seen_any.load(Ordering::Relaxed)
+    }
+
     /// Ends the reaper and the game's processes. The Steam client itself
     /// never matches, so it keeps running.
     fn stop(&self, force: bool) {

@@ -14,6 +14,7 @@ pub enum StoreLogo {
     EpicGames,
     Gog,
     Itch,
+    GameJolt,
     PlayStation,
     BattleNet,
     Ea,
@@ -31,11 +32,12 @@ pub enum StoreLogo {
 
 impl StoreLogo {
     /// Every mark, for tests.
-    pub const ALL: [StoreLogo; 17] = [
+    pub const ALL: [StoreLogo; 18] = [
         StoreLogo::Steam,
         StoreLogo::EpicGames,
         StoreLogo::Gog,
         StoreLogo::Itch,
+        StoreLogo::GameJolt,
         StoreLogo::PlayStation,
         StoreLogo::BattleNet,
         StoreLogo::Ea,
@@ -59,6 +61,7 @@ impl StoreLogo {
             Runner::Legendary => StoreLogo::EpicGames,
             Runner::Gog => StoreLogo::Gog,
             Runner::Itch => StoreLogo::Itch,
+            Runner::GameJolt => StoreLogo::GameJolt,
             Runner::Psn => StoreLogo::PlayStation,
             Runner::Nile
             | Runner::Zoom
@@ -115,6 +118,7 @@ impl StoreLogo {
             StoreLogo::EpicGames => mark!("epicgames.svg"),
             StoreLogo::Gog => mark!("gogdotcom.svg"),
             StoreLogo::Itch => mark!("itchdotio.svg"),
+            StoreLogo::GameJolt => mark!("gamejolt.svg"),
             StoreLogo::PlayStation => mark!("playstation.svg"),
             StoreLogo::BattleNet => mark!("battledotnet.svg"),
             StoreLogo::Ea => mark!("ea.svg"),

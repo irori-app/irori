@@ -61,6 +61,11 @@ pub fn restart_delay(attempt: u32) -> Option<Duration> {
         .map(|s| Duration::from_secs(*s))
 }
 
+/// System-scope Flatpak path that `com.dec05eba.gpu_screen_recorder` hardcodes
+/// when launching `kms-server-proxy` on the host for KMS capture. A `--user`
+/// Flatpak install lacks this path, so KMS capture cannot succeed there.
+const SYSTEM_FLATPAK_KMS_PROXY: &str = "/var/lib/flatpak/app/com.dec05eba.gpu_screen_recorder/current/active/files/bin/kms-server-proxy";
+
 /// A gpu-screen-recorder Irori can run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Recorder {
@@ -71,6 +76,16 @@ pub enum Recorder {
 }
 
 impl Recorder {
+    /// Whether this recorder installation can use KMS (`-w screen` / connector)
+    /// capture. Native installs support KMS directly; Flatpak installs only
+    /// support KMS when installed in `--system` scope where `kms-server-proxy`
+    /// lives at `/var/lib/flatpak/...`.
+    pub fn supports_kms(&self) -> bool {
+        match self {
+            Self::Native(_) => true,
+            Self::Flatpak => Path::new(SYSTEM_FLATPAK_KMS_PROXY).exists(),
+        }
+    }
     /// The recorder on this system: on `PATH` first, then the Flatpak (user
     /// or system install). `None` on other systems. Blocking.
     pub fn detect() -> Option<Self> {
@@ -219,6 +234,28 @@ fn size(text: &str) -> Option<String> {
     let (w, h) = text.trim().split_once('x')?;
     let (w, h) = (w.parse::<u32>().ok()?, h.parse::<u32>().ok()?);
     (w >= 320 && h >= 240).then(|| format!("{w}x{h}"))
+}
+
+/// Adjust capture settings when the detected recorder cannot run KMS capture
+/// (e.g. a `--user` Flatpak install without system `kms-server-proxy`), falling
+/// back to XDG Desktop Portal capture instead of failing in a restart loop.
+fn effective_settings_for_capture(
+    settings: &ReplaySettings,
+    supports_kms: bool,
+) -> std::borrow::Cow<'_, ReplaySettings> {
+    if !supports_kms && settings.capture != "portal" {
+        let mut adjusted = settings.clone();
+        adjusted.capture = "portal".into();
+        std::borrow::Cow::Owned(adjusted)
+    } else {
+        std::borrow::Cow::Borrowed(settings)
+    }
+}
+
+/// Fatal recorder startup errors that will fail identically on every retry
+/// (e.g. missing host `kms-server-proxy` for KMS capture).
+fn is_fatal_start_error(reason: &str) -> bool {
+    reason.contains("kms server died or never started") || reason.contains("kms-server-proxy")
 }
 
 /// The recorder's arguments for a replay buffer writing into `dir`. `app`
@@ -466,7 +503,14 @@ impl Backend {
         let dir = game_folder(&clips_root(settings), title);
         std::fs::create_dir_all(&dir)
             .with_context(|| format!("Could not create {}", dir.display()))?;
-        let spec = recorder.command(args(settings, &dir, app), &dir);
+        let supports_kms = recorder.supports_kms();
+        if !supports_kms && settings.capture != "portal" {
+            tracing::info!(
+                "replay buffer of {id}: user-scope Flatpak lacks system kms-server-proxy; falling back to portal capture"
+            );
+        }
+        let effective = effective_settings_for_capture(settings, supports_kms);
+        let spec = recorder.command(args(&effective, &dir, app), &dir);
         let cancel = CancellationToken::new();
         let stopping = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (journal, restart) = (settings.journal, settings.restart);
@@ -511,6 +555,9 @@ impl Backend {
                     let Some(reason) = reason else { break None };
                     if started.elapsed() >= RAN_WELL {
                         attempt = 0;
+                    }
+                    if is_fatal_start_error(&reason) {
+                        break Some(reason);
                     }
                     let Some(delay) = restart.then(|| restart_delay(attempt)).flatten() else {
                         break Some(reason);

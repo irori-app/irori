@@ -613,12 +613,23 @@ async fn gather_facts(
         target
     };
     let write = matches!(how, Gather::Launch(_));
-    let hud_plan = prepare_hud_plan(app, settings, target, write).await?;
+    let mut hud_plan = prepare_hud_plan(app, settings, target, write).await?;
     let deck = cfg!(target_os = "linux") && locations::is_steam_deck_game_mode();
     let gs = cfg!(target_os = "linux") && locations::is_gamescope_session();
     let (adjusted, limit, mango) =
         frame_limits(app, settings, target.platform, deck, gs, &hud_plan);
     let settings = &adjusted;
+    if cfg!(target_os = "linux")
+        && mango.limit_only
+        && wrappers::gamescope_enabled(&settings.gamescope)
+        && !gs
+    {
+        for key in ["MANGOHUD", "MANGOHUD_DLSYM", "DISABLE_MANGOHUD"] {
+            if !hud_plan.env_remove.iter().any(|k| k == key) {
+                hud_plan.env_remove.push(key.into());
+            }
+        }
+    }
     let mut parts = wrapper_parts(settings, &hud_plan, mango.limit_only).await?;
     let vkbasalt_config = (cfg!(target_os = "linux") && settings.vkbasalt.is_active()).then(|| {
         irori_core::Paths::get()

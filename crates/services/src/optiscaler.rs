@@ -264,14 +264,18 @@ impl Backend {
         })
     }
 
+    /// Read only the local OptiScaler manifest without querying GitHub or
+    /// rescanning the game directory.
+    pub async fn optiscaler_manifest(&self, id: &GameId) -> Option<Manifest> {
+        load(GraphicsMod::Optiscaler, id).await.ok().flatten()
+    }
+
     /// Fast local-only check returning whether OptiScaler is completely
     /// installed for `id` (reads the local manifest only; zero directory scans
     /// or network requests).
     pub async fn is_optiscaler_installed(&self, id: &GameId) -> bool {
-        load(GraphicsMod::Optiscaler, id)
+        self.optiscaler_manifest(id)
             .await
-            .ok()
-            .flatten()
             .is_some_and(|m| m.complete)
     }
 

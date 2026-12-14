@@ -404,6 +404,38 @@ impl GamePage {
             )
             .into_any_element()
     }
+
+    pub(super) fn load_ra_game_id(
+        &mut self,
+        reload_if_changed: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.id.runner != irori_core::Runner::Emulation {
+            return;
+        }
+        let (b, id) = (backend(cx), self.id.clone());
+        let task = irori_ui::state::run_infallible(cx, async move {
+            let settings = b.settings.clone();
+            b.spawn_blocking(move || settings.game(&id).ra_game_id.filter(|v| *v > 0))
+                .await
+                .ok()
+                .flatten()
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let next = task.await.flatten();
+            let _ = this.update_in(cx, |this, window, cx| {
+                let changed = std::mem::replace(&mut this.ra_game_id, next) != next;
+                if changed {
+                    if reload_if_changed {
+                        this.load_achievements(window, cx);
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
 }
 
 /// A titled group of cards.

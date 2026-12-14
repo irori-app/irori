@@ -982,3 +982,83 @@ fn exo_collections_filter_combines_with_systems_and_converts_to_smart_category()
     f.reset_filters();
     assert!(f.exo_collections.is_empty());
 }
+
+#[test]
+fn achievement_filters_narrow_games_and_convert_to_smart_category() {
+    let g_mastered = game(Runner::Emulation, "1", "Super Metroid", true);
+    let g_progress = game(Runner::Steam, "2", "Hades", true);
+    let g_not_started = game(Runner::Gog, "3", "Hollow Knight", true);
+    let g_none = game(Runner::Sideload, "4", "Notepad", true);
+
+    let lib = snapshot(vec![g_mastered, g_progress, g_not_started, g_none]);
+    let user = UserData::default();
+    let cats = CategoryIndex::default();
+    let none = HashSet::new();
+    let stores = Runner::ALL.to_vec();
+
+    let mut ach = AchievementIndex::default();
+    ach.games.insert(
+        "emulation:1".into(),
+        irori_services::GameAchievements {
+            total: 20,
+            unlocked: 20,
+            hardcore: 20,
+            mastered: true,
+            ..Default::default()
+        },
+    );
+    ach.games.insert(
+        "steam:2".into(),
+        irori_services::GameAchievements {
+            total: 40,
+            unlocked: 12,
+            ..Default::default()
+        },
+    );
+    ach.games.insert(
+        "gog:3".into(),
+        irori_services::GameAchievements {
+            total: 30,
+            unlocked: 0,
+            ..Default::default()
+        },
+    );
+
+    let mut f = ViewFilter {
+        has_achievements_only: true,
+        ..Default::default()
+    };
+    assert_eq!(f.active_count(), 1);
+    let games = apply_in_with_achievements(&f, &stores, &lib, &user, &cats, &none, &none, &ach);
+    let mut got = titles(&games);
+    got.sort();
+    assert_eq!(got, vec!["Hades", "Hollow Knight", "Super Metroid"]);
+
+    f.achievement_statuses.insert(AchievementStatus::Mastered);
+    assert_eq!(f.active_count(), 2);
+    assert_eq!(
+        titles(&apply_in_with_achievements(
+            &f, &stores, &lib, &user, &cats, &none, &none, &ach
+        )),
+        vec!["Super Metroid"]
+    );
+
+    f.has_achievements_only = false;
+    f.achievement_statuses.clear();
+    f.achievement_statuses.insert(AchievementStatus::InProgress);
+    f.achievement_statuses.insert(AchievementStatus::NotStarted);
+    assert_eq!(
+        titles(&apply_in_with_achievements(
+            &f, &stores, &lib, &user, &cats, &none, &none, &ach
+        )),
+        vec!["Hades", "Hollow Knight"]
+    );
+
+    let (smart, rest) = crate::categories::smart_from_view("Hunting", &f);
+    assert!(rest.achievement_statuses.is_empty());
+    assert!(smart.rules.iter().any(|c| matches!(
+        &c.rule,
+        Some(irori_services::Rule::AchievementStatus { statuses })
+            if statuses.contains(&AchievementStatus::InProgress)
+    )));
+}

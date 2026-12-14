@@ -3122,8 +3122,8 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
 
     vcx.read(|cx| {
         let v = view.read(cx);
-        assert_eq!(v.section(), GameSection::UpscalingFrameGen);
-        assert_eq!(v.active_subtab_for_test(), Some("optiscaler"));
+        assert_eq!(v.section(), GameSection::OptiScaler);
+        assert_eq!(v.active_subtab_for_test(), None);
         let paths = v.form().read(cx).visible_paths();
         assert_eq!(paths, vec!["panel.optiscaler"]);
     });
@@ -3159,7 +3159,7 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
             assert!(!paths.contains(&"panel.performance-hud"));
         });
 
-        // Switch back to OptiScaler sub-tab inside Upscaling & Frame Gen.
+        // Switch back to the dedicated OptiScaler sidebar section.
         vcx.update(|w, cx| {
             view.update(cx, |v, cx| v.set_section("optiscaler", w, cx));
             w.refresh();
@@ -3168,8 +3168,8 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
         vcx.run_until_parked();
         vcx.read(|cx| {
             let v = view.read(cx);
-            assert_eq!(v.section(), GameSection::UpscalingFrameGen);
-            assert_eq!(v.active_subtab_for_test(), Some("optiscaler"));
+            assert_eq!(v.section(), GameSection::OptiScaler);
+            assert_eq!(v.active_subtab_for_test(), None);
             assert_eq!(v.form().read(cx).visible_paths(), vec!["panel.optiscaler"]);
         });
 
@@ -3211,8 +3211,8 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
         });
         nvcx.read(|cx| {
             let v = native_view.read(cx);
-            assert_eq!(v.section(), GameSection::UpscalingFrameGen);
-            assert_eq!(v.active_subtab_for_test(), Some("frame-gen"));
+            assert_eq!(v.section(), GameSection::FrameGen);
+            assert_eq!(v.active_subtab_for_test(), None);
             assert!(
                 !v.form()
                     .read(cx)
@@ -3322,11 +3322,25 @@ fn frame_gen_and_vkbasalt_panels_render_cleanly(cx: &mut TestAppContext) {
     let id = GameId::new(Runner::Steam, "framegen-vkbasalt-ui-test");
     let id_vk = id.clone();
     let (h1, _fg) = open(cx, move |_, _| crate::frame_gen::FrameGenPanel::new(id));
-    cx.update_window(h1, |_, window, cx| {
+    let mut vcx = gpui_kit::VisualTestContext::from_window(h1, cx);
+    vcx.update(|window, cx| {
         window.refresh();
         let _ = window.draw(cx);
-    })
-    .unwrap();
+    });
+    if cfg!(target_os = "linux") {
+        assert!(vcx.debug_bounds("fg-method-none").is_some());
+        assert!(vcx.debug_bounds("fg-method-lsfg").is_some());
+        assert!(vcx.debug_bounds("fg-method-mako").is_some());
+        let lsfg_center = vcx.debug_bounds("fg-method-lsfg").unwrap().center();
+        vcx.simulate_click(lsfg_center, gpui_kit::Modifiers::default());
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        assert!(vcx.debug_bounds("fg-lsfg-mult-0").is_some());
+    }
+    drop(vcx);
 
     let (h2, _vk) = open(cx, move |window, cx| {
         crate::vkbasalt_panel::VkBasaltPanel::new(id_vk, window, cx)

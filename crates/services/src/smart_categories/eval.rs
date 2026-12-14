@@ -21,7 +21,11 @@ use std::sync::Arc;
 use chrono::{NaiveDate, TimeZone};
 use irori_core::{GameId, GameInfo, GameMode, Runner};
 
-use super::{CategoryRef, Match, Rule, SmartCategory};
+use super::{
+    AchievementStatus, CategoryRef, Match, Rule, SmartCategory,
+    is_retroachievements_supported_system,
+};
+use crate::achievements::AchievementIndex;
 use crate::play_status::EffectiveStatus;
 use crate::search::{ParsedQuery, Query, tag_key};
 use crate::sessions::SessionStats;
@@ -87,6 +91,8 @@ pub struct Inputs {
     pub plays: Arc<SessionStats>,
     /// Games with an update waiting; a new `Arc` per change.
     pub updates: Arc<HashSet<GameId>>,
+    /// Per-game achievement progress index; a new `Arc` per change.
+    pub achievements: Arc<AchievementIndex>,
 }
 
 /// How many local calendar days before `today` the time `stamp` was:
@@ -116,6 +122,8 @@ pub struct IndexKey {
     pub plays: u64,
     /// The waiting updates' identity.
     pub updates: usize,
+    /// The achievement index's identity.
+    pub achievements: usize,
 }
 
 impl IndexKey {
@@ -127,6 +135,7 @@ impl IndexKey {
             today: Some(chrono::Local::now().date_naive()),
             plays: inputs.plays.revision,
             updates: Arc::as_ptr(&inputs.updates) as *const () as usize,
+            achievements: Arc::as_ptr(&inputs.achievements) as *const () as usize,
         }
     }
 }
@@ -303,6 +312,7 @@ struct Facts<'a, Tz: TimeZone> {
     hltb: &'a HashMap<String, u32>,
     plays: &'a SessionStats,
     updates: &'a HashSet<GameId>,
+    achievements: &'a AchievementIndex,
     today: NaiveDate,
     tz: &'a Tz,
 }
@@ -321,6 +331,7 @@ impl<'a, Tz: TimeZone> Facts<'a, Tz> {
             hltb: &inputs.hltb.hours,
             plays: &inputs.plays,
             updates: &inputs.updates,
+            achievements: &inputs.achievements,
             today,
             tz,
         }
@@ -385,6 +396,9 @@ enum Test<'a> {
     Developer(Vec<String>),
     Publisher(Vec<String>),
     Copies,
+    HasAchievements,
+    AchievementStatus(&'a BTreeSet<AchievementStatus>),
+    RetroAchievementsSupported,
 }
 
 /// The keys of the company names a rule holds; empty names name nothing.
@@ -472,6 +486,9 @@ impl<'a> Test<'a> {
             Rule::Developer { names } => Test::Developer(company_keys(names)),
             Rule::Publisher { names } => Test::Publisher(company_keys(names)),
             Rule::Copies {} => Test::Copies,
+            Rule::HasAchievements {} => Test::HasAchievements,
+            Rule::AchievementStatus { statuses } => Test::AchievementStatus(statuses),
+            Rule::RetroAchievementsSupported {} => Test::RetroAchievementsSupported,
         }
     }
 
@@ -613,6 +630,23 @@ impl<'a> Test<'a> {
             Test::Developer(wanted) => company_matches(game.developer.as_deref(), wanted),
             Test::Publisher(wanted) => company_matches(game.publisher.as_deref(), wanted),
             Test::Copies => f.library.copies_of(&f.library.games[ix].id()).len() > 1,
+            Test::HasAchievements => f
+                .achievements
+                .games
+                .get(&key())
+                .is_some_and(|g| g.total > 0),
+            Test::AchievementStatus(statuses) => f
+                .achievements
+                .games
+                .get(&key())
+                .is_some_and(|g| statuses.iter().any(|s| s.matches(g))),
+            Test::RetroAchievementsSupported => {
+                game.runner() == Runner::Emulation
+                    && game
+                        .system
+                        .as_deref()
+                        .is_some_and(is_retroachievements_supported_system)
+            }
         })
     }
 }

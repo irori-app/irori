@@ -12,7 +12,7 @@ use irori_ui::backend;
 use irori_ui::i18n::t;
 
 use crate::i18n::english;
-use crate::layout::{GAME_DISPLAY_PERF_TABS, GAME_UPSCALING_FG_TABS, GAME_WINE_TABS, SubTab};
+use crate::layout::{GAME_DISPLAY_PERF_TABS, GAME_WINE_TABS, SubTab};
 use crate::registry::FieldSection;
 use crate::widgets::{CAPSULE_RADIUS, group_heading};
 
@@ -34,7 +34,6 @@ impl GameSettingsView {
             let current = match self.section {
                 GameSection::Wine => self.wine_tab,
                 GameSection::DisplayPerformance => self.display_perf_tab,
-                GameSection::UpscalingFrameGen => self.upscaling_tab,
                 _ => "",
             };
             let idx = subtabs.iter().position(|t| t.id == current).unwrap_or(0);
@@ -179,20 +178,6 @@ impl GameSettingsView {
             .collect()
     }
 
-    pub(super) fn upscaling_tabs(&self, cx: &Context<Self>) -> Vec<SubTab> {
-        let has_opti = self.supports_graphics_mods(cx);
-        let has_fg = self.supports_frame_gen(cx);
-        GAME_UPSCALING_FG_TABS
-            .iter()
-            .copied()
-            .filter(|tab| match tab.id {
-                "optiscaler" => has_opti,
-                "frame-gen" => has_fg,
-                _ => false,
-            })
-            .collect()
-    }
-
     pub(super) fn supports_vkbasalt(&self, cx: &Context<Self>) -> bool {
         self.vkbasalt.is_some() && self.linux_graphics(cx)
     }
@@ -201,7 +186,6 @@ impl GameSettingsView {
         match self.section {
             GameSection::Wine => self.wine_tabs(cx),
             GameSection::DisplayPerformance => self.display_perf_tabs(cx),
-            GameSection::UpscalingFrameGen => self.upscaling_tabs(cx),
             _ => Vec::new(),
         }
     }
@@ -214,14 +198,6 @@ impl GameSettingsView {
                     t("settings.game.section.display_gpu")
                 } else {
                     t("settings.game.section.display_perf")
-                }
-            }
-            GameSection::UpscalingFrameGen => {
-                let tabs = self.upscaling_tabs(cx);
-                match tabs.as_slice() {
-                    [only] if only.id == "optiscaler" => t("settings.game.section.upscaling"),
-                    [only] if only.id == "frame-gen" => t("settings.upscaling.tab.frame_gen"),
-                    _ => t("settings.game.section.upscaling_fg"),
                 }
             }
             GameSection::ShadersHdr
@@ -246,7 +222,8 @@ impl GameSettingsView {
             .is_some_and(|g| irori_services::hex_patch::supports_hex_patches(&g));
         let has_display_perf = !self.display_perf_tabs(cx).is_empty();
         let has_hud = self.has_subtab_fields("hud", cx);
-        let has_upscaling = !self.upscaling_tabs(cx).is_empty();
+        let has_optiscaler = self.supports_graphics_mods(cx);
+        let has_frame_gen = self.supports_frame_gen(cx);
         let has_shaders = self.supports_graphics_mods(cx) || self.supports_vkbasalt(cx);
         let has_replay = self.has_subtab_fields("replay", cx);
         let is_steam = self.id.runner == Runner::Steam;
@@ -274,7 +251,8 @@ impl GameSettingsView {
                 GameSection::Wine => show_wine,
                 GameSection::DisplayPerformance => has_display_perf,
                 GameSection::PerformanceHud => has_hud,
-                GameSection::UpscalingFrameGen => has_upscaling,
+                GameSection::OptiScaler => has_optiscaler,
+                GameSection::FrameGen => has_frame_gen,
                 GameSection::ShadersHdr => has_shaders,
                 GameSection::Replay => has_replay,
                 GameSection::Mods => supports_mods,
@@ -400,29 +378,30 @@ impl GameSettingsView {
             GameSection::PerformanceHud.label_key(),
             "hud mangohud mangoapp metal overlay fps frametime graph layout position hotkey stats vsync in-game stats",
         );
-        for tab in self.upscaling_tabs(cx) {
-            let kw = match tab.id {
-                "optiscaler" => {
-                    "optiscaler upscaling dlss xess fsr fsr4 upscaler fakenvapi optipatcher reflex latencyflex antilag anti-lag xell"
-                }
-                "frame-gen" => {
-                    "frame generation frame gen fg interpolation lsfg lsfg-vk lossless scaling mako afmf smooth motion"
-                }
-                _ => "",
-            };
-            push_if(
-                PageMatch {
-                    id: tab.id,
-                    section: GameSection::UpscalingFrameGen,
-                    subtab: Some(tab.id),
-                    highlight: None,
-                    icon: tab.icon,
-                    label: t(tab.label_key),
-                },
-                tab.label_key,
-                kw,
-            );
-        }
+        push_if(
+            PageMatch {
+                id: "optiscaler",
+                section: GameSection::OptiScaler,
+                subtab: None,
+                highlight: None,
+                icon: GameSection::OptiScaler.icon(),
+                label: GameSection::OptiScaler.label(),
+            },
+            GameSection::OptiScaler.label_key(),
+            "optiscaler upscaling dlss xess fsr fsr4 upscaler fakenvapi optipatcher reflex latencyflex antilag anti-lag xell",
+        );
+        push_if(
+            PageMatch {
+                id: "frame-gen",
+                section: GameSection::FrameGen,
+                subtab: None,
+                highlight: None,
+                icon: GameSection::FrameGen.icon(),
+                label: GameSection::FrameGen.label(),
+            },
+            GameSection::FrameGen.label_key(),
+            "frame generation frame gen fg interpolation lsfg lsfg-vk lossless scaling mako afmf smooth motion",
+        );
         let mut shaders_kw = String::new();
         if self.supports_graphics_mods(cx) {
             shaders_kw
@@ -549,7 +528,7 @@ impl GameSettingsView {
             FieldSection::Performance => match crate::layout::game_subtab_of(spec) {
                 Some("gamescope") => (GameSection::DisplayPerformance, Some("gamescope")),
                 Some("hud") => (GameSection::PerformanceHud, None),
-                Some("optiscaler") => (GameSection::UpscalingFrameGen, Some("optiscaler")),
+                Some("optiscaler") => (GameSection::OptiScaler, None),
                 Some("replay") => (GameSection::Replay, None),
                 _ => (GameSection::DisplayPerformance, Some("display-gpu")),
             },

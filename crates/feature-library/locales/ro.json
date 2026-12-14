@@ -1569,5 +1569,16 @@
   "library.scores.load_any_other_estimated": "Încarcă scorurile lipsă ({count} jocuri, ~{minutes} min)",
   "library.scores.loading_any_progress": "Se încarcă scorurile ({fetched} / {total})",
   "library.look.focus_sidebar_covers": "Coperți",
-  "library.look.focus_sidebar_rows": "Rânduri"
+  "library.look.focus_sidebar_rows": "Rânduri",
+  "library.achievements.status.in_progress": "În progres",
+  "library.achievements.status.mastered": "Stăpânit",
+  "library.achievements.status.not_started": "Neînceput",
+  "library.achievements.status.perfect": "Perfect",
+  "library.filters.has_achievements": "Are realizări",
+  "library.filters.section.achievements": "Realizări",
+  "library.smart.has_achievements_hint": "Jocuri cu realizări urmărite",
+  "library.smart.ra_supported_hint": "Jocuri emulate pe sisteme compatibile cu RetroAchievements",
+  "library.smart.rule.achievement_status": "Starea realizărilor",
+  "library.smart.rule.has_achievements": "Are realizări",
+  "library.smart.rule.ra_supported": "Compatibil cu RetroAchievements"
 }

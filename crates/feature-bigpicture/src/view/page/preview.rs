@@ -126,7 +126,7 @@ impl BigPictureView {
     /// Tabbed right preview pane showing Overview & Media, Achievements,
     /// Compatibility, or Details.
     pub(super) fn render_preview(
-        &self,
+        &mut self,
         game: &Arc<GameInfo>,
         state: GameState,
         c: Colors,
@@ -201,11 +201,8 @@ impl BigPictureView {
     ) -> AnyElement {
         let kind = active_kind(cx);
         let ach_counts: Option<(usize, usize)> = self.page.as_ref().and_then(|p| {
-            if let Some(full) = p.extras.achievement_list.as_deref()
-                && !full.is_empty()
-            {
-                let unlocked = full.iter().filter(|a| a.is_unlocked()).count();
-                return Some((unlocked, full.len()));
+            if p.ach_cache.total_count > 0 {
+                return Some((p.ach_cache.unlocked_count, p.ach_cache.total_count));
             }
             p.extras
                 .achievements

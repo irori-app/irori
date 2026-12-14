@@ -3,7 +3,7 @@ use gpui_kit::{
     WindowOptions, px, rems, size,
 };
 use irori_engines::bios::{FileState, FileStatus, SystemBios, SystemState};
-use irori_engines::{EngineManifest, Os};
+use irori_engines::{EngineManifest, Host, Os};
 use irori_ui::components::SystemLogo;
 
 use super::*;
@@ -255,6 +255,7 @@ fn emulators_header_wraps_cleanly_on_narrow_viewport_and_with_update_all(cx: &mu
                             size: None,
                             date: None,
                             file_name: String::new(),
+                            sha256: None,
                             checksum_url: None,
                             extras: Vec::new(),
                         }],
@@ -614,6 +615,7 @@ fn platform_dialog_keeps_open_and_configure_visible_when_update_available(cx: &m
                     size: None,
                     date: None,
                     file_name: String::new(),
+                    sha256: None,
                     checksum_url: None,
                     extras: Vec::new(),
                 }],

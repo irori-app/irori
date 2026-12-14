@@ -314,7 +314,10 @@ pub(crate) fn build_menu(
                     ops::prepare_game(&i, window, cx).detach();
                 },
             ));
-            if matches!(id.runner, Runner::Itch | Runner::Zoom | Runner::Sideload) {
+            if matches!(
+                id.runner,
+                Runner::Itch | Runner::GameJolt | Runner::Zoom | Runner::Sideload
+            ) {
                 let i = id.clone();
                 manage.push(
                     item("game.menu.bundled_prerequisites", IconName::Package)
@@ -345,7 +348,10 @@ pub(crate) fn build_menu(
                         .on_click(move |_, _, cx| ops::queue_update(&i, cx)),
                 );
             }
-            if matches!(id.runner, Runner::Legendary | Runner::Gog | Runner::Itch) {
+            if matches!(
+                id.runner,
+                Runner::Legendary | Runner::Gog | Runner::Itch | Runner::GameJolt
+            ) {
                 let i = id.clone();
                 manage.push(
                     item("game.menu.modify", IconName::Layers)
@@ -651,6 +657,14 @@ pub(crate) fn build_menu(
         edit.push(
             item("game.menu.steam_link", IconName::Link).on_click(move |_, window, cx| {
                 crate::steam_match::open_steam_link_dialog(i.clone(), window, cx)
+            }),
+        );
+    }
+    if id.runner == Runner::Emulation {
+        let i = id.clone();
+        edit.push(
+            item("game.menu.ra_link", IconName::Trophy).on_click(move |_, window, cx| {
+                crate::ra_link::open_ra_link_dialog(i.clone(), window, cx)
             }),
         );
     }

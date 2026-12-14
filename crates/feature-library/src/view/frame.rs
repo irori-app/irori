@@ -180,7 +180,8 @@ impl LibraryView {
             self.frame.chip_counts = self.chip_counts.get(&inputs).clone();
         }
 
-        let games = self.games.get_in(
+        let achievements = backend(cx).cached_achievement_index();
+        let games = self.games.get_in_with_achievements(
             &filter,
             &stores,
             &snapshot,
@@ -188,6 +189,7 @@ impl LibraryView {
             &categories,
             &updates,
             &missing,
+            &achievements,
         );
         let groups = self.games.groups();
         if filter.group != self.grouping {

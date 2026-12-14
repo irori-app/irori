@@ -25,8 +25,10 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result};
 use irori_core::util::{parse_rfc3339, unix_now};
 use irori_core::{
-    Achievement, AchievementSignal, Event, GameId, Notice, NoticeLevel, Paths, json_store,
+    Achievement, AchievementKind, AchievementSignal, Event, GameId, Notice, NoticeLevel, Paths,
+    RA_GAME_ID_KEY, json_store,
 };
+use once_cell::sync::Lazy;
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 
@@ -60,6 +62,12 @@ pub struct GameAchievements {
     pub hardcore: usize,
     pub points_total: u64,
     pub points_unlocked: u64,
+    /// True when the game's progression and win-condition achievements are satisfied.
+    #[serde(default)]
+    pub beaten: bool,
+    /// True when every achievement in the set is unlocked in hardcore mode.
+    #[serde(default)]
+    pub mastered: bool,
     /// Unix time of the answer.
     pub updated: u64,
     /// Every unlocked id, to tell new unlocks from old ones.
@@ -94,15 +102,38 @@ impl GameAchievements {
             .min_by(|a, b| a.rarity.total_cmp(&b.rarity))
             .map(|a| unlock(a));
         let history: Vec<Unlock> = unlocked.iter().map(|a| unlock(a)).collect();
+        let hardcore = list
+            .iter()
+            .filter(|a| a.hardcore_unlocked_at.is_some())
+            .count();
+        let has_progression = list
+            .iter()
+            .any(|a| a.kind == Some(AchievementKind::Progression));
+        let has_win = list
+            .iter()
+            .any(|a| a.kind == Some(AchievementKind::WinCondition));
+        let beaten = if has_progression || has_win {
+            let all_progression = list
+                .iter()
+                .filter(|a| a.kind == Some(AchievementKind::Progression))
+                .all(Achievement::is_unlocked);
+            let any_win = !has_win
+                || list
+                    .iter()
+                    .any(|a| a.kind == Some(AchievementKind::WinCondition) && a.is_unlocked());
+            all_progression && any_win
+        } else {
+            false
+        };
+        let mastered = !list.is_empty() && hardcore == list.len();
         Self {
             total: list.len(),
             unlocked: unlocked.len(),
-            hardcore: list
-                .iter()
-                .filter(|a| a.hardcore_unlocked_at.is_some())
-                .count(),
+            hardcore,
             points_total: list.iter().map(|a| a.points as u64).sum(),
             points_unlocked: unlocked.iter().map(|a| a.points as u64).sum(),
+            beaten,
+            mastered,
             updated: unix_now(),
             unlocked_ids: unlocked.iter().map(|a| a.id.clone()).collect(),
             recent: history.iter().take(RECENT_PER_GAME).cloned().collect(),
@@ -113,6 +144,10 @@ impl GameAchievements {
 
     pub fn is_perfect(&self) -> bool {
         self.total > 0 && self.unlocked == self.total
+    }
+
+    pub fn is_mastered(&self) -> bool {
+        self.mastered || (self.total > 0 && self.hardcore == self.total)
     }
 
     /// Keep what `before` knew that this answer doesn't: unlocks it leaves
@@ -253,8 +288,18 @@ impl Default for AchievementStore {
     }
 }
 
+static EMPTY_ACHIEVEMENT_INDEX: Lazy<Arc<AchievementIndex>> =
+    Lazy::new(|| Arc::new(AchievementIndex::default()));
+
 impl AchievementStore {
-    async fn current(&self) -> Arc<AchievementIndex> {
+    pub(crate) fn cached(&self) -> Arc<AchievementIndex> {
+        self.index
+            .read()
+            .clone()
+            .unwrap_or_else(|| Arc::clone(&EMPTY_ACHIEVEMENT_INDEX))
+    }
+
+    pub(super) async fn current(&self) -> Arc<AchievementIndex> {
         if let Some(i) = self.index.read().clone() {
             return i;
         }
@@ -268,7 +313,7 @@ impl AchievementStore {
         slot.get_or_insert(loaded).clone()
     }
 
-    fn apply_entry(
+    pub(super) fn apply_entry(
         index: &mut AchievementIndex,
         key: String,
         list: &[Achievement],
@@ -301,27 +346,6 @@ impl AchievementStore {
         }
         before
     }
-
-    /// Record a batch of scanned games in a single index clone and disk write
-    /// instead of O(N²) clone-and-rewrite cycles.
-    async fn record_batch(&self, batch: HashMap<String, Vec<Achievement>>) {
-        if batch.is_empty() {
-            return;
-        }
-        let _one = self.write.lock().await;
-        let mut index = (*self.current().await).clone();
-        for (key, list) in batch {
-            Self::apply_entry(&mut index, key, &list);
-        }
-        let index = Arc::new(index);
-        *self.index.write() = Some(index.clone());
-        let path = self.path.clone();
-        let result =
-            irori_core::task::spawn_blocking(move || json_store::write(&path, &*index)).await;
-        if let Ok(Err(e)) = result {
-            tracing::warn!("saving achievement totals: {e:#}");
-        }
-    }
 }
 
 /// Achievements of `list` unlocked that `before` didn't have.
@@ -332,7 +356,11 @@ pub fn new_unlocks<'a>(before: &GameAchievements, list: &'a [Achievement]) -> Ve
 }
 
 impl Backend {
-    async fn fetch_achievements(&self, id: &GameId, language: &str) -> Result<Vec<Achievement>> {
+    pub(super) async fn fetch_achievements(
+        &self,
+        id: &GameId,
+        language: &str,
+    ) -> Result<Vec<Achievement>> {
         match self.file_achievements(id, language).await {
             Some(answer) => answer,
             None => {
@@ -354,6 +382,27 @@ impl Backend {
     /// What every game's achievements add up to, as last answered.
     pub async fn achievement_index(&self) -> Arc<AchievementIndex> {
         self.achievement_store.current().await
+    }
+
+    /// Last loaded achievement index snapshot without performing I/O.
+    pub fn cached_achievement_index(&self) -> Arc<AchievementIndex> {
+        self.achievement_store.cached()
+    }
+
+    /// Set or clear a game's manual RetroAchievements game ID override (`iroriRaGameId`),
+    /// invalidating any cached achievement response for that game.
+    pub async fn set_ra_game_id(&self, id: &GameId, ra_game_id: Option<u64>) -> Result<()> {
+        let normalized = ra_game_id.filter(|v| *v > 0);
+        let value = normalized.map(serde_json::Value::from);
+        let settings = self.settings.clone();
+        let save_id = id.clone();
+        self.spawn_blocking(move || settings.set_game_value(&save_id, RA_GAME_ID_KEY, value))
+            .await
+            .context("saving manual RetroAchievements game id")?;
+        if let Some(store) = self.store(id.runner) {
+            store.forget_achievements(&id.app_name).await;
+        }
+        Ok(())
     }
 
     /// How many of a game's achievements are unlocked, of how many, as last
@@ -383,31 +432,6 @@ impl Backend {
             .lock()
             .remove(&id.key())
             .unwrap_or_default()
-    }
-
-    /// Ask the stores for the achievements of `ids`, one game after
-    /// another, so the totals cover games not opened yet. Returns how many
-    /// have achievements; a game whose store fails is skipped.
-    pub async fn scan_achievements(&self, ids: Vec<GameId>) -> usize {
-        let language = self.settings.app().ui_language.clone();
-        let mut found = 0;
-        let mut batch: HashMap<String, Vec<Achievement>> = HashMap::new();
-        for id in ids {
-            if !self.is_online() {
-                break;
-            }
-            match self.fetch_achievements(&id, &language).await {
-                Ok(list) => {
-                    if !list.is_empty() {
-                        found += 1;
-                    }
-                    batch.insert(id.key(), list);
-                }
-                Err(e) => tracing::debug!("achievements of {id}: {e:#}"),
-            }
-        }
-        self.achievement_store.record_batch(batch).await;
-        found
     }
 
     /// After a session: ask again (unlocks happen while playing) and, when
@@ -720,6 +744,8 @@ pub fn unlock_notice(id: &GameId, title: &str, fresh: &[&Achievement]) -> Option
             .game(id.clone()),
     )
 }
+
+mod scan;
 
 #[cfg(test)]
 mod tests;

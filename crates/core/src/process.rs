@@ -689,7 +689,9 @@ pub async fn open_detached(spec: &CommandSpec) -> Result<()> {
     open_detached_within(spec, OPEN_WAIT).await
 }
 
-async fn open_detached_within(spec: &CommandSpec, wait: std::time::Duration) -> Result<()> {
+/// Like [`open_detached`], but stops waiting for an immediate exit status
+/// after `wait` and lets a still-running child continue in the background.
+pub async fn open_detached_within(spec: &CommandSpec, wait: std::time::Duration) -> Result<()> {
     tracing::info!(command = %spec, "open");
     let mut cmd = spec.to_command(Start::Run)?;
     cmd.stdin(Stdio::null())

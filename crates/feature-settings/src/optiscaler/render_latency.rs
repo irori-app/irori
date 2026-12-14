@@ -1,11 +1,11 @@
-//! Low latency card (AMD Anti-Lag Vk / Anti-Lag 2, LatencyFlex, XeLL, and
-//! NVIDIA Reflex override via `[fakenvapi]`) for [`OptiscalerPanel`].
+//! Low latency lane editor (AMD Anti-Lag Vk / Anti-Lag 2, LatencyFlex, XeLL,
+//! and NVIDIA Reflex override via `[fakenvapi]`) for [`OptiscalerPanel`].
 
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, IntoElement as _, ParentElement as _, SharedString,
-    Styled as _, Window, div,
+    Styled as _, div,
 };
 use irori_reshade::optiscaler::{GpuDriverMode, LowLatencyOutput};
 use irori_ui::surface::hairline_color;
@@ -14,10 +14,9 @@ use crate::widgets::{SegmentedOption, capsule_choice, label_with_tooltip, semant
 
 use super::OptiscalerPanel;
 use super::labels::host_has_amd_gpu;
-use super::render_ready::{opti_reset_btn, opti_section_box};
 
 impl OptiscalerPanel {
-    pub(super) fn render_latency_card(&self, busy: bool, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_latency_editor(&self, busy: bool, cx: &mut Context<Self>) -> AnyElement {
         let (muted_fg, primary, secondary) = {
             let th = cx.theme();
             (th.muted_foreground, th.primary, th.secondary)
@@ -25,14 +24,6 @@ impl OptiscalerPanel {
         let border = hairline_color(cx);
         let is_nvidia = self.config.gpu_driver == GpuDriverMode::Nvidia;
         let eff_ll = self.config.effective_low_latency();
-        let default_ll = self.global_config.effective_low_latency();
-
-        let reset_btn = |id: &'static str,
-                         overridden: bool,
-                         on_reset: fn(&mut Self, &mut Window, &mut Context<Self>),
-                         cx: &mut Context<Self>| {
-            opti_reset_btn(id, overridden, busy, on_reset, cx)
-        };
 
         let ll_section = (!is_nvidia).then(|| {
             let mut opts: Vec<SegmentedOption> = vec![
@@ -130,33 +121,14 @@ impl OptiscalerPanel {
                         .items_center()
                         .justify_between()
                         .gap_2()
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap_1()
-                                .min_w_0()
-                                .child(label_with_tooltip(
-                                    self.labels.ll_output_label.clone(),
-                                    Some((
-                                        SharedString::new_static("opti-ll-output"),
-                                        self.labels.ll_output_help.clone(),
-                                    )),
-                                    muted_fg,
-                                ))
-                                .children(reset_btn(
-                                    "optiscaler-reset-ll-output",
-                                    eff_ll != default_ll,
-                                    |this, _, cx| {
-                                        let def = this.global_config.effective_low_latency();
-                                        this.config.low_latency_output = def;
-                                        this.config.force_latency_flex =
-                                            def == LowLatencyOutput::LatencyFlex;
-                                        this.config_initialized = true;
-                                        cx.notify();
-                                    },
-                                    cx,
-                                )),
-                        )
+                        .child(label_with_tooltip(
+                            self.labels.ll_output_label.clone(),
+                            Some((
+                                SharedString::new_static("opti-ll-output"),
+                                self.labels.ll_output_help.clone(),
+                            )),
+                            muted_fg,
+                        ))
                         .when_some(hint, |r, text| {
                             r.child(semantic_pill_tag(text, primary, cx))
                         }),
@@ -216,30 +188,14 @@ impl OptiscalerPanel {
             .px_4()
             .py_3()
             .when(!is_nvidia, |r| r.border_t_1().border_color(border))
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_1()
-                    .min_w_0()
-                    .child(label_with_tooltip(
-                        self.labels.reflex_label.clone(),
-                        Some((
-                            SharedString::new_static("opti-reflex"),
-                            self.labels.reflex_help.clone(),
-                        )),
-                        muted_fg,
-                    ))
-                    .children(reset_btn(
-                        "optiscaler-reset-reflex",
-                        self.config.force_reflex != self.global_config.force_reflex,
-                        |this, _, cx| {
-                            this.config.force_reflex = this.global_config.force_reflex;
-                            this.config_initialized = true;
-                            cx.notify();
-                        },
-                        cx,
-                    )),
-            )
+            .child(label_with_tooltip(
+                self.labels.reflex_label.clone(),
+                Some((
+                    SharedString::new_static("opti-reflex"),
+                    self.labels.reflex_help.clone(),
+                )),
+                muted_fg,
+            ))
             .child(div().flex_shrink_0().child(reflex_choice));
 
         let show_lfx = !is_nvidia && eff_ll == LowLatencyOutput::LatencyFlex;
@@ -296,48 +252,22 @@ impl OptiscalerPanel {
                 .bg(secondary.opacity(0.32))
                 .border_t_1()
                 .border_color(border)
-                .child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(label_with_tooltip(
-                            self.labels.lfx_pacing_label.clone(),
-                            Some((
-                                SharedString::new_static("opti-lfx"),
-                                self.labels.lfx_help.clone(),
-                            )),
-                            muted_fg,
-                        ))
-                        .children(reset_btn(
-                            "optiscaler-reset-lfx",
-                            self.config.latency_flex_mode != self.global_config.latency_flex_mode,
-                            |this, _, cx| {
-                                this.config.latency_flex_mode =
-                                    this.global_config.latency_flex_mode;
-                                this.config_initialized = true;
-                                cx.notify();
-                            },
-                            cx,
-                        )),
-                )
+                .child(label_with_tooltip(
+                    self.labels.lfx_pacing_label.clone(),
+                    Some((
+                        SharedString::new_static("opti-lfx"),
+                        self.labels.lfx_help.clone(),
+                    )),
+                    muted_fg,
+                ))
                 .child(lfx_mode_choice)
         });
 
-        let stack_tag = if is_nvidia {
-            self.labels.ll_native_nvapi.clone()
-        } else {
-            self.labels.ll_via_fakenvapi.clone()
-        };
-
-        let body = v_flex()
+        v_flex()
             .w_full()
             .children(ll_section)
+            .children(lfx_row)
             .child(reflex_row)
-            .children(lfx_row);
-
-        opti_section_box(self.labels.card_latency.clone(), Some(stack_tag), body, cx)
             .into_any_element()
     }
 }

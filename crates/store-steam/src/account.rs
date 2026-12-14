@@ -245,6 +245,31 @@ pub(crate) struct RemoteArt {
     pub platforms: Option<irori_steam_api::Platforms>,
 }
 
+impl RemoteArt {
+    /// Public `https://` artwork URL for an app, used by external services
+    /// such as Discord Rich Presence when the library entry points at local
+    /// Steam cache `file://` paths. Prefers the vertical cover from Steam's
+    /// store assets (`library_capsule`) over the wide header, falling back to
+    /// Steam's legacy CDN header path until store assets have been fetched.
+    pub(crate) fn remote_cover_url(id: &str, remote: Option<&Self>) -> Option<String> {
+        let https = |url: Option<&String>| {
+            url.map(String::as_str)
+                .map(str::trim)
+                .filter(|u| u.starts_with("https://"))
+                .map(str::to_string)
+        };
+        if let Some(url) =
+            remote.and_then(|r| https(r.cover.as_ref()).or_else(|| https(r.header.as_ref())))
+        {
+            return Some(url);
+        }
+        id.parse::<u32>()
+            .ok()
+            .filter(|&app_id| app_id != 0)
+            .map(|app_id| format!("{}/{app_id}/header.jpg", crate::entries::STEAM_CDN))
+    }
+}
+
 /// `library.json`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]

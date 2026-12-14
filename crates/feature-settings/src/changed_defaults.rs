@@ -74,6 +74,9 @@ pub(crate) fn is_field_changed(spec: &FieldSpec, app: &AppSettings, snapshot: &V
         FieldKind::Panel(kind) => match kind {
             PanelKind::AchievementDetails => achievement_details_changed(app),
             PanelKind::StoreSandbox => !app.store_sandbox.is_empty(),
+            PanelKind::WebDebrid => {
+                app.web_downloads.debrid_provider != def.web_downloads.debrid_provider
+            }
             _ => false,
         },
         _ => match spec.path {
@@ -123,6 +126,10 @@ pub(crate) fn reset_app_field(app: &mut AppSettings, path: &str) -> bool {
         }
         "panel.store-sandbox" => {
             app.store_sandbox.clear();
+        }
+        "panel.web-debrid" => {
+            app.web_downloads.debrid_provider = def.web_downloads.debrid_provider;
+            app.web_downloads.debrid_clean_remote = def.web_downloads.debrid_clean_remote;
         }
         _ => {
             if let Some(default_val) = get_path(default_app_json(), path).cloned()
