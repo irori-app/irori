@@ -371,6 +371,7 @@
   "bigpicture.perf.fps_limit": "Limite FPS",
   "bigpicture.perf.frame_pacing": "Frame pacing",
   "bigpicture.perf.fullscreen": "Schermo intero",
+  "bigpicture.perf.gamemode_missing": "Richiede Feral GameMode (gamemoderun).",
   "bigpicture.perf.gs_resolution": "Internal resolution",
   "bigpicture.perf.high": "Alto",
   "bigpicture.perf.horizontal": "Horizontal",

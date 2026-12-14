@@ -170,6 +170,8 @@ pub enum Need {
     Lsfg,
     /// A game run through Wine or Proton (or the defaults every game shares).
     WindowsGame,
+    /// Feral GameMode's `gamemoderun` wrapper on `$PATH` (Linux).
+    GameMode,
 }
 
 /// What [`Need::blocker`] looks at.
@@ -182,6 +184,10 @@ pub struct NeedContext<'a> {
     pub chosen_gpu: bool,
     /// One game's settings, installed as this system's own build.
     pub native_game: bool,
+    /// `None` while `gamemoderun` is being probed; `Some(false)` when absent.
+    pub gamemode_available: Option<bool>,
+    /// Whether `useGameMode` is currently active for the target.
+    pub use_game_mode: bool,
 }
 
 impl Need {
@@ -231,6 +237,12 @@ impl Need {
                 }
             },
             Need::WindowsGame => cx.native_game.then_some("settings.needs.windows_game"),
+            Need::GameMode => match cx.gamemode_available {
+                // Keep an already-enabled toggle editable so imported or synced
+                // settings can always be turned off on hosts without gamemoderun.
+                Some(false) if !cx.use_game_mode => Some("settings.needs.gamemode"),
+                _ => None,
+            },
         }
     }
 }

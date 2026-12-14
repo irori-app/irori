@@ -236,6 +236,11 @@ fn find_on_path(name: &str) -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 
+/// Whether Feral GameMode's `gamemoderun` wrapper is available on `$PATH`.
+pub fn has_gamemode_bin() -> bool {
+    cfg!(target_os = "linux") && find_on_path("gamemoderun").is_some()
+}
+
 /// How MangoHud takes part in a launch: the in-game stats ([`hud`]) load
 /// it, and the frame limiter ([`frame_limit`]) may use it, hidden then.
 #[derive(Debug, Clone, Copy, Default)]
@@ -351,13 +356,16 @@ async fn mangohud_env(
 /// `prepareLaunch` steps 7–9): the in-game stats' `mangohud` wrapper (enabled
 /// by default for OpenGL + Vulkan compatibility whenever the binary is
 /// available), or `mangohud --dlsym` when only the frame limit loads MangoHud.
-/// A missing `gamemoderun`, `gamescope` or (for the limit) `mangohud` fails the
-/// launch; Vulkan-layer MangoHud and gamescope `--mangoapp` never require the
+/// A missing `gamescope`, `mako` or (for the limit) `mangohud` fails the
+/// launch; a missing `gamemoderun` is skipped with a warning because GameMode
+/// is a best-effort CPU governor hint and distros such as Bazzite omit it.
+/// Vulkan-layer MangoHud and gamescope `--mangoapp` never require the
 /// `mangohud` wrapper binary.
 async fn wrapper_parts(
     settings: &GameSettings,
     hud_plan: &hud::launch_env::HudLaunchPlan,
     limit_only: bool,
+    ctx: Option<&OpContext>,
 ) -> Result<WrapperParts> {
     if !cfg!(target_os = "linux") {
         return Ok(WrapperParts::default());
@@ -379,10 +387,16 @@ async fn wrapper_parts(
         parts.mangohud = vec![bin, "--dlsym".into()];
     }
     if settings.use_game_mode {
-        let bin = find_on_path("gamemoderun").ok_or_else(|| {
-            anyhow!("GameMode is enabled, but `gamemoderun` executable could not be found on $PATH")
-        })?;
-        parts.gamemode = Some(bin);
+        match find_on_path("gamemoderun") {
+            Some(bin) => parts.gamemode = Some(bin),
+            None => {
+                let msg = "GameMode is enabled, but `gamemoderun` executable could not be found on $PATH; continuing without GameMode";
+                match ctx {
+                    Some(ctx) => note(ctx, msg),
+                    None => tracing::warn!("{msg}"),
+                }
+            }
+        }
     }
     if settings.lsfg.active_layer() == Some(irori_core::FrameGenLayer::Mako) {
         let bin = graphics::find_mako(&HostEnv::current(), &locations::home()).ok_or_else(|| {
@@ -630,7 +644,11 @@ async fn gather_facts(
             }
         }
     }
-    let mut parts = wrapper_parts(settings, &hud_plan, mango.limit_only).await?;
+    let ctx = match how {
+        Gather::Launch(ctx) => Some(ctx),
+        Gather::Preview => None,
+    };
+    let mut parts = wrapper_parts(settings, &hud_plan, mango.limit_only, ctx).await?;
     let vkbasalt_config = (cfg!(target_os = "linux") && settings.vkbasalt.is_active()).then(|| {
         irori_core::Paths::get()
             .vkbasalt_config_file(&irori_core::vkbasalt_scope_name(Some(target.id)))

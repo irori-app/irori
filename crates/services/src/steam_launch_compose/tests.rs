@@ -113,6 +113,7 @@ fn gamescope_with_mangohud_uses_mangoapp_and_suppresses_wayland() {
     };
     let extras = SteamGameLaunchExtras {
         is_proton_build: true,
+        has_gamemode_bin: true,
         ..Default::default()
     };
     let scope = SteamLaunchScope::PerGame(GameId::new(Runner::Steam, "1091500"));
@@ -348,6 +349,7 @@ fn surgical_merge_preserves_user_tokens_and_cleans_stale_irori_tokens() {
         inactive_dll_overrides: vec!["old_reshade".into()],
         has_reshade: true,
         has_optiscaler: true,
+        has_gamemode_bin: true,
         ..Default::default()
     };
     let comp = compose_steam_launch_for_settings_with_extras(
@@ -407,4 +409,37 @@ fn surgical_merge_preserves_user_tokens_and_cleans_stale_irori_tokens() {
     );
     let back_to_bare = merge_into_steam_line(Some(&with_gm), &empty_comp, &cleanup_extras).unwrap();
     assert_eq!(back_to_bare, "-novid");
+}
+
+#[test]
+fn missing_gamemode_bin_omits_wrapper_and_cleans_stale_token() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let app = AppSettings::default();
+    let game = GameSettings {
+        use_game_mode: true,
+        ..Default::default()
+    };
+    let extras = SteamGameLaunchExtras {
+        is_proton_build: true,
+        has_gamemode_bin: false,
+        ..Default::default()
+    };
+    let scope = SteamLaunchScope::PerGame(GameId::new(Runner::Steam, "1091500"));
+    let comp = compose_steam_launch_for_settings_with_extras(
+        &app,
+        &game,
+        &scope,
+        HudBackend::MangoHud,
+        false,
+        None,
+        &extras,
+    );
+    assert_eq!(comp.command, None);
+    assert!(!comp.features.contains(&SteamLaunchFeature::GameMode));
+
+    let cleaned =
+        merge_into_steam_line(Some("gamemoderun %command% -novid"), &comp, &extras).unwrap();
+    assert_eq!(cleaned, "-novid");
 }

@@ -507,7 +507,7 @@ fn composes_variables_in_the_launch_s_order() {
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn missing_gamemode_fails() {
+async fn missing_gamemode_is_skipped() {
     if which::which("gamemoderun").is_ok() {
         return;
     }
@@ -515,10 +515,10 @@ async fn missing_gamemode_fails() {
         use_game_mode: true,
         ..Default::default()
     };
-    let err = wrapper_parts(&gs, &hud::launch_env::HudLaunchPlan::default(), false)
+    let parts = wrapper_parts(&gs, &hud::launch_env::HudLaunchPlan::default(), false, None)
         .await
-        .unwrap_err();
-    assert!(err.to_string().contains("gamemoderun"));
+        .expect("missing gamemoderun must not block launch");
+    assert_eq!(parts.gamemode, None);
 }
 
 #[cfg(target_os = "linux")]
@@ -534,7 +534,7 @@ async fn missing_gamescope_fails() {
         },
         ..Default::default()
     };
-    let err = wrapper_parts(&gs, &hud::launch_env::HudLaunchPlan::default(), false)
+    let err = wrapper_parts(&gs, &hud::launch_env::HudLaunchPlan::default(), false, None)
         .await
         .unwrap_err();
     assert!(err.to_string().contains("gamescope"));

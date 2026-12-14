@@ -9,7 +9,7 @@ use super::types::{
     FieldSection::Performance,
     FieldSpec,
     Label::{Key, Verbatim},
-    PanelKind, TextKind, game, game_only,
+    Need, PanelKind, TextKind, game, game_only,
 };
 
 pub(super) const FIELDS: &[FieldSpec] = &[
@@ -60,7 +60,8 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         Toggle,
     )
     .tooltip("settings.field.use_game_mode.tip")
-    .keywords(&["gamemode", "feral", "performance", "cpu governor"]),
+    .keywords(&["gamemode", "feral", "performance", "cpu governor"])
+    .needs(&[Need::GameMode]),
     game(
         "showMangohud",
         "settings.field.show_mangohud.label",

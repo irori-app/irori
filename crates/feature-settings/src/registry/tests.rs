@@ -224,6 +224,8 @@ fn needs_say_what_is_missing() {
         graphics,
         chosen_gpu: false,
         native_game: false,
+        gamemode_available: None,
+        use_game_mode: false,
     };
     let one: &'static HostGraphics = Box::leak(Box::new(one));
     assert_eq!(Need::Linux.blocker(&cx(Linux, Some(one))), None);
@@ -316,6 +318,28 @@ fn needs_say_what_is_missing() {
         ..cx(Linux, Some(one))
     };
     assert_eq!(Need::SeveralGpus.blocker(&gone), None);
+
+    assert_eq!(Need::GameMode.blocker(&cx(Linux, None)), None);
+    let gm_present = NeedContext {
+        gamemode_available: Some(true),
+        ..cx(Linux, None)
+    };
+    assert_eq!(Need::GameMode.blocker(&gm_present), None);
+    let gm_missing_off = NeedContext {
+        gamemode_available: Some(false),
+        use_game_mode: false,
+        ..cx(Linux, None)
+    };
+    assert_eq!(
+        Need::GameMode.blocker(&gm_missing_off),
+        Some("settings.needs.gamemode")
+    );
+    let gm_missing_on = NeedContext {
+        gamemode_available: Some(false),
+        use_game_mode: true,
+        ..cx(Linux, None)
+    };
+    assert_eq!(Need::GameMode.blocker(&gm_missing_on), None);
 }
 
 #[test]

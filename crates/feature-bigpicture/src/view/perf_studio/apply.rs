@@ -540,7 +540,21 @@ impl BigPictureView {
                 );
             }
             PerfRow::GameMode => {
-                self.mutate_game_perf(false, false, |g| g.use_game_mode = !g.use_game_mode, cx);
+                let available = self
+                    .perf_studio
+                    .as_ref()
+                    .is_some_and(|s| s.gamemode_available);
+                let currently_on = self.perf_snapshot(cx).game_mode;
+                if !available && !currently_on {
+                    self.emit_cue(crate::nav_sound::Cue::Bump, cx);
+                    if let Some(st) = self.perf_studio.as_mut() {
+                        st.status_msg =
+                            Some((irori_ui::i18n::t("bigpicture.perf.gamemode_missing"), true));
+                    }
+                    cx.notify();
+                } else {
+                    self.mutate_game_perf(false, false, |g| g.use_game_mode = !g.use_game_mode, cx);
+                }
             }
             PerfRow::AmdAntiLag => {
                 let available = self

@@ -447,7 +447,21 @@ impl BigPictureView {
                     fill: None,
                 },
             ),
-            PerfRow::GameMode => ("GameMode".into(), RowControl::Toggle(snap.game_mode)),
+            PerfRow::GameMode => {
+                let available = self
+                    .perf_studio
+                    .as_ref()
+                    .is_some_and(|s| s.gamemode_available);
+                let ctrl = if available || snap.game_mode {
+                    RowControl::Toggle(snap.game_mode)
+                } else {
+                    RowControl::DisabledToggle {
+                        on: false,
+                        reason: t("bigpicture.perf.gamemode_missing"),
+                    }
+                };
+                ("GameMode".into(), ctrl)
+            }
             PerfRow::AmdAntiLag => {
                 let available = self
                     .perf_studio

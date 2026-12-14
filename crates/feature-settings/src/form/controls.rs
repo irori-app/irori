@@ -205,6 +205,8 @@ impl SettingsForm {
             graphics: self.graphics.as_deref(),
             chosen_gpu: !value_to_text(self.value("iroriGpu")).trim().is_empty(),
             native_game: matches!(self.target, FormTarget::Game(_)) && self.native,
+            gamemode_available: self.gamemode_available,
+            use_game_mode: self.bool_value("useGameMode"),
         };
         if let Some(reason) = spec.needs.iter().find_map(|n| n.blocker(&need)) {
             return Some(t(reason));
@@ -221,6 +223,8 @@ impl SettingsForm {
             graphics: self.graphics.as_deref(),
             chosen_gpu: !value_to_text(self.value("iroriGpu")).trim().is_empty(),
             native_game: matches!(self.target, FormTarget::Game(_)) && self.native,
+            gamemode_available: self.gamemode_available,
+            use_game_mode: self.bool_value("useGameMode"),
         };
         spec.needs.iter().any(|n| n.blocker(&need).is_some())
     }
