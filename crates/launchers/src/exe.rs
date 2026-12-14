@@ -261,7 +261,9 @@ mod tests {
             .path()
             .join("drive_c/Program Files/Electronic Arts/EA Desktop");
         // Reproduce Wine's broken junction artifact alongside versioned folders.
+        #[cfg(unix)]
         fs::create_dir_all(base.join("EA Desktop?")).expect("mkdir");
+        fs::create_dir_all(base.join("EA Desktop_broken")).expect("mkdir");
         let older = base.join("13.99.0.1/EA Desktop/EADesktop.exe");
         let newer = base.join("13.841.1.6356/EA Desktop/EADesktop.exe");
         write(&older, b"MZ");

@@ -1728,10 +1728,6 @@ fn steam_card_reads_the_library_from_the_client(cx: &mut TestAppContext) {
     );
 }
 
-/// The Rockstar card of a prefix adopted with a game and a signed-in
-/// account offers Close and Remove from Irori; removing brings Set up back
-/// and leaves the prefix on disk.
-#[cfg(not(windows))]
 #[cfg(not(windows))]
 #[gpui_kit::test]
 fn ea_card_recognizes_versioned_install_layout(cx: &mut TestAppContext) {
@@ -1805,6 +1801,10 @@ fn ea_card_recognizes_versioned_install_layout(cx: &mut TestAppContext) {
     );
 }
 
+/// The Rockstar card of a prefix adopted with a game and a signed-in
+/// account offers Close and Remove from Irori; removing brings Set up back
+/// and leaves the prefix on disk.
+#[cfg(not(windows))]
 #[gpui_kit::test]
 fn rockstar_card_after_adopting_a_prefix(cx: &mut TestAppContext) {
     use irori_core::{AppSettings, EventBus, WineInstallation};
