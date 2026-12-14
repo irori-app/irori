@@ -290,6 +290,8 @@ pub struct Inner {
     /// Per-prefix async locks so concurrent preparations never race on the
     /// same Wine prefix / wineserver.
     prefix_locks: Mutex<std::collections::HashMap<std::path::PathBuf, Arc<tokio::sync::Mutex<()>>>>,
+    /// Per-config serialization and debounced coalescing for live MangoHud updates.
+    mangohud_sync: mangohud::LiveSyncCoordinator,
     /// Games currently running [`Backend::prepare_game`], notified when done so
     /// a `Play` click can wait and launch automatically ("Start when ready").
     preparing: Mutex<std::collections::HashMap<irori_core::GameId, Arc<Notify>>>,
@@ -485,6 +487,7 @@ impl Backend {
             sideload_bridge: RwLock::new(None),
             running: Mutex::new(BTreeMap::new()),
             prefix_locks: Mutex::new(std::collections::HashMap::new()),
+            mangohud_sync: mangohud::LiveSyncCoordinator::default(),
             preparing: Mutex::new(std::collections::HashMap::new()),
             last_prepare_reports: Mutex::new(std::collections::HashMap::new()),
             open_sessions: tokio::sync::watch::Sender::new(0),

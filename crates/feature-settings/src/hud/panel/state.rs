@@ -171,20 +171,13 @@ impl HudPanel {
             theme_colors: Some(theme_hud_colors(cx.theme())),
         };
         let sync = LiveMangoHudSync {
-            conf_name: conf_name.clone(),
+            conf_name,
             config_body: render_mangohud_conf(profile, &ctx),
             presets_body: render_mangohud_presets(profile),
             fps_limit_update,
             no_display_update,
         };
-        let backend = backend(cx).clone();
-        irori_ui::run(cx, async move {
-            if let Err(err) = backend.sync_live_mangohud(sync).await {
-                tracing::warn!("writing live MangoHud config {conf_name}: {err:#}");
-            }
-            Ok(())
-        })
-        .detach();
+        backend(cx).schedule_live_mangohud_sync(sync);
     }
 
     pub(super) fn edit_mangohud(
@@ -320,8 +313,12 @@ impl HudPanel {
             p.round_corners = 8;
             p.background_alpha = 0.5;
             p.alpha = 1.0;
+            let compact_changed = p.hud_compact;
             p.hud_compact = false;
             p.hud_no_margin = false;
+            if compact_changed {
+                p.mark_custom();
+            }
         });
     }
 

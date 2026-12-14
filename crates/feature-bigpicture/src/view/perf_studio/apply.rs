@@ -68,9 +68,11 @@ impl BigPictureView {
                     false,
                     None,
                     |p| {
-                        p.orientation = step_hud_orientation(p.orientation);
+                        let next = step_hud_orientation(p.orientation);
                         if matches!(p.preset, HudPreset::Custom | HudPreset::CustomHorizontal) {
-                            mark_custom_preset(p);
+                            p.set_orientation(next);
+                        } else {
+                            p.orientation = next;
                         }
                     },
                     false,

@@ -327,6 +327,22 @@ pub fn read_session(id: &GameId) -> Option<MangoState> {
     parse_state(&std::fs::read_to_string(session_path(id)).ok()?)
 }
 
+/// Overwrite an existing file in place from offset 0 without `O_TRUNC`, then
+/// shrink the tail only when the new content is shorter. Keeps the inode intact
+/// for MangoHud's `inotify` (`IN_MODIFY`) watch while avoiding a 0-byte empty
+/// window between truncation and write.
+fn write_file_in_place_no_trunc(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+
+    let mut file = std::fs::OpenOptions::new().write(true).open(path)?;
+    let old_len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    file.write_all(content)?;
+    if old_len > content.len() as u64 {
+        file.set_len(content.len() as u64)?;
+    }
+    Ok(())
+}
+
 /// Change MangoHud's state in the running session of `id`. The file is
 /// rewritten in place, not replaced: MangoHud watches the file itself for
 /// changes, and a file renamed over it would end the watch.
@@ -339,25 +355,27 @@ pub fn write_session(id: &GameId, state: MangoState) -> anyhow::Result<()> {
         "MangoHud isn't running with this game"
     );
     let source = parse_source(&text).map(str::to_owned);
-    std::fs::write(
-        &path,
-        session_config_with_source(&text, state, source.as_deref()),
-    )
-    .context("MangoHud's settings couldn't be changed")
+    let updated = session_config_with_source(&text, state, source.as_deref());
+    if updated == text {
+        return Ok(());
+    }
+    write_file_in_place_no_trunc(&path, updated.as_bytes())
+        .context("MangoHud's settings couldn't be changed")
 }
 
 /// Update the base configuration of a running session whose `# irori-source:`
 /// matches `source_name`, preserving the session's limiter ownership and inode.
 ///
-/// Always rewrites in place (even when the base config bytes are unchanged) so
-/// Linux `O_TRUNC` + `write` fires MangoHud's `IN_MODIFY` watch and reloads
-/// updated `MANGOHUD_PRESETSFILE` contents immediately.
+/// When `force_notify` is `true` (e.g. `MANGOHUD_PRESETSFILE` changed),
+/// rewrites in place even when the session file bytes are unchanged so
+/// MangoHud's `IN_MODIFY` watch reloads the updated preset definitions.
 pub fn sync_session_base(
     id: &GameId,
     source_name: &str,
     base_config: &str,
     fps_limit_update: Option<Option<u32>>,
     no_display_update: Option<bool>,
+    force_notify: bool,
 ) -> anyhow::Result<bool> {
     sync_session_inner(
         id,
@@ -366,6 +384,7 @@ pub fn sync_session_base(
         fps_limit_update,
         no_display_update,
         true,
+        force_notify,
     )
 }
 
@@ -379,6 +398,7 @@ pub fn sync_session_for_game(
     base_config: &str,
     fps_limit_update: Option<Option<u32>>,
     no_display_update: Option<bool>,
+    force_notify: bool,
 ) -> anyhow::Result<bool> {
     sync_session_inner(
         id,
@@ -387,6 +407,7 @@ pub fn sync_session_for_game(
         fps_limit_update,
         no_display_update,
         false,
+        force_notify,
     )
 }
 
@@ -397,6 +418,7 @@ fn sync_session_inner(
     fps_limit_update: Option<Option<u32>>,
     no_display_update: Option<bool>,
     require_matching_source: bool,
+    force_notify: bool,
 ) -> anyhow::Result<bool> {
     use anyhow::Context as _;
     let path = session_path(id);
@@ -423,7 +445,10 @@ fn sync_session_inner(
         state.visible = !hidden;
     }
     let updated = session_config_with_source(base_config, state, Some(source_name));
-    std::fs::write(&path, updated)
+    if !force_notify && updated == existing {
+        return Ok(false);
+    }
+    write_file_in_place_no_trunc(&path, updated.as_bytes())
         .with_context(|| format!("updating MangoHud session file {}", path.display()))?;
     Ok(true)
 }
@@ -534,7 +559,10 @@ pub fn write_managed_file_state(path: &Path, state: MangoState) -> anyhow::Resul
     if !state.visible {
         out.push_str("no_display\n");
     }
-    std::fs::write(path, out)
+    if out == existing {
+        return Ok(());
+    }
+    write_file_in_place_no_trunc(path, out.as_bytes())
         .with_context(|| format!("updating MangoHud config {}", path.display()))
 }
 

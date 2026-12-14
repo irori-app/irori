@@ -281,6 +281,11 @@ async fn gamescope_with_mangohud_and_overlay_standby_creates_live_session() {
         le.env.contains_key("MANGOHUD_CONFIGFILE"),
         "session MANGOHUD_CONFIGFILE must be exported inside gamescope"
     );
+    assert!(
+        le.env_remove.iter().any(|k| k == "MANGOHUD"),
+        "gamescope --mangoapp standby must strip host MANGOHUD so libMangoHud.so is not double-loaded: {:?}",
+        le.env_remove
+    );
     let state = mangohud::read_session(&id).expect("live session file written");
     assert!(!state.visible, "HUD off starts hidden (no_display)");
     assert_eq!(state.fps_limit, Some(60));

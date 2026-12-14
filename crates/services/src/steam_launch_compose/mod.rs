@@ -542,8 +542,10 @@ pub fn compose_steam_launch_for_settings_with_extras(
             let conf = paths.mangohud_config_file(&conf_name);
             let presets = paths.mangohud_presets_file(&conf_name);
             if gamescope_on {
-                // Inside gamescope, `--mangoapp` drives MangoHud directly without
-                // `MANGOHUD=1` or a separate `mangohud` wrapper.
+                // Inside gamescope, `--mangoapp` drives MangoHud directly; force
+                // `MANGOHUD=0` so a session-level `MANGOHUD=1` inherited by Steam
+                // cannot load the Vulkan layer into gamescope or the game.
+                push_unique_env(&mut env_pairs, "MANGOHUD".into(), "0".into());
                 mangohud_active_in_gamescope = true;
             } else if has_mangohud_bin
                 && mako_wrapper.is_none()
@@ -577,6 +579,7 @@ pub fn compose_steam_launch_for_settings_with_extras(
         }
         (HudBackend::MangoHud, ResolvedHud::MangoHudUserConfig) => {
             if gamescope_on {
+                push_unique_env(&mut env_pairs, "MANGOHUD".into(), "0".into());
                 mangohud_active_in_gamescope = true;
             } else if has_mangohud_bin && mako_wrapper.is_none() {
                 mangohud_wrapper.push("mangohud".into());
@@ -617,6 +620,7 @@ pub fn compose_steam_launch_for_settings_with_extras(
                 presets.to_string_lossy().into_owned(),
             );
             if gamescope_on {
+                push_unique_env(&mut env_pairs, "MANGOHUD".into(), "0".into());
                 mangohud_active_in_gamescope = true;
             } else if has_mangohud_bin && mako_wrapper.is_none() {
                 mangohud_wrapper.push("mangohud".into());

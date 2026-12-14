@@ -520,9 +520,7 @@ impl BigPictureView {
                         .unwrap_or_else(|| global_hud.mangohud.clone());
                     irori_ui::run(cx, async move {
                         b.settings.set_game(&id, &effective);
-                        let _ = b
-                            .sync_game_mangohud_live(&id, &profile, None, Some(!enable))
-                            .await;
+                        b.schedule_game_mangohud_live(id, profile, None, Some(!enable));
                         Ok::<_, anyhow::Error>(())
                     })
                     .detach();
@@ -563,9 +561,7 @@ impl BigPictureView {
                         }
                     });
                     let fps_update = if sync_fps_limit { next_fps } else { None };
-                    let _ = b
-                        .sync_global_mangohud_live(fps_update, no_display_update)
-                        .await;
+                    b.schedule_global_mangohud_live(fps_update, no_display_update);
                     Ok::<_, anyhow::Error>(())
                 })
                 .detach();
@@ -603,9 +599,7 @@ impl BigPictureView {
                             });
                         }
                         b.settings.set_game(&id, &effective);
-                        let _ = b
-                            .sync_game_mangohud_live(&id, &profile, fps_update, no_display_update)
-                            .await;
+                        b.schedule_game_mangohud_live(id, profile, fps_update, no_display_update);
                         Ok::<_, anyhow::Error>(())
                     })
                     .detach();
