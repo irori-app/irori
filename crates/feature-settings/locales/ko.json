@@ -586,7 +586,7 @@
   "settings.field.auto_install_vkd3d.tip": "독립 실행형 Wine 프리픽스에 VKD3D-Proton을 설치해 DirectX 12 게임이 Vulkan 위에서 실행되도록 합니다. Proton에는 이미 포함되어 있습니다.",
   "settings.field.auto_proxy_dlls.help": "Automatically lets Wine load mod and fix DLLs placed next to the game instead of adding overrides by hand.",
   "settings.field.auto_proxy_dlls.label": "모드 DLL 자동 로드",
-  "settings.field.auto_proxy_dlls.tip": "Checks the game folder for common mod DLLs (like winmm, version, or dinput8) and DLLs paired with .ini/.cfg/.asi files, and loads them first (native,builtin).",
+  "settings.field.auto_proxy_dlls.tip": "Checks the game folder for Windows/Wine system DLLs commonly replaced by mods (like winmm, version, d3d9, or dinput8) and loads the game's copy first (native,builtin).",
   "settings.field.auto_sync_saves.label": "클라우드 저장 자동 동기화",
   "settings.field.auto_sync_saves.tip": "게임을 실행하기 전에 최신 클라우드 저장 파일을 자동으로 내려받고, 종료한 뒤에 새 저장 파일을 올려 모든 기기에서 진행 상황을 맞춥니다.",
   "settings.field.auto_update_components.help": "Wine, Proton, 에뮬레이터 빌드를 최신 상태로 유지합니다.",
