@@ -54,6 +54,9 @@ pub(crate) struct Helper {
 /// Windows, Irori itself (which a plain `cargo run -p irori` leaves without the
 /// helper).
 pub(crate) fn helper() -> Option<Helper> {
+    if cfg!(test) {
+        return None;
+    }
     let exe = std::env::current_exe().ok();
     let beside = exe
         .as_ref()

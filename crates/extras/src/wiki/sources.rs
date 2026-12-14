@@ -159,6 +159,49 @@ pub async fn steam_deck(steam_id: &str) -> Result<Option<SteamDeckCompat>> {
     Ok(parse_deck(&json))
 }
 
+/// Steam Deck compatibility for a Steam app, cached on disk for [`PROTONDB_TTL`].
+pub async fn steam_deck_cached(steam_id: &str) -> Result<Option<SteamDeckCompat>> {
+    let clean = steam_id.trim();
+    if clean.is_empty() || !clean.chars().all(|c| c.is_ascii_digit()) {
+        return Ok(None);
+    }
+    let cache = util::cache_dir("steamdeck").join(format!("{clean}.json"));
+    if let Some(hit) = util::cache_read::<Option<SteamDeckCompat>>(&cache, PROTONDB_TTL).await {
+        return Ok(hit);
+    }
+    let compat = steam_deck(clean).await?;
+    if let Err(e) = util::cache_write(&cache, &compat).await {
+        tracing::debug!("caching Steam Deck compat for {clean}: {e}");
+    }
+    Ok(compat)
+}
+
+/// Fetch cached or live Steam Deck compatibility ratings for a batch of Steam
+/// app IDs with bounded concurrency. Unknown entries are omitted.
+pub async fn steam_deck_batch(
+    steam_ids: Vec<String>,
+) -> std::collections::HashMap<String, SteamDeckCompat> {
+    use futures::stream::{self, StreamExt as _};
+
+    let mut unique: Vec<String> = steam_ids
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+        .collect();
+    unique.sort();
+    unique.dedup();
+
+    stream::iter(unique)
+        .map(|id| async move {
+            let compat = steam_deck_cached(&id).await.ok().flatten()?;
+            (!matches!(compat, SteamDeckCompat::Unknown)).then_some((id, compat))
+        })
+        .buffer_unordered(4)
+        .filter_map(|item| async move { item })
+        .collect()
+        .await
+}
+
 /// GamesDB platform name of a runner.
 pub fn gamesdb_store(runner: Runner) -> Option<&'static str> {
     match runner {

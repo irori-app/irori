@@ -1,0 +1,89 @@
+name: Deals feed
+
+on:
+  schedule:
+    # Refresh regional Deals, 12-month History, Bundles, and Giveaways every 2 hours.
+    - cron: '0 */2 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - scripts/build_deals_feed.py
+      - scripts/test_build_deals_feed.py
+      - .github/workflows/deals-feed.yml
+  pull_request:
+    paths:
+      - scripts/build_deals_feed.py
+      - scripts/test_build_deals_feed.py
+      - .github/workflows/deals-feed.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deals-feed
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Run deals feed generator unit tests
+        run: python3 -m unittest discover -s scripts -p "test_build_deals_feed.py"
+
+  publish:
+    if: github.event_name != 'pull_request'
+    needs: [test]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: true
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Check ITAD_API_KEY secret
+        id: key_check
+        env:
+          ITAD_API_KEY: ${{ secrets.ITAD_API_KEY }}
+        run: |
+          if [ -n "$ITAD_API_KEY" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "ITAD_API_KEY secret is not configured; skipping feed publish."
+          fi
+      - name: Fetch previous deals-feed branch for graceful fallback
+        if: steps.key_check.outputs.configured == 'true'
+        continue-on-error: true
+        run: |
+          git fetch origin deals-feed:refs/remotes/origin/deals-feed
+          mkdir -p prev
+          git archive origin/deals-feed | tar -x -C prev
+      - name: Generate regional ITAD v2 feeds
+        if: steps.key_check.outputs.configured == 'true'
+        env:
+          ITAD_API_KEY: ${{ secrets.ITAD_API_KEY }}
+        run: |
+          python3 scripts/build_deals_feed.py \
+            --output dist/deals \
+            --previous-dir prev
+      - name: Publish orphan deals-feed branch
+        if: steps.key_check.outputs.configured == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan deals-feed
+          git rm -rf . >/dev/null 2>&1 || true
+          cp -r dist/deals/* .
+          git add *.v1.json
+          git commit -m "chore(deals): refresh regional ITAD snapshots"
+          git push --force origin deals-feed

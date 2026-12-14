@@ -1,59 +1,47 @@
-//! Variable-height virtualized catalog list for `Stores -> Deals`.
-//!
-//! Item `0` (when present) renders the `Free to claim` giveaway strip, active
-//! filter chips, and any partial-load or GG.deals status banners so they scroll
-//! smoothly off the top while only visible rows of deals are mounted.
+//! Virtualized catalog grid for `Stores -> Deals` (`Featured`, `Historical Lows`,
+//! and `Wishlist` tabs), keeping only visible rows mounted in GPUI.
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, canvas, div,
-    list,
+    AnyElement, Context, IntoElement, ParentElement as _, Styled as _, canvas, div, list,
 };
-use irori_core::DealsLayout;
-use irori_extras::discounts::{CatalogProduct, DealsRegion, FreeGame};
-use irori_ui::i18n::t_args;
+use irori_extras::discounts::{CatalogProduct, DealsRegion};
+use irori_ui::i18n::{t, t_args};
 
-use super::{DealsSection, PAGE, status_banner};
+use super::{DealsScopeTab, DealsSection, PAGE, status_banner};
 
 impl DealsSection {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn render_deals_list(
         &mut self,
-        layout: DealsLayout,
         cols: usize,
+        compact_modal: bool,
         region: &'static DealsRegion,
         total: usize,
         visible_products: Vec<CatalogProduct>,
-        free_games: Arc<Vec<FreeGame>>,
         failed: Vec<&'static str>,
-        ggdeals_key_saved: bool,
-        ggdeals_error: Option<SharedString>,
         has_active_chips: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let has_header = !free_games.is_empty()
-            || has_active_chips
-            || !failed.is_empty()
-            || ggdeals_error.is_some();
+        let is_wishlist = self.scope_tab == DealsScopeTab::Wishlist;
+        let has_header = is_wishlist || has_active_chips || !failed.is_empty();
         let header_slots = usize::from(has_header);
-        let row_count = visible_products.len().div_ceil(cols);
+        let row_count = visible_products.len().div_ceil(cols.max(1));
         let has_more = total > self.shown;
         let remaining = total.saturating_sub(self.shown);
         let item_count = header_slots + row_count + usize::from(has_more);
 
         let next_key = (
-            layout,
+            self.scope_tab,
             cols,
-            free_games.len(),
+            compact_modal,
             has_active_chips,
             !failed.is_empty(),
-            ggdeals_error.is_some(),
             total,
         );
         if self.list_key != next_key {
@@ -74,22 +62,22 @@ impl DealsSection {
 
         let products = Rc::new(visible_products);
         let failed = Rc::new(failed);
-        let ggdeals_error = Rc::new(ggdeals_error);
         let width_tracker = self.grid_width.clone();
         let scheduled = Rc::new(Cell::new(false));
         let weak_view = cx.entity().downgrade();
+        let list_view = weak_view.clone();
 
         let list_el = list(self.list_state.clone(), move |ix, window, cx| {
-            let Some(view_entity) = weak_view.upgrade() else {
+            let Some(view_entity) = list_view.upgrade() else {
                 return div().into_any_element();
             };
 
             if has_header && ix == 0 {
                 let warning = cx.theme().warning;
-                let (free_strip, active_chips) = view_entity.update(cx, |this, cx| {
+                let (active_chips, wishlist_bar) = view_entity.update(cx, |this, cx| {
                     (
-                        this.render_free_strip(&free_games, window, cx),
-                        this.render_active_chips(ggdeals_key_saved, cx),
+                        this.render_active_chips(region, cx),
+                        is_wishlist.then(|| this.render_wishlist_sync_bar(cx)),
                     )
                 });
                 let partial_banner = (!failed.is_empty()).then(|| {
@@ -103,50 +91,34 @@ impl DealsSection {
                         cx,
                     )
                 });
-                let gg_banner = ggdeals_error.as_ref().as_ref().map(|err| {
-                    status_banner(
-                        "deals-ggdeals-error",
-                        IconName::KeyRound,
-                        warning,
-                        None,
-                        err.clone(),
-                        None,
-                        cx,
-                    )
-                });
                 return v_flex()
                     .w_full()
-                    .gap_3()
+                    .gap_2p5()
                     .pb_3()
-                    .pr_1()
-                    .children(free_strip)
+                    .children(wishlist_bar)
                     .children(active_chips)
                     .children(partial_banner)
-                    .children(gg_banner)
                     .into_any_element();
             }
 
-            let row_ix = ix - header_slots;
-            if row_ix >= row_count {
-                let weak_btn = weak_view.clone();
+            let body_ix = ix - header_slots;
+            if has_more && body_ix == row_count {
+                let n = remaining.to_string();
+                let view_for_more = view_entity.clone();
                 return h_flex()
                     .w_full()
                     .justify_center()
-                    .pt_1()
-                    .pb_6()
+                    .pt_2()
+                    .pb_3()
                     .child(
                         Button::new("deals-more")
                             .outline()
                             .small()
                             .rounded_full()
-                            .icon(IconName::ChevronDown)
-                            .label(t_args(
-                                "manage.deals.show_more",
-                                &[("count", &remaining.to_string())],
-                            ))
+                            .label(t_args("manage.deals.more", &[("count", &n)]))
                             .on_click(move |_, window, cx| {
-                                let _ = weak_btn.update(cx, |this, cx| {
-                                    this.shown += PAGE;
+                                view_for_more.update(cx, |this, cx| {
+                                    this.shown = this.shown.saturating_add(PAGE);
                                     this.schedule_enrichment(window, cx);
                                     cx.notify();
                                 });
@@ -155,60 +127,49 @@ impl DealsSection {
                     .into_any_element();
             }
 
-            if has_more && !scheduled.get() && row_ix + 2 >= row_count {
-                scheduled.set(true);
-                let view = weak_view.clone();
-                window.defer(cx, move |window, cx| {
-                    let _ = view.update(cx, |this, cx| {
-                        this.shown += PAGE;
-                        this.schedule_enrichment(window, cx);
-                        cx.notify();
-                    });
+            let start = body_ix * cols.max(1);
+            let end = (start + cols.max(1)).min(products.len());
+            let mut row = h_flex().w_full().gap_3().pb_3().items_stretch();
+            for p in &products[start..end] {
+                let card_el = view_entity.update(cx, |this, cx| {
+                    this.render_deal_grid(p, region, compact_modal, window, cx)
                 });
+                row = row.child(div().flex_1().min_w_0().child(card_el));
             }
-
-            let start = row_ix * cols;
-            let end = (start + cols).min(products.len());
-            let row_cards: Vec<AnyElement> = view_entity.update(cx, |this, cx| {
-                products[start..end]
-                    .iter()
-                    .map(|product| match layout {
-                        DealsLayout::Grid => this.render_deal_grid(product, region, window, cx),
-                        DealsLayout::List => this.render_deal_list(product, region, window, cx),
-                    })
-                    .collect()
-            });
-            div()
-                .w_full()
-                .pb_3p5()
-                .pr_1()
-                .grid()
-                .grid_cols(cols as u16)
-                .gap_3p5()
-                .children(row_cards)
-                .into_any_element()
+            for _ in (end - start)..cols.max(1) {
+                row = row.child(div().flex_1().min_w_0());
+            }
+            row.into_any_element()
         })
         .size_full();
+
+        let _ = t("manage.deals.title");
 
         div()
             .relative()
             .size_full()
             .min_h_0()
+            .child(list_el)
             .child(
                 canvas(
-                    move |bounds, window, _| {
-                        if width_tracker.replace(bounds.size.width) != bounds.size.width {
-                            window.refresh();
+                    move |bounds, window, cx| {
+                        if bounds.size.width != width_tracker.get() {
+                            width_tracker.set(bounds.size.width);
+                            if !scheduled.replace(true) {
+                                let view = weak_view.clone();
+                                let scheduled = scheduled.clone();
+                                window.defer(cx, move |_, cx| {
+                                    scheduled.set(false);
+                                    let _ = view.update(cx, |_, cx| cx.notify());
+                                });
+                            }
                         }
                     },
                     |_, _, _, _| {},
                 )
                 .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
+                .inset_0(),
             )
-            .child(list_el)
             .into_any_element()
     }
 }
