@@ -43,15 +43,34 @@ def make_tarball(version: str) -> bytes:
     return buf.getvalue()
 
 
-def make_fake_appimage(version: str, *, fail_version: bool = False) -> bytes:
+def make_fake_appimage(
+    version: str, *, fail_version: bool = False, omit_icon: bool = False
+) -> bytes:
     if fail_version:
         return b"#!/bin/sh\nexit 1\n"
+    icon_body = (
+        b"      exit 0\n"
+        if omit_icon
+        else (
+            b"      mkdir -p squashfs-root/usr/share/icons/hicolor/scalable/apps\n"
+            b"      printf '<svg/>\\n' > squashfs-root/usr/share/icons/hicolor/scalable/apps/irori.svg\n"
+            b"      exit 0\n"
+        )
+    )
     return (
         b"#!/bin/sh\n"
         b'if [ "$1" = "--version" ]; then echo "irori ' + version.encode() + b'"; exit 0; fi\n'
         b'if [ "$1" = "--appimage-extract" ]; then\n'
-        b"  mkdir -p squashfs-root\n"
-        b"  printf '<svg/>\\n' > squashfs-root/irori.svg\n"
+        b'  case "$2" in\n'
+        b"    irori.svg)\n"
+        b"      mkdir -p squashfs-root\n"
+        b"      ln -sf usr/share/icons/hicolor/scalable/apps/irori.svg squashfs-root/irori.svg\n"
+        b"      exit 0\n"
+        b"      ;;\n"
+        b"    usr/share/icons/hicolor/scalable/apps/irori.svg)\n"
+        + icon_body
+        + b"      ;;\n"
+        b"  esac\n"
         b"  exit 0\n"
         b"fi\n"
         b"exit 0\n"
@@ -246,12 +265,49 @@ class InstallLinuxTests(unittest.TestCase):
                 self.assertTrue((prefix / "bin" / "irori").is_symlink())
                 desktop = (prefix / "share" / "applications" / "irori.desktop").read_text(encoding="utf-8")
                 self.assertIn(f'Exec="{installed}" %u', desktop)
-                self.assertTrue((prefix / "share" / "icons" / "hicolor" / "scalable" / "apps" / "irori.svg").is_file())
+                icon = prefix / "share" / "icons" / "hicolor" / "scalable" / "apps" / "irori.svg"
+                self.assertTrue(icon.is_file())
+                self.assertFalse(icon.is_symlink())
+                self.assertNotIn("Warning:", res.stderr)
 
                 un = self.run_installer("--uninstall", env={"IRORI_USER_PREFIX": str(prefix)})
                 self.assertEqual(un.returncode, 0, un.stderr)
                 self.assertFalse(installed.exists())
                 self.assertFalse((prefix / "share" / "applications" / "irori.desktop").exists())
+                self.assertFalse(icon.exists())
+        finally:
+            server.close()
+
+    @needs_linux
+    def test_user_install_appimage_warns_when_icon_missing(self) -> None:
+        if not (shutil.which("curl") or shutil.which("wget")):
+            self.skipTest("curl or wget required")
+        version = "1.4.0"
+        appimage = make_fake_appimage(version, omit_icon=True)
+        asset = f"Irori-{version}-x86_64.AppImage"
+        sums = f"{sha256_bytes(appimage)}  {asset}\n".encode()
+        server = StaticServer(
+            {
+                "/repos/irori-app/irori/releases/latest": f'{{"tag_name": "v{version}"}}'.encode(),
+                f"/irori-app/irori/releases/download/v{version}/SHA256SUMS": sums,
+                f"/irori-app/irori/releases/download/v{version}/{asset}": appimage,
+            }
+        )
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                prefix = Path(tmp) / "local"
+                res = self.run_installer(
+                    "--user",
+                    env={
+                        "IRORI_GITHUB_API": server.url,
+                        "IRORI_GITHUB_DOWNLOAD": server.url,
+                        "IRORI_USER_PREFIX": str(prefix),
+                        "IRORI_ARCH": "x86_64",
+                    },
+                )
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertIn("Could not extract application icon", res.stderr)
+                self.assertFalse((prefix / "share" / "icons" / "hicolor" / "scalable" / "apps" / "irori.svg").exists())
         finally:
             server.close()
 
