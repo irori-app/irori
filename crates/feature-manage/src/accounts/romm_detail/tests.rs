@@ -1,0 +1,135 @@
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::v_flex;
+use gpui_kit::{
+    AppContext as _, Bounds, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, ScrollDelta, ScrollWheelEvent, Styled as _, TestAppContext,
+    VisualTestContext, Window, WindowBounds, WindowOptions, div, point, px, rems, size,
+};
+use irori_emulation::RommPlatformConfig;
+
+use super::RommDetailPanel;
+use crate::common::card;
+
+fn platforms(count: u64) -> Vec<RommPlatformConfig> {
+    (0..count)
+        .map(|ix| RommPlatformConfig {
+            platform_id: ix,
+            slug: format!("platform-{ix}"),
+            name: format!("Platform {ix}"),
+            rom_count: ix + 1,
+            enabled: ix % 2 == 0,
+            system_id: None,
+        })
+        .collect()
+}
+
+/// The platforms card inside a scrolling pane, below another card, as the
+/// Stores hub lays out the RomM detail canvas.
+struct PlatformsCanvas {
+    panel: Entity<RommDetailPanel>,
+    platforms: Vec<RommPlatformConfig>,
+}
+
+impl Render for PlatformsCanvas {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let platforms_card = self.panel.update(cx, |panel, cx| {
+            panel.render_platforms_card(&self.platforms, window, cx)
+        });
+        div().size_full().child(
+            div()
+                .id("detail-canvas")
+                .size_full()
+                .overflow_y_scrollbar()
+                .child(
+                    v_flex()
+                        .w_full()
+                        .max_w(rems(48.0))
+                        .gap_4()
+                        .pb_4()
+                        .child(card(cx).h(rems(16.0)))
+                        .child(platforms_card),
+                ),
+        )
+    }
+}
+
+fn open_canvas(cx: &mut TestAppContext, platform_count: u64) -> VisualTestContext {
+    crate::ui_tests::setup(cx);
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1280.), px(800.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            let panel = cx.new(|cx| RommDetailPanel::new(window, cx));
+            cx.new(|_| PlatformsCanvas {
+                panel,
+                platforms: platforms(platform_count),
+            })
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    draw(&mut vcx);
+    vcx
+}
+
+fn draw(cx: &mut VisualTestContext) {
+    cx.update(|window, cx| {
+        window.set_rem_size(px(18.));
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn long_platform_list_scrolls_to_its_last_platform(cx: &mut TestAppContext) {
+    let mut vcx = open_canvas(cx, 34);
+    for _ in 0..40 {
+        let list = vcx
+            .debug_bounds("romm-platforms-list")
+            .expect("platform list rendered");
+        vcx.simulate_event(ScrollWheelEvent {
+            position: list.center(),
+            delta: ScrollDelta::Pixels(point(px(0.), px(-120.))),
+            ..Default::default()
+        });
+        draw(&mut vcx);
+    }
+
+    let list = vcx
+        .debug_bounds("romm-platforms-list")
+        .expect("platform list rendered");
+    let last = vcx
+        .debug_bounds("romm-platform-last")
+        .expect("last platform rendered");
+    assert!(
+        list.size.height <= px(22. * 18.) + px(1.),
+        "the list keeps its height cap: {list:?}"
+    );
+    assert!(
+        last.bottom() <= list.bottom() + px(1.) && last.top() >= list.top(),
+        "scrolling brings the last platform into the list: {last:?} vs {list:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn short_platform_list_fits_its_rows(cx: &mut TestAppContext) {
+    let mut vcx = open_canvas(cx, 3);
+    let list = vcx
+        .debug_bounds("romm-platforms-list")
+        .expect("platform list rendered");
+    let last = vcx
+        .debug_bounds("romm-platform-last")
+        .expect("last platform rendered");
+    // No empty space below the last row: only the list's 1px border.
+    assert!(
+        (list.bottom() - last.bottom()).abs() <= px(2.),
+        "the list ends at its last platform: {last:?} vs {list:?}"
+    );
+}

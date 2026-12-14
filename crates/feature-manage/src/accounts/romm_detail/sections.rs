@@ -12,7 +12,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, linear_color_stop,
     linear_gradient, rems,
 };
@@ -453,24 +453,17 @@ impl RommDetailPanel {
                 .child(t("manage.romm.platforms.empty"))
                 .into_any_element()
         } else {
-            let mut list = v_flex()
-                .id("romm-platforms-scroll")
-                .w_full()
-                .max_h(rems(22.0))
-                .overflow_y_scrollbar()
-                .rounded(radius)
-                .border_1()
-                .border_color(border)
-                .bg(background);
+            let mut rows = Vec::with_capacity(platforms.len());
             for (idx, platform) in platforms.iter().enumerate() {
-                if idx > 0 {
-                    list = list.child(hairline(cx));
-                }
                 let select = self.ensure_platform_select(platform, window, cx);
                 let pid = platform.platform_id;
-                list = list.child(
+                let is_last = idx + 1 == platforms.len();
+                rows.push(
                     h_flex()
                         .id(ElementId::Name(format!("romm-platform-{pid}").into()))
+                        .when(is_last, |row| {
+                            row.debug_selector(|| "romm-platform-last".into())
+                        })
                         .w_full()
                         .items_center()
                         .justify_between()
@@ -531,10 +524,11 @@ impl RommDetailPanel {
                             Some(rems(13.5)),
                             window,
                             cx,
-                        ))),
+                        )))
+                        .into_any_element(),
                 );
             }
-            list.into_any_element()
+            platform_list(rows, cx).into_any_element()
         };
 
         card(cx)
@@ -581,4 +575,36 @@ impl RommDetailPanel {
             .child(body)
             .into_any_element()
     }
+}
+
+/// Tallest the platform list grows before it scrolls.
+const PLATFORM_LIST_MAX_REM: f32 = 22.0;
+
+/// The platform rows, separated by hairlines, in a bordered list that grows
+/// with them up to [`PLATFORM_LIST_MAX_REM`] and then scrolls.
+///
+/// The height cap sits on a plain wrapper rather than on the scrollable
+/// itself: a scrollable with only `max_h` has no definite height for its
+/// inner scroll area, which then grows to fit rows of text and is clipped
+/// instead of scrolled. As a flex item of the capped wrapper it gets one.
+fn platform_list(rows: Vec<AnyElement>, cx: &App) -> impl IntoElement {
+    let theme = cx.theme();
+    let mut scroll = v_flex().w_full().overflow_y_scrollbar();
+    for (idx, row) in rows.into_iter().enumerate() {
+        if idx > 0 {
+            scroll = scroll.child(hairline(cx));
+        }
+        scroll = scroll.child(row);
+    }
+    v_flex()
+        .id("romm-platforms-list")
+        .debug_selector(|| "romm-platforms-list".into())
+        .w_full()
+        .max_h(rems(PLATFORM_LIST_MAX_REM))
+        .overflow_hidden()
+        .rounded(theme.radius)
+        .border_1()
+        .border_color(hairline_color(cx))
+        .bg(theme.background)
+        .child(scroll)
 }
