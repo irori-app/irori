@@ -44,6 +44,13 @@ pub struct InstalledRecord {
     pub pinned_version: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cyberpunk: Option<CyberpunkConfig>,
+    /// True when Irori imported this folder from GOG Galaxy's Windows registry.
+    #[serde(
+        rename = "iroriGalaxyImport",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub imported_from_galaxy: bool,
     /// Fields written by other tools, kept on rewrite.
     #[serde(flatten)]
     pub rest: Map<String, Value>,

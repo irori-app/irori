@@ -574,6 +574,8 @@
   "manage.gamejolt.section_title": "Game Jolt library",
   "manage.github.add_token": "Přidat token GitHub…",
   "manage.gog.comet.label": "Úspěchy a online funkce",
+  "manage.gog.galaxy_launch.label": "Spouštět instalace z Galaxy přes GOG Galaxy",
+  "manage.gog.galaxy_launch.tip": "Ve Windows předá hry nainstalované přes GOG Galaxy klientu GalaxyClient.exe místo přímého spuštění. Užitečné pro hry, které mimo GOG Galaxy padají.",
   "manage.hub.close": "Hotovo",
   "manage.hub.games.emulation": "Emulace a ROM",
   "manage.hub.games.log_in": "Přihlásit se do obchodů",

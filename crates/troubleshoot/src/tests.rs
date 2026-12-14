@@ -782,3 +782,35 @@ fn missing_native_so_offers_distro_command_and_windows_redist_works() {
         |o| matches!(&o.fix, Fix::InstallProtontricks(c) if c.contains("dnf install protontricks"))
     ));
 }
+
+#[test]
+fn windows_gog_crash_offers_galaxy_launch_fix_when_available() {
+    let crash = Facts {
+        exit_code: Some(-1073741819),
+        context: FixContext {
+            windows_host: true,
+            verifiable: true,
+            gog_galaxy_launch_available: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let d = diagnose(&crash, &HashSet::new());
+    assert_eq!(d.primary_auto_fix(), Some(&Fix::LaunchViaGogGalaxy));
+
+    // When a confirmed missing-executable cause already explains the crash,
+    // keep the specific fix instead of suggesting Galaxy handoff.
+    let missing = Facts {
+        exit_code: Some(-1073741819),
+        context: FixContext {
+            windows_host: true,
+            verifiable: true,
+            exe_missing: true,
+            gog_galaxy_launch_available: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let md = diagnose(&missing, &HashSet::new());
+    assert!(!offered(&md).contains(&Fix::LaunchViaGogGalaxy));
+}

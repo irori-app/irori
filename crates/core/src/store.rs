@@ -515,6 +515,26 @@ pub trait Store: Send + Sync + 'static {
         Ok(Vec::new())
     }
 
+    /// Whether launching `app_name` with `settings` delegates execution to an
+    /// external store client (such as GOG Galaxy on Windows) rather than
+    /// running the game's executable directly. Callers skip Irori's own cloud
+    /// save sync and direct-command previews for delegated launches.
+    async fn delegates_launch(
+        &self,
+        _app_name: &str,
+        _settings: &crate::GameSettings,
+        _offline: bool,
+    ) -> bool {
+        false
+    }
+
+    /// Whether an external store client capable of launching `app_name` is
+    /// currently available on this host (used by crash diagnostics to offer
+    /// switching from direct launch to client handoff).
+    async fn can_delegate_launch(&self, _app_name: &str) -> bool {
+        false
+    }
+
     /// Build the command that starts the game. May perform store-specific
     /// preparation (redistributables, overlays, version checks) first.
     async fn launch(

@@ -574,6 +574,8 @@
   "manage.gamejolt.section_title": "Game Jolt library",
   "manage.github.add_token": "Добавить токен GitHub…",
   "manage.gog.comet.label": "Достижения и сетевые функции",
+  "manage.gog.galaxy_launch.label": "Запускать игры Galaxy через GOG Galaxy",
+  "manage.gog.galaxy_launch.tip": "В Windows передаёт запуск игр, установленных через GOG Galaxy, клиенту GalaxyClient.exe вместо прямого запуска. Полезно для игр, которые падают вне GOG Galaxy.",
   "manage.hub.close": "Готово",
   "manage.hub.games.emulation": "Эмуляция и ROM",
   "manage.hub.games.log_in": "Войти в магазины",

@@ -165,6 +165,7 @@
   "ui.diagnostics.fix.copy_command": "コマンドをコピー",
   "ui.diagnostics.fix.dxvk": "DXVKを有効にしてプレイ",
   "ui.diagnostics.fix.fsync": "Fsync に切替えて起動",
+  "ui.diagnostics.fix.gog_galaxy": "GOG Galaxy経由で起動",
   "ui.diagnostics.fix.programs": "起動設定を開く",
   "ui.diagnostics.fix.redist_url": "{name} をダウンロード",
   "ui.diagnostics.fix.steam_runtime": "Steam Runtime で起動",

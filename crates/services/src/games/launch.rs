@@ -155,7 +155,16 @@ impl Backend {
             platform: Self::target_platform(&game),
         };
 
+        let offline = settings.offline_mode || !self.is_online();
+        let delegated_launch = launch_step(&cancel, async {
+            Ok(store
+                .delegates_launch(&id.app_name, &settings, offline)
+                .await)
+        })
+        .await?;
+
         if settings.auto_sync_saves
+            && !delegated_launch
             && store.supports_cloud_saves()
             && game.cloud_save_enabled
             && !skip_save_download
@@ -312,7 +321,7 @@ impl Backend {
         let request = LaunchRequest {
             option,
             extra_args,
-            offline: settings.offline_mode || !self.is_online(),
+            offline,
             skip_version_check,
             log_file: log_file.clone(),
             environment,
@@ -651,6 +660,7 @@ impl Backend {
                 exit: Some(status),
                 mods,
                 record_session,
+                delegated_launch,
                 log_file,
             })
             .await;
@@ -671,6 +681,7 @@ impl Backend {
             exit,
             mods,
             record_session,
+            delegated_launch,
             log_file,
         } = end;
         crate::running::forget(&id);
@@ -726,7 +737,7 @@ impl Backend {
             if !settings.after_launch_script_path.is_empty() {
                 let _ = run_script(&settings.after_launch_script_path, game, &log_file, None).await;
             }
-            if settings.auto_sync_saves && self.is_online() {
+            if settings.auto_sync_saves && !delegated_launch && self.is_online() {
                 self.upload_after_session(&id, game).await;
             }
         }

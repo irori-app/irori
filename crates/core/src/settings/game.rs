@@ -150,6 +150,21 @@ impl GamescopeSettings {
     }
 }
 
+/// How Irori launches a GOG game on Windows (`iroriGogLaunchMode`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GogLaunchMode {
+    /// Follow the global GOG setting (`gog_launch_via_galaxy`) when GOG Galaxy
+    /// owns the install; otherwise launch directly.
+    #[default]
+    Auto,
+    /// Always launch the game's executable directly with Irori's built-in
+    /// Galaxy service.
+    Direct,
+    /// Hand the launch over to `GalaxyClient.exe` when GOG Galaxy is installed.
+    Galaxy,
+}
+
 /// Steam integration mode used when Irori launches a Steam game through the
 /// optional external Aurelia backend (`iroriAureliaSteamMode`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -516,6 +531,10 @@ pub struct GameSettings {
     /// Per game only. Irori-only.
     #[serde(rename = "iroriAureliaSteamMode", default)]
     pub aurelia_steam_mode: AureliaSteamMode,
+    /// Per-game GOG launch mode on Windows (`auto`, `direct`, or `galaxy`).
+    /// Per game only. Irori-only.
+    #[serde(rename = "iroriGogLaunchMode", default)]
+    pub gog_launch_mode: GogLaunchMode,
     /// RetroAchievements game id when the user manually linked an emulated
     /// game, bypassing ROM hash lookup. Per game only. Irori-only.
     #[serde(rename = "iroriRaGameId", default)]
@@ -749,6 +768,7 @@ impl Default for GameSettings {
             controller_profile: String::new(),
             prefix_profile: default_prefix_profile(),
             aurelia_steam_mode: AureliaSteamMode::Auto,
+            gog_launch_mode: GogLaunchMode::Auto,
             ra_game_id: None,
         }
     }

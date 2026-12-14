@@ -239,6 +239,7 @@ impl Backend {
                 exit: None,
                 mods: record.mods,
                 record_session: true,
+                delegated_launch: false,
             })
             .await;
         });

@@ -667,6 +667,8 @@
   "manage.github.add_token": "Adicionar token do GitHub…",
   "manage.gog.comet.label": "Conquistas e recursos online",
   "manage.gog.comet.tip": "Executa o utilitário de código aberto Comet junto aos jogos da GOG para manter conquistas, placares e multijogador online do GOG Galaxy funcionando.",
+  "manage.gog.galaxy_launch.label": "Iniciar jogos do Galaxy pelo GOG Galaxy",
+  "manage.gog.galaxy_launch.tip": "No Windows, repassa jogos instalados pelo GOG Galaxy ao GalaxyClient.exe em vez de executar o arquivo diretamente. Útil para jogos que fecham fora do GOG Galaxy.",
   "manage.gog.presence.label": "Compartilhar status online com a GOG",
   "manage.gog.presence.tip": "Mostra aos amigos da GOG seu status online de “jogando no momento” ao iniciar jogos da GOG pelo Irori.",
   "manage.gog.section_title": "GOG Galaxy e privacidade",

@@ -17,6 +17,22 @@ pub(super) const LANGUAGES: [ChoiceOption; UI_LANGUAGES.len()] = {
     out
 };
 
+/// `iroriGogLaunchMode`: Windows GOG launch mode (direct vs GOG Galaxy handoff).
+pub(super) const GOG_LAUNCH_MODE: &[ChoiceOption] = &[
+    opt(
+        ChoiceValue::Str("auto"),
+        Key("settings.option.gog_launch_mode.auto"),
+    ),
+    opt(
+        ChoiceValue::Str("direct"),
+        Key("settings.option.gog_launch_mode.direct"),
+    ),
+    opt(
+        ChoiceValue::Str("galaxy"),
+        Key("settings.option.gog_launch_mode.galaxy"),
+    ),
+];
+
 /// `iroriAureliaSteamMode`: Steam client integration mode for optional Aurelia launches.
 pub(super) const AURELIA_STEAM_MODE: &[ChoiceOption] = &[
     opt(

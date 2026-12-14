@@ -121,6 +121,17 @@ impl Backend {
         }
         let app = self.settings.app();
         let mut settings = self.settings.game(id);
+        let offline = settings.offline_mode || !self.is_online();
+        if let Some(store) = self.store(id.runner)
+            && store
+                .delegates_launch(&id.app_name, &settings, offline)
+                .await
+        {
+            return Ok(HowItStarts {
+                handed_over: true,
+                ..Default::default()
+            });
+        }
         let platform = game
             .installed_platform()
             .unwrap_or(InstallPlatform::Windows);

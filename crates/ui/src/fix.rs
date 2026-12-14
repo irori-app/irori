@@ -154,6 +154,7 @@ pub fn fix_label(fix: &Fix) -> SharedString {
         Fix::ApplyGamingProfile => t("ui.diagnostics.fix.apply_gaming_profile"),
         Fix::AntiCheatRuntimes => t("ui.diagnostics.fix.anticheat"),
         Fix::VerifyFiles => t("ui.diagnostics.fix.verify"),
+        Fix::LaunchViaGogGalaxy => t("ui.diagnostics.fix.gog_galaxy"),
         Fix::ClearTargetExe => t("ui.diagnostics.fix.target_exe"),
         Fix::SteamRuntime => t("ui.diagnostics.fix.steam_runtime"),
         Fix::ProgramSettings => t("ui.diagnostics.fix.programs"),
@@ -364,6 +365,18 @@ pub fn run_fix(
                     push_undo_toast(id, saved.clone(), window, cx);
                     Task::ready(Ok(Some(saved)))
                 }
+                Fix::LaunchViaGogGalaxy => {
+                    let saved = capture_undo(&id, &["iroriGogLaunchMode"], cx);
+                    b.settings.set_game_value(
+                        &id,
+                        "iroriGogLaunchMode",
+                        Some(Value::String("galaxy".into())),
+                    );
+                    b.clear_crash_diagnosis(&id);
+                    crate::hooks::play_game(id.clone(), window, cx);
+                    push_undo_toast(id, saved.clone(), window, cx);
+                    Task::ready(Ok(Some(saved)))
+                }
                 Fix::AntiCheatRuntimes => {
                     let keys = ["eacRuntime", "battlEyeRuntime"];
                     let saved = capture_undo(&id, &keys, cx);
@@ -564,6 +577,7 @@ mod tests {
             Fix::ApplyGamingProfile,
             Fix::AntiCheatRuntimes,
             Fix::VerifyFiles,
+            Fix::LaunchViaGogGalaxy,
             Fix::ClearTargetExe,
             Fix::SteamRuntime,
             Fix::ProgramSettings,

@@ -165,6 +165,7 @@
   "ui.diagnostics.fix.copy_command": "複製指令",
   "ui.diagnostics.fix.dxvk": "啟用 DXVK 並開始遊戲",
   "ui.diagnostics.fix.fsync": "切換 Fsync 並啟動",
+  "ui.diagnostics.fix.gog_galaxy": "透過 GOG Galaxy 啟動",
   "ui.diagnostics.fix.programs": "開啟啟動設定",
   "ui.diagnostics.fix.redist_url": "下載 {name}",
   "ui.diagnostics.fix.steam_runtime": "啟用 Steam Runtime 並啟動",

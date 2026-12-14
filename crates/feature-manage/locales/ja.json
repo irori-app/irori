@@ -574,6 +574,8 @@
   "manage.gamejolt.section_title": "Game Jolt library",
   "manage.github.add_token": "GitHub トークンを追加…",
   "manage.gog.comet.label": "実績とオンライン機能",
+  "manage.gog.galaxy_launch.label": "Galaxy導入ゲームをGOG Galaxy経由で起動",
+  "manage.gog.galaxy_launch.tip": "WindowsでGOG Galaxyがインストールしたゲームを直接実行せずGalaxyClient.exeに引き渡します。GOG Galaxy外でクラッシュするゲームに有効です。",
   "manage.hub.close": "完了",
   "manage.hub.games.emulation": "エミュレーションとROM",
   "manage.hub.games.log_in": "ストアにログイン",

@@ -165,6 +165,7 @@
   "ui.diagnostics.fix.copy_command": "Kopírovat příkaz",
   "ui.diagnostics.fix.dxvk": "Zapnout DXVK a hrát",
   "ui.diagnostics.fix.fsync": "Použít Fsync a spustit",
+  "ui.diagnostics.fix.gog_galaxy": "Spustit přes GOG Galaxy",
   "ui.diagnostics.fix.programs": "Otevřít nastavení spuštění",
   "ui.diagnostics.fix.redist_url": "Stáhnout {name}",
   "ui.diagnostics.fix.steam_runtime": "Steam Runtime a spustit",

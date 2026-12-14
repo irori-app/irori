@@ -574,6 +574,8 @@
   "manage.gamejolt.section_title": "Game Jolt library",
   "manage.github.add_token": "Lägg till GitHub-token…",
   "manage.gog.comet.label": "Prestationer & onlinefunktioner",
+  "manage.gog.galaxy_launch.label": "Starta Galaxy-installationer via GOG Galaxy",
+  "manage.gog.galaxy_launch.tip": "På Windows lämnas spel installerade via GOG Galaxy över till GalaxyClient.exe i stället för att köra filen direkt. Användbart för spel som kraschar utanför GOG Galaxy.",
   "manage.hub.close": "Klar",
   "manage.hub.games.emulation": "Emulering & ROMs",
   "manage.hub.games.log_in": "Logga in i butiker",

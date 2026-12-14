@@ -574,6 +574,8 @@
   "manage.gamejolt.section_title": "Game Jolt library",
   "manage.github.add_token": "添加 GitHub 令牌…",
   "manage.gog.comet.label": "成就与在线功能",
+  "manage.gog.galaxy_launch.label": "通过 GOG Galaxy 启动 Galaxy 安装的游戏",
+  "manage.gog.galaxy_launch.tip": "在 Windows 上，将由 GOG Galaxy 安装的游戏交由 GalaxyClient.exe 启动，而不是直接运行可执行文件。适用于离开 GOG Galaxy 会崩溃的游戏。",
   "manage.hub.close": "完成",
   "manage.hub.games.emulation": "模拟器与 ROM",
   "manage.hub.games.log_in": "登录商店",

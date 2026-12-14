@@ -165,6 +165,7 @@
   "ui.diagnostics.fix.copy_command": "Kopiera kommando",
   "ui.diagnostics.fix.dxvk": "Aktivera DXVK och spela",
   "ui.diagnostics.fix.fsync": "Använd Fsync & spela",
+  "ui.diagnostics.fix.gog_galaxy": "Starta via GOG Galaxy",
   "ui.diagnostics.fix.programs": "Öppna startinställningar",
   "ui.diagnostics.fix.redist_url": "Ladda ner {name}",
   "ui.diagnostics.fix.steam_runtime": "Steam Runtime & spela",

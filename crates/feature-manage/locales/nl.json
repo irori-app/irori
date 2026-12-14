@@ -574,6 +574,8 @@
   "manage.gamejolt.section_title": "Game Jolt library",
   "manage.github.add_token": "GitHub-token toevoegen…",
   "manage.gog.comet.label": "Prestaties & online functies",
+  "manage.gog.galaxy_launch.label": "Galaxy-installaties via GOG Galaxy starten",
+  "manage.gog.galaxy_launch.tip": "Draagt op Windows games die door GOG Galaxy zijn geïnstalleerd over aan GalaxyClient.exe in plaats van het uitvoerbare bestand direct te starten. Handig voor games die buiten GOG Galaxy crashen.",
   "manage.hub.close": "Klaar",
   "manage.hub.games.emulation": "Emulatie & ROMs",
   "manage.hub.games.log_in": "Aanmelden bij winkels",

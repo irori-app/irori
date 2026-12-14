@@ -574,6 +574,8 @@
   "manage.gamejolt.section_title": "Game Jolt library",
   "manage.github.add_token": "新增 GitHub 權杖…",
   "manage.gog.comet.label": "成就與線上功能",
+  "manage.gog.galaxy_launch.label": "透過 GOG Galaxy 啟動 Galaxy 安裝的遊戲",
+  "manage.gog.galaxy_launch.tip": "在 Windows 上，將由 GOG Galaxy 安裝的遊戲交由 GalaxyClient.exe 啟動，而非直接執行可執行檔。適用於離開 GOG Galaxy 會當機的遊戲。",
   "manage.hub.close": "完成",
   "manage.hub.games.emulation": "模擬器與 ROM",
   "manage.hub.games.log_in": "登入商店",

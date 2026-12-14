@@ -574,6 +574,8 @@
   "manage.gamejolt.section_title": "Game Jolt library",
   "manage.github.add_token": "GitHub 토큰 추가…",
   "manage.gog.comet.label": "도전 과제 및 온라인 기능",
+  "manage.gog.galaxy_launch.label": "Galaxy 설치 게임을 GOG Galaxy로 실행",
+  "manage.gog.galaxy_launch.tip": "Windows에서 GOG Galaxy가 설치한 게임을 직접 실행하지 않고 GalaxyClient.exe에 넘깁니다. GOG Galaxy 밖에서 충돌하는 게임에 유용합니다.",
   "manage.hub.close": "완료",
   "manage.hub.games.emulation": "에뮬레이션 및 ROM",
   "manage.hub.games.log_in": "스토어에 로그인",

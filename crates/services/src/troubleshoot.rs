@@ -250,6 +250,18 @@ impl Backend {
         } else {
             None
         };
+        let gog_galaxy_launch_available = if id.runner == Runner::Gog
+            && cfg!(windows)
+            && platform == Some(InstallPlatform::Windows)
+            && !settings.offline_mode
+            && settings.target_exe.trim().is_empty()
+            && let Some(store) = self.store(Runner::Gog)
+        {
+            !store.delegates_launch(&id.app_name, &settings, false).await
+                && store.can_delegate_launch(&id.app_name).await
+        } else {
+            false
+        };
         Facts {
             lines,
             output_offset,
@@ -290,6 +302,7 @@ impl Backend {
                 fsync_on: settings.enable_fsync,
                 windows_host: cfg!(windows),
                 steam_protontricks_missing,
+                gog_galaxy_launch_available,
             },
         }
     }

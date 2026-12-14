@@ -703,6 +703,8 @@
   "manage.github.add_token": "Add GitHub token…",
   "manage.gog.comet.label": "Achievements & online features",
   "manage.gog.comet.tip": "Runs the open-source Comet helper alongside GOG games so GOG Galaxy achievements, leaderboards, and online multiplayer keep working.",
+  "manage.gog.galaxy_launch.label": "Launch Galaxy installs via GOG Galaxy",
+  "manage.gog.galaxy_launch.tip": "On Windows, hand games installed by GOG Galaxy over to GalaxyClient.exe instead of running their executable directly. Useful for games that crash outside GOG Galaxy.",
   "manage.gog.presence.label": "Share online status with GOG",
   "manage.gog.presence.tip": "Shows your live “currently playing” online status to GOG friends while launching GOG games through Irori.",
   "manage.gog.section_title": "GOG Galaxy & privacy",

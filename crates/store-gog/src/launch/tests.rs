@@ -205,3 +205,104 @@ fn identity_defaults() {
     assert!(e.contains(&("STORE", "gog".to_string())));
     assert!(e.contains(&("GAMEID", "umu-0".to_string())));
 }
+
+#[tokio::test]
+async fn galaxy_handoff_delegates_launch_skips_comet_and_playtime_and_tracks_folder() {
+    use irori_core::{AppSettings, EventBus, GameSettings, GogLaunchMode, Store as _};
+    use std::sync::Arc;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let game_dir = tmp.path().join("WDC");
+    std::fs::create_dir_all(&game_dir).unwrap();
+    std::fs::write(
+        game_dir.join("goggame-1487652667.info"),
+        r#"{"gameId":"1487652667","rootGameId":"1487652667","name":"TWD","playTasks":[{"type":"FileTask","path":"WDC.exe","isPrimary":true}]}"#,
+    )
+    .unwrap();
+    let log_file = tmp.path().join("game.log");
+    std::fs::write(&log_file, "").unwrap();
+
+    let client_exe = PathBuf::from(r"C:\Program Files (x86)\GOG Galaxy\GalaxyClient.exe");
+    let store = GogStore::with_recorded_galaxy(
+        EventBus::new(),
+        Arc::new(|| Arc::new(AppSettings::default())),
+        crate::GogPaths::under(&tmp.path().join("store")),
+        client_exe.clone(),
+    );
+    store
+        .put_record(InstalledRecord {
+            app_name: "1487652667".into(),
+            platform: InstallPlatform::Windows,
+            install_path: game_dir.to_string_lossy().into_owned(),
+            imported_from_galaxy: true,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    // Auto defaults to direct when global gog_launch_via_galaxy is false.
+    let direct_settings = GameSettings::default();
+    assert!(
+        !store
+            .delegates_launch("1487652667", &direct_settings, false)
+            .await
+    );
+    assert!(store.can_delegate_launch("1487652667").await);
+
+    // Explicit per-game Galaxy mode delegates to GalaxyClient.exe.
+    let galaxy_settings = GameSettings {
+        gog_launch_mode: GogLaunchMode::Galaxy,
+        ..Default::default()
+    };
+    assert!(
+        store
+            .delegates_launch("1487652667", &galaxy_settings, false)
+            .await
+    );
+    assert!(
+        !store
+            .delegates_launch("1487652667", &galaxy_settings, true)
+            .await
+    );
+
+    let plan = store
+        .launch(
+            "1487652667",
+            &LaunchRequest {
+                settings: galaxy_settings,
+                environment: LaunchEnvironment::default(),
+                option: None,
+                extra_args: Vec::new(),
+                offline: false,
+                skip_version_check: false,
+                log_file: log_file.clone(),
+            },
+            OpContext::detached(),
+        )
+        .await
+        .unwrap();
+
+    assert!(plan.watch.is_some());
+    assert!(!plan.track_wineserver);
+    let opened = store.recorded_galaxy_commands();
+    assert_eq!(opened.len(), 1);
+    assert_eq!(opened[0].program, client_exe);
+    assert_eq!(
+        opened[0].args,
+        vec!["/command=runGame", "/gameId=1487652667"]
+    );
+    assert_eq!(
+        opened[0].raw_args,
+        vec![std::ffi::OsString::from(format!(
+            "/path={}",
+            irori_core::process::windows_arg(&game_dir.to_string_lossy())
+        ))]
+    );
+    let logged = std::fs::read_to_string(&log_file).unwrap();
+    assert!(logged.contains("Handed to GOG Galaxy:"));
+    assert!(!store.galaxy_reports("1487652667").await);
+
+    // after_exit must clear the delegated marker without queueing GOG playtime.
+    store.after_exit("1487652667", 600).await.unwrap();
+    assert!(!store.paths().playtime_queue_file().exists());
+}

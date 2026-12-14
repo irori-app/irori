@@ -17,6 +17,7 @@ mod auth;
 mod build;
 mod extra;
 mod galaxy;
+mod galaxy_watch;
 mod heroic_import;
 mod install;
 mod installed;
@@ -123,6 +124,13 @@ pub struct GogStore {
     galaxy: tokio::sync::Mutex<launch::Galaxy>,
     /// What games unlocked through the Galaxy service this run.
     live_unlocks: parking_lot::Mutex<launch::LiveUnlocks>,
+    /// Running games handed off to `GalaxyClient.exe` (skip comet/presence/playtime).
+    galaxy_delegated: parking_lot::Mutex<HashSet<String>>,
+    /// How GOG Galaxy handoff commands are invoked (recorded in tests).
+    galaxy_opener: galaxy::GalaxyOpener,
+    /// Optional `GalaxyClient.exe` path override for offline tests.
+    #[cfg(test)]
+    galaxy_client_override: parking_lot::Mutex<Option<std::path::PathBuf>>,
 }
 
 impl GogStore {
@@ -177,6 +185,10 @@ impl GogStore {
             content,
             galaxy: Default::default(),
             live_unlocks: Default::default(),
+            galaxy_delegated: Default::default(),
+            galaxy_opener: galaxy::GalaxyOpener::default(),
+            #[cfg(test)]
+            galaxy_client_override: parking_lot::Mutex::new(None),
         })
     }
 
@@ -629,6 +641,20 @@ impl Store for GogStore {
         self.game_launch_options(app_name).await
     }
 
+    async fn delegates_launch(
+        &self,
+        app_name: &str,
+        settings: &irori_core::GameSettings,
+        offline: bool,
+    ) -> bool {
+        self.will_delegate_to_galaxy(app_name, settings, offline)
+            .await
+    }
+
+    async fn can_delegate_launch(&self, app_name: &str) -> bool {
+        self.can_delegate_to_galaxy(app_name).await
+    }
+
     async fn launch(
         &self,
         app_name: &str,
@@ -639,6 +665,9 @@ impl Store for GogStore {
     }
 
     async fn after_exit(&self, app_name: &str, played_secs: u64) -> Result<()> {
+        if self.galaxy_delegated.lock().remove(app_name) {
+            return Ok(());
+        }
         self.release_galaxy(app_name).await;
         self.presence_set_game(None).await;
         self.record_playtime(app_name, played_secs).await

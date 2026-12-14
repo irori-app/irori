@@ -165,6 +165,7 @@
   "ui.diagnostics.fix.copy_command": "Komutu kopyala",
   "ui.diagnostics.fix.dxvk": "DXVK'yi aç ve oyna",
   "ui.diagnostics.fix.fsync": "Fsync kullan ve oyna",
+  "ui.diagnostics.fix.gog_galaxy": "GOG Galaxy ile başlat",
   "ui.diagnostics.fix.programs": "Başlatma ayarlarını aç",
   "ui.diagnostics.fix.redist_url": "{name} indir",
   "ui.diagnostics.fix.steam_runtime": "Steam Runtime ve oyna",

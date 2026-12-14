@@ -21,7 +21,7 @@ use comet::api::notification_pusher::{NotificationPusherClient, PusherEvent};
 use comet::api::structs::{Token, UserInfo};
 use comet::constants;
 use tokio::net::TcpListener;
-use tokio::sync::{Mutex, broadcast};
+use tokio::sync::{Mutex, broadcast, watch};
 use tokio_util::sync::CancellationToken;
 
 /// Port the Galaxy SDK connects to.
@@ -153,6 +153,7 @@ pub async fn start(account: Account) -> Result<Service> {
     let shutdown = CancellationToken::new();
 
     // The Galaxy peer library games load (comet keeps it in its own data folder).
+    let (peer_tx, peer_rx) = watch::channel(api::handlers::context::PeerState::Pending);
     let peer_http = http.clone();
     let peer_stop = shutdown.clone();
     tokio::spawn(async move {
@@ -169,9 +170,11 @@ pub async fn start(account: Account) -> Result<Service> {
             )
             .await;
             if res.is_ok() {
+                let _ = peer_tx.send(api::handlers::context::PeerState::Ready);
                 return;
             }
         }
+        let _ = peer_tx.send(api::handlers::context::PeerState::Failed);
         tracing::warn!("Galaxy: could not download the peer library");
     });
 
@@ -210,7 +213,12 @@ pub async fn start(account: Account) -> Result<Service> {
             };
             let (http, tokens, allowed, user) =
                 (http.clone(), tokens.clone(), allowed.clone(), user.clone());
-            let (topics, overlay, stop) = (topics.subscribe(), overlay.clone(), stop.clone());
+            let (topics, overlay, peer_rx, stop) = (
+                topics.subscribe(),
+                overlay.clone(),
+                peer_rx.clone(),
+                stop.clone(),
+            );
             tokio::spawn(async move {
                 #[cfg(target_os = "linux")]
                 if !peer::same_user(&socket).await {
@@ -218,7 +226,7 @@ pub async fn start(account: Account) -> Result<Service> {
                     return;
                 }
                 api::handlers::entry_point(
-                    socket, http, tokens, allowed, user, topics, overlay, stop,
+                    socket, http, tokens, allowed, user, topics, overlay, peer_rx, stop,
                 )
                 .await;
             });

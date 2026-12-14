@@ -133,6 +133,9 @@ pub(crate) struct SessionEnd {
     /// Whether the game actually started (false when a deferred launcher watch
     /// was cancelled or timed out before any game process appeared).
     pub record_session: bool,
+    /// The launch was handed off to an external store client (such as GOG
+    /// Galaxy), which owns cloud save sync for the session.
+    pub delegated_launch: bool,
     pub log_file: PathBuf,
 }
 
