@@ -358,80 +358,214 @@ fn opt_bool_ini_value(v: Option<bool>) -> &'static str {
     }
 }
 
-/// Surgically patch `OptiScaler.ini` for `config`:
-/// - `[Plugins]` `Path=plugins` (when OptiPatcher is enabled) and `LoadAsiPlugins=true|false`
-/// - `[fakenvapi]` `UseFakenvapi=true|false`
-/// - `[Menu]` `ShortcutKey` when configured in `config.shortcut_key`
-/// - `[Upscalers]` `Dx12Upscaler`, `Dx11Upscaler`, `VulkanUpscaler` when non-default (or changed from `previous`)
-/// - `[Spoofing]` `Dxgi`, `StreamlineSpoofing` when set (or changed from `previous`)
-/// - `[FrameGen]` `FGInput`, `FGOutput` when non-default (or changed from `previous`)
-pub fn patch_optiscaler_ini(input: &str, config: &OptiscalerConfig) -> String {
-    patch_optiscaler_ini_with_previous(input, None, config)
+/// Read a single value from `input` under `[section]` / `key` (ASCII
+/// case-insensitive), stripping whitespace, inline comments, and optional
+/// surrounding quotes.
+pub(super) fn read_ini_value(input: &str, section: &str, key: &str) -> Option<String> {
+    let body = input.strip_prefix('\u{feff}').unwrap_or(input);
+    let mut current_section: Option<&str> = None;
+    for raw_line in body.lines() {
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        let trimmed = line.trim_start();
+        if trimmed.is_empty() || trimmed.starts_with(';') || trimmed.starts_with('#') {
+            continue;
+        }
+        if let Some(sec_name) = parse_section_header(trimmed) {
+            current_section = Some(sec_name);
+            continue;
+        }
+        if let Some(sec) = current_section
+            && sec.eq_ignore_ascii_case(section)
+            && let Some((lhs, rhs)) = line.split_once('=')
+            && lhs.trim().eq_ignore_ascii_case(key)
+        {
+            let rhs_trimmed = rhs.trim_start();
+            let val_part = match find_inline_comment(rhs_trimmed) {
+                Some(pos) => rhs_trimmed.get(..pos).unwrap_or(rhs_trimmed),
+                None => rhs_trimmed,
+            };
+            let trimmed_val = val_part.trim();
+            let unquoted = trimmed_val
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .unwrap_or(trimmed_val)
+                .trim();
+            if !unquoted.is_empty() {
+                return Some(unquoted.to_string());
+            }
+        }
+    }
+    None
 }
 
-pub(super) fn patch_optiscaler_ini_with_previous(
-    input: &str,
-    previous: Option<&OptiscalerConfig>,
-    config: &OptiscalerConfig,
-) -> String {
-    let use_fakenvapi = match config.gpu_driver {
-        GpuDriverMode::MesaAuto => "true",
-        GpuDriverMode::Nvidia => "false",
+/// Return true when the OptiScaler plugins folder (`[Plugins] Path` in
+/// `ini_text`, defaulting to `plugins`) contains at least one `.asi` file.
+pub(super) fn has_asi_plugins(game_dir: &Path, ini_text: &str) -> bool {
+    let rel = read_ini_value(ini_text, "Plugins", "Path")
+        .filter(|raw| !raw.eq_ignore_ascii_case("auto"))
+        .and_then(|raw| {
+            let normalized = raw.replace('\\', "/");
+            relative_entry_path(Path::new(&normalized))
+        })
+        .unwrap_or_else(|| PathBuf::from("plugins"));
+    let plugins_dir = game_dir.join(rel);
+    let Ok(entries) = std::fs::read_dir(&plugins_dir) else {
+        return false;
     };
-    let mut updates: Vec<(&str, &str, &str)> = Vec::with_capacity(12);
-    if config.enable_optipatcher {
-        updates.push(("Plugins", "Path", "plugins"));
-        updates.push(("Plugins", "LoadAsiPlugins", "true"));
-    } else {
-        updates.push(("Plugins", "LoadAsiPlugins", "false"));
-    }
-    updates.push(("fakenvapi", "UseFakenvapi", use_fakenvapi));
+    entries.flatten().any(|entry| {
+        let path = entry.path();
+        path.is_file()
+            && path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("asi"))
+    })
+}
 
-    let normalized_shortcut = config
-        .shortcut_key
-        .as_deref()
-        .and_then(crate::optiscaler_keys::normalize_shortcut_key);
-    if let Some(ref key) = normalized_shortcut {
+/// Context for incremental `OptiScaler.ini` patching during updates and
+/// reconfigurations.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct PatchOptions<'a> {
+    /// Previously persisted config for this installation, when updating or
+    /// reconfiguring in place. When `Some`, only keys whose corresponding
+    /// field changed from `previous` are patched so manual edits stay intact.
+    pub previous: Option<&'a OptiscalerConfig>,
+    /// Global default `[Menu] ShortcutKey` used on fresh installs or when a
+    /// per-game shortcut override is explicitly reset back to `None`.
+    pub default_shortcut_key: Option<&'a str>,
+    /// Preserve `[Plugins] LoadAsiPlugins` even when `enable_optipatcher`
+    /// transitions from `true` to `false` (for example when third-party `.asi`
+    /// plugins still exist in the plugins folder).
+    pub keep_asi_plugins: bool,
+}
+
+/// Surgically patch `OptiScaler.ini` for a fresh install of `config`:
+/// - `[Plugins]` `Path=plugins` and `LoadAsiPlugins=true` when OptiPatcher is
+///   enabled (leaves `LoadAsiPlugins` untouched when OptiPatcher is disabled)
+/// - `[fakenvapi]` `UseFakenvapi=true|false`
+/// - `[Menu]` `ShortcutKey` when configured in `config.shortcut_key`
+/// - `[Upscalers]`, `[Spoofing]`, `[FrameGen]`, `[fakenvapi]`, and `[FSR]`
+///   keys when non-default
+pub fn patch_optiscaler_ini(input: &str, config: &OptiscalerConfig) -> String {
+    patch_optiscaler_ini_with_options(
+        input,
+        config,
+        PatchOptions {
+            previous: None,
+            default_shortcut_key: None,
+            keep_asi_plugins: true,
+        },
+    )
+}
+
+pub(super) fn patch_optiscaler_ini_with_options(
+    input: &str,
+    config: &OptiscalerConfig,
+    options: PatchOptions<'_>,
+) -> String {
+    let previous = options.previous;
+    let should_write = |changed_from_prev: bool, non_default_for_fresh: bool| match previous {
+        Some(_) => changed_from_prev,
+        None => non_default_for_fresh,
+    };
+
+    let mut updates: Vec<(&str, &str, &str)> = Vec::with_capacity(12);
+    match (
+        previous.map(|p| p.enable_optipatcher),
+        config.enable_optipatcher,
+    ) {
+        (None | Some(false), true) => {
+            updates.push(("Plugins", "Path", "plugins"));
+            updates.push(("Plugins", "LoadAsiPlugins", "true"));
+        }
+        (Some(true), false) if !options.keep_asi_plugins => {
+            updates.push(("Plugins", "LoadAsiPlugins", "false"));
+        }
+        _ => {}
+    }
+
+    if should_write(
+        previous.is_some_and(|p| p.gpu_driver != config.gpu_driver),
+        true,
+    ) {
+        let use_fakenvapi = match config.gpu_driver {
+            GpuDriverMode::MesaAuto => "true",
+            GpuDriverMode::Nvidia => "false",
+        };
+        updates.push(("fakenvapi", "UseFakenvapi", use_fakenvapi));
+    }
+
+    let resolved_shortcut: Option<String> = match previous {
+        None => config
+            .shortcut_key
+            .as_deref()
+            .or(options.default_shortcut_key)
+            .and_then(crate::optiscaler_keys::normalize_shortcut_key),
+        Some(prev) if prev.shortcut_key != config.shortcut_key => match config.shortcut_key {
+            Some(ref key) => crate::optiscaler_keys::normalize_shortcut_key(key),
+            None => Some(
+                options
+                    .default_shortcut_key
+                    .and_then(crate::optiscaler_keys::normalize_shortcut_key)
+                    .unwrap_or_else(|| crate::optiscaler_keys::SHORTCUT_AUTO.to_string()),
+            ),
+        },
+        Some(_) => None,
+    };
+    if let Some(ref key) = resolved_shortcut {
         updates.push(("Menu", "ShortcutKey", key.as_str()));
     }
 
-    if config.dx12_upscaler != UpscalerChoice::Auto
-        || previous.is_some_and(|p| p.dx12_upscaler != config.dx12_upscaler)
-    {
+    if should_write(
+        previous.is_some_and(|p| p.dx12_upscaler != config.dx12_upscaler),
+        config.dx12_upscaler != UpscalerChoice::Auto,
+    ) {
         updates.push((
             "Upscalers",
             "Dx12Upscaler",
             config.dx12_upscaler.as_ini_value(),
         ));
     }
-    if config.dx11_upscaler != UpscalerChoice::Auto
-        || previous.is_some_and(|p| p.dx11_upscaler != config.dx11_upscaler)
-    {
+    if should_write(
+        previous.is_some_and(|p| p.dx11_upscaler != config.dx11_upscaler),
+        config.dx11_upscaler != UpscalerChoice::Auto,
+    ) {
         let v = config.dx11_upscaler.as_dx11_vk_ini_value();
         updates.push(("Upscalers", "Dx11Upscaler", v));
         updates.push(("Upscalers", "VulkanUpscaler", v));
     }
-    if config.spoof_dxgi.is_some() || previous.is_some_and(|p| p.spoof_dxgi != config.spoof_dxgi) {
+    if should_write(
+        previous.is_some_and(|p| p.spoof_dxgi != config.spoof_dxgi),
+        config.spoof_dxgi.is_some(),
+    ) {
         updates.push(("Spoofing", "Dxgi", opt_bool_ini_value(config.spoof_dxgi)));
     }
-    if config.streamline_spoofing.is_some()
-        || previous.is_some_and(|p| p.streamline_spoofing != config.streamline_spoofing)
-    {
+    if should_write(
+        previous.is_some_and(|p| p.streamline_spoofing != config.streamline_spoofing),
+        config.streamline_spoofing.is_some(),
+    ) {
         updates.push((
             "Spoofing",
             "StreamlineSpoofing",
             opt_bool_ini_value(config.streamline_spoofing),
         ));
     }
-    if config.fg_input != FgInput::Auto || previous.is_some_and(|p| p.fg_input != config.fg_input) {
+    if should_write(
+        previous.is_some_and(|p| p.fg_input != config.fg_input),
+        config.fg_input != FgInput::Auto,
+    ) {
         updates.push(("FrameGen", "FGInput", config.fg_input.as_ini_value()));
     }
-    if config.fg_output != FgOutput::Auto
-        || previous.is_some_and(|p| p.fg_output != config.fg_output)
-    {
+    if should_write(
+        previous.is_some_and(|p| p.fg_output != config.fg_output),
+        config.fg_output != FgOutput::Auto,
+    ) {
         updates.push(("FrameGen", "FGOutput", config.fg_output.as_ini_value()));
     }
-    if config.force_reflex != 0 || previous.is_some_and(|p| p.force_reflex != config.force_reflex) {
+    if should_write(
+        previous.is_some_and(|p| p.force_reflex != config.force_reflex),
+        config.force_reflex != 0,
+    ) {
         let val = match config.force_reflex {
             1 => "1",
             2 => "2",
@@ -441,22 +575,26 @@ pub(super) fn patch_optiscaler_ini_with_previous(
     }
     let eff_ll = config.effective_low_latency();
     let prev_ll = previous.map(OptiscalerConfig::effective_low_latency);
-    if eff_ll != LowLatencyOutput::Auto || prev_ll.is_some_and(|p| p != eff_ll) {
+    if should_write(
+        prev_ll.is_some_and(|p| p != eff_ll),
+        eff_ll != LowLatencyOutput::Auto,
+    ) {
         updates.push(("fakenvapi", "LowLatencyOutput", eff_ll.as_ini_value()));
     }
     let eff_lfx = config.effective_force_latency_flex();
     let prev_lfx = previous.map(OptiscalerConfig::effective_force_latency_flex);
-    if eff_lfx || prev_lfx.is_some_and(|p| p != eff_lfx) {
+    if should_write(prev_lfx.is_some_and(|p| p != eff_lfx), eff_lfx) {
         updates.push((
             "fakenvapi",
             "ForceLatencyFlex",
             if eff_lfx { "true" } else { "false" },
         ));
     }
-    if eff_lfx
-        || config.latency_flex_mode != 0
-        || previous.is_some_and(|p| p.latency_flex_mode != config.latency_flex_mode)
-    {
+    if should_write(
+        previous.is_some_and(|p| p.latency_flex_mode != config.latency_flex_mode)
+            || prev_lfx.is_some_and(|p| !p && eff_lfx),
+        eff_lfx || config.latency_flex_mode != 0,
+    ) {
         let mode = match config.latency_flex_mode {
             1 => "1",
             2 => "2",
@@ -466,7 +604,10 @@ pub(super) fn patch_optiscaler_ini_with_previous(
     }
     let eff_fsr4 = config.effective_fsr4_mode();
     let prev_fsr4 = previous.map(OptiscalerConfig::effective_fsr4_mode);
-    if eff_fsr4 != Fsr4GpuMode::Auto || prev_fsr4.is_some_and(|p| p != eff_fsr4) {
+    if should_write(
+        prev_fsr4.is_some_and(|p| p != eff_fsr4),
+        eff_fsr4 != Fsr4GpuMode::Auto,
+    ) {
         updates.push(("FSR", "Fsr4GpuSupport", eff_fsr4.as_ini_value()));
     }
 
@@ -481,26 +622,32 @@ pub fn patch_fakenvapi_ini(input: &str, overrides: &[(&str, &str, &str)]) -> Str
 
 /// Surgically patch `fakenvapi.ini` (used by standalone/stable `fakenvapi`
 /// companion installs) from `config`. Leaves the file untouched when all
-/// managed keys remain at their defaults and unchanged from `previous`.
+/// managed keys remain at their defaults (on fresh install) or unchanged from
+/// `previous`.
 pub fn patch_fakenvapi_ini_for_config(
     input: &str,
     previous: Option<&OptiscalerConfig>,
     config: &OptiscalerConfig,
 ) -> String {
+    let should_write = |changed_from_prev: bool, non_default_for_fresh: bool| match previous {
+        Some(_) => changed_from_prev,
+        None => non_default_for_fresh,
+    };
     let mut updates: Vec<(&str, &str, &str)> = Vec::with_capacity(3);
     let eff_lfx = config.effective_force_latency_flex();
     let prev_lfx = previous.map(OptiscalerConfig::effective_force_latency_flex);
-    if eff_lfx || prev_lfx.is_some_and(|p| p != eff_lfx) {
+    if should_write(prev_lfx.is_some_and(|p| p != eff_lfx), eff_lfx) {
         updates.push((
             "fakenvapi",
             "force_latencyflex",
             if eff_lfx { "1" } else { "0" },
         ));
     }
-    if eff_lfx
-        || config.latency_flex_mode != 0
-        || previous.is_some_and(|p| p.latency_flex_mode != config.latency_flex_mode)
-    {
+    if should_write(
+        previous.is_some_and(|p| p.latency_flex_mode != config.latency_flex_mode)
+            || prev_lfx.is_some_and(|p| !p && eff_lfx),
+        eff_lfx || config.latency_flex_mode != 0,
+    ) {
         let mode = match config.latency_flex_mode {
             1 => "1",
             2 => "2",
@@ -508,7 +655,10 @@ pub fn patch_fakenvapi_ini_for_config(
         };
         updates.push(("fakenvapi", "latencyflex_mode", mode));
     }
-    if config.force_reflex != 0 || previous.is_some_and(|p| p.force_reflex != config.force_reflex) {
+    if should_write(
+        previous.is_some_and(|p| p.force_reflex != config.force_reflex),
+        config.force_reflex != 0,
+    ) {
         let val = match config.force_reflex {
             1 => "1",
             2 => "2",
