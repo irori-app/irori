@@ -249,6 +249,7 @@ pub fn umu_store(runner: Runner) -> Option<&'static str> {
         Runner::Nile => Some("amazon"),
         Runner::Zoom => Some("zoomplatform"),
         Runner::Itch => Some("itchio"),
+        Runner::GameJolt => Some("gamejolt"),
         Runner::Xbox
         | Runner::Steam
         | Runner::Sideload

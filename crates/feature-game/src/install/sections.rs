@@ -656,7 +656,11 @@ impl InstallSheet {
                 } else if builds > 0 && !has_branches {
                     parts.push(t("game.install.version_latest").to_string());
                 }
-            } else if self.is_modify() && matches!(self.id.runner, Runner::Legendary | Runner::Itch)
+            } else if self.is_modify()
+                && matches!(
+                    self.id.runner,
+                    Runner::Legendary | Runner::Itch | Runner::GameJolt
+                )
             {
                 let label = if self.pin_build {
                     t("game.install.skip_updates")
@@ -700,7 +704,10 @@ impl InstallSheet {
             && !self.package_choice()
             && !has_version
             && self.is_modify()
-            && matches!(self.id.runner, Runner::Legendary | Runner::Itch);
+            && matches!(
+                self.id.runner,
+                Runner::Legendary | Runner::Itch | Runner::GameJolt
+            );
         let has_wine = !self.is_modify() && self.uses_wine();
 
         if !(has_language || has_package || has_version || has_skip_updates || has_wine) {

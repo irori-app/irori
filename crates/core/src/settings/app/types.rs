@@ -214,6 +214,7 @@ pub(super) fn installs_per_store(runner: crate::Runner) -> bool {
             | crate::Runner::Nile
             | crate::Runner::Zoom
             | crate::Runner::Itch
+            | crate::Runner::GameJolt
             | crate::Runner::Xbox
             | crate::Runner::Recomp
     )

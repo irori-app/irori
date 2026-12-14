@@ -15,6 +15,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/gog` | `irori-gog-api` | GOG protocol client (auth, content system, v1/v2 depots, Linux installers, cloud saves) |
 | `crates/amazon` | `irori-amazon-api` | Amazon Games protocol client (device registration, library sync, signed manifests) |
 | `crates/itch` | `irori-itch-api` | itch.io API client (API-key auth, owned keys, uploads, build downloads) |
+| `crates/gamejolt` | `irori-gamejolt-api` | Game Jolt site-API client (cookie auth, library collections, builds, sync, trophies) |
 | `crates/steam` | `irori-steam-api` | Steam Web API client (`/jwt/refresh` web session, Web API key mode, owned/Family library, store metadata, achievements, friends) |
 | `crates/retroachievements` | `irori-retroachievements-api` | RetroAchievements Web API client, emulator token exchange, and rcheevos-compatible ROM hashing |
 | `crates/xbox` | `irori-xbox-api` | Xbox Live client (Microsoft OAuth PKCE, XSTS tokens, title history, playtime, achievements, friends) |
@@ -44,6 +45,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/store-amazon` | `irori-amazon` | Amazon Games `Store` adapter (`Runner::Nile`) |
 | `crates/store-zoom` | `irori-zoom` | ZOOM Platform `Store` adapter (`Runner::Zoom`) |
 | `crates/store-itch` | `irori-itch` | itch.io `Store` adapter (`Runner::Itch`) |
+| `crates/store-gamejolt` | `irori-gamejolt` | Game Jolt `Store` adapter (`Runner::GameJolt`, opt-in via `iroriGameJolt`) |
 | `crates/store-xbox` | `irori-xbox` | Linux Microsoft Store and PC Game Pass `Store` adapter (`Runner::Xbox`, `NexusRuntime` Proton, `0700` launch views) |
 | `crates/store-steam` | `irori-steam` | Steam `Store` adapter (`Runner::Steam`: `steamapps` watcher, optional web/API login, loopback CEF reader, `config.vdf`/`localconfig.vdf` splicing, `SteamGameWatch`) |
 | `crates/store-launchers` | `irori-launchers` | Battle.net, EA app, Ubisoft Connect, Rockstar, and Windows Xbox `Store` adapter (`Runner::Launchers`) plus optional Xbox Live account |
@@ -78,7 +80,7 @@ These directories sit in `[workspace].exclude` in root `Cargo.toml` so upstream 
 
 ### Store Registration Order (`crates/irori/src/stores.rs`)
 
-`stores::build` registers stores in sidebar order: Epic (`MultiAccountStore`), GOG (`MultiAccountStore`), Amazon (`MultiAccountStore`), ZOOM (`MultiAccountStore`), itch.io (`MultiAccountStore`), Xbox (`#[cfg(target_os = "linux")]`), Steam, Launchers, Emulation, Recomp, PSN, and Sideload.
+`stores::build` registers stores in sidebar order: Epic (`MultiAccountStore`), GOG (`MultiAccountStore`), Amazon (`MultiAccountStore`), ZOOM (`MultiAccountStore`), itch.io (`MultiAccountStore`), Game Jolt (`MultiAccountStore`), Xbox (`#[cfg(target_os = "linux")]`), Steam, Launchers, Emulation, Recomp, PSN, and Sideload.
 
 ## 2. Workspace Crate Dependency DAG
 
@@ -97,6 +99,7 @@ flowchart TD
         GogApi["irori-gog-api (crates/gog)"]
         AmazonApi["irori-amazon-api (crates/amazon)"]
         ItchApi["irori-itch-api (crates/itch)"]
+        GameJoltApi["irori-gamejolt-api (crates/gamejolt)"]
         SteamApi["irori-steam-api (crates/steam)"]
         RetroApi["irori-retroachievements-api (crates/retroachievements)"]
         XboxApi["irori-xbox-api (crates/xbox)"]
@@ -132,6 +135,7 @@ flowchart TD
         StoreAmazon["irori-amazon (crates/store-amazon)"]
         StoreZoom["irori-zoom (crates/store-zoom)"]
         StoreItch["irori-itch (crates/store-itch)"]
+        StoreGameJolt["irori-gamejolt (crates/store-gamejolt)"]
         StoreXbox["irori-xbox (crates/store-xbox)"]
         StoreSteam["irori-steam (crates/store-steam)"]
         StoreLaunchers["irori-launchers (crates/store-launchers)"]

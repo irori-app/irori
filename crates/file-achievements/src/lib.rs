@@ -28,6 +28,7 @@ pub fn applies_to(runner: Runner) -> bool {
         Runner::Sideload
             | Runner::Gog
             | Runner::Itch
+            | Runner::GameJolt
             | Runner::Legendary
             | Runner::Nile
             | Runner::Zoom
