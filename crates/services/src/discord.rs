@@ -60,8 +60,32 @@ pub(crate) struct Shown {
     pub store_url: Option<String>,
 }
 
+fn web_url(url: Option<&str>, max: usize) -> Option<String> {
+    url.map(str::trim)
+        .filter(|u| u.starts_with("https://") && u.len() <= max)
+        .map(str::to_string)
+}
+
+fn web_cover(game: &GameInfo) -> Option<String> {
+    web_url(game.art_square.as_deref(), MAX_URL)
+        .or_else(|| web_url(game.art_cover.as_deref(), MAX_URL))
+        .or_else(|| web_url(game.art_icon.as_deref(), MAX_URL))
+        .or_else(|| web_url(game.art_wide.as_deref(), MAX_URL))
+}
+
 impl Shown {
+    #[cfg(test)]
     pub(crate) fn new(application: String, id: &GameId, game: &GameInfo, started_ms: i64) -> Self {
+        Self::with_cover_fallback(application, id, game, started_ms, || None)
+    }
+
+    pub(crate) fn with_cover_fallback(
+        application: String,
+        id: &GameId,
+        game: &GameInfo,
+        started_ms: i64,
+        fallback_cover: impl FnOnce() -> Option<String>,
+    ) -> Self {
         let source = match id.runner {
             Runner::Sideload => None,
             Runner::Emulation => game
@@ -80,12 +104,6 @@ impl Shown {
         .map(|s| clip(&s, MAX_TEXT))
         .filter(|s| s.chars().count() >= MIN_TEXT_CHARS);
 
-        let web = |url: &Option<String>, max: usize| {
-            url.as_deref()
-                .map(str::trim)
-                .filter(|u| u.starts_with("https://") && u.len() <= max)
-                .map(str::to_string)
-        };
         Self {
             application,
             title: clip(game.title.trim(), MAX_TEXT),
@@ -93,11 +111,8 @@ impl Shown {
             started_ms,
             // Discord fetches external images through its media proxy; local
             // files and plain http can't be shown.
-            cover: web(&game.art_square, MAX_URL)
-                .or_else(|| web(&game.art_cover, MAX_URL))
-                .or_else(|| web(&game.art_icon, MAX_URL))
-                .or_else(|| web(&game.art_wide, MAX_URL)),
-            store_url: web(&game.store_url, MAX_URL),
+            cover: web_cover(game).or_else(|| web_url(fallback_cover().as_deref(), MAX_URL)),
+            store_url: web_url(game.store_url.as_deref(), MAX_URL),
         }
     }
 
@@ -439,5 +454,65 @@ mod tests {
         assert_eq!(s.top().unwrap().title, "A");
         s.end(&a);
         assert_eq!(s.top(), None);
+    }
+
+    #[test]
+    fn fallback_cover_is_used_only_when_game_has_no_https_cover() {
+        let mut steam = game("Portal 2");
+        steam.art_cover =
+            Some("file:///steam/appcache/librarycache/620/library_600x900_2x.jpg".into());
+        steam.art_square = Some("file:///steam/appcache/librarycache/620/header.jpg".into());
+        steam.art_wide = Some("file:///steam/appcache/librarycache/620/header.jpg".into());
+        steam.store_url = Some("https://store.steampowered.com/app/620/".into());
+
+        let remote = "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/620/abc/library_capsule.jpg";
+        let shown = Shown::with_cover_fallback(
+            "42".into(),
+            &id(Runner::Steam, "620"),
+            &steam,
+            1_700_000_000_000,
+            || Some(remote.into()),
+        );
+        let json = serde_json::to_value(shown.activity()).unwrap();
+        assert_eq!(json["assets"]["large_image"], remote);
+        assert_eq!(json["assets"]["small_image"], IRORI_ICON_URL);
+
+        // An explicit https:// override on the game wins without consulting the fallback.
+        let mut overridden = steam.clone();
+        overridden.art_cover = Some("https://cdn.example.com/custom-cover.png".into());
+        let mut called = false;
+        let shown = Shown::with_cover_fallback(
+            "42".into(),
+            &id(Runner::Steam, "620"),
+            &overridden,
+            1_700_000_000_000,
+            || {
+                called = true;
+                Some(remote.into())
+            },
+        );
+        assert!(!called);
+        assert_eq!(
+            shown.cover.as_deref(),
+            Some("https://cdn.example.com/custom-cover.png")
+        );
+
+        // Non-https and oversized fallbacks are rejected cleanly.
+        for bad in [
+            "file:///tmp/cover.png".to_string(),
+            "http://example.com/cover.png".to_string(),
+            format!("https://example.com/{}", "a".repeat(MAX_URL)),
+        ] {
+            let shown = Shown::with_cover_fallback(
+                "42".into(),
+                &id(Runner::Steam, "620"),
+                &steam,
+                0,
+                || Some(bad),
+            );
+            assert_eq!(shown.cover, None);
+            let json = serde_json::to_value(shown.activity()).unwrap();
+            assert_eq!(json["assets"]["large_image"], IRORI_ICON_URL);
+        }
     }
 }

@@ -324,6 +324,10 @@ impl<S: Store> Store for MultiAccountStore<S> {
         self.store_for(app_name).game(app_name)
     }
 
+    fn remote_cover_url(&self, app_name: &str) -> Option<String> {
+        self.store_for(app_name).remote_cover_url(app_name)
+    }
+
     async fn extra_info(&self, app_name: &str) -> Result<ExtraInfo> {
         self.store_for(app_name).extra_info(app_name).await
     }

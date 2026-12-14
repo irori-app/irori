@@ -602,4 +602,97 @@ async fn disabling_steam_silent_launch_restores_rungameid_link() {
     assert_eq!(last, "steam://rungameid/620");
 }
 
+#[test]
+fn remote_cover_url_prefers_store_cover_then_header_then_legacy_cdn() {
+    let both = account::RemoteArt {
+        cover: Some("https://shared.example/capsule.jpg".into()),
+        header: Some("https://shared.example/header.jpg".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        account::RemoteArt::remote_cover_url("620", Some(&both)).as_deref(),
+        Some("https://shared.example/capsule.jpg")
+    );
+
+    let header_only = account::RemoteArt {
+        cover: Some("http://insecure.example/capsule.jpg".into()),
+        header: Some("https://shared.example/header.jpg".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        account::RemoteArt::remote_cover_url("620", Some(&header_only)).as_deref(),
+        Some("https://shared.example/header.jpg")
+    );
+
+    assert_eq!(
+        account::RemoteArt::remote_cover_url("620", None).as_deref(),
+        Some("https://cdn.cloudflare.steamstatic.com/steam/apps/620/header.jpg")
+    );
+    assert_eq!(account::RemoteArt::remote_cover_url("0", None), None);
+    assert_eq!(
+        account::RemoteArt::remote_cover_url("not-an-id", None),
+        None
+    );
+}
+
+#[tokio::test]
+async fn remote_cover_url_exposes_https_art_when_local_cache_uses_file_urls() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("Steam");
+    write_manifest(&steam, "620", "Portal 2");
+    write_manifest(&steam, "70", "Half-Life");
+
+    // Populate Steam's local librarycache for both apps so GameInfo art uses file:// URLs.
+    for id in ["620", "70"] {
+        let cache = steam.join("appcache/librarycache").join(id);
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::write(cache.join("library_600x900_2x.jpg"), "cover").unwrap();
+        std::fs::write(cache.join("header.jpg"), "header").unwrap();
+    }
+
+    let s = store(&steam, AppSettings::default());
+    let mut art = HashMap::new();
+    art.insert(
+        "620".into(),
+        account::RemoteArt {
+            cover: Some(
+                "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/620/abc/library_capsule.jpg"
+                    .into(),
+            ),
+            header: Some(
+                "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/620/def/header.jpg"
+                    .into(),
+            ),
+            ..Default::default()
+        },
+    );
+    s.files
+        .write_library(&account::LibraryCache {
+            art,
+            ..Default::default()
+        })
+        .unwrap();
+
+    s.init().await.unwrap();
+
+    let portal = s.game("620").unwrap();
+    assert!(portal.art_cover.as_deref().unwrap().starts_with("file://"));
+    assert!(portal.art_square.as_deref().unwrap().starts_with("file://"));
+    assert!(portal.art_wide.as_deref().unwrap().starts_with("file://"));
+    assert_eq!(
+        s.remote_cover_url("620").as_deref(),
+        Some(
+            "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/620/abc/library_capsule.jpg"
+        )
+    );
+
+    // Without cached RemoteArt yet, falls back to Steam's legacy CDN header URL.
+    let hl = s.game("70").unwrap();
+    assert!(hl.art_cover.as_deref().unwrap().starts_with("file://"));
+    assert_eq!(
+        s.remote_cover_url("70").as_deref(),
+        Some("https://cdn.cloudflare.steamstatic.com/steam/apps/70/header.jpg")
+    );
+}
+
 mod extra;

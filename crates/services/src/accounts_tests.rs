@@ -97,6 +97,10 @@ impl Store for FakeStore {
                 runner: Some(Runner::Gog),
                 app_name: app_name.into(),
                 title: format!("{app_name} of {}", user.display_name),
+                art_cover: Some(format!(
+                    "https://cdn.example/{}/{app_name}.jpg",
+                    user.account_id
+                )),
                 is_installed: self.installed.read().contains(app_name),
                 ..Default::default()
             })
@@ -479,4 +483,22 @@ async fn default_and_per_game_account_override_resolve_shared_games() {
         .await
         .unwrap();
     assert_eq!(store.game_account("shared").unwrap().account_id, "b");
+}
+
+#[tokio::test]
+async fn remote_cover_url_forwards_to_owning_slot() {
+    let setup = Setup::new();
+    let store = setup.open().await;
+    store.account_login(None, "a:Alice").await.unwrap();
+    store.account_login(None, "b:Bob").await.unwrap();
+
+    assert_eq!(
+        store.remote_cover_url("only-a").as_deref(),
+        Some("https://cdn.example/a/only-a.jpg")
+    );
+    assert_eq!(
+        store.remote_cover_url("only-b").as_deref(),
+        Some("https://cdn.example/b/only-b.jpg")
+    );
+    assert_eq!(store.remote_cover_url("missing"), None);
 }
