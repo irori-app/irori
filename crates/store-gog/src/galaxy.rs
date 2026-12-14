@@ -258,12 +258,13 @@ pub(crate) async fn log_handover(log_file: &Path, command: &CommandSpec) {
     use tokio::io::AsyncWriteExt as _;
     let line = format!("Handed to GOG Galaxy: {command}\n");
     let written = async {
-        tokio::fs::OpenOptions::new()
+        let mut file = tokio::fs::OpenOptions::new()
+            .create(true)
             .append(true)
             .open(log_file)
-            .await?
-            .write_all(line.as_bytes())
-            .await
+            .await?;
+        file.write_all(line.as_bytes()).await?;
+        file.flush().await
     };
     if let Err(e) = written.await {
         tracing::warn!("logging GOG Galaxy handover to {}: {e}", log_file.display());
