@@ -197,3 +197,38 @@ fn skips_os_keyring_for_read_only_headless_commands() {
         );
     }
 }
+
+#[test]
+fn list_games_filters_installed_and_hidden_games() {
+    let game = |runner, app: &str, installed| {
+        Arc::new(GameInfo {
+            runner: Some(runner),
+            app_name: app.into(),
+            title: app.into(),
+            is_installed: installed,
+            ..Default::default()
+        })
+    };
+    let visible_installed = game(Runner::Gog, "visible-installed", true);
+    let visible_uninstalled = game(Runner::Gog, "visible-uninstalled", false);
+    let hidden_installed = game(Runner::Steam, "hidden-installed", true);
+    let hidden_uninstalled = game(Runner::Legendary, "hidden-uninstalled", false);
+    let games = [
+        visible_installed.clone(),
+        visible_uninstalled.clone(),
+        hidden_installed.clone(),
+        hidden_uninstalled.clone(),
+    ];
+    let hidden = BTreeSet::from([hidden_installed.id().key(), hidden_uninstalled.id().key()]);
+
+    let all_games = list_games(&games, false, &hidden);
+    let all: Vec<&str> = all_games.iter().map(|g| g.app_name.as_str()).collect();
+    assert_eq!(all, ["visible-installed", "visible-uninstalled"]);
+
+    let installed_games = list_games(&games, true, &hidden);
+    let installed: Vec<&str> = installed_games
+        .iter()
+        .map(|g| g.app_name.as_str())
+        .collect();
+    assert_eq!(installed, ["visible-installed"]);
+}

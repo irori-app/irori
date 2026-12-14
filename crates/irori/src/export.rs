@@ -105,11 +105,11 @@ pub fn listed(runner: Runner, include_clients: bool) -> bool {
     runner != Runner::Emulation && (include_clients || runner.manages_installs())
 }
 
-/// Whether `game` belongs in the export given `options` and hidden-lock state.
+/// Whether `game` belongs in the export given `options` and hidden state.
 fn include_game(
     game: &GameInfo,
     options: CollectOptions,
-    concealed: impl Fn(&GameId) -> bool,
+    hidden: impl Fn(&GameId) -> bool,
 ) -> bool {
     let id = game.id();
     listed(id.runner, options.include_clients)
@@ -117,7 +117,7 @@ fn include_game(
         && game.is_installed
         && game.install.is_some()
         && game.browser_url.is_none()
-        && !concealed(&id)
+        && !hidden(&id)
 }
 
 /// Whether `collect` should resolve a Wine build and prefix for `runner` on
@@ -384,10 +384,11 @@ pub async fn collect(backend: &Backend, options: CollectOptions) -> Export {
     let irori = launcher();
     let host = HostPlatform::current();
     let library = backend.library();
-    // Hidden games behind the PIN stay hidden from other tools too.
+    let user = backend.userdata.snapshot();
+    // Hidden games stay out of external tools whether or not a PIN is set.
     let candidates: Vec<Arc<GameInfo>> = library
         .all_games()
-        .filter(|game| include_game(game, options, |id| backend.concealed(id)))
+        .filter(|game| include_game(game, options, |id| user.hidden.contains(&id.key())))
         .cloned()
         .collect();
     let paths = Paths::get().clone();

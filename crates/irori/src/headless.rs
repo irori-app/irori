@@ -1,7 +1,7 @@
 //! Command-line operations that run without a window: `irori <command>`.
 //! Useful for scripts, SSH sessions and troubleshooting.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -445,15 +445,25 @@ async fn import_lutris(backend: &Backend) -> Result<i32> {
     Ok(0)
 }
 
-fn list(backend: &Backend, installed_only: bool) -> Result<i32> {
-    for g in backend
-        .library()
-        .games
-        .iter()
+/// Library games shown by `irori list`: optionally only installed ones,
+/// always omitting hidden games whether or not a PIN is set.
+fn list_games<'a>(
+    games: impl IntoIterator<Item = &'a Arc<GameInfo>>,
+    installed_only: bool,
+    hidden: &BTreeSet<String>,
+) -> Vec<Arc<GameInfo>> {
+    games
+        .into_iter()
         .filter(|g| !installed_only || g.is_installed)
-        // Hidden games behind the PIN stay hidden here too.
-        .filter(|g| !backend.concealed(&g.id()))
-    {
+        .filter(|g| !hidden.contains(&g.id().key()))
+        .cloned()
+        .collect()
+}
+
+fn list(backend: &Backend, installed_only: bool) -> Result<i32> {
+    let library = backend.library();
+    let user = backend.userdata.snapshot();
+    for g in list_games(&library.games, installed_only, &user.hidden) {
         let state = match &g.install {
             Some(i) if g.is_installed => format!("installed {} {}", i.platform, i.install_size),
             _ => String::new(),

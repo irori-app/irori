@@ -3633,3 +3633,49 @@ fn art_icon_override_sets_and_clears_custom_art_icon_flag() {
     assert_eq!(reset.art_icon.as_deref(), Some("https://store/icon.png"));
     assert!(!reset.custom_art_icon);
 }
+
+#[test]
+fn recent_games_excludes_hidden_games_without_pin() {
+    isolate_paths();
+    let installed = |app: &str, title: &str| {
+        Arc::new(
+            irori_core::GameInfo {
+                runner: Some(Runner::Gog),
+                app_name: app.into(),
+                title: title.into(),
+                is_installed: true,
+                ..Default::default()
+            }
+            .finalize(),
+        )
+    };
+    let hidden_id = irori_core::GameId::new(Runner::Gog, "hidden-recent");
+    let first_visible = irori_core::GameId::new(Runner::Gog, "visible-recent-1");
+    let second_visible = irori_core::GameId::new(Runner::Gog, "visible-recent-2");
+    let store: irori_core::DynStore = Arc::new(ListStore {
+        runner: Runner::Gog,
+        games: vec![
+            installed("hidden-recent", "Hidden Recent"),
+            installed("visible-recent-1", "Visible Recent 1"),
+            installed("visible-recent-2", "Visible Recent 2"),
+        ],
+    });
+    let b = Backend::start_for_tests(move |_, _| vec![store]).unwrap();
+    assert!(!b.hidden_locked(), "test must exercise the no-PIN path");
+
+    b.settings.update_app(|s| s.max_recent_games = 2);
+    b.userdata.update(None, |u| {
+        u.recent = vec![hidden_id.key(), first_visible.key(), second_visible.key()];
+        u.hidden.insert(hidden_id.key());
+    });
+
+    let all_recent: Vec<irori_core::GameId> =
+        b.recent_games(false).iter().map(|g| g.id()).collect();
+    let installed_recent: Vec<irori_core::GameId> =
+        b.recent_games(true).iter().map(|g| g.id()).collect();
+    assert_eq!(
+        all_recent,
+        vec![first_visible.clone(), second_visible.clone()]
+    );
+    assert_eq!(installed_recent, vec![first_visible, second_visible]);
+}
