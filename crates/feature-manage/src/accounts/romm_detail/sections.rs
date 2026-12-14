@@ -8,7 +8,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -18,6 +18,7 @@ use gpui_kit::{
 };
 use irori_emulation::{RommPlatformConfig, RommStatusSnapshot};
 use irori_engines::systems::{self, System};
+use irori_ui::components::StoreLogo;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{ICON_CONTRAST, legible};
 use irori_ui::surface::{hairline, hairline_color, hairline_strong};
@@ -260,15 +261,13 @@ impl RommDetailPanel {
                                     .items_center()
                                     .justify_center()
                                     .flex_shrink_0()
-                                    .child(
-                                        Icon::new(IconName::Server).size(rems(1.35)).text_color(
-                                            if enabled && status.connected {
-                                                accent_icon
-                                            } else {
-                                                muted
-                                            },
-                                        ),
-                                    ),
+                                    .child(StoreLogo::Romm.icon().size(rems(1.35)).text_color(
+                                        if enabled && status.connected {
+                                            accent_icon
+                                        } else {
+                                            muted
+                                        },
+                                    )),
                             )
                             .child(
                                 h_flex()

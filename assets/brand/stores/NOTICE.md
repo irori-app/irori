@@ -38,6 +38,7 @@ The following marks come directly from their open-source launcher repositories a
 | `faugus.svg` | Faugus Launcher | https://github.com/Faugus/faugus-launcher/blob/main/assets/faugus-launcher.svg |
 | `bottles.svg` | Bottles | https://github.com/bottlesdevs/Bottles/blob/main/data/icons/hicolor/symbolic/apps/com.usebottles.bottles-symbolic.svg |
 | `playnite.svg` | Playnite | https://github.com/JosefNemec/Playnite (normalized monochrome controller emblem) |
+| `romm.svg` | RomM | https://github.com/rommapp/romm/blob/c952d561c0f165ceb324646661db69f74f603d3b/frontend/assets/isotipo.svg (AGPL-3.0; the four colour fills merged into one silhouette: the controller and its buttons inside a ring) |
 
 Not here because the current Simple Icons release no longer carries them (removed at the
 brand owner's request) or never did: Xbox, Amazon / Prime Gaming, ZOOM Platform (Simple

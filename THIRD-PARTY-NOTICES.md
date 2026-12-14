@@ -57,7 +57,7 @@ These crates live inside the repository with their upstream licenses preserved i
 | `assets/themes/` | Bundled `gpui-kit` theme presets | Apache-2.0 | [`assets/themes/LICENSE-APACHE-gpui-kit-themes`](assets/themes/LICENSE-APACHE-gpui-kit-themes) |
 | `assets/fonts/` | Manrope font family | SIL OFL 1.1 | [`assets/fonts/OFL-Manrope.txt`](assets/fonts/OFL-Manrope.txt) |
 | `assets/fonts/` | Noto Sans Mono font family (Regular and SemiBold subset) | SIL OFL 1.1 | [`assets/fonts/OFL-NotoSansMono.txt`](assets/fonts/OFL-NotoSansMono.txt) |
-| `assets/brand/stores/` | Store, launcher, and emulator SVG marks (Simple Icons 16.38.1) | CC0 1.0 (marks remain trademarks of their owners) | [`assets/brand/stores/NOTICE.md`](assets/brand/stores/NOTICE.md) |
+| `assets/brand/stores/` | Store, launcher, and emulator SVG marks (Simple Icons 16.38.1, plus marks from the projects themselves) | CC0 1.0, or each project's own licence as listed (marks remain trademarks of their owners) | [`assets/brand/stores/NOTICE.md`](assets/brand/stores/NOTICE.md) |
 | `assets/brand/systems/` | Console and retro platform vector SVG logos (Wikimedia Commons and ScummVM) | Public Domain / GPL-3.0-or-later (marks remain trademarks of their owners) | [`assets/brand/systems/NOTICE.md`](assets/brand/systems/NOTICE.md) |
 | `assets/brand/` | Irori logo marks and banners | Original project artwork | [`assets/brand/README.md`](assets/brand/README.md) |
 | Packaging (`Flatpak`, `AppImage`, `macOS`, optional Windows download) | [aria2](https://github.com/aria2/aria2) (`aria2c` 1.37.0, opt-in BitTorrent engine) | GPL-2.0-or-later | Official upstream release tarball/binary |
@@ -79,4 +79,4 @@ Irori also studies expected launcher, compatibility, and install-script behavior
 
 ## Trademark Notice
 
-Steam, Steam Deck, Valve, Epic Games, GOG, Amazon Games, Prime Gaming, itch.io, Xbox, Microsoft Store, PlayStation, PlayStation Network, Sony, Nintendo, ZOOM Platform, Battle.net, EA, Ubisoft, Rockstar Games, RetroArch, Dolphin, Lutris, and all associated logos and marks belong to their respective owners. Names and marks appear in Irori solely to identify compatible stores, platforms, runtimes, and games owned by the user and do not imply affiliation, sponsorship, or endorsement.
+Steam, Steam Deck, Valve, Epic Games, GOG, Amazon Games, Prime Gaming, itch.io, Xbox, Microsoft Store, PlayStation, PlayStation Network, Sony, Nintendo, ZOOM Platform, Battle.net, EA, Ubisoft, Rockstar Games, RetroArch, Dolphin, Lutris, RomM, and all associated logos and marks belong to their respective owners. Names and marks appear in Irori solely to identify compatible stores, platforms, runtimes, and games owned by the user and do not imply affiliation, sponsorship, or endorsement.

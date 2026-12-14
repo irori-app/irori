@@ -12,12 +12,11 @@ mod tests;
 
 use std::collections::HashMap;
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{SearchableVec, SelectEvent, SelectItem, SelectState};
-use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
@@ -25,6 +24,7 @@ use gpui_kit::{
     Styled as _, Subscription, Window, div, rems,
 };
 use irori_emulation::{RommConnectInput, RommError, RommPlatformConfig, RommStatusSnapshot};
+use irori_ui::components::StoreLogo;
 use irori_ui::i18n::{LanguageStamp, t, t_args};
 use irori_ui::models;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
@@ -134,7 +134,7 @@ impl AccountsView {
             .on_click(cx.listener(|this, _, _, cx| {
                 this.select_source(SourceSelection::Romm, cx);
             }))
-            .child(rail_icon_halo(Icon::new(IconName::Server), halo_tone, cx))
+            .child(rail_icon_halo(StoreLogo::Romm.icon(), halo_tone, cx))
             .child(
                 div()
                     .flex_1()

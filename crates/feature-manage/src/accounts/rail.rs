@@ -715,7 +715,7 @@ impl AccountsView {
                         if romm_inactive {
                             store_rows.push(build_row(
                                 "account-romm".to_string(),
-                                Icon::new(IconName::Server),
+                                StoreLogo::Romm.icon(),
                                 t("manage.romm.name"),
                                 romm_selected,
                                 SourceSelection::Romm,
