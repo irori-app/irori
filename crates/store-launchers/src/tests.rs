@@ -1693,3 +1693,129 @@ fn adoptable_prefix_matches_case_variants() {
         .expect("adopt case-insensitive EA");
     assert_eq!(adopted, prefix);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn versioned_ea_app_is_adoptable_and_reported_as_installed() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store(dir.path(), true);
+    store.init().await.unwrap();
+
+    let prefix = dir.path().join("EA app");
+    let base = prefix.join("drive_c/Program Files/Electronic Arts/EA Desktop");
+    std::fs::create_dir_all(base.join("EA Desktop?")).unwrap();
+    let exe = base.join("13.841.1.6356/EA Desktop/EADesktop.exe");
+    std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+    std::fs::write(&exe, b"MZ").unwrap();
+
+    let wine = WineInstallation {
+        bin: "/usr/bin/wine".into(),
+        name: "Wine".into(),
+        kind: WineKind::Wine,
+        ..Default::default()
+    };
+    store
+        .adopt(Launcher::EaApp, prefix.clone(), Some(wine))
+        .await
+        .expect("adopt versioned EA app");
+
+    let ea = store
+        .statuses()
+        .into_iter()
+        .find(|s| s.launcher == Launcher::EaApp)
+        .unwrap();
+    assert!(ea.installed, "versioned EA app should report installed");
+    assert_eq!(
+        store
+            .program(Launcher::EaApp)
+            .unwrap()
+            .canonicalize()
+            .unwrap(),
+        exe.canonicalize().unwrap()
+    );
+}
+
+#[test]
+fn launcher_game_settings_does_not_inherit_wine_wayland() {
+    let defaults = GameSettings {
+        enable_wine_wayland: true,
+        ..Default::default()
+    };
+    let setup = Setup {
+        prefix: "/p".into(),
+        wine: WineInstallation {
+            bin: "/opt/proton/proton".into(),
+            kind: WineKind::Proton,
+            ..Default::default()
+        },
+        set_up_at: String::new(),
+        settings: Default::default(),
+    };
+    let effective = game_settings(&defaults, &setup);
+    assert!(!effective.enable_wine_wayland);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn open_writes_launcher_log_and_warns_on_quick_failure() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let bus = EventBus::new();
+    let mut events = bus.subscribe();
+    let app = Arc::new(AppSettings {
+        third_party_launchers: true,
+        default_wine_prefix_dir: dir.path().join("prefixes").display().to_string(),
+        ..Default::default()
+    });
+    let store = LaunchersStore::with_dirs(
+        bus,
+        Arc::new(move || app.clone()),
+        dir.path().join("config"),
+        dir.path().join("cache"),
+    );
+    store.init().await.unwrap();
+
+    let wine_path = dir.path().join("fake-wine.sh");
+    std::fs::write(
+        &wine_path,
+        "#!/bin/sh\necho 'simulated ubisoft crash' >&2\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&wine_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let prefix = dir.path().join("ubi-prefix");
+    let exe = prefix.join("drive_c").join(Launcher::Ubisoft.exe_path());
+    std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+    std::fs::write(&exe, b"MZ").unwrap();
+
+    let wine = WineInstallation {
+        bin: wine_path.display().to_string(),
+        name: "Fake Wine".into(),
+        kind: WineKind::Wine,
+        ..Default::default()
+    };
+    store
+        .adopt(Launcher::Ubisoft, prefix, Some(wine))
+        .await
+        .unwrap();
+    while events.try_recv().is_ok() {}
+
+    store.open(Launcher::Ubisoft).await.unwrap();
+
+    let mut warned = false;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while tokio::time::Instant::now() < deadline {
+        if let Ok(Ok(Event::Notice(notice))) =
+            tokio::time::timeout(Duration::from_millis(200), events.recv()).await
+            && notice.level == NoticeLevel::Warning
+            && notice.title.contains("Ubisoft Connect")
+        {
+            warned = true;
+            break;
+        }
+    }
+    assert!(warned, "expected quick non-zero exit warning notice");
+    let log = std::fs::read_to_string(dir.path().join("cache/logs/ubisoft.log")).unwrap();
+    assert!(log.contains("simulated ubisoft crash"), "{log}");
+}

@@ -15,6 +15,8 @@ pub(crate) fn write_log_header(
     if path == Path::new(irori_core::platform::null_device()) {
         return Ok(());
     }
+    let launcher_override = launcher_header_settings(game, settings);
+    let settings = launcher_override.as_ref().unwrap_or(settings);
     if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;
     }
@@ -74,6 +76,39 @@ pub(crate) fn write_log_header(
     header.push_str(&format!("Settings: {}\n\n", loggable_settings(settings)));
     std::fs::write(path, header)?;
     Ok(())
+}
+
+/// Resolves a third-party launcher's configured Wine build and prefix from
+/// `launchers.json` so game logs report the actual launcher prefix instead of
+/// the global default prefix.
+fn launcher_header_settings(
+    game: &GameInfo,
+    settings: &irori_core::GameSettings,
+) -> Option<irori_core::GameSettings> {
+    if game.runner() != irori_core::Runner::Launchers {
+        return None;
+    }
+    let (launcher_id, _) = game.app_name.split_once(':')?;
+    let state_path = irori_core::Paths::get()
+        .store_config_dir(irori_core::Runner::Launchers)
+        .join("launchers.json");
+    let state: serde_json::Value = irori_core::json_store::read(&state_path).ok()??;
+    let setup = state.get("setups")?.get(launcher_id)?;
+    let mut effective = settings.clone();
+    if let Some(prefix) = setup
+        .get("prefix")
+        .and_then(serde_json::Value::as_str)
+        .filter(|p| !p.trim().is_empty())
+    {
+        effective.wine_prefix = prefix.to_string();
+    }
+    if let Some(wine_val) = setup.get("wine")
+        && let Ok(wine) = serde_json::from_value::<irori_core::WineInstallation>(wine_val.clone())
+        && wine.is_set()
+    {
+        effective.wine_version = wine;
+    }
+    Some(effective)
 }
 
 /// The settings for a game log, which the user may share: variables that

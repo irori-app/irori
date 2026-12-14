@@ -3,8 +3,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use irori_core::{Event, GameInfo, InstallPlatform, InstalledInfo, Runner, util};
+use irori_core::{
+    Event, GameInfo, InstallPlatform, InstalledInfo, Notice, NoticeLevel, Runner, util,
+};
 use irori_launchers_data::xbox::{self, XboxGame};
 use irori_launchers_data::{
     InstalledGame, Launcher, OwnedGame, Registry, ScanReport, SignIn, rockstar,
@@ -82,6 +85,60 @@ impl LaunchersStore {
             Box::pin(async move {
                 let _ = child.wait().await;
                 let Some(store) = me.upgrade() else { return };
+                store.rescan_if_changed().await;
+            }),
+        );
+    }
+
+    /// Follow a launcher opened via [`LaunchersStore::open`], stopping its log
+    /// capper on exit, rescanning for new games, and warning if it crashes
+    /// immediately on startup.
+    pub(crate) fn watch_open_exit(
+        &self,
+        launcher: Launcher,
+        mut child: tokio::process::Child,
+        log: PathBuf,
+        started: Instant,
+        bound: Option<irori_core::task::TaskHandle<()>>,
+    ) {
+        const QUICK_EXIT_WINDOW: Duration = Duration::from_secs(10);
+        let handle = self
+            .runtime
+            .lock()
+            .clone()
+            .or_else(|| tokio::runtime::Handle::try_current().ok());
+        let Some(rt) = handle else {
+            if let Some(b) = bound {
+                b.abort();
+            }
+            return;
+        };
+        let me = self.me.clone();
+        irori_core::task::spawn_erased_on(
+            &rt,
+            Box::pin(async move {
+                let status = child.wait().await;
+                if let Some(b) = bound {
+                    b.abort();
+                }
+                let Some(store) = me.upgrade() else { return };
+                if let Ok(exit) = status
+                    && !exit.success()
+                    && started.elapsed() < QUICK_EXIT_WINDOW
+                {
+                    tracing::warn!(
+                        "{} exited with {exit}; output in {}",
+                        launcher.display_name(),
+                        log.display()
+                    );
+                    store.bus.notice(
+                        Notice::new(
+                            NoticeLevel::Warning,
+                            format!("{} closed unexpectedly", launcher.display_name()),
+                        )
+                        .message(format!("Check the log at {}", log.display())),
+                    );
+                }
                 store.rescan_if_changed().await;
             }),
         );
@@ -352,6 +409,8 @@ fn windows_registry() -> Registry {
             r"HKLM\SOFTWARE\WOW6432Node\Ubisoft",
             r"HKLM\SOFTWARE\WOW6432Node\Rockstar Games",
             r"HKLM\SOFTWARE\Rockstar Games",
+            r"HKLM\SOFTWARE\WOW6432Node\EA Games",
+            r"HKLM\SOFTWARE\EA Games",
         ] {
             // A short system tool on the blocking scan thread, not a game or
             // a long-running tool, so `irori_core::process` isn't needed.

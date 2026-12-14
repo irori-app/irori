@@ -23,8 +23,14 @@ use quick_xml::events::Event;
 use quick_xml::{Reader, XmlVersion};
 
 use crate::{
-    InstalledGame, LaunchSpec, Launcher, ScanReport, drive_c, folder_name, retain_present,
+    InstalledGame, LaunchSpec, Launcher, Registry, ScanReport, drive_c, folder_name,
+    join_path_case_insensitive, registry, resolve_windows_path, retain_present,
 };
+
+/// Registry key holding EA game entries (`Install Dir`).
+const EA_GAMES_KEY: &str = r"SOFTWARE\EA Games";
+/// Windows Uninstall key holding EA titles installed to custom locations.
+const UNINSTALL_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
 
 /// Library folders holding one folder per game, relative to `drive_c` (or
 /// `C:\`): the EA app's default, then Origin's.
@@ -175,41 +181,102 @@ fn strip_registry_placeholder(path: &str) -> String {
 
 /// The EA app games installed in the Wine prefix at `prefix`.
 pub fn scan_prefix(prefix: &Path) -> ScanReport {
-    scan_drive(&drive_c(prefix))
+    let mut warnings = Vec::new();
+    let registry = registry::load_machine(prefix, &mut warnings);
+    let mut report = scan_with_registry(Some(prefix), &drive_c(prefix), &registry);
+    report.warnings.splice(0..0, warnings);
+    report
 }
 
 /// The EA app games installed on `drive` (`drive_c`, or `C:\`).
 pub fn scan_drive(drive: &Path) -> ScanReport {
+    scan_with_registry(None, drive, &Registry::new())
+}
+
+/// The EA app games installed on `drive`, also checking `registry` for games
+/// installed outside the two default directories.
+pub(crate) fn scan_drive_with_registry(drive: &Path, registry: &Registry) -> ScanReport {
+    scan_with_registry(None, drive, registry)
+}
+
+/// Scans the default EA/Origin directories and any custom folders listed in
+/// `registry` (resolving non-`C:` Wine drives through `prefix/dosdevices/`).
+pub(crate) fn scan_with_registry(
+    prefix: Option<&Path>,
+    drive: &Path,
+    registry: &Registry,
+) -> ScanReport {
     let mut report = ScanReport::default();
+    let mut scan_game_folder = |folder_path: &Path, windows_dir: &str| {
+        let manifest = join_path_case_insensitive(folder_path, INSTALLER_DATA);
+        if !manifest.is_file() {
+            return;
+        }
+        let result = std::fs::read(&manifest)
+            .with_context(|| format!("Couldn't read {}", manifest.display()))
+            .and_then(|bytes| parse_installer_data(&bytes, PathBuf::from(windows_dir)))
+            .with_context(|| format!("Skipped the EA game in {windows_dir}"));
+        match result {
+            Ok(game) if report.games.iter().any(|g| g.id == game.id) => {}
+            Ok(game) => report.games.push(game),
+            Err(e) => report.warnings.push(format!("{e:#}")),
+        }
+    };
+
     for dir in GAME_DIRS {
-        let Ok(entries) = std::fs::read_dir(drive.join(dir)) else {
+        let base = join_path_case_insensitive(drive, dir);
+        let Ok(entries) = std::fs::read_dir(&base) else {
             continue;
         };
         let mut folders: Vec<_> = entries.flatten().map(|e| e.file_name()).collect();
         folders.sort();
         for folder in folders {
-            let manifest = drive.join(dir).join(&folder).join(INSTALLER_DATA);
-            if !manifest.is_file() {
-                continue;
-            }
             let windows_dir = format!(
                 "C:\\{}\\{}",
                 dir.replace('/', "\\"),
                 folder.to_string_lossy()
             );
-            let result = std::fs::read(&manifest)
-                .with_context(|| format!("Couldn't read {}", manifest.display()))
-                .and_then(|bytes| parse_installer_data(&bytes, PathBuf::from(&windows_dir)))
-                .with_context(|| format!("Skipped the EA game in {windows_dir}"));
-            match result {
-                Ok(game) if report.games.iter().any(|g| g.id == game.id) => {}
-                Ok(game) => report.games.push(game),
-                Err(e) => report.warnings.push(format!("{e:#}")),
-            }
+            scan_game_folder(&base.join(&folder), &windows_dir);
         }
     }
+
+    for windows_dir in registry_install_dirs(registry) {
+        let trimmed = windows_dir.trim_end_matches(['\\', '/']);
+        if let Some(resolved) = resolve_windows_path(prefix, drive, trimmed)
+            && resolved.is_dir()
+        {
+            scan_game_folder(&resolved, trimmed);
+        }
+    }
+
     retain_present(drive, &mut report);
     report
+}
+
+fn registry_install_dirs(registry: &Registry) -> Vec<String> {
+    let mut dirs = Vec::new();
+    let mut push = |raw: &str| {
+        let dir = raw.trim().trim_matches('"').trim_end_matches(['\\', '/']);
+        if !dir.is_empty() && !dirs.iter().any(|d: &String| d.eq_ignore_ascii_case(dir)) {
+            dirs.push(dir.to_string());
+        }
+    };
+    for sub in registry.machine_subkeys(EA_GAMES_KEY) {
+        if let Some(dir) = registry.machine_string(&format!(r"{EA_GAMES_KEY}\{sub}"), "Install Dir")
+        {
+            push(dir);
+        }
+    }
+    for sub in registry.machine_subkeys(UNINSTALL_KEY) {
+        let key = format!(r"{UNINSTALL_KEY}\{sub}");
+        let is_ea = registry
+            .machine_string(&key, "Publisher")
+            .is_some_and(|p| p.to_ascii_lowercase().contains("electronic arts"));
+        if is_ea && let Some(dir) = registry.machine_string(&key, "InstallLocation") {
+            push(dir);
+        }
+    }
+    dirs
 }
 
 #[cfg(test)]
@@ -282,5 +349,65 @@ pub(crate) mod tests {
     fn rejects_manifests_without_ids_or_broken_xml() {
         assert!(parse_installer_data(b"<DiPManifest/>", PathBuf::new()).is_err());
         assert!(parse_installer_data(b"<a><contentIDs></b>", PathBuf::new()).is_err());
+    }
+
+    #[test]
+    fn scans_custom_folders_from_registry_and_deduplicates() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let prefix = tmp.path().join("pfx");
+        let drive = drive_c(&prefix);
+
+        let custom = drive.join("Games/CustomEA/Mass Effect LE");
+        std::fs::create_dir_all(custom.join("__Installer")).expect("mkdir");
+        std::fs::write(custom.join(INSTALLER_DATA), SAMPLE.as_bytes()).expect("write");
+
+        let reg = r#"WINE REGISTRY Version 2
+[Software\\Wow6432Node\\EA Games\\Mass Effect LE] 1
+"Install Dir"="C:\\Games\\CustomEA\\Mass Effect LE\\"
+
+[Software\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\EAApp] 1
+"Publisher"="Electronic Arts"
+"InstallLocation"="C:\\Program Files\\Electronic Arts\\EA Desktop"
+"#;
+        std::fs::write(prefix.join(registry::SYSTEM_REG), reg).expect("write reg");
+
+        let report = scan_prefix(&prefix);
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        assert_eq!(report.games.len(), 1);
+        assert_eq!(report.games[0].app_name(), "ea:71171");
+        assert_eq!(
+            report.games[0].install_dir,
+            PathBuf::from(r"C:\Games\CustomEA\Mass Effect LE")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scans_ea_games_on_secondary_drive_via_dosdevices() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let prefix = tmp.path().join("pfx");
+        std::fs::create_dir_all(drive_c(&prefix)).expect("mkdir");
+        let ssd = tmp.path().join("ssd");
+        let game_dir = ssd.join("Library/Mass Effect LE");
+        std::fs::create_dir_all(game_dir.join("__Installer")).expect("mkdir");
+        std::fs::write(game_dir.join(INSTALLER_DATA), SAMPLE.as_bytes()).expect("write");
+
+        std::fs::create_dir_all(prefix.join("dosdevices")).expect("mkdir");
+        std::os::unix::fs::symlink(&ssd, prefix.join("dosdevices/d:")).expect("symlink");
+
+        let reg = r#"WINE REGISTRY Version 2
+[Software\\Wow6432Node\\EA Games\\Mass Effect LE] 1
+"Install Dir"="D:\\Library\\Mass Effect LE\\"
+"#;
+        std::fs::write(prefix.join(registry::SYSTEM_REG), reg).expect("write reg");
+
+        let report = scan_prefix(&prefix);
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        assert_eq!(report.games.len(), 1);
+        assert_eq!(report.games[0].app_name(), "ea:71171");
+        assert_eq!(
+            report.games[0].install_dir,
+            PathBuf::from(r"D:\Library\Mass Effect LE")
+        );
     }
 }

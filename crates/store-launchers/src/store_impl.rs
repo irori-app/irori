@@ -299,6 +299,9 @@ impl Store for LaunchersStore {
                     .context(
                         "Ubisoft Connect isn't installed; set it up again on the Stores page",
                     )?;
+                if let Some(ref s) = setup {
+                    self.ensure_launcher_umu(s).await;
+                }
                 let cmd = self.command(
                     Launcher::Ubisoft,
                     setup.as_ref(),
@@ -377,6 +380,9 @@ impl Store for LaunchersStore {
                     game.launcher.display_name()
                 )
             })?;
+        if let Some(ref s) = setup {
+            self.ensure_launcher_umu(s).await;
+        }
         let mut args = game.launch.launcher_args();
         args.extend(request.extra_args.iter().cloned());
         let mut command = self.command(game.launcher, setup.as_ref(), &program, args)?;

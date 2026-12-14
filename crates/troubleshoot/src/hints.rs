@@ -242,15 +242,27 @@ pub fn runtime_verbs<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<&'stat
 }
 
 /// Index of the first line the game itself wrote: Irori's log header (game,
-/// paths, the settings as JSON) ends with the launch command. The header
-/// would otherwise feed the hints, e.g. `"battlEyeRuntime":true`.
+/// paths, the settings as JSON) ends with the launch command. If the launch
+/// fails before `Launch command:` is written, skip past `Settings: ` so header
+/// fields such as `"battlEyeRuntime":true` never feed the hints.
 pub fn game_output_start<'a>(lines: impl IntoIterator<Item = &'a str>) -> usize {
-    lines
-        .into_iter()
+    let lines: Vec<&str> = lines.into_iter().collect();
+    if let Some((i, _)) = lines
+        .iter()
         .enumerate()
-        .filter(|(_, l)| l.starts_with("Launch command:"))
-        .last()
-        .map_or(0, |(i, _)| i + 1)
+        .rfind(|(_, l)| l.starts_with("Launch command:"))
+    {
+        return i + 1;
+    }
+    if lines.first().is_some_and(|l| l.starts_with("Irori "))
+        && let Some((i, _)) = lines
+            .iter()
+            .enumerate()
+            .rfind(|(_, l)| l.starts_with("Settings: "))
+    {
+        return i + 1;
+    }
+    0
 }
 
 /// The likely causes found in `lines`, most telling first.

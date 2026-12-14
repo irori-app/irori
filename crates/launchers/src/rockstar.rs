@@ -20,8 +20,8 @@
 use std::path::{Path, PathBuf};
 
 use crate::{
-    InstalledGame, LaunchSpec, Launcher, Registry, ScanReport, SignIn, drive_c, registry,
-    retain_present,
+    InstalledGame, LaunchSpec, Launcher, Registry, ScanReport, SignIn, drive_c,
+    join_path_case_insensitive, registry, retain_present,
 };
 
 /// The registry key holding one subkey per title (both registry views are read).
@@ -320,19 +320,19 @@ pub fn sign_in(documents: &[PathBuf]) -> SignIn {
     let mut seen_launcher = false;
     let mut profile = false;
     for docs in documents {
-        let dir = docs.join(DOCUMENTS_DIR);
+        let dir = join_path_case_insensitive(docs, DOCUMENTS_DIR);
         if !dir.is_dir() {
             continue;
         }
         seen_launcher = true;
-        if let Ok(text) = std::fs::read(dir.join(LOG_FILE))
+        if let Ok(text) = std::fs::read(join_path_case_insensitive(&dir, LOG_FILE))
             && let Some(state) = sign_in_from_log(&String::from_utf8_lossy(&text))
         {
             return state;
         }
         profile |= [
-            dir.join("Profiles"),
-            docs.join("Rockstar Games/Social Club/Profiles"),
+            join_path_case_insensitive(&dir, "Profiles"),
+            join_path_case_insensitive(docs, "Rockstar Games/Social Club/Profiles"),
         ]
         .iter()
         .any(|p| has_subfolder(p));
