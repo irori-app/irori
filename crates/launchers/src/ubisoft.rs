@@ -22,7 +22,7 @@ use prost::Message;
 use crate::yaml::{self, Node};
 use crate::{
     InstalledGame, LaunchSpec, Launcher, OwnedArt, OwnedGame, Registry, ScanReport, drive_c,
-    registry, retain_present,
+    folder_name, join_path_case_insensitive, registry, retain_present,
 };
 
 /// Base URL for artwork assets referenced by Ubisoft Connect's `configurations`
@@ -41,6 +41,8 @@ pub const USER_CONFIGURATIONS: &str =
 
 /// The registry key holding one subkey per installed product.
 pub const INSTALLS_KEY: &str = r"SOFTWARE\Ubisoft\Launcher\Installs";
+/// Windows Uninstall key prefix where Ubisoft Connect records game titles (`Uplay Install <id>`).
+const UNINSTALL_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
 
 /// Names in the cache that are placeholders rather than titles.
 const PLACEHOLDER_NAMES: &[&str] = &[
@@ -393,21 +395,53 @@ pub fn scan_prefix(prefix: &Path) -> ScanReport {
 /// `registry` holding `HKEY_LOCAL_MACHINE`.
 pub fn scan_drive(drive: &Path, registry: &Registry) -> ScanReport {
     let mut report = ScanReport::default();
-    let Some(path) = newest_configurations(drive) else {
-        return report;
-    };
-    let bytes =
+    if let Some(path) = newest_configurations(drive) {
         match std::fs::read(&path).with_context(|| format!("Couldn't read {}", path.display())) {
-            Ok(bytes) => bytes,
-            Err(e) => {
-                report.warnings.push(format!("{e:#}"));
-                return report;
+            Ok(bytes) => {
+                let (products, warnings) = parse_configurations(&bytes);
+                report.warnings.extend(warnings);
+                report.games = installed_games(&products, registry);
+                report.owned = owned_games(&products);
             }
+            Err(e) => report.warnings.push(format!("{e:#}")),
+        }
+    }
+    // Ubisoft Connect 175.4+ replaced plaintext `configurations` with encrypted
+    // `configurations.vdat`, so always scan `Launcher\Installs\<id>` as well.
+    for sub in registry.machine_subkeys(INSTALLS_KEY) {
+        let Ok(install_id) = sub.trim().parse::<u32>() else {
+            continue;
         };
-    let (products, warnings) = parse_configurations(&bytes);
-    report.warnings.extend(warnings);
-    report.games = installed_games(&products, registry);
-    report.owned = owned_games(&products);
+        let id = install_id.to_string();
+        if report.games.iter().any(|g| g.id == id) {
+            continue;
+        }
+        let Some(install_dir) = registry
+            .machine_string(&format!(r"{INSTALLS_KEY}\{sub}"), "InstallDir")
+            .map(str::trim)
+            .filter(|dir| !dir.is_empty())
+        else {
+            continue;
+        };
+        let title = registry
+            .machine_string(
+                &format!(r"{UNINSTALL_KEY}\Uplay Install {install_id}"),
+                "DisplayName",
+            )
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .or_else(|| folder_name(install_dir))
+            .unwrap_or(&id)
+            .to_string();
+        report.games.push(InstalledGame {
+            launcher: Launcher::Ubisoft,
+            id,
+            title,
+            install_dir: PathBuf::from(install_dir),
+            executable: None,
+            launch: launch_spec(install_id),
+        });
+    }
     retain_present(drive, &mut report);
     report
 }
@@ -415,9 +449,14 @@ pub fn scan_drive(drive: &Path, registry: &Registry) -> ScanReport {
 /// The most recently written configuration cache, since an updated client
 /// moves it to the user's folder and leaves the old one behind.
 fn newest_configurations(drive: &Path) -> Option<PathBuf> {
-    let mut candidates = vec![drive.join(CONFIGURATIONS)];
-    if let Ok(users) = std::fs::read_dir(drive.join("users")) {
-        candidates.extend(users.flatten().map(|u| u.path().join(USER_CONFIGURATIONS)));
+    let mut candidates = vec![join_path_case_insensitive(drive, CONFIGURATIONS)];
+    let users_dir = join_path_case_insensitive(drive, "users");
+    if let Ok(users) = std::fs::read_dir(users_dir) {
+        candidates.extend(
+            users
+                .flatten()
+                .map(|u| join_path_case_insensitive(&u.path(), USER_CONFIGURATIONS)),
+        );
     }
     candidates
         .into_iter()
@@ -643,5 +682,51 @@ root:
             wd2.uninstall,
             Some(LaunchSpec::Uri("uplay://uninstall/505".into()))
         );
+    }
+
+    #[test]
+    fn scans_installed_games_from_registry_when_configurations_is_missing() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let drive = tmp.path();
+        // Simulate Ubisoft Connect 175.4+: only encrypted configurations.vdat exists.
+        let vdat = drive.join(
+            "users/steamuser/AppData/Local/Ubisoft Game Launcher/cache/configuration/configurations.vdat",
+        );
+        std::fs::create_dir_all(vdat.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&vdat, b"encrypted-vdat").expect("write");
+
+        let sc_dir = drive.join(
+            "Program Files (x86)/Ubisoft/Ubisoft Game Launcher/games/Tom Clancy's Splinter Cell",
+        );
+        let fc_dir =
+            drive.join("Program Files (x86)/Ubisoft/Ubisoft Game Launcher/games/Far Cry 5");
+        std::fs::create_dir_all(&sc_dir).expect("mkdir");
+        std::fs::create_dir_all(&fc_dir).expect("mkdir");
+
+        let reg = Registry::parse(
+            "WINE REGISTRY Version 2\n\
+             [Software\\\\Wow6432Node\\\\Ubisoft\\\\Launcher\\\\Installs\\\\109] 1\n\
+             \"InstallDir\"=\"C:/Program Files (x86)/Ubisoft/Ubisoft Game Launcher/games/Tom Clancy's Splinter Cell/\"\n\
+             [Software\\\\Wow6432Node\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\Uplay Install 109] 1\n\
+             \"DisplayName\"=\"Tom Clancy's Splinter Cell®\"\n\
+             [Software\\\\Wow6432Node\\\\Ubisoft\\\\Launcher\\\\Installs\\\\635] 1\n\
+             \"InstallDir\"=\"C:/Program Files (x86)/Ubisoft/Ubisoft Game Launcher/games/Far Cry 5/\"\n\
+             [Software\\\\Wow6432Node\\\\Ubisoft\\\\Launcher\\\\Installs\\\\999] 1\n\
+             \"InstallDir\"=\"C:/Program Files (x86)/Ubisoft/Ubisoft Game Launcher/games/Deleted Game/\"\n",
+        );
+
+        let report = scan_drive(drive, &reg);
+        assert_eq!(report.games.len(), 2, "{:?}", report.games);
+        assert_eq!(report.games[0].app_name(), "ubisoft:109");
+        assert_eq!(report.games[0].title, "Tom Clancy's Splinter Cell®");
+        assert_eq!(
+            report.games[0].launch,
+            LaunchSpec::Uri("uplay://launch/109/0".into())
+        );
+        assert_eq!(report.games[1].app_name(), "ubisoft:635");
+        assert_eq!(report.games[1].title, "Far Cry 5");
+        // Deleted folder filtered out with a warning by retain_present.
+        assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+        assert!(report.warnings[0].contains("Deleted Game"));
     }
 }

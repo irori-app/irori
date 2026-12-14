@@ -335,6 +335,7 @@ impl Backend {
         {
             Some(Ok(plan)) if !cancel.is_cancelled() => plan,
             Some(Err(e)) if !cancel.is_cancelled() => {
+                append_log(&log_file, &format!("Launch failed: {e:#}\n"));
                 if mods {
                     self.restore_mods(id, &game.title).await;
                 }

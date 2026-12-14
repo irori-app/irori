@@ -18,7 +18,8 @@ use anyhow::Context;
 use prost::Message;
 
 use crate::{
-    InstalledGame, LaunchSpec, Launcher, ScanReport, drive_c, folder_name, retain_present,
+    InstalledGame, LaunchSpec, Launcher, ScanReport, drive_c, folder_name,
+    join_path_case_insensitive, resolve_in_drive, retain_present,
 };
 
 /// The agent's product database, relative to `drive_c` (or `C:\`).
@@ -209,10 +210,39 @@ pub fn scan_prefix(prefix: &Path) -> ScanReport {
     scan_drive(&drive_c(prefix))
 }
 
+/// Locates `Battle.net.exe` from the `bna` entry in `product.db` when
+/// Battle.net was installed to a non-default folder inside `drive`.
+pub(crate) fn launcher_exe(drive: &Path) -> Option<PathBuf> {
+    let path = join_path_case_insensitive(drive, PRODUCT_DB);
+    let bytes = std::fs::read(&path).ok()?;
+    let db = proto::Database::decode(bytes.as_slice()).ok()?;
+    for install in db.product_installs {
+        let is_bna = install.product_code.trim().eq_ignore_ascii_case("bna")
+            || install.uid.trim().eq_ignore_ascii_case("battle.net");
+        if !is_bna {
+            continue;
+        }
+        let Some(dir) = install
+            .settings
+            .map(|s| s.install_path)
+            .filter(|p| !p.trim().is_empty())
+        else {
+            continue;
+        };
+        if let Some(resolved) = resolve_in_drive(drive, &dir) {
+            let exe = join_path_case_insensitive(&resolved, "Battle.net.exe");
+            if exe.is_file() {
+                return Some(exe);
+            }
+        }
+    }
+    None
+}
+
 /// The Battle.net games installed on `drive` (`drive_c`, or `C:\`).
 pub fn scan_drive(drive: &Path) -> ScanReport {
     let mut report = ScanReport::default();
-    let path = drive.join(PRODUCT_DB);
+    let path = join_path_case_insensitive(drive, PRODUCT_DB);
     if !path.is_file() {
         return report;
     }

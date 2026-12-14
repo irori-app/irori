@@ -1732,6 +1732,79 @@ fn steam_card_reads_the_library_from_the_client(cx: &mut TestAppContext) {
 /// account offers Close and Remove from Irori; removing brings Set up back
 /// and leaves the prefix on disk.
 #[cfg(not(windows))]
+#[cfg(not(windows))]
+#[gpui_kit::test]
+fn ea_card_recognizes_versioned_install_layout(cx: &mut TestAppContext) {
+    use irori_core::{AppSettings, EventBus, WineInstallation};
+    use irori_launchers::{LauncherKind, LaunchersStore};
+
+    setup(cx);
+    let dir = tempfile::tempdir().expect("temp dir").keep();
+    let drive = dir.join("EA app/drive_c");
+    let ea_root = drive.join("Program Files/Electronic Arts/EA Desktop");
+    std::fs::create_dir_all(ea_root.join("EA Desktop?")).expect("mkdir");
+    let program = ea_root.join("13.841.1.6356/EA Desktop/EADesktop.exe");
+    std::fs::create_dir_all(program.parent().expect("parent")).expect("mkdir");
+    std::fs::write(&program, b"MZ").expect("write");
+
+    let manifest = drive.join(
+        "Program Files/EA Games/Need for Speed(TM) Most Wanted/__Installer/installerdata.xml",
+    );
+    std::fs::create_dir_all(manifest.parent().expect("parent")).expect("mkdir");
+    std::fs::write(
+        &manifest,
+        r#"<?xml version="1.0" encoding="UTF-8"?><DiPManifest><contentIDs><contentID>71628</contentID></contentIDs><gameTitles><gameTitle locale="en_US">Need for Speed(TM) Most Wanted</gameTitle></gameTitles></DiPManifest>"#,
+    )
+    .expect("write manifest");
+
+    let app = Arc::new(AppSettings {
+        third_party_launchers: true,
+        ..Default::default()
+    });
+    let store = LaunchersStore::with_dirs(
+        EventBus::new(),
+        Arc::new(move || app.clone()),
+        dir.join("config"),
+        dir.join("cache"),
+    );
+    let wine = WineInstallation {
+        bin: "/usr/bin/wine".into(),
+        name: "Wine".into(),
+        ..Default::default()
+    };
+    let adopted = store.clone();
+    let prefix = dir.join("EA app");
+    let b = cx.update(|cx| irori_ui::backend(cx));
+    b.settings.update_app(|s| s.third_party_launchers = true);
+    futures::executor::block_on(
+        b.spawn(async move { adopted.adopt(LauncherKind::EaApp, prefix, Some(wine)).await }),
+    )
+    .expect("task runs")
+    .expect("adopts versioned EA app");
+
+    cx.update(|cx| crate::install_launchers_store(store, cx));
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| crate::launchers::LaunchersSection::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("launcher-ea-close").is_some(),
+        "versioned EA app should render installed actions instead of Setup"
+    );
+    assert!(
+        vcx.debug_bounds("launcher-ea-more").is_some(),
+        "versioned EA app should render overflow menu"
+    );
+    assert!(
+        vcx.debug_bounds("launcher-ea-set-up").is_none(),
+        "versioned EA app must not fall back to Setup button"
+    );
+}
+
 #[gpui_kit::test]
 fn rockstar_card_after_adopting_a_prefix(cx: &mut TestAppContext) {
     use irori_core::{AppSettings, EventBus, WineInstallation};

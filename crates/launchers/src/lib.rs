@@ -23,6 +23,7 @@
 
 pub mod battlenet;
 pub mod ea;
+mod exe;
 pub mod registry;
 pub mod rockstar;
 pub mod ubisoft;
@@ -31,10 +32,12 @@ pub mod xbox;
 mod yaml;
 
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+pub use exe::resolve_in_drive;
+pub(crate) use exe::{join_path_case_insensitive, resolve_windows_path};
 pub use registry::{RegValue, Registry};
 
 /// A third-party launcher whose installed games Irori can list.
@@ -120,14 +123,20 @@ impl Launcher {
         format!("C:\\{}", self.exe_path().replace('/', "\\"))
     }
 
+    /// The launcher's program on `drive` (`drive_c`, or `C:\` on Windows),
+    /// matching existing path components case-insensitively like Windows and
+    /// falling back to versioned or alternate layouts when the default binary
+    /// is missing.
+    pub fn exe_in_drive(self, drive: &Path) -> PathBuf {
+        exe::exe_in_drive(self, drive)
+    }
+
     /// The launcher's program inside the Wine prefix at `prefix`, matching
-    /// existing path components case-insensitively like Windows.
+    /// existing path components case-insensitively like Windows and checking
+    /// versioned directories, `product.db`, and `system.reg` if the default
+    /// path is absent.
     pub fn exe_in_prefix(self, prefix: &Path) -> PathBuf {
-        let mut path = drive_c(prefix);
-        for part in self.exe_path().split('/') {
-            path = join_case_insensitive(&path, part);
-        }
-        path
+        exe::exe_in_prefix(self, prefix)
     }
 
     /// The games this launcher installed in the Wine prefix at `prefix`.
@@ -145,7 +154,7 @@ impl Launcher {
     pub fn scan_drive(self, drive: &Path, registry: &Registry) -> ScanReport {
         match self {
             Launcher::BattleNet => battlenet::scan_drive(drive),
-            Launcher::EaApp => ea::scan_drive(drive),
+            Launcher::EaApp => ea::scan_drive_with_registry(drive, registry),
             Launcher::Ubisoft => ubisoft::scan_drive(drive, registry),
             Launcher::Rockstar => rockstar::scan_drive(drive, registry),
         }
@@ -180,6 +189,9 @@ impl Launcher {
                 paths.push(drive.join(battlenet::PRODUCT_DB));
             }
             Launcher::EaApp => {
+                if let Some(root) = wine_root {
+                    paths.push(root.join(registry::SYSTEM_REG));
+                }
                 for dir in ea::GAME_DIRS {
                     paths.push(drive.join(dir));
                 }
@@ -346,7 +358,14 @@ pub fn drive_c(prefix: &Path) -> PathBuf {
 pub fn scan_prefix(prefix: &Path) -> ScanReport {
     let mut report = ScanReport::default();
     let registry = registry::load_machine(prefix, &mut report.warnings);
-    report.merge(scan_drive(&drive_c(prefix), &registry));
+    let drive = drive_c(prefix);
+    for launcher in Launcher::ALL {
+        let sub = match launcher {
+            Launcher::EaApp => ea::scan_with_registry(Some(prefix), &drive, &registry),
+            other => other.scan_drive(&drive, &registry),
+        };
+        report.merge(sub);
+    }
     report
 }
 
@@ -358,49 +377,6 @@ pub fn scan_drive(drive: &Path, registry: &Registry) -> ScanReport {
         report.merge(launcher.scan_drive(drive, registry));
     }
     report
-}
-
-/// Maps a Windows path on drive C (`C:\Games\X` or `C:/Games/X`) into `drive`,
-/// matching each component case-insensitively the way Windows does. Returns
-/// `None` for other drives, relative paths and paths that climb with `..`.
-pub fn resolve_in_drive(drive: &Path, windows_path: &str) -> Option<PathBuf> {
-    let rest = windows_path
-        .strip_prefix("C:")
-        .or_else(|| windows_path.strip_prefix("c:"))?;
-    let mut path = drive.to_path_buf();
-    for part in rest.split(['\\', '/']) {
-        match part {
-            "" | "." => continue,
-            ".." => return None,
-            _ => {}
-        }
-        // A component like `C:` or `/` would replace the whole path on join.
-        if !matches!(
-            Path::new(part).components().next(),
-            Some(Component::Normal(_))
-        ) {
-            return None;
-        }
-        path = join_case_insensitive(&path, part);
-    }
-    Some(path)
-}
-
-fn join_case_insensitive(dir: &Path, name: &str) -> PathBuf {
-    let exact = dir.join(name);
-    if exact.exists() {
-        return exact;
-    }
-    let found = fs::read_dir(dir).ok().and_then(|entries| {
-        entries
-            .flatten()
-            .map(|e| e.file_name())
-            .find(|n| n.to_string_lossy().eq_ignore_ascii_case(name))
-    });
-    match found {
-        Some(n) => dir.join(n),
-        None => exact,
-    }
 }
 
 /// Drops games whose install folder is on drive C but no longer exists, so a

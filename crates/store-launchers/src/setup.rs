@@ -1,8 +1,10 @@
 //! Launcher setup, Wine/Proton installation flows, prefix adoption, and command building.
 
 use std::path::{Component, Path, PathBuf};
+use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
+use irori_core::log_cap;
 use irori_core::process::{self, CommandSpec};
 use irori_core::{
     AppSettings, EnvVar, GameId, GameSettings, InstallPlatform, OpContext, Paths, Runner,
@@ -107,7 +109,9 @@ impl LaunchersStore {
             CommandSpec::new(installer)
         } else {
             let app = (self.settings)();
-            let settings = game_settings(&app.game, setup);
+            let mut settings = game_settings(&app.game, setup);
+            // Installers should not be throttled by a global game FPS cap.
+            settings.enable_dxvk_fps_limit = false;
             let umu = if irori_runtime::runtimes::is_umu_supported(&settings, false) {
                 match irori_runtime::runtimes::ensure_umu(ctx).await {
                     Ok(path) => Some(path),
@@ -225,18 +229,46 @@ impl LaunchersStore {
         launcher_program(launcher, setup.as_ref())
     }
 
+    /// Ensure `umu-run` is present before launching a Proton-backed launcher
+    /// (for example after adopting a Lutris prefix or before `set_up` ran).
+    pub(crate) async fn ensure_launcher_umu(&self, setup: &Setup) {
+        if cfg!(windows) {
+            return;
+        }
+        let app = (self.settings)();
+        let settings = game_settings(&app.game, setup);
+        if irori_runtime::runtimes::is_umu_supported(&settings, false)
+            && !irori_runtime::runtimes::umu_path().is_file()
+            && let Err(e) = irori_runtime::runtimes::ensure_umu(&OpContext::detached()).await
+        {
+            tracing::warn!("{e:#}; running Proton directly");
+        }
+    }
+
     /// Start the launcher itself (to sign in or install games there).
     pub async fn open(&self, launcher: Launcher) -> Result<()> {
         let setup = self.state.read().setups.get(&launcher).cloned();
         let program = launcher_program(launcher, setup.as_ref())
             .filter(|p| p.exists())
             .with_context(|| format!("{} isn't set up yet", launcher.display_name()))?;
+        if let Some(ref s) = setup {
+            self.ensure_launcher_umu(s).await;
+        }
         let mut spec = self.command(launcher, setup.as_ref(), &program, Vec::new())?;
         self.apply_hud_with_paths(&mut spec, Paths::get(), None)
             .await?;
-        let child = process::spawn(&spec, None)?;
+        let log = self.logs.join(format!("{}.log", launcher.id()));
+        let _ = tokio::fs::remove_file(&log).await;
+        let child = process::spawn(&spec, Some(&log))?;
+        let bound = tokio::runtime::Handle::try_current().ok().map(|_| {
+            irori_core::task::spawn(log_cap::bound_log(
+                log.clone(),
+                0,
+                log_cap::OPERATION_LOG_CAP,
+            ))
+        });
         self.watch_launchers();
-        self.watch_process_exit(child);
+        self.watch_open_exit(launcher, child, log, Instant::now(), bound);
         Ok(())
     }
 
@@ -317,12 +349,14 @@ impl LaunchersStore {
         variables: Vec<EnvVar>,
     ) -> Result<()> {
         anyhow::ensure!(wine.is_set(), "Choose a Wine build for the launcher");
-        {
+        let previous = {
             let mut s = self.state.write();
             let setup = s
                 .setups
                 .get_mut(&launcher)
                 .with_context(|| format!("{} isn't set up yet", launcher.display_name()))?;
+            let changed_build = (!cfg!(windows) && setup.wine.bin != wine.bin)
+                .then(|| (setup.wine.clone(), setup.prefix.clone()));
             setup.wine = wine;
             if variables.is_empty() {
                 setup.settings.remove(VARIABLES);
@@ -331,6 +365,17 @@ impl LaunchersStore {
                     .settings
                     .insert(VARIABLES.into(), serde_json::to_value(&variables)?);
             }
+            changed_build
+        };
+        // Stop any lingering wineserver/tray process from the old Wine/Proton
+        // build so the new build does not exit silently with a version mismatch.
+        if let Some((old_wine, prefix)) = previous
+            && let Err(e) = irori_runtime::prefix::kill(&old_wine, &prefix).await
+        {
+            tracing::debug!(
+                "stopping {}'s previous wineserver after build change: {e:#}",
+                launcher.display_name()
+            );
         }
         self.save().await
     }
@@ -419,11 +464,18 @@ impl LaunchersStore {
 }
 
 /// Launch settings for a launcher's prefix and Wine build.
+///
+/// Third-party launchers (Battle.net, EA app, Ubisoft Connect, Rockstar Games
+/// Launcher) render their windows with CEF/Chromium and frequently fail to open
+/// windows under Wine's Wayland driver, so global `enable_wine_wayland` is not
+/// inherited; users can still set `PROTON_ENABLE_WAYLAND` explicitly in the
+/// launcher's own environment variables.
 pub(crate) fn game_settings(defaults: &GameSettings, setup: &Setup) -> GameSettings {
     let own = irori_core::GameSettingsOverrides(setup.settings.clone()).apply(defaults);
     GameSettings {
         wine_version: setup.wine.clone(),
         wine_prefix: setup.prefix.display().to_string(),
+        enable_wine_wayland: false,
         ..own
     }
 }
@@ -498,7 +550,7 @@ pub(crate) fn windows_root(setup: &Setup) -> PathBuf {
 /// The launcher's program on this computer.
 pub(crate) fn launcher_program(launcher: Launcher, setup: Option<&Setup>) -> Option<PathBuf> {
     if cfg!(windows) {
-        return Some(PathBuf::from(launcher.windows_exe_path()));
+        return Some(launcher.exe_in_drive(Path::new(r"C:\")));
     }
     setup.map(|s| launcher.exe_in_prefix(&windows_root(s)))
 }

@@ -485,6 +485,31 @@ fn reads_only_what_the_game_wrote() {
     assert_eq!(start, 4);
     assert!(launch_hints(log[start..].iter().copied()).is_empty());
     assert_eq!(game_output_start(["no header", "at all"]), 0);
+
+    // A launch that failed before `Launch command:` was written still skips
+    // the Settings JSON line so `"battlEyeRuntime":true` is not flagged.
+    let header_only = [
+        "Irori 1.6.5 — Need for Speed(TM) Most Wanted (launchers:ea:71628)",
+        "Started: 2026-12-14T05:22:36.074156902Z",
+        r"Install path: C:\Program Files\EA Games\Need for Speed(TM) Most Wanted",
+        "Wine: Proton-CachyOS-latest (/proton)",
+        "Prefix: /home/user/Games/Heroic/Prefixes/EA app",
+        r#"Settings: {"battlEyeRuntime":true,"eacRuntime":true}"#,
+        "",
+    ];
+    let start = game_output_start(header_only);
+    assert_eq!(start, 6);
+    assert!(launch_hints(header_only[start..].iter().copied()).is_empty());
+
+    let early_fail = [
+        "Irori 1.6.5 — Need for Speed(TM) Most Wanted (launchers:ea:71628)",
+        r#"Settings: {"battlEyeRuntime":true,"eacRuntime":true}"#,
+        "",
+        "Launch failed: EA app isn't installed; set it up again on the Stores page",
+    ];
+    let start = game_output_start(early_fail);
+    assert_eq!(start, 2);
+    assert!(launch_hints(early_fail[start..].iter().copied()).is_empty());
 }
 
 fn plain_wine() -> FixContext {
