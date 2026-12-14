@@ -99,6 +99,8 @@ const DATA_FOLDERS: &[&str] = &[
     "seq",
     "skse",
     "f4se",
+    "f4sevr",
+    "sfse",
     "sksevr",
     "strings",
     "shadersfx",
@@ -468,5 +470,134 @@ mod tests {
         assert_eq!(moved, 2);
         assert!(tree.join("Cache_PC/PSARC/MOD.PSARC").is_file());
         assert!(tree.join("Cache_PC/PSARC/ReadMe.MD").is_file());
+    }
+
+    #[test]
+    fn sfse_and_f4sevr_plugin_archives_land_in_data() {
+        let tmp = tempfile::tempdir().unwrap();
+        let starfield = tmp.path().join("starfield");
+        touch(&starfield, "Starfield.exe");
+        touch(&starfield, "Data/Starfield.esm");
+        let p = |name: &str, files: &[&str]| place(tmp.path(), &starfield, name, files);
+
+        // Address Library & Engine Fixes ship SFSE/Plugins/... without a Data wrapper (issue #735).
+        let addr_unpacked = tmp.path().join("addr_lib");
+        touch(&addr_unpacked, "SFSE/Plugins/versionlib-1-16-244-0.bin");
+        touch(&addr_unpacked, "SFSE/Plugins/versionlib-1-16-242-0.bin");
+        let addr_root = content_root(&addr_unpacked, &starfield);
+        assert_eq!(addr_root, addr_unpacked);
+        let addr_prefix = target_prefix(&addr_root, &starfield);
+        assert_eq!(addr_prefix, "Data");
+        let addr_tree = tmp.path().join("addr_tree");
+        let moved = import(&addr_root, &addr_tree, &starfield, |rel| {
+            Some(prefixed(&addr_prefix, rel))
+        })
+        .unwrap();
+        assert_eq!(moved, 2);
+        assert!(
+            addr_tree
+                .join("Data/SFSE/Plugins/versionlib-1-16-244-0.bin")
+                .is_file()
+        );
+        assert!(
+            addr_tree
+                .join("Data/SFSE/Plugins/versionlib-1-16-242-0.bin")
+                .is_file()
+        );
+
+        assert_eq!(
+            p(
+                "engine_fixes",
+                &[
+                    "SFSE/Plugins/StarfieldEngineFixes.dll",
+                    "SFSE/Plugins/StarfieldEngineFixes.ini",
+                ]
+            ),
+            "Data"
+        );
+        // Wrapped in a mod folder: unwrap only the wrapper, preserve SFSE/Plugins.
+        let wrapped = tmp.path().join("wrapped_sfse");
+        touch(
+            &wrapped,
+            "EngineFixes/SFSE/Plugins/StarfieldEngineFixes.dll",
+        );
+        let wrapped_root = content_root(&wrapped, &starfield);
+        assert!(wrapped_root.ends_with("EngineFixes"));
+        assert_eq!(target_prefix(&wrapped_root, &starfield), "Data");
+
+        // Sidecar readme next to SFSE/ still targets Data.
+        assert_eq!(
+            p("with_readme", &["SFSE/Plugins/mod.dll", "README.txt"]),
+            "Data"
+        );
+        // Already mirrored from game root (e.g. Baka Achievement Enabler) stays at root.
+        assert_eq!(
+            p(
+                "mirrored_sfse",
+                &["Data/SFSE/plugins/BakaAchievementEnabler.dll"]
+            ),
+            ""
+        );
+        // SFSE itself (loader + runtime DLL) stays at the game root.
+        assert_eq!(
+            p(
+                "sfse_itself",
+                &[
+                    "sfse_0_2_21/sfse_loader.exe",
+                    "sfse_0_2_21/sfse_1_16_244.dll",
+                    "sfse_0_2_21/sfse_readme.txt",
+                ]
+            ),
+            ""
+        );
+
+        // Fallout 4 VR script extender folder also targets Data.
+        let fo4vr = tmp.path().join("fo4vr");
+        touch(&fo4vr, "Fallout4VR.exe");
+        touch(&fo4vr, "Data/Fallout4.esm");
+        assert_eq!(
+            place(
+                tmp.path(),
+                &fo4vr,
+                "f4sevr_plugin",
+                &["F4SEVR/Plugins/fix.dll"]
+            ),
+            "Data"
+        );
+    }
+
+    #[test]
+    fn every_bethesda_script_extender_is_in_data_folders() {
+        use crate::bethesda::Game;
+
+        let all = [
+            Game::Oblivion,
+            Game::Fallout3,
+            Game::FalloutNv,
+            Game::Skyrim,
+            Game::SkyrimSe,
+            Game::SkyrimVr,
+            Game::Fallout4,
+            Game::Fallout4Vr,
+            Game::Starfield,
+        ];
+        for game in all {
+            match game {
+                Game::Oblivion
+                | Game::Fallout3
+                | Game::FalloutNv
+                | Game::Skyrim
+                | Game::SkyrimSe
+                | Game::SkyrimVr
+                | Game::Fallout4
+                | Game::Fallout4Vr
+                | Game::Starfield => {}
+            }
+            let extender = game.extender_name().to_ascii_lowercase();
+            assert!(
+                DATA_FOLDERS.contains(&extender.as_str()),
+                "DATA_FOLDERS is missing `{extender}` for {game:?}"
+            );
+        }
     }
 }
