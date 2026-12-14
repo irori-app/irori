@@ -88,6 +88,14 @@ pub fn build(bus: EventBus, settings: SettingsFn) -> Vec<DynStore> {
         &settings,
         irori_itch::ItchStore::for_account,
     ));
+    // Always present so it can be turned on from the Stores Hub Hidden drawer;
+    // it stays idle with zero startup network calls while `iroriGameJolt` is off.
+    stores.push(with_accounts(
+        irori_gamejolt::GameJoltStore::new(bus.clone(), settings.clone()),
+        &bus,
+        &settings,
+        irori_gamejolt::GameJoltStore::for_account,
+    ));
     // Microsoft Store games play only on Linux here; Windows has the Xbox
     // app (listed by the launchers store) and macOS has no runtime for them.
     #[cfg(target_os = "linux")]

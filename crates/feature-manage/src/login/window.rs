@@ -38,6 +38,9 @@ const MICROSOFT_ACCOUNT_FLAG: &str = "--microsoft-account";
 /// The window's first argument for Steam's official web sign-in
 /// (`irori_sign_in::steam::STEAM_ACCOUNT_FLAG`).
 const STEAM_ACCOUNT_FLAG: &str = "--steam-account";
+/// The window's first argument for Game Jolt's official web sign-in
+/// (`irori_sign_in::gamejolt::GAMEJOLT_ACCOUNT_FLAG`).
+const GAMEJOLT_ACCOUNT_FLAG: &str = "--gamejolt-account";
 
 /// The program that shows the sign-in window.
 #[derive(Debug, Clone)]
@@ -128,6 +131,19 @@ pub(super) async fn sign_in_steam(
     cancel: CancellationToken,
 ) -> Result<WindowOutcome> {
     let args = [STEAM_ACCOUNT_FLAG, "--url", &url, "--title", &title];
+    run(helper, &args, cancel).await
+}
+
+/// Show Game Jolt's official web sign-in page at `url` in an incognito sign-in
+/// window until `/site-api/web/touch` confirms authentication and its
+/// `frontend` cookie is captured, the window closes, or `cancel` fires.
+pub(super) async fn sign_in_gamejolt(
+    helper: Helper,
+    url: String,
+    title: String,
+    cancel: CancellationToken,
+) -> Result<WindowOutcome> {
+    let args = [GAMEJOLT_ACCOUNT_FLAG, "--url", &url, "--title", &title];
     run(helper, &args, cancel).await
 }
 

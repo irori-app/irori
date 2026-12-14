@@ -111,6 +111,10 @@ fn ember_keys_load_under_irori_names() {
     let app: AppSettings =
         serde_json::from_str(r#"{"emberItchIo": true, "emberEngine": "mgba"}"#).unwrap();
     assert!(app.itch_io);
+    assert!(!app.game_jolt);
+    assert!(app.game_jolt_include_followed);
+    assert!(app.game_jolt_include_playlists);
+    assert!(!app.game_jolt_show_browser_only);
     assert_eq!(serde_json::to_value(&app).unwrap()["iroriEngine"], "mgba");
 }
 
@@ -173,6 +177,10 @@ fn stores_can_install_in_folders_of_their_own() {
         "~/Games/Irori/Epic Games"
     );
     assert_eq!(app.install_folder(Runner::Itch), "~/Games/Irori/itch.io");
+    assert_eq!(
+        app.install_folder(Runner::GameJolt),
+        "~/Games/Irori/Game Jolt"
+    );
     assert_eq!(app.install_folder(Runner::Recomp), "~/Games/Irori/Recomp");
     // Games Irori doesn't download keep the folder itself.
     assert_eq!(app.install_folder(Runner::Sideload), "~/Games/Irori/");

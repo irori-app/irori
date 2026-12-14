@@ -125,6 +125,18 @@ serde_flat::define_app_settings! {
     /// The itch.io store (on by default; can be turned off). Irori-only.
     #[serde(rename = "iroriItchIo", alias = "emberItchIo")]
     pub itch_io: bool,
+    /// The Game Jolt store (off until turned on). Irori-only.
+    #[serde(rename = "iroriGameJolt")]
+    pub game_jolt: bool,
+    /// Include followed games in the Game Jolt library (on by default). Irori-only.
+    #[serde(rename = "iroriGameJoltIncludeFollowed")]
+    pub game_jolt_include_followed: bool,
+    /// Include personal playlists in the Game Jolt library (on by default). Irori-only.
+    #[serde(rename = "iroriGameJoltIncludePlaylists")]
+    pub game_jolt_include_playlists: bool,
+    /// Include browser-only / non-downloadable titles in the Game Jolt library (off by default). Irori-only.
+    #[serde(rename = "iroriGameJoltShowBrowserOnly")]
+    pub game_jolt_show_browser_only: bool,
     /// The Xbox store: Microsoft Store and PC Game Pass games, Linux only
     /// (off until turned on). Irori-only.
     #[serde(rename = "iroriXbox")]
@@ -560,6 +572,10 @@ impl Default for AppSettings {
             comet_support: true,
             zoom_platform: true,
             itch_io: true,
+            game_jolt: false,
+            game_jolt_include_followed: true,
+            game_jolt_include_playlists: true,
+            game_jolt_show_browser_only: false,
             xbox: false,
             psn: false,
             xbox_market: String::new(),
@@ -743,6 +759,7 @@ fn installs_per_store(runner: Runner) -> bool {
             | Runner::Nile
             | Runner::Zoom
             | Runner::Itch
+            | Runner::GameJolt
             | Runner::Xbox
             | Runner::Recomp
     )

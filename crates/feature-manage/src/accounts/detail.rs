@@ -186,9 +186,17 @@ impl AccountsView {
             cx,
         );
 
-        let psn_notice = (runner == Runner::Psn).then(|| {
+        let unofficial_api_notice = match runner {
+            Runner::Psn => Some(("psn-unofficial-api-notice", t("manage.accounts.psn_notice"))),
+            Runner::GameJolt => Some((
+                "gamejolt-unofficial-api-notice",
+                t("manage.accounts.gamejolt_notice"),
+            )),
+            _ => None,
+        }
+        .map(|(id, text)| {
             h_flex()
-                .id("psn-unofficial-api-notice")
+                .id(id)
                 .w_full()
                 .items_center()
                 .gap_2p5()
@@ -205,7 +213,7 @@ impl AccountsView {
                         .min_w_0()
                         .text_xs()
                         .text_color(info_fg)
-                        .child(t("manage.accounts.psn_notice")),
+                        .child(text),
                 )
                 .into_any_element()
         });
@@ -215,7 +223,7 @@ impl AccountsView {
                 .w_full()
                 .gap_4()
                 .child(hero)
-                .children(psn_notice)
+                .children(unofficial_api_notice)
                 .child(
                     card(cx)
                         .p_4()
@@ -242,7 +250,7 @@ impl AccountsView {
                 .w_full()
                 .gap_4()
                 .child(hero)
-                .children(psn_notice)
+                .children(unofficial_api_notice)
                 .child(accounts_card)
                 .into_any_element();
         }
@@ -299,6 +307,7 @@ impl AccountsView {
             .w_full()
             .gap_4()
             .child(hero)
+            .children(unofficial_api_notice)
             .child(bento)
             .into_any_element()
     }

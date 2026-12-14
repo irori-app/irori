@@ -361,18 +361,25 @@ impl LoginDialog {
                     self.use_browser(window, cx);
                     return;
                 };
-                irori_ui::run(
-                    cx,
-                    window::sign_in(
-                        helper,
-                        start_url,
-                        pattern,
-                        title,
-                        hint,
-                        after_sign_in,
-                        cancel.clone(),
-                    ),
-                )
+                if self.runner == Runner::GameJolt {
+                    irori_ui::run(
+                        cx,
+                        window::sign_in_gamejolt(helper, url.clone(), title, cancel.clone()),
+                    )
+                } else {
+                    irori_ui::run(
+                        cx,
+                        window::sign_in(
+                            helper,
+                            start_url,
+                            pattern,
+                            title,
+                            hint,
+                            after_sign_in,
+                            cancel.clone(),
+                        ),
+                    )
+                }
             }
             FlowState::Microsoft { url } => {
                 let Some(helper) = window::helper() else {

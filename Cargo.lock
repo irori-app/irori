@@ -5066,6 +5066,7 @@ dependencies = [
  "irori-epic",
  "irori-extras",
  "irori-game",
+ "irori-gamejolt",
  "irori-gog",
  "irori-itch",
  "irori-launchers",
@@ -5456,6 +5457,51 @@ dependencies = [
  "time",
  "tokio",
  "zstd",
+]
+
+[[package]]
+name = "irori-gamejolt"
+version = "1.6.5"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "bzip2",
+ "flate2",
+ "fs4",
+ "futures",
+ "irori-core",
+ "irori-depot",
+ "irori-gamejolt-api",
+ "irori-mods",
+ "irori-runtime",
+ "irori-secrets",
+ "parking_lot",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tar",
+ "tempfile",
+ "time",
+ "tokio",
+ "tracing",
+ "xz2",
+ "zip",
+]
+
+[[package]]
+name = "irori-gamejolt-api"
+version = "1.6.5"
+dependencies = [
+ "anyhow",
+ "futures",
+ "irori-depot",
+ "once_cell",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
