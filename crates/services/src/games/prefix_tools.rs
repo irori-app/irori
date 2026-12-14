@@ -162,6 +162,7 @@ impl Backend {
                         watch: None,
                         sandbox: None,
                         sandbox_job: None,
+                        elevated: false,
                         handoff: handoff.clone(),
                         wine_prefix: Some((prepared.wine.clone(), prepared.prefix.clone())),
                         background: Default::default(),

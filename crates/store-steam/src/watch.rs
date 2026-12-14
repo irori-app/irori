@@ -213,16 +213,17 @@ impl SteamGameWatch {
     fn matching(&self, sys: &System, direct_only: bool) -> Vec<Pid> {
         sys.processes()
             .iter()
-            .filter(|(_, p)| {
+            .filter(|(pid, p)| {
                 let cmd: Vec<String> = p
                     .cmd()
                     .iter()
                     .map(|a| a.to_string_lossy().into_owned())
                     .collect();
+                let exe = irori_core::process::resolve_process_exe(pid.as_u32(), p.exe());
                 if direct_only {
-                    self.is_direct_process(p.exe(), &cmd)
+                    self.is_direct_process(exe.as_deref(), &cmd)
                 } else {
-                    self.is_game_process(p.exe(), &cmd)
+                    self.is_game_process(exe.as_deref(), &cmd)
                 }
             })
             .map(|(pid, _)| *pid)

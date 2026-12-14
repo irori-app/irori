@@ -11,20 +11,61 @@ use irori_core::{GameId, GameInfo, SandboxProblem, SandboxSettings, SandboxUnava
 use crate::Backend;
 use crate::windows_sandbox::{SandboxFirewallGuard, SandboxJob};
 
-/// Running game process, either spawned normally or under `irori-sandbox`.
+/// Running game process: regular, under `irori-sandbox`, or UAC-elevated on Windows.
 pub(super) enum LaunchedChild {
     Regular(Box<tokio::process::Child>),
     #[cfg(windows)]
     WindowsSandbox(crate::windows_sandbox::SandboxedChild),
+    #[cfg(windows)]
+    WindowsElevated(super::windows_elevate::ElevatedChild),
 }
 
 impl LaunchedChild {
+    /// Whether this child supports external watch/folder follow loops
+    /// (`Regular` and `WindowsElevated`; sandboxed jobs own their full tree).
+    pub(super) fn is_watchable(&self) -> bool {
+        #[cfg(windows)]
+        {
+            matches!(self, Self::Regular(_) | Self::WindowsElevated(_))
+        }
+        #[cfg(not(windows))]
+        {
+            matches!(self, Self::Regular(_))
+        }
+    }
+
+    pub(super) fn try_wait(&mut self) -> Option<Option<std::process::ExitStatus>> {
+        match self {
+            Self::Regular(c) => match c.try_wait() {
+                Ok(Some(status)) => Some(Some(status)),
+                Ok(None) => None,
+                Err(_) => Some(None),
+            },
+            #[cfg(windows)]
+            Self::WindowsElevated(c) => c.try_wait(),
+            #[cfg(windows)]
+            Self::WindowsSandbox(_) => None,
+        }
+    }
+
     pub(super) async fn wait(&mut self) -> Option<std::process::ExitStatus> {
         match self {
             Self::Regular(c) => c.wait().await.ok(),
             #[cfg(windows)]
             Self::WindowsSandbox(c) => c.wait().await,
+            #[cfg(windows)]
+            Self::WindowsElevated(c) => c.wait().await,
         }
+    }
+}
+
+impl crate::follow::WaitableChild for LaunchedChild {
+    fn try_wait_exit(&mut self) -> Option<Option<std::process::ExitStatus>> {
+        self.try_wait()
+    }
+
+    async fn wait_exit(&mut self) -> Option<std::process::ExitStatus> {
+        self.wait().await
     }
 }
 
@@ -34,6 +75,7 @@ pub(super) struct SpawnedGame {
     pub child: LaunchedChild,
     pub sandbox_job: Option<SandboxJob>,
     pub firewall: Option<SandboxFirewallGuard>,
+    pub elevated: bool,
 }
 
 fn program_basename_lower(program: &str) -> String {
@@ -221,19 +263,50 @@ pub(super) async fn spawn_game(
             child: LaunchedChild::WindowsSandbox(sb_child),
             sandbox_job: Some(job),
             firewall: prepared.firewall,
+            elevated: false,
         });
     }
     #[cfg(not(windows))]
     let _ = (backend, id, game, sandbox, disable_logs);
 
-    let child = process::spawn(command, Some(log_file))?;
-    let pid = child.id().context("game exited immediately")?;
-    Ok(SpawnedGame {
-        pid,
-        child: LaunchedChild::Regular(Box::new(child)),
-        sandbox_job: None,
-        firewall: None,
-    })
+    match process::spawn(command, Some(log_file)) {
+        Ok(child) => {
+            let pid = child.id().context("game exited immediately")?;
+            Ok(SpawnedGame {
+                pid,
+                child: LaunchedChild::Regular(Box::new(child)),
+                sandbox_job: None,
+                firewall: None,
+                elevated: false,
+            })
+        }
+        #[cfg(windows)]
+        Err(err) if super::windows_elevate::is_elevation_required(&err) => {
+            super::log::append_log(
+                log_file,
+                &super::windows_elevate::elevation_log_note(command),
+            );
+            match super::windows_elevate::spawn_elevated_game(command).await {
+                Ok(elevated) => Ok(SpawnedGame {
+                    pid: elevated.id(),
+                    child: LaunchedChild::WindowsElevated(elevated),
+                    sandbox_job: None,
+                    firewall: None,
+                    elevated: true,
+                }),
+                Err(elev_err) => {
+                    if super::LaunchCancelled::of(&elev_err) {
+                        super::log::append_log(
+                            log_file,
+                            "Windows' permission prompt was declined; launch cancelled.\n",
+                        );
+                    }
+                    Err(elev_err)
+                }
+            }
+        }
+        Err(err) => Err(err),
+    }
 }
 
 /// Explicitly release an active Windows sandbox firewall guard after session exit.

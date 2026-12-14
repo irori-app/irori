@@ -250,8 +250,9 @@ pub(super) fn spawn_sandboxed(
     zeroize_u16(&mut pass_wide);
 
     if ok == 0 {
-        return Err(anyhow!(std::io::Error::last_os_error()))
-            .context("Could not launch game under Windows sandbox account (irori-sandbox)");
+        return Err(super::format_sandbox_spawn_error(
+            std::io::Error::last_os_error(),
+        ));
     }
 
     let process = OwnedHandle::new(proc_info.hProcess);

@@ -620,3 +620,18 @@ impl crate::Backend {
         }
     }
 }
+
+/// Format a failed `CreateProcessWithLogonW` error for `irori-sandbox`.
+/// Explains the incompatibility clearly when the game requires elevation
+/// (`ERROR_ELEVATION_REQUIRED = 740`), which a restricted sandbox account
+/// cannot grant.
+#[cfg(any(windows, test))]
+pub(super) fn format_sandbox_spawn_error(err: std::io::Error) -> anyhow::Error {
+    if err.raw_os_error() == Some(740) {
+        return anyhow::Error::new(err).context(
+            "This game requires administrator privileges and cannot run inside the Windows sandbox (irori-sandbox). Turn off the sandbox for this game to launch it with Windows' permission prompt.",
+        );
+    }
+    anyhow::Error::new(err)
+        .context("Could not launch game under Windows sandbox account (irori-sandbox)")
+}

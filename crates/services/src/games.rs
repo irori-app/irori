@@ -95,6 +95,9 @@ pub struct RunningGame {
     /// Win32 Job Object owning a Windows sandboxed process tree, so Stop
     /// terminates every child process cleanly.
     pub(crate) sandbox_job: Option<crate::windows_sandbox::SandboxJob>,
+    /// Started via Windows UAC elevation (`ShellExecuteExW("runas")`), so Stop
+    /// requires an elevated `taskkill.exe` instead of a standard-user kill.
+    pub(crate) elevated: bool,
     /// What the started program leaves running when it hands over to the
     /// game and exits; stopping ends that too.
     pub(crate) handoff: Option<Arc<crate::follow::Handoff>>,
@@ -208,6 +211,30 @@ pub(super) async fn stop_handoff(handoff: Option<Arc<crate::follow::Handoff>>, f
     }
     #[cfg(not(windows))]
     let _ = (handoff, force);
+}
+
+/// Terminate an elevated Windows game process and any tracked handoff
+/// descendants in a single UAC-elevated `taskkill.exe` invocation.
+pub(super) async fn stop_elevated_game(
+    pid: Option<u32>,
+    handoff: Option<Arc<crate::follow::Handoff>>,
+) {
+    #[cfg(windows)]
+    {
+        let mut pids = Vec::new();
+        if let Some(pid) = pid.filter(|&p| p != 0) {
+            pids.push(pid);
+        }
+        if let Some(handoff) = handoff {
+            let extra = irori_core::task::spawn_blocking(move || handoff.pids())
+                .await
+                .unwrap_or_default();
+            pids.extend(extra);
+        }
+        windows_elevate::kill_elevated_pids(pids, true);
+    }
+    #[cfg(not(windows))]
+    let _ = (pid, handoff);
 }
 
 /// Propagate environment variable removals from a prepared launch environment

@@ -125,14 +125,14 @@ pub(super) struct SessionFollow<'a> {
 /// Wait for a launched game session to end, following either its watch/folder
 /// probe or handoff descendants. Returns `(exit_status, record_session)`.
 pub(super) async fn wait_for_session(mut follow: SessionFollow<'_>) -> (Option<ExitStatus>, bool) {
-    let result = match (follow.probe, follow.child) {
-        (Some(probe), LaunchedChild::Regular(c)) => {
+    let result = match follow.probe {
+        Some(probe) if follow.child.is_watchable() => {
             let on_started = follow
                 .deferred_start
                 .take()
                 .map(DeferredPlayStart::into_callback);
             let outcome = crate::follow::follow_with_start(
-                c,
+                follow.child,
                 probe,
                 follow.started_probe,
                 follow.wait,
@@ -142,8 +142,8 @@ pub(super) async fn wait_for_session(mut follow: SessionFollow<'_>) -> (Option<E
             .await;
             (outcome.exit, !follow.defer_playing || outcome.started)
         }
-        (_, child) => {
-            let status = child.wait().await;
+        _ => {
+            let status = follow.child.wait().await;
             // A launcher that handed over: the game it started is the session.
             if let Some(handoff) = follow.handoff {
                 let h = handoff.clone();

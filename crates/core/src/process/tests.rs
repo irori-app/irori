@@ -771,3 +771,35 @@ fn error_summary_skips_wine_sync_startup_chatter() {
     };
     assert_eq!(only_chatter.error_summary(), "ntsync: up and running.");
 }
+
+#[test]
+fn resolve_process_exe_prefers_non_empty_sysinfo_and_falls_back_when_empty() {
+    let mut fallback_called = false;
+    let direct = resolve_process_exe_with(Some(Path::new(r"C:\Games\App\game.exe")), || {
+        fallback_called = true;
+        Some(PathBuf::from(r"C:\Fallback\game.exe"))
+    });
+    assert!(!fallback_called);
+    assert_eq!(direct.as_deref(), Some(Path::new(r"C:\Games\App\game.exe")));
+
+    let from_empty = resolve_process_exe_with(Some(Path::new("")), || {
+        Some(PathBuf::from(r"C:\Games\AdminGame\game.exe"))
+    });
+    assert_eq!(
+        from_empty.as_deref(),
+        Some(Path::new(r"C:\Games\AdminGame\game.exe"))
+    );
+
+    let from_none =
+        resolve_process_exe_with(None, || Some(PathBuf::from(r"C:\Games\AdminGame\game.exe")));
+    assert_eq!(
+        from_none.as_deref(),
+        Some(Path::new(r"C:\Games\AdminGame\game.exe"))
+    );
+
+    assert_eq!(
+        resolve_process_exe_with(Some(Path::new("")), || Some(PathBuf::from(""))),
+        None
+    );
+    assert_eq!(resolve_process_exe_with(None, || None), None);
+}

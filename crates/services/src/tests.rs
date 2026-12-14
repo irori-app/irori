@@ -889,6 +889,7 @@ fn a_game_still_running_after_a_restart_is_followed_to_its_end() {
         process_start: crate::running::process_start(pid),
         folder: None,
         mods: false,
+        elevated: false,
     };
     crate::running::remember(record.clone());
     // A game that ended while Irori was closed is only forgotten.

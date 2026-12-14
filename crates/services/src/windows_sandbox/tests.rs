@@ -1119,3 +1119,18 @@ fn validate_grant_path_rejects_symlinks_to_home_or_protected_dirs() {
     let resolved = validate_grant_path(&link_hades, Some(&home), &protected).unwrap();
     assert_eq!(resolved, std::fs::canonicalize(&hades).unwrap());
 }
+
+#[test]
+fn format_sandbox_spawn_error_explains_elevation_required() {
+    let elev = super::format_sandbox_spawn_error(std::io::Error::from_raw_os_error(740));
+    let msg = format!("{elev:#}");
+    assert!(msg.contains("administrator privileges"), "{msg}");
+    assert!(msg.contains("Turn off the sandbox"), "{msg}");
+
+    let other = super::format_sandbox_spawn_error(std::io::Error::from_raw_os_error(5));
+    let other_msg = format!("{other:#}");
+    assert!(
+        other_msg.contains("Could not launch game under Windows sandbox account"),
+        "{other_msg}"
+    );
+}
