@@ -32,12 +32,13 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
 use crate::form::{FormTarget, JumpToField, SettingsForm, info_alert};
-use crate::frame_gen::FrameGenPanel;
+use crate::frame_gen::{FrameGenPanel, OpenOptiscalerFgRequested};
 use crate::graphics_mods::GraphicsModsChanged;
 use crate::hex_patches::HexPatchesPanel;
 use crate::i18n::LanguageStamp;
 use crate::logs::{LogViewer, LogViewerOptions};
 use crate::mods_quick::ModsQuickPanel;
+use crate::optiscaler::{OpenFrameGenRequested, OptiLane};
 use crate::registry::FieldSection;
 use crate::renodx::{EnableReshadeRequested, RenodxPanel};
 use crate::reshade::ReshadePanel;
@@ -54,7 +55,6 @@ pub struct GameSettingsView {
     pub(super) section: GameSection,
     pub(super) wine_tab: &'static str,
     pub(super) display_perf_tab: &'static str,
-    pub(super) upscaling_tab: &'static str,
     pub(super) search: Entity<InputState>,
     pub(super) query: String,
     pub(super) form: Entity<SettingsForm>,
@@ -147,7 +147,8 @@ impl GameSettingsView {
         };
         let frame_gen = cfg!(target_os = "linux").then(|| {
             let id = id.clone();
-            cx.new(|_| FrameGenPanel::new(id))
+            let opti = optiscaler.clone();
+            cx.new(|_| FrameGenPanel::new(id).with_optiscaler(opti))
         });
         let vkbasalt = cfg!(target_os = "linux").then(|| {
             let id = id.clone();
@@ -189,12 +190,25 @@ impl GameSettingsView {
         ];
         if let Some(fg) = &frame_gen {
             mods_changed.push(cx.observe(fg, |_, _, cx| cx.notify()));
+            let opti_for_fg = optiscaler.clone();
+            mods_changed.push(cx.subscribe_in(
+                fg,
+                window,
+                move |this, _, _: &OpenOptiscalerFgRequested, window, cx| {
+                    if let Some(opti) = &opti_for_fg {
+                        opti.update(cx, |o, cx| o.select_lane(OptiLane::FrameGen, cx));
+                    }
+                    this.open(GameSection::OptiScaler, window, cx);
+                },
+            ));
         }
         mods_changed.push(cx.observe(&reshade, |_, _, cx| cx.notify()));
         if let Some(vk) = &vkbasalt {
             mods_changed.push(cx.observe(vk, |_, _, cx| cx.notify()));
         }
         if let Some(opti) = optiscaler {
+            opti.update(cx, |o, cx| o.probe_local_manifest(window, cx));
+            mods_changed.push(cx.observe(&opti, |_, _, cx| cx.notify()));
             mods_changed.push(cx.subscribe_in(
                 &opti,
                 window,
@@ -202,6 +216,13 @@ impl GameSettingsView {
                     this.reshade.update(cx, |r, cx| r.refresh(window, cx));
                     this.renodx.update(cx, |r, cx| r.refresh(window, cx));
                     this.refresh_steam_extras(window, cx);
+                },
+            ));
+            mods_changed.push(cx.subscribe_in(
+                &opti,
+                window,
+                |this, _, _: &OpenFrameGenRequested, window, cx| {
+                    this.open(GameSection::FrameGen, window, cx);
                 },
             ));
         }
@@ -218,7 +239,6 @@ impl GameSettingsView {
                 let current = match this.section {
                     GameSection::Wine => this.wine_tab,
                     GameSection::DisplayPerformance => this.display_perf_tab,
-                    GameSection::UpscalingFrameGen => this.upscaling_tab,
                     _ => "",
                 };
                 if !subtabs.iter().any(|t| t.id == current) {
@@ -241,7 +261,6 @@ impl GameSettingsView {
             section: GameSection::Launch,
             wine_tab: "compatibility",
             display_perf_tab: "display-gpu",
-            upscaling_tab: "optiscaler",
             search,
             query: String::new(),
             form,
@@ -327,7 +346,6 @@ impl GameSettingsView {
         match self.section {
             GameSection::Wine => Some(self.wine_tab),
             GameSection::DisplayPerformance => Some(self.display_perf_tab),
-            GameSection::UpscalingFrameGen => Some(self.upscaling_tab),
             _ => None,
         }
     }
@@ -399,18 +417,6 @@ impl GameSettingsView {
                     self.display_perf_tab = first.id;
                 }
             }
-            GameSection::UpscalingFrameGen => {
-                let tabs = self.upscaling_tabs(cx);
-                if let Some(req) = subtab
-                    && tabs.iter().any(|t| t.id == req)
-                {
-                    self.upscaling_tab = req;
-                } else if !tabs.iter().any(|t| t.id == self.upscaling_tab)
-                    && let Some(first) = tabs.first()
-                {
-                    self.upscaling_tab = first.id;
-                }
-            }
             _ => {}
         }
         if !self.query.is_empty() {
@@ -437,7 +443,6 @@ impl GameSettingsView {
         match self.section {
             GameSection::Wine => self.wine_tab = tab_id,
             GameSection::DisplayPerformance => self.display_perf_tab = tab_id,
-            GameSection::UpscalingFrameGen => self.upscaling_tab = tab_id,
             _ => return,
         }
         self.activate_section(window, cx);
@@ -473,13 +478,12 @@ impl GameSettingsView {
             GameSection::HexPatches => {
                 self.hex_patches.update(cx, |h, cx| h.activate(window, cx));
             }
-            GameSection::UpscalingFrameGen => {
-                if self.upscaling_tab == "frame-gen" {
-                    if let Some(fg) = &self.frame_gen {
-                        fg.update(cx, |f, cx| f.activate(window, cx));
-                    }
-                } else {
-                    self.activate_optiscaler(window, cx);
+            GameSection::OptiScaler => {
+                self.activate_optiscaler(window, cx);
+            }
+            GameSection::FrameGen => {
+                if let Some(fg) = &self.frame_gen {
+                    fg.update(cx, |f, cx| f.activate(window, cx));
                 }
             }
             _ => {}
@@ -498,9 +502,7 @@ impl GameSettingsView {
                 )),
             },
             GameSection::PerformanceHud => Some((vec![FieldSection::Performance], Some("hud"))),
-            GameSection::UpscalingFrameGen if self.upscaling_tab == "optiscaler" => {
-                Some((vec![FieldSection::Performance], Some("optiscaler")))
-            }
+            GameSection::OptiScaler => Some((vec![FieldSection::Performance], Some("optiscaler"))),
             GameSection::Replay => Some((vec![FieldSection::Performance], Some("replay"))),
             GameSection::CloudSaves => Some((vec![FieldSection::CloudSaves], None)),
             GameSection::Artwork => Some((vec![FieldSection::Artwork], None)),
@@ -538,7 +540,6 @@ impl GameSettingsView {
         let (id, current) = match self.section {
             GameSection::Wine => ("game-wine-tabs", self.wine_tab),
             GameSection::DisplayPerformance => ("game-display-perf-tabs", self.display_perf_tab),
-            GameSection::UpscalingFrameGen => ("game-upscaling-fg-tabs", self.upscaling_tab),
             _ => return None,
         };
         let selected = tabs.iter().position(|t| t.id == current).unwrap_or(0);
@@ -628,10 +629,7 @@ impl Render for GameSettingsView {
                 self.mods_quick.clone().into_any_element()
             } else if !searching && self.section == GameSection::HexPatches {
                 self.hex_patches.clone().into_any_element()
-            } else if !searching
-                && self.section == GameSection::UpscalingFrameGen
-                && self.upscaling_tab == "frame-gen"
-            {
+            } else if !searching && self.section == GameSection::FrameGen {
                 self.frame_gen
                     .clone()
                     .map(|fg| fg.into_any_element())
@@ -667,6 +665,12 @@ impl Render for GameSettingsView {
             } else {
                 rems(112.)
             };
+            let pinned_opti_save_bar = (!searching && self.section == GameSection::OptiScaler)
+                .then(|| {
+                    let opti = self.form.read(cx).optiscaler_panel()?;
+                    opti.read(cx).render_save_bar(opti.clone(), cx)
+                })
+                .flatten();
             v_flex()
                 .flex_1()
                 .min_w_0()
@@ -696,6 +700,7 @@ impl Render for GameSettingsView {
                                 .child(body),
                         ),
                 )
+                .children(pinned_opti_save_bar)
                 .into_any_element()
         };
         let backdrop = (!irori_ui::theme::reduce_transparency(cx))

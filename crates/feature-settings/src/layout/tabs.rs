@@ -158,20 +158,6 @@ pub(crate) const GAME_DISPLAY_PERF_TABS: &[SubTab] = &[
     },
 ];
 
-/// Horizontal sub-tabs inside Game Settings -> OptiScaler & Frame Gen.
-pub(crate) const GAME_UPSCALING_FG_TABS: &[SubTab] = &[
-    SubTab {
-        id: "optiscaler",
-        label_key: "settings.group.optiscaler",
-        icon: IconName::Scaling,
-    },
-    SubTab {
-        id: "frame-gen",
-        label_key: "settings.upscaling.tab.frame_gen",
-        icon: IconName::FastForward,
-    },
-];
-
 /// Sub-tabs for legacy test coverage of Performance section partitioning.
 #[cfg(test)]
 pub(crate) const GAME_PERFORMANCE_TABS: &[SubTab] = &[

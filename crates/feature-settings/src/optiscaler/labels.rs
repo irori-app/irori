@@ -36,7 +36,6 @@ pub(super) struct Labels {
     pub(super) open_folder: SharedString,
     pub(super) open_ini: SharedString,
     pub(super) open_fakenvapi_ini: SharedString,
-    pub(super) configure_before_install: SharedString,
     pub(super) shortcut_label: SharedString,
     pub(super) shortcut_help: SharedString,
     pub(super) shortcut_apply_all: SharedString,
@@ -106,6 +105,12 @@ pub(super) struct Labels {
     pub(super) lfx_conservative: SharedString,
     pub(super) lfx_aggressive: SharedString,
     pub(super) lfx_reflex_ids: SharedString,
+    pub(super) pipeline_heading: SharedString,
+    pub(super) applied_on_install: SharedString,
+    pub(super) changed_tip: SharedString,
+    pub(super) discard: SharedString,
+    pub(super) open_frame_gen: SharedString,
+    pub(super) reset: SharedString,
 }
 
 impl Labels {
@@ -144,7 +149,6 @@ impl Labels {
             open_folder: t("settings.optiscaler.open_folder"),
             open_ini: t("settings.optiscaler.open_ini"),
             open_fakenvapi_ini: t("settings.optiscaler.open_fakenvapi_ini"),
-            configure_before_install: t("settings.optiscaler.configure_before_install"),
             shortcut_label: t("settings.optiscaler.shortcut.label"),
             shortcut_help: t("settings.optiscaler.shortcut.help"),
             shortcut_apply_all: t("settings.optiscaler.shortcut.apply_all"),
@@ -214,6 +218,12 @@ impl Labels {
             lfx_conservative: t("settings.optiscaler.lfx.conservative"),
             lfx_aggressive: t("settings.optiscaler.lfx.aggressive"),
             lfx_reflex_ids: t("settings.optiscaler.lfx.reflex_ids"),
+            pipeline_heading: t("settings.optiscaler.pipeline.heading"),
+            applied_on_install: t("settings.optiscaler.pipeline.applied_on_install"),
+            changed_tip: t("settings.optiscaler.pipeline.changed_tip"),
+            discard: t("settings.optiscaler.discard"),
+            open_frame_gen: t("settings.optiscaler.open_frame_gen"),
+            reset: t("settings.framegen.reset"),
         }
     }
 }
@@ -239,61 +249,62 @@ pub(super) fn upscaler_label(choice: UpscalerChoice, labels: &Labels) -> SharedS
     }
 }
 
-pub(super) fn dx12_upscaler_items(labels: &Labels) -> Vec<ChoiceItem> {
-    UpscalerChoice::ALL_DX12
-        .iter()
-        .map(|&c| {
-            ChoiceItem::new(
-                SharedString::new_static(c.as_ini_value()),
-                upscaler_label(c, labels),
-            )
-        })
-        .collect()
+pub(super) fn fg_input_label(choice: FgInput, labels: &Labels) -> SharedString {
+    match choice {
+        FgInput::Auto => labels.fg_auto.clone(),
+        FgInput::NoFg => labels.fg_nofg.clone(),
+        FgInput::Dlssg => labels.fg_dlssg.clone(),
+        FgInput::FsrFg => labels.fg_fsrfg.clone(),
+        FgInput::XeFg => labels.fg_xefg.clone(),
+        FgInput::Nukems => labels.fg_nukems.clone(),
+    }
 }
 
-pub(super) fn dx11_upscaler_items(labels: &Labels) -> Vec<ChoiceItem> {
-    UpscalerChoice::ALL_DX11_VK
-        .iter()
-        .map(|&c| {
-            ChoiceItem::new(
-                SharedString::new_static(c.as_ini_value()),
-                upscaler_label(c, labels),
-            )
-        })
-        .collect()
+pub(super) fn fg_output_label(choice: FgOutput, labels: &Labels) -> SharedString {
+    match choice {
+        FgOutput::Auto => labels.fg_auto.clone(),
+        FgOutput::NoFg => labels.fg_nofg.clone(),
+        FgOutput::OptiFg => labels.fg_optifg.clone(),
+        FgOutput::FsrFg => labels.fg_fsrfg.clone(),
+        FgOutput::Nukems => labels.fg_nukems.clone(),
+    }
 }
 
-pub(super) fn fg_input_items(labels: &Labels) -> Vec<ChoiceItem> {
-    FgInput::ALL
-        .iter()
-        .map(|&c| {
-            let label = match c {
-                FgInput::Auto => labels.fg_auto.clone(),
-                FgInput::NoFg => labels.fg_nofg.clone(),
-                FgInput::Dlssg => labels.fg_dlssg.clone(),
-                FgInput::FsrFg => labels.fg_fsrfg.clone(),
-                FgInput::XeFg => labels.fg_xefg.clone(),
-                FgInput::Nukems => labels.fg_nukems.clone(),
-            };
-            ChoiceItem::new(SharedString::new_static(c.as_ini_value()), label)
-        })
-        .collect()
+pub(crate) fn fg_output_display(choice: FgOutput) -> SharedString {
+    match choice {
+        FgOutput::Auto => t("settings.optiscaler.fg.auto"),
+        FgOutput::NoFg => t("settings.optiscaler.fg.nofg"),
+        FgOutput::OptiFg => t("settings.optiscaler.fg.optifg"),
+        FgOutput::FsrFg => t("settings.optiscaler.fg.fsrfg"),
+        FgOutput::Nukems => t("settings.optiscaler.fg.nukems"),
+    }
 }
 
-pub(super) fn fg_output_items(labels: &Labels) -> Vec<ChoiceItem> {
-    FgOutput::ALL
-        .iter()
-        .map(|&c| {
-            let label = match c {
-                FgOutput::Auto => labels.fg_auto.clone(),
-                FgOutput::NoFg => labels.fg_nofg.clone(),
-                FgOutput::OptiFg => labels.fg_optifg.clone(),
-                FgOutput::FsrFg => labels.fg_fsrfg.clone(),
-                FgOutput::Nukems => labels.fg_nukems.clone(),
-            };
-            ChoiceItem::new(SharedString::new_static(c.as_ini_value()), label)
-        })
-        .collect()
+pub(super) fn fsr4_mode_label(mode: Fsr4GpuMode, labels: &Labels) -> SharedString {
+    match mode {
+        Fsr4GpuMode::Auto => labels.tri_auto.clone(),
+        Fsr4GpuMode::Fp8 => labels.fsr4_mode_fp8.clone(),
+        Fsr4GpuMode::Int8 => labels.fsr4_mode_int8.clone(),
+        Fsr4GpuMode::Int8Lite => labels.fsr4_mode_lite.clone(),
+    }
+}
+
+pub(super) fn low_latency_label(output: LowLatencyOutput, labels: &Labels) -> SharedString {
+    match output {
+        LowLatencyOutput::Auto => labels.tri_auto.clone(),
+        LowLatencyOutput::AntiLagVk => labels.ll_antilag_vk.clone(),
+        LowLatencyOutput::AntiLag2 => labels.ll_antilag2.clone(),
+        LowLatencyOutput::LatencyFlex => labels.ll_lfx.clone(),
+        LowLatencyOutput::XeLL => labels.ll_xell.clone(),
+    }
+}
+
+pub(super) fn reflex_label(force_reflex: u8, labels: &Labels) -> SharedString {
+    match force_reflex {
+        1 => labels.reflex_disable.clone(),
+        2 => labels.reflex_enable.clone(),
+        _ => labels.reflex_follow.clone(),
+    }
 }
 
 /// Heuristic check for auto-detected executables that are typically launcher
@@ -348,8 +359,12 @@ pub(super) fn shorten_home(path: &str) -> String {
     path.to_string()
 }
 
-/// Compact 1-line summary shown next to the pre-install disclosure toggle.
-pub(super) fn pre_install_summary(config: &OptiscalerConfig, labels: &Labels) -> SharedString {
+/// Compact 1-line summary shown next to the `Setup & integration` disclosure.
+pub(crate) fn setup_summary(
+    config: &OptiscalerConfig,
+    global_shortcut: Option<&str>,
+    labels: &Labels,
+) -> SharedString {
     let ch = match config.channel {
         OptiscalerChannel::Stable => labels.channel_stable.as_ref(),
         OptiscalerChannel::Nightly => labels.channel_nightly.as_ref(),
@@ -359,27 +374,20 @@ pub(super) fn pre_install_summary(config: &OptiscalerConfig, labels: &Labels) ->
         GpuDriverMode::Nvidia => labels.driver_nvidia.as_ref(),
     };
     let proxy = config.proxy_dll.file_name();
-    if config.gpu_driver == GpuDriverMode::Nvidia {
-        return format!("{ch} · {drv} · {proxy}").into();
-    }
-    let ll = match config.effective_low_latency() {
-        LowLatencyOutput::Auto => {
-            if cfg!(target_os = "linux") {
-                if host_has_amd_gpu() {
-                    labels.ll_hint_auto_vk.as_ref()
-                } else {
-                    labels.tri_auto.as_ref()
-                }
-            } else {
-                labels.ll_hint_auto_al2.as_ref()
-            }
-        }
-        LowLatencyOutput::AntiLagVk => labels.ll_antilag_vk.as_ref(),
-        LowLatencyOutput::AntiLag2 => labels.ll_antilag2.as_ref(),
-        LowLatencyOutput::LatencyFlex => labels.ll_lfx.as_ref(),
-        LowLatencyOutput::XeLL => labels.ll_xell.as_ref(),
+    let key = match config.shortcut_key.as_deref().or(global_shortcut) {
+        Some(k) if !k.is_empty() => vk_display_name(k).into_owned(),
+        _ => t("settings.optiscaler.shortcut.default_insert").to_string(),
     };
-    format!("{ch} · {drv} · {proxy} · {ll}").into()
+    let mut parts = vec![
+        ch.to_string(),
+        drv.to_string(),
+        proxy.to_string(),
+        key.to_string(),
+    ];
+    if config.enable_optipatcher {
+        parts.push(labels.optipatcher_label.to_string());
+    }
+    parts.join(" · ").into()
 }
 
 /// Summary text under the not-installed OptiScaler row, interpolating the
@@ -481,19 +489,49 @@ pub(crate) fn target_parts(
     Some((program, folder, looks_like_helper_exe(exe)))
 }
 
+/// Count how many settings (or target executable) differ from the currently
+/// installed manifest.
+pub(crate) fn pending_change_count(
+    status: &OptiscalerStatus,
+    config: &OptiscalerConfig,
+    chosen_exe: Option<&Path>,
+) -> usize {
+    let Some(manifest) = &status.manifest else {
+        return 0;
+    };
+    let mut count = usize::from(chosen_exe.is_some_and(|exe| exe != manifest.exe.as_path()));
+    if let Some(inst) = status.installed_config() {
+        count += usize::from(inst.channel != config.channel);
+        count += usize::from(inst.gpu_driver != config.gpu_driver);
+        count += usize::from(inst.proxy_dll != config.proxy_dll);
+        count += usize::from(inst.enable_optipatcher != config.enable_optipatcher);
+        count += usize::from(inst.shortcut_key != config.shortcut_key);
+        count += usize::from(inst.dx12_upscaler != config.dx12_upscaler);
+        count += usize::from(inst.dx11_upscaler != config.dx11_upscaler);
+        count += usize::from(inst.effective_fsr4_mode() != config.effective_fsr4_mode());
+        count += usize::from(inst.fsr4_upgrade != config.fsr4_upgrade);
+        count += usize::from(inst.spoof_dxgi != config.spoof_dxgi);
+        count += usize::from(inst.fg_input != config.fg_input);
+        count += usize::from(inst.fg_output != config.fg_output);
+        count += usize::from(inst.streamline_spoofing != config.streamline_spoofing);
+        count += usize::from(inst.force_mlfg_rdna3 != config.force_mlfg_rdna3);
+        count += usize::from(inst.effective_low_latency() != config.effective_low_latency());
+        count += usize::from(inst.latency_flex_mode != config.latency_flex_mode);
+        count += usize::from(inst.force_reflex != config.force_reflex);
+        if count == 0 && inst != config {
+            count = 1;
+        }
+    }
+    count
+}
+
 /// Whether the user changed options or chose another executable compared to
 /// the currently installed manifest.
+#[cfg(test)]
 pub(crate) fn has_pending_changes(
     status: &OptiscalerStatus,
     config: &OptiscalerConfig,
     chosen_exe: Option<&Path>,
 ) -> bool {
-    let Some(manifest) = &status.manifest else {
-        return false;
-    };
-    let config_changed = status
-        .installed_config()
-        .is_some_and(|installed| installed != config);
-    let exe_changed = chosen_exe.is_some_and(|exe| exe != manifest.exe.as_path());
-    config_changed || exe_changed
+    pending_change_count(status, config, chosen_exe) > 0
 }

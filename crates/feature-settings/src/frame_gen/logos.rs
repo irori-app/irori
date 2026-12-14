@@ -6,7 +6,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use gpui_kit::{App, Image, ImageFormat, IntoElement, Styled as _, Window, img, rems};
+use gpui_kit::{App, Image, ImageFormat, IntoElement, Styled as _, Window, img};
 
 /// LSFG-VK golden pixel-art rubber duck logo.
 const SVG_LSFG: &[u8] =
@@ -84,6 +84,6 @@ pub(crate) fn drop_cached_logos(window: &mut Window, cx: &mut App) {
     }
 }
 
-pub(super) fn logo_img(image: Arc<Image>) -> impl IntoElement {
-    img(image).size(rems(1.05)).flex_shrink_0()
+pub(super) fn logo_img_sized(image: Arc<Image>, size: gpui_kit::Rems) -> impl IntoElement {
+    img(image).size(size).flex_shrink_0()
 }
