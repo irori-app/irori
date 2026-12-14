@@ -102,12 +102,18 @@ impl AppearancePreview {
     fn games(cx: &App) -> Vec<Arc<GameInfo>> {
         let b = backend(cx);
         let mut games = b.recent_games(false);
-        let library = models(cx).library.read(cx).snapshot.clone();
-        for game in library.games.iter() {
+        let (snapshot, user) = {
+            let lib = models(cx).library.read(cx);
+            (lib.snapshot.clone(), lib.user.clone())
+        };
+        for game in snapshot.games.iter() {
             if games.len() >= PREVIEW_COVERS_WIDE {
                 break;
             }
-            if game.cover_art().is_some() && !games.iter().any(|g| g.id() == game.id()) {
+            if !user.hidden.contains(&game.id().key())
+                && game.cover_art().is_some()
+                && !games.iter().any(|g| g.id() == game.id())
+            {
                 games.push(game.clone());
             }
         }

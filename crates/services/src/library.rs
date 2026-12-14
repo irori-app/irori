@@ -506,13 +506,14 @@ impl Backend {
         self.store(id.runner)?.game(&id.app_name)
     }
 
-    /// Recently played games that still exist, most recent first.
+    /// Recently played games that still exist and are not hidden, most recent first.
     pub fn recent_games(&self, installed_only: bool) -> Vec<Arc<GameInfo>> {
         let lib = self.library();
         let user = self.userdata.snapshot();
         let max = self.settings.app().max_recent_games.max(1) as usize;
         user.recent_keys()
             .iter()
+            .filter(|key| !user.hidden.contains(*key))
             .filter_map(|key| {
                 let (runner, app) = key.split_once(':')?;
                 lib.get(&GameId::new(Runner::from_id(runner)?, app))
