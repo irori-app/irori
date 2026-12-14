@@ -33,6 +33,7 @@ mod redist;
 mod saves;
 mod view;
 mod wine;
+mod wishlist;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -458,31 +459,7 @@ impl Store for GogStore {
         if self.user().is_none() {
             return Ok(Vec::new());
         }
-        let creds = self.auth.credentials().await?;
-        let resp: serde_json::Value = irori_core::http::client()
-            .get("https://embed.gog.com/user/wishlist.json")
-            .bearer_auth(&creds.access_token)
-            .timeout(std::time::Duration::from_secs(12))
-            .send()
-            .await
-            .map_err(|e| anyhow::anyhow!("GOG wishlist request failed: {}", e.without_url()))?
-            .error_for_status()
-            .map_err(|e| anyhow::anyhow!("GOG wishlist refused: {}", e.without_url()))?
-            .json()
-            .await
-            .context("parsing GOG wishlist JSON")?;
-        let mut ids: Vec<String> = resp
-            .get("wishlist")
-            .and_then(|v| v.as_object())
-            .map(|m| {
-                m.iter()
-                    .filter(|(_, on)| on.as_bool().unwrap_or(false))
-                    .map(|(id, _)| id.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
-        ids.sort();
-        Ok(ids)
+        wishlist::fetch_ids(&self.auth).await
     }
 
     fn login_flow(&self) -> LoginFlow {
