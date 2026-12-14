@@ -1569,5 +1569,16 @@
   "library.scores.load_any_other_estimated": "Carregar pontuações em falta ({count} jogos, ~{minutes} min)",
   "library.scores.loading_any_progress": "A carregar pontuações ({fetched} / {total})",
   "library.look.focus_sidebar_covers": "Capas",
-  "library.look.focus_sidebar_rows": "Linhas"
+  "library.look.focus_sidebar_rows": "Linhas",
+  "library.achievements.status.in_progress": "Em progresso",
+  "library.achievements.status.mastered": "Dominado",
+  "library.achievements.status.not_started": "Não iniciado",
+  "library.achievements.status.perfect": "Perfeito",
+  "library.filters.has_achievements": "Tem conquistas",
+  "library.filters.section.achievements": "Conquistas",
+  "library.smart.has_achievements_hint": "Jogos com conquistas registadas",
+  "library.smart.ra_supported_hint": "Jogos emulados em sistemas suportados pelo RetroAchievements",
+  "library.smart.rule.achievement_status": "Estado das conquistas",
+  "library.smart.rule.has_achievements": "Tem conquistas",
+  "library.smart.rule.ra_supported": "Suportado pelo RetroAchievements"
 }

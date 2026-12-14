@@ -2,12 +2,13 @@
 //! (`retroachievements.org/API`) and the "connect" login emulators use.
 //!
 //! * [`Client`]: the account behind a username and Web API key, a console's
-//!   games with their ROM hashes, and a game's achievements with the
-//!   player's progress; [`Client::connect_login`] turns a password into the
-//!   token emulators sign in with.
+//!   games with their ROM hashes, a game's achievements with the player's
+//!   progress, batch completion/recent-unlock queries, and
+//!   [`Client::connect_login`] for the token emulators sign in with.
 //! * [`hash`]: the hash RetroAchievements identifies a game file by, the
-//!   same one its emulators compute (rcheevos), for the systems where it is
-//!   a matter of reading the file.
+//!   same one its emulators compute (rcheevos), including streaming `.zip`/`.7z`
+//!   cartridge archives, GameCube `.iso`/`.rvz`, Dreamcast `.gdi`/`.chd`,
+//!   `.cso`/`.pbp` compressed discs, and Nintendo 3DS NCCH images.
 //! * [`console_for`]: RetroAchievements' console id and hash method for a
 //!   system id.
 //!
@@ -20,15 +21,21 @@
 #![forbid(unsafe_code)]
 
 mod api;
+mod archive_rom;
 mod consoles;
+pub mod cso_pbp;
 mod disc;
+mod dreamcast;
+mod gamecube;
 pub mod hash;
 pub mod model;
+mod n3ds;
 
 pub use api::{Client, Credentials, Endpoints, RaError, SITE_BASE};
 pub use consoles::{Console, console_for};
 pub use model::{
-    ConnectLogin, GameEntry, GameProgress, RaAchievement, UserProfile, badge_url, locked_badge_url,
+    CompletionProgressEntry, CompletionProgressPage, ConnectLogin, GameEntry, GameProgress,
+    RaAchievement, RecentAchievement, UserProfile, badge_url, locked_badge_url,
 };
 
 /// Where a user finds their Web API key (signed in on the site).

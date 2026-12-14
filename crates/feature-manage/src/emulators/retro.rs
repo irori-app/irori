@@ -127,6 +127,7 @@ pub struct RetroView {
     pub(super) api_key: Entity<InputState>,
     pub(super) password: Entity<InputState>,
     pub(super) hardcore: bool,
+    pub(super) suppress_osd: bool,
     pub(super) signing_in: bool,
     pub(super) signing_out: bool,
     pub(super) signing_emulators: bool,
@@ -190,6 +191,7 @@ impl RetroView {
                 .placeholder(t("manage.retro.password"))
         });
         let accounts = models(cx).accounts.clone();
+        let settings = models(cx).settings.clone();
         let ops = engine_ops(cx);
         let openable = open::openable(cx);
         let mut subscriptions = vec![
@@ -197,6 +199,13 @@ impl RetroView {
                 let now = current_account(cx);
                 if now != this.account {
                     this.account = now;
+                    cx.notify();
+                }
+            }),
+            cx.observe(&settings, |this, _, cx| {
+                let now = backend(cx).settings.app().suppress_emulator_ra_osd;
+                if now != this.suppress_osd {
+                    this.suppress_osd = now;
                     cx.notify();
                 }
             }),
@@ -224,6 +233,7 @@ impl RetroView {
             api_key,
             password,
             hardcore: false,
+            suppress_osd: backend(cx).settings.app().suppress_emulator_ra_osd,
             signing_in: false,
             signing_out: false,
             signing_emulators: false,
@@ -318,6 +328,17 @@ impl RetroView {
         .detach();
     }
 
+    pub(super) fn set_suppress_osd(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.suppress_osd == on {
+            return;
+        }
+        self.suppress_osd = on;
+        backend(cx)
+            .settings
+            .update_app(|s| s.suppress_emulator_ra_osd = on);
+        cx.notify();
+    }
+
     pub(super) fn sign_in_emulators(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(username) = self.account.clone() else {
             return;
@@ -335,8 +356,11 @@ impl RetroView {
         self.emulator_error = None;
         cx.notify();
         let hardcore = self.hardcore;
+        let options = cheevos::SignInOptions {
+            suppress_osd: self.suppress_osd,
+        };
         let task = irori_ui::run(cx, async move {
-            retro::sign_in_emulators(&username, &password, hardcore).await
+            retro::sign_in_emulators_with_options(&username, &password, hardcore, options).await
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;

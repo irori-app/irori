@@ -1,7 +1,8 @@
 //! The hash RetroAchievements identifies a game file by: an MD5 over what
 //! rcheevos (the library its emulators share) reads for the game's system.
-//! A file whose system has no [`Method`] here, or a compressed image Irori
-//! can't read (CHD, CSO, PBP), has no hash and so no achievements.
+//! Supports uncompressed ROMs, `.zip`/`.7z` cartridge archives, GameCube
+//! `.iso`/`.gcm`/`.rvz`, Dreamcast `.gdi`/`.chd`, `.cso`/`.pbp` compressed
+//! discs, and decrypted Nintendo 3DS NCCH images.
 //!
 //! Hashing is blocking file I/O: callers run it off the async runtime.
 
@@ -12,15 +13,22 @@ use std::path::Path;
 use anyhow::{Context as _, Result, bail};
 use md5::{Digest as _, Md5};
 
+use crate::archive_rom;
+use crate::cso_pbp;
 use crate::disc::extension;
 pub use crate::disc::{SECTOR, SectorSource, Track};
+use crate::dreamcast;
+use crate::gamecube;
+use crate::n3ds;
 
 /// Largest cartridge read whole; anything bigger is not a cartridge.
-const MAX_CART: u64 = 64 * 1024 * 1024;
-/// Largest Nintendo DS code read (rcheevos' own limit).
+pub(crate) const MAX_CART: u64 = 64 * 1024 * 1024;
+/// Largest Nintendo DS/DSi code read (rcheevos' own limit).
 const MAX_NDS_CODE: u64 = 16 * 1024 * 1024;
 /// Bytes of a Nintendo DS icon.
 const NDS_ICON: usize = 0xA00;
+/// Largest 3DO or Neo Geo CD executable hashed from a disc.
+const MAX_DISC_EXEC: usize = 64 * 1024 * 1024;
 
 /// How a system's games are hashed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +49,14 @@ pub enum Method {
     PcEngine,
     /// The header, ARM9 and ARM7 code and the icon.
     NintendoDs,
+    /// Nintendo DSi: DS hash plus DSi ARM9i and ARM7i code.
+    Dsi,
+    /// Nintendo 3DS decrypted NCCH header, ExHeader, and ExeFS `.code`.
+    Nintendo3ds,
+    /// GameCube boot header, apploader, and `main.dol` segments (`.iso`/`.gcm`/`.rvz`).
+    GameCube,
+    /// Dreamcast `IP.BIN` header and boot executable (`1ST_READ.BIN`).
+    Dreamcast,
     /// The boot program's name and contents (from `SYSTEM.CNF`).
     PlayStation,
     /// The boot program's name and contents (`BOOT2` in `SYSTEM.CNF`).
@@ -49,6 +65,10 @@ pub enum Method {
     Psp,
     /// The first 512 bytes of the data track.
     SegaCd,
+    /// 3DO Opera volume header (132 bytes) and `LaunchMe` executable.
+    ThreeDo,
+    /// Neo Geo CD `.PRG` files listed in `IPL.TXT`.
+    NeoGeoCd,
     /// The file name without its extension (MAME's set name).
     Arcade,
 }
@@ -58,7 +78,13 @@ impl Method {
     pub fn is_disc(self) -> bool {
         matches!(
             self,
-            Self::PlayStation | Self::PlayStation2 | Self::Psp | Self::SegaCd
+            Self::PlayStation
+                | Self::PlayStation2
+                | Self::Psp
+                | Self::SegaCd
+                | Self::Dreamcast
+                | Self::ThreeDo
+                | Self::NeoGeoCd
         )
     }
 }
@@ -71,6 +97,9 @@ pub fn hash_disc(method: Method, track: &mut Track) -> Result<String> {
         Method::PlayStation2 => playstation_track(track, "BOOT2", "cdrom0:", None)?,
         Method::Psp => psp_track(track)?,
         Method::SegaCd => sega_cd_track(track)?,
+        Method::Dreamcast => dreamcast::hash_track(track)?,
+        Method::ThreeDo => three_do_track(track)?,
+        Method::NeoGeoCd => neogeo_cd_track(track)?,
         _ => bail!("this system is not hashed as a disc image"),
     };
     Ok(hex(&digest))
@@ -78,6 +107,11 @@ pub fn hash_disc(method: Method, track: &mut Track) -> Result<String> {
 
 /// The RetroAchievements hash (lower-case hex MD5) of a game file.
 pub fn hash_file(method: Method, path: &Path) -> Result<String> {
+    let ext = extension(path);
+    if archive_rom::supports_archive(method) && archive_rom::is_archive_ext(&ext) {
+        let digest = archive_rom::hash_archive(method, path)?;
+        return Ok(hex(&digest));
+    }
     let digest = match method {
         Method::Whole => whole(path, 0)?,
         Method::Nes => {
@@ -107,15 +141,25 @@ pub fn hash_file(method: Method, path: &Path) -> Result<String> {
         }
         Method::Atari7800 => {
             let head = head::<10>(path)?;
-            let skip = if &head[1..10] == b"ATARI7800" { 128 } else { 0 };
+            let skip = if head.get(1..10) == Some(b"ATARI7800".as_slice()) {
+                128
+            } else {
+                0
+            };
             whole(path, skip)?
         }
         Method::N64 => n64(path)?,
         Method::NintendoDs => nds(path)?,
+        Method::Dsi => dsi(path)?,
+        Method::Nintendo3ds => n3ds::hash_3ds(path)?,
+        Method::GameCube => gamecube::hash_gamecube(path)?,
+        Method::Dreamcast => dreamcast::hash_dreamcast(path)?,
         Method::PlayStation => playstation(path, "BOOT", "cdrom:", Some("PSX.EXE"))?,
         Method::PlayStation2 => playstation(path, "BOOT2", "cdrom0:", None)?,
         Method::Psp => psp(path)?,
         Method::SegaCd => sega_cd(path)?,
+        Method::ThreeDo => three_do(path)?,
+        Method::NeoGeoCd => neogeo_cd(path)?,
         Method::Arcade => {
             let stem = path
                 .file_stem()
@@ -149,7 +193,10 @@ fn head<const N: usize>(path: &Path) -> Result<[u8; N]> {
     let mut f = open(path)?;
     let mut got = 0;
     while got < N {
-        let n = f.read(&mut buf[got..])?;
+        let Some(dst) = buf.get_mut(got..) else {
+            break;
+        };
+        let n = f.read(dst)?;
         if n == 0 {
             break;
         }
@@ -173,7 +220,9 @@ fn whole(path: &Path, skip: u64) -> Result<Vec<u8>> {
         if n == 0 {
             break;
         }
-        h.update(&buf[..n]);
+        if let Some(chunk) = buf.get(..n) {
+            h.update(chunk);
+        }
     }
     Ok(h.finalize().to_vec())
 }
@@ -205,37 +254,84 @@ fn n64(path: &Path) -> Result<Vec<u8>> {
 
 fn nds(path: &Path) -> Result<Vec<u8>> {
     let mut f = open(path)?;
+    hash_nds_reader(&mut f)
+}
+
+fn dsi(path: &Path) -> Result<Vec<u8>> {
+    let mut f = open(path)?;
+    hash_dsi_reader(&mut f)
+}
+
+pub(crate) fn hash_nds_reader<R: Read + Seek>(f: &mut R) -> Result<Vec<u8>> {
+    hash_nds_or_dsi(f, false)
+}
+
+pub(crate) fn hash_dsi_reader<R: Read + Seek>(f: &mut R) -> Result<Vec<u8>> {
+    hash_nds_or_dsi(f, true)
+}
+
+fn hash_nds_or_dsi<R: Read + Seek>(f: &mut R, include_dsi: bool) -> Result<Vec<u8>> {
     let mut header = [0u8; 0x200];
+    f.seek(SeekFrom::Start(0))?;
     f.read_exact(&mut header)
         .context("the file is too short for a Nintendo DS game")?;
     let mut base = 0u64;
     // SuperCard images carry a 512-byte loader before the game.
-    if header[..4] == [0x2e, 0, 0, 0xea] && header[0xb0..0xb4] == [0x44, 0x46, 0x96, 0] {
+    if header.get(..4) == Some([0x2e, 0, 0, 0xea].as_slice())
+        && header.get(0xb0..0xb4) == Some([0x44, 0x46, 0x96, 0].as_slice())
+    {
         base = 0x200;
         f.seek(SeekFrom::Start(base))?;
         f.read_exact(&mut header)?;
     }
-    let word =
-        |at: usize| u32::from_le_bytes(header[at..at + 4].try_into().expect("4 bytes")) as u64;
-    let (arm9_at, arm9_len) = (word(0x20), word(0x2c));
-    let (arm7_at, arm7_len) = (word(0x30), word(0x3c));
-    let icon_at = word(0x68);
-    if arm9_len + arm7_len > MAX_NDS_CODE {
+    let word = |at: usize| -> Result<u64> {
+        let bytes: [u8; 4] = header
+            .get(at..at + 4)
+            .context("short Nintendo DS header")?
+            .try_into()
+            .context("4-byte u32")?;
+        Ok(u64::from(u32::from_le_bytes(bytes)))
+    };
+    let (arm9_at, arm9_len) = (word(0x20)?, word(0x2c)?);
+    let (arm7_at, arm7_len) = (word(0x30)?, word(0x3c)?);
+    let icon_at = word(0x68)?;
+    if arm9_len.saturating_add(arm7_len) > MAX_NDS_CODE {
         bail!("the Nintendo DS game's code is larger than expected");
     }
     let mut h = Md5::new();
-    h.update(&header[..0x160]);
-    let mut part = |at: u64, len: usize| -> Result<()> {
+    if let Some(head_slice) = header.get(..0x160) {
+        h.update(head_slice);
+    }
+    let mut part = |h: &mut Md5, at: u64, len: usize| -> Result<()> {
         let mut buf = vec![0u8; len];
-        f.seek(SeekFrom::Start(base + at))?;
+        f.seek(SeekFrom::Start(base.saturating_add(at)))?;
         f.read_exact(&mut buf)
             .context("the Nintendo DS game is cut off")?;
         h.update(&buf);
         Ok(())
     };
-    part(arm9_at, arm9_len as usize)?;
-    part(arm7_at, arm7_len as usize)?;
-    part(icon_at, NDS_ICON)?;
+    part(&mut h, arm9_at, arm9_len as usize)?;
+    part(&mut h, arm7_at, arm7_len as usize)?;
+    if icon_at > 0 {
+        part(&mut h, icon_at, NDS_ICON)?;
+    } else {
+        h.update([0u8; NDS_ICON]);
+    }
+
+    // DSi-enhanced / DSi-exclusive titles carry unitcode bit 1 (0x02) at 0x12.
+    if include_dsi && (header[0x12] & 0x02) != 0 {
+        let (arm9i_at, arm9i_len) = (word(0x1c0)?, word(0x1cc)?);
+        let (arm7i_at, arm7i_len) = (word(0x1d0)?, word(0x1dc)?);
+        if arm9i_len.saturating_add(arm7i_len) > MAX_NDS_CODE {
+            bail!("the Nintendo DSi game's code is larger than expected");
+        }
+        if arm9i_len > 0 {
+            part(&mut h, arm9i_at, arm9i_len as usize)?;
+        }
+        if arm7i_len > 0 {
+            part(&mut h, arm7i_at, arm7i_len as usize)?;
+        }
+    }
     Ok(h.finalize().to_vec())
 }
 
@@ -248,12 +344,14 @@ pub(crate) fn boot_program(cnf: &str, key: &str, device: &str) -> Option<String>
         // "BOOT" must not match "BOOT2".
         let rest = rest.trim_start();
         let rest = rest.strip_prefix('=')?.trim_start();
-        let rest =
-            if rest.len() >= device.len() && rest[..device.len()].eq_ignore_ascii_case(device) {
-                &rest[device.len()..]
-            } else {
-                rest
-            };
+        let rest = if rest
+            .get(..device.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(device))
+        {
+            rest.get(device.len()..).unwrap_or(rest)
+        } else {
+            rest
+        };
         let rest = rest.trim_start_matches(['\\', '/']);
         let name: String = rest
             .chars()
@@ -264,7 +362,11 @@ pub(crate) fn boot_program(cnf: &str, key: &str, device: &str) -> Option<String>
 }
 
 fn playstation(path: &Path, key: &str, device: &str, fallback: Option<&str>) -> Result<Vec<u8>> {
-    let mut track = open_disc(path)?;
+    let mut track = if key == "BOOT" && extension(path) == "pbp" {
+        cso_pbp::open_pbp_ps1(path)?
+    } else {
+        open_disc(path)?
+    };
     playstation_track(&mut track, key, device, fallback)
 }
 
@@ -294,7 +396,7 @@ fn playstation_track(
                 .and_then(|b| b.try_into().ok())
                 .map(u32::from_le_bytes)
                 .context("short PS-X EXE header")?;
-            len = exe_len + 2048;
+            len = exe_len.saturating_add(2048);
         }
     }
     let mut h = Md5::new();
@@ -304,6 +406,9 @@ fn playstation_track(
 }
 
 fn psp(path: &Path) -> Result<Vec<u8>> {
+    if extension(path) == "pbp" {
+        return cso_pbp::hash_psp_pbp(path);
+    }
     let mut track = open_disc(path)?;
     psp_track(&mut track)
 }
@@ -331,12 +436,126 @@ fn sega_cd_track(track: &mut Track) -> Result<Vec<u8>> {
     {
         bail!("the disc is not a Sega CD or Saturn game");
     }
-    Ok(Md5::digest(&first[..512]).to_vec())
+    let head512 = first.get(..512).context("short Sega disc sector")?;
+    Ok(Md5::digest(head512).to_vec())
+}
+
+fn three_do(path: &Path) -> Result<Vec<u8>> {
+    let mut track = open_disc(path)?;
+    three_do_track(&mut track)
+}
+
+/// rcheevos 3DO hash: 132-byte Opera volume header + `LaunchMe` executable.
+fn three_do_track(track: &mut Track) -> Result<Vec<u8>> {
+    let sec0 = track.sector(0)?;
+    if sec0.get(..7) != Some(&[0x01, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x01]) {
+        bail!("the disc is not a 3DO Opera filesystem image");
+    }
+    let vol_header = sec0.get(..132).context("3DO volume header truncated")?;
+    let root_block_count = be32(&sec0, 92)?.clamp(1, 64);
+    let root_lba = be32(&sec0, 100)?;
+
+    let mut launch_me: Option<(u32, u32)> = None;
+    let mut block_lba = root_lba;
+    for _ in 0..root_block_count {
+        let dir = track.sector(block_lba)?;
+        let next_rel = be32(&dir, 0)? as i32;
+        let first_free = (be32(&dir, 12)? as usize).min(SECTOR);
+        let mut at = (be32(&dir, 16)? as usize).min(first_free);
+        while at + 72 <= first_free {
+            let byte_count = be32(&dir, at + 16)?;
+            let name_slice = dir.get(at + 32..at + 64).context("3DO entry name")?;
+            let end = name_slice.iter().position(|&b| b == 0).unwrap_or(32);
+            let name = String::from_utf8_lossy(name_slice.get(..end).unwrap_or_default());
+            let last_copy = be32(&dir, at + 64)?;
+            let copies = last_copy.saturating_add(1) as usize;
+            let entry_len = 68usize.saturating_add(copies.saturating_mul(4));
+            if at + entry_len > first_free {
+                break;
+            }
+            if name.eq_ignore_ascii_case("LaunchMe") {
+                let first_block = be32(&dir, at + 68)?;
+                launch_me = Some((first_block, byte_count));
+                break;
+            }
+            at += entry_len;
+        }
+        if launch_me.is_some() || next_rel < 0 {
+            break;
+        }
+        block_lba = root_lba.saturating_add(next_rel as u32);
+    }
+
+    let (exec_lba, exec_size) = launch_me.context("3DO disc has no LaunchMe executable")?;
+    let exec_size = exec_size as usize;
+    if exec_size == 0 || exec_size > MAX_DISC_EXEC {
+        bail!("3DO LaunchMe size ({exec_size}) out of bounds");
+    }
+    let mut h = Md5::new();
+    h.update(vol_header);
+    h.update(track.read(exec_lba, exec_size)?);
+    Ok(h.finalize().to_vec())
+}
+
+fn neogeo_cd(path: &Path) -> Result<Vec<u8>> {
+    let mut track = open_disc(path)?;
+    neogeo_cd_track(&mut track)
+}
+
+/// rcheevos Neo Geo CD hash: every `.PRG` file referenced in `IPL.TXT`, in order.
+fn neogeo_cd_track(track: &mut Track) -> Result<Vec<u8>> {
+    let (ipl_lba, ipl_len) = track
+        .find("IPL.TXT")?
+        .context("Neo Geo CD disc has no IPL.TXT")?;
+    let ipl_bytes = track.read(ipl_lba, (ipl_len as usize).min(64 * 1024))?;
+    let ipl_text = String::from_utf8_lossy(&ipl_bytes);
+    let mut h = Md5::new();
+    let mut hashed_any = false;
+    let mut total_bytes = 0usize;
+
+    for raw_line in ipl_text.lines() {
+        let line = raw_line.trim().trim_end_matches('\u{1a}');
+        if line.is_empty() {
+            continue;
+        }
+        let filename = line.split(',').next().unwrap_or_default().trim();
+        let is_prg = filename
+            .rsplit_once('.')
+            .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("prg"));
+        if !is_prg {
+            continue;
+        }
+        let (lba, len) = track
+            .find(filename)?
+            .with_context(|| format!("Neo Geo CD disc is missing {filename} named in IPL.TXT"))?;
+        let len = len as usize;
+        total_bytes = total_bytes.saturating_add(len);
+        if total_bytes > MAX_DISC_EXEC {
+            bail!("Neo Geo CD PRG files exceed size limit");
+        }
+        h.update(track.read(lba, len)?);
+        hashed_any = true;
+    }
+
+    if !hashed_any {
+        bail!("Neo Geo CD IPL.TXT listed no .PRG files");
+    }
+    Ok(h.finalize().to_vec())
+}
+
+fn be32(buf: &[u8], at: usize) -> Result<u32> {
+    let bytes: [u8; 4] = buf
+        .get(at..at + 4)
+        .with_context(|| format!("short disc record at offset {at}"))?
+        .try_into()
+        .context("4-byte u32")?;
+    Ok(u32::from_be_bytes(bytes))
 }
 
 fn open_disc(path: &Path) -> Result<Track> {
     match extension(path).as_str() {
-        "chd" | "cso" | "pbp" | "ecm" => {
+        "cso" => cso_pbp::open_cso(path),
+        "chd" | "pbp" | "ecm" => {
             bail!("Irori can't read compressed disc images for RetroAchievements")
         }
         _ => Track::open(path),
@@ -411,29 +630,97 @@ mod tests {
     }
 
     #[test]
-    fn hashes_nintendo_ds_code() {
+    fn hashes_nintendo_ds_and_dsi_code() {
         let dir = tempfile::tempdir().unwrap();
-        let mut rom = vec![0u8; 0x4000];
+        let mut rom = vec![0u8; 0x6000];
         let put = |rom: &mut Vec<u8>, at: usize, v: u32| {
             rom[at..at + 4].copy_from_slice(&v.to_le_bytes())
         };
+        rom[0x12] = 0x02; // DSi enhanced
         put(&mut rom, 0x20, 0x1000);
         put(&mut rom, 0x2c, 0x100);
         put(&mut rom, 0x30, 0x2000);
         put(&mut rom, 0x3c, 0x80);
         put(&mut rom, 0x68, 0x3000);
+        put(&mut rom, 0x1c0, 0x4000);
+        put(&mut rom, 0x1cc, 0x100);
+        put(&mut rom, 0x1d0, 0x5000);
+        put(&mut rom, 0x1dc, 0x60);
         rom[0x1000..0x1100].fill(9);
         rom[0x2000..0x2080].fill(8);
         rom[0x3000..0x3000 + NDS_ICON].fill(5);
-        let mut want = Md5::new();
-        want.update(&rom[..0x160]);
-        want.update(&rom[0x1000..0x1100]);
-        want.update(&rom[0x2000..0x2080]);
-        want.update(&rom[0x3000..0x3000 + NDS_ICON]);
+        rom[0x4000..0x4100].fill(4);
+        rom[0x5000..0x5060].fill(3);
+
+        let mut want_nds = Md5::new();
+        want_nds.update(&rom[..0x160]);
+        want_nds.update(&rom[0x1000..0x1100]);
+        want_nds.update(&rom[0x2000..0x2080]);
+        want_nds.update(&rom[0x3000..0x3000 + NDS_ICON]);
         let p = write(dir.path(), "a.nds", &rom);
         assert_eq!(
             hash_file(Method::NintendoDs, &p).unwrap(),
-            hex(&want.finalize())
+            hex(&want_nds.finalize())
+        );
+
+        let mut want_dsi = Md5::new();
+        want_dsi.update(&rom[..0x160]);
+        want_dsi.update(&rom[0x1000..0x1100]);
+        want_dsi.update(&rom[0x2000..0x2080]);
+        want_dsi.update(&rom[0x3000..0x3000 + NDS_ICON]);
+        want_dsi.update(&rom[0x4000..0x4100]);
+        want_dsi.update(&rom[0x5000..0x5060]);
+        assert_eq!(
+            hash_file(Method::Dsi, &p).unwrap(),
+            hex(&want_dsi.finalize())
+        );
+    }
+
+    #[test]
+    fn hashes_3do_and_neogeo_cd_discs() {
+        let dir = tempfile::tempdir().unwrap();
+
+        // 3DO Opera filesystem: sector 0 volume header, sector 2 root dir, sector 3 LaunchMe
+        let mut sectors = vec![[0u8; SECTOR]; 4];
+        sectors[0][..7].copy_from_slice(&[0x01, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x01]);
+        sectors[0][92..96].copy_from_slice(&1u32.to_be_bytes()); // root_block_count
+        sectors[0][100..104].copy_from_slice(&2u32.to_be_bytes()); // root_lba
+        // Root directory in sector 2: header (20 bytes) + 1 entry (72 bytes)
+        sectors[2][0..4].copy_from_slice(&(-1i32 as u32).to_be_bytes()); // next_block = -1
+        sectors[2][12..16].copy_from_slice(&(20u32 + 72).to_be_bytes()); // first_free
+        sectors[2][16..20].copy_from_slice(&20u32.to_be_bytes()); // first_entry
+        let launch_data = vec![0xD0u8; 300];
+        sectors[2][20 + 16..20 + 20].copy_from_slice(&(launch_data.len() as u32).to_be_bytes());
+        sectors[2][20 + 32..20 + 40].copy_from_slice(b"LaunchMe");
+        sectors[2][20 + 64..20 + 68].copy_from_slice(&0u32.to_be_bytes()); // last_copy_index = 0
+        sectors[2][20 + 68..20 + 72].copy_from_slice(&3u32.to_be_bytes()); // block 3
+        sectors[3][..launch_data.len()].copy_from_slice(&launch_data);
+        let p3do = write(dir.path(), "gex.iso", &sectors.concat());
+        let mut want_3do = Md5::new();
+        want_3do.update(&sectors[0][..132]);
+        want_3do.update(&launch_data);
+        assert_eq!(
+            hash_file(Method::ThreeDo, &p3do).unwrap(),
+            hex(&want_3do.finalize())
+        );
+
+        // Neo Geo CD ISO with IPL.TXT naming two PRG files and one SPR file
+        let ng_iso = iso(&[
+            (
+                "IPL.TXT",
+                b"GAME1.PRG,0,0\r\nTITLE.SPR,0,0\r\nGAME2.PRG,0,10000\r\n",
+            ),
+            ("GAME1.PRG", b"prg-one"),
+            ("TITLE.SPR", b"sprite-ignored"),
+            ("GAME2.PRG", b"prg-two"),
+        ]);
+        let png = write(dir.path(), "mslug.iso", &ng_iso);
+        let mut want_ng = Md5::new();
+        want_ng.update(b"prg-one");
+        want_ng.update(b"prg-two");
+        assert_eq!(
+            hash_file(Method::NeoGeoCd, &png).unwrap(),
+            hex(&want_ng.finalize())
         );
     }
 

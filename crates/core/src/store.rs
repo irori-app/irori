@@ -11,7 +11,10 @@ use std::sync::Arc;
 use anyhow::{Result, bail};
 use async_trait::async_trait;
 
-use crate::game::{Achievement, ExtraInfo, GameInfo, LaunchOption, UserInfo};
+use crate::game::{
+    Achievement, AchievementGameCandidate, AchievementSummary, ExtraInfo, GameInfo, LaunchOption,
+    UserInfo,
+};
 use crate::install::{
     ExtraFile, InstallInfo, InstallRequest, Outcome, ProgressSink, RemoveArgs, SyncDirection,
     UpdateRequest,
@@ -512,6 +515,27 @@ pub trait Store: Send + Sync + 'static {
     /// achievements or stores without them.
     async fn achievements(&self, _app_name: &str, _language: &str) -> Result<Vec<Achievement>> {
         Ok(Vec::new())
+    }
+
+    /// Optional batch achievement summaries for `app_names` in one (or
+    /// paginated) request, avoiding N per-game [`Store::achievements`] calls
+    /// during library scans. Returning an entry for an app marks it handled by
+    /// the batch scan; omitted apps fall back to [`Store::achievements`].
+    async fn achievement_summaries(
+        &self,
+        _app_names: &[String],
+    ) -> Result<std::collections::HashMap<String, AchievementSummary>> {
+        Ok(std::collections::HashMap::new())
+    }
+
+    /// Search cached achievement game catalogs (e.g., RetroAchievements console
+    /// game lists) by `system` and `query` for 1-click manual linking.
+    async fn search_achievement_games(
+        &self,
+        _system: &str,
+        _query: &str,
+    ) -> Vec<AchievementGameCandidate> {
+        Vec::new()
     }
 
     /// Forget cached achievement answers of a game, so the next

@@ -8,7 +8,7 @@ mod header;
 mod overview;
 mod preview;
 
-pub(crate) use achievements::filtered_achievements;
+pub(crate) use achievements::AchCache;
 pub(crate) use overview::overview_screenshots;
 
 use std::sync::Arc;

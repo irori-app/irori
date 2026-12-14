@@ -1569,5 +1569,16 @@
   "library.scores.load_any_other_estimated": "Charger les notes manquantes ({count} jeux, ~{minutes} min)",
   "library.scores.loading_any_progress": "Chargement des notes ({fetched} / {total})",
   "library.look.focus_sidebar_covers": "Jaquettes",
-  "library.look.focus_sidebar_rows": "Lignes"
+  "library.look.focus_sidebar_rows": "Lignes",
+  "library.achievements.status.in_progress": "En cours",
+  "library.achievements.status.mastered": "Maîtrisé",
+  "library.achievements.status.not_started": "Non commencé",
+  "library.achievements.status.perfect": "Parfait",
+  "library.filters.has_achievements": "Avec succès",
+  "library.filters.section.achievements": "Succès",
+  "library.smart.has_achievements_hint": "Jeux ayant des succès suivis",
+  "library.smart.ra_supported_hint": "Jeux émulés sur des systèmes compatibles RetroAchievements",
+  "library.smart.rule.achievement_status": "Statut des succès",
+  "library.smart.rule.has_achievements": "Avec succès",
+  "library.smart.rule.ra_supported": "Compatible RetroAchievements"
 }

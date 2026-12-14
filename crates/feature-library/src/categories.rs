@@ -74,6 +74,14 @@ pub fn smart_from_view(name: &str, view: &ViewFilter) -> (SmartCategory, ViewFil
     if view.offline_only {
         rules.push(Rule::Offline {});
     }
+    if view.has_achievements_only {
+        rules.push(Rule::HasAchievements {});
+    }
+    if !view.achievement_statuses.is_empty() {
+        rules.push(Rule::AchievementStatus {
+            statuses: view.achievement_statuses.clone(),
+        });
+    }
     // "Uncategorized" has no rule; the categories picked with it are its
     // alternatives, so none of the choice can come along without it.
     if view.categories.contains(&CategoryFilter::Uncategorized) {

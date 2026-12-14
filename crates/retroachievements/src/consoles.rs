@@ -30,6 +30,7 @@ pub fn console_for(system: &str) -> Option<Console> {
         "lynx" => (13, Method::Lynx),
         "ngp" => (14, Method::Whole),
         "gamegear" => (15, Method::Whole),
+        "gamecube" => (16, Method::GameCube),
         "jaguar" => (17, Method::Whole),
         "nds" => (18, Method::NintendoDs),
         "ps2" => (21, Method::PlayStation2),
@@ -43,14 +44,19 @@ pub fn console_for(system: &str) -> Option<Console> {
         "sg1000" => (33, Method::Whole),
         "amstradcpc" => (37, Method::Whole),
         "saturn" => (39, Method::SegaCd),
+        "dreamcast" => (40, Method::Dreamcast),
         "psp" => (41, Method::Psp),
+        "3do" => (43, Method::ThreeDo),
         "coleco" => (44, Method::Whole),
         "intellivision" => (45, Method::Whole),
         "vectrex" => (46, Method::Whole),
         "atari5200" => (50, Method::Whole),
         "atari7800" => (51, Method::Atari7800),
         "wonderswan" => (53, Method::Whole),
+        "neogeocd" => (56, Method::NeoGeoCd),
         "zxspectrum" => (59, Method::Whole),
+        "3ds" => (62, Method::Nintendo3ds),
+        "dsi" => (78, Method::Dsi),
         _ => return None,
     };
     Some(Console { id, method })
@@ -64,6 +70,48 @@ mod tests {
     fn maps_systems() {
         assert_eq!(console_for("psx").unwrap().id, 12);
         assert_eq!(console_for("nes").unwrap().method, Method::Nes);
+        assert_eq!(
+            console_for("gamecube"),
+            Some(Console {
+                id: 16,
+                method: Method::GameCube,
+            })
+        );
+        assert_eq!(
+            console_for("dreamcast"),
+            Some(Console {
+                id: 40,
+                method: Method::Dreamcast,
+            })
+        );
+        assert_eq!(
+            console_for("3do"),
+            Some(Console {
+                id: 43,
+                method: Method::ThreeDo,
+            })
+        );
+        assert_eq!(
+            console_for("neogeocd"),
+            Some(Console {
+                id: 56,
+                method: Method::NeoGeoCd,
+            })
+        );
+        assert_eq!(
+            console_for("3ds"),
+            Some(Console {
+                id: 62,
+                method: Method::Nintendo3ds,
+            })
+        );
+        assert_eq!(
+            console_for("dsi"),
+            Some(Console {
+                id: 78,
+                method: Method::Dsi,
+            })
+        );
         assert_eq!(
             console_for("odyssey2"),
             Some(Console {

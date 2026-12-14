@@ -1569,5 +1569,16 @@
   "library.scores.load_any_other_estimated": "Завантажити відсутні оцінки ({count} ігор, ~{minutes} хв)",
   "library.scores.loading_any_progress": "Завантаження оцінок ({fetched} / {total})",
   "library.look.focus_sidebar_covers": "Обкладинки",
-  "library.look.focus_sidebar_rows": "Рядки"
+  "library.look.focus_sidebar_rows": "Рядки",
+  "library.achievements.status.in_progress": "У процесі",
+  "library.achievements.status.mastered": "Майстерність",
+  "library.achievements.status.not_started": "Не розпочато",
+  "library.achievements.status.perfect": "100%",
+  "library.filters.has_achievements": "Є досягнення",
+  "library.filters.section.achievements": "Досягнення",
+  "library.smart.has_achievements_hint": "Ігри з відстежуваними досягненнями",
+  "library.smart.ra_supported_hint": "Емульовані ігри на системах із підтримкою RetroAchievements",
+  "library.smart.rule.achievement_status": "Статус досягнень",
+  "library.smart.rule.has_achievements": "Є досягнення",
+  "library.smart.rule.ra_supported": "Підтримка RetroAchievements"
 }

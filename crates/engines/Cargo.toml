@@ -36,6 +36,8 @@ md-5.workspace = true
 hex.workspace = true
 crc32fast = "1"
 sevenz-rust2.workspace = true
+fs4.workspace = true
+uuid.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 # Links game folders into converted games without developer mode.

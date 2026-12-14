@@ -88,7 +88,10 @@ pub(crate) fn map_trophies(resp: &TrophiesResponse) -> Vec<Achievement> {
                 rarity_label: t.difficulty_label().to_string(),
                 unlocked_at,
                 points: u32::try_from(t.experience).unwrap_or(u32::MAX),
+                true_points: 0,
                 hardcore_unlocked_at: None,
+                kind: None,
+                source: None,
                 progress: None,
                 group: None,
             }

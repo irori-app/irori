@@ -190,7 +190,8 @@ pub use self_update::SelfUpdateChannel;
 pub use sessions::Session;
 pub use settings::SettingsService;
 pub use smart_categories::{
-    CategoryIndex, CategoryLook, CategoryRef, Condition, HltbTimes, Match, Rule, SmartCategory,
+    AchievementStatus, CategoryIndex, CategoryLook, CategoryRef, Condition, HltbTimes, Match, Rule,
+    SmartCategory, is_retroachievements_supported_system,
 };
 pub use status::StatusRegistry;
 pub use steam_launch_compose::compose_steam_launch_line;

@@ -1569,5 +1569,16 @@
   "library.scores.load_any_other_estimated": "未取得のスコアを読み込む ({count} 本、約 {minutes} 分)",
   "library.scores.loading_any_progress": "スコアを読み込み中 ({fetched} / {total})",
   "library.look.focus_sidebar_covers": "カバー",
-  "library.look.focus_sidebar_rows": "リスト行"
+  "library.look.focus_sidebar_rows": "リスト行",
+  "library.achievements.status.in_progress": "進行中",
+  "library.achievements.status.mastered": "マスター",
+  "library.achievements.status.not_started": "未開始",
+  "library.achievements.status.perfect": "コンプリート",
+  "library.filters.has_achievements": "実績あり",
+  "library.filters.section.achievements": "実績",
+  "library.smart.has_achievements_hint": "実績が記録されているゲーム",
+  "library.smart.ra_supported_hint": "RetroAchievements対応システムのエミュレートゲーム",
+  "library.smart.rule.achievement_status": "実績の状態",
+  "library.smart.rule.has_achievements": "実績あり",
+  "library.smart.rule.ra_supported": "RetroAchievements対応"
 }

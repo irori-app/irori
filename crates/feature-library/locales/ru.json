@@ -1569,5 +1569,16 @@
   "library.scores.load_any_other_estimated": "Загрузить недостающие оценки ({count} игр, ~{minutes} мин)",
   "library.scores.loading_any_progress": "Загрузка оценок ({fetched} / {total})",
   "library.look.focus_sidebar_covers": "Обложки",
-  "library.look.focus_sidebar_rows": "Строки"
+  "library.look.focus_sidebar_rows": "Строки",
+  "library.achievements.status.in_progress": "В процессе",
+  "library.achievements.status.mastered": "Мастерство",
+  "library.achievements.status.not_started": "Не начато",
+  "library.achievements.status.perfect": "100%",
+  "library.filters.has_achievements": "Есть достижения",
+  "library.filters.section.achievements": "Достижения",
+  "library.smart.has_achievements_hint": "Игры с отслеживаемыми достижениями",
+  "library.smart.ra_supported_hint": "Эмулируемые игры на системах с поддержкой RetroAchievements",
+  "library.smart.rule.achievement_status": "Статус достижений",
+  "library.smart.rule.has_achievements": "Есть достижения",
+  "library.smart.rule.ra_supported": "Поддержка RetroAchievements"
 }

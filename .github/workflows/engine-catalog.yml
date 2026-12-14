@@ -1,0 +1,52 @@
+name: Engine catalog
+
+on:
+  schedule:
+    # Refresh the pre-resolved emulator release index every 4 hours.
+    - cron: '0 */4 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - assets/engines/**
+      - scripts/build_engine_catalog.py
+      - .github/workflows/engine-catalog.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-catalog
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Run catalog generator unit tests
+        run: python3 -m unittest discover -s scripts -p "test_build_engine_catalog.py"
+      - name: Validate engine manifests
+        run: python3 scripts/build_engine_catalog.py --assets assets/engines --validate-only
+      - name: Fetch previous release index for graceful fallback
+        continue-on-error: true
+        run: |
+          mkdir -p prev
+          curl -fsSL https://irori-app.github.io/irori/catalog/releases-index.v2.json -o prev/releases-index.v2.json
+      - name: Build engines-catalog.v2.json and releases-index.v2.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 scripts/build_engine_catalog.py \
+            --assets assets/engines \
+            --output dist/catalog \
+            --previous-index prev/releases-index.v2.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: engine-catalog-v2
+          path: dist/catalog

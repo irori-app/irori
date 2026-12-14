@@ -1569,5 +1569,16 @@
   "library.scores.load_any_other_estimated": "Carica voti mancanti ({count} giochi, ~{minutes} min)",
   "library.scores.loading_any_progress": "Caricamento voti ({fetched} / {total})",
   "library.look.focus_sidebar_covers": "Copertine",
-  "library.look.focus_sidebar_rows": "Righe"
+  "library.look.focus_sidebar_rows": "Righe",
+  "library.achievements.status.in_progress": "In corso",
+  "library.achievements.status.mastered": "Padroneggiato",
+  "library.achievements.status.not_started": "Non iniziato",
+  "library.achievements.status.perfect": "Perfetto",
+  "library.filters.has_achievements": "Ha obiettivi",
+  "library.filters.section.achievements": "Obiettivi",
+  "library.smart.has_achievements_hint": "Giochi con obiettivi tracciati",
+  "library.smart.ra_supported_hint": "Giochi emulati su sistemi supportati da RetroAchievements",
+  "library.smart.rule.achievement_status": "Stato obiettivi",
+  "library.smart.rule.has_achievements": "Ha obiettivi",
+  "library.smart.rule.ra_supported": "Supportato da RetroAchievements"
 }

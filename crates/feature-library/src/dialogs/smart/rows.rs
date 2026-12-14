@@ -348,6 +348,7 @@ impl SmartEditor {
             }
             Rule::Store { .. }
             | Rule::Status { .. }
+            | Rule::AchievementStatus { .. }
             | Rule::Mode { .. }
             | Rule::ExoCollection { .. } => {
                 let (snapshot, user) = {

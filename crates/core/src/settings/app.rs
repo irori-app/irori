@@ -21,6 +21,7 @@ use super::{
 
 mod serde_flat;
 pub(super) mod types;
+use types::installs_per_store;
 pub use types::{
     DEFAULT_SAVE_SNAPSHOTS, DealsLayout, LauncherImports, LibraryFolder, LibraryTopSection,
     NotificationTime, TrayIconMode, folder_name, library_folder_of, same_folder,
@@ -334,6 +335,11 @@ serde_flat::define_app_settings! {
     /// lines. Irori-only.
     #[serde(rename = "iroriAchievementToast")]
     pub achievement_toast: AchievementToastPrefs,
+    /// Suppress emulator-native RetroAchievements on-screen display (OSD)
+    /// notifications when Irori configures emulators so only Irori's own
+    /// achievement toast appears. Off by default. Irori-only.
+    #[serde(rename = "iroriSuppressEmulatorRaOsd", default)]
+    pub suppress_emulator_ra_osd: bool,
     /// Read the achievements that Steam API emulators (Goldberg, gbe_fork,
     /// CODEX-style) keep in a game's own files, for games Irori starts from
     /// their own executable. Irori-only.
@@ -493,6 +499,7 @@ impl Default for AppSettings {
             notification_emoji: true,
             notification_time: NotificationTime::Seconds15,
             achievement_toast: AchievementToastPrefs::default(),
+            suppress_emulator_ra_osd: false,
             file_achievements: false,
             igdb: false,
             vndb: false,
@@ -747,20 +754,4 @@ impl AppSettings {
             .copied()
             .unwrap_or(self.game.sandbox)
     }
-}
-
-/// Whether a store's games get a folder of the store's own with
-/// `iroriInstallPerStore`: the stores Irori downloads games from.
-fn installs_per_store(runner: Runner) -> bool {
-    matches!(
-        runner,
-        Runner::Legendary
-            | Runner::Gog
-            | Runner::Nile
-            | Runner::Zoom
-            | Runner::Itch
-            | Runner::GameJolt
-            | Runner::Xbox
-            | Runner::Recomp
-    )
 }

@@ -660,6 +660,14 @@ pub(crate) fn build_menu(
             }),
         );
     }
+    if id.runner == Runner::Emulation {
+        let i = id.clone();
+        edit.push(
+            item("game.menu.ra_link", IconName::Trophy).on_click(move |_, window, cx| {
+                crate::ra_link::open_ra_link_dialog(i.clone(), window, cx)
+            }),
+        );
+    }
     if let Some(p) = page
         .clone()
         .filter(|_| !viewer && id.runner == Runner::Emulation)

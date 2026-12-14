@@ -7,7 +7,8 @@ use irori_core::{GameId, GameInfo};
 use irori_ui::models;
 
 use super::{
-    AchievementFilter, BigPictureView, GamePage, HERO_DELAY, OverviewFocus, PageFocus, page,
+    AchievementFilter, AchievementSort, BigPictureView, GamePage, HERO_DELAY, OverviewFocus,
+    PageFocus, page,
 };
 use crate::model::{
     GameAction, PagePaneTab, PageRow, cover_action, disabled_reason, install_platforms,
@@ -66,8 +67,11 @@ impl BigPictureView {
             screenshot_lightbox: None,
             related_ix: 0,
             ach_filter: AchievementFilter::All,
+            ach_sort: AchievementSort::Suggested,
+            ach_list_rev: 0,
+            ach_cache: page::AchCache::default(),
             ach_ix: 0,
-            ach_scroll: gpui_kit::ScrollHandle::new(),
+            ach_scroll: gpui_kit::component::VirtualListScrollHandle::new(),
             ach_revealed: std::collections::HashSet::new(),
             platform: None,
             mods_vanilla: false,
@@ -96,7 +100,9 @@ impl BigPictureView {
         if let Some(page) = &mut self.page {
             page.pane_tab = tab;
             page.ach_ix = 0;
-            page.ach_scroll.scroll_to_item(0);
+            page.sync_ach_cache();
+            page.ach_scroll
+                .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
             page.screenshot_lightbox = None;
         }
         self.focus.focus(window, cx);
@@ -410,6 +416,9 @@ impl BigPictureView {
             return;
         }
         page.focus = PageFocus::Pane;
+        if page.pane_tab == PagePaneTab::Achievements {
+            page.sync_ach_cache();
+        }
         if page.pane_tab == PagePaneTab::Overview {
             page.overview_focus = if shots > 0 {
                 OverviewFocus::Screenshots
@@ -479,6 +488,9 @@ impl BigPictureView {
                                 page.overview_focus = OverviewFocus::Screenshots;
                                 page.screenshot_ix = page.screenshot_ix.min(shots - 1);
                             }
+                            GamepadInput::Search => {
+                                page.cycle_ach_sort();
+                            }
                             GamepadInput::Confirm => {
                                 if let Some(rel) = page.extras.related.get(page.related_ix) {
                                     open_related = Some(rel.game.id());
@@ -495,38 +507,34 @@ impl BigPictureView {
             }
             PagePaneTab::Achievements => {
                 if let Some(page) = &mut self.page {
-                    let filtered = page::filtered_achievements(
-                        page.extras.achievement_list.as_deref().map(Vec::as_slice),
-                        page.ach_filter,
-                    );
-                    let len = filtered.len();
+                    page.sync_ach_cache();
+                    let len = page.ach_cache.item_len();
                     match input {
                         GamepadInput::Left => match page.ach_filter.step(-1) {
-                            Some(prev) => {
-                                page.ach_filter = prev;
-                                page.ach_ix = 0;
-                                page.ach_scroll.scroll_to_item(0);
-                            }
+                            Some(prev) => page.set_ach_filter(prev),
                             None => page.focus = PageFocus::Dock,
                         },
                         GamepadInput::Right => {
                             if let Some(next) = page.ach_filter.step(1) {
-                                page.ach_filter = next;
-                                page.ach_ix = 0;
-                                page.ach_scroll.scroll_to_item(0);
+                                page.set_ach_filter(next);
                             }
                         }
                         GamepadInput::Up if len > 0 => {
                             page.ach_ix = page.ach_ix.saturating_sub(1);
-                            page.ach_scroll.scroll_to_item(page.ach_ix);
+                            page.scroll_to_ach();
                         }
                         GamepadInput::Down if len > 0 => {
                             page.ach_ix = (page.ach_ix + 1).min(len - 1);
-                            page.ach_scroll.scroll_to_item(page.ach_ix);
+                            page.scroll_to_ach();
+                        }
+                        GamepadInput::Search => {
+                            page.cycle_ach_sort();
                         }
                         GamepadInput::Confirm => {
-                            if let Some(ach) = filtered.get(page.ach_ix)
-                                && !ach.visible
+                            if let Some(ach) = page.ach_cache.achievement_at(
+                                page.ach_ix,
+                                page.extras.achievement_list.as_deref().map(Vec::as_slice),
+                            ) && !ach.visible
                                 && !ach.is_unlocked()
                             {
                                 let key = ach.id.clone();

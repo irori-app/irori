@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 irori-core.workspace = true
 irori-engines.workspace = true
+irori-file-achievements.workspace = true
 irori-retroachievements-api.workspace = true
 irori-romm-api.workspace = true
 irori-secrets.workspace = true

@@ -137,3 +137,104 @@ fn announces_only_new_unlocks() {
     );
     assert!(n.args.contains(&("more", "2".into())));
 }
+
+#[test]
+fn tracks_beaten_and_mastered_flags() {
+    let prog = Achievement {
+        kind: Some(irori_core::AchievementKind::Progression),
+        hardcore_unlocked_at: Some("2026-01-01T00:00:00Z".into()),
+        ..a("p1", Some("2026-01-01T00:00:00Z"), 50.0, 5)
+    };
+    let win = Achievement {
+        kind: Some(irori_core::AchievementKind::WinCondition),
+        hardcore_unlocked_at: Some("2026-01-02T00:00:00Z".into()),
+        ..a("w1", Some("2026-01-02T00:00:00Z"), 20.0, 25)
+    };
+    let missable_locked = Achievement {
+        kind: Some(irori_core::AchievementKind::Missable),
+        ..a("m1", None, 10.0, 10)
+    };
+    let missable_hc = Achievement {
+        kind: Some(irori_core::AchievementKind::Missable),
+        hardcore_unlocked_at: Some("2026-01-03T00:00:00Z".into()),
+        ..a("m1", Some("2026-01-03T00:00:00Z"), 10.0, 10)
+    };
+
+    // All progression + win unlocked, missable still locked -> beaten but not mastered.
+    let beaten_only = GameAchievements::from_list(&[prog.clone(), win.clone(), missable_locked]);
+    assert!(beaten_only.beaten);
+    assert!(!beaten_only.mastered);
+    assert!(!beaten_only.is_mastered());
+    assert!(!beaten_only.is_perfect());
+
+    // All unlocked in hardcore -> both beaten and mastered.
+    let mastered = GameAchievements::from_list(&[prog, win, missable_hc]);
+    assert!(mastered.beaten);
+    assert!(mastered.mastered);
+    assert!(mastered.is_mastered());
+    assert!(mastered.is_perfect());
+}
+
+#[tokio::test]
+async fn record_batch_with_summaries_merges_totals_and_preserves_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = AchievementStore {
+        path: dir.path().join("achievements.json"),
+        index: RwLock::new(None),
+        write: tokio::sync::Mutex::new(()),
+        live: Mutex::new(HashMap::new()),
+    };
+
+    // Seed one game with full achievement history first.
+    let key_played = GameId::new(Runner::Emulation, "gb:played").key();
+    store
+        .record(
+            key_played.clone(),
+            &[a("1", Some("2026-01-01T00:00:00Z"), 10.0, 25)],
+        )
+        .await;
+
+    // Batch summary updates counts & mastered flag while keeping prior history.
+    let key_new = GameId::new(Runner::Emulation, "snes:ct").key();
+    let mut summaries = HashMap::new();
+    summaries.insert(
+        key_played.clone(),
+        irori_core::AchievementSummary {
+            total: 20,
+            unlocked: 20,
+            hardcore: 20,
+            beaten: true,
+            mastered: true,
+        },
+    );
+    summaries.insert(
+        key_new.clone(),
+        irori_core::AchievementSummary {
+            total: 40,
+            unlocked: 10,
+            hardcore: 5,
+            beaten: true,
+            mastered: false,
+        },
+    );
+    store
+        .record_batch_with_summaries(HashMap::new(), summaries)
+        .await;
+
+    let idx = store.current().await;
+    let played = idx.games.get(&key_played).unwrap();
+    assert_eq!(played.total, 20);
+    assert_eq!(played.unlocked, 20);
+    assert_eq!(played.hardcore, 20);
+    assert!(played.beaten);
+    assert!(played.mastered);
+    assert_eq!(played.history.len(), 1);
+    assert_eq!(played.history[0].id, "1");
+
+    let new_game = idx.games.get(&key_new).unwrap();
+    assert_eq!(new_game.total, 40);
+    assert_eq!(new_game.unlocked, 10);
+    assert_eq!(new_game.hardcore, 5);
+    assert!(new_game.beaten);
+    assert!(!new_game.mastered);
+}

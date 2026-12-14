@@ -213,9 +213,10 @@ impl PlatformDialog {
         }
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
+            let mut all = b.all_engine_releases(false).await;
             let mut out = Vec::new();
             for id in ids {
-                if let Ok(list) = b.engine_releases(&id, false).await {
+                if let Some(list) = all.remove(&id) {
                     out.push((id, list));
                 }
             }
@@ -710,11 +711,26 @@ impl PlatformDialog {
                 .into_any_element()
         };
 
+        let sha256_verified = choice.core.is_none()
+            && (self
+                .releases
+                .get(&m.id)
+                .and_then(|l| l.first())
+                .is_some_and(|r| r.sha256.is_some() || r.checksum_url.is_some())
+                || m.sources.iter().any(|s| match s {
+                    irori_engines::manifest::Source::Github { checksums, .. }
+                    | irori_engines::manifest::Source::Gitlab { checksums, .. }
+                    | irori_engines::manifest::Source::Forgejo { checksums, .. } => {
+                        checksums.is_some()
+                    }
+                    _ => false,
+                }));
         let flags = render::RowFlags {
             ix,
             inst: is_inst,
             def: is_def,
             recommended: is_recommended,
+            sha256_verified,
         };
         let title_row = render_row_tags(choice, m, flags, row_ctx, cx);
         let reason_line = is_recommended.then(|| {

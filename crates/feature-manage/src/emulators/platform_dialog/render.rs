@@ -1,6 +1,7 @@
 //! Rendering helpers and Render implementation for the platform emulator dialog.
 
-use irori_engines::RecommendationReason;
+use irori_engines::manifest::Source;
+use irori_engines::{RecommendationReason, ReleaseChannel};
 
 use super::*;
 
@@ -37,6 +38,23 @@ pub(super) struct RowFlags {
     pub(super) inst: bool,
     pub(super) def: bool,
     pub(super) recommended: bool,
+    pub(super) sha256_verified: bool,
+}
+
+fn managed_channel_for(m: &EngineManifest, host: Host) -> Option<ReleaseChannel> {
+    let key = host.key();
+    m.sources.iter().find_map(|s| match s {
+        Source::Github {
+            assets, channel, ..
+        }
+        | Source::Gitlab {
+            assets, channel, ..
+        }
+        | Source::Forgejo {
+            assets, channel, ..
+        } if assets.contains_key(&key) => Some(*channel),
+        _ => None,
+    })
 }
 
 pub(super) fn render_row_tags(
@@ -47,7 +65,7 @@ pub(super) fn render_row_tags(
     cx: &App,
 ) -> gpui_kit::Div {
     let theme = cx.theme();
-    let (success, primary) = (theme.success, theme.primary);
+    let (success, primary, info) = (theme.success, theme.primary, theme.info);
     let mut row = h_flex().gap_1p5().flex_wrap().items_center().child(
         div()
             .text_sm()
@@ -68,6 +86,31 @@ pub(super) fn render_row_tags(
             primary,
             cx,
         ));
+    }
+    if flags.sha256_verified {
+        row = row.child(semantic_pill(t("manage.emulators.tag.sha256"), success, cx));
+    }
+    if choice.core.is_none() {
+        match managed_channel_for(m, row_ctx.host) {
+            Some(ReleaseChannel::Prerelease) => {
+                row = row.child(semantic_pill(
+                    t("manage.emulators.tag.channel_prerelease"),
+                    info,
+                    cx,
+                ));
+            }
+            Some(ReleaseChannel::Rolling) => {
+                row = row.child(semantic_pill(
+                    t("manage.emulators.tag.channel_rolling"),
+                    info,
+                    cx,
+                ));
+            }
+            Some(ReleaseChannel::Stable) | None => {}
+        }
+        if m.portable_layout.is_some() {
+            row = row.child(neutral_pill(t("manage.emulators.tag.portable"), cx));
+        }
     }
     if m.is_closed_source() {
         row = row.child(neutral_pill(t("manage.emulators.tag.closed_source"), cx));

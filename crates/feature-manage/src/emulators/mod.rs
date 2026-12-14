@@ -34,7 +34,7 @@ use gpui_kit::{
 };
 use irori_engines::bios::{SystemBios, SystemState};
 use irori_engines::releases::Release;
-use irori_engines::{EngineRef, Host, systems};
+use irori_engines::{EngineRef, systems};
 use irori_services::EngineStatus;
 use irori_ui::i18n::t;
 use irori_ui::{backend, models};
@@ -166,20 +166,11 @@ impl EmulatorsView {
     }
 
     fn load_releases(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let host = Host::current();
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
-            let mut out = Vec::new();
-            for m in irori_engines::engines()
-                .iter()
-                .filter(|m| m.downloadable_on(host))
-            {
-                if let Ok(list) = b.engine_releases(&m.id, false).await {
-                    out.push((m.id.clone(), list));
-                }
-            }
+            let lists = b.all_engine_releases(false).await;
             Ok((
-                out,
+                lists,
                 irori_core::github_releases::exhausted_until(irori_core::util::unix_now()),
             ))
         });

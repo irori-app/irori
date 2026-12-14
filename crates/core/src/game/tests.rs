@@ -187,3 +187,42 @@ fn art_icon_override_changes_display_and_round_trips() {
             .contains("art_icon")
     );
 }
+
+#[test]
+fn achievement_metadata_defaults_and_round_trips() {
+    let legacy: Achievement = serde_json::from_str(r#"{"id":"1","name":"First"}"#).unwrap();
+    assert_eq!(legacy.kind, None);
+    assert_eq!(legacy.true_points, 0);
+    assert_eq!(legacy.source, None);
+
+    for (kind, expected_kind) in [
+        (AchievementKind::Progression, "progression"),
+        (AchievementKind::WinCondition, "win_condition"),
+        (AchievementKind::Missable, "missable"),
+    ] {
+        for (source, expected_source) in [
+            (AchievementSource::Steam, "steam"),
+            (AchievementSource::Gog, "gog"),
+            (AchievementSource::Epic, "epic"),
+            (AchievementSource::Xbox, "xbox"),
+            (AchievementSource::RetroAchievements, "retro_achievements"),
+            (AchievementSource::Psn, "psn"),
+            (AchievementSource::LocalFile, "local_file"),
+        ] {
+            let a = Achievement {
+                id: "42".into(),
+                name: "Boss".into(),
+                kind: Some(kind),
+                true_points: 125,
+                source: Some(source),
+                ..Default::default()
+            };
+            let val = serde_json::to_value(&a).unwrap();
+            assert_eq!(val["kind"], expected_kind);
+            assert_eq!(val["true_points"], 125);
+            assert_eq!(val["source"], expected_source);
+            let back: Achievement = serde_json::from_value(val).unwrap();
+            assert_eq!(back, a);
+        }
+    }
+}

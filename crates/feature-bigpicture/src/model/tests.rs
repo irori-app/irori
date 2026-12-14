@@ -344,19 +344,20 @@ fn library_filters_sort_and_search() {
             ..Default::default()
         },
     );
+    let ach = AchievementIndex::default();
     let mut filter = LibraryFilter::default();
     assert_eq!(
-        titles(&library_games(&lib, &user, &filter)),
+        titles(&library_games(&lib, &user, &ach, &filter)),
         vec!["ALPHA", "BRAVO TWO", "CHARLIE"]
     );
     filter.sort = Sort::RecentlyPlayed;
     assert_eq!(
-        titles(&library_games(&lib, &user, &filter)),
+        titles(&library_games(&lib, &user, &ach, &filter)),
         vec!["CHARLIE", "ALPHA", "BRAVO TWO"]
     );
     filter.sort = Sort::MostPlayed;
     assert_eq!(
-        titles(&library_games(&lib, &user, &filter)),
+        titles(&library_games(&lib, &user, &ach, &filter)),
         vec!["ALPHA", "CHARLIE", "BRAVO TWO"]
     );
     let mut alpha = (*lib.games[1]).clone();
@@ -369,40 +370,46 @@ fn library_filters_sort_and_search() {
         .insert("gog:bravo two".into(), "2026-12-01T10:00:00Z".into());
     filter.sort = Sort::RecentActivity;
     assert_eq!(
-        titles(&library_games(&lib, &user, &filter)),
+        titles(&library_games(&lib, &user, &ach, &filter)),
         vec!["ALPHA", "CHARLIE", "BRAVO TWO"]
     );
     filter.status = StatusFilter::Installed;
     assert_eq!(
-        titles(&library_games(&lib, &user, &filter)),
+        titles(&library_games(&lib, &user, &ach, &filter)),
         vec!["CHARLIE", "BRAVO TWO"]
     );
     filter.query = "two  BRA".into();
     assert_eq!(
-        titles(&library_games(&lib, &user, &filter)),
+        titles(&library_games(&lib, &user, &ach, &filter)),
         vec!["BRAVO TWO"]
     );
     let hidden = LibraryFilter {
         show: Show::Hidden,
         ..Default::default()
     };
-    assert_eq!(titles(&library_games(&lib, &user, &hidden)), vec!["DELTA"]);
+    assert_eq!(
+        titles(&library_games(&lib, &user, &ach, &hidden)),
+        vec!["DELTA"]
+    );
     let favourites = LibraryFilter {
         show: Show::Favourites,
         ..Default::default()
     };
     assert_eq!(
-        titles(&library_games(&lib, &user, &favourites)),
+        titles(&library_games(&lib, &user, &ach, &favourites)),
         vec!["CHARLIE"]
     );
     let epic = LibraryFilter {
         show: Show::Store(Runner::Legendary),
         ..Default::default()
     };
-    assert_eq!(titles(&library_games(&lib, &user, &epic)), vec!["ALPHA"]);
+    assert_eq!(
+        titles(&library_games(&lib, &user, &ach, &epic)),
+        vec!["ALPHA"]
+    );
 
     assert_eq!(
-        show_options(&lib, &user),
+        show_options(&lib, &user, &ach),
         vec![
             Show::All,
             Show::Favourites,
@@ -412,8 +419,27 @@ fn library_filters_sort_and_search() {
         ]
     );
     assert_eq!(
-        show_options(&lib, &UserData::default()).last(),
+        show_options(&lib, &UserData::default(), &ach).last(),
         Some(&Show::Store(Runner::Gog))
+    );
+
+    let mut with_ach = AchievementIndex::default();
+    with_ach.games.insert(
+        "gog:bravo two".into(),
+        irori_services::GameAchievements {
+            unlocked: 5,
+            total: 20,
+            ..Default::default()
+        },
+    );
+    assert!(show_options(&lib, &user, &with_ach).contains(&Show::Achievements));
+    let ach_filter = LibraryFilter {
+        show: Show::Achievements,
+        ..Default::default()
+    };
+    assert_eq!(
+        titles(&library_games(&lib, &user, &with_ach, &ach_filter)),
+        vec!["BRAVO TWO"]
     );
     assert_eq!(cycle(&Sort::ALL, Sort::RecentlyAdded), Sort::RecentActivity);
     assert_eq!(cycle(&Sort::ALL, Sort::RecentActivity), Sort::Title);

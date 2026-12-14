@@ -392,32 +392,68 @@ impl RetroView {
                 .into_any_element();
         }
         col.child(
-            inset_box(cx).px_3().py_2().child(
-                h_flex()
-                    .gap_3()
-                    .items_center()
-                    .justify_between()
+            inset_box(cx).overflow_hidden().child(
+                v_flex()
                     .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_0p5()
+                        h_flex()
+                            .px_3()
+                            .py_2()
+                            .gap_3()
+                            .items_center()
+                            .justify_between()
                             .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .child(t("manage.retro.hardcore")),
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_0p5()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_semibold()
+                                            .child(t("manage.retro.hardcore")),
+                                    )
+                                    .child(muted_xs(t("manage.retro.hardcore_help"), cx)),
                             )
-                            .child(muted_xs(t("manage.retro.hardcore_help"), cx)),
+                            .child(
+                                Switch::new("retro-hardcore")
+                                    .checked(self.hardcore)
+                                    .disabled(busy)
+                                    .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                        this.hardcore = *on;
+                                        cx.notify();
+                                    })),
+                            ),
                     )
                     .child(
-                        Switch::new("retro-hardcore")
-                            .checked(self.hardcore)
-                            .disabled(busy)
-                            .on_click(cx.listener(|this, on: &bool, _, cx| {
-                                this.hardcore = *on;
-                                cx.notify();
-                            })),
+                        h_flex()
+                            .px_3()
+                            .py_2()
+                            .gap_3()
+                            .items_center()
+                            .justify_between()
+                            .border_t_1()
+                            .border_color(hairline_col)
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_0p5()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_semibold()
+                                            .child(t("manage.retro.suppress_osd")),
+                                    )
+                                    .child(muted_xs(t("manage.retro.suppress_osd_help"), cx)),
+                            )
+                            .child(
+                                Switch::new("retro-suppress-osd")
+                                    .checked(self.suppress_osd)
+                                    .disabled(busy)
+                                    .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                        this.set_suppress_osd(*on, cx);
+                                    })),
+                            ),
                     ),
             ),
         )
