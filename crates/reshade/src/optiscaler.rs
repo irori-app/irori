@@ -1278,11 +1278,11 @@ fn extract_archive(archive: &Path, dest: &Path, cancel: &CancellationToken) -> R
 }
 
 mod ini;
-use ini::patch_optiscaler_ini_with_previous;
 pub use ini::{
     Fsr4GpuMode, LowLatencyOutput, patch_fakenvapi_ini, patch_fakenvapi_ini_for_config, patch_ini,
     patch_optiscaler_ini,
 };
+use ini::{PatchOptions, has_asi_plugins, patch_optiscaler_ini_with_options};
 
 /// Detect the 64-bit game executable and install folder for OptiScaler.
 /// Blocking.
@@ -1572,11 +1572,15 @@ pub async fn install(
             Some(path) => read_small_text(&path)?,
             None => String::new(),
         };
-        let mut effective_ini_config = config.clone();
-        if effective_ini_config.shortcut_key.is_none() {
-            effective_ini_config.shortcut_key = default_shortcut_key.clone();
-        }
-        let patched_template_ini = patch_optiscaler_ini(&template_ini, &effective_ini_config);
+        let patched_template_ini = patch_optiscaler_ini_with_options(
+            &template_ini,
+            &config,
+            PatchOptions {
+                previous: None,
+                default_shortcut_key: default_shortcut_key.as_deref(),
+                keep_asi_plugins: true,
+            },
+        );
 
         let proxy_existing = if overwrite_proxy {
             Existing::Overwrite
@@ -1657,7 +1661,7 @@ pub async fn install(
             overrides.push("nvapi64".to_string());
         }
 
-        let patch_config = effective_ini_config;
+        let patch_config = config.clone();
         let base = Manifest {
             kind: GraphicsMod::Optiscaler,
             version,
@@ -1693,7 +1697,17 @@ pub async fn install(
         // ownership in manifest.files.
         if existing_ini_was_modified_or_untracked && existing_ini_path.is_file() {
             let current_text = read_small_text(&existing_ini_path)?;
-            let surgically_patched = patch_optiscaler_ini(&current_text, &patch_config);
+            let prev_cfg = previous_in_dir.as_ref().and_then(|p| p.optiscaler.as_ref());
+            let keep_asi_plugins = has_asi_plugins(&found.dir, &current_text);
+            let surgically_patched = patch_optiscaler_ini_with_options(
+                &current_text,
+                &patch_config,
+                PatchOptions {
+                    previous: prev_cfg,
+                    default_shortcut_key: default_shortcut_key.as_deref(),
+                    keep_asi_plugins,
+                },
+            );
             if surgically_patched != current_text {
                 json_store::write_bytes(&existing_ini_path, surgically_patched.as_bytes())
                     .with_context(|| format!("Could not save {}", existing_ini_path.display()))?;
@@ -2062,19 +2076,16 @@ fn apply_reconfigure_companions(
 
     // 4. Surgical OptiScaler.ini & fakenvapi.ini patches when INI options changed.
     if old_config.ini_differs_from(new_config) {
-        let reset_shortcut = old_config.shortcut_key.is_some() && new_config.shortcut_key.is_none();
         let _ = patch_tracked_ini_in_place(dir, manifest, Path::new("OptiScaler.ini"), |raw| {
-            let mut cfg = new_config.clone();
-            if cfg.shortcut_key.is_none() {
-                if let Some(default_key) = default_shortcut_key
-                    && !default_key.trim().is_empty()
-                {
-                    cfg.shortcut_key = Some(default_key.to_string());
-                } else if reset_shortcut {
-                    cfg.shortcut_key = Some(crate::optiscaler_keys::SHORTCUT_AUTO.to_string());
-                }
-            }
-            patch_optiscaler_ini_with_previous(raw, Some(old_config), &cfg)
+            patch_optiscaler_ini_with_options(
+                raw,
+                new_config,
+                PatchOptions {
+                    previous: Some(old_config),
+                    default_shortcut_key,
+                    keep_asi_plugins: has_asi_plugins(dir, raw),
+                },
+            )
         })?;
     }
     if new_config.gpu_driver == GpuDriverMode::MesaAuto

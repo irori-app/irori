@@ -392,7 +392,8 @@ fn surgical_ini_patcher_preserves_comments_formatting_and_unknown_keys() {
     assert!(patched.contains("CustomSetting = 42\r\n"));
     assert!(patched.contains("Dx12Upscaler = auto\r\n"));
 
-    // Nvidia + OptiPatcher disabled flips both values cleanly.
+    // Fresh Nvidia config with OptiPatcher disabled flips UseFakenvapi without
+    // clobbering an existing LoadAsiPlugins=true value.
     let cfg_nv = OptiscalerConfig {
         channel: OptiscalerChannel::Stable,
         gpu_driver: GpuDriverMode::Nvidia,
@@ -401,8 +402,34 @@ fn surgical_ini_patcher_preserves_comments_formatting_and_unknown_keys() {
         ..Default::default()
     };
     let patched_nv = patch_optiscaler_ini(&patched, &cfg_nv);
-    assert!(patched_nv.contains("  LoadAsiPlugins = false ; keep this inline comment\r\n"));
+    assert!(patched_nv.contains("  LoadAsiPlugins = true ; keep this inline comment\r\n"));
     assert!(patched_nv.contains("UseFakenvapi=false\r\n"));
+
+    // Explicit OptiPatcher disable (true -> false) flips LoadAsiPlugins to false
+    // only when no third-party ASI plugins remain, and preserves it otherwise.
+    let disabled_clean = patch_optiscaler_ini_with_options(
+        &patched,
+        &cfg_nv,
+        PatchOptions {
+            previous: Some(&cfg),
+            default_shortcut_key: None,
+            keep_asi_plugins: false,
+        },
+    );
+    assert!(disabled_clean.contains("  LoadAsiPlugins = false ; keep this inline comment\r\n"));
+    assert!(disabled_clean.contains("UseFakenvapi=false\r\n"));
+
+    let disabled_with_asi = patch_optiscaler_ini_with_options(
+        &patched,
+        &cfg_nv,
+        PatchOptions {
+            previous: Some(&cfg),
+            default_shortcut_key: None,
+            keep_asi_plugins: true,
+        },
+    );
+    assert!(disabled_with_asi.contains("  LoadAsiPlugins = true ; keep this inline comment\r\n"));
+    assert!(disabled_with_asi.contains("UseFakenvapi=false\r\n"));
 }
 
 #[test]
@@ -859,7 +886,7 @@ async fn installs_nvidia_mode_without_fakenvapi_and_supports_asi_proxy() {
     assert!(!game.path().join("fakenvapi.ini").exists());
     assert!(!game.path().join(OPTIPATCHER_REL_PATH).exists());
     let ini = std::fs::read_to_string(game.path().join("OptiScaler.ini")).unwrap();
-    assert!(ini.contains("LoadAsiPlugins=false"));
+    assert!(ini.contains("LoadAsiPlugins=auto"));
     assert!(ini.contains("UseFakenvapi=false"));
     journal::remove(&journal_nv, &res.manifest, &|_| Ok(())).unwrap();
 
@@ -1246,7 +1273,7 @@ async fn update_skips_identical_files_preserves_custom_ini_and_prunes_old_cache(
     assert!(fourth.manifest.complete);
     let kept_ini = std::fs::read_to_string(&ini_path).unwrap();
     assert!(kept_ini.contains("ShortcutKey=0x2E"));
-    assert!(kept_ini.contains("LoadAsiPlugins=false"));
+    assert!(kept_ini.contains("LoadAsiPlugins=true"));
 }
 
 #[test]
@@ -1535,4 +1562,308 @@ fn optiscaler_from_defaults_maps_dx12_and_dx11_upscalers() {
     assert_eq!(cfg.dx12_upscaler, UpscalerChoice::Xess);
     assert_eq!(cfg.dx11_upscaler, UpscalerChoice::Dlss);
     assert!(cfg.force_fsr4_i8);
+}
+
+#[tokio::test]
+async fn reconfigure_preserves_manual_load_asi_plugins_for_third_party_asi() {
+    let mock = MockOptiscalerServer::start(false);
+    let game = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let journal_path = state.path().join("optiscaler/steam/728.json");
+    let exe = game.path().join("Game.exe");
+    std::fs::write(&exe, x64_pe(&["d3d12.dll"])).unwrap();
+
+    // Install Nightly with OptiPatcher disabled, matching issue #728.
+    let initial_cfg = OptiscalerConfig {
+        channel: OptiscalerChannel::Nightly,
+        gpu_driver: GpuDriverMode::MesaAuto,
+        proxy_dll: ProxyDll::Dxgi,
+        enable_optipatcher: false,
+        ..Default::default()
+    };
+    let installed = install(
+        OptiscalerInstallRequest {
+            game_root: game.path().to_path_buf(),
+            configured_exe: Some(exe.clone()),
+            chosen_exe: None,
+            config: initial_cfg.clone(),
+            journal: journal_path.clone(),
+            cache: cache.path().to_path_buf(),
+            endpoints: mock.endpoints(),
+            previous: None,
+            overwrite_proxy: false,
+            default_shortcut_key: None,
+        },
+        no_steps(),
+        no_progress(),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+
+    // User manually installs a third-party ASI plugin and sets LoadAsiPlugins = true.
+    std::fs::create_dir_all(game.path().join("plugins")).unwrap();
+    std::fs::write(game.path().join("plugins/MFGUnlocker.asi"), b"asi-plugin").unwrap();
+    let ini_path = game.path().join("OptiScaler.ini");
+    let manual_ini = std::fs::read_to_string(&ini_path)
+        .unwrap()
+        .replace("LoadAsiPlugins=auto", "LoadAsiPlugins = true");
+    std::fs::write(&ini_path, &manual_ini).unwrap();
+
+    // Changing unrelated settings in Irori must preserve LoadAsiPlugins = true.
+    let next_cfg = OptiscalerConfig {
+        dx12_upscaler: UpscalerChoice::Fsr31,
+        fg_output: FgOutput::OptiFg,
+        ..initial_cfg.clone()
+    };
+    let reconfigured = reconfigure_with(
+        journal_path.clone(),
+        installed.manifest,
+        next_cfg.clone(),
+        OptiscalerReconfigureOptions {
+            overwrite_proxy: false,
+            default_shortcut_key: Some("0x24".into()),
+        },
+        cache.path().to_path_buf(),
+        mock.endpoints(),
+        no_steps(),
+        no_progress(),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+
+    let after_reconf = std::fs::read_to_string(&ini_path).unwrap();
+    assert!(
+        after_reconf.contains("LoadAsiPlugins = true"),
+        "{after_reconf}"
+    );
+    assert!(
+        after_reconf.contains("Dx12Upscaler=fsr31"),
+        "{after_reconf}"
+    );
+    assert!(after_reconf.contains("FGOutput=optifg"), "{after_reconf}");
+
+    // Updating OptiScaler in place must also keep LoadAsiPlugins = true.
+    let updated = install(
+        OptiscalerInstallRequest {
+            game_root: game.path().to_path_buf(),
+            configured_exe: Some(exe),
+            chosen_exe: None,
+            config: next_cfg,
+            journal: journal_path,
+            cache: cache.path().to_path_buf(),
+            endpoints: mock.endpoints(),
+            previous: Some(reconfigured),
+            overwrite_proxy: false,
+            default_shortcut_key: Some("0x24".into()),
+        },
+        no_steps(),
+        no_progress(),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert!(updated.manifest.complete);
+    let after_update = std::fs::read_to_string(&ini_path).unwrap();
+    assert!(
+        after_update.contains("LoadAsiPlugins = true"),
+        "{after_update}"
+    );
+}
+
+#[tokio::test]
+async fn disabling_optipatcher_preserves_load_asi_when_other_asi_exists() {
+    let mock = MockOptiscalerServer::start(false);
+    let game = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let journal_path = state.path().join("optiscaler/steam/asi-toggle.json");
+    let exe = game.path().join("Game.exe");
+    std::fs::write(&exe, x64_pe(&["d3d12.dll"])).unwrap();
+
+    let with_patcher = OptiscalerConfig {
+        channel: OptiscalerChannel::Stable,
+        gpu_driver: GpuDriverMode::MesaAuto,
+        proxy_dll: ProxyDll::Dxgi,
+        enable_optipatcher: true,
+        ..Default::default()
+    };
+    let installed = install(
+        OptiscalerInstallRequest {
+            game_root: game.path().to_path_buf(),
+            configured_exe: Some(exe),
+            chosen_exe: None,
+            config: with_patcher.clone(),
+            journal: journal_path.clone(),
+            cache: cache.path().to_path_buf(),
+            endpoints: mock.endpoints(),
+            previous: None,
+            overwrite_proxy: false,
+            default_shortcut_key: None,
+        },
+        no_steps(),
+        no_progress(),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+
+    // Add a third-party ASI plugin alongside OptiPatcher.asi, then disable OptiPatcher.
+    let third_party = game.path().join("plugins/MFGUnlocker.asi");
+    std::fs::write(&third_party, b"third-party-asi").unwrap();
+
+    let without_patcher = OptiscalerConfig {
+        enable_optipatcher: false,
+        ..with_patcher.clone()
+    };
+    let kept_asi = reconfigure(
+        journal_path.clone(),
+        installed.manifest,
+        without_patcher.clone(),
+        cache.path().to_path_buf(),
+        mock.endpoints(),
+        no_steps(),
+        no_progress(),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+
+    let ini_path = game.path().join("OptiScaler.ini");
+    assert!(!game.path().join(OPTIPATCHER_REL_PATH).exists());
+    assert!(third_party.is_file());
+    let ini = std::fs::read_to_string(&ini_path).unwrap();
+    assert!(ini.contains("LoadAsiPlugins=true"), "{ini}");
+
+    // Re-enable OptiPatcher, remove the third-party ASI, then disable OptiPatcher:
+    // with no ASI files left, LoadAsiPlugins flips back to false.
+    let reenabled = reconfigure(
+        journal_path.clone(),
+        kept_asi,
+        with_patcher,
+        cache.path().to_path_buf(),
+        mock.endpoints(),
+        no_steps(),
+        no_progress(),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    std::fs::remove_file(&third_party).unwrap();
+
+    reconfigure(
+        journal_path,
+        reenabled,
+        without_patcher,
+        cache.path().to_path_buf(),
+        mock.endpoints(),
+        no_steps(),
+        no_progress(),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+
+    assert!(!game.path().join(OPTIPATCHER_REL_PATH).exists());
+    let ini_after = std::fs::read_to_string(&ini_path).unwrap();
+    assert!(ini_after.contains("LoadAsiPlugins=false"), "{ini_after}");
+}
+
+#[test]
+fn incremental_patch_only_writes_changed_keys_and_preserves_manual_edits() {
+    let prev = OptiscalerConfig {
+        gpu_driver: GpuDriverMode::MesaAuto,
+        enable_optipatcher: false,
+        shortcut_key: None,
+        dx12_upscaler: UpscalerChoice::Fsr31,
+        force_reflex: 2,
+        fg_input: FgInput::Auto,
+        ..Default::default()
+    };
+    let next = OptiscalerConfig {
+        fg_input: FgInput::Dlssg,
+        ..prev.clone()
+    };
+
+    // User manually tweaked UseFakenvapi, ShortcutKey, Dx12Upscaler, ForceReflex,
+    // and LoadAsiPlugins on disk (for example via OptiScaler's in-game overlay).
+    let manual_disk = concat!(
+        "[Plugins]\r\n",
+        "LoadAsiPlugins=true\r\n",
+        "[fakenvapi]\r\n",
+        "UseFakenvapi=false\r\n",
+        "ForceReflex=1\r\n",
+        "[Menu]\r\n",
+        "ShortcutKey=0x2E\r\n",
+        "[Upscalers]\r\n",
+        "Dx12Upscaler=xess\r\n",
+        "[FrameGen]\r\n",
+        "FGInput=auto\r\n",
+    );
+
+    let out = patch_optiscaler_ini_with_options(
+        manual_disk,
+        &next,
+        PatchOptions {
+            previous: Some(&prev),
+            default_shortcut_key: Some("0x24"),
+            keep_asi_plugins: false,
+        },
+    );
+    assert!(out.contains("LoadAsiPlugins=true\r\n"), "{out}");
+    assert!(out.contains("UseFakenvapi=false\r\n"), "{out}");
+    assert!(out.contains("ForceReflex=1\r\n"), "{out}");
+    assert!(out.contains("ShortcutKey=0x2E\r\n"), "{out}");
+    assert!(out.contains("Dx12Upscaler=xess\r\n"), "{out}");
+    assert!(out.contains("FGInput=dlssg\r\n"), "{out}");
+
+    // Explicitly resetting a per-game shortcut back to None applies the global default.
+    let with_shortcut = OptiscalerConfig {
+        shortcut_key: Some("0x2E".into()),
+        ..prev.clone()
+    };
+    let reset_out = patch_optiscaler_ini_with_options(
+        manual_disk,
+        &prev,
+        PatchOptions {
+            previous: Some(&with_shortcut),
+            default_shortcut_key: Some("0x24"),
+            keep_asi_plugins: true,
+        },
+    );
+    assert!(reset_out.contains("ShortcutKey=0x24\r\n"), "{reset_out}");
+
+    // Standalone fakenvapi.ini also preserves manual edits on unchanged keys.
+    let fake_disk =
+        "[fakenvapi]\r\nforce_latencyflex=1\r\nlatencyflex_mode=2\r\nforce_reflex=1\r\n";
+    let fake_prev = OptiscalerConfig {
+        force_latency_flex: true,
+        latency_flex_mode: 1,
+        force_reflex: 2,
+        ..Default::default()
+    };
+    let fake_next = OptiscalerConfig {
+        force_reflex: 0,
+        ..fake_prev.clone()
+    };
+    let fake_out = patch_fakenvapi_ini_for_config(fake_disk, Some(&fake_prev), &fake_next);
+    assert!(fake_out.contains("force_latencyflex=1\r\n"), "{fake_out}");
+    assert!(fake_out.contains("latencyflex_mode=2\r\n"), "{fake_out}");
+    assert!(fake_out.contains("force_reflex=0\r\n"), "{fake_out}");
+}
+
+#[test]
+fn has_asi_plugins_reads_custom_plugins_path_and_rejects_traversal() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("custom_asi")).unwrap();
+    std::fs::write(dir.path().join("custom_asi/Mod.ASI"), b"asi").unwrap();
+
+    let custom_ini = "[Plugins]\r\nPath = \"custom_asi\" ; inline comment\r\n";
+    assert!(has_asi_plugins(dir.path(), custom_ini));
+
+    // Path traversal falls back to default plugins/ folder safely.
+    let traversal_ini = "[Plugins]\r\nPath = ../outside\r\n";
+    assert!(!has_asi_plugins(dir.path(), traversal_ini));
 }
