@@ -14,6 +14,7 @@ use gpui_kit::{
 };
 use irori_core::process::CancellationToken;
 use irori_core::{GameId, Runner, Store as _};
+use irori_services::InstallerFailure;
 use irori_sideload::SideloadPlatform;
 use irori_sideload::scan::{
     DetectionOutcome, InstalledCandidate, PrefixSnapshot, detect_installed_executables,
@@ -170,7 +171,7 @@ impl SideloadDialog {
                 }
                 match run {
                     Ok(res) => {
-                        let exit_error = irori_services::format_installer_failure(
+                        let exit_error = irori_services::analyze_installer_failure(
                             &res,
                             &run_info.installer,
                             cfg!(target_os = "macos"),
@@ -193,7 +194,7 @@ impl SideloadDialog {
     pub(super) fn scan_prefix_after_installer(
         &mut self,
         mut run_info: InstallerRun,
-        exit_error: Option<String>,
+        exit_error: Option<InstallerFailure>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -245,7 +246,7 @@ impl SideloadDialog {
         &mut self,
         run: InstallerRun,
         outcome: DetectionOutcome,
-        exit_error: Option<String>,
+        exit_error: Option<InstallerFailure>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -263,13 +264,8 @@ impl SideloadDialog {
                 self.installer = InstallerState::Choose { run, candidates };
             }
             DetectionOutcome::None => {
-                if let Some(reason) = exit_error {
-                    self.error = Some(t_args(
-                        "library.sideload.installer_failed_exit",
-                        &[("reason", &reason)],
-                    ));
-                }
-                self.installer = InstallerState::Manual { run };
+                self.error = None;
+                self.installer = InstallerState::Manual { run, exit_error };
             }
         }
         cx.notify();
@@ -345,7 +341,7 @@ impl SideloadDialog {
                 cancel.cancel();
                 Some(run.clone())
             }
-            InstallerState::Manual { run } | InstallerState::Choose { run, .. } => {
+            InstallerState::Manual { run, .. } | InstallerState::Choose { run, .. } => {
                 Some(run.clone())
             }
             _ => None,
@@ -359,7 +355,10 @@ impl SideloadDialog {
     pub(super) fn stop_waiting_installer(&mut self, cx: &mut Context<Self>) {
         if let InstallerState::Running { run, cancel } = &self.installer {
             cancel.cancel();
-            self.installer = InstallerState::Manual { run: run.clone() };
+            self.installer = InstallerState::Manual {
+                run: run.clone(),
+                exit_error: None,
+            };
             cx.notify();
         }
     }
@@ -490,22 +489,42 @@ impl SideloadDialog {
                         .into_any_element(),
                 )
             }
-            InstallerState::Manual { run } => {
-                let prefix_str = run.prefix.to_string_lossy().into_owned();
+            InstallerState::Manual { run, exit_error } => {
                 let log_file = run.log_file.clone();
+                let alert = match exit_error {
+                    Some(failure) => div()
+                        .id("sideload-installer-failed-exit")
+                        .debug_selector(|| "sideload-installer-failed-exit".into())
+                        .child(
+                            Alert::error(
+                                "sideload-installer-failed-exit-alert",
+                                format_sideload_installer_failure(failure),
+                            )
+                            .title(t("library.sideload.installer_failed.title")),
+                        )
+                        .into_any_element(),
+                    None => {
+                        let prefix_str = run.prefix.to_string_lossy().into_owned();
+                        div()
+                            .id("sideload-installer-started-box")
+                            .debug_selector(|| "sideload-installer-started".into())
+                            .child(
+                                Alert::info(
+                                    "sideload-installer-started",
+                                    t_args(
+                                        "library.sideload.installer_started.body",
+                                        &[("prefix", &prefix_str)],
+                                    ),
+                                )
+                                .title(t("library.sideload.installer_started.title")),
+                            )
+                            .into_any_element()
+                    }
+                };
                 Some(
                     v_flex()
                         .gap_2()
-                        .child(
-                            Alert::info(
-                                "sideload-installer-started",
-                                t_args(
-                                    "library.sideload.installer_started.body",
-                                    &[("prefix", &prefix_str)],
-                                ),
-                            )
-                            .title(t("library.sideload.installer_started.title")),
-                        )
+                        .child(alert)
                         .child(
                             h_flex()
                                 .justify_end()
@@ -517,6 +536,7 @@ impl SideloadDialog {
                                             .debug_selector(|| "sideload-installer-open-log".into())
                                             .small()
                                             .ghost()
+                                            .rounded_full()
                                             .label(t("library.sideload.installer_open_log"))
                                             .on_click(move |_, _, cx| {
                                                 cx.reveal_path(&log_path);
@@ -527,6 +547,7 @@ impl SideloadDialog {
                                     Button::new("sideload-installer-scan-again")
                                         .small()
                                         .outline()
+                                        .rounded_full()
                                         .label(t("library.sideload.installer_scan_again"))
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.scan_installer_now(window, cx);
@@ -538,6 +559,30 @@ impl SideloadDialog {
             }
         }
     }
+}
+
+/// Format an [`InstallerFailure`] into a clean multi-line body for the
+/// inline error alert, keeping the exit summary, raw Wine error line, and
+/// optional macOS TCC hint visually separated.
+pub(super) fn format_sideload_installer_failure(
+    failure: &InstallerFailure,
+) -> gpui_kit::SharedString {
+    let mut parts: Vec<String> = Vec::with_capacity(3);
+    let summary = match failure.code {
+        Some(code) => t_args(
+            "library.sideload.installer_failed.code",
+            &[("code", &code.to_string())],
+        ),
+        None => t("library.sideload.installer_failed.unexpected"),
+    };
+    parts.push(summary.to_string());
+    if let Some(detail) = &failure.detail {
+        parts.push(detail.clone());
+    }
+    if failure.macos_tcc_hint {
+        parts.push(t("library.sideload.installer_failed.macos_hint").to_string());
+    }
+    parts.join("\n").into()
 }
 
 /// Human-friendly path of an installed executable, relative to the prefix's

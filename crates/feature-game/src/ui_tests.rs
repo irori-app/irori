@@ -539,7 +539,11 @@ fn offline_installer_detection_shows_manual_choose_and_auto_imports(cx: &mut Tes
                 tmp.path().to_path_buf(),
                 Vec::new(),
                 Some(tmp.path().join("setup.log")),
-                Some("installer exited with code 1 (Operation not permitted)".into()),
+                Some(irori_services::InstallerFailure {
+                    code: Some(1),
+                    detail: Some("Operation not permitted".into()),
+                    macos_tcc_hint: true,
+                }),
                 window,
                 cx,
             );
@@ -577,7 +581,11 @@ fn offline_installer_detection_shows_manual_choose_and_auto_imports(cx: &mut Tes
                 tmp.path().to_path_buf(),
                 vec![first.clone()],
                 None,
-                Some("installer exited with code 3010".into()),
+                Some(irori_services::InstallerFailure {
+                    code: Some(3010),
+                    detail: None,
+                    macos_tcc_hint: false,
+                }),
                 window,
                 cx,
             );

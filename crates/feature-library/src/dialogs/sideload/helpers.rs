@@ -9,6 +9,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{App, Hsla, SharedString};
 use irori_core::process::CancellationToken;
 use irori_core::{EnvVar, GameMode, GameOverrides};
+use irori_services::InstallerFailure;
 use irori_sideload::scan::{InstalledCandidate, PrefixSnapshot};
 use irori_sideload::{SideloadApp, SideloadPlatform};
 use irori_ui::i18n::{t, t_args};
@@ -185,9 +186,11 @@ pub(super) enum InstallerState {
         run: InstallerRun,
         candidates: Vec<InstalledCandidate>,
     },
-    /// No executable was detected; show the manual Browse… guidance.
+    /// No executable was detected; show either the failure alert or manual
+    /// Browse guidance alongside recovery actions.
     Manual {
         run: InstallerRun,
+        exit_error: Option<InstallerFailure>,
     },
 }
 

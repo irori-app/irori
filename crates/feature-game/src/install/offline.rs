@@ -20,6 +20,7 @@ use gpui_kit::{
 };
 use irori_core::process::CancellationToken;
 use irori_core::{InstallPlatform, InstallRequest};
+use irori_services::InstallerFailure;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 
@@ -51,7 +52,7 @@ pub(super) enum OfflineInstallerState {
     },
     Manual {
         run: OfflineRun,
-        exit_error: Option<SharedString>,
+        exit_error: Option<InstallerFailure>,
     },
     Failed {
         error: SharedString,
@@ -199,7 +200,7 @@ impl InstallSheet {
                 }
                 match result {
                     Ok(res) => {
-                        let exit_error = irori_services::format_installer_failure(
+                        let exit_error = irori_services::analyze_installer_failure(
                             &res,
                             &run_info.installer,
                             cfg!(target_os = "macos"),
@@ -278,7 +279,7 @@ impl InstallSheet {
     fn scan_after_offline_installer(
         &mut self,
         mut run_info: OfflineRun,
-        exit_error: Option<String>,
+        exit_error: Option<InstallerFailure>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -311,7 +312,7 @@ impl InstallSheet {
         prefix: PathBuf,
         folders: Vec<PathBuf>,
         log_file: Option<PathBuf>,
-        exit_error: Option<String>,
+        exit_error: Option<InstallerFailure>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -333,16 +334,13 @@ impl InstallSheet {
         &mut self,
         run: OfflineRun,
         mut installs: Vec<DetectedInstall>,
-        exit_error: Option<String>,
+        exit_error: Option<InstallerFailure>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match installs.len() {
             0 => {
-                self.offline = OfflineInstallerState::Manual {
-                    run,
-                    exit_error: exit_error.map(Into::into),
-                };
+                self.offline = OfflineInstallerState::Manual { run, exit_error };
                 cx.notify();
             }
             1 => {
@@ -578,16 +576,16 @@ impl InstallSheet {
             ),
             OfflineInstallerState::Manual { run, exit_error } => {
                 let alert = match exit_error {
-                    Some(reason) => div()
+                    Some(failure) => div()
                         .id("offline-installer-failed-exit")
                         .debug_selector(|| "offline-installer-failed-exit".into())
-                        .child(Alert::error(
-                            "offline-installer-failed-exit-alert",
-                            t_args(
-                                "game.install.offline_installer.failed_exit",
-                                &[("reason", reason.as_ref())],
-                            ),
-                        ))
+                        .child(
+                            Alert::error(
+                                "offline-installer-failed-exit-alert",
+                                format_offline_installer_failure(failure),
+                            )
+                            .title(t("game.install.offline_installer.failed_exit_title")),
+                        )
                         .into_any_element(),
                     None => {
                         let body = if InstallPlatform::Windows.needs_wine() {
@@ -735,4 +733,23 @@ impl InstallSheet {
             )
             .into_any_element()
     }
+}
+
+fn format_offline_installer_failure(failure: &InstallerFailure) -> SharedString {
+    let mut parts: Vec<String> = Vec::with_capacity(3);
+    let summary = match failure.code {
+        Some(code) => t_args(
+            "game.install.offline_installer.failed_exit_code",
+            &[("code", &code.to_string())],
+        ),
+        None => t("game.install.offline_installer.failed_exit_unexpected"),
+    };
+    parts.push(summary.to_string());
+    if let Some(detail) = &failure.detail {
+        parts.push(detail.clone());
+    }
+    if failure.macos_tcc_hint {
+        parts.push(t("game.install.offline_installer.failed_exit_macos_hint").to_string());
+    }
+    parts.join("\n").into()
 }

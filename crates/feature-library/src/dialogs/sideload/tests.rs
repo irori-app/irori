@@ -38,6 +38,16 @@ impl SideloadDialog {
         self.error.as_deref()
     }
 
+    pub(crate) fn installer_error_for_test(&self) -> Option<SharedString> {
+        match &self.installer {
+            InstallerState::Manual {
+                exit_error: Some(failure),
+                ..
+            } => Some(super::installer::format_sideload_installer_failure(failure)),
+            _ => None,
+        }
+    }
+
     pub(crate) fn picker_for_test(&self) -> Option<Entity<ArtPicker>> {
         self.picker.clone()
     }
