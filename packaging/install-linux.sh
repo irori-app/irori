@@ -509,11 +509,13 @@ install_user_appimage() {
     mv -f "$TMP_DIR/$asset" "$dest"
     ln -sf "$dest" "$bin_dir/irori"
 
+    icon_src="usr/share/icons/hicolor/scalable/apps/irori.svg"
     mkdir -p "$TMP_DIR/extract"
-    if (cd "$TMP_DIR/extract" && "$dest" --appimage-extract irori.svg >/dev/null 2>&1); then
-        if [ -f "$TMP_DIR/extract/squashfs-root/irori.svg" ]; then
-            install -m644 "$TMP_DIR/extract/squashfs-root/irori.svg" "$icon_dir/irori.svg"
-        fi
+    if (cd "$TMP_DIR/extract" && "$dest" --appimage-extract "$icon_src" >/dev/null 2>&1) \
+        && [ -f "$TMP_DIR/extract/squashfs-root/$icon_src" ]; then
+        install -m644 "$TMP_DIR/extract/squashfs-root/$icon_src" "$icon_dir/irori.svg"
+    else
+        warn "Could not extract application icon from $dest."
     fi
     write_desktop_entry "$dest"
     say "Installed Irori $version (AppImage) to $dest."
