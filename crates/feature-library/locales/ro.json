@@ -1584,5 +1584,8 @@
   "library.smart.ra_supported_hint": "Jocuri emulate pe sisteme compatibile cu RetroAchievements",
   "library.smart.rule.achievement_status": "Starea realizărilor",
   "library.smart.rule.has_achievements": "Are realizări",
-  "library.smart.rule.ra_supported": "Compatibil cu RetroAchievements"
+  "library.smart.rule.ra_supported": "Compatibil cu RetroAchievements",
+  "library.look.info_panel": "Panou de informații",
+  "library.look.info_panel_translucent": "Translucid",
+  "library.look.info_panel_solid": "Solid"
 }

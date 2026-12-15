@@ -1584,5 +1584,8 @@
   "library.smart.ra_supported_hint": "RetroAchievements 지원 시스템의 에뮬레이션 게임",
   "library.smart.rule.achievement_status": "도전 과제 상태",
   "library.smart.rule.has_achievements": "도전 과제 있음",
-  "library.smart.rule.ra_supported": "RetroAchievements 지원"
+  "library.smart.rule.ra_supported": "RetroAchievements 지원",
+  "library.look.info_panel": "정보 패널",
+  "library.look.info_panel_translucent": "반투명",
+  "library.look.info_panel_solid": "단색"
 }

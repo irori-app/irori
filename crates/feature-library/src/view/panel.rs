@@ -12,6 +12,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, AnyView, AppContext as _, Context, DragMoveEvent,
     Empty, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels,
@@ -336,12 +337,14 @@ impl LibraryView {
 
     /// The Focus view's page beside the covers.
     pub(super) fn render_focus_page(&self, cx: &mut Context<Self>) -> AnyElement {
+        let solid_bg = cx.theme().background;
         div()
             .debug_selector(|| "library-focus-page".into())
             .track_focus(&self.nav_focus.side_panel)
             .flex_1()
             .min_w_0()
             .h_full()
+            .when(self.ui_prefs.library_info_panel_solid, |el| el.bg(solid_bg))
             .child(self.render_shown(GamePanel::Focus, cx))
             .into_any_element()
     }
@@ -357,7 +360,11 @@ impl LibraryView {
             theme.background.opacity(0.88),
         );
         let specular = irori_ui::surface::specular_color(cx);
-        let surface = irori_ui::glass::page(theme.background, cx);
+        let surface = if self.ui_prefs.library_info_panel_solid {
+            theme.background
+        } else {
+            irori_ui::glass::page(theme.background, cx)
+        };
         let handle = div()
             .id("library-drawer-handle")
             .keyboard_focusable(cx)

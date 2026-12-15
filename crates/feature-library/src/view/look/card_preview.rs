@@ -362,3 +362,32 @@ pub(super) fn glass_swatch(level: Translucency, selected: bool, cx: &App) -> Any
         .flex_shrink_0()
         .into_any_element()
 }
+
+/// Tiny surface swatch square for `Info panel` (`Translucent` | `Solid`) items.
+pub(super) fn panel_surface_swatch(solid: bool, selected: bool, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let tone = if selected {
+        theme.primary
+    } else {
+        theme.muted_foreground
+    };
+    let border = irori_ui::surface::hairline_color(cx);
+    let fill = if solid {
+        theme.foreground.opacity(0.78)
+    } else {
+        tone.opacity(0.24)
+    };
+    div()
+        .w(px(9.))
+        .h(px(9.))
+        .rounded(px(2.5))
+        .bg(fill)
+        .border_1()
+        .border_color(if selected {
+            theme.primary.opacity(0.65)
+        } else {
+            border
+        })
+        .flex_shrink_0()
+        .into_any_element()
+}

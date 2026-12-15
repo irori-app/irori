@@ -1584,5 +1584,8 @@
   "library.smart.ra_supported_hint": "Эмулируемые игры на системах с поддержкой RetroAchievements",
   "library.smart.rule.achievement_status": "Статус достижений",
   "library.smart.rule.has_achievements": "Есть достижения",
-  "library.smart.rule.ra_supported": "Поддержка RetroAchievements"
+  "library.smart.rule.ra_supported": "Поддержка RetroAchievements",
+  "library.look.info_panel": "Панель информации",
+  "library.look.info_panel_translucent": "Полупрозрачный",
+  "library.look.info_panel_solid": "Сплошной"
 }

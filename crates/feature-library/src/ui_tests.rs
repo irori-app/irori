@@ -2424,6 +2424,111 @@ fn slim_toolbar_look_popover_and_background_fits_unclipped(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
+fn look_backdrop_info_panel_segmented_control_toggles_pref_and_hides_in_list(
+    cx: &mut TestAppContext,
+) {
+    use irori_core::settings::LibraryLayout;
+
+    let backend = start(cx);
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1400.), px(900.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .expect("window opens");
+    let settle = |cx: &mut TestAppContext| {
+        for _ in 0..4 {
+            cx.update_window(window, |_, window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+    };
+    settle(cx);
+
+    assert!(!backend.settings.app().ui.library_info_panel_solid);
+
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let trigger = vcx
+            .debug_bounds("library-look-trigger")
+            .expect("Look trigger rendered");
+        vcx.simulate_click(trigger.center(), Default::default());
+    }
+    settle(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let backdrop_tab = vcx
+            .debug_bounds("look-tab-backdrop")
+            .expect("Backdrop tab rendered");
+        vcx.simulate_click(backdrop_tab.center(), Default::default());
+    }
+    settle(cx);
+
+    // Grid shows the Info panel segmented control and persists Solid on click.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let panel = vcx
+            .debug_bounds("library-look-panel")
+            .expect("Look panel rendered");
+        assert!(
+            panel.bottom() <= px(900.),
+            "Backdrop tab with Info panel control must fit within 1400x900: panel={panel:?}"
+        );
+        assert!(vcx.debug_bounds("look-section-info-panel").is_some());
+        assert!(vcx.debug_bounds("look-info-panel-translucent").is_some());
+        let solid = vcx
+            .debug_bounds("look-info-panel-solid")
+            .expect("Solid segment rendered in Grid Backdrop tab");
+        vcx.simulate_click(solid.center(), Default::default());
+    }
+    settle(cx);
+    assert!(
+        backend.settings.app().ui.library_info_panel_solid,
+        "clicking Solid persists library_info_panel_solid = true"
+    );
+
+    // Focus also shows the Info panel control and switches back to Translucent.
+    cx.update(|cx| view.update(cx, |v, cx| v.show_layout_for_test(LibraryLayout::Focus, cx)));
+    settle(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(vcx.debug_bounds("look-section-info-panel").is_some());
+        let translucent = vcx
+            .debug_bounds("look-info-panel-translucent")
+            .expect("Translucent segment rendered in Focus Backdrop tab");
+        vcx.simulate_click(translucent.center(), Default::default());
+    }
+    settle(cx);
+    assert!(
+        !backend.settings.app().ui.library_info_panel_solid,
+        "clicking Translucent persists library_info_panel_solid = false"
+    );
+
+    // List has no side info panel, so the section stays hidden there.
+    cx.update(|cx| view.update(cx, |v, cx| v.show_layout_for_test(LibraryLayout::List, cx)));
+    settle(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(
+            vcx.debug_bounds("look-section-info-panel").is_none(),
+            "List layout hides Info panel surface control"
+        );
+    }
+}
+
+#[gpui_kit::test]
 fn saved_views_stay_in_palette_and_tabs_auto_save_visualization_per_tab(cx: &mut TestAppContext) {
     use crate::filter::Grouping;
     use crate::views::TabKey;

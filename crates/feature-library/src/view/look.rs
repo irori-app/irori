@@ -312,6 +312,7 @@ fn reset_display_defaults(cx: &App) {
         u.library_background = defaults.library_background;
         u.library_background_strength = defaults.library_background_strength;
         u.library_background_dim = defaults.library_background_dim;
+        u.library_info_panel_solid = defaults.library_info_panel_solid;
         u.translucency = defaults.translucency;
         u.library_focus_columns = defaults.library_focus_columns;
         u.library_focus_cover_size = defaults.library_focus_cover_size;
@@ -471,7 +472,7 @@ impl LibraryView {
                         cx,
                     ),
                     LookTab::Cards => build_cards_tab(layout, &tab_state, ui, &view, cx),
-                    LookTab::Backdrop => build_backdrop_tab(ui, cx),
+                    LookTab::Backdrop => build_backdrop_tab(layout, ui, cx),
                 };
 
                 let mut separated_items: Vec<AnyElement> = Vec::new();

@@ -1584,5 +1584,8 @@
   "library.smart.ra_supported_hint": "RetroAchievements対応システムのエミュレートゲーム",
   "library.smart.rule.achievement_status": "実績の状態",
   "library.smart.rule.has_achievements": "実績あり",
-  "library.smart.rule.ra_supported": "RetroAchievements対応"
+  "library.smart.rule.ra_supported": "RetroAchievements対応",
+  "library.look.info_panel": "情報パネル",
+  "library.look.info_panel_translucent": "半透明",
+  "library.look.info_panel_solid": "不透明"
 }

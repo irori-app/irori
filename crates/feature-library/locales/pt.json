@@ -1584,5 +1584,8 @@
   "library.smart.ra_supported_hint": "Jogos emulados em sistemas suportados pelo RetroAchievements",
   "library.smart.rule.achievement_status": "Estado das conquistas",
   "library.smart.rule.has_achievements": "Tem conquistas",
-  "library.smart.rule.ra_supported": "Suportado pelo RetroAchievements"
+  "library.smart.rule.ra_supported": "Suportado pelo RetroAchievements",
+  "library.look.info_panel": "Painel de informações",
+  "library.look.info_panel_translucent": "Translúcido",
+  "library.look.info_panel_solid": "Sólido"
 }
