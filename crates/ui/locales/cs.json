@@ -631,7 +631,7 @@
   "ui.time.minutes_ago": "před {count} min",
   "ui.time.yesterday": "včera",
   "ui.tour.back": "Zpět",
-  "ui.tour.big_picture.body": "Celoobrazovkový režim pro ovladač na TV nebo handheldu. Otevřete zde nebo stiskněte Guide.",
+  "ui.tour.big_picture.body": "Celoobrazovkový režim pro ovladač na TV nebo handheldu. Otevřete zde nebo použijte zkratku ovladače.",
   "ui.tour.big_picture.title": "Z gauče",
   "ui.tour.done": "Hotovo",
   "ui.tour.games.body": "Kliknutím na hru otevřete její stránku, pravým kliknutím ji spustíte, nainstalujete nebo zařadíte do kolekcí.",

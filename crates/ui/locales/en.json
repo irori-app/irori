@@ -659,7 +659,7 @@
   "ui.time.minutes_ago": "{count} min ago",
   "ui.time.yesterday": "yesterday",
   "ui.tour.back": "Back",
-  "ui.tour.big_picture.body": "Controller-first fullscreen mode for TV or handheld. Open here or press Guide.",
+  "ui.tour.big_picture.body": "Controller-first fullscreen mode for TV or handheld. Open here or use your controller shortcut.",
   "ui.tour.big_picture.title": "From the couch",
   "ui.tour.done": "Done",
   "ui.tour.games.body": "Click a game to open its page, or right-click for play, install, and collections.",

@@ -21,7 +21,6 @@ use irori_ui::surface::{hairline_color, hairline_strong};
 use irori_ui::{backend, models};
 
 use crate::controller_map::sync_profile_files_async;
-use crate::controller_map::wizard::{open_calibration_wizard, open_calibration_wizard_for_profile};
 use crate::widgets::{
     CAPSULE_RADIUS, group_panel, label_with_tooltip, neutral_pill_tag, plain_tooltip,
     semantic_pill_tag,
@@ -216,8 +215,6 @@ pub(crate) fn render_connection_badge(
 /// Configuration for the shared compact connected-controller strip.
 pub(crate) struct ControllerStripSpec {
     pub id_prefix: &'static str,
-    /// When set, the `Remap` wizard saves into this named game profile.
-    pub remap_profile_id: Option<String>,
     /// Optional extra controls row rendered inside the same top card below a
     /// hairline divider (e.g. `Buttons` and `Confirm` pickers on `Overview`).
     pub footer: Option<AnyElement>,
@@ -227,7 +224,7 @@ pub(crate) struct ControllerStripSpec {
 pub(crate) type RefreshCallback = std::rc::Rc<dyn Fn(&mut App)>;
 
 /// Shared compact connected-controller strip (`P1`, `P2`, ..., battery,
-/// connection badge, `Calibrated`, `Clear calibration`, `Remap`, `Refresh`).
+/// connection badge, `Calibrated`, `Clear calibration`, `Refresh`).
 pub(crate) fn render_controller_strip(
     controllers: &[ControllerInfo],
     spec: ControllerStripSpec,
@@ -279,8 +276,6 @@ pub(crate) fn render_controller_strip(
             pad.connection,
             cx,
         );
-        let pad_for_remap = pad.clone();
-        let profile_for_remap = spec.remap_profile_id;
 
         let clear_btn = calibrated.then(|| {
             let clear_id = identity;
@@ -305,26 +300,6 @@ pub(crate) fn render_controller_strip(
                     );
                 })
         });
-
-        let remap_btn = Button::new(ElementId::Name(format!("{prefix}-remap").into()))
-            .outline()
-            .xsmall()
-            .rounded(CAPSULE_RADIUS)
-            .icon(IconName::Gamepad2)
-            .tooltip(t("settings.controller_map.remap_with_controller"))
-            .label(t("settings.controllers.remap"))
-            .on_click(move |_, window, cx| {
-                if let Some(profile_id) = profile_for_remap.clone() {
-                    open_calibration_wizard_for_profile(
-                        pad_for_remap.clone(),
-                        Some(profile_id),
-                        window,
-                        cx,
-                    );
-                } else {
-                    open_calibration_wizard(pad_for_remap.clone(), window, cx);
-                }
-            });
 
         let info_cluster = h_flex()
             .flex_1()
@@ -391,7 +366,6 @@ pub(crate) fn render_controller_strip(
                     .flex_wrap()
                     .items_center()
                     .children(clear_btn)
-                    .child(remap_btn)
                     .children(refresh_btn),
             )
             .into_any_element()
@@ -571,7 +545,6 @@ impl Render for ControllersPanel {
             &self.controllers,
             ControllerStripSpec {
                 id_prefix: "test-controllers",
-                remap_profile_id: None,
                 footer: None,
             },
             Some(on_refresh),

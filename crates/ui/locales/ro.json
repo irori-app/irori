@@ -631,7 +631,7 @@
   "ui.time.minutes_ago": "acum {count} min",
   "ui.time.yesterday": "ieri",
   "ui.tour.back": "Înapoi",
-  "ui.tour.big_picture.body": "Mod pe tot ecranul pentru controller pe TV sau consolă portabilă. Deschide-l aici sau apasă Guide.",
+  "ui.tour.big_picture.body": "Mod ecran complet gândit pentru controller pe TV sau consolă portabilă. Deschide aici sau folosește scurtătura controllerului.",
   "ui.tour.big_picture.title": "De pe canapea",
   "ui.tour.done": "Gata",
   "ui.tour.games.body": "Dă clic pe un joc pentru pagina lui sau clic dreapta pentru a juca, instala și gestiona colecțiile.",

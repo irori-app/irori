@@ -113,7 +113,7 @@ impl SharedConfig {
         self.chords.store(pack_chords(chords), Ordering::Relaxed);
     }
 
-    fn chords(&self) -> Chords {
+    pub(crate) fn chords(&self) -> Chords {
         unpack_chords(self.chords.load(Ordering::Relaxed))
     }
 

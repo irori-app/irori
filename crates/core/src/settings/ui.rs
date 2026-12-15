@@ -43,18 +43,21 @@ pub enum Translucency {
     Strong,
 }
 
-/// The controller button held to open Big Picture (`bigPictureHoldButton`).
+/// The controller trigger that opens Big Picture from Desktop mode
+/// (`bigPictureHoldButton`): hold Start, hold Select, short-press Guide, or Off.
 /// Values a newer Irori writes read as [`HoldButton::Start`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HoldButton {
-    /// Holding a button does nothing.
+    /// Controller shortcut disabled.
     Off,
-    /// Start (Menu, Options, +).
+    /// Hold Start (Menu, Options, +).
     #[default]
     Start,
-    /// Select (View, Share, Create, −).
+    /// Hold Select (View, Share, Create, -).
     Select,
+    /// Short-press Guide (Xbox, PS, Home) while Irori is focused.
+    Guide,
 }
 
 impl<'de> Deserialize<'de> for HoldButton {
@@ -62,6 +65,7 @@ impl<'de> Deserialize<'de> for HoldButton {
         Ok(match String::deserialize(deserializer)?.as_str() {
             "off" => HoldButton::Off,
             "select" => HoldButton::Select,
+            "guide" => HoldButton::Guide,
             _ => HoldButton::Start,
         })
     }

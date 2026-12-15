@@ -544,7 +544,6 @@ impl Render for ButtonMapPanel {
         let game_pad = Self::active_game_pad(shown, cx);
 
         let games_controller_strip = (self.mode == PanelMode::Games).then(|| {
-            let active_profile = prefs.active_game_profile_id().to_owned();
             let this = cx.entity().downgrade();
             let on_refresh = std::rc::Rc::new(move |cx: &mut App| {
                 let _ = this.update(cx, |_, cx| cx.notify());
@@ -553,7 +552,6 @@ impl Render for ButtonMapPanel {
                 &controllers,
                 ControllerStripSpec {
                     id_prefix: "games-controllers",
-                    remap_profile_id: Some(active_profile),
                     footer: None,
                 },
                 Some(on_refresh),

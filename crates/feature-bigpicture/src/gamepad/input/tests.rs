@@ -211,7 +211,54 @@ fn a_hold_is_given_up_with_its_controller() {
         hold_button(irori_core::settings::HoldButton::Start),
         Some(PadButton::Start)
     );
+    assert_eq!(hold_button(irori_core::settings::HoldButton::Guide), None);
     assert_eq!(hold_button(irori_core::settings::HoldButton::Off), None);
+}
+
+#[test]
+fn xinput_chords_fire_on_rising_edge_while_guide_is_held() {
+    let chords = Chords::from_prefs(&irori_core::settings::OverlayPrefs::default(), true);
+    let mut tracker = XInputChords::default();
+
+    // Without Guide bit, action buttons never trigger chords.
+    assert!(
+        tracker
+            .update(0, XINPUT_RIGHT_SHOULDER | XINPUT_Y, 0, 0, chords)
+            .is_empty()
+    );
+    assert!(tracker.update(0, 0, 0, 0, chords).is_empty());
+
+    // Holding Guide and pressing RB triggers Screenshot once on rising edge.
+    assert_eq!(
+        tracker.update(0, XINPUT_GUIDE | XINPUT_RIGHT_SHOULDER, 0, 0, chords),
+        vec![Chord::Screenshot]
+    );
+    assert!(
+        tracker
+            .update(0, XINPUT_GUIDE | XINPUT_RIGHT_SHOULDER, 0, 0, chords)
+            .is_empty(),
+        "holding RB must not re-fire"
+    );
+
+    // Keeping Guide held and pressing Y triggers MarkMoment; D-pad Up/Down steps volume.
+    assert_eq!(
+        tracker.update(0, XINPUT_GUIDE | XINPUT_Y, 0, 0, chords),
+        vec![Chord::MarkMoment]
+    );
+    assert_eq!(
+        tracker.update(0, XINPUT_GUIDE | XINPUT_DPAD_UP, 0, 0, chords),
+        vec![Chord::VolumeUp]
+    );
+    assert!(tracker.update(0, XINPUT_GUIDE, 0, 0, chords).is_empty());
+    assert_eq!(
+        tracker.update(0, XINPUT_GUIDE | XINPUT_DPAD_UP, 0, 0, chords),
+        vec![Chord::VolumeUp],
+        "pressing Up again while Guide stays held steps volume again"
+    );
+    assert_eq!(
+        tracker.update(0, XINPUT_GUIDE | XINPUT_DPAD_DOWN, 0, 0, chords),
+        vec![Chord::VolumeDown]
+    );
 }
 
 #[test]

@@ -1,8 +1,4 @@
-use super::types::{
-    FieldKind::{Panel, Toggle},
-    FieldSection::Controller,
-    FieldSpec, PanelKind, app,
-};
+use super::types::{FieldKind::Panel, FieldSection::Controller, FieldSpec, PanelKind, app};
 
 pub(super) const FIELDS: &[FieldSpec] = &[
     // ---- Controller ----
@@ -83,15 +79,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "triggers",
     ]),
     app(
-        "iroriOverlay.levelNotice",
-        "settings.field.overlay_level_notice.label",
-        Controller,
-        "settings.group.overlay",
-        Toggle,
-    )
-    .tooltip("settings.field.overlay_level_notice.help")
-    .keywords(&["overlay", "volume", "level", "osd", "notice"]),
-    app(
         "panel.overlay",
         "settings.overlay.shortcuts_title",
         Controller,
@@ -104,6 +91,13 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "layer-shell",
         "wayland",
         "controller",
+        "gamepad",
+        "big picture",
+        "console",
+        "hold",
+        "start",
+        "select",
+        "switch",
         "screenshot",
         "clip",
         "replay",
@@ -111,6 +105,9 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "journal",
         "volume",
         "step",
+        "osd",
+        "indicator",
+        "notice",
         "shortcut",
         "hotkey",
         "guide",

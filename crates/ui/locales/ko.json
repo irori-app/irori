@@ -631,7 +631,7 @@
   "ui.time.minutes_ago": "{count}분 전",
   "ui.time.yesterday": "어제",
   "ui.tour.back": "이전",
-  "ui.tour.big_picture.body": "TV나 휴대용 기기를 위한 컨트롤러 우선 전체 화면 모드입니다. 여기서 열거나 Guide 버튼을 누르세요.",
+  "ui.tour.big_picture.body": "TV나 핸드헬드용 컨트롤러 중심 전체 화면 모드입니다. 여기서 열거나 컨트롤러 단축키를 사용하세요.",
   "ui.tour.big_picture.title": "소파에서",
   "ui.tour.done": "완료",
   "ui.tour.games.body": "게임을 클릭해 페이지를 열거나 우클릭해 실행, 설치, 컬렉션을 관리하세요.",

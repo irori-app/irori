@@ -631,7 +631,7 @@
   "ui.time.minutes_ago": "{count} 分前",
   "ui.time.yesterday": "昨日",
   "ui.tour.back": "戻る",
-  "ui.tour.big_picture.body": "テレビや携帯機向けのコントローラー優先フルスクリーンモードです。ここから開くか Guide ボタンを押してください。",
+  "ui.tour.big_picture.body": "テレビや携帯機向けのコントローラー操作フルスクリーンモード。ここから開くか、コントローラーのショートカットを使います。",
   "ui.tour.big_picture.title": "ソファから",
   "ui.tour.done": "完了",
   "ui.tour.games.body": "ゲームをクリックして詳細ページを開き、右クリックで起動、インストール、コレクション管理ができます。",

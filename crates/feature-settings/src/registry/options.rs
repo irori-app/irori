@@ -156,21 +156,6 @@ pub(super) const IDLE_SCREEN: &[ChoiceOption] = &[
     ),
 ];
 
-pub(super) const BIG_PICTURE_HOLD: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("start"),
-        Key("settings.option.big_picture_hold.start"),
-    ),
-    opt(
-        ChoiceValue::Str("select"),
-        Key("settings.option.big_picture_hold.select"),
-    ),
-    opt(
-        ChoiceValue::Str("off"),
-        Key("settings.option.big_picture_hold.off"),
-    ),
-];
-
 /// The board shown first (`ageRatingBoard`): the region's, or one by name.
 pub(super) const AGE_RATING_BOARDS: &[ChoiceOption] = &[
     opt(

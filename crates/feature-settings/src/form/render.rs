@@ -34,6 +34,7 @@ fn is_full_bleed_panel(kind: FieldKind) -> bool {
                 | PanelKind::GameRemaps
                 | PanelKind::Controllers
                 | PanelKind::ControllerTest
+                | PanelKind::Overlay
                 | PanelKind::Artwork
         )
     )
@@ -47,7 +48,6 @@ fn is_inline_panel(kind: FieldKind) -> bool {
                 | PanelKind::LibraryFolders
                 | PanelKind::QuickLaunch
                 | PanelKind::Replay
-                | PanelKind::Overlay
                 | PanelKind::Sunshine
                 | PanelKind::AchievementDetails
                 | PanelKind::LaunchPresets
