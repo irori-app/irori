@@ -23,6 +23,7 @@ fn indexed(dir: &Path, name: &str, md5: &str) -> IndexedFile {
         size: 16,
         mtime: 0,
         md5: md5.to_string(),
+        detected_system: None,
     }
 }
 
@@ -268,6 +269,7 @@ fn wave2_bios_rules_and_md5_validation() {
     let dir = tempfile::tempdir().unwrap();
     let empty = BiosIndex::default();
     let index_of = |files: Vec<IndexedFile>| BiosIndex {
+        version: crate::bios::BIOS_INDEX_VERSION,
         root: dir.path().to_path_buf(),
         roots: vec![dir.path().to_path_buf()],
         files,

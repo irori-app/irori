@@ -350,9 +350,11 @@ fn wave1_engine_bios_checks_and_linking() {
             size: 4,
             mtime: 0,
             md5: String::new(),
+            detected_system: None,
         }
     };
     let index = BiosIndex {
+        version: crate::bios::BIOS_INDEX_VERSION,
         root: src.clone(),
         roots: vec![src.clone()],
         files: vec![

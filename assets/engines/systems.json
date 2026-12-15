@@ -735,8 +735,8 @@
         "rule": "anyOf",
         "files": [
           {
-            "name": "PS2 BIOS (scph…bin)",
-            "pattern": "(?i)^(scph|ps2).*\\.bin$"
+            "name": "PS2 BIOS (.bin, .rom0, …)",
+            "pattern": "(?i)^(scph|ps2|rom0).*\\.(bin|rom0|rom|bios)$"
           }
         ]
       },

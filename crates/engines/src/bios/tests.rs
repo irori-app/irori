@@ -26,6 +26,7 @@ fn scans_hashes_once_and_reports_status() {
         size: 524288,
         mtime: 0,
         md5: "8dd7d5296a650fac7319bce665a6a53c".into(),
+        detected_system: None,
     });
     let s = status(psx(), &index);
     assert_eq!(s.state, SystemState::Ready);
@@ -55,6 +56,7 @@ fn patterns_find_bios_files_with_many_names() {
     let file = dir.path().join("SCPH-70012_BIOS_V12.bin");
     std::fs::write(&file, b"x").unwrap();
     let index = BiosIndex {
+        version: BIOS_INDEX_VERSION,
         root: dir.path().into(),
         roots: vec![dir.path().into()],
         files: vec![IndexedFile {
@@ -62,6 +64,7 @@ fn patterns_find_bios_files_with_many_names() {
             size: 1,
             mtime: 0,
             md5: "00".into(),
+            detected_system: None,
         }],
     };
     let ps2 = systems::get("ps2").unwrap();
@@ -81,6 +84,7 @@ fn links_found_files_under_expected_names() {
     let mine = dir.path().join("my-gba.bin");
     std::fs::write(&mine, b"x").unwrap();
     let index = BiosIndex {
+        version: BIOS_INDEX_VERSION,
         root: dir.path().into(),
         roots: vec![dir.path().into()],
         files: vec![IndexedFile {
@@ -88,6 +92,7 @@ fn links_found_files_under_expected_names() {
             size: 1,
             mtime: 0,
             md5: "a860e8c0b6d573d191e4ec7db1b1e4f6".into(),
+            detected_system: None,
         }],
     };
     let target = dir.path().join("system");
@@ -210,6 +215,7 @@ fn bios_layout_supports_system_subdirs_and_filename_mapping() {
     let scd_us = src_root.join("bios_CD_U.bin");
     std::fs::write(&scd_us, b"segacd-us").unwrap();
     let index = BiosIndex {
+        version: BIOS_INDEX_VERSION,
         root: src_root.clone(),
         roots: vec![src_root.clone()],
         files: vec![IndexedFile {
@@ -217,6 +223,7 @@ fn bios_layout_supports_system_subdirs_and_filename_mapping() {
             size: 9,
             mtime: 0,
             md5: "2efd74e3232ff260e371b99f84024f7f".into(),
+            detected_system: None,
         }],
     };
     let segacd = systems::get("segacd").unwrap();
@@ -251,6 +258,7 @@ fn bios_layout_system_bios_override_replaces_rule_and_files() {
     let alt = src_root.join("custom_bios.rom");
     std::fs::write(&alt, b"alt-rom").unwrap();
     let index = BiosIndex {
+        version: BIOS_INDEX_VERSION,
         root: src_root.clone(),
         roots: vec![src_root],
         files: vec![IndexedFile {
@@ -258,6 +266,7 @@ fn bios_layout_system_bios_override_replaces_rule_and_files() {
             size: 7,
             mtime: 0,
             md5: "00".into(),
+            detected_system: None,
         }],
     };
     let saturn = systems::get("saturn").unwrap();
@@ -310,4 +319,153 @@ fn bios_layout_system_bios_override_replaces_rule_and_files() {
         b"alt-rom"
     );
     assert!(!target.join("custom_bios.rom").exists());
+}
+
+fn write_romdir_entry(buf: &mut [u8], offset: usize, name: &[u8; 10], size: u32) {
+    buf[offset..offset + 10].copy_from_slice(name);
+    buf[offset + 10..offset + 12].copy_from_slice(&0u16.to_le_bytes());
+    buf[offset + 12..offset + 16].copy_from_slice(&size.to_le_bytes());
+}
+
+fn write_fake_ps2_image(path: &Path, primary_rom0: bool) {
+    let mut data = vec![0u8; 4 << 20];
+    let romdir_offset = 0x20000usize;
+    if primary_rom0 {
+        write_romdir_entry(&mut data, romdir_offset, b"RESET\0\0\0\0\0", 0x20000);
+        write_romdir_entry(&mut data, romdir_offset + 16, b"ROMDIR\0\0\0\0", 0x50);
+        write_romdir_entry(&mut data, romdir_offset + 32, b"EXTINFO\0\0\0", 0x10);
+        write_romdir_entry(&mut data, romdir_offset + 48, b"ROMVER\0\0\0\0", 14);
+        let romver_offset = 0x20000 + 0x50 + 0x10;
+        data[romver_offset..romver_offset + 14].copy_from_slice(b"0230AC20080220");
+    } else {
+        // Mimics a 4 MiB `.rom1` DVD player image: has a ROMDIR without RESET/ROMVER.
+        write_romdir_entry(&mut data, romdir_offset, b"DVDID\0\0\0\0\0", 0x10);
+        write_romdir_entry(&mut data, romdir_offset + 16, b"DVDPLA\0\0\0\0", 0x100);
+    }
+    std::fs::write(path, data).unwrap();
+}
+
+#[test]
+fn ps2_recognizes_rom0_dump_and_stages_companions() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("ps2-bios");
+    std::fs::create_dir_all(&src).unwrap();
+
+    let base = "SCPH-90001_BIOS_V18_USA_230";
+    let rom0 = src.join(format!("{base}.rom0"));
+    let rom1 = src.join(format!("{base}.rom1"));
+    let diff = src.join(format!("{base}.diff"));
+    let inf = src.join(format!("{base}.inf"));
+    let mec = src.join(format!("{base}.mec"));
+    let nvm = src.join(format!("{base}.nvm"));
+
+    write_fake_ps2_image(&rom0, true);
+    write_fake_ps2_image(&rom1, false);
+    std::fs::write(&diff, vec![0u8; 4 << 20]).unwrap();
+    std::fs::write(&inf, b"console=SCPH-90001\n").unwrap();
+    std::fs::write(&mec, [0x03, 0x06, 0x02, 0x00]).unwrap();
+    std::fs::write(&nvm, vec![0xAAu8; 1024]).unwrap();
+
+    let index = scan_roots_in_memory(std::slice::from_ref(&src), &BiosIndex::default());
+    assert_eq!(index.version, BIOS_INDEX_VERSION);
+    assert!(!index.is_stale());
+    assert_eq!(index.files.len(), 1);
+    assert_eq!(index.files[0].path, rom0);
+    assert_eq!(index.files[0].detected_system.as_deref(), Some("ps2"));
+
+    let ps2 = systems::get("ps2").unwrap();
+    let st = status(ps2, &index);
+    assert_eq!(st.state, SystemState::Ready);
+    assert_eq!(st.files[0].found.as_deref(), Some(rom0.as_path()));
+
+    // Auto-detection discovers folders containing `.rom0` PS2 dumps.
+    let detected = detect_bios_folders_from(&[("PCSX2".into(), src.clone())], &[]);
+    assert_eq!(detected.len(), 1);
+    assert!(detected[0].systems.contains(&"ps2".to_string()));
+
+    // Staging links primary `.rom0` + read-only companions (`.rom1`, `.mec`)
+    // and copies writable `.nvm` once without mutating the source file.
+    let target = dir.path().join("pcsx2-bios");
+    let report = link_with_layout(ps2, &index, &target, &BiosLayout::default()).unwrap();
+    assert_eq!(report.linked, 4);
+    assert!(target.join(format!("{base}.rom0")).exists());
+    assert!(target.join(format!("{base}.rom1")).exists());
+    assert!(target.join(format!("{base}.mec")).exists());
+    assert!(target.join(format!("{base}.nvm")).exists());
+    assert!(!target.join(format!("{base}.diff")).exists());
+    assert!(!target.join(format!("{base}.inf")).exists());
+
+    // Simulate PCSX2 saving OSD settings to `.nvm`: source stays untouched and
+    // subsequent launches do not clobber the user's updated `.nvm`.
+    let target_nvm = target.join(format!("{base}.nvm"));
+    std::fs::write(&target_nvm, vec![0x55u8; 1024]).unwrap();
+    assert_eq!(std::fs::read(&nvm).unwrap(), vec![0xAAu8; 1024]);
+    link_with_layout(ps2, &index, &target, &BiosLayout::default()).unwrap();
+    assert_eq!(std::fs::read(&target_nvm).unwrap(), vec![0x55u8; 1024]);
+}
+
+#[test]
+fn ps2_does_not_false_positive_on_rom1_or_diff_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("incomplete-ps2");
+    std::fs::create_dir_all(&src).unwrap();
+
+    let base = "SCPH-90001_BIOS_V18_USA_230";
+    write_fake_ps2_image(&src.join(format!("{base}.rom1")), false);
+    std::fs::write(src.join(format!("{base}.diff")), vec![0u8; 4 << 20]).unwrap();
+    std::fs::write(src.join(format!("{base}.inf")), b"info").unwrap();
+    std::fs::write(src.join(format!("{base}.mec")), [1, 2, 3, 4]).unwrap();
+    std::fs::write(src.join(format!("{base}.nvm")), vec![0u8; 1024]).unwrap();
+
+    let index = scan_roots_in_memory(std::slice::from_ref(&src), &BiosIndex::default());
+    let ps2 = systems::get("ps2").unwrap();
+    assert_eq!(status(ps2, &index).state, SystemState::Missing);
+}
+
+#[test]
+fn ps2_recognizes_arbitrary_filename_and_extension_via_romdir() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("custom-name");
+    std::fs::create_dir_all(&src).unwrap();
+
+    let bios_file = src.join("usa_0230.dump");
+    let rom1_appended = src.join("usa_0230.dump.rom1");
+    write_fake_ps2_image(&bios_file, true);
+    write_fake_ps2_image(&rom1_appended, false);
+
+    let index = scan_roots_in_memory(std::slice::from_ref(&src), &BiosIndex::default());
+    let ps2 = systems::get("ps2").unwrap();
+    let st = status(ps2, &index);
+    assert_eq!(st.state, SystemState::Ready);
+    assert_eq!(st.files[0].found.as_deref(), Some(bios_file.as_path()));
+
+    let target = dir.path().join("pcsx2-bios");
+    let report = link_with_layout(ps2, &index, &target, &BiosLayout::default()).unwrap();
+    assert_eq!(report.linked, 2);
+    assert!(target.join("usa_0230.dump").exists());
+    assert!(target.join("usa_0230.dump.rom1").exists());
+}
+
+#[test]
+fn stale_bios_index_is_detected_and_upgraded_on_rescan() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("ps2");
+    std::fs::create_dir_all(&src).unwrap();
+    let rom0 = src.join("SCPH-90001_BIOS_V18_USA_230.rom0");
+    write_fake_ps2_image(&rom0, true);
+
+    // Cache saved by Irori 1.2.2 before `version` existed: same root, empty files.
+    let legacy = BiosIndex {
+        version: 0,
+        root: src.clone(),
+        roots: vec![src.clone()],
+        files: Vec::new(),
+    };
+    assert!(legacy.is_stale());
+
+    let upgraded = scan_roots_in_memory(std::slice::from_ref(&src), &legacy);
+    assert!(!upgraded.is_stale());
+    assert_eq!(upgraded.version, BIOS_INDEX_VERSION);
+    let ps2 = systems::get("ps2").unwrap();
+    assert_eq!(status(ps2, &upgraded).state, SystemState::Ready);
 }
