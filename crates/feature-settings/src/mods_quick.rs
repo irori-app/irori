@@ -5,7 +5,6 @@
 //! Play Vanilla, and collapsed Deployment & Tools controls.
 
 mod actions;
-mod drag;
 mod fomod;
 mod render_deploy;
 mod render_hero;

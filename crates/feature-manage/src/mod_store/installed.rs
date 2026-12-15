@@ -621,7 +621,6 @@ impl ModStoreSection {
                 .into_any_element()
         } else {
             let total = view.list.mods.len();
-            let all_ids: Vec<String> = view.list.mods.iter().map(|m| m.id.clone()).collect();
             let list_radius = theme.radius_lg;
             let list_bg = theme.secondary;
             let rows: Vec<AnyElement> = view
@@ -629,7 +628,7 @@ impl ModStoreSection {
                 .mods
                 .iter()
                 .enumerate()
-                .map(|(ix, entry)| self.render_installed_row(ix, total, &all_ids, entry, view, cx))
+                .map(|(ix, entry)| self.render_installed_row(ix, total, running, entry, view, cx))
                 .collect();
 
             v_flex()

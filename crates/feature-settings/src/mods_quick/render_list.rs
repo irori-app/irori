@@ -18,7 +18,7 @@ use gpui_kit::{
     StyledImage as _, Window, div, rems,
 };
 use irori_services::{ModsView, StoreModEntry};
-use irori_ui::components::{art_img_path, physical_width};
+use irori_ui::components::{DraggedItem, art_img_path, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::hairline_color;
 
@@ -27,8 +27,10 @@ use crate::widgets::{
     label_with_tooltip, plain_tooltip, semantic_pill_tag,
 };
 
-use super::drag::DraggedQuickMod;
 use super::{ModFilter, ModsQuickPanel, source_label};
+
+struct QuickModDrag;
+type DraggedQuickMod = DraggedItem<QuickModDrag>;
 
 impl ModsQuickPanel {
     pub(super) fn render_mods_card(
@@ -357,12 +359,8 @@ impl ModsQuickPanel {
 
         let id_up = entry.id.clone();
         let id_down = entry.id.clone();
-        let dragged = DraggedQuickMod {
-            id: entry.id.clone(),
-            name: SharedString::from(entry.name.clone()),
-        };
         // A filtered list hides places, so dragging waits until it is cleared.
-        let can_drag = !running && !filtered;
+        let can_drag = !running && !filtered && total > 1;
         let id_toggle = entry.id.clone();
         let id_remove = entry.id.clone();
         let name_remove = entry.name.clone();
@@ -420,6 +418,7 @@ impl ModsQuickPanel {
             .py_2p5()
             .when(vis_ix > 0, |d| d.border_t_1().border_color(border))
             .when(can_drag, |r| {
+                let dragged = DraggedQuickMod::new(entry.id.clone(), entry.name.clone());
                 r.on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
                     .drag_over::<DraggedQuickMod>(|style, _, _, cx| {
                         style.bg(cx.theme().drop_target)
@@ -438,10 +437,10 @@ impl ModsQuickPanel {
                         div()
                             .id(ElementId::Name(format!("mq-grip-{ix}").into()))
                             .flex_shrink_0()
+                            .when(!can_drag, |d| d.opacity(0.4))
                             .when(filtered, |d| {
                                 let tip = t("settings.mods_quick.clear_filter_to_reorder");
-                                d.opacity(0.4)
-                                    .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+                                d.tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
                             })
                             .child(
                                 Icon::new(IconName::GripVertical)

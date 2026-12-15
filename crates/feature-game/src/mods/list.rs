@@ -17,11 +17,11 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, ElementId, InteractiveElement as _, IntoElement,
-    ObjectFit, ParentElement, Render, SharedString, StatefulInteractiveElement as _, Styled,
-    StyledImage as _, Window, div, px, rems, size,
+    ObjectFit, ParentElement, StatefulInteractiveElement as _, Styled, StyledImage as _, Window,
+    div, px, rems, size,
 };
 use irori_services::ModsView;
-use irori_ui::components::{art_img_path, physical_width};
+use irori_ui::components::{DraggedItem, art_img_path, physical_width};
 use irori_ui::i18n::{t, t_args};
 
 use super::{ModsPanel, source_label};
@@ -31,31 +31,10 @@ const ROW_REMS: f32 = 3.5;
 /// Rows visible before the list scrolls.
 const VISIBLE_ROWS: usize = 8;
 
-/// A mod being dragged to a new place.
-#[derive(Clone)]
-pub(crate) struct DraggedMod {
-    id: String,
-    name: SharedString,
-}
+pub(crate) struct GameModDrag;
 
-impl Render for DraggedMod {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        h_flex()
-            .gap_2()
-            .px_3()
-            .py_1()
-            .rounded(theme.radius)
-            .bg(theme.popover)
-            .text_color(theme.popover_foreground)
-            .border_1()
-            .border_color(irori_ui::surface::hairline_color(cx))
-            .shadow_md()
-            .text_sm()
-            .child(Icon::new(IconName::GripVertical).small())
-            .child(self.name.clone())
-    }
-}
+/// A mod being dragged to a new place.
+pub(crate) type DraggedMod = DraggedItem<GameModDrag>;
 
 impl ModsPanel {
     pub(super) fn render_list(
@@ -180,10 +159,7 @@ impl ModsPanel {
                         )
                         .into_any_element(),
                 };
-                let dragged = DraggedMod {
-                    id: m.id.clone(),
-                    name: m.name.clone().into(),
-                };
+                let can_drag = !locked && count > 1;
                 let (select_id, drop_target, toggle_id, menu_id) =
                     (m.id.clone(), ix, m.id.clone(), m.id.clone());
                 let (up_id, down_id) = (m.id.clone(), m.id.clone());
@@ -210,7 +186,8 @@ impl ModsPanel {
                             };
                             cx.notify();
                         }))
-                        .when(!locked, |r| {
+                        .when(can_drag, |r| {
+                            let dragged = DraggedMod::new(m.id.clone(), m.name.clone());
                             r.on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
                                 .drag_over::<DraggedMod>(|style, _, _, cx| {
                                     style.bg(cx.theme().drop_target)
@@ -220,9 +197,14 @@ impl ModsPanel {
                                 }))
                         })
                         .child(
-                            Icon::new(IconName::GripVertical)
-                                .small()
-                                .text_color(theme.muted_foreground),
+                            div()
+                                .flex_shrink_0()
+                                .when(!can_drag, |d| d.opacity(0.4))
+                                .child(
+                                    Icon::new(IconName::GripVertical)
+                                        .small()
+                                        .text_color(theme.muted_foreground),
+                                ),
                         )
                         .child(
                             div()

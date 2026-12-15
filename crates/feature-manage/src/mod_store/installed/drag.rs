@@ -1,61 +1,21 @@
-//! Drag-and-drop reordering of the installed mods' load order.
+//! Drag-and-drop and load-order reordering for installed mods.
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
-use gpui_kit::{
-    Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window,
-};
-use irori_ui::surface::hairline_color;
+use gpui_kit::{Context, Window};
+use irori_ui::components::DraggedItem;
 use irori_ui::{backend, run};
 
 use super::super::{ModStoreSection, ui};
 
-/// A mod being dragged to a new place; also the floating preview.
-#[derive(Clone)]
-pub(super) struct DraggedInstalledMod {
-    pub(super) id: String,
-    pub(super) name: SharedString,
-}
+pub(super) struct InstalledModDrag;
 
-impl Render for DraggedInstalledMod {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        h_flex()
-            .gap_2()
-            .px_3()
-            .py_1()
-            .rounded(theme.radius)
-            .bg(theme.popover)
-            .text_color(theme.popover_foreground)
-            .border_1()
-            .border_color(hairline_color(cx))
-            .shadow_md()
-            .text_sm()
-            .child(Icon::new(IconName::GripVertical).small())
-            .child(self.name.clone())
-    }
-}
-
-/// `ids` with `dragged` moved to the place `target` holds now, or `None` when
-/// nothing would move.
-fn order_after_drop(ids: &[String], dragged: &str, target: &str) -> Option<Vec<String>> {
-    let from = ids.iter().position(|id| id == dragged)?;
-    let to = ids.iter().position(|id| id == target)?;
-    if from == to {
-        return None;
-    }
-    let mut order = ids.to_vec();
-    let id = order.remove(from);
-    order.insert(to, id);
-    Some(order)
-}
+/// A mod being dragged to a new place in `Stores > Mods > Installed`.
+pub(super) type DraggedInstalledMod = DraggedItem<InstalledModDrag>;
 
 impl ModStoreSection {
-    pub(super) fn drop_installed_mod(
+    pub(super) fn move_installed_mod(
         &mut self,
-        ids: &[String],
-        dragged: &str,
-        target: &str,
+        mod_id: &str,
+        to: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -65,44 +25,27 @@ impl ModStoreSection {
         let Some(gid) = self.selected_game.clone() else {
             return;
         };
-        let Some(order) = order_after_drop(ids, dragged, target) else {
+        let Some(view) = self.mods_view.as_mut() else {
             return;
         };
+        if !view.list.move_to(mod_id, to) {
+            return;
+        }
+        let order: Vec<String> = view.list.mods.iter().map(|m| m.id.clone()).collect();
+        cx.notify();
         let b = backend(cx).clone();
-        let task = run(cx, async move { b.reorder_mods(&gid, order).await });
+        let req_gid = gid.clone();
+        let task = run(cx, async move { b.reorder_mods(&req_gid, order).await });
         cx.spawn_in(window, async move |this, cx| {
-            let res = task.await;
-            let _ = this.update_in(cx, |this, w, cx| {
-                if let Err(e) = res {
+            if let Err(e) = task.await {
+                let _ = this.update_in(cx, |this, w, cx| {
                     ui::push_error_toast(&e, w, cx);
-                }
-                this.load_installed(w, cx);
-            });
+                    if this.selected_game.as_ref() == Some(&gid) {
+                        this.load_installed(w, cx);
+                    }
+                });
+            }
         })
         .detach();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::order_after_drop;
-
-    fn ids(list: &[&str]) -> Vec<String> {
-        list.iter().map(|s| (*s).to_string()).collect()
-    }
-
-    #[test]
-    fn dropped_mod_takes_the_targets_place() {
-        let list = ids(&["a", "b", "c", "d"]);
-        assert_eq!(
-            order_after_drop(&list, "a", "c"),
-            Some(ids(&["b", "c", "a", "d"]))
-        );
-        assert_eq!(
-            order_after_drop(&list, "d", "b"),
-            Some(ids(&["a", "d", "b", "c"]))
-        );
-        assert_eq!(order_after_drop(&list, "b", "b"), None);
-        assert_eq!(order_after_drop(&list, "x", "b"), None);
     }
 }
