@@ -11,6 +11,7 @@ use gpui_kit::{
 };
 use irori_extras::discounts::DealsRegion;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{TEXT_CONTRAST, legible};
 use irori_ui::surface::hover_wash;
 
 use crate::common::tonal_pill_surface;
@@ -98,6 +99,12 @@ impl DealsSection {
                         let selected = tab == active_tab;
                         let highlight_free =
                             tab == DealsScopeTab::Free && !selected && count.is_some();
+                        let active_fg = legible(
+                            icon_tone,
+                            &[cx.theme().background, cx.theme().secondary],
+                            TEXT_CONTRAST,
+                            cx,
+                        );
                         h_flex()
                             .id(ElementId::Name(sel_id.into()))
                             .debug_selector(move || sel_id.into())
@@ -111,9 +118,9 @@ impl DealsSection {
                             .font_semibold()
                             .cursor_pointer()
                             .when(selected, |el| {
-                                el.bg(primary.opacity(0.16))
-                                    .border_color(primary.opacity(0.58))
-                                    .text_color(primary)
+                                el.bg(icon_tone.opacity(0.16))
+                                    .border_color(icon_tone.opacity(0.58))
+                                    .text_color(active_fg)
                             })
                             .when(!selected, |el| {
                                 el.border_color(gpui_kit::transparent_black())
@@ -128,7 +135,7 @@ impl DealsSection {
                                 }
                             }))
                             .child(Icon::new(icon).xsmall().text_color(if selected {
-                                primary
+                                active_fg
                             } else {
                                 icon_tone.opacity(0.85)
                             }))
@@ -179,8 +186,8 @@ impl DealsSection {
                 let items = [
                     (DealSort::Featured, IconName::Flame, primary),
                     (DealSort::Discount, IconName::Tag, success),
-                    (DealSort::LowestPrice, IconName::ArrowUp, info),
-                    (DealSort::HighestPrice, IconName::ArrowDown, info),
+                    (DealSort::LowestPrice, IconName::ArrowDown, info),
+                    (DealSort::HighestPrice, IconName::ArrowUp, info),
                     (DealSort::TopRated, IconName::Star, warning),
                 ];
                 v_flex()

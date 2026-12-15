@@ -28,7 +28,7 @@ use crate::common::{capsule_input, notify_info, tonal_pill_surface, wrapped_tool
 use super::price_chart::render_price_history_chart;
 use super::{
     DealsSection, deal_effective_steam_id, display_money, open_deal_url, open_external_url,
-    render_proton_badge, store_label, tonal_badge,
+    render_proton_badge, render_steam_review_badge, store_label, tonal_badge,
 };
 
 fn build_wishlist_entry(p: &CatalogProduct, resolved_steam_id: Option<&str>) -> WishlistEntry {
@@ -95,11 +95,10 @@ impl DealsSection {
         let active_alert = wish_entry.as_ref().and_then(|e| e.alert.clone());
         let wishlist_key = wish_entry.map(|e| e.key);
 
-        let (primary, success, warning, info, muted, secondary, mono, radius_lg) = {
+        let (primary, warning, info, muted, secondary, mono, radius_lg) = {
             let theme = cx.theme();
             (
                 theme.primary,
-                theme.success,
                 theme.warning,
                 theme.info,
                 theme.muted_foreground,
@@ -286,13 +285,7 @@ impl DealsSection {
                                     .items_center()
                                     .flex_wrap()
                                     .when_some(p.steam_review_pct, |r, pct| {
-                                        r.child(
-                                            div()
-                                                .text_xs()
-                                                .font_semibold()
-                                                .text_color(success)
-                                                .child(format!("{pct}% Steam")),
-                                        )
+                                        r.child(render_steam_review_badge(pct, cx))
                                     })
                                     .children(proton_badge),
                             )

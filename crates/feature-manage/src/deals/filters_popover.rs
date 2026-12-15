@@ -270,25 +270,22 @@ impl DealsSection {
                             .border_t_1()
                             .border_color(hairline)
                             .child({
-                                let (price_icon, price_lbl, price_tip, next_sort, price_active) =
+                                let (price_icon, price_tip, next_sort, price_active) =
                                     match current_sort {
                                         DealSort::LowestPrice => (
-                                            IconName::ArrowUp,
-                                            Some(t("manage.deals.sort.lowest_price")),
+                                            IconName::ArrowDown,
                                             t("manage.deals.sort.highest_price"),
                                             DealSort::HighestPrice,
                                             true,
                                         ),
                                         DealSort::HighestPrice => (
-                                            IconName::ArrowDown,
-                                            Some(t("manage.deals.sort.highest_price")),
+                                            IconName::ArrowUp,
                                             t("manage.deals.sort.lowest_price"),
                                             DealSort::LowestPrice,
                                             true,
                                         ),
                                         _ => (
                                             IconName::ArrowDownUp,
-                                            None,
                                             t("manage.deals.sort.lowest_price"),
                                             DealSort::LowestPrice,
                                             false,
@@ -358,7 +355,6 @@ impl DealsSection {
                                                     wrapped_tooltip(price_tip.clone(), w, cx)
                                                 })
                                                 .child(Icon::new(price_icon).xsmall())
-                                                .when_some(price_lbl, |el, lbl| el.child(lbl))
                                                 .on_click(move |_, w, cx| {
                                                     let _ = v_price_sort.update(cx, |this, cx| {
                                                         this.sort = next_sort;

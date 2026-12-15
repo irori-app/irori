@@ -48,6 +48,7 @@ use irori_services::deals_wishlist::{
     PriceAlert, WishlistEntry, WishlistSource, wishlist_key_for_product, wishlist_matches_product,
 };
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
+use irori_ui::components::StoreLogo;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{TEXT_CONTRAST, legible};
 use irori_ui::surface::{hairline_color, icon_halo};
@@ -1083,6 +1084,27 @@ pub(super) fn neutral_badge(cx: &App) -> Div {
         .text_color(theme.muted_foreground)
 }
 
+pub(super) fn render_steam_review_badge(pct: u8, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let color = if pct >= 70 {
+        theme.success
+    } else if pct >= 40 {
+        theme.warning
+    } else {
+        theme.danger
+    };
+    h_flex()
+        .gap_1()
+        .items_center()
+        .flex_shrink_0()
+        .text_xs()
+        .font_semibold()
+        .text_color(color)
+        .child(StoreLogo::Steam.icon().size(rems(0.75)))
+        .child(format!("{pct}%"))
+        .into_any_element()
+}
+
 pub(super) fn render_proton_badge(tier: ProtonDbTier, cx: &App) -> Option<AnyElement> {
     if matches!(tier, ProtonDbTier::Unknown | ProtonDbTier::Pending) {
         return None;
@@ -1309,23 +1331,29 @@ impl DealsSection {
                 |this, _, event: &InputEvent, window, cx| match event {
                     InputEvent::Change => {
                         this.shown = PAGE;
-                        this.refilter(cx);
-                        let q = this.search.read(cx).value().to_string();
-                        let cache = this.cache.clone();
-                        let region = active_region(cx);
-                        this.search_debounce = Some(cx.spawn_in(window, async move |_, cx| {
-                            cx.background_executor().timer(SEARCH_DEBOUNCE).await;
-                            let _ = cx.update(|_, cx| {
-                                run_global_search(cache, q, region, cx);
-                            });
-                        }));
+                        if this.scope_tab.is_deal_tab() {
+                            this.refilter(cx);
+                            let q = this.search.read(cx).value().to_string();
+                            let cache = this.cache.clone();
+                            let region = active_region(cx);
+                            this.search_debounce = Some(cx.spawn_in(window, async move |_, cx| {
+                                cx.background_executor().timer(SEARCH_DEBOUNCE).await;
+                                let _ = cx.update(|_, cx| {
+                                    run_global_search(cache, q, region, cx);
+                                });
+                            }));
+                        } else {
+                            this.search_debounce = None;
+                        }
                         cx.notify();
                     }
                     InputEvent::PressEnter { .. } => {
                         this.search_debounce = None;
-                        let q = this.search.read(cx).value().to_string();
-                        let region = active_region(cx);
-                        run_global_search(this.cache.clone(), q, region, cx);
+                        if this.scope_tab.is_deal_tab() {
+                            let q = this.search.read(cx).value().to_string();
+                            let region = active_region(cx);
+                            run_global_search(this.cache.clone(), q, region, cx);
+                        }
                     }
                     _ => {}
                 },
@@ -2132,6 +2160,7 @@ impl Render for DealsSection {
                         available_stores,
                     }),
                 ) => {
+                    let is_deal_tab = self.scope_tab.is_deal_tab();
                     let scope_tabs = self.render_scope_tabs(
                         lows_count,
                         free_games.len(),
@@ -2139,9 +2168,9 @@ impl Render for DealsSection {
                         bundles.len(),
                         cx,
                     );
-                    let filters_pop =
-                        self.render_filters_popover(region, available_stores, window, cx);
-                    let sort_pop = self.render_sort_popover(cx);
+                    let filters_pop = is_deal_tab
+                        .then(|| self.render_filters_popover(region, available_stores, window, cx));
+                    let sort_pop = is_deal_tab.then(|| self.render_sort_popover(cx));
                     let cache_for_reload = self.cache.clone();
 
                     let command_bar = h_flex()
@@ -2178,10 +2207,12 @@ impl Render for DealsSection {
                                             window,
                                             cx,
                                         ))
-                                        .when(search_loading, |r| r.child(Spinner::new().small())),
+                                        .when(is_deal_tab && search_loading, |r| {
+                                            r.child(Spinner::new().small())
+                                        }),
                                 )
-                                .child(filters_pop)
-                                .child(sort_pop)
+                                .children(filters_pop)
+                                .children(sort_pop)
                                 .child(
                                     Button::new("deals-reload")
                                         .outline()
@@ -2199,33 +2230,71 @@ impl Render for DealsSection {
                         .into_any_element();
 
                     let window_w: f32 = window.viewport_size().width.into();
-                    let show_side_panel = self.scope_tab.is_deal_tab()
-                        && selected_product.is_some()
-                        && window_w >= SIDE_PANEL_MIN_PX;
+                    let show_side_panel =
+                        is_deal_tab && selected_product.is_some() && window_w >= SIDE_PANEL_MIN_PX;
                     let compact_modal = !show_side_panel;
+                    let search_q = self.search.read(cx).value().trim().to_lowercase();
 
                     let full_cols = card_grid_columns(&self.grid_width, 18.5, 4, window).max(1);
                     let bundle_cols = card_grid_columns(&self.grid_width, 22.0, 3, window).max(1);
                     let main_body: AnyElement = match self.scope_tab {
-                        DealsScopeTab::Free => v_flex()
-                            .id("deals-free-scroll")
-                            .size_full()
-                            .min_h_0()
-                            .overflow_y_scrollbar()
-                            .child(free_grid::render_free_grid(
-                                &free_games,
-                                full_cols,
-                                window,
-                                cx,
-                            ))
-                            .into_any_element(),
-                        DealsScopeTab::Bundles => v_flex()
-                            .id("deals-bundles-scroll")
-                            .size_full()
-                            .min_h_0()
-                            .overflow_y_scrollbar()
-                            .child(bundles_view::render_bundles_grid(&bundles, bundle_cols, cx))
-                            .into_any_element(),
+                        DealsScopeTab::Free => {
+                            let filtered_free: Vec<FreeGame> = if search_q.is_empty() {
+                                free_games.iter().cloned().collect()
+                            } else {
+                                free_games
+                                    .iter()
+                                    .filter(|g| {
+                                        g.title.to_lowercase().contains(&search_q)
+                                            || g.store
+                                                .display_name()
+                                                .to_lowercase()
+                                                .contains(&search_q)
+                                    })
+                                    .cloned()
+                                    .collect()
+                            };
+                            v_flex()
+                                .id("deals-free-scroll")
+                                .size_full()
+                                .min_h_0()
+                                .overflow_y_scrollbar()
+                                .child(free_grid::render_free_grid(
+                                    &filtered_free,
+                                    full_cols,
+                                    window,
+                                    cx,
+                                ))
+                                .into_any_element()
+                        }
+                        DealsScopeTab::Bundles => {
+                            let filtered_bundles: Vec<DealBundle> = if search_q.is_empty() {
+                                bundles.iter().cloned().collect()
+                            } else {
+                                bundles
+                                    .iter()
+                                    .filter(|b| {
+                                        b.title.to_lowercase().contains(&search_q)
+                                            || b.store.to_lowercase().contains(&search_q)
+                                            || b.games
+                                                .iter()
+                                                .any(|g| g.to_lowercase().contains(&search_q))
+                                    })
+                                    .cloned()
+                                    .collect()
+                            };
+                            v_flex()
+                                .id("deals-bundles-scroll")
+                                .size_full()
+                                .min_h_0()
+                                .overflow_y_scrollbar()
+                                .child(bundles_view::render_bundles_grid(
+                                    &filtered_bundles,
+                                    bundle_cols,
+                                    cx,
+                                ))
+                                .into_any_element()
+                        }
                         _ => {
                             let total = self.visible.len();
                             let has_active_chips = !self.selected_stores.is_empty()

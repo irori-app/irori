@@ -52,13 +52,12 @@ impl DealsSection {
             .clone()
             .or_else(|| p.cover_vertical.clone())
             .and_then(|url| art_img(&url, physical_width(width, window).min(480), false, cx));
-        let (secondary, primary, warning, success, muted) = {
+        let (secondary, primary, warning, muted) = {
             let theme = cx.theme();
             (
                 theme.secondary,
                 theme.primary,
                 theme.warning,
-                theme.success,
                 theme.muted_foreground,
             )
         };
@@ -231,12 +230,7 @@ impl DealsSection {
                                         .text_xs()
                                         .text_color(muted)
                                         .when_some(p.steam_review_pct, |r, pct| {
-                                            r.child(
-                                                div()
-                                                    .font_semibold()
-                                                    .text_color(success)
-                                                    .child(format!("{pct}% Steam")),
-                                            )
+                                            r.child(render_steam_review_badge(pct, cx))
                                         })
                                         .children(proton_badge)
                                         .when(p.is_dlc, |r| {
