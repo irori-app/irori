@@ -7,12 +7,13 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, IntoElement as _, ParentElement as _, SharedString,
+    AnyElement, App, AppContext as _, Context, ElementId, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
     Styled as _, WeakEntity, Window, div, rems,
 };
 use irori_services::{ModsView, StoreModEntry, StoreModSource};
@@ -23,6 +24,7 @@ use irori_ui::{backend, run};
 use crate::common::info_tip;
 
 use super::super::{ModStoreSection, ModStoreSubView, ui};
+use super::drag::DraggedInstalledMod;
 
 pub(super) fn open_dep_remove_dialog(
     sec: WeakEntity<ModStoreSection>,
@@ -133,14 +135,30 @@ impl ModStoreSection {
         let id_remove = mod_id.clone();
         let ids_up = all_ids.to_vec();
         let ids_down = all_ids.to_vec();
+        let dragged = DraggedInstalledMod {
+            id: mod_id.clone(),
+            name: SharedString::from(mod_name.clone()),
+        };
+        let ids = all_ids.to_vec();
+        let id_drop = mod_id.clone();
         let files_expanded = self.expanded_conflict_mod.as_deref() == Some(entry.id.as_str());
 
         let mut card = v_flex()
+            .id(ElementId::Name(format!("mod-row-{mod_id}").into()))
             .w_full()
             .px_4()
             .py_3()
             .gap_2p5()
             .when(ix > 0, |r| r.border_t_1().border_color(hairline))
+            .when(!running, |r| {
+                r.on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
+                    .drag_over::<DraggedInstalledMod>(|style, _, _, cx| {
+                        style.bg(cx.theme().drop_target)
+                    })
+                    .on_drop(cx.listener(move |this, d: &DraggedInstalledMod, w, cx| {
+                        this.drop_installed_mod(&ids, &d.id, &id_drop, w, cx);
+                    }))
+            })
             .child(
                 h_flex()
                     .w_full()
@@ -153,6 +171,7 @@ impl ModStoreSection {
                             .min_w_0()
                             .items_center()
                             .gap_3()
+                            .child(Icon::new(IconName::GripVertical).small().text_color(muted))
                             .child(
                                 Switch::new(ElementId::Name(format!("mod-en-{ix}").into()))
                                     .checked(entry.enabled)

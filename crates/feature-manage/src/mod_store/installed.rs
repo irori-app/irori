@@ -4,6 +4,7 @@
 //! checkboxes, per-mod Config Editor shortcut, 1-click update checks, and
 //! dependency-checked removal with Undo toast.
 
+mod drag;
 mod row;
 
 use std::path::PathBuf;

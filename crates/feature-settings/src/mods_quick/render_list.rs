@@ -13,8 +13,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    AnyElement, AppContext as _, Context, ElementId, InteractiveElement as _, IntoElement,
+    ObjectFit, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, Window, div, rems,
 };
 use irori_services::{ModsView, StoreModEntry};
@@ -27,6 +27,7 @@ use crate::widgets::{
     label_with_tooltip, plain_tooltip, semantic_pill_tag,
 };
 
+use super::drag::DraggedQuickMod;
 use super::{ModFilter, ModsQuickPanel, source_label};
 
 impl ModsQuickPanel {
@@ -356,6 +357,12 @@ impl ModsQuickPanel {
 
         let id_up = entry.id.clone();
         let id_down = entry.id.clone();
+        let dragged = DraggedQuickMod {
+            id: entry.id.clone(),
+            name: SharedString::from(entry.name.clone()),
+        };
+        // A filtered list hides places, so dragging waits until it is cleared.
+        let can_drag = !running && !filtered;
         let id_toggle = entry.id.clone();
         let id_remove = entry.id.clone();
         let name_remove = entry.name.clone();
@@ -403,6 +410,7 @@ impl ModsQuickPanel {
         }
 
         h_flex()
+            .id(ElementId::Name(format!("mq-row-{}", entry.id).into()))
             .w_full()
             .flex_wrap()
             .items_center()
@@ -411,12 +419,36 @@ impl ModsQuickPanel {
             .px_4()
             .py_2p5()
             .when(vis_ix > 0, |d| d.border_t_1().border_color(border))
+            .when(can_drag, |r| {
+                r.on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
+                    .drag_over::<DraggedQuickMod>(|style, _, _, cx| {
+                        style.bg(cx.theme().drop_target)
+                    })
+                    .on_drop(cx.listener(move |this, d: &DraggedQuickMod, w, cx| {
+                        this.move_mod(&d.id, ix, w, cx);
+                    }))
+            })
             .child(
                 h_flex()
                     .flex_1()
                     .min_w(rems(14.))
                     .items_center()
                     .gap_3()
+                    .child(
+                        div()
+                            .id(ElementId::Name(format!("mq-grip-{ix}").into()))
+                            .flex_shrink_0()
+                            .when(filtered, |d| {
+                                let tip = t("settings.mods_quick.clear_filter_to_reorder");
+                                d.opacity(0.4)
+                                    .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+                            })
+                            .child(
+                                Icon::new(IconName::GripVertical)
+                                    .small()
+                                    .text_color(muted_fg),
+                            ),
+                    )
                     .child(
                         div()
                             .w(rems(1.35))
