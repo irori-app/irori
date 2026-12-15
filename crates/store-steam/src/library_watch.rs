@@ -45,6 +45,13 @@ pub(crate) fn classify_watch_event(event: &notify::Event) -> Option<WatchChange>
             if ext.eq_ignore_ascii_case("acf") {
                 matched_manifest = true;
             }
+            if ext.eq_ignore_ascii_case("json")
+                && let Some(name) = path.file_name().and_then(|n| n.to_str())
+                && (name.eq_ignore_ascii_case("cloud-storage-namespace-1.json")
+                    || name.eq_ignore_ascii_case("cloud-storage-namespace-1.modified.json"))
+            {
+                matched_manifest = true;
+            }
         } else if let Some(name) = path.file_name().and_then(|n| n.to_str())
             && (name.eq_ignore_ascii_case("steamapps") || name.eq_ignore_ascii_case("config"))
         {
@@ -107,6 +114,9 @@ impl super::SteamStore {
             return;
         }
         let mut folders = watch_folders(&self.steam_installs());
+        let bottle_steam_dir = self
+            .active_mac_bottle_config()
+            .and_then(|cfg| crate::bottle::steam_dir_in_bottle(&cfg.expanded_prefix_path()));
         if let Some(cfg) = self.active_mac_bottle_config() {
             for lib in crate::bottle::bottle_libraries(&cfg.expanded_prefix_path()) {
                 let sa = crate::bottle::resolve_case_insensitive(&lib, &["steamapps"]);
@@ -114,8 +124,17 @@ impl super::SteamStore {
                     folders.push(sa);
                 }
             }
-            folders.sort();
         }
+        for cs in crate::hidden::cloudstorage_dirs(
+            &self.steam_dir(),
+            bottle_steam_dir.as_deref(),
+            &self.steamids(),
+        ) {
+            if !folders.contains(&cs) {
+                folders.push(cs);
+            }
+        }
+        folders.sort();
         let mut slot = self.watcher.lock();
         if slot.as_ref().is_some_and(|(f, _)| *f == folders) {
             return;
@@ -293,6 +312,30 @@ mod tests {
         assert!(!is_relevant_watch_event(&ev(
             EventKind::Access(AccessKind::Close(AccessMode::Write)),
             &["/steam/steamapps/downloading/400/data.bin"]
+        )));
+        assert!(!is_relevant_watch_event(&ev(
+            EventKind::Modify(ModifyKind::Data(DataChange::Content)),
+            &["/steam/userdata/7/config/cloudstorage/other.json"]
+        )));
+
+        // Steam cloudstorage namespace writes trigger a rescan for collections/hidden.
+        assert_eq!(
+            classify_watch_event(&ev(
+                EventKind::Access(AccessKind::Close(AccessMode::Write)),
+                &["/steam/userdata/7/config/cloudstorage/cloud-storage-namespace-1.json"]
+            )),
+            Some(WatchChange::Manifest)
+        );
+        assert_eq!(
+            classify_watch_event(&ev(
+                EventKind::Modify(ModifyKind::Data(DataChange::Content)),
+                &["/steam/userdata/7/config/cloudstorage/cloud-storage-namespace-1.modified.json"]
+            )),
+            Some(WatchChange::Manifest)
+        );
+        assert!(!is_relevant_watch_event(&ev(
+            EventKind::Access(AccessKind::Read),
+            &["/steam/userdata/7/config/cloudstorage/cloud-storage-namespace-1.json"]
         )));
 
         // Creating steamapps/ or config/ under a watched Steam root triggers re-arm.

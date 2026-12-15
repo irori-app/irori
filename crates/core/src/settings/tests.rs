@@ -342,6 +342,18 @@ fn steam_silent_launch_defaults_on_and_round_trips() {
 }
 
 #[test]
+fn steam_sync_collections_defaults_off_and_round_trips() {
+    assert!(!AppSettings::default().steam_sync_collections);
+    let legacy: AppSettings = serde_json::from_str("{}").expect("empty config parses");
+    assert!(!legacy.steam_sync_collections);
+    let on: AppSettings = serde_json::from_str(r#"{"iroriSteamSyncCollections":true}"#)
+        .expect("steam_sync_collections parses");
+    assert!(on.steam_sync_collections);
+    let serialized = serde_json::to_string(&on).expect("serializes");
+    assert!(serialized.contains(r#""iroriSteamSyncCollections":true"#));
+}
+
+#[test]
 fn a_click_opens_the_drawer_unless_turned_off() {
     assert!(UiPrefs::default().library_open_details_on_select);
     let ui: UiPrefs = serde_json::from_str(r#"{"libraryOpenDetailsOnSelect":false}"#).unwrap();

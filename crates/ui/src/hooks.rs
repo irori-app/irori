@@ -57,6 +57,21 @@ pub struct LutrisSummary {
     pub warnings: Vec<String>,
 }
 
+/// Summary of an on-demand or automated import of Steam favourites and manual
+/// collections.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SteamCollectionsImportSummary {
+    /// True when Steam's local cloudstorage or client library collections were
+    /// readable.
+    pub known: bool,
+    pub favourites_added: usize,
+    pub collections_added: usize,
+    pub collections_extended: usize,
+    pub collections_skipped: usize,
+    /// Favourites in Steam that are not currently in Irori's Steam library.
+    pub unlisted_favourites: usize,
+}
+
 /// Summary of an on-demand RomM library sync, for notices and status updates.
 #[derive(Debug, Clone, Default)]
 pub struct RommSyncSummary {
@@ -144,6 +159,8 @@ pub struct SteamLaunchState {
 type SteamLaunchStateFn = Arc<dyn Fn(String, &mut App) -> Task<Result<SteamLaunchState>>>;
 type ApplySteamLaunchFn =
     Arc<dyn Fn(String, Option<String>, bool, bool, &mut App) -> Task<Result<()>>>;
+type SteamCollectionsImportFn =
+    Arc<dyn Fn(&mut App) -> Task<Result<SteamCollectionsImportSummary>>>;
 
 type GameFn = Arc<dyn Fn(GameId, &mut Window, &mut App)>;
 type BeforeLaunchFn = Arc<dyn Fn(&GameId, &LaunchParams, &mut Window, &mut App) -> bool>;
@@ -267,6 +284,9 @@ pub struct Hooks {
     /// Apply `LaunchOptions` to a Steam app in `localconfig.vdf`, optionally
     /// closing Steam first and relaunching it silently (`-silent`).
     pub apply_steam_launch: Option<ApplySteamLaunchFn>,
+    /// Import Steam favourites and manual collections from Steam's local data
+    /// or client library into Irori.
+    pub import_steam_collections: Option<SteamCollectionsImportFn>,
 }
 
 impl Global for Hooks {}
@@ -753,4 +773,15 @@ pub fn apply_steam_launch(
         .try_global::<Hooks>()
         .and_then(|h| h.apply_steam_launch.clone())?;
     Some(f(app_id, line, close_steam, relaunch_silent, cx))
+}
+
+/// Import Steam favourites and manual collections into Irori.
+pub fn import_steam_collections(cx: &mut App) -> Task<Result<SteamCollectionsImportSummary>> {
+    let hook = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.import_steam_collections.clone());
+    match hook {
+        Some(f) => f(cx),
+        None => Task::ready(Err(anyhow::anyhow!("Steam import is not available"))),
+    }
 }

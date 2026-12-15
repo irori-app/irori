@@ -1,24 +1,28 @@
-//! The games a user hid in Steam, read from the collections the Steam
-//! client keeps on this computer.
+//! The games a user hid, favourited, or filed into manual collections in
+//! Steam, read from the collections the Steam client keeps on this computer.
 //!
-//! Since Steam's 2019 library, collections (the hidden one included) live in
-//! Steam's cloud and are mirrored in
+//! Since Steam's 2019 library, collections (hidden, favourites, and custom
+//! collections) live in Steam's cloud and are mirrored in
 //! `userdata/<account>/config/cloudstorage/cloud-storage-namespace-1.json`:
-//! a list of `[key, entry]` pairs whose `user-collections.hidden` entry holds
-//! the collection as JSON text (`{"id": "hidden", "added": [ids],
-//! "removed": [ids]}`). Changes not yet sent to Steam's cloud wait in
-//! `cloud-storage-namespace-1.modified.json`, whose entries win.
+//! a list of `[key, entry]` pairs whose `user-collections.*` entries hold
+//! each collection as JSON text (`{"id": "...", "name": "...",
+//! "added": [ids], "removed": [ids]}`). Changes not yet sent to Steam's
+//! cloud wait in `cloud-storage-namespace-1.modified.json`, whose entries win.
 //!
 //! Steam's Web API has no call that lists them, so a signed-in account sees
-//! its hidden games only when Steam on this computer keeps that account's
-//! files. Hidden games stay in the library: Irori hides them with its own
-//! mechanism (`GameInfo::store_hidden`), where the user's own choice wins.
+//! its Steam collections only when Steam on this computer keeps that
+//! account's files. Hidden games stay in the library: Irori hides them with
+//! its own mechanism (`GameInfo::store_hidden`), where the user's own choice
+//! wins.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use anyhow::Result;
 use irori_runtime::vdf;
 use serde_json::Value;
+
+use crate::account::NOT_GAMES;
 
 /// Steam's offset between a SteamID64 and the account ID that names the
 /// user's `userdata` folder.
@@ -26,6 +30,47 @@ const STEAMID64_BASE: u64 = 76_561_197_960_265_728;
 
 /// The key of the hidden collection.
 const HIDDEN_KEY: &str = "user-collections.hidden";
+/// The key of the favourites collection.
+const FAVORITE_KEY: &str = "user-collections.favorite";
+/// Prefix shared by every Steam collection entry in namespace 1.
+const COLLECTION_PREFIX: &str = "user-collections.";
+
+/// Favourites and manual collections read from Steam's local data or client.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SteamCollections {
+    /// True when at least one Steam source (local cloudstorage or client
+    /// library) could be read.
+    pub known: bool,
+    /// Steam app IDs in Steam's Favourites collection.
+    pub favourites: BTreeSet<String>,
+    /// Manual Steam collections: trimmed display name -> Steam app IDs.
+    pub collections: BTreeMap<String, BTreeSet<String>>,
+}
+
+/// Summary of Steam's favourites and manual collections cached in memory for
+/// the Stores > Steam card (no disk I/O on the UI thread).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SteamCollectionsInfo {
+    /// True when Steam's local cloudstorage or client library collections were
+    /// readable.
+    pub known: bool,
+    /// Steam favourites currently matching games in Irori's Steam library.
+    pub favourites: usize,
+    /// Manual Steam collections with at least one game in Irori's Steam library.
+    pub collections: usize,
+    /// A Steam account is signed in to Irori.
+    pub signed_in: bool,
+    /// Steam's folder exists on this computer.
+    pub steam_found: bool,
+}
+
+/// All collections read from one Steam `userdata/<account>` directory.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct LocalCollections {
+    pub hidden: HashSet<String>,
+    pub favourites: BTreeSet<String>,
+    pub collections: BTreeMap<String, BTreeSet<String>>,
+}
 
 /// The `userdata` folder of the user whose hidden games count: the signed-in
 /// account's (never another user's, whose choices aren't this account's),
@@ -93,9 +138,9 @@ fn most_recent_user(steam_dir: &Path) -> Option<u64> {
         })
 }
 
-/// The app IDs the user of `user_dir` hid in Steam. `None` when Steam keeps
-/// no readable collections there, so Irori can't tell. Blocking.
-pub(crate) fn hidden_apps(user_dir: &Path) -> Option<HashSet<String>> {
+/// Read hidden games, favourites and manual collections of `user_dir` in one
+/// pass. `None` when Steam keeps no readable collections there. Blocking.
+pub(crate) fn read_collections(user_dir: &Path) -> Option<LocalCollections> {
     let folder = user_dir.join("config").join("cloudstorage");
     let read = |name: &str| {
         let text = std::fs::read_to_string(folder.join(name)).ok()?;
@@ -112,12 +157,180 @@ pub(crate) fn hidden_apps(user_dir: &Path) -> Option<HashSet<String>> {
     }
     let mut entries = base.unwrap_or_default();
     entries.extend(modified.unwrap_or_default());
-    Some(
-        entries
-            .get(HIDDEN_KEY)
-            .map(collection_apps)
-            .unwrap_or_default(),
-    )
+
+    let hidden = entries
+        .get(HIDDEN_KEY)
+        .map(collection_apps)
+        .unwrap_or_default();
+    let favourites: BTreeSet<String> = entries
+        .get(FAVORITE_KEY)
+        .map(collection_game_apps)
+        .unwrap_or_default();
+    let mut collections: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (key, entry) in &entries {
+        if !key.starts_with(COLLECTION_PREFIX) || key == HIDDEN_KEY || key == FAVORITE_KEY {
+            continue;
+        }
+        if let Some((name, apps)) = manual_collection(entry) {
+            collections.entry(name).or_default().extend(apps);
+        }
+    }
+    Some(LocalCollections {
+        hidden,
+        favourites,
+        collections,
+    })
+}
+
+/// The `userdata/<account>/config/cloudstorage` folders relevant to the
+/// configured Steam directory (and optional macOS bottle) and signed-in
+/// accounts.
+pub(crate) fn cloudstorage_dirs(
+    steam_dir: &Path,
+    bottle_steam_dir: Option<&Path>,
+    steamids: &[String],
+) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut push_user = |u: PathBuf| {
+        let cs = u.join("config").join("cloudstorage");
+        if cs.is_dir() && !out.contains(&cs) {
+            out.push(cs);
+        }
+    };
+    for root in std::iter::once(steam_dir).chain(bottle_steam_dir) {
+        if steamids.is_empty() {
+            if let Some(u) = user_dir(root, None) {
+                push_user(u);
+            }
+        } else {
+            for sid in steamids {
+                if let Some(u) = user_dir(root, Some(sid)) {
+                    push_user(u);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Read and merge collections across the signed-in Steam accounts (or the
+/// most recent local user when none is signed in), including an optional
+/// macOS Steam bottle.
+pub(crate) fn read_collections_for_accounts(
+    steam_dir: &Path,
+    bottle_steam_dir: Option<&Path>,
+    steamids: &[String],
+) -> Option<LocalCollections> {
+    let mut combined: Option<LocalCollections> = None;
+    let mut merge = |c: LocalCollections| {
+        let dst = combined.get_or_insert_with(LocalCollections::default);
+        dst.hidden.extend(c.hidden);
+        dst.favourites.extend(c.favourites);
+        for (name, apps) in c.collections {
+            dst.collections.entry(name).or_default().extend(apps);
+        }
+    };
+    for root in std::iter::once(steam_dir).chain(bottle_steam_dir) {
+        if steamids.is_empty() {
+            if let Some(u) = user_dir(root, None)
+                && let Some(c) = read_collections(&u)
+            {
+                merge(c);
+            }
+        } else {
+            for sid in steamids {
+                if let Some(u) = user_dir(root, Some(sid))
+                    && let Some(c) = read_collections(&u)
+                {
+                    merge(c);
+                }
+            }
+        }
+    }
+    combined
+}
+
+/// Merge local cloudstorage collections with Steam Client Library cache.
+pub(crate) fn merge_with_client(
+    local: Option<&LocalCollections>,
+    client: &crate::client_library::ClientCache,
+) -> SteamCollections {
+    let mut out = SteamCollections {
+        known: local.is_some() || (client.collections_known && !client.games.is_empty()),
+        ..Default::default()
+    };
+    if let Some(local) = local {
+        out.favourites.extend(local.favourites.iter().cloned());
+        for (name, ids) in &local.collections {
+            out.collections
+                .entry(name.clone())
+                .or_default()
+                .extend(ids.iter().cloned());
+        }
+    }
+    if client.collections_known {
+        out.favourites.extend(client.favourites.iter().cloned());
+        for (name, ids) in &client.collections {
+            out.collections
+                .entry(name.clone())
+                .or_default()
+                .extend(ids.iter().cloned());
+        }
+    }
+    out
+}
+
+impl crate::SteamStore {
+    /// Summary of Steam's favourites and manual collections currently in
+    /// Irori's Steam library. Reads memory only.
+    pub fn collections_info(&self) -> SteamCollectionsInfo {
+        let library = self.library.read();
+        let favourites = library
+            .collections
+            .favourites
+            .iter()
+            .filter(|id| library.by_app.contains_key(*id))
+            .count();
+        let collections = library
+            .collections
+            .collections
+            .values()
+            .filter(|ids| ids.iter().any(|id| library.by_app.contains_key(id)))
+            .count();
+        SteamCollectionsInfo {
+            known: library.collections.known,
+            favourites,
+            collections,
+            signed_in: self.has_account(),
+            steam_found: library.found,
+        }
+    }
+
+    /// Re-read Steam's local cloudstorage files (and merge any Steam client
+    /// library collections) off the calling thread.
+    pub async fn collections(&self) -> Result<SteamCollections> {
+        let dir = self.steam_dir();
+        let bottle_prefix = self
+            .active_mac_bottle_config()
+            .map(|c| c.expanded_prefix_path());
+        let steamids = self.steamids();
+        let local = irori_core::task::spawn_blocking(move || {
+            let bottle_steam_dir = bottle_prefix
+                .as_deref()
+                .and_then(crate::bottle::steam_dir_in_bottle);
+            read_collections_for_accounts(&dir, bottle_steam_dir.as_deref(), &steamids)
+        })
+        .await?;
+        let client = self.client_games();
+        Ok(merge_with_client(local.as_ref(), &client))
+    }
+}
+
+/// The app IDs the user of `user_dir` hid in Steam. `None` when Steam keeps
+/// no readable collections there, so Irori can't tell. Blocking.
+#[cfg(test)]
+pub(crate) fn hidden_apps(user_dir: &Path) -> Option<HashSet<String>> {
+    read_collections(user_dir).map(|c| c.hidden)
 }
 
 /// The entries of a namespace file by key; `None` when it isn't one.
@@ -141,16 +354,49 @@ pub(crate) fn parse_namespace(text: &str) -> Option<HashMap<String, Value>> {
 /// The apps of one collection entry: added and not removed again. A deleted
 /// entry or one Irori can't read holds none.
 pub(crate) fn collection_apps(entry: &Value) -> HashSet<String> {
-    if entry.get("is_deleted").and_then(Value::as_bool) == Some(true) {
+    let Some(collection) = parse_collection_value(entry) else {
         return HashSet::new();
+    };
+    extract_app_ids(&collection, false)
+}
+
+fn collection_game_apps(entry: &Value) -> BTreeSet<String> {
+    let Some(collection) = parse_collection_value(entry) else {
+        return BTreeSet::new();
+    };
+    extract_app_ids(&collection, true).into_iter().collect()
+}
+
+/// Parse a manual (non-dynamic) Steam collection into `(trimmed_name, apps)`.
+/// Returns `None` for deleted entries, dynamic collections (`filterSpec`),
+/// unnamed collections, or collections with no Steam game app IDs.
+fn manual_collection(entry: &Value) -> Option<(String, BTreeSet<String>)> {
+    let collection = parse_collection_value(entry)?;
+    if collection.get("filterSpec").is_some_and(|v| !v.is_null()) {
+        return None;
     }
-    let Some(collection) = entry
+    let name = collection.get("name")?.as_str()?.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let apps: BTreeSet<String> = extract_app_ids(&collection, true).into_iter().collect();
+    if apps.is_empty() {
+        return None;
+    }
+    Some((name.to_string(), apps))
+}
+
+fn parse_collection_value(entry: &Value) -> Option<Value> {
+    if entry.get("is_deleted").and_then(Value::as_bool) == Some(true) {
+        return None;
+    }
+    entry
         .get("value")
         .and_then(Value::as_str)
         .and_then(|text| irori_core::json_store::from_str::<Value>(text).ok())
-    else {
-        return HashSet::new();
-    };
+}
+
+fn extract_app_ids(collection: &Value, exclude_not_games: bool) -> HashSet<String> {
     let ids = |field: &str| -> HashSet<String> {
         collection
             .get(field)
@@ -159,6 +405,7 @@ pub(crate) fn collection_apps(entry: &Value) -> HashSet<String> {
             .flatten()
             .filter_map(Value::as_u64)
             .filter(|id| *id > 0 && *id < 1 << 31)
+            .filter(|id| !exclude_not_games || !NOT_GAMES.contains(&(*id as u32)))
             .map(|id| id.to_string())
             .collect()
     };
@@ -272,5 +519,72 @@ mod tests {
         .unwrap();
         assert_eq!(user_dir(steam, None), Some(steam.join("userdata/5")));
         assert_eq!(user_dir(&steam.join("missing"), None), None);
+    }
+
+    #[test]
+    fn reads_favourites_and_manual_collections_and_skips_dynamic_or_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("userdata/7");
+        let folder = user.join("config/cloudstorage");
+        std::fs::create_dir_all(&folder).unwrap();
+
+        let fav_val = serde_json::to_string(
+            r#"{"id":"favorite","name":"Favorites","added":[620,400,228980,2147483648],"removed":[400]}"#,
+        )
+        .unwrap();
+        let rpg_val = serde_json::to_string(
+            r#"{"id":"uc-rpg","name":"  RPGs  ","added":[70,620,220],"removed":[220]}"#,
+        )
+        .unwrap();
+        let dynamic_val = serde_json::to_string(
+            r#"{"id":"uc-dyn","name":"Deck Verified","added":[620],"removed":[],"filterSpec":{"nFormatVersion":2}}"#,
+        )
+        .unwrap();
+        let shortcut_only_val = serde_json::to_string(
+            r#"{"id":"uc-srm","name":"SNES","added":[3000000000],"removed":[]}"#,
+        )
+        .unwrap();
+        let base = format!(
+            r#"[
+  ["{FAVORITE_KEY}", {{"key": "{FAVORITE_KEY}", "value": {fav_val}}}],
+  ["user-collections.uc-rpg", {{"key": "user-collections.uc-rpg", "value": {rpg_val}}}],
+  ["user-collections.uc-dyn", {{"key": "user-collections.uc-dyn", "value": {dynamic_val}}}],
+  ["user-collections.uc-srm", {{"key": "user-collections.uc-srm", "value": {shortcut_only_val}}}],
+  ["user-collections.uc-del", {{"key": "user-collections.uc-del", "is_deleted": true, "value": {rpg_val}}}]
+]"#
+        );
+        std::fs::write(folder.join("cloud-storage-namespace-1.json"), base).unwrap();
+
+        let parsed = read_collections(&user).unwrap();
+        assert_eq!(parsed.favourites, BTreeSet::from(["620".to_string()]));
+        assert_eq!(
+            parsed.collections,
+            BTreeMap::from([(
+                "RPGs".to_string(),
+                BTreeSet::from(["70".to_string(), "620".to_string()])
+            )])
+        );
+
+        // `.modified.json` overrides an entry (e.g. removing RPGs and updating favorites).
+        let new_fav =
+            serde_json::to_string(r#"{"id":"favorite","added":[70,620],"removed":[]}"#).unwrap();
+        let modified = format!(
+            r#"[
+  ["{FAVORITE_KEY}", {{"key": "{FAVORITE_KEY}", "value": {new_fav}}}],
+  ["user-collections.uc-rpg", {{"key": "user-collections.uc-rpg", "is_deleted": true}}]
+]"#
+        );
+        std::fs::write(
+            folder.join("cloud-storage-namespace-1.modified.json"),
+            modified,
+        )
+        .unwrap();
+
+        let updated = read_collections(&user).unwrap();
+        assert_eq!(
+            updated.favourites,
+            BTreeSet::from(["620".to_string(), "70".to_string()])
+        );
+        assert!(updated.collections.is_empty());
     }
 }

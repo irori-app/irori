@@ -284,6 +284,7 @@ async fn lists_what_was_read_until_an_account_signs_in() {
             },
         ],
         hidden_known: true,
+        ..Default::default()
     };
     s.enable_client_library(ClientLibraryMode::Once)
         .await
@@ -377,6 +378,7 @@ async fn keeps_reading_on_refresh_only_when_asked() {
             ..Default::default()
         }],
         hidden_known: false,
+        ..Default::default()
     })
     .await
     .unwrap();
@@ -525,4 +527,34 @@ async fn reads_keep_alive_response_without_waiting_for_eof() {
         .unwrap();
     assert_eq!(got.as_deref(), Some(body));
     let _ = hold_tx.send(());
+}
+
+#[test]
+fn parses_client_favourites_and_manual_collections() {
+    let read = parse_answer(serde_json::json!({
+        "v": 1,
+        "state": "ready",
+        "apps": [
+            {"id": 620, "name": "Portal 2", "owned": true},
+            {"id": 70, "name": "Half-Life", "owned": true}
+        ],
+        "hiddenKnown": true,
+        "collectionsKnown": true,
+        "favourites": [620, 228980, 0, 2147483648u64],
+        "collections": [
+            {"name": "  Co-op  ", "apps": [620, 70, 228980]},
+            {"name": "   ", "apps": [620]},
+            {"name": "Empty", "apps": [228980]}
+        ]
+    }))
+    .unwrap();
+    assert!(read.collections_known);
+    assert_eq!(read.favourites, BTreeSet::from(["620".to_string()]));
+    assert_eq!(
+        read.collections,
+        BTreeMap::from([(
+            "Co-op".to_string(),
+            BTreeSet::from(["620".to_string(), "70".to_string()])
+        )])
+    );
 }

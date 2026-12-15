@@ -384,5 +384,9 @@
   "shell.palette.footer.close": "Stäng",
   "shell.palette.footer.count": "{count}",
   "shell.palette.preview.open_settings": "Öppna i Inställningar",
-  "shell.palette.preview.games_count": "{count} spel"
+  "shell.palette.preview.games_count": "{count} spel",
+  "shell.notice.steam_collections_message": "Lade till {favourites} favoriter och uppdaterade {collections} samlingar.",
+  "shell.notice.steam_collections_title": "Importerat från Steam",
+  "shell.palette.import_steam_collections": "Importera Steam-favoriter och samlingar",
+  "shell.palette.import_steam_collections_keywords": "steam favoriter favorites samlingar kategorier importera synkronisera"
 }

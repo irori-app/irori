@@ -20,7 +20,7 @@
 mod devtools;
 mod marker;
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -166,6 +166,15 @@ pub(crate) struct ClientCache {
     pub games: Vec<LibraryGame>,
     /// The client said which games are hidden (older clients can't).
     pub hidden_known: bool,
+    /// The client exposed favourites/manual collections.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub collections_known: bool,
+    /// Steam app IDs in Steam's Favourites collection.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub favourites: BTreeSet<String>,
+    /// Manual Steam collections: trimmed display name -> Steam app IDs.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub collections: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// What one read of the client found.
@@ -175,6 +184,12 @@ pub(crate) struct ClientRead {
     /// The client's hidden collection was found, so `LibraryGame::hidden`
     /// is meaningful.
     pub hidden_known: bool,
+    /// The client exposed favourites/manual collections.
+    pub collections_known: bool,
+    /// Steam app IDs in Steam's Favourites collection.
+    pub favourites: BTreeSet<String>,
+    /// Manual Steam collections: trimmed display name -> Steam app IDs.
+    pub collections: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// Where the feature keeps its files.
@@ -231,6 +246,29 @@ pub(crate) const EXPRESSION: &str = r#"(() => {
     hiddenCollection && Array.isArray(hiddenCollection.allApps) ? hiddenCollection.allApps : null;
   const hidden = new Set((hiddenApps || []).map((a) => a && a.appid));
   const ask = (a, f) => (typeof a[f] === "function" ? !!a[f]() : null);
+  const favCollection = typeof cs.GetCollection === "function" ? cs.GetCollection("favorite") : null;
+  const favApps =
+    favCollection && Array.isArray(favCollection.allApps) ? favCollection.allApps : null;
+  const favourites = [];
+  for (const a of favApps || []) {
+    if (!a || typeof a.appid !== "number" || a.app_type !== 1) continue;
+    if (ask(a, "BIsShortcut")) continue;
+    favourites.push(a.appid);
+  }
+  const userCols = Array.isArray(cs.userCollections) ? cs.userCollections : null;
+  const collections = [];
+  for (const c of userCols || []) {
+    if (!c || c.bIsDynamic || c.id === "favorite" || c.id === "hidden") continue;
+    const name = typeof c.displayName === "string" ? c.displayName.trim() : "";
+    if (!name || !Array.isArray(c.allApps)) continue;
+    const ids = [];
+    for (const a of c.allApps) {
+      if (!a || typeof a.appid !== "number" || a.app_type !== 1) continue;
+      if (ask(a, "BIsShortcut")) continue;
+      ids.push(a.appid);
+    }
+    if (ids.length) collections.push({ name, apps: ids });
+  }
   const out = [];
   for (const a of apps.concat(hiddenApps || [])) {
     if (!a || typeof a.appid !== "number" || a.app_type !== 1) continue;
@@ -250,7 +288,15 @@ pub(crate) const EXPRESSION: &str = r#"(() => {
       hidden: hidden.has(a.appid),
     });
   }
-  return { v: 1, state: apps.length ? "ready" : "loading", apps: out, hiddenKnown: hiddenApps !== null };
+  return {
+    v: 1,
+    state: apps.length ? "ready" : "loading",
+    apps: out,
+    hiddenKnown: hiddenApps !== null,
+    collectionsKnown: favApps !== null || userCols !== null,
+    favourites,
+    collections,
+  };
 })()"#;
 
 /// One app as [`EXPRESSION`] lists it.
@@ -280,6 +326,15 @@ struct ClientApp {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct ClientCollection {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    apps: Vec<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Answer {
     v: u32,
     state: String,
@@ -287,6 +342,12 @@ struct Answer {
     apps: Vec<ClientApp>,
     #[serde(default)]
     hidden_known: bool,
+    #[serde(default)]
+    collections_known: bool,
+    #[serde(default)]
+    favourites: Vec<u64>,
+    #[serde(default)]
+    collections: Vec<ClientCollection>,
 }
 
 /// The games in [`EXPRESSION`]'s value: the account's own and those its
@@ -348,9 +409,35 @@ pub(crate) fn parse_answer(value: serde_json::Value) -> Result<ClientRead, Clien
         })
         .collect();
     irori_core::util::sort_by(&mut games, |a, b| a.app_id.cmp(&b.app_id));
+    let valid_game_id = |id: u64| id > 0 && id < 1 << 31 && !NOT_GAMES.contains(&(id as u32));
+    let favourites: BTreeSet<String> = answer
+        .favourites
+        .into_iter()
+        .filter(|id| valid_game_id(*id))
+        .map(|id| id.to_string())
+        .collect();
+    let mut collections: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for col in answer.collections {
+        let name = col.name.trim();
+        if name.is_empty() {
+            continue;
+        }
+        let ids: BTreeSet<String> = col
+            .apps
+            .into_iter()
+            .filter(|id| valid_game_id(*id))
+            .map(|id| id.to_string())
+            .collect();
+        if !ids.is_empty() {
+            collections.entry(name.to_string()).or_default().extend(ids);
+        }
+    }
     Ok(ClientRead {
         games,
         hidden_known: answer.hidden_known,
+        collections_known: answer.collections_known,
+        favourites,
+        collections,
     })
 }
 
@@ -602,6 +689,9 @@ impl SteamStore {
             read_at: irori_core::util::unix_now(),
             games: read.games,
             hidden_known: read.hidden_known,
+            collections_known: read.collections_known,
+            favourites: read.favourites,
+            collections: read.collections,
         };
         let files = self.client_files.clone();
         let to_write = cache.clone();

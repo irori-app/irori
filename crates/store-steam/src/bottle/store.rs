@@ -300,7 +300,7 @@ impl SteamStore {
         bool,
         Vec<crate::scan::InstalledApp>,
         std::collections::HashMap<String, crate::scan::LocalArt>,
-        Option<std::collections::HashSet<String>>,
+        Option<crate::hidden::LocalCollections>,
         std::collections::HashMap<String, crate::compat::login_switch::LocalSteamUser>,
         std::sync::Arc<crate::scan::LocalConfigData>,
     )> {
@@ -332,21 +332,11 @@ impl SteamStore {
                 .as_deref()
                 .is_some_and(|d| super::resolve_case_insensitive(d, &["steamapps"]).is_dir());
             let found = native_found || bottle_found;
-            let hidden = if steamids.is_empty() {
-                crate::hidden::user_dir(&dir, None).and_then(|u| crate::hidden::hidden_apps(&u))
-            } else {
-                let mut combined: Option<std::collections::HashSet<String>> = None;
-                for sid in &steamids {
-                    if let Some(u) = crate::hidden::user_dir(&dir, Some(sid))
-                        && let Some(set) = crate::hidden::hidden_apps(&u)
-                    {
-                        combined
-                            .get_or_insert_with(std::collections::HashSet::new)
-                            .extend(set);
-                    }
-                }
-                combined
-            };
+            let collections = crate::hidden::read_collections_for_accounts(
+                &dir,
+                bottle_steam_dir.as_deref(),
+                &steamids,
+            );
             let native_apps = crate::scan::installed_apps(&installs);
             let bottle_apps = bottle_prefix
                 .as_deref()
@@ -372,7 +362,7 @@ impl SteamStore {
                     (id.to_string(), local)
                 })
                 .collect();
-            (found, apps, art, hidden, local_users, local_config)
+            (found, apps, art, collections, local_users, local_config)
         })
         .await?)
     }

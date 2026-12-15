@@ -18,12 +18,15 @@ use gpui_kit::{
     ParentElement as _, SharedString, Styled as _, Window, div, rems,
 };
 use irori_steam::{
-    ClientLibraryError, ClientLibraryMode, ClientLibraryState, SteamHiddenGames, SteamStore,
+    ClientLibraryError, ClientLibraryMode, ClientLibraryState, SteamCollectionsInfo,
+    SteamHiddenGames, SteamStore,
 };
 use irori_ui::backend;
+use irori_ui::hooks::SteamCollectionsImportSummary;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{ICON_CONTRAST, danger_menu_item, legible};
 use irori_ui::surface::{hairline_color, icon_halo};
+use irori_ui::toast::Toast;
 
 use crate::common::{info_tip, notify_error, notify_success};
 
@@ -34,10 +37,12 @@ pub use dialog::open_steam_library_dialog;
 struct SteamHandle(Arc<SteamStore>);
 impl Global for SteamHandle {}
 
-/// Whether a read of the Steam client runs; views observe it.
+/// Whether a read of the Steam client or a Steam collections import runs;
+/// views observe it.
 #[derive(Default)]
 pub(crate) struct SteamLibraryOps {
     pub reading: bool,
+    pub importing_collections: bool,
 }
 
 struct OpsHandle(Entity<SteamLibraryOps>);
@@ -72,6 +77,132 @@ pub fn steam_client_library_state(cx: &App) -> Option<ClientLibraryState> {
 /// Steam store.
 pub fn steam_hidden_games(cx: &App) -> Option<SteamHiddenGames> {
     steam_store(cx).map(|s| s.hidden_games())
+}
+
+/// Summary of Steam's local favourites and manual collections; `None` without
+/// the Steam store. Reads memory only.
+pub(crate) fn steam_collections_info(cx: &App) -> Option<SteamCollectionsInfo> {
+    steam_store(cx).map(|s| s.collections_info())
+}
+
+/// Whether the Command Palette should offer importing Steam favourites and
+/// collections: Steam is installed on this computer or signed in.
+pub fn steam_collections_available(cx: &App) -> bool {
+    steam_collections_info(cx).is_some_and(|info| info.steam_found || info.signed_in)
+}
+
+/// Status line for the Stores > Steam "Favourites & collections" card.
+pub(crate) fn collections_summary_text(info: &SteamCollectionsInfo) -> SharedString {
+    if !info.steam_found {
+        return t("manage.steam_collections.no_steam");
+    }
+    if !info.known {
+        return if info.signed_in {
+            t("manage.steam_collections.unknown_account")
+        } else {
+            t("manage.steam_collections.unknown_local")
+        };
+    }
+    if info.favourites == 0 && info.collections == 0 {
+        return t("manage.steam_collections.none_found");
+    }
+    let fav = match info.favourites {
+        1 => t("manage.steam_collections.fav_one"),
+        n => t_args(
+            "manage.steam_collections.fav_other",
+            &[("count", &n.to_string())],
+        ),
+    };
+    let col = match info.collections {
+        1 => t("manage.steam_collections.col_one"),
+        n => t_args(
+            "manage.steam_collections.col_other",
+            &[("count", &n.to_string())],
+        ),
+    };
+    t_args(
+        "manage.steam_collections.detected",
+        &[("favourites", fav.as_ref()), ("collections", col.as_ref())],
+    )
+}
+
+/// Toast feedback for a manual Steam favourites/collections import.
+/// Returns `(is_success, message)` (`false` = informational notice).
+pub(crate) fn import_result_text(s: &SteamCollectionsImportSummary) -> (bool, SharedString) {
+    if !s.known {
+        return (false, t("manage.steam_collections.import_unavailable"));
+    }
+    let collections_changed = s.collections_added + s.collections_extended;
+    if s.favourites_added == 0 && collections_changed == 0 {
+        return (false, t("manage.steam_collections.import_up_to_date"));
+    }
+    let fav = match s.favourites_added {
+        1 => t("manage.steam_collections.fav_one"),
+        n => t_args(
+            "manage.steam_collections.fav_other",
+            &[("count", &n.to_string())],
+        ),
+    };
+    let col = match collections_changed {
+        1 => t("manage.steam_collections.col_one"),
+        n => t_args(
+            "manage.steam_collections.col_other",
+            &[("count", &n.to_string())],
+        ),
+    };
+    let mut text = t_args(
+        "manage.steam_collections.import_done",
+        &[("favourites", fav.as_ref()), ("collections", col.as_ref())],
+    )
+    .to_string();
+    if s.collections_skipped > 0 {
+        let skipped = match s.collections_skipped {
+            1 => t("manage.steam_collections.skipped_one"),
+            n => t_args(
+                "manage.steam_collections.skipped_other",
+                &[("count", &n.to_string())],
+            ),
+        };
+        text.push(' ');
+        text.push_str(skipped.as_ref());
+    }
+    (true, SharedString::from(text))
+}
+
+/// Run an on-demand import of Steam favourites and manual collections and show
+/// a toast with the outcome.
+pub fn import_steam_collections(window: &mut Window, cx: &mut App) {
+    let ops = steam_library_ops(cx);
+    if ops.read(cx).importing_collections {
+        return;
+    }
+    ops.update(cx, |o, cx| {
+        o.importing_collections = true;
+        cx.notify();
+    });
+    let task = irori_ui::hooks::import_steam_collections(cx);
+    let handle = window.window_handle();
+    cx.spawn(async move |cx| {
+        let result = task.await;
+        let _ = handle.update(cx, |_, window, cx| {
+            ops.update(cx, |o, cx| {
+                o.importing_collections = false;
+                cx.notify();
+            });
+            match result {
+                Ok(summary) => {
+                    let (success, message) = import_result_text(&summary);
+                    if success {
+                        notify_success(message, window, cx);
+                    } else {
+                        Toast::info(message).push(window, cx);
+                    }
+                }
+                Err(e) => notify_error(t("manage.steam_collections.import_failed"), &e, window, cx),
+            }
+        });
+    })
+    .detach();
 }
 
 /// What the Steam card says about the games hidden in Steam: how many stay

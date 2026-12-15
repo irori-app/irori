@@ -384,5 +384,9 @@
   "shell.palette.footer.close": "關閉",
   "shell.palette.footer.count": "{count}",
   "shell.palette.preview.open_settings": "在設定中開啟",
-  "shell.palette.preview.games_count": "{count} 款遊戲"
+  "shell.palette.preview.games_count": "{count} 款遊戲",
+  "shell.notice.steam_collections_message": "已新增 {favourites} 個最愛，並更新了 {collections} 個收藏。",
+  "shell.notice.steam_collections_title": "已從 Steam 匯入",
+  "shell.palette.import_steam_collections": "匯入 Steam 我的最愛與收藏",
+  "shell.palette.import_steam_collections_keywords": "steam 最愛 favorites 收藏 分類 匯入 同步"
 }
