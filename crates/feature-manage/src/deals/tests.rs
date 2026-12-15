@@ -30,8 +30,10 @@ fn filters_scope_tabs_price_caps_dlc_and_sorts() {
     let mut hades = deal("Hades", DealStore::Steam, "-70%", "7.49");
     hades.is_historical_low = true;
     hades.steam_review_pct = Some(98);
+    hades.steam_review_count = Some(240_000);
     let mut humble = deal("Unrelated Game", DealStore::Humble, "-90%", "1.99");
-    humble.steam_review_pct = Some(75);
+    humble.steam_review_pct = Some(100);
+    humble.steam_review_count = Some(3);
     let pricey = deal("Witchery", DealStore::Gog, "-10%", "29.00");
 
     let products = vec![dlc, hades, humble, pricey];
@@ -40,12 +42,15 @@ fn filters_scope_tabs_price_caps_dlc_and_sorts() {
     let protondb = HashMap::new();
     let steam_deck = HashMap::new();
     let hidden: Vec<String> = Vec::new();
+    let selected_empty: HashSet<String> = HashSet::new();
     let wishlist: Vec<WishlistEntry> = Vec::new();
     let us = discounts::resolve_region("US", None);
 
+    assert_eq!(DealSort::default(), DealSort::Featured);
+
     let base = |sort| DealQuery {
         scope_tab: DealsScopeTab::Featured,
-        store: None,
+        selected_stores: &selected_empty,
         hidden_stores: &hidden,
         sort,
         query: "",
@@ -78,6 +83,19 @@ fn filters_scope_tabs_price_caps_dlc_and_sorts() {
         ),
         vec![2, 1, 3]
     );
+    // Multi-store selection keeps matching stores only.
+    let multi: HashSet<String> = ["steam".into(), "gog".into()].into_iter().collect();
+    assert_eq!(
+        filter_and_sort_deals(
+            &products,
+            &DealQuery {
+                selected_stores: &multi,
+                base_only: true,
+                ..base(DealSort::Featured)
+            },
+        ),
+        vec![1, 3]
+    );
     // Historical lows tab keeps only Hades.
     assert_eq!(
         filter_and_sort_deals(
@@ -100,7 +118,7 @@ fn filters_scope_tabs_price_caps_dlc_and_sorts() {
         ),
         vec![2, 0, 1]
     );
-    // TopRated sorts by Steam review percentage descending.
+    // TopRated uses Bayesian score: Hades (98%, 240k reviews) beats 100% with 3 reviews.
     assert_eq!(
         filter_and_sort_deals(&products, &base(DealSort::TopRated)),
         vec![1, 2, 0, 3]

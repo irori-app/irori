@@ -58,26 +58,27 @@ fn build_wishlist_entry(p: &CatalogProduct, resolved_steam_id: Option<&str>) -> 
     }
 }
 
-fn compat_summary(
+fn compat_badges(
     deck: Option<SteamDeckCompat>,
     proton: Option<ProtonDbTier>,
-) -> Option<(SharedString, bool)> {
+) -> Vec<(SharedString, bool)> {
+    let mut badges = Vec::with_capacity(2);
     if let Some(d) = deck {
         match d {
-            SteamDeckCompat::Verified => return Some((t("manage.deals.deck_verified"), true)),
-            SteamDeckCompat::Playable => return Some((t("manage.deals.deck_playable"), true)),
+            SteamDeckCompat::Verified => badges.push((t("manage.deals.deck_verified"), true)),
+            SteamDeckCompat::Playable => badges.push((t("manage.deals.deck_playable"), true)),
             _ => {}
         }
     }
     if let Some(tier) = proton
         && !matches!(tier, ProtonDbTier::Unknown | ProtonDbTier::Pending)
     {
-        return Some((
+        badges.push((
             format!("Proton {}", tier.label()).into(),
             matches!(tier, ProtonDbTier::Native | ProtonDbTier::Platinum),
         ));
     }
-    None
+    badges
 }
 
 impl DealsSection {
@@ -172,7 +173,6 @@ impl DealsSection {
             render_price_history_chart(&history, chart_currency, p.is_historical_low, cx);
         let itad_fallback_url = discounts::itad_search_url(&p.title);
 
-        let compat = compat_summary(deck, proton);
         let p_for_wish = p.clone();
         let steam_for_wish = eff_steam_id.clone();
         let p_for_alert_save = p.clone();
@@ -261,15 +261,15 @@ impl DealsSection {
                                                 .child(format!("{pct}% Steam")),
                                         )
                                     })
-                                    .when_some(compat, |r, (lbl, good)| {
-                                        r.child(
+                                    .children(compat_badges(deck, proton).into_iter().map(
+                                        |(lbl, good)| {
                                             div()
                                                 .text_xs()
                                                 .font_semibold()
                                                 .text_color(if good { success } else { warning })
-                                                .child(lbl),
-                                        )
-                                    }),
+                                                .child(lbl)
+                                        },
+                                    )),
                             )
                             .when(p.is_historical_low, |col| {
                                 col.child(

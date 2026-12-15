@@ -38,26 +38,27 @@ pub(super) fn owned_titles(cx: &App) -> HashSet<String> {
         .collect()
 }
 
-fn card_compat_label(
+fn card_compat_badges(
     deck: Option<SteamDeckCompat>,
     proton: Option<ProtonDbTier>,
-) -> Option<(SharedString, bool)> {
+) -> Vec<(SharedString, bool)> {
+    let mut badges = Vec::with_capacity(2);
     if let Some(d) = deck {
         match d {
-            SteamDeckCompat::Verified => return Some((t("manage.deals.deck_short"), true)),
-            SteamDeckCompat::Playable => return Some((t("manage.deals.deck_playable"), true)),
+            SteamDeckCompat::Verified => badges.push((t("manage.deals.deck_short"), true)),
+            SteamDeckCompat::Playable => badges.push((t("manage.deals.deck_playable"), true)),
             _ => {}
         }
     }
     if let Some(tier) = proton
         && !matches!(tier, ProtonDbTier::Unknown | ProtonDbTier::Pending)
     {
-        return Some((
+        badges.push((
             format!("Proton {}", tier.label()).into(),
             matches!(tier, ProtonDbTier::Native | ProtonDbTier::Platinum),
         ));
     }
-    None
+    badges
 }
 
 impl DealsSection {
@@ -97,7 +98,7 @@ impl DealsSection {
         let deck = eff_steam_id
             .as_deref()
             .and_then(|id| cache.steam_deck.get(id).copied());
-        let compat = card_compat_label(deck, proton);
+        let compat_badges = card_compat_badges(deck, proton);
         let wish_source = (self.scope_tab == DealsScopeTab::Wishlist)
             .then(|| {
                 self.wishlist_entry_for(p, eff_steam_id.as_deref(), cx)
@@ -115,7 +116,7 @@ impl DealsSection {
         let p_click = p.clone();
         let low_tip = t("manage.deals.historical_low");
 
-        let has_signals = p.steam_review_pct.is_some() || compat.is_some() || p.is_dlc;
+        let has_signals = p.steam_review_pct.is_some() || !compat_badges.is_empty() || p.is_dlc;
 
         card(cx)
             .id(ElementId::Name(format!("deal-grid-{}", p.id).into()))
@@ -263,19 +264,13 @@ impl DealsSection {
                                                     .child(format!("{pct}% Steam")),
                                             )
                                         })
-                                        .when_some(compat, |r, (lbl, good)| {
-                                            r.child(
-                                                div()
-                                                    .font_semibold()
-                                                    .text_color(if good {
-                                                        success
-                                                    } else {
-                                                        warning
-                                                    })
-                                                    .truncate()
-                                                    .child(lbl),
-                                            )
-                                        })
+                                        .children(compat_badges.into_iter().map(|(lbl, good)| {
+                                            div()
+                                                .font_semibold()
+                                                .text_color(if good { success } else { warning })
+                                                .truncate()
+                                                .child(lbl)
+                                        }))
                                         .when(p.is_dlc, |r| {
                                             r.child(div().text_color(muted).child("DLC"))
                                         }),

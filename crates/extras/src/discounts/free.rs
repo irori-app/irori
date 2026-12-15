@@ -1,7 +1,6 @@
 //! Keyless free-to-claim giveaways from Epic Games' public catalog and
 //! GamerPower (Steam, GOG and itch.io).
 
-use std::collections::HashSet;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
@@ -726,7 +725,7 @@ pub async fn gamerpower_free_games() -> Result<Vec<FreeGame>> {
 /// Fetch currently claimable free games across Epic, Steam (100% off),
 /// GOG (100% off), ITAD giveaways (incl. Prime Gaming), and GamerPower (itch.io).
 /// Never includes upcoming ("Coming soon") placeholders; store+title duplicates
-/// prefer official direct store entries.
+/// prefer official direct store entries with cover art.
 pub async fn free_games(region: &DealsRegion) -> (Vec<FreeGame>, Vec<&'static str>) {
     let (epic, steam_free, gog_free, itad_ga, gp) = futures::join!(
         epic_free_games(region),
@@ -763,12 +762,7 @@ pub async fn free_games(region: &DealsRegion) -> (Vec<FreeGame>, Vec<&'static st
         Ok(list) => combined.extend(itad::itad_giveaways_to_free_games(&list)),
         Err(e) => tracing::debug!("ITAD giveaways feed unavailable: {e:#}"),
     }
-    combined.retain(|g| !g.upcoming);
-    let mut seen = HashSet::new();
-    combined.retain(|g| {
-        let key = (g.store, irori_core::sort_key(&g.title));
-        seen.insert(key)
-    });
+    let mut combined = free_direct::dedupe_free_games(combined);
     irori_core::util::sort_by_key(&mut combined, |g| {
         let store_rank = match g.store {
             FreeStore::Epic => 0u8,

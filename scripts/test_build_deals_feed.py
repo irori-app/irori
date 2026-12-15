@@ -156,6 +156,82 @@ class BuildDealsFeedTests(unittest.TestCase):
             self.assertTrue(bdf.copy_fallback(prev, out, "deals-BR.v1.json"))
             self.assertEqual((out / "deals-BR.v1.json").read_text(encoding="utf-8"), '{"schema":1}')
 
+    def test_cleans_giveaway_titles_dedupes_punctuation_and_populates_images(self) -> None:
+        raw = [
+            {
+                "id": "10",
+                "title": "Wondering Heart free on EGS",
+                "url": "https://store.epicgames.com/p/wondering-heart",
+                "expiry": "2027-01-09T02:27:00+01:00",
+            },
+            {
+                "id": "11",
+                "title": "Skull and Bones: Deluxe Edition",
+                "url": "https://store.epicgames.com/p/skull-and-bones",
+                "expiry": "2026-12-17T17:00:00+01:00",
+            },
+            {
+                "id": "12",
+                "title": "Skull and Bones Deluxe Edition free on EGS",
+                "url": "https://store.epicgames.com/p/skull-and-bones-2",
+                "expiry": "2026-12-17T17:00:00+01:00",
+            },
+            {
+                "id": "13",
+                "title": "Ruins To Fortress - FREE on Steam",
+                "url": "https://store.steampowered.com/app/2585860/Ruins_To_Fortress/",
+                "expiry": "2026-12-18T17:00:00+01:00",
+            },
+            {
+                "id": "14",
+                "title": "Chicken Shoot: Xmas Edition - FREE on GOG",
+                "url": "https://www.gog.com/en/game/chicken_shoot_xmas_edition",
+            },
+        ]
+        resolved = bdf.filter_active_giveaways(
+            raw,
+            self.now,
+            image_resolver=lambda t: f"https://assets.isthereanydeal.com/{bdf.alnum_key(t)}/banner400.jpg",
+        )
+        self.assertEqual(len(resolved), 4)
+        self.assertEqual(resolved[0]["title"], "Wondering Heart")
+        self.assertEqual(
+            resolved[0]["image_url"],
+            "https://assets.isthereanydeal.com/wonderingheart/banner400.jpg",
+        )
+        self.assertEqual(resolved[1]["title"], "Skull and Bones: Deluxe Edition")
+        self.assertEqual(resolved[2]["title"], "Ruins To Fortress")
+        self.assertEqual(
+            resolved[2]["image_url"],
+            "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/2585860/header.jpg",
+        )
+        self.assertEqual(resolved[3]["title"], "Chicken Shoot: Xmas Edition")
+
+    def test_reuses_fresh_previous_history_and_updates_current_month_low(self) -> None:
+        prev_pts = [
+            {"month": "Nov", "year": 2026, "price_cents": 19990},
+            {"month": "Dec", "year": 2026, "price_cents": 14990},
+        ]
+        reused, fresh = bdf.reuse_or_refresh_series(
+            prev_pts,
+            "2026-12-14T10:00:00Z",
+            self.now,
+            current_price_cents=12990,
+        )
+        self.assertTrue(fresh)
+        assert reused is not None
+        self.assertEqual(reused[-1]["price_cents"], 12990)
+
+        reused_stale, fresh_stale = bdf.reuse_or_refresh_series(
+            prev_pts,
+            "2026-12-12T10:00:00Z",
+            self.now,
+            current_price_cents=15990,
+        )
+        self.assertFalse(fresh_stale)
+        assert reused_stale is not None
+        self.assertEqual(reused_stale[-1]["price_cents"], 14990)
+
 
 if __name__ == "__main__":
     unittest.main()

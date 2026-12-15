@@ -38,8 +38,8 @@ use gpui_kit::{
 };
 use irori_core::{Runner, sort_key};
 use irori_extras::discounts::{
-    self, CHEAPSHARK_EXTRA_STORES, CatalogLocale, CatalogProduct, DEALS_REGIONS, DealBundle,
-    DealStore, DealsRegion, FreeGame, FreeStore, PriceHistoryPoint,
+    self, CatalogLocale, CatalogProduct, DEALS_REGIONS, DealBundle, DealStore, DealsRegion,
+    FreeGame, FreeStore, PriceHistoryPoint,
 };
 use irori_extras::wiki::{self, ProtonDbLookup, ProtonDbTier, SteamDeckCompat};
 use irori_services::deals_wishlist::{
@@ -56,25 +56,25 @@ use crate::common::{
 };
 use crate::store_window::open_store_window;
 
-/// Top official storefronts shown first in the Filters popover.
-const TOP_DEAL_STORES: &[(&str, &str)] = &[
+/// Canonical order and display labels for official storefronts in the Filters popover.
+/// Only storefronts present in the active catalog are shown as filter chips.
+const CANONICAL_DEAL_STORES: &[(&str, &str)] = &[
     ("steam", "Steam"),
     ("gog", "GOG"),
     ("epic", "Epic"),
+    ("nuuvem", "Nuuvem"),
     ("gmg", "GMG"),
     ("fanatical", "Fanatical"),
-    ("nuuvem", "Nuuvem"),
     ("humble", "Humble"),
-    ("prime", "Prime Gaming"),
+    ("gamesplanet", "Gamesplanet"),
+    ("gamersgate", "GamersGate"),
+    ("gamebillet", "GameBillet"),
+    ("ubisoft", "Ubisoft Store"),
+    ("indiegala", "IndieGala"),
+    ("dreamgame", "DreamGame"),
+    ("wingamestore", "WinGameStore"),
+    ("allyouplay", "AllYouPlay"),
 ];
-
-/// Secondary official storefronts available via ITAD / CheapShark.
-fn extra_deal_stores() -> impl Iterator<Item = (&'static str, &'static str)> {
-    CHEAPSHARK_EXTRA_STORES
-        .iter()
-        .filter(|(_, k, _)| !matches!(*k, "epic" | "fanatical"))
-        .map(|(_, k, l)| (*k, *l))
-}
 
 /// Deals rendered per "Show more" step.
 const PAGE: usize = 40;
@@ -106,8 +106,8 @@ impl DealsScopeTab {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum DealSort {
     #[default]
-    Discount,
     Featured,
+    Discount,
     LowestPrice,
     TopRated,
 }
@@ -325,11 +325,6 @@ fn load(
         }
         let locale = CatalogLocale::from(region);
         let show = |k: &str| !store_key_hidden(&hidden_stores, k);
-        let cs_ids: Vec<&'static str> = CHEAPSHARK_EXTRA_STORES
-            .iter()
-            .filter(|(_, key, _)| show(key))
-            .map(|(id, _, _)| *id)
-            .collect();
         async fn opt_feed<F>(on: bool, f: F) -> anyhow::Result<Vec<CatalogProduct>>
         where
             F: std::future::Future<Output = anyhow::Result<Vec<CatalogProduct>>>,
@@ -344,101 +339,52 @@ fn load(
             b.deals_wishlist()
         };
 
-        let (
-            itad_deals,
-            itad_hist,
-            itad_bundles,
-            free_res,
-            steam,
-            gog,
-            gmg,
-            extra_official,
-            itad_key_saved,
-            wishlist,
-        ) = futures::join!(
+        let (itad_deals, itad_hist, itad_bundles, free_res, itad_key_saved, wishlist) = futures::join!(
             discounts::itad_deals_feed(region),
             discounts::itad_history_feed(region),
             discounts::itad_bundles_feed(),
             discounts::free_games(region),
-            opt_feed(show("steam"), discounts::steam_discounts(region)),
-            opt_feed(show("gog"), discounts::gog_discounts(&locale, None)),
-            opt_feed(
-                show("gmg"),
-                discounts::gmg_discounts(Some(region.currency_code))
-            ),
-            discounts::cheapshark_official_deals(&cs_ids),
             b.itad_key_saved(),
             wishlist_sync_fut,
         );
 
-        let mut groups = Vec::new();
         let mut failed = free_res.1;
-        if let Ok(feed) = itad_deals {
-            let itad_products = discounts::itad_deals_to_catalog(&feed);
-            if !itad_products.is_empty() {
-                groups.push(itad_products);
-            }
-        }
-        for (name, feed) in [("Steam", steam), ("GOG", gog), ("GreenManGaming", gmg)] {
-            match feed {
-                Ok(list) if !list.is_empty() => groups.push(list),
-                Ok(_) => {}
-                Err(e) => {
-                    tracing::warn!("deals from {name}: {e:#}");
-                    failed.push(name);
-                }
-            }
-        }
-        match extra_official {
-            Ok(list) => {
-                let mut buckets: [Vec<CatalogProduct>; 3] = Default::default();
-                for item in list {
-                    let i = match item.store {
-                        DealStore::Epic => 0,
-                        DealStore::Fanatical => 1,
-                        _ => 2,
-                    };
-                    buckets[i].push(item);
-                }
-                groups.extend(buckets.into_iter().filter(|g| !g.is_empty()));
-            }
+        let itad_products = match itad_deals {
+            Ok(feed) => discounts::itad_deals_to_catalog(&feed),
             Err(e) => {
-                tracing::warn!("deals from official partner stores: {e:#}");
-                failed.push("Other stores");
+                tracing::warn!("ITAD deals feed unavailable ({}): {e:#}", region.code);
+                Vec::new()
             }
-        }
+        };
 
-        // Propagate Steam AppIDs and review percentages across matching titles.
-        let mut steam_meta: HashMap<String, (String, Option<u8>)> = HashMap::new();
-        for p in groups.iter().flat_map(|g| g.iter()) {
-            if let Some(sid) = p.steam_app_id.as_ref() {
-                let k = sort_key(&p.title);
-                steam_meta
-                    .entry(k)
-                    .and_modify(|(_, pct)| {
-                        if pct.is_none() {
-                            *pct = p.steam_review_pct;
-                        }
-                    })
-                    .or_insert_with(|| (sid.clone(), p.steam_review_pct));
-            }
-        }
-        if !steam_meta.is_empty() {
-            for list in &mut groups {
-                for p in list.iter_mut() {
-                    if let Some((sid, pct)) = steam_meta.get(&sort_key(&p.title)) {
-                        if p.steam_app_id.is_none() {
-                            p.steam_app_id = Some(sid.clone());
-                        }
-                        if p.steam_review_pct.is_none() {
-                            p.steam_review_pct = *pct;
-                        }
+        let products = if !itad_products.is_empty() {
+            // Primary path: regional ITAD feed is the sole source of truth for
+            // paid deals (100% regional currency, official shops, Steam review
+            // counts, DLC flags, coupons, and historical lows).
+            itad_products
+        } else {
+            // Offline / outage fallback: query regional Steam, GOG, and GMG directly.
+            let (steam, gog, gmg) = futures::join!(
+                opt_feed(show("steam"), discounts::steam_discounts(region)),
+                opt_feed(show("gog"), discounts::gog_discounts(&locale, None)),
+                opt_feed(
+                    show("gmg"),
+                    discounts::gmg_discounts(Some(region.currency_code))
+                ),
+            );
+            let mut groups = Vec::new();
+            for (name, feed) in [("Steam", steam), ("GOG", gog), ("GreenManGaming", gmg)] {
+                match feed {
+                    Ok(list) if !list.is_empty() => groups.push(list),
+                    Ok(_) => {}
+                    Err(e) => {
+                        tracing::warn!("deals from {name}: {e:#}");
+                        failed.push(name);
                     }
                 }
             }
-        }
-
-        let products = interleave_featured(groups);
+            interleave_featured(groups)
+        };
         let _ = b.evaluate_deals_alerts(&products, region);
         let refreshed_wishlist = b.deals_wishlist();
         let history = itad_hist.map(|h| h.series).unwrap_or_default();
@@ -722,9 +668,20 @@ fn product_is_dlc(p: &CatalogProduct) -> bool {
     p.is_dlc || p.product_type.eq_ignore_ascii_case("dlc")
 }
 
+/// SteamDB-style Bayesian review rating combining positive percentage and total
+/// review volume so critically acclaimed hits outrank 5-review 100% outliers.
+pub(crate) fn bayesian_review_score(pct: Option<u8>, count: Option<u32>) -> f64 {
+    let Some(pct) = pct else {
+        return -1.0;
+    };
+    let ratio = f64::from(pct.min(100)) / 100.0;
+    let total = f64::from(count.unwrap_or(25).max(1));
+    ratio - (ratio - 0.5) * 2.0_f64.powf(-(total + 1.0).log10())
+}
+
 pub(crate) struct DealQuery<'a> {
     pub scope_tab: DealsScopeTab,
-    pub store: Option<&'a str>,
+    pub selected_stores: &'a HashSet<String>,
     pub hidden_stores: &'a [String],
     pub sort: DealSort,
     pub query: &'a str,
@@ -753,9 +710,10 @@ pub(crate) fn filter_and_sort_deals(
             !is_deal_store_hidden(p.store, p.store_name.as_deref(), filter.hidden_stores)
         })
         .filter(|(_, p)| {
-            filter
-                .store
-                .is_none_or(|s| deal_store_key(p.store, p.store_name.as_deref()) == s)
+            filter.selected_stores.is_empty()
+                || filter
+                    .selected_stores
+                    .contains(&deal_store_key(p.store, p.store_name.as_deref()))
         })
         .filter(|(_, p)| match filter.scope_tab {
             DealsScopeTab::HistoricalLows => p.is_historical_low,
@@ -818,7 +776,21 @@ pub(crate) fn filter_and_sort_deals(
             });
         }
         DealSort::TopRated => {
-            ix.sort_by_key(|&i| std::cmp::Reverse(products[i].steam_review_pct.unwrap_or(0)));
+            ix.sort_by(|&a, &b| {
+                let sa = bayesian_review_score(
+                    products[a].steam_review_pct,
+                    products[a].steam_review_count,
+                );
+                let sb = bayesian_review_score(
+                    products[b].steam_review_pct,
+                    products[b].steam_review_count,
+                );
+                sb.partial_cmp(&sa)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| {
+                        discount_percent(&products[b]).cmp(&discount_percent(&products[a]))
+                    })
+            });
         }
     }
     ix
@@ -849,12 +821,10 @@ fn store_short_label(store: DealStore, custom_name: Option<&str>) -> String {
 }
 
 fn store_display_for_key(key: &str) -> String {
-    TOP_DEAL_STORES
+    CANONICAL_DEAL_STORES
         .iter()
-        .copied()
-        .chain(extra_deal_stores())
         .find(|(k, _)| k.eq_ignore_ascii_case(key))
-        .map(|(_, l)| l.to_string())
+        .map(|(_, l)| (*l).to_string())
         .unwrap_or_else(|| key.to_string())
 }
 
@@ -1073,7 +1043,7 @@ pub(crate) struct DealsSection {
     alert_input: Entity<InputState>,
     region_select: Entity<SelectState<Vec<SelectChoice>>>,
     scope_tab: DealsScopeTab,
-    store_filter: Option<String>,
+    selected_stores: HashSet<String>,
     price_cap_idx: Option<usize>,
     sort: DealSort,
     hide_owned: bool,
@@ -1217,9 +1187,9 @@ impl DealsSection {
             alert_input,
             region_select,
             scope_tab: DealsScopeTab::Featured,
-            store_filter: None,
+            selected_stores: HashSet::new(),
             price_cap_idx: None,
-            sort: DealSort::Discount,
+            sort: DealSort::Featured,
             hide_owned: initial_hide_owned,
             base_only: true,
             deck_only: false,
@@ -1520,7 +1490,7 @@ impl DealsSection {
     }
 
     fn clear_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.store_filter = None;
+        self.selected_stores.clear();
         self.price_cap_idx = None;
         self.deck_only = false;
         self.base_only = true;
@@ -1582,7 +1552,7 @@ impl DealsSection {
             products,
             &DealQuery {
                 scope_tab: self.scope_tab,
-                store: self.store_filter.as_deref(),
+                selected_stores: &self.selected_stores,
                 hidden_stores: &self.hidden_stores,
                 sort: self.sort,
                 query: &query,
@@ -1599,15 +1569,10 @@ impl DealsSection {
                 steam_deck: &c.steam_deck,
             },
         );
-        if self.store_filter.is_none() {
-            let (deduped, alt_offers) =
-                controls::dedupe_cross_store(products, &raw, &c.resolved_steam_ids, region);
-            self.visible = deduped;
-            self.alt_offers = alt_offers;
-        } else {
-            self.visible = raw;
-            self.alt_offers.clear();
-        }
+        let (deduped, alt_offers) =
+            controls::dedupe_cross_store(products, &raw, &c.resolved_steam_ids, region);
+        self.visible = deduped;
+        self.alt_offers = alt_offers;
         // Keep a valid selected deal for the right-hand comparison panel.
         let still_visible = self
             .selected_deal_id
@@ -1822,11 +1787,23 @@ impl Render for DealsSection {
                     products,
                     bundles,
                     ..
-                } => (
-                    Arc::clone(free_games),
-                    Arc::clone(bundles),
-                    products.iter().filter(|p| p.is_historical_low).count(),
-                ),
+                } => {
+                    let unique_lows: HashSet<String> = products
+                        .iter()
+                        .filter(|p| p.is_historical_low && (!self.base_only || !product_is_dlc(p)))
+                        .map(|p| {
+                            p.itad_id
+                                .clone()
+                                .or_else(|| p.steam_app_id.clone())
+                                .unwrap_or_else(|| sort_key(&p.title))
+                        })
+                        .collect();
+                    (
+                        Arc::clone(free_games),
+                        Arc::clone(bundles),
+                        unique_lows.len(),
+                    )
+                }
                 _ => (Arc::new(Vec::new()), Arc::new(Vec::new()), 0),
             };
 
@@ -1851,27 +1828,46 @@ impl Render for DealsSection {
             selected_product: Option<CatalogProduct>,
             failed: Vec<&'static str>,
             empty_products: bool,
-            dynamic_extras: Vec<(String, String)>,
+            available_stores: Vec<(String, String)>,
         }
         let active_snapshot = self.active_products(cx).map(|(products, failed)| {
             let empty_products = products.is_empty();
-            let mut dynamic_extras: Vec<(String, String)> = Vec::new();
+            let mut present_stores: HashMap<String, String> = HashMap::new();
             for p in products {
                 let key = deal_store_key(p.store, p.store_name.as_deref());
-                let known = TOP_DEAL_STORES
-                    .iter()
-                    .copied()
-                    .chain(extra_deal_stores())
-                    .any(|(k, _)| k.eq_ignore_ascii_case(&key));
-                if !known && !dynamic_extras.iter().any(|(k, _)| k == &key) {
-                    dynamic_extras.push((key, store_label(p.store, p.store_name.as_deref())));
+                present_stores
+                    .entry(key)
+                    .or_insert_with(|| store_short_label(p.store, p.store_name.as_deref()));
+            }
+            let mut available_stores: Vec<(String, String)> = Vec::new();
+            for &(k, lbl) in CANONICAL_DEAL_STORES {
+                if present_stores.remove(k).is_some()
+                    || self.selected_stores.contains(k)
+                    || store_key_hidden(&self.hidden_stores, k)
+                {
+                    available_stores.push((k.to_string(), lbl.to_string()));
+                }
+            }
+            let mut extras: Vec<(String, String)> = present_stores.into_iter().collect();
+            extras.sort_by(|a, b| a.1.cmp(&b.1));
+            available_stores.extend(extras);
+            for sel in &self.selected_stores {
+                if !available_stores.iter().any(|(k, _)| k == sel) {
+                    available_stores.push((sel.clone(), store_display_for_key(sel)));
                 }
             }
             let visible_products: Vec<CatalogProduct> = self
                 .visible
                 .iter()
                 .take(self.shown)
-                .map(|&i| products[i].clone())
+                .map(|&i| {
+                    let raw = &products[i];
+                    self.alt_offers
+                        .get(&raw.id)
+                        .and_then(|v| v.first())
+                        .cloned()
+                        .unwrap_or_else(|| raw.clone())
+                })
                 .collect();
             let selected_product = self
                 .selected_deal_id
@@ -1883,7 +1879,7 @@ impl Render for DealsSection {
                 selected_product,
                 failed,
                 empty_products,
-                dynamic_extras,
+                available_stores,
             }
         });
 
@@ -1941,7 +1937,7 @@ impl Render for DealsSection {
                         selected_product,
                         failed,
                         empty_products,
-                        dynamic_extras,
+                        available_stores,
                     }),
                 ) => {
                     let scope_tabs = self.render_scope_tabs(
@@ -1952,7 +1948,7 @@ impl Render for DealsSection {
                         cx,
                     );
                     let filters_pop =
-                        self.render_filters_popover(region, dynamic_extras, window, cx);
+                        self.render_filters_popover(region, available_stores, window, cx);
                     let sort_pop = self.render_sort_popover(cx);
                     let cache_for_reload = self.cache.clone();
 
@@ -2018,33 +2014,18 @@ impl Render for DealsSection {
 
                     let full_cols = card_grid_columns(&self.grid_width, 18.5, 4, window).max(1);
                     let main_body: AnyElement = match self.scope_tab {
-                        DealsScopeTab::Free => {
-                            let filtered_free: Vec<FreeGame> = if self
-                                .store_filter
-                                .as_deref()
-                                .is_some_and(|s| s.eq_ignore_ascii_case("prime"))
-                            {
-                                free_games
-                                    .iter()
-                                    .filter(|g| g.store == FreeStore::Prime)
-                                    .cloned()
-                                    .collect()
-                            } else {
-                                (*free_games).clone()
-                            };
-                            v_flex()
-                                .id("deals-free-scroll")
-                                .size_full()
-                                .min_h_0()
-                                .overflow_y_scrollbar()
-                                .child(free_grid::render_free_grid(
-                                    &filtered_free,
-                                    full_cols,
-                                    window,
-                                    cx,
-                                ))
-                                .into_any_element()
-                        }
+                        DealsScopeTab::Free => v_flex()
+                            .id("deals-free-scroll")
+                            .size_full()
+                            .min_h_0()
+                            .overflow_y_scrollbar()
+                            .child(free_grid::render_free_grid(
+                                &free_games,
+                                full_cols,
+                                window,
+                                cx,
+                            ))
+                            .into_any_element(),
                         DealsScopeTab::Bundles => v_flex()
                             .id("deals-bundles-scroll")
                             .size_full()
@@ -2054,7 +2035,7 @@ impl Render for DealsSection {
                             .into_any_element(),
                         _ => {
                             let total = self.visible.len();
-                            let has_active_chips = self.store_filter.is_some()
+                            let has_active_chips = !self.selected_stores.is_empty()
                                 || self.price_cap_idx.is_some()
                                 || self.deck_only
                                 || !self.base_only

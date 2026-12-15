@@ -316,6 +316,32 @@ def aggregate_monthly_history(
 
 
 MOBILE_GIVEAWAY_RE = re.compile(r"\b(mobile|android|ios)\b", re.IGNORECASE)
+GIVEAWAY_NOISE_RE = re.compile(
+    r"(?:\s*[-–—:|]\s*|\s+)(?:free\s+on\s+(?:egs|epic(?:\s+games(?:\s+store)?)?|steam|gog|itch(?:\.io)?|prime(?:\s+gaming)?|amazon(?:\s+prime)?|indiegala)|\((?:egs|epic|steam|gog|itchio|itch\.io|prime gaming)\))\s*$",
+    re.IGNORECASE,
+)
+
+
+def clean_giveaway_title(title: str) -> str:
+    cleaned = title.strip()
+    for _ in range(2):
+        updated = GIVEAWAY_NOISE_RE.sub("", cleaned).strip(" -–—:|")
+        if updated == cleaned or not updated:
+            break
+        cleaned = updated
+    return cleaned or title.strip()
+
+
+def alnum_key(text: str) -> str:
+    return "".join(ch for ch in text.lower() if ch.isalnum())
+
+
+def extract_steam_app_id_from_url(url: str) -> str | None:
+    if "store.steampowered.com/app/" not in url:
+        return None
+    after = url.split("store.steampowered.com/app/", 1)[1]
+    digits = "".join(ch for ch in after.split("/", 1)[0] if ch.isdigit())
+    return digits or None
 
 
 def map_giveaway_store(title: str, url: str) -> str | None:
@@ -337,6 +363,7 @@ def map_giveaway_store(title: str, url: str) -> str | None:
 def filter_active_giveaways(
     raw_items: list[dict[str, Any]],
     now: datetime,
+    image_resolver: Any | None = None,
 ) -> list[dict[str, Any]]:
     """Keep only PC giveaways claimable right now (zero upcoming/expired/mobile entries)."""
     out: list[dict[str, Any]] = []
@@ -344,14 +371,14 @@ def filter_active_giveaways(
     for item in raw_items:
         if not isinstance(item, dict):
             continue
-        title = str(item.get("title") or "").strip()
+        raw_title = str(item.get("title") or "").strip()
         url = str(item.get("url") or "").strip()
-        if not title or not url.startswith("https://"):
+        if not raw_title or not url.startswith("https://"):
             continue
         if (
-            "coming soon" in title.lower()
-            or "mystery game" in title.lower()
-            or MOBILE_GIVEAWAY_RE.search(title)
+            "coming soon" in raw_title.lower()
+            or "mystery game" in raw_title.lower()
+            or MOBILE_GIVEAWAY_RE.search(raw_title)
         ):
             continue
         expiry = parse_iso_timestamp(item.get("expiry"))
@@ -360,19 +387,29 @@ def filter_active_giveaways(
         publish = parse_iso_timestamp(item.get("publish"))
         if publish is not None and publish > now:
             continue
-        store = map_giveaway_store(title, url)
+        store = map_giveaway_store(raw_title, url)
         if store is None:
             continue
-        dedupe_key = (store, title.lower())
+        title = clean_giveaway_title(raw_title)
+        dedupe_key = (store, alnum_key(title))
         if dedupe_key in seen:
             continue
         seen.add(dedupe_key)
+        steam_id = extract_steam_app_id_from_url(url)
+        image_url: str | None = (
+            f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{steam_id}/header.jpg"
+            if steam_id
+            else None
+        )
+        if image_url is None and image_resolver is not None:
+            image_url = image_resolver(title)
         out.append(
             {
                 "id": f"itad-ga-{item.get('id') or len(out)}",
                 "title": title,
                 "store": store,
                 "claim_url": url,
+                "image_url": image_url,
                 "ends_at": item.get("expiry"),
                 "count": item.get("count") if isinstance(item.get("count"), int) else 1,
             }
@@ -523,11 +560,38 @@ class ItadClient:
         data = self._request_json("/giveaways/v1")
         return data if isinstance(data, list) else []
 
+    def search_game_image(self, title: str) -> str | None:
+        """Resolve a cover image URL via ITAD `/games/search/v1` for giveaways without art."""
+        q = title.strip()
+        if not q:
+            return None
+        try:
+            data = self._request_json("/games/search/v1", params={"title": q, "results": 5})
+        except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
+            print(f"warning: ITAD giveaway art lookup failed for {q!r}: {exc}", file=sys.stderr)
+            return None
+        if not isinstance(data, list):
+            return None
+        target = alnum_key(q)
+        fallback_img: str | None = None
+        for entry in data:
+            if not isinstance(entry, dict):
+                continue
+            img = pick_image_url(entry.get("assets"), None)
+            if not img:
+                continue
+            cand = alnum_key(str(entry.get("title") or ""))
+            if cand == target:
+                return img
+            if fallback_img is None and target and (cand.startswith(target) or target.startswith(cand)):
+                fallback_img = img
+        return fallback_img
 
-def fetch_steam_review_pcts(app_ids: list[str], timeout: float = 15.0) -> dict[str, int]:
-    """Batch-fetch Steam positive review percentages (up to 100 AppIDs/request)."""
+
+def fetch_steam_reviews(app_ids: list[str], timeout: float = 15.0) -> dict[str, tuple[int, int]]:
+    """Batch-fetch Steam `(percent_positive, review_count)` (up to 100 AppIDs/request)."""
     unique = sorted({aid for aid in app_ids if aid.isdigit()})
-    out: dict[str, int] = {}
+    out: dict[str, tuple[int, int]] = {}
     for i in range(0, len(unique), 100):
         chunk = unique[i : i + 100]
         payload = json.dumps(
@@ -554,9 +618,70 @@ def fetch_steam_review_pcts(app_ids: list[str], timeout: float = 15.0) -> dict[s
             summary = ((item.get("reviews") or {}).get("summary_filtered")) or {}
             pct = summary.get("percent_positive")
             cnt = summary.get("review_count") or 0
-            if isinstance(aid, int) and isinstance(pct, int) and cnt > 0:
-                out[str(aid)] = max(0, min(100, pct))
+            if isinstance(aid, int) and isinstance(pct, int) and isinstance(cnt, int) and cnt > 0:
+                out[str(aid)] = (max(0, min(100, pct)), cnt)
     return out
+
+
+def load_previous_history(
+    previous_dir: Path | None,
+    region_code: str,
+) -> tuple[dict[str, list[dict[str, Any]]], dict[str, str]]:
+    """Read prior regional history series and per-game refresh timestamps for incremental reuse."""
+    if previous_dir is None:
+        return {}, {}
+    path = previous_dir / f"history-{region_code}.v1.json"
+    if not path.is_file():
+        return {}, {}
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}, {}
+    if not isinstance(doc, dict):
+        return {}, {}
+    raw_series = doc.get("series")
+    series = raw_series if isinstance(raw_series, dict) else {}
+    raw_updated = doc.get("series_updated")
+    fallback_ts = str(doc.get("updated_at") or "").strip()
+    updated_map: dict[str, str] = {}
+    if isinstance(raw_updated, dict):
+        for k, v in raw_updated.items():
+            if isinstance(k, str) and isinstance(v, str):
+                updated_map[k] = v
+    elif fallback_ts:
+        for k in series:
+            if isinstance(k, str) and not k.startswith("steam:"):
+                updated_map[k] = fallback_ts
+    return series, updated_map
+
+
+def reuse_or_refresh_series(
+    prev_points: list[dict[str, Any]] | None,
+    prev_updated_iso: str | None,
+    now: datetime,
+    current_price_cents: int,
+    max_age_hours: int = 24,
+) -> tuple[list[dict[str, Any]] | None, bool]:
+    """Return `(reused_points, is_fresh)` when cached monthly history is still valid."""
+    if not isinstance(prev_points, list) or not prev_points:
+        return None, False
+    cur_month = MONTH_LABELS[now.month - 1]
+    last = prev_points[-1]
+    if not isinstance(last, dict):
+        return None, False
+    same_month = last.get("month") == cur_month and last.get("year") == now.year
+    ts = parse_iso_timestamp(prev_updated_iso)
+    is_fresh = bool(
+        same_month
+        and ts is not None
+        and (now - ts) < timedelta(hours=max_age_hours)
+    )
+    cloned = [dict(pt) for pt in prev_points if isinstance(pt, dict)]
+    if not cloned:
+        return None, False
+    if same_month and isinstance(cloned[-1].get("price_cents"), int):
+        cloned[-1]["price_cents"] = min(cloned[-1]["price_cents"], current_price_cents)
+    return cloned, is_fresh
 
 
 def build_region_snapshot(
@@ -564,9 +689,10 @@ def build_region_snapshot(
     region: RegionSpec,
     now: datetime,
     deal_limit: int,
-    history_limit: int,
+    history_refresh_budget: int,
     steam_id_cache: dict[str, str | None],
-    review_cache: dict[str, int],
+    review_cache: dict[str, tuple[int, int]],
+    previous_dir: Path | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     hot = client.fetch_deals(region.country, limit=deal_limit, sort="-hot")
     top_cut = client.fetch_deals(region.country, limit=min(deal_limit, 100), sort="-cut")
@@ -598,7 +724,7 @@ def build_region_snapshot(
         and aid not in review_cache
     ]
     if missing_reviews:
-        review_cache.update(fetch_steam_review_pcts(missing_reviews))
+        review_cache.update(fetch_steam_reviews(missing_reviews))
 
     deals_out: list[dict[str, Any]] = []
     for gid in ordered_ids:
@@ -610,7 +736,9 @@ def build_region_snapshot(
         is_dlc = kind in ("dlc", "package")
         steam_app_id = steam_id_cache.get(gid) or extract_steam_app_id(raw)
         image_url = pick_image_url(raw.get("assets"), steam_app_id)
-        steam_review_pct = review_cache.get(steam_app_id) if steam_app_id else None
+        rev = review_cache.get(steam_app_id) if steam_app_id else None
+        steam_review_pct = rev[0] if rev else None
+        steam_review_count = rev[1] if rev else None
 
         p_info = prices_by_id.get(gid) or {}
         h_low = p_info.get("historyLow") if isinstance(p_info.get("historyLow"), dict) else {}
@@ -644,33 +772,61 @@ def build_region_snapshot(
                 "is_dlc": is_dlc,
                 "steam_app_id": steam_app_id,
                 "steam_review_pct": steam_review_pct,
+                "steam_review_count": steam_review_count,
                 "image_url": image_url,
                 "offers": offers,
             }
         )
 
+    updated = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     since_iso = (now - timedelta(days=365)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    prev_series, prev_updated = load_previous_history(previous_dir, region.code)
     history_map: dict[str, list[dict[str, Any]]] = {}
-    for entry in deals_out[:history_limit]:
+    series_updated: dict[str, str] = {}
+    fetched_count = 0
+
+    for entry in deals_out:
         gid = entry["id"]
         cur_cents = entry["offers"][0]["price_cents"]
-        try:
-            raw_hist = client.fetch_history(gid, region.country, since_iso)
-            pts = aggregate_monthly_history(
-                raw_hist,
-                now,
-                current_price_cents=cur_cents,
-                target_currency=region.currency,
-            )
-            if pts:
-                history_map[gid] = pts
-                if entry.get("steam_app_id"):
-                    history_map[f"steam:{entry['steam_app_id']}"] = pts
-        except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
-            print(f"warning: history fetch failed for {gid} ({region.code}): {exc}", file=sys.stderr)
-        time.sleep(0.05)
+        reused, is_fresh = reuse_or_refresh_series(
+            prev_series.get(gid),
+            prev_updated.get(gid),
+            now,
+            cur_cents,
+        )
+        pts: list[dict[str, Any]] | None = None
+        if is_fresh and reused:
+            pts = reused
+            if gid in prev_updated:
+                series_updated[gid] = prev_updated[gid]
+        elif fetched_count < history_refresh_budget:
+            fetched_count += 1
+            try:
+                raw_hist = client.fetch_history(gid, region.country, since_iso)
+                pts = aggregate_monthly_history(
+                    raw_hist,
+                    now,
+                    current_price_cents=cur_cents,
+                    target_currency=region.currency,
+                )
+                if pts:
+                    series_updated[gid] = updated
+            except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
+                print(f"warning: history fetch failed for {gid} ({region.code}): {exc}", file=sys.stderr)
+                pts = reused
+                if pts and gid in prev_updated:
+                    series_updated[gid] = prev_updated[gid]
+            time.sleep(0.05)
+        elif reused:
+            pts = reused
+            if gid in prev_updated:
+                series_updated[gid] = prev_updated[gid]
 
-    updated = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        if pts:
+            history_map[gid] = pts
+            if entry.get("steam_app_id"):
+                history_map[f"steam:{entry['steam_app_id']}"] = pts
+
     deals_doc = {
         "schema": SCHEMA_VERSION,
         "region": region.code,
@@ -684,6 +840,7 @@ def build_region_snapshot(
         "currency": region.currency,
         "updated_at": updated,
         "series": history_map,
+        "series_updated": series_updated,
     }
     return deals_doc, history_doc
 
@@ -712,7 +869,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--previous-dir", type=Path, default=None, help="Previous feed dir for fallback.")
     parser.add_argument("--regions", type=str, default="", help="Comma-separated region codes (default: all).")
     parser.add_argument("--deal-limit", type=int, default=160, help="Deals per sort pass per region.")
-    parser.add_argument("--history-limit", type=int, default=50, help="Top games per region with 12m history.")
+    parser.add_argument(
+        "--history-limit",
+        "--history-refresh-budget",
+        dest="history_refresh_budget",
+        type=int,
+        default=75,
+        help="Max fresh 12m history fetches per region per run (cached <24h reused automatically).",
+    )
     args = parser.parse_args(argv)
 
     api_key = os.environ.get("ITAD_API_KEY", "").strip()
@@ -736,7 +900,7 @@ def main(argv: list[str] | None = None) -> int:
     args.output.mkdir(parents=True, exist_ok=True)
 
     steam_id_cache: dict[str, str | None] = {}
-    review_cache: dict[str, int] = {}
+    review_cache: dict[str, tuple[int, int]] = {}
     for region in targets:
         deals_name = f"deals-{region.code}.v1.json"
         hist_name = f"history-{region.code}.v1.json"
@@ -746,9 +910,10 @@ def main(argv: list[str] | None = None) -> int:
                 region,
                 now,
                 args.deal_limit,
-                args.history_limit,
+                args.history_refresh_budget,
                 steam_id_cache,
                 review_cache,
+                previous_dir=args.previous_dir,
             )
             write_json_atomic(args.output / deals_name, deals_doc)
             write_json_atomic(args.output / hist_name, hist_doc)
@@ -770,7 +935,19 @@ def main(argv: list[str] | None = None) -> int:
         copy_fallback(args.previous_dir, args.output, "bundles.v1.json")
 
     try:
-        giveaways = filter_active_giveaways(client.fetch_giveaways(), now)
+        img_cache: dict[str, str | None] = {}
+
+        def resolve_art(title: str) -> str | None:
+            k = alnum_key(title)
+            if k not in img_cache:
+                img_cache[k] = client.search_game_image(title)
+            return img_cache[k]
+
+        giveaways = filter_active_giveaways(
+            client.fetch_giveaways(),
+            now,
+            image_resolver=resolve_art,
+        )
         write_json_atomic(
             args.output / "giveaways.v1.json",
             {"schema": SCHEMA_VERSION, "updated_at": updated, "giveaways": giveaways},

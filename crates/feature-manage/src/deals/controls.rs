@@ -60,7 +60,7 @@ pub(super) fn dedupe_cross_store(
             continue;
         }
         // Prefer offers in the user's regional currency first, then lowest
-        // numeric price, then highest discount.
+        // numeric price, then highest discount, then ITAD-enriched entries.
         group.sort_by(|&a, &b| {
             let pa = &products[a];
             let pb = &products[b];
@@ -74,12 +74,19 @@ pub(super) fn dedupe_cross_store(
                         .unwrap_or(std::cmp::Ordering::Equal)
                 })
                 .then_with(|| discount_percent(pb).cmp(&discount_percent(pa)))
+                .then_with(|| pb.itad_id.is_some().cmp(&pa.itad_id.is_some()))
+                .then_with(|| {
+                    pb.steam_review_pct
+                        .is_some()
+                        .cmp(&pa.steam_review_pct.is_some())
+                })
         });
 
         // Deduplicate same store within the merged group (e.g. ITAD Steam + direct Steam).
         let mut seen_stores: HashSet<String> = HashSet::new();
         let mut unique_offers: Vec<CatalogProduct> = Vec::new();
         let mut best_review: Option<u8> = None;
+        let mut best_review_count: Option<u32> = None;
         let mut best_steam_id: Option<String> = None;
         let mut best_itad_id: Option<String> = None;
         let mut any_low = false;
@@ -87,6 +94,9 @@ pub(super) fn dedupe_cross_store(
             let p = &products[i];
             if best_review.is_none() {
                 best_review = p.steam_review_pct;
+            }
+            if best_review_count.is_none() {
+                best_review_count = p.steam_review_count;
             }
             if best_steam_id.is_none() {
                 best_steam_id = p.steam_app_id.clone();
@@ -109,6 +119,9 @@ pub(super) fn dedupe_cross_store(
         if let Some(first) = unique_offers.first_mut() {
             if first.steam_review_pct.is_none() {
                 first.steam_review_pct = best_review;
+            }
+            if first.steam_review_count.is_none() {
+                first.steam_review_count = best_review_count;
             }
             if first.steam_app_id.is_none() {
                 first.steam_app_id = best_steam_id;
@@ -303,12 +316,12 @@ impl DealsSection {
     pub(super) fn render_filters_popover(
         &self,
         region: &'static DealsRegion,
-        dynamic_extras: Vec<(String, String)>,
+        available_stores: Vec<(String, String)>,
         _window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let view = cx.entity().downgrade();
-        let store_filter = self.store_filter.clone();
+        let selected_stores = self.selected_stores.clone();
         let price_cap_idx = self.price_cap_idx;
         let hide_owned = self.hide_owned;
         let base_only = self.base_only;
@@ -316,19 +329,14 @@ impl DealsSection {
         let hidden = self.hidden_stores.clone();
         let region_select = self.region_select.clone();
 
-        let active_count = usize::from(store_filter.is_some())
+        let active_count = selected_stores.len()
             + usize::from(price_cap_idx.is_some())
             + usize::from(deck_only)
             + usize::from(!base_only)
             + usize::from(hide_owned)
             + hidden.len();
 
-        let mut all_stores: Vec<(String, String)> = TOP_DEAL_STORES
-            .iter()
-            .map(|(k, n)| ((*k).to_string(), (*n).to_string()))
-            .chain(extra_deal_stores().map(|(k, n)| (k.to_string(), n.to_string())))
-            .chain(dynamic_extras)
-            .collect();
+        let mut all_stores = available_stores;
         for h in &hidden {
             let hk = h.trim().to_ascii_lowercase();
             if !hk.is_empty() && !all_stores.iter().any(|(ek, _)| *ek == hk) {
@@ -523,10 +531,29 @@ impl DealsSection {
                                 h_flex()
                                     .flex_wrap()
                                     .gap_1p5()
+                                    .child({
+                                        let all_active = selected_stores.is_empty();
+                                        let v_all = view.clone();
+                                        tonal_pill_surface(
+                                            "deals-pop-st-all",
+                                            all_active,
+                                            primary,
+                                            cx,
+                                        )
+                                        .child(t("manage.deals.stores_all"))
+                                        .on_click(
+                                            move |_, w, cx| {
+                                                let _ = v_all.update(cx, |this, cx| {
+                                                    if !this.selected_stores.is_empty() {
+                                                        this.selected_stores.clear();
+                                                        this.apply_filter_change(w, cx);
+                                                    }
+                                                });
+                                            },
+                                        )
+                                    })
                                     .children(all_stores.iter().map(|(key, label)| {
-                                        let selected = store_filter
-                                            .as_deref()
-                                            .is_some_and(|s| s.eq_ignore_ascii_case(key));
+                                        let selected = selected_stores.contains(key);
                                         let is_hidden = store_key_hidden(&hidden, key);
                                         let k_click = key.clone();
                                         let v_store = view.clone();
@@ -541,12 +568,9 @@ impl DealsSection {
                                         .on_click(
                                             move |_, w, cx| {
                                                 let _ = v_store.update(cx, |this, cx| {
-                                                    if this.store_filter.as_deref().is_some_and(
-                                                        |s| s.eq_ignore_ascii_case(&k_click),
-                                                    ) {
-                                                        this.store_filter = None;
-                                                    } else {
-                                                        this.store_filter = Some(k_click.clone());
+                                                    if !this.selected_stores.remove(&k_click) {
+                                                        this.selected_stores
+                                                            .insert(k_click.clone());
                                                         if !this.scope_tab.is_deal_tab() {
                                                             this.scope_tab =
                                                                 DealsScopeTab::Featured;
@@ -623,17 +647,25 @@ impl DealsSection {
         let primary = cx.theme().primary;
         let mut chips: Vec<AnyElement> = Vec::new();
 
-        if let Some(store_key) = self.store_filter.clone() {
+        let mut sorted_stores: Vec<String> = self.selected_stores.iter().cloned().collect();
+        sorted_stores.sort();
+        for store_key in sorted_stores {
             let label = store_display_for_key(&store_key);
+            let rm_key = store_key.clone();
             chips.push(
-                tonal_pill_surface("deals-chip-store", true, primary, cx)
-                    .child(label)
-                    .child(Icon::new(IconName::Close).xsmall())
-                    .on_click(cx.listener(|this, _, w, cx| {
-                        this.store_filter = None;
-                        this.apply_filter_change(w, cx);
-                    }))
-                    .into_any_element(),
+                tonal_pill_surface(
+                    ElementId::Name(format!("deals-chip-store-{store_key}").into()),
+                    true,
+                    primary,
+                    cx,
+                )
+                .child(label)
+                .child(Icon::new(IconName::Close).xsmall())
+                .on_click(cx.listener(move |this, _, w, cx| {
+                    this.selected_stores.remove(&rm_key);
+                    this.apply_filter_change(w, cx);
+                }))
+                .into_any_element(),
             );
         }
         if let Some(idx) = self.price_cap_idx {
