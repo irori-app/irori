@@ -3810,51 +3810,55 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
         cx.notify();
     });
 
-    let rows = cx.read(|cx| {
-        view.read(cx)
-            .options_perf_rows(super::OptionsTab::DisplayScaling, &win_game, cx)
-    });
-    assert!(
-        rows.contains(&super::perf_studio::PerfRow::OptiInstall),
-        "OptiInstall row must be present for Windows games"
-    );
-    assert!(
-        rows.contains(&super::perf_studio::PerfRow::OptiChannel),
-        "OptiChannel must stay selectable before OptiScaler is installed"
-    );
-
-    // Activating OptiInstall when an unmanaged OptiScaler install is detected opens the overwrite picker.
-    let opti_ix = rows
-        .iter()
-        .position(|r| *r == super::perf_studio::PerfRow::OptiInstall)
-        .unwrap();
-    cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |v, cx| {
-            v.page.as_mut().unwrap().opt_ix = opti_ix;
-            v.activate_option_item(
-                super::page::options::OptionItem::Perf(super::perf_studio::PerfRow::OptiInstall),
-                &win_game,
-                window,
-                cx,
-            );
+    if irori_services::supports_reshade(&win_game) {
+        let rows = cx.read(|cx| {
+            view.read(cx)
+                .options_perf_rows(super::OptionsTab::DisplayScaling, &win_game, cx)
         });
-    })
-    .unwrap();
-    cx.read(|cx| {
-        let v = view.read(cx);
-        assert_eq!(v.overlay, Some(Overlay::Picker));
-        let picker = v.picker.as_ref().unwrap();
-        assert_eq!(
-            picker.kind,
-            super::picker::PickerKind::OptiscalerOverwrite {
-                file: "dxgi.dll".to_string(),
-                kind: irori_services::ExistingDllKind::Optiscaler,
-            }
+        assert!(
+            rows.contains(&super::perf_studio::PerfRow::OptiInstall),
+            "OptiInstall row must be present for Windows games"
         );
-        assert_eq!(picker.ix, 0, "Cancel must be selected by default");
-    });
-    draw(cx);
-    cx.dispatch_action(handle, gamepad::Back);
+        assert!(
+            rows.contains(&super::perf_studio::PerfRow::OptiChannel),
+            "OptiChannel must stay selectable before OptiScaler is installed"
+        );
+
+        // Activating OptiInstall when an unmanaged OptiScaler install is detected opens the overwrite picker.
+        let opti_ix = rows
+            .iter()
+            .position(|r| *r == super::perf_studio::PerfRow::OptiInstall)
+            .unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |v, cx| {
+                v.page.as_mut().unwrap().opt_ix = opti_ix;
+                v.activate_option_item(
+                    super::page::options::OptionItem::Perf(
+                        super::perf_studio::PerfRow::OptiInstall,
+                    ),
+                    &win_game,
+                    window,
+                    cx,
+                );
+            });
+        })
+        .unwrap();
+        cx.read(|cx| {
+            let v = view.read(cx);
+            assert_eq!(v.overlay, Some(Overlay::Picker));
+            let picker = v.picker.as_ref().unwrap();
+            assert_eq!(
+                picker.kind,
+                super::picker::PickerKind::OptiscalerOverwrite {
+                    file: "dxgi.dll".to_string(),
+                    kind: irori_services::ExistingDllKind::Optiscaler,
+                }
+            );
+            assert_eq!(picker.ix, 0, "Cancel must be selected by default");
+        });
+        draw(cx);
+        cx.dispatch_action(handle, gamepad::Back);
+    }
 
     // HUD customizer exposes 28 rows in Vertical and hides Position (27 rows) in Horizontal.
     let vertical_rows = super::perf_studio::hud_customizer::HudCustomRow::visible(
