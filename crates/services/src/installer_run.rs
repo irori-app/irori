@@ -182,47 +182,68 @@ pub(crate) fn stage_installer_in_dir(
     Ok(StagedInstaller { dir, file })
 }
 
-/// Extract a concise, user-facing failure reason from a non-zero installer
-/// [`ExecResult`], or `None` when the installer exited cleanly or was aborted.
+/// Structured failure details extracted from a non-zero installer
+/// [`ExecResult`], so UI callers can render localized, cleanly separated
+/// messages without nested parentheses or hardcoded English prose.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstallerFailure {
+    /// Non-zero exit code reported by the installer process, when available.
+    pub code: Option<i32>,
+    /// Most relevant non-noise stderr/stdout line, if any.
+    pub detail: Option<String>,
+    /// Whether the failure likely involves a macOS TCC folder access block
+    /// (`Downloads`, `Desktop`, `Documents`) rather than an in-process Wine
+    /// runtime crash.
+    pub macos_tcc_hint: bool,
+}
+
+/// Extract structured failure details from a non-zero installer [`ExecResult`],
+/// or `None` when the installer exited cleanly or was aborted.
 ///
 /// Filters out noisy Wine `:fixme:` trace lines so the real error surfaces, and
-/// appends a macOS Files & Folders hint when permission denial or a TCC folder
-/// (`Downloads`, `Desktop`, `Documents`) is involved.
-pub fn format_installer_failure(
+/// sets [`InstallerFailure::macos_tcc_hint`] only on permission errors or
+/// non-runtime failures inside macOS TCC folders (`Downloads`, `Desktop`,
+/// `Documents`).
+pub fn analyze_installer_failure(
     res: &ExecResult,
     installer: &Path,
     is_macos: bool,
-) -> Option<String> {
+) -> Option<InstallerFailure> {
     if res.success() || res.aborted {
         return None;
     }
-    let mut reason = match res.code {
-        Some(code) => format!("installer exited with code {code}"),
-        None => "installer closed unexpectedly".to_string(),
-    };
     let detail = res
         .stderr
         .lines()
         .rev()
         .chain(res.stdout.lines().rev())
         .map(str::trim)
-        .find(|line| !line.is_empty() && !is_wine_noise(line));
-    if let Some(detail) = detail {
-        reason.push_str(&format!(" ({detail})"));
-    }
-    if is_macos {
+        .find(|line| !line.is_empty() && !is_wine_noise(line))
+        .map(str::to_string);
+
+    let macos_tcc_hint = if is_macos {
         let lower_out = format!("{}\n{}", res.stderr, res.stdout).to_ascii_lowercase();
         let perm_error = lower_out.contains("operation not permitted")
             || lower_out.contains("permission denied")
             || lower_out.contains("access denied")
-            || lower_out.contains("eperm");
-        if perm_error || looks_like_macos_tcc_path(installer) {
-            reason.push_str(
-                ". On macOS, check System Settings → Privacy & Security → Files and Folders → Irori or move the installer out of Downloads.",
-            );
-        }
-    }
-    Some(reason)
+            || lower_out.contains("eperm")
+            || lower_out.contains("c0000022");
+        let wine_runtime_crash = res
+            .stderr
+            .lines()
+            .chain(res.stdout.lines())
+            .map(str::trim)
+            .any(is_wine_runtime_error_line);
+        perm_error || (looks_like_macos_tcc_path(installer) && !wine_runtime_crash)
+    } else {
+        false
+    };
+
+    Some(InstallerFailure {
+        code: res.code,
+        detail,
+        macos_tcc_hint,
+    })
 }
 
 fn is_wine_noise(line: &str) -> bool {
@@ -231,6 +252,29 @@ fn is_wine_noise(line: &str) -> bool {
         || line.starts_with("esync:")
         || line.starts_with("fsync:")
         || line.starts_with("msync:")
+}
+
+/// Whether `line` indicates a Wine runtime error emitted after the installer
+/// process has already started (e.g. `0148:err:seh:NtRaiseException ...`),
+/// rather than a pre-launch file-access block.
+fn is_wine_runtime_error_line(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    if lower.contains("could not open")
+        || lower.contains("cannot open")
+        || lower.contains("file not found")
+        || lower.contains("no such file")
+        || lower.contains("cannot find")
+    {
+        return false;
+    }
+    if lower.contains("unhandled exception") || lower.contains("page fault") {
+        return true;
+    }
+    if let Some((tid, rest)) = lower.split_once(":err:") {
+        let tid = tid.trim();
+        return tid.len() >= 4 && tid.bytes().all(|b| b.is_ascii_hexdigit()) && rest.contains(':');
+    }
+    false
 }
 
 #[cfg(test)]
@@ -300,13 +344,13 @@ mod tests {
     }
 
     #[test]
-    fn format_installer_failure_filters_fixme_and_adds_macos_tcc_hint() {
+    fn analyze_installer_failure_filters_fixme_and_scopes_macos_tcc_hint() {
         let ok = ExecResult {
             code: Some(0),
             ..Default::default()
         };
         assert_eq!(
-            format_installer_failure(&ok, Path::new("/Users/a/Downloads/setup.exe"), true),
+            analyze_installer_failure(&ok, Path::new("/Users/a/Downloads/setup.exe"), true),
             None
         );
 
@@ -316,21 +360,85 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            format_installer_failure(&aborted, Path::new("/Users/a/Downloads/setup.exe"), true),
+            analyze_installer_failure(&aborted, Path::new("/Users/a/Downloads/setup.exe"), true),
             None
         );
 
-        let failed = ExecResult {
+        // Permission denial inside Downloads surfaces detail (without :fixme:) + macOS TCC hint.
+        let perm_failed = ExecResult {
             code: Some(1),
             stderr: "0024:fixme:ntdll:NtQuerySystemInformation stub\nwine: could not open /Users/a/Downloads/setup.exe: Operation not permitted\n0024:fixme:ver:GetCurrentPackageId stub\n".into(),
             ..Default::default()
         };
-        let msg =
-            format_installer_failure(&failed, Path::new("/Users/a/Downloads/setup.exe"), true)
-                .expect("non-zero result should produce a failure message");
-        assert!(msg.contains("exited with code 1"), "{msg}");
-        assert!(msg.contains("Operation not permitted"), "{msg}");
-        assert!(!msg.contains(":fixme:"), "{msg}");
-        assert!(msg.contains("Privacy & Security"), "{msg}");
+        assert_eq!(
+            analyze_installer_failure(
+                &perm_failed,
+                Path::new("/Users/a/Downloads/setup.exe"),
+                true
+            ),
+            Some(InstallerFailure {
+                code: Some(1),
+                detail: Some(
+                    "wine: could not open /Users/a/Downloads/setup.exe: Operation not permitted"
+                        .into()
+                ),
+                macos_tcc_hint: true,
+            })
+        );
+        // Non-macOS never attaches the macOS TCC hint.
+        assert_eq!(
+            analyze_installer_failure(
+                &perm_failed,
+                Path::new("/Users/a/Downloads/setup.exe"),
+                false
+            )
+            .map(|f| f.macos_tcc_hint),
+            Some(false)
+        );
+
+        // In-process Wine SEH crash inside Downloads must NOT trigger the macOS TCC hint.
+        let seh_crash = ExecResult {
+            code: Some(41),
+            stderr: "0148:fixme:ntdll:NtQuerySystemInformation stub\n0148:err:seh:NtRaiseException Exception frame is not in stack limits => unable to dispatch exception.\n".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            analyze_installer_failure(
+                &seh_crash,
+                Path::new("/Users/a/Downloads/SetupWebPosto.exe"),
+                true
+            ),
+            Some(InstallerFailure {
+                code: Some(41),
+                detail: Some(
+                    "0148:err:seh:NtRaiseException Exception frame is not in stack limits => unable to dispatch exception."
+                        .into()
+                ),
+                macos_tcc_hint: false,
+            })
+        );
+
+        // Silent/empty failure inside Downloads still keeps the macOS TCC hint; outside Downloads it does not.
+        let silent = ExecResult {
+            code: Some(1),
+            stderr: "0024:fixme:ver:GetCurrentPackageId stub\n".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            analyze_installer_failure(&silent, Path::new("/Users/a/Downloads/setup.exe"), true),
+            Some(InstallerFailure {
+                code: Some(1),
+                detail: None,
+                macos_tcc_hint: true,
+            })
+        );
+        assert_eq!(
+            analyze_installer_failure(&silent, Path::new("/Users/a/Games/setup.exe"), true),
+            Some(InstallerFailure {
+                code: Some(1),
+                detail: None,
+                macos_tcc_hint: false,
+            })
+        );
     }
 }

@@ -1314,13 +1314,22 @@ fn installer_failure_without_detected_exe_surfaces_error_and_open_log(cx: &mut T
         log_file: Some("/tmp/webposto-op.log".into()),
     };
 
-    // 1. Non-zero exit + nothing installed surfaces the error reason and Open log.
+    // 1. Non-zero exit + nothing installed replaces the info banner with an inline
+    //    error alert right above Open log and does not duplicate the error in the footer.
+    let failure = irori_services::InstallerFailure {
+        code: Some(41),
+        detail: Some(
+            "0148:err:seh:NtRaiseException Exception frame is not in stack limits => unable to dispatch exception."
+                .into(),
+        ),
+        macos_tcc_hint: false,
+    };
     cx.update_window(window, |_, window, cx| {
         dialog.update(cx, |d, cx| {
             d.apply_detection_with_exit(
                 run.clone(),
                 DetectionOutcome::None,
-                Some("installer exited with code 1 (Operation not permitted)".into()),
+                Some(failure),
                 window,
                 cx,
             );
@@ -1329,18 +1338,52 @@ fn installer_failure_without_detected_exe_surfaces_error_and_open_log(cx: &mut T
     .unwrap();
     let mut vcx = VisualTestContext::from_window(window, cx);
     vcx.run_until_parked();
-    let err = cx.read(|cx| dialog.read(cx).error_for_test().map(str::to_string));
+    assert_eq!(
+        cx.read(|cx| dialog.read(cx).error_for_test().map(str::to_string)),
+        None,
+        "installer exit errors should render inline instead of duplicating in the dialog footer"
+    );
+    let inline_err = cx.read(|cx| dialog.read(cx).installer_error_for_test());
     assert!(
-        err.as_deref()
-            .is_some_and(|m| m.contains("Operation not permitted")),
-        "expected failure message in dialog error, got {err:?}"
+        inline_err.as_deref().is_some_and(|m| {
+            m.contains("41")
+                && m.contains("NtRaiseException")
+                && !m.contains("Privacy & Security")
+                && !m.contains(".).")
+        }),
+        "expected structured failure body without false macOS TCC hint, got {inline_err:?}"
+    );
+    assert!(
+        vcx.debug_bounds("sideload-installer-failed-exit").is_some(),
+        "inline error alert should be visible when installer exits non-zero"
+    );
+    assert!(
+        vcx.debug_bounds("sideload-installer-started").is_none(),
+        "Installer started info banner must not appear alongside a failure alert"
     );
     assert!(
         vcx.debug_bounds("sideload-installer-open-log").is_some(),
         "Open log button should be visible when an operation log file exists"
     );
 
-    // 2. A benign non-zero exit (e.g. 3010 reboot-required) with a detected exe still succeeds.
+    // 2. Clean exit (or stopped waiting) + nothing installed shows the manual guidance banner.
+    cx.update_window(window, |_, window, cx| {
+        dialog.update(cx, |d, cx| {
+            d.apply_detection_with_exit(run.clone(), DetectionOutcome::None, None, window, cx);
+        });
+    })
+    .unwrap();
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("sideload-installer-started").is_some(),
+        "manual guidance banner should be visible when there is no exit error"
+    );
+    assert!(
+        vcx.debug_bounds("sideload-installer-failed-exit").is_none(),
+        "error alert should clear when returning to manual guidance"
+    );
+
+    // 3. A benign non-zero exit (e.g. 3010 reboot-required) with a detected exe still succeeds.
     let single = InstalledCandidate {
         executable: "/pfx/drive_c/WebPosto/WebPosto.exe".into(),
         args: String::new(),
@@ -1353,7 +1396,11 @@ fn installer_failure_without_detected_exe_surfaces_error_and_open_log(cx: &mut T
             d.apply_detection_with_exit(
                 run.clone(),
                 DetectionOutcome::Picked(single),
-                Some("installer exited with code 3010".into()),
+                Some(irori_services::InstallerFailure {
+                    code: Some(3010),
+                    detail: None,
+                    macos_tcc_hint: false,
+                }),
                 window,
                 cx,
             );
@@ -1362,6 +1409,10 @@ fn installer_failure_without_detected_exe_surfaces_error_and_open_log(cx: &mut T
     .unwrap();
     let err_after = cx.read(|cx| dialog.read(cx).error_for_test().map(str::to_string));
     assert_eq!(err_after, None);
+    assert_eq!(
+        cx.read(|cx| dialog.read(cx).installer_error_for_test()),
+        None
+    );
     let app = cx.read(|cx| dialog.read(cx).collect(cx));
     assert_eq!(
         app.executable.as_deref(),
