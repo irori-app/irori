@@ -1,20 +1,24 @@
-//! `Gaming news` sub-view inside `Stores -> News`: visual RSS/Atom card grid,
-//! source filters, in-app native article reader with on-demand Reader Mode, and
-//! a source management dialog for built-in presets plus custom RSS/Atom URLs.
+//! `Press` (`Gaming news`) sub-view inside `Stores -> News`: single-row
+//! scrollable source pills with brand-colored dots, editorial Bento (Hero + 3
+//! source-diverse side cards), passive word-boundary library pills, clean
+//! `Latest stories` 4-column grid, and native Reader Mode with `Prev`/`Next` + `Esc`.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::skeleton::Skeleton;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    ScrollStrategy, StatefulInteractiveElement as _, Styled as _, UniformListScrollHandle, Window,
-    canvas, div, rems, uniform_list,
+    Pixels, ScrollStrategy, StatefulInteractiveElement as _, Styled as _, UniformListScrollHandle,
+    Window, canvas, div, point, px, rems, uniform_list,
 };
+use irori_core::GameId;
 use irori_services::{ArticleContent, FeedArticle, NewsFeedsConfig, PRESET_FEEDS};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
@@ -22,20 +26,22 @@ use irori_ui::models;
 use irori_ui::style::panel;
 use irori_ui::surface::icon_halo;
 
-use super::gaming_cards::pick_lead_article;
+use super::gaming_cards::{match_library_game, pick_bento_articles, source_dot_color};
 use super::{NewsSection, notice_strip, now_unix};
 use crate::common::{card_grid_capped, card_grid_columns, tonal_pill_surface};
 
-/// Minimum card width (in rem) for the Gaming news grid.
-const MIN_ARTICLE_CARD_REM: f32 = 18.5;
-/// Maximum columns in the Gaming news grid on wide screens.
-const MAX_ARTICLE_COLUMNS: u16 = 6;
-/// Number of articles shown initially in `Gaming news`.
+/// Minimum card width (in rem) for the Press grid.
+const MIN_ARTICLE_CARD_REM: f32 = 16.5;
+/// Maximum columns in the Press grid on wide screens.
+const MAX_ARTICLE_COLUMNS: u16 = 4;
+/// Minimum viewport width (in rem) for the side-by-side Bento layout.
+const BENTO_WIDE_REM: f32 = 52.;
+/// Number of articles shown initially in `Press`.
 pub(crate) const GAMING_INITIAL_PAGE: usize = 20;
 /// Number of additional articles loaded each time the user reaches the bottom.
 pub(crate) const GAMING_PAGE_STEP: usize = 12;
 
-/// UI state for the `Gaming news` sub-view.
+/// UI state for the `Press` (`Gaming news`) sub-view.
 pub(crate) struct GamingNewsState {
     pub config: NewsFeedsConfig,
     pub articles: Vec<FeedArticle>,
@@ -46,6 +52,9 @@ pub(crate) struct GamingNewsState {
     pub selected_article: Option<FeedArticle>,
     pub reader_content: Option<ArticleContent>,
     pub reader_loading: bool,
+    pub library_matches: HashMap<String, (GameId, String)>,
+    pub heading_offsets: Rc<RefCell<HashMap<usize, Pixels>>>,
+    pub active_heading: Option<usize>,
     pub loaded: bool,
     pub initial_loading: bool,
     pub refreshing: bool,
@@ -65,6 +74,9 @@ impl Default for GamingNewsState {
             selected_article: None,
             reader_content: None,
             reader_loading: false,
+            library_matches: HashMap::new(),
+            heading_offsets: Rc::new(RefCell::new(HashMap::new())),
+            active_heading: None,
             loaded: false,
             initial_loading: false,
             refreshing: false,
@@ -81,15 +93,18 @@ impl GamingNewsState {
         scroll.scroll_to_item(0, ScrollStrategy::Top);
     }
 
-    /// Drop cached articles and reader content when leaving `Gaming news`.
+    /// Drop cached articles and reader content when leaving `Press`.
     pub(crate) fn clear_cached_state(&mut self) {
         self.load_gen = self.load_gen.wrapping_add(1);
         self.reader_gen = self.reader_gen.wrapping_add(1);
         self.articles = Vec::new();
         self.failed_sources = Vec::new();
+        self.library_matches.clear();
         self.selected_article = None;
         self.reader_content = None;
         self.reader_loading = false;
+        self.heading_offsets.borrow_mut().clear();
+        self.active_heading = None;
         self.loaded = false;
         self.initial_loading = false;
         self.refreshing = false;
@@ -135,6 +150,38 @@ pub(crate) fn filter_articles(
 }
 
 impl NewsSection {
+    /// Precompute word-boundary library matches whenever articles or the library
+    /// change (never inside `render()`).
+    pub(crate) fn rebuild_gaming_library_matches(&mut self, cx: &gpui_kit::App) {
+        if self.gaming.articles.is_empty() {
+            self.gaming.library_matches.clear();
+            return;
+        }
+        let mut games: Vec<(GameId, String, String)> = models(cx)
+            .library
+            .read(cx)
+            .snapshot
+            .all_games()
+            .filter_map(|g| {
+                let title = g.title.trim();
+                if title.chars().count() < 4 {
+                    return None;
+                }
+                Some((g.id(), title.to_owned(), title.to_lowercase()))
+            })
+            .collect();
+        // Match longer titles first ("Path of Exile 2" before "Path of Exile").
+        games.sort_by_key(|b| std::cmp::Reverse(b.2.len()));
+
+        let mut matches = HashMap::new();
+        for article in &self.gaming.articles {
+            if let Some(hit) = match_library_game(article, &games) {
+                matches.insert(article.id.clone(), hit);
+            }
+        }
+        self.gaming.library_matches = matches;
+    }
+
     /// Load cached gaming articles off-thread first, then refresh enabled RSS feeds.
     pub(crate) fn load_gaming_news(
         &mut self,
@@ -181,6 +228,7 @@ impl NewsSection {
                     if !cached.is_empty() {
                         this.gaming.articles = cached;
                         this.gaming.loaded = true;
+                        this.rebuild_gaming_library_matches(cx);
                     }
                     cx.notify();
                 });
@@ -196,6 +244,7 @@ impl NewsSection {
                     this.gaming.loaded = true;
                     this.gaming.articles = result.articles;
                     this.gaming.failed_sources = result.failed_sources;
+                    this.rebuild_gaming_library_matches(cx);
                     cx.notify();
                 });
             }
@@ -216,6 +265,10 @@ impl NewsSection {
         self.gaming.selected_article = Some(article.clone());
         self.gaming.reader_content = None;
         self.gaming.reader_loading = true;
+        self.gaming.heading_offsets.borrow_mut().clear();
+        self.gaming.active_heading = None;
+        self.gaming_reader_scroll.set_offset(point(px(0.), px(0.)));
+        self.focus_handle.focus(window, cx);
         cx.notify();
 
         let b = backend(cx);
@@ -235,6 +288,18 @@ impl NewsSection {
         .detach();
     }
 
+    /// Close Reader Mode and return to the exact scroll position in the grid.
+    pub(crate) fn close_gaming_article(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.news_video
+            .update(cx, |host, cx| host.stop(Some(window), cx));
+        self.gaming.selected_article = None;
+        self.gaming.reader_content = None;
+        self.gaming.reader_loading = false;
+        self.gaming.heading_offsets.borrow_mut().clear();
+        self.gaming.active_heading = None;
+        cx.notify();
+    }
+
     fn load_more_gaming_news(&mut self, total: usize, cx: &mut Context<Self>) {
         let next = next_page_count(self.gaming.visible_count, total);
         if next != self.gaming.visible_count {
@@ -248,16 +313,30 @@ impl NewsSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if let Some(article) = self.gaming.selected_article.clone() {
-            return self.render_gaming_reader(&article, cx);
-        }
-
-        let now_ts = now_unix();
         let filtered = filter_articles(
             &self.gaming.articles,
             self.gaming.selected_source.as_deref(),
             &self.gaming.query,
         );
+
+        if let Some(article) = self.gaming.selected_article.clone() {
+            let pos = filtered.iter().position(|&idx| {
+                self.gaming
+                    .articles
+                    .get(idx)
+                    .is_some_and(|a| a.id == article.id)
+            });
+            let prev = pos
+                .and_then(|p| p.checked_sub(1))
+                .and_then(|p| filtered.get(p))
+                .and_then(|&idx| self.gaming.articles.get(idx).cloned());
+            let next = pos
+                .and_then(|p| filtered.get(p + 1))
+                .and_then(|&idx| self.gaming.articles.get(idx).cloned());
+            return self.render_gaming_reader(&article, prev, next, window, cx);
+        }
+
+        let now_ts = now_unix();
         let total = filtered.len();
         let visible_len = total.min(self.gaming.visible_count);
         let has_more = visible_len < total;
@@ -268,10 +347,7 @@ impl NewsSection {
             window,
         )
         .max(1);
-        // Only the visible rows inside `uniform_list` are mounted, so keep
-        // the image cache sized to ~4 screens of visible cards rather than the
-        // full paginated article count.
-        self.sync_image_cache_capacity((cols * 4).min(visible_len), window, cx);
+        self.sync_image_cache_capacity((cols * 4).min(visible_len.max(4)), window, cx);
 
         let toolbar = self.render_gaming_toolbar(window, cx);
         let partial_notice = (!self.gaming.failed_sources.is_empty()).then(|| {
@@ -289,7 +365,7 @@ impl NewsSection {
 
         let body: AnyElement = if self.gaming.initial_loading && self.gaming.articles.is_empty() {
             let skeletons: Vec<AnyElement> = (0..6)
-                .map(|_| Skeleton::new().h(rems(17.)).w_full().into_any_element())
+                .map(|_| Skeleton::new().h(rems(16.)).w_full().into_any_element())
                 .collect();
             card_grid_capped(
                 &self.grid_width,
@@ -379,31 +455,44 @@ impl NewsSection {
                 )
                 .into_any_element()
         } else {
-            let show_lead =
+            let show_bento =
                 self.gaming.selected_source.is_none() && self.gaming.query.trim().is_empty();
-            let lead_idx = if show_lead {
-                let lib_titles: Vec<String> = models(cx)
-                    .library
-                    .read(cx)
-                    .snapshot
-                    .all_games()
-                    .map(|g| g.title.trim().to_lowercase())
-                    .filter(|t| t.chars().count() >= 4)
-                    .collect();
-                pick_lead_article(&self.gaming.articles, &filtered, &lib_titles, now_ts)
+            let bento = if show_bento {
+                pick_bento_articles(
+                    &self.gaming.articles,
+                    &filtered,
+                    &self.gaming.library_matches,
+                    now_ts,
+                )
             } else {
                 None
             };
+            let bento_set: Vec<usize> = bento
+                .as_ref()
+                .map(|(lead, side)| {
+                    let mut v = Vec::with_capacity(1 + side.len());
+                    v.push(*lead);
+                    v.extend(side.iter().copied());
+                    v
+                })
+                .unwrap_or_default();
             let visible_indices: Vec<usize> = filtered
                 .into_iter()
-                .filter(|&idx| Some(idx) != lead_idx)
+                .filter(|idx| !bento_set.contains(idx))
                 .take(visible_len)
                 .collect();
-            let has_lead = lead_idx.is_some();
+
+            let has_bento = bento.is_some();
+            let header_rows = usize::from(has_bento && !visible_indices.is_empty());
             let grid_rows = visible_indices.len().div_ceil(cols);
-            let row_count = grid_rows + usize::from(has_lead);
+            let row_count = usize::from(has_bento) + header_rows + grid_rows;
+
+            let measured = self.grid_width.get();
+            let wide_bento = measured <= px(0.) || (measured / window.rem_size()) >= BENTO_WIDE_REM;
             let width_tracker = self.grid_width.clone();
             let scheduled = Rc::new(Cell::new(false));
+            let bento_clone = bento.clone();
+
             let list = uniform_list(
                 "gaming-news-rows",
                 row_count,
@@ -419,19 +508,38 @@ impl NewsSection {
                     }
                     range
                         .map(|row_ix| {
-                            if has_lead
+                            if has_bento
                                 && row_ix == 0
-                                && let Some(article) =
-                                    lead_idx.and_then(|idx| this.gaming.articles.get(idx).cloned())
+                                && let Some((lead_idx, side_indices)) = &bento_clone
+                                && let Some(lead) = this.gaming.articles.get(*lead_idx).cloned()
                             {
+                                let side: Vec<FeedArticle> = side_indices
+                                    .iter()
+                                    .filter_map(|&idx| this.gaming.articles.get(idx).cloned())
+                                    .collect();
                                 return div()
                                     .w_full()
-                                    .pb_3()
+                                    .pb_4()
                                     .pr_1()
-                                    .child(this.render_lead_story_card(&article, now_ts, cx))
+                                    .child(
+                                        this.render_press_bento(
+                                            &lead, &side, now_ts, wide_bento, cx,
+                                        ),
+                                    )
                                     .into_any_element();
                             }
-                            let grid_ix = row_ix - usize::from(has_lead);
+                            if header_rows == 1 && row_ix == 1 {
+                                return div()
+                                    .w_full()
+                                    .pb_2p5()
+                                    .pr_1()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(cx.theme().foreground)
+                                    .child(t("manage.news.gaming.latest_stories"))
+                                    .into_any_element();
+                            }
+                            let grid_ix = row_ix - usize::from(has_bento) - header_rows;
                             let start = grid_ix * cols;
                             let end = (start + cols).min(visible_indices.len());
                             let cards: Vec<AnyElement> = visible_indices[start..end]
@@ -529,7 +637,7 @@ impl NewsSection {
     fn render_gaming_toolbar(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let primary = cx.theme().primary;
         let mut sources: Vec<(Option<String>, gpui_kit::SharedString)> =
-            vec![(None, t("manage.news.gaming.all_sources"))];
+            vec![(None, t("manage.news.filter.all"))];
         for preset in PRESET_FEEDS {
             if !self
                 .gaming
@@ -546,9 +654,10 @@ impl NewsSection {
         }
 
         let pills = h_flex()
+            .id("gaming-source-strip")
             .flex_1()
             .min_w_0()
-            .flex_wrap()
+            .overflow_x_scrollbar()
             .items_center()
             .gap_1p5()
             .children(
@@ -557,15 +666,23 @@ impl NewsSection {
                     .enumerate()
                     .map(|(ix, (target, label))| {
                         let active = self.gaming.selected_source.as_deref() == target.as_deref();
-                        let is_all = target.is_none();
+                        let dot_color = target.as_deref().map(source_dot_color);
                         tonal_pill_surface(
                             ElementId::Name(format!("gaming-source-pill-{ix}").into()),
                             active,
                             primary,
                             cx,
                         )
-                        .when(is_all, |pill| {
-                            pill.child(Icon::new(IconName::Globe).xsmall())
+                        .flex_shrink_0()
+                        .when_some(dot_color, |pill, color| {
+                            pill.child(
+                                div()
+                                    .w(px(7.))
+                                    .h(px(7.))
+                                    .flex_shrink_0()
+                                    .rounded_full()
+                                    .bg(color),
+                            )
                         })
                         .child(label)
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -581,7 +698,6 @@ impl NewsSection {
         h_flex()
             .debug_selector(|| "news-gaming-toolbar".into())
             .w_full()
-            .flex_wrap()
             .items_center()
             .justify_between()
             .gap_2()

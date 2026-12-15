@@ -6,7 +6,10 @@ mod gaming_cards;
 mod gaming_news;
 mod my_games;
 mod my_games_list;
+mod my_games_toolbar;
 mod reader;
+mod reader_my_games;
+mod reader_sidebar;
 mod releases;
 mod sources_dialog;
 #[cfg(test)]
@@ -22,11 +25,12 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, Entity, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, UniformListScrollHandle, Window, div, px, rems,
+    AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Hsla,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    UniformListScrollHandle, Window, div, hsla, px, rems,
 };
-use irori_services::{NewsFeedSnapshot, NewsScope};
+use irori_services::{NewsBadge, NewsFeedSnapshot, NewsScope, NewsState};
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::i18n::t;
 use irori_ui::rich_text::NewsVideoHost;
@@ -77,6 +81,33 @@ pub fn set_news_shown(shown: bool, window: &mut Window, cx: &mut App) {
         t("manage.news.hidden_notice")
     };
     notify_info(message, window, cx);
+}
+
+/// Visual tone and sentence-case localized label for a [`NewsBadge`].
+pub(crate) fn badge_style(badge: NewsBadge, cx: &App) -> (Hsla, SharedString) {
+    let theme = cx.theme();
+    let dark = theme.mode.is_dark();
+    match badge {
+        NewsBadge::PatchNotes => (theme.success, t("manage.news.filter.patches")),
+        NewsBadge::Update => (
+            if dark {
+                hsla(184. / 360., 0.65, 0.58, 1.0)
+            } else {
+                hsla(184. / 360., 0.78, 0.31, 1.0)
+            },
+            t("manage.news.badge.update"),
+        ),
+        NewsBadge::DevBlog => (theme.info, t("manage.news.badge.dev_blog")),
+        NewsBadge::News => (theme.info, t("manage.news.filter.news")),
+        NewsBadge::Promo => (
+            if dark {
+                hsla(272. / 360., 0.88, 0.76, 1.0)
+            } else {
+                hsla(268. / 360., 0.58, 0.56, 1.0)
+            },
+            t("manage.news.filter.promo"),
+        ),
+    }
 }
 
 /// Translucent tonal capsule badge (`tone.opacity(0.14)` fill, `0.42` hairline
@@ -145,6 +176,7 @@ pub(crate) fn notice_strip(
 pub struct NewsSection {
     embedded: bool,
     pub(crate) subtab: NewsSubTab,
+    pub(crate) news_state: NewsState,
     pub(crate) my_games: MyGamesState,
     pub(crate) gaming: GamingNewsState,
     pub(crate) releases: ReleasesState,
@@ -152,10 +184,13 @@ pub struct NewsSection {
     pub(crate) gaming_search: Entity<InputState>,
     pub(crate) releases_search: Entity<InputState>,
     pub(crate) body_width: Rc<Cell<Pixels>>,
+    pub(crate) reader_width: Rc<Cell<Pixels>>,
     pub(crate) grid_width: Rc<Cell<Pixels>>,
     pub(crate) releases_width: Rc<Cell<Pixels>>,
+    pub(crate) my_games_reader_scroll: ScrollHandle,
+    pub(crate) gaming_reader_scroll: ScrollHandle,
     pub(crate) gaming_scroll: UniformListScrollHandle,
-    pub(crate) releases_scroll: UniformListScrollHandle,
+    pub(crate) focus_handle: FocusHandle,
     pub(crate) images: Entity<LruImageCache>,
     pub(crate) news_video: Entity<NewsVideoHost>,
     image_cache_capacity: usize,
@@ -189,6 +224,9 @@ impl NewsSection {
             cx.observe(&news_video, |_, _, cx| cx.notify()),
             cx.observe_in(&m.library, window, |this, _, window, cx| {
                 this.reload_cached_my_games(window, cx);
+                if this.gaming.loaded || this.subtab == NewsSubTab::GamingNews {
+                    this.rebuild_gaming_library_matches(cx);
+                }
                 if this.releases.loaded || this.subtab == NewsSubTab::Releases {
                     this.refresh_owned_steam_map(window, cx);
                 }
@@ -203,7 +241,7 @@ impl NewsSection {
                 let hide_promos = settings.read(cx).app.news_hide_promos;
                 if this.my_games.hide_promos != hide_promos {
                     this.my_games.hide_promos = hide_promos;
-                    this.my_games.sync_selection();
+                    this.my_games.sync_selection(&this.news_state);
                 }
                 if this.releases.loaded || this.subtab == NewsSubTab::Releases {
                     this.refresh_owned_steam_map(window, cx);
@@ -213,7 +251,7 @@ impl NewsSection {
             cx.subscribe(&search, |this, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.my_games.query = input.read(cx).value().to_string();
-                    this.my_games.sync_selection();
+                    this.my_games.sync_selection(&this.news_state);
                     cx.notify();
                 }
             }),
@@ -239,6 +277,7 @@ impl NewsSection {
         let mut section = Self {
             embedded,
             subtab: NewsSubTab::MyGames,
+            news_state: NewsState::default(),
             my_games,
             gaming: GamingNewsState::default(),
             releases: ReleasesState::default(),
@@ -246,10 +285,13 @@ impl NewsSection {
             gaming_search,
             releases_search,
             body_width: Rc::new(Cell::new(px(0.))),
+            reader_width: Rc::new(Cell::new(px(0.))),
             grid_width: Rc::new(Cell::new(px(0.))),
             releases_width: Rc::new(Cell::new(px(0.))),
+            my_games_reader_scroll: ScrollHandle::new(),
+            gaming_reader_scroll: ScrollHandle::new(),
             gaming_scroll: UniformListScrollHandle::new(),
-            releases_scroll: UniformListScrollHandle::new(),
+            focus_handle: cx.focus_handle(),
             images: LruImageCache::with_budget(
                 NEWS_IMAGE_CACHE_CAPACITY,
                 STORES_IMAGE_BUDGET_BYTES,
@@ -343,12 +385,7 @@ impl NewsSection {
             }
             cx.notify();
         } else if target == NewsSubTab::GamingNews && self.gaming.selected_article.is_some() {
-            self.news_video
-                .update(cx, |host, cx| host.stop(Some(window), cx));
-            self.gaming.selected_article = None;
-            self.gaming.reader_content = None;
-            self.gaming.reader_loading = false;
-            cx.notify();
+            self.close_gaming_article(window, cx);
         }
     }
 
@@ -381,28 +418,27 @@ impl NewsSection {
                 NewsSubTab::GamingNews => this.load_gaming_news(true, window, cx),
                 NewsSubTab::Releases => this.load_releases(true, window, cx),
             }));
-        let extra_action: Option<AnyElement> = match subtab {
-            NewsSubTab::MyGames => Some(self.render_my_games_overflow_btn(cx)),
-            NewsSubTab::GamingNews => Some(
-                Button::new("gaming-sources-btn")
-                    .small()
-                    .outline()
-                    .rounded_full()
-                    .icon(IconName::Radio)
-                    .label(t("manage.news.gaming.sources"))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_sources_dialog(window, cx);
-                    }))
-                    .into_any_element(),
-            ),
-            NewsSubTab::Releases => None,
-        };
+        let sources_btn = (subtab == NewsSubTab::GamingNews).then(|| {
+            Button::new("gaming-sources-btn")
+                .small()
+                .outline()
+                .rounded_full()
+                .icon(IconName::Radio)
+                .label(t("manage.news.gaming.sources"))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.open_sources_dialog(window, cx);
+                }))
+                .into_any_element()
+        });
+        let filter_btn =
+            (subtab == NewsSubTab::MyGames).then(|| self.render_my_games_filter_btn(cx));
 
         h_flex()
             .items_center()
             .gap_2()
             .flex_shrink_0()
-            .child(div().w(rems(14.)).min_w_0().child(capsule_input(
+            .children(sources_btn)
+            .child(div().w(rems(13.)).min_w_0().child(capsule_input(
                 search_entity,
                 Some(search_icon),
                 true,
@@ -410,8 +446,8 @@ impl NewsSection {
                 window,
                 cx,
             )))
+            .children(filter_btn)
             .child(refresh_btn)
-            .children(extra_action)
             .into_any_element()
     }
 
@@ -494,13 +530,13 @@ impl NewsSection {
             let worker = b_cache.clone();
             b_cache
                 .spawn_blocking(move || {
-                    let prev_visit = if should_mark_visit {
-                        Some(worker.mark_news_visited())
+                    let state = if should_mark_visit {
+                        Some(worker.ensure_news_watermark())
                     } else {
                         None
                     };
                     let snap = worker.cached_news_feed(&cache_scope, &cache_cats);
-                    (snap, prev_visit)
+                    (snap, state)
                 })
                 .await
                 .map_err(anyhow::Error::from)
@@ -514,13 +550,14 @@ impl NewsSection {
         });
 
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok((cached, prev_visit)) = cache_task.await {
+            if let Ok((cached, state)) = cache_task.await {
                 let _ = this.update(cx, |this, cx| {
                     if this.load_gen != generation {
                         return;
                     }
-                    if let Some(prev) = prev_visit {
-                        this.my_games.session_last_visited_at = prev;
+                    if let Some(st) = state {
+                        this.news_state = st;
+                        this.my_games.session_last_visited_at = this.news_state.last_visited_at;
                     }
                     this.apply_my_games_snapshot(cached, true);
                     cx.notify();
@@ -552,17 +589,46 @@ impl NewsSection {
     fn apply_my_games_snapshot(&mut self, snap: NewsFeedSnapshot, keep_session_visit: bool) {
         if !keep_session_visit && !self.my_games.loaded {
             self.my_games.session_last_visited_at = snap.last_visited_at;
+            if self.news_state.last_visited_at == 0 {
+                self.news_state.last_visited_at = snap.last_visited_at;
+            }
         }
         self.my_games.loaded = true;
         self.my_games.snapshot = snap;
-        self.my_games.sync_selection();
+        self.my_games.sync_selection(&self.news_state);
     }
 
-    /// Mark every currently visible post read by advancing the session watermark.
+    /// Mark one announcement GID as read both locally and on disk.
+    pub(crate) fn mark_update_read(&mut self, gid: &str, cx: &mut Context<Self>) {
+        if self.news_state.mark_update_read(gid) {
+            let owned = gid.to_owned();
+            crate::common::backend_op(cx, move |b| {
+                let _ = b.mark_update_read(&owned);
+            });
+            cx.notify();
+        }
+    }
+
+    /// Mark one announcement GID as unread both locally and on disk.
+    pub(crate) fn mark_update_unread(&mut self, gid: &str, cx: &mut Context<Self>) {
+        if self.news_state.mark_update_unread(gid) {
+            let owned = gid.to_owned();
+            crate::common::backend_op(cx, move |b| {
+                let _ = b.mark_update_unread(&owned);
+            });
+            cx.notify();
+        }
+    }
+
+    /// Mark every currently visible post read by advancing the watermark.
     pub(crate) fn mark_all_read(&mut self, cx: &mut Context<Self>) {
-        self.my_games.session_last_visited_at = now_unix();
+        let now = now_unix();
+        self.news_state.mark_all_updates_read(now);
+        self.my_games.session_last_visited_at = now;
+        self.my_games.unread_only = false;
+        self.my_games.sync_selection(&self.news_state);
         crate::common::backend_op(cx, |b| {
-            let _ = b.mark_news_visited();
+            let _ = b.mark_all_updates_read();
         });
         cx.notify();
     }
@@ -658,6 +724,16 @@ impl Render for NewsSection {
             .size_full()
             .min_h_0()
             .gap_3()
+            .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape"
+                    && this.subtab == NewsSubTab::GamingNews
+                    && this.gaming.selected_article.is_some()
+                {
+                    this.close_gaming_article(window, cx);
+                    cx.stop_propagation();
+                }
+            }))
             .image_cache(self.images.clone())
             .children(standalone_header)
             .child(div().flex_1().min_h_0().w_full().child(active_body))

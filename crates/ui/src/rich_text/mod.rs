@@ -3,6 +3,7 @@
 
 mod bbcode;
 mod detect;
+mod headings;
 mod html;
 mod news_video;
 mod news_view;
@@ -12,11 +13,12 @@ pub use bbcode::{
     prepare_steam_news_cached,
 };
 pub use detect::{looks_like_html, skip_code_span_or_fence};
+pub use headings::{NewsHeading, estimate_read_minutes, extract_headings};
 pub use html::{
     prepare_html_news, prepare_html_news_cached, prepare_markdown, rich_text, rich_text_keyed,
 };
 pub use news_video::{NewsVideoHost, NewsVideoPlayer, NewsVideoSource};
-pub use news_view::render_news_blocks;
+pub use news_view::{HeadingAnchorScroll, render_news_blocks, render_news_blocks_with_anchors};
 
 /// Install the bounded image cache backing inline Markdown images.
 pub(crate) fn install(cx: &mut gpui_kit::App) {

@@ -71,7 +71,6 @@
   "crates/services/src/ludusavi.rs": 994,
   "crates/services/src/mod_store.rs": 1065,
   "crates/services/src/mods.rs": 1649,
-  "crates/services/src/news.rs": 804,
   "crates/services/src/programs.rs": 892,
   "crates/services/src/scripts.rs": 1758,
   "crates/services/src/steam_link.rs": 1059,

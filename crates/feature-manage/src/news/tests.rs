@@ -1,18 +1,20 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use irori_core::{GameId, Runner};
 use irori_services::{
-    FeedArticle, GameNewsEntry, NewsKind, ReleasesSnapshot, SteamNewsItem, StoreReleaseItem,
+    FeedArticle, GameNewsEntry, NewsKind, NewsState, ReleasesSnapshot, SteamNewsItem,
+    StoreReleaseItem,
 };
 
+use super::gaming_cards::{contains_whole_phrase, pick_bento_articles};
 use super::gaming_news::{
     GAMING_INITIAL_PAGE, GAMING_PAGE_STEP, GamingNewsState, filter_articles, next_page_count,
     should_load_more,
 };
-use super::my_games::{TimeBucket, filter_entries, group_rows};
+use super::my_games::{TimeBucket, filter_entries, filter_entries_full, group_rows};
 use super::releases::{
     PlatformFilter, ReleasesState, filter_releases, is_collapsed_empty_day_for_test,
-    row_major_art_urls,
+    pick_week_highlights, row_major_art_urls,
 };
 use super::{MAX_NEWS_IMAGE_CACHE, NEWS_IMAGE_CACHE_CAPACITY, image_cache_capacity_for};
 
@@ -518,4 +520,147 @@ fn releases_collapses_empty_non_today_days_only_outside_search() {
     assert!(is_collapsed_empty_day_for_test(&days[6], false));
     // Search mode never collapses columns.
     assert!(!is_collapsed_empty_day_for_test(&days[5], true));
+}
+
+#[test]
+fn filter_entries_full_respects_unread_state_and_store_filter() {
+    let mut epic = sample_entry(
+        "20 Minutes Till Dawn",
+        1966900,
+        "e1",
+        "Blessings & Curses",
+        2_000,
+        NewsKind::PatchNotes,
+    );
+    epic.store = Runner::Legendary;
+    epic.via_steam = true;
+    let steam_read = sample_entry(
+        "Death Must Die",
+        2334730,
+        "s1",
+        "Patch 1.2 Live!",
+        1_900,
+        NewsKind::PatchNotes,
+    );
+    let steam_old = sample_entry("Hades II", 1145350, "s2", "Old", 500, NewsKind::News);
+    let entries = vec![epic, steam_read, steam_old];
+
+    let mut state = NewsState {
+        last_visited_at: 1_000,
+        ..NewsState::default()
+    };
+    state.mark_update_read("s1");
+
+    assert_eq!(
+        filter_entries_full(&entries, None, false, true, None, Some(&state), ""),
+        vec![0]
+    );
+    assert_eq!(
+        filter_entries_full(
+            &entries,
+            None,
+            false,
+            false,
+            Some(Runner::Legendary),
+            Some(&state),
+            ""
+        ),
+        vec![0]
+    );
+}
+
+#[test]
+fn press_word_boundary_matching_avoids_false_positives() {
+    assert!(contains_whole_phrase(
+        "remedy talks about control and its sequel",
+        "control"
+    ));
+    assert!(contains_whole_phrase(
+        "control: ultimate edition patch",
+        "control"
+    ));
+    assert!(!contains_whole_phrase(
+        "best ps5 controller deals this week",
+        "control"
+    ));
+    assert!(!contains_whole_phrase("trusted indie studios", "rust"));
+    assert!(contains_whole_phrase("rust receives naval update", "rust"));
+}
+
+#[test]
+fn press_bento_prioritizes_library_lead_and_diversifies_side_sources() {
+    let now = 1_760_000_000_u64;
+    let mk = |id: &str, src: &str, age: u64| FeedArticle {
+        id: id.into(),
+        source_id: src.into(),
+        source_name: src.into(),
+        title: format!("Story {id}"),
+        published_at: now - age,
+        image_url: Some(format!("https://img.example/{id}.jpg")),
+        ..Default::default()
+    };
+    let articles = vec![
+        mk("a0", "polygon", 600),
+        mk("a1", "polygon", 1200),
+        mk("a2", "eurogamer", 1800),
+        mk("a3", "rps", 2400),
+        mk("a4", "pcgamesn", 3000),
+    ];
+    let filtered: Vec<usize> = (0..articles.len()).collect();
+    let mut matches = HashMap::new();
+    matches.insert(
+        "a2".to_string(),
+        (GameId::new(Runner::Steam, "870780"), "Control".to_string()),
+    );
+
+    let (lead, side) = pick_bento_articles(&articles, &filtered, &matches, now).unwrap();
+    // Library-matching Eurogamer article becomes the Lead Story.
+    assert_eq!(lead, 2);
+    // Side slots pick 3 distinct outlets (polygon, rps, pcgamesn) instead of 2 polygon stories.
+    assert_eq!(side, vec![0, 3, 4]);
+}
+
+#[test]
+fn releases_week_highlights_picks_major_v1_and_caps_at_three() {
+    use chrono::NaiveDate;
+
+    let today = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
+    let ts = |d| {
+        NaiveDate::from_ymd_opt(2026, 12, d)
+            .unwrap()
+            .and_hms_opt(17, 0, 0)
+            .unwrap()
+            .and_utc()
+            .timestamp() as u64
+    };
+    let mk = |appid: u32, d: u32, v1: bool, reviews: Option<u32>| StoreReleaseItem {
+        appid,
+        name: format!("Game {appid}"),
+        release_date: Some(ts(d)),
+        header_image: Some(format!("https://cdn.example/{appid}.jpg")),
+        is_full_release: v1,
+        review_count: reviews,
+        ..Default::default()
+    };
+    let snap = ReleasesSnapshot {
+        coming_soon: vec![
+            mk(1, 14, false, None),
+            mk(2, 15, true, Some(4_500)),
+            mk(3, 16, false, None),
+            mk(4, 17, true, Some(1_200)),
+        ],
+        new_this_week: Vec::new(),
+        offline: false,
+        rate_limited: false,
+    };
+    let mut state = ReleasesState::default();
+    state.apply_snapshot(snap);
+    state.ensure_derived(today);
+    let picks = pick_week_highlights(&state.derived().days, &state.combined);
+    let appids: Vec<u32> = picks
+        .iter()
+        .map(|&(_, idx)| state.combined[idx].appid)
+        .collect();
+    // Major 1.0 graduations (sorted by review count) lead, then highest-ranked remaining item.
+    assert_eq!(appids, vec![2, 4, 1]);
 }

@@ -84,6 +84,7 @@ pub(crate) struct ReleasesState {
     pub genre: Option<String>,
     pub query: String,
     pub week_offset: i32,
+    pub selected_day: Option<NaiveDate>,
     pub loaded: bool,
     pub initial_loading: bool,
     pub refreshing: bool,
@@ -105,6 +106,7 @@ impl ReleasesState {
         self.loaded = false;
         self.initial_loading = false;
         self.refreshing = false;
+        self.selected_day = None;
         self.error = None;
     }
 
@@ -387,15 +389,79 @@ pub(crate) fn day_column_label(date: NaiveDate) -> String {
     )
 }
 
-pub(crate) fn day_short_parts(date: NaiveDate) -> (&'static str, String) {
-    (
-        short_weekday(date.weekday()),
-        format!("{:02}/{:02}", date.month(), date.day()),
-    )
+/// Compact day-strip label (`"Mon 14"`).
+pub(crate) fn day_strip_short(date: NaiveDate) -> String {
+    format!("{} {}", short_weekday(date.weekday()), date.day())
+}
+
+/// Clean section heading for a release day (`"Today · Mon, Dec 14"` or `"Tue, Dec 15"`).
+pub(crate) fn day_section_heading(day: &CachedCalendarDay) -> SharedString {
+    let cal = irori_ui::dates::calendar_date(day.date, false);
+    let base = format!("{}, {cal}", short_weekday(day.date.weekday()));
+    if day.is_today {
+        format!(
+            "{} · {base}",
+            irori_ui::i18n::t("manage.news.releases.today")
+        )
+        .into()
+    } else {
+        base.into()
+    }
+}
+
+/// Short date label for a highlight card (`"Tue, Dec 15"`).
+pub(crate) fn highlight_day_label(date: NaiveDate) -> String {
+    let cal = irori_ui::dates::calendar_date(date, false);
+    format!("{}, {cal}", short_weekday(date.weekday()))
+}
+
+/// Pick up to 3 weekly highlights from the current week's releases:
+/// prioritizes major 1.0 graduations (by review count) and Steam's pre-ranked
+/// order (`merge_release_buckets`: pre-orders -> major 1.0 -> wishlisted ->
+/// top sellers), preferring entries with `header_image`.
+pub(crate) fn pick_week_highlights(
+    days: &[CachedCalendarDay],
+    items: &[StoreReleaseItem],
+) -> Vec<(NaiveDate, usize)> {
+    let mut candidates: Vec<(NaiveDate, usize)> = Vec::new();
+    let mut seen = HashSet::new();
+    for day in days {
+        for &idx in &day.item_indices {
+            if let Some(item) = items.get(idx)
+                && seen.insert(item.appid)
+            {
+                candidates.push((day.date, idx));
+            }
+        }
+    }
+    candidates.sort_by(|(_, a_idx), (_, b_idx)| {
+        let a = &items[*a_idx];
+        let b = &items[*b_idx];
+        let a_art = a.header_image.is_some();
+        let b_art = b.header_image.is_some();
+        let a_major_v1 = a.is_full_release && a.review_count.unwrap_or(0) >= 1_000;
+        let b_major_v1 = b.is_full_release && b.review_count.unwrap_or(0) >= 1_000;
+        b_art
+            .cmp(&a_art)
+            .then_with(|| b_major_v1.cmp(&a_major_v1))
+            .then_with(|| {
+                if a_major_v1 && b_major_v1 {
+                    b.review_count
+                        .unwrap_or(0)
+                        .cmp(&a.review_count.unwrap_or(0))
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
+            .then_with(|| a_idx.cmp(b_idx))
+    });
+    candidates.truncate(3);
+    candidates
 }
 
 /// Whether a calendar column in wide week view should collapse to a compact rail
 /// so active release days get the horizontal space instead of empty columns.
+#[cfg(test)]
 pub(crate) fn is_collapsed_empty_day(day: &CachedCalendarDay, searching: bool) -> bool {
     !searching && !day.is_today && day.item_indices.is_empty()
 }

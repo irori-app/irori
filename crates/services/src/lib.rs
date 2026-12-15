@@ -64,6 +64,7 @@ pub mod mods;
 mod network;
 pub mod news;
 pub mod news_feeds;
+pub mod news_state;
 mod nexus_download_watch;
 pub mod now_playing;
 pub mod optiscaler;
@@ -164,8 +165,9 @@ pub use irori_extras::news_feeds::{
 };
 pub use irori_mods::fomod as mod_fomod;
 pub use irori_reshade::ExistingDllKind;
+pub use irori_steam_api::news::classify_badge as classify_news_badge;
 pub use irori_steam_api::{
-    NewsKind, ReleaseFeedKind, SteamNewsItem, StoreHit as SteamHit, StoreReleaseItem,
+    NewsBadge, NewsKind, ReleaseFeedKind, SteamNewsItem, StoreHit as SteamHit, StoreReleaseItem,
 };
 pub use journal::{Journal, JournalEntry, LeftOff};
 pub use keyring_unlock::LOGINS_LOCKED_NOTICE;
@@ -182,6 +184,7 @@ pub use mod_store::{
 pub use mods::{FomodPrompt, InstallOutcome, ModProgress, ModsView, ScriptExtender, supports_mods};
 pub use news::{GameNewsEntry, GameNewsResult, NewsFeedSnapshot, NewsScope};
 pub use news_feeds::ReleasesSnapshot;
+pub use news_state::NewsState;
 pub use optiscaler::{OptiscalerInstallParams, OptiscalerStatus, optiscaler_dll_taken_name};
 pub use play_status::{EffectiveStatus, PlayStatus, PlayStatusRecord, StatusChange, StatusHistory};
 pub use power::{Permission, PowerAction, PowerSystem};

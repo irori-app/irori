@@ -42,7 +42,7 @@ pub use library::{
     AppDetails, Category, Genre, Metacritic, Movie, OwnedGame, Platforms, ReleaseDate,
     Requirements, Screenshot, SharedApp, StoreRating,
 };
-pub use news::{NewsKind, SteamNewsItem};
+pub use news::{NewsBadge, NewsKind, SteamNewsItem};
 pub use reception::ReviewSummary;
 pub use releases::{ReleaseFeedKind, StoreReleaseItem};
 pub use search::{StoreHit, app_id_in};
