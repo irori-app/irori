@@ -284,7 +284,11 @@ pub(super) fn start(mode: ClientLibraryMode, restart: bool, window: &mut Window,
         if steam.client_library_state().mode != mode || !steam.client_library_state().marker {
             steam.enable_client_library(mode).await?;
         }
-        steam.read_client_library(restart).await
+        let count = steam.read_client_library(restart).await?;
+        if let Err(e) = b.sync_store_playtime_for(irori_core::Runner::Steam).await {
+            tracing::warn!("syncing Steam playtime after client library read: {e:#}");
+        }
+        Ok(count)
     });
     let handle = window.window_handle();
     cx.spawn(async move |cx| {

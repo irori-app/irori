@@ -1,8 +1,72 @@
 //! Steam store detail panel body.
 
+use irori_ui::backend;
+
+use crate::common::{notify_error, notify_info, notify_success, notify_warning};
+
 use super::*;
 
 impl AccountsView {
+    /// Refresh Steam (local files and signed-in accounts) and immediately pull
+    /// total playtime and last-played timestamps into Irori.
+    pub(super) fn sync_steam_playtime(
+        &mut self,
+        has_full_library: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.syncing_steam_playtime {
+            return;
+        }
+        let b = backend(cx);
+        if b.settings.app().disable_playtime_sync {
+            notify_warning(t("manage.steam.playtime_sync.disabled"), window, cx);
+            return;
+        }
+        self.syncing_steam_playtime = true;
+        cx.notify();
+        let task = irori_ui::run(
+            cx,
+            async move { b.sync_store_playtime_now(Runner::Steam).await },
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.syncing_steam_playtime = false;
+                match result {
+                    Ok(report) => {
+                        let updated = report.updated_games();
+                        if updated == 1 {
+                            notify_success(t("manage.steam.playtime_sync.done_one"), window, cx);
+                        } else if updated > 1 {
+                            notify_success(
+                                t_args(
+                                    "manage.steam.playtime_sync.done_other",
+                                    &[("count", &updated.to_string())],
+                                ),
+                                window,
+                                cx,
+                            );
+                        } else if !has_full_library {
+                            notify_info(
+                                t("manage.steam.playtime_sync.up_to_date_local"),
+                                window,
+                                cx,
+                            );
+                        } else {
+                            notify_success(t("manage.steam.playtime_sync.up_to_date"), window, cx);
+                        }
+                    }
+                    Err(e) => {
+                        notify_error(t("manage.steam.playtime_sync.failed"), &e, window, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn render_steam_detail_body(
         &self,
         card_data: &StoreCard,

@@ -97,11 +97,37 @@ impl UserDataService {
     }
 }
 
+/// Result of pulling playtime totals, last-played timestamps, and play counts
+/// from a store into Irori's user data.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct PlaytimeSyncReport {
+    /// Games whose total playtime grew from the store's records.
+    pub playtime_games: usize,
+    /// Games whose last-played timestamp moved forward from the store's records.
+    pub last_played_games: usize,
+    /// Games whose play count grew from the store's records.
+    pub play_count_games: usize,
+}
+
+impl PlaytimeSyncReport {
+    /// Whether any playtime field changed for any game.
+    pub fn changed(self) -> bool {
+        self.playtime_games > 0 || self.last_played_games > 0 || self.play_count_games > 0
+    }
+
+    /// Best summary count of updated games for user-facing feedback.
+    pub fn updated_games(self) -> usize {
+        self.playtime_games
+            .max(self.last_played_games)
+            .max(self.play_count_games)
+    }
+}
+
 impl Backend {
     /// Take one store's own playtime totals, last-played times, and play counts
-    /// into Irori's user data. Returns whether anything changed.
-    pub(crate) async fn sync_single_store_playtime(&self, store: &DynStore) -> bool {
-        let mut changed = false;
+    /// into Irori's user data.
+    pub(crate) async fn sync_single_store_playtime(&self, store: &DynStore) -> PlaytimeSyncReport {
+        let mut report = PlaytimeSyncReport::default();
         let games = store.games();
         match store.remote_playtime().await {
             Ok(totals) if !totals.is_empty() => {
@@ -109,7 +135,7 @@ impl Backend {
                     .userdata
                     .merge_store_playtime(store.runner(), &games, &totals);
                 if grown > 0 {
-                    changed = true;
+                    report.playtime_games = grown;
                     tracing::info!(
                         "{} playtime: {grown} games had more time recorded there",
                         store.runner().store_name()
@@ -121,12 +147,11 @@ impl Backend {
         }
         match store.remote_last_played().await {
             Ok(times) if !times.is_empty() => {
-                if self
+                let updated = self
                     .userdata
-                    .merge_store_last_played(store.runner(), &games, &times)
-                    > 0
-                {
-                    changed = true;
+                    .merge_store_last_played(store.runner(), &games, &times);
+                if updated > 0 {
+                    report.last_played_games = updated;
                 }
             }
             Ok(_) => {}
@@ -141,27 +166,79 @@ impl Backend {
                     .map(|count| (g.app_name.clone(), count))
             })
             .collect();
-        if !counts.is_empty()
-            && self
+        if !counts.is_empty() {
+            let updated = self
                 .userdata
-                .merge_store_play_count(store.runner(), &games, &counts)
-                > 0
-        {
-            changed = true;
+                .merge_store_play_count(store.runner(), &games, &counts);
+            if updated > 0 {
+                report.play_count_games = updated;
+            }
         }
-        changed
+        report
     }
 
     /// Take every logged-in store's own playtime totals, last-played times,
-    /// and play counts into Irori's user data. Returns whether anything changed.
-    pub(crate) async fn sync_store_playtime(&self) -> bool {
+    /// and play counts into Irori's user data. When `offline` is true, only
+    /// stores whose local data can be read offline are synced.
+    pub(crate) async fn sync_store_playtime(&self, offline: bool) -> bool {
         let mut changed = false;
-        for store in self.stores.values().filter(|s| s.is_logged_in()) {
-            if self.sync_single_store_playtime(store).await {
+        for store in self
+            .stores
+            .values()
+            .filter(|s| s.is_logged_in())
+            .filter(|s| !offline || crate::refreshes_offline(s.runner()))
+        {
+            if self.sync_single_store_playtime(store).await.changed() {
                 changed = true;
             }
         }
         changed
+    }
+
+    /// Pull already-loaded playtime, last-played timestamps, and play counts
+    /// from `runner` without triggering a full store refresh, rebuilding the
+    /// library if any game changed.
+    pub async fn sync_store_playtime_for(
+        &self,
+        runner: Runner,
+    ) -> anyhow::Result<PlaytimeSyncReport> {
+        let store = self
+            .store(runner)
+            .ok_or_else(|| anyhow::anyhow!("{runner} is not available"))?;
+        if !store.is_logged_in() {
+            return Ok(PlaytimeSyncReport::default());
+        }
+        let report = self.sync_single_store_playtime(&store).await;
+        if report.changed() {
+            self.rebuild_library();
+        }
+        Ok(report)
+    }
+
+    /// Refresh `runner` and immediately pull its playtime, last-played
+    /// timestamps, and play counts into Irori's user data.
+    pub async fn sync_store_playtime_now(
+        &self,
+        runner: Runner,
+    ) -> anyhow::Result<PlaytimeSyncReport> {
+        let store = self
+            .store(runner)
+            .ok_or_else(|| anyhow::anyhow!("{runner} is not available"))?;
+        if !crate::refreshes_offline(runner) {
+            self.ensure_online()?;
+        }
+        let result = store.refresh(true).await;
+        self.note_login(runner, result.as_ref().err());
+        result?;
+        let report = if (!self.working_offline() || crate::refreshes_offline(runner))
+            && store.is_logged_in()
+        {
+            self.sync_single_store_playtime(&store).await
+        } else {
+            PlaytimeSyncReport::default()
+        };
+        self.rebuild_library();
+        Ok(report)
     }
 }
 
@@ -207,5 +284,264 @@ mod tests {
         assert_eq!(updates.len(), 1);
         apply_play_count_updates(&mut data, &updates);
         assert_eq!(data.playtime["psn:PPSA01341_00"].play_count, Some(22));
+    }
+
+    struct FakePlaytimeStore {
+        runner: Runner,
+        active: std::sync::atomic::AtomicBool,
+        refreshes: std::sync::atomic::AtomicUsize,
+        account_refreshes: std::sync::atomic::AtomicUsize,
+        games: parking_lot::Mutex<Vec<Arc<GameInfo>>>,
+        playtime: parking_lot::Mutex<HashMap<String, u64>>,
+        last_played: parking_lot::Mutex<HashMap<String, String>>,
+    }
+
+    impl FakePlaytimeStore {
+        fn new(runner: Runner, active: bool) -> Arc<Self> {
+            Arc::new(Self {
+                runner,
+                active: std::sync::atomic::AtomicBool::new(active),
+                refreshes: std::sync::atomic::AtomicUsize::new(0),
+                account_refreshes: std::sync::atomic::AtomicUsize::new(0),
+                games: parking_lot::Mutex::new(Vec::new()),
+                playtime: parking_lot::Mutex::new(HashMap::new()),
+                last_played: parking_lot::Mutex::new(HashMap::new()),
+            })
+        }
+    }
+
+    #[irori_core::async_trait]
+    impl irori_core::Store for FakePlaytimeStore {
+        fn runner(&self) -> Runner {
+            self.runner
+        }
+        async fn init(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<irori_core::UserInfo> {
+            self.active
+                .load(std::sync::atomic::Ordering::SeqCst)
+                .then(irori_core::UserInfo::default)
+        }
+        fn login_flow(&self) -> irori_core::LoginFlow {
+            irori_core::LoginFlow::None
+        }
+        async fn login(&self, _: &str) -> anyhow::Result<irori_core::UserInfo> {
+            anyhow::bail!("unused")
+        }
+        async fn logout(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn set_active(&self, active: bool) -> anyhow::Result<()> {
+            self.active
+                .store(active, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+            self.refreshes
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+        async fn refresh_account(&self, _: &str, _: bool) -> anyhow::Result<()> {
+            self.account_refreshes
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            self.games.lock().clone()
+        }
+        fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+            self.games
+                .lock()
+                .iter()
+                .find(|g| g.app_name == app_name)
+                .cloned()
+        }
+        async fn extra_info(&self, _: &str) -> anyhow::Result<irori_core::ExtraInfo> {
+            Ok(irori_core::ExtraInfo::default())
+        }
+        async fn install_info(
+            &self,
+            _: &str,
+            _: irori_core::InstallPlatform,
+            _: &irori_core::InstallInfoQuery,
+        ) -> anyhow::Result<irori_core::InstallInfo> {
+            anyhow::bail!("unused")
+        }
+        async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn install(
+            &self,
+            _: &str,
+            _: &irori_core::InstallRequest,
+            _: irori_core::OpContext,
+        ) -> anyhow::Result<irori_core::Outcome> {
+            anyhow::bail!("unused")
+        }
+        async fn update(
+            &self,
+            _: &str,
+            _: &irori_core::UpdateRequest,
+            _: irori_core::OpContext,
+        ) -> anyhow::Result<irori_core::Outcome> {
+            anyhow::bail!("unused")
+        }
+        async fn repair(
+            &self,
+            _: &str,
+            _: irori_core::OpContext,
+        ) -> anyhow::Result<irori_core::Outcome> {
+            anyhow::bail!("unused")
+        }
+        async fn uninstall(&self, _: &str, _: irori_core::RemoveArgs) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn import(
+            &self,
+            _: &str,
+            _: &std::path::Path,
+            _: irori_core::InstallPlatform,
+        ) -> anyhow::Result<()> {
+            anyhow::bail!("unused")
+        }
+        async fn set_install_path(&self, _: &str, _: &std::path::Path) -> anyhow::Result<()> {
+            anyhow::bail!("unused")
+        }
+        async fn launch(
+            &self,
+            _: &str,
+            _: &irori_core::LaunchRequest,
+            _: irori_core::OpContext,
+        ) -> anyhow::Result<irori_core::LaunchPlan> {
+            anyhow::bail!("unused")
+        }
+        async fn remote_playtime(&self) -> anyhow::Result<HashMap<String, u64>> {
+            Ok(self.playtime.lock().clone())
+        }
+        async fn remote_last_played(&self) -> anyhow::Result<HashMap<String, String>> {
+            Ok(self.last_played.lock().clone())
+        }
+    }
+
+    fn steam_game(app_id: &str, title: &str) -> Arc<GameInfo> {
+        Arc::new(GameInfo {
+            runner: Some(Runner::Steam),
+            app_name: app_id.into(),
+            title: title.into(),
+            is_installed: true,
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn connect_steam_local_and_refresh_account_sync_playtime() {
+        crate::tests::isolate_paths();
+        let steam = FakePlaytimeStore::new(Runner::Steam, false);
+        steam.games.lock().push(steam_game("620", "Portal 2"));
+        steam.playtime.lock().insert("620".into(), 180);
+        steam
+            .last_played
+            .lock()
+            .insert("620".into(), "2026-01-10T12:00:00Z".into());
+
+        let s = steam.clone();
+        let b = Backend::start_for_tests(move |_, _| vec![s as DynStore]).unwrap();
+        let rt = b.runtime();
+        let key = GameId::new(Runner::Steam, "620").key();
+
+        assert!(rt.block_on(b.connect_steam_local()).unwrap());
+        let after_connect = b.userdata.snapshot();
+        assert_eq!(after_connect.playtime[&key].total_minutes, 180);
+        assert_eq!(
+            after_connect.playtime[&key].last_played.as_deref(),
+            Some("2026-01-10T12:00:00Z")
+        );
+
+        // Account refresh pulls higher playtime and later last_played immediately.
+        steam.playtime.lock().insert("620".into(), 240);
+        steam
+            .last_played
+            .lock()
+            .insert("620".into(), "2026-02-01T15:30:00Z".into());
+        rt.block_on(b.refresh_account(Runner::Steam, "main", true))
+            .unwrap();
+        assert_eq!(
+            steam
+                .account_refreshes
+                .load(std::sync::atomic::Ordering::SeqCst),
+            1
+        );
+        let after_account = b.userdata.snapshot();
+        assert_eq!(after_account.playtime[&key].total_minutes, 240);
+        assert_eq!(
+            after_account.playtime[&key].last_played.as_deref(),
+            Some("2026-02-01T15:30:00Z")
+        );
+    }
+
+    #[test]
+    fn sync_store_playtime_now_and_for_report_counts_and_work_offline_for_steam() {
+        crate::tests::isolate_paths();
+        let steam = FakePlaytimeStore::new(Runner::Steam, true);
+        steam.games.lock().push(steam_game("400", "Portal"));
+        steam.playtime.lock().insert("400".into(), 95);
+
+        let gog = FakePlaytimeStore::new(Runner::Gog, true);
+        gog.games.lock().push(Arc::new(GameInfo {
+            runner: Some(Runner::Gog),
+            app_name: "100".into(),
+            title: "Witcher".into(),
+            ..Default::default()
+        }));
+        gog.playtime.lock().insert("100".into(), 300);
+
+        let s = steam.clone();
+        let g = gog.clone();
+        let b = Backend::start_for_tests(move |_, _| vec![s as DynStore, g as DynStore]).unwrap();
+        let rt = b.runtime();
+        let steam_key = GameId::new(Runner::Steam, "400").key();
+        let gog_key = GameId::new(Runner::Gog, "100").key();
+
+        // Force offline mode: Steam still syncs local playtime, GOG is skipped.
+        b.settings
+            .update_app(|a| a.network_mode = irori_core::net::NetworkMode::Offline);
+        rt.block_on(b.refresh_all(false));
+        let snap = b.userdata.snapshot();
+        assert_eq!(snap.playtime[&steam_key].total_minutes, 95);
+        assert!(!snap.playtime.contains_key(&gog_key));
+
+        // Explicit sync_store_playtime_now refreshes Steam and returns updated count.
+        steam.playtime.lock().insert("400".into(), 120);
+        let report = rt
+            .block_on(b.sync_store_playtime_now(Runner::Steam))
+            .unwrap();
+        assert_eq!(report.playtime_games, 1);
+        assert_eq!(report.updated_games(), 1);
+        assert!(report.changed());
+        assert_eq!(steam.refreshes.load(std::sync::atomic::Ordering::SeqCst), 2);
+
+        // Second call with no new playtime reports 0 updated games.
+        let again = rt
+            .block_on(b.sync_store_playtime_now(Runner::Steam))
+            .unwrap();
+        assert!(!again.changed());
+        assert_eq!(again.updated_games(), 0);
+
+        // sync_store_playtime_for pulls newly loaded playtime without re-refreshing.
+        let before = steam.refreshes.load(std::sync::atomic::Ordering::SeqCst);
+        steam.playtime.lock().insert("400".into(), 150);
+        let loaded = rt
+            .block_on(b.sync_store_playtime_for(Runner::Steam))
+            .unwrap();
+        assert_eq!(loaded.playtime_games, 1);
+        assert_eq!(
+            steam.refreshes.load(std::sync::atomic::Ordering::SeqCst),
+            before
+        );
+        assert_eq!(
+            b.userdata.snapshot().playtime[&steam_key].total_minutes,
+            150
+        );
     }
 }
