@@ -124,6 +124,7 @@ pub struct StoreReleaseItem {
     pub macos: bool,
     pub developer: String,
     pub genres: Vec<String>,
+    pub demo_appid: Option<u32>,
 }
 
 #[derive(Deserialize, Default)]
@@ -155,6 +156,31 @@ struct RawStoreItem {
     platforms: RawPlatforms,
     reviews: RawReviews,
     best_purchase_option: Option<RawPurchaseOption>,
+    related_items: RawRelatedItems,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct RawRelatedItems {
+    #[serde(deserialize_with = "lenient_demo_appid")]
+    demo_appid: Option<u32>,
+}
+
+fn lenient_demo_appid<'de, D>(deserializer: D) -> std::result::Result<Option<u32>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val = serde_json::Value::deserialize(deserializer)?;
+    let parse_one = |v: &serde_json::Value| -> Option<u32> {
+        let n = v
+            .as_u64()
+            .or_else(|| v.as_str().and_then(|s| s.trim().parse::<u64>().ok()))?;
+        u32::try_from(n).ok().filter(|&id| id > 0)
+    };
+    Ok(match &val {
+        serde_json::Value::Array(arr) => arr.iter().find_map(parse_one),
+        _ => parse_one(&val),
+    })
 }
 
 #[derive(Deserialize, Default)]
@@ -355,6 +381,7 @@ impl Client {
                 "include_platforms": true,
                 "include_basic_info": true,
                 "include_reviews": true,
+                "include_related_items": true,
                 "include_tag_count": 6,
             },
         });
@@ -458,6 +485,7 @@ impl Client {
                     macos: raw.platforms.mac,
                     developer,
                     genres,
+                    demo_appid: raw.related_items.demo_appid,
                 })
             })
             .collect();
@@ -743,5 +771,15 @@ mod tests {
             err.downcast_ref::<SteamError>(),
             Some(&SteamError::RateLimited)
         );
+    }
+
+    #[test]
+    fn parses_demo_appid_array_scalar_and_zero() {
+        let arr: RawRelatedItems = serde_json::from_str(r#"{"demo_appid":[234567]}"#).unwrap();
+        assert_eq!(arr.demo_appid, Some(234_567));
+        let scalar: RawRelatedItems = serde_json::from_str(r#"{"demo_appid":987654}"#).unwrap();
+        assert_eq!(scalar.demo_appid, Some(987_654));
+        let zero: RawRelatedItems = serde_json::from_str(r#"{"demo_appid":[0]}"#).unwrap();
+        assert_eq!(zero.demo_appid, None);
     }
 }

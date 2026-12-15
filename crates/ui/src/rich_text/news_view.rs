@@ -3,17 +3,23 @@
 //! sections with native `art_image` + `LruImageCache` inline images and
 //! 16:9 inline-playable video / YouTube cards.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, Rems, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, px, rems,
+    ParentElement as _, Pixels, Rems, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, StyledImage as _, Window, canvas, div, px, rems,
 };
 
 use super::news_video::{NewsVideoHost, NewsVideoSource, VIDEO_CARD_H_REM, VIDEO_CARD_MAX_W_REM};
@@ -31,15 +37,45 @@ const GALLERY_TILE_H_REM: f32 = 16.;
 /// Height of a full-width lead tile in an odd-count gallery in rem.
 const GALLERY_LEAD_H_REM: f32 = 24.;
 
-/// Render ordered [`NewsBlock`] items (sanitized Markdown, native inline
-/// images, responsive 2-column image galleries for consecutive image runs,
-/// and 16:9 inline-playable video/YouTube cards) inside a vertical stack.
+/// Scroll handle + live heading Y-offset map populated during prepaint so
+/// `In this post` TOC clicks can jump straight to any [`NewsBlock::Heading`].
+#[derive(Clone)]
+pub struct HeadingAnchorScroll {
+    pub scroll: ScrollHandle,
+    pub offsets: Rc<RefCell<HashMap<usize, Pixels>>>,
+}
+
+/// Render ordered [`NewsBlock`] items (styled section headings, sanitized
+/// Markdown, native inline images, responsive 2-column image galleries for
+/// consecutive image runs, and 16:9 inline-playable video/YouTube cards).
 pub fn render_news_blocks(
     key_prefix: &str,
     blocks: &[NewsBlock],
     max_image_height: Rems,
     image_cache: Option<&Entity<LruImageCache>>,
     video_host: Option<&Entity<NewsVideoHost>>,
+    cx: &mut App,
+) -> AnyElement {
+    render_news_blocks_with_anchors(
+        key_prefix,
+        blocks,
+        max_image_height,
+        image_cache,
+        video_host,
+        None,
+        cx,
+    )
+}
+
+/// Render ordered [`NewsBlock`] items while optionally recording each heading's
+/// content-relative Y position into `anchors` for TOC jump navigation.
+pub fn render_news_blocks_with_anchors(
+    key_prefix: &str,
+    blocks: &[NewsBlock],
+    max_image_height: Rems,
+    image_cache: Option<&Entity<LruImageCache>>,
+    video_host: Option<&Entity<NewsVideoHost>>,
+    anchors: Option<&HeadingAnchorScroll>,
     cx: &mut App,
 ) -> AnyElement {
     let mut container = v_flex().w_full().gap_3p5();
@@ -75,6 +111,9 @@ pub fn render_news_blocks(
         }
 
         match &blocks[idx] {
+            NewsBlock::Heading { level, text } => {
+                container = container.child(render_heading_block(idx, *level, text, anchors, cx));
+            }
             NewsBlock::Markdown(md) => {
                 container = container.child(rich_text_keyed(format!("{key_prefix}:md:{idx}"), md));
             }
@@ -171,6 +210,54 @@ pub fn render_news_blocks(
     }
 
     container.into_any_element()
+}
+
+fn render_heading_block(
+    block_idx: usize,
+    level: u8,
+    text: &str,
+    anchors: Option<&HeadingAnchorScroll>,
+    cx: &App,
+) -> AnyElement {
+    let primary = cx.theme().primary;
+    let marker = anchors.map(|a| {
+        let offsets = Rc::clone(&a.offsets);
+        let scroll = a.scroll.clone();
+        canvas(
+            move |b, _, _| {
+                offsets.borrow_mut().insert(
+                    block_idx,
+                    b.top() - scroll.bounds().top() - scroll.offset().y,
+                );
+            },
+            |_, _, _, _| {},
+        )
+        .w_full()
+        .h(px(0.))
+    });
+    let show_accent = level <= 2;
+    let title_el = if level == 1 {
+        div().text_lg().font_semibold().child(text.to_owned())
+    } else if level == 2 {
+        div().text_base().font_semibold().child(text.to_owned())
+    } else {
+        div().text_sm().font_semibold().child(text.to_owned())
+    };
+    v_flex()
+        .w_full()
+        .pt_2()
+        .children(marker)
+        .child(
+            h_flex()
+                .w_full()
+                .items_center()
+                .gap_2()
+                .when(show_accent, |r| {
+                    r.child(Icon::new(IconName::Sparkles).xsmall().text_color(primary))
+                })
+                .child(div().flex_1().min_w_0().child(title_el)),
+        )
+        .into_any_element()
 }
 
 fn open_image_lightbox(

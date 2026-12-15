@@ -167,10 +167,10 @@ pub fn prepare_html_news(text: &str, hero_image_url: Option<&str>) -> Vec<NewsBl
         return if trimmed.is_empty() {
             Vec::new()
         } else {
-            vec![NewsBlock::Markdown(trimmed.to_owned())]
+            super::headings::split_heading_blocks(vec![NewsBlock::Markdown(trimmed.to_owned())])
         };
     }
-    html_to_blocks(&safe, hero_image_url)
+    super::headings::split_heading_blocks(html_to_blocks(&safe, hero_image_url))
 }
 
 /// Neutralize raw HTML tags in Markdown documents (outside code spans, fences,

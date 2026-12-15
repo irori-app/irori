@@ -27,6 +27,85 @@ impl NewsKind {
     }
 }
 
+/// Visual badge tier derived from a Steam announcement's [`NewsKind`], title,
+/// and tags without altering coarse filter semantics (`PatchNotes`/`News`/`Promo`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum NewsBadge {
+    PatchNotes,
+    Update,
+    DevBlog,
+    #[default]
+    News,
+    Promo,
+}
+
+/// Derive a richer display badge (`Patch notes`, `Update`, `Dev blog`, `News`,
+/// or `Promo`) while keeping [`NewsKind`] backward-compatible for filters.
+pub fn classify_badge(kind: NewsKind, title: &str, tags: &[String]) -> NewsBadge {
+    let lower = title.to_ascii_lowercase();
+    match kind {
+        NewsKind::Promo => NewsBadge::Promo,
+        NewsKind::PatchNotes => {
+            let explicit_notes = tags.iter().any(|t| {
+                t.eq_ignore_ascii_case("patchnotes") || t.eq_ignore_ascii_case("patch_notes")
+            }) || [
+                "hotfix",
+                "changelog",
+                "bugfix",
+                "bug fix",
+                "patch notes",
+                "release notes",
+                "update notes",
+            ]
+            .iter()
+            .any(|kw| lower.contains(kw));
+            let major_update = !explicit_notes
+                && [
+                    "major update",
+                    "content update",
+                    "expansion",
+                    "season ",
+                    "now live",
+                    " live!",
+                    "is live",
+                    "is out now",
+                    "update ",
+                    "patch ",
+                ]
+                .iter()
+                .any(|kw| lower.contains(kw));
+            if major_update {
+                NewsBadge::Update
+            } else {
+                NewsBadge::PatchNotes
+            }
+        }
+        NewsKind::News => {
+            let dev_blog = [
+                "dev blog",
+                "devblog",
+                "devlog",
+                "dev diary",
+                "developer diary",
+                "development update",
+                "roadmap",
+                "behind the scenes",
+                "what's coming",
+                "whats coming",
+                "coming in the next",
+                "state of the game",
+            ]
+            .iter()
+            .any(|kw| lower.contains(kw));
+            if dev_blog {
+                NewsBadge::DevBlog
+            } else {
+                NewsBadge::News
+            }
+        }
+    }
+}
+
 /// One news item or patch note returned by Steam for an app.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -419,6 +498,42 @@ mod tests {
         assert!(NewsKind::Promo.is_promo());
         assert!(!NewsKind::News.is_promo());
         assert!(!NewsKind::PatchNotes.is_promo());
+    }
+
+    #[test]
+    fn classifies_visual_news_badges() {
+        assert_eq!(
+            classify_badge(NewsKind::PatchNotes, "Hotfix #31", &[]),
+            NewsBadge::PatchNotes
+        );
+        assert_eq!(
+            classify_badge(NewsKind::PatchNotes, "Patch 1.2 Live!", &[]),
+            NewsBadge::Update
+        );
+        assert_eq!(
+            classify_badge(
+                NewsKind::PatchNotes,
+                "Patch 1.2 Live!",
+                &["patchnotes".into()]
+            ),
+            NewsBadge::PatchNotes
+        );
+        assert_eq!(
+            classify_badge(
+                NewsKind::News,
+                "More Info About What's Coming in the Next Patch",
+                &[]
+            ),
+            NewsBadge::DevBlog
+        );
+        assert_eq!(
+            classify_badge(NewsKind::News, "Celebrating 2.5 million players!", &[]),
+            NewsBadge::News
+        );
+        assert_eq!(
+            classify_badge(NewsKind::Promo, "50% Off This Weekend", &[]),
+            NewsBadge::Promo
+        );
     }
 
     #[tokio::test]

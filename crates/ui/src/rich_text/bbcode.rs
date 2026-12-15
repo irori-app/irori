@@ -47,6 +47,9 @@ pub(super) fn clear_bbcode_cache() {
 /// One renderable block in a prepared Steam news announcement.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NewsBlock {
+    /// Section heading extracted from Markdown/BBCode (`#`..`###`) for
+    /// styled headers and `In this post` Table of Contents scroll anchors.
+    Heading { level: u8, text: String },
     /// Sanitized Markdown chunk ready for `TextView::markdown`.
     Markdown(String),
     /// Inline image rendered natively through `art_image` + `LruImageCache`.
@@ -87,7 +90,7 @@ impl PreparedNews {
             NewsBlock::Image { url, .. } => Some(url.as_str()),
             NewsBlock::Video { poster_url, .. } => poster_url.as_deref(),
             NewsBlock::YouTube { thumbnail_url, .. } => Some(thumbnail_url.as_str()),
-            NewsBlock::Markdown(_) => None,
+            NewsBlock::Heading { .. } | NewsBlock::Markdown(_) => None,
         })
     }
 }
@@ -468,6 +471,7 @@ pub fn prepare_steam_news(raw: &str) -> PreparedNews {
 
     let markdown = md_parts.join("\n\n");
     let excerpt = plain_excerpt(&markdown, 180);
+    let blocks = super::headings::split_heading_blocks(blocks);
     PreparedNews {
         blocks,
         markdown,

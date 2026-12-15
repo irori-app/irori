@@ -3818,7 +3818,7 @@ fn news_section_caps_reader_width_and_collapses_empty_release_days(cx: &mut Test
                 }],
                 ..NewsFeedSnapshot::default()
             };
-            this.my_games.sync_selection();
+            this.my_games.sync_selection(&this.news_state);
             cx.notify();
         });
     });
@@ -3885,12 +3885,28 @@ fn news_section_caps_reader_width_and_collapses_empty_release_days(cx: &mut Test
     });
 
     assert!(vcx.debug_bounds("news-releases-toolbar").is_some());
-    let collapsed = vcx
-        .debug_bounds("release-col-collapsed")
-        .expect("empty non-today day should render as a collapsed rail");
     assert!(
-        collapsed.size.width <= px(100.),
-        "empty non-today day collapses to a narrow rail: {collapsed:?}"
+        vcx.debug_bounds("releases-day-strip").is_some(),
+        "releases should render the Week + 7-day strip"
+    );
+    assert!(
+        vcx.debug_bounds("releases-highlights").is_some(),
+        "releases Week view should render the Highlights Bento when releases exist"
+    );
+
+    // Selecting a specific day hides Highlights and shows that day's grid directly.
+    vcx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.releases.selected_day = Some(monday);
+            cx.notify();
+        });
+    });
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("releases-highlights").is_none(),
+        "selecting a single day should hide the Week Highlights Bento"
     );
 }
 

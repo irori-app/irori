@@ -19,7 +19,7 @@ use crate::Backend;
 /// Steam weekly release cache stays fresh for 6 hours.
 const RELEASES_TTL_SECS: u64 = 6 * 60 * 60;
 /// Bump when Steam release query semantics change so stale disk caches refresh immediately.
-const RELEASES_CACHE_VERSION: u32 = 2;
+const RELEASES_CACHE_VERSION: u32 = 3;
 /// Counts requested per Steam release query bucket.
 const RECENT_RELEASES_COUNT: u32 = 35;
 const UPCOMING_WISHLIST_COUNT: u32 = 60;

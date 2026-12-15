@@ -89,12 +89,6 @@ struct CachedAppNews {
     items: Vec<SteamNewsItem>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
-struct NewsVisitState {
-    last_visited_at: u64,
-}
-
 /// In-memory GamesDB miss cache keyed by `GameId::key()`.
 static GAMESDB_MISSES: Lazy<Mutex<HashMap<String, u64>>> = Lazy::new(|| Mutex::new(HashMap::new()));
 
@@ -110,10 +104,6 @@ fn cache_file(app_id: u32) -> PathBuf {
         .cache
         .join("news")
         .join(format!("steam-{app_id}.json"))
-}
-
-fn state_file() -> PathBuf {
-    Paths::get().data.join("news-state.json")
 }
 
 fn read_cached_app(app_id: u32) -> Option<CachedAppNews> {
@@ -404,26 +394,6 @@ impl Backend {
     /// Mute or unmute a game in the unified News feed.
     pub fn mute_news(&self, id: &GameId, on: bool) {
         self.userdata.set_news_muted(id, on);
-    }
-
-    /// Unix timestamp of the last time the user visited News.
-    pub fn news_last_visited(&self) -> u64 {
-        json_store::read_or_default::<NewsVisitState>(&state_file()).last_visited_at
-    }
-
-    /// Record the current time as the last News visit and return the previous timestamp.
-    pub fn mark_news_visited(&self) -> u64 {
-        let prev = self.news_last_visited();
-        let now = now_unix();
-        if let Err(e) = json_store::write(
-            &state_file(),
-            &NewsVisitState {
-                last_visited_at: now,
-            },
-        ) {
-            tracing::warn!("saving news visit timestamp: {e:#}");
-        }
-        prev
     }
 
     /// Fetch (or read cached) Steam announcements for one game's `News` tab.
