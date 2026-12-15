@@ -117,6 +117,7 @@ fn finds_the_games_streams_by_group_or_ancestry() {
 
     let stream = |index, pids: &[u32], percent, muted| SinkInput {
         index,
+        client: None,
         pids: pids.to_vec(),
         volume: Volume { percent, muted },
     };
@@ -243,4 +244,45 @@ fn lists_microphones_without_the_outputs_monitors() {
     let mics = parse_sources_short(short, "alsa_input.pci");
     assert_eq!(mics.len(), 1);
     assert!(mics[0].current);
+}
+
+#[test]
+fn backfills_pipewire_native_client_pids_when_sink_input_omits_pid() {
+    let sink_json = r#"[
+        {
+            "index": 59602,
+            "client": "59601",
+            "mute": false,
+            "volume": {
+                "front-left": { "value_percent": "100%" },
+                "front-right": { "value_percent": "100%" }
+            },
+            "properties": {
+                "application.name": "Bang-On Balls: Chronicles"
+            }
+        }
+    ]"#;
+    let clients_json = r#"[
+        {
+            "index": 59601,
+            "properties": {
+                "application.process.id": "1857852",
+                "pipewire.sec.pid": "1857852"
+            }
+        }
+    ]"#;
+    let mut inputs = parse_sink_inputs_json(sink_json).expect("sink inputs parse");
+    assert_eq!(inputs.len(), 1);
+    assert_eq!(inputs[0].client, Some(59601));
+    assert!(inputs[0].pids.is_empty());
+
+    let clients = parse_clients_json(clients_json).expect("clients parse");
+    attach_client_pids(&mut inputs, &clients);
+    assert_eq!(inputs[0].pids, vec![1857852]);
+
+    let clients_text = "Client #59601\n\tProperties:\n\t\tpipewire.sec.pid = \"1857852\"\n";
+    assert_eq!(
+        parse_clients_text(clients_text).get(&59601),
+        Some(&vec![1857852])
+    );
 }

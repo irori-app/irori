@@ -1,0 +1,115 @@
+use super::*;
+
+#[test]
+fn perf_tab_wraps_in_both_directions() {
+    assert_eq!(PerfTab::Hud.step_in(&PerfTab::ALL, 1), PerfTab::FrameGen);
+    assert_eq!(PerfTab::Hud.step_in(&PerfTab::ALL, -1), PerfTab::System);
+    assert_eq!(PerfTab::System.step_in(&PerfTab::ALL, 1), PerfTab::Hud);
+    assert_eq!(PerfTab::visible(true), &[PerfTab::Hud, PerfTab::System]);
+    assert_eq!(
+        PerfTab::Hud.step_in(PerfTab::visible(true), 1),
+        PerfTab::System
+    );
+    assert_eq!(
+        PerfTab::System.step_in(PerfTab::visible(true), 1),
+        PerfTab::Hud
+    );
+}
+
+#[test]
+fn stepping_helpers_clamp_and_wrap() {
+    assert_eq!(step_studio_fps_limit(None, 1), Some(30));
+    assert_eq!(step_studio_fps_limit(Some(240), 1), None);
+    assert_eq!(step_studio_fps_limit(None, -1), Some(240));
+
+    assert!((step_font_scale(1.0, 1) - 1.15).abs() < 0.001);
+    assert!((step_font_scale(1.50, 1) - 1.50).abs() < 0.001);
+    assert!((step_font_scale(0.75, -1) - 0.75).abs() < 0.001);
+
+    assert!((step_bg_alpha(0.5, 1) - 0.6).abs() < 0.001);
+    assert!((step_bg_alpha(0.0, -1) - 0.0).abs() < 0.001);
+    assert!((step_bg_alpha(1.0, 1) - 1.0).abs() < 0.001);
+
+    assert_eq!(step_flow_scale(100, -1), 95);
+    assert_eq!(step_flow_scale(25, -1), 25);
+    assert_eq!(step_flow_scale(100, 1), 100);
+    assert_eq!(step_percent_clamped(0, 5, -1), 0);
+    assert_eq!(step_percent_clamped(95, 10, 1), 100);
+    assert_eq!(step_opti_latency_flex(false, 0, 1), (true, 0));
+    assert_eq!(step_opti_latency_flex(true, 0, 1), (true, 1));
+    assert_eq!(step_opti_latency_flex(true, 1, 1), (false, 0));
+    assert_eq!(step_str_slice(&OPTI_DX12_UPSCALERS, "auto", 1), "xess");
+    assert_eq!(step_str_slice(&OPTI_DX12_UPSCALERS, "dlss", 1), "auto");
+    assert_eq!(step_str_slice(&OPTI_DX11_UPSCALERS, "fsr22", 1), "dlss");
+    assert_eq!(active_opti_fsr4(false, false, false, 0), OptiFsr4Mode::Off);
+    assert_eq!(active_opti_fsr4(true, false, false, 0), OptiFsr4Mode::Rdna4);
+    assert_eq!(
+        active_opti_fsr4(false, false, true, 0),
+        OptiFsr4Mode::Rdna23
+    );
+    assert_eq!(
+        active_opti_fsr4(false, true, true, 4),
+        OptiFsr4Mode::Int8Lite
+    );
+    assert_eq!(
+        apply_opti_fsr4(OptiFsr4Mode::Rdna23),
+        (false, true, true, 2)
+    );
+    assert_eq!(
+        apply_opti_fsr4(OptiFsr4Mode::Int8Lite),
+        (false, true, true, 4)
+    );
+    assert_eq!(OptiFsr4Mode::Rdna23.step(1), OptiFsr4Mode::Int8Lite);
+    assert_eq!(OptiFsr4Mode::Int8Lite.step(1), OptiFsr4Mode::Off);
+    assert_eq!(step_gamescope_resolution("", "", 1), ("1280", "720"));
+    assert_eq!(step_gamescope_resolution("1280", "720", 1), ("1600", "900"));
+    assert_eq!(step_gamescope_resolution("2560", "1440", 1), ("", ""));
+    assert_eq!(step_gamescope_resolution("", "", -1), ("2560", "1440"));
+}
+
+#[test]
+fn frame_gen_method_switching_and_row_filtering() {
+    let mut lsfg = LsfgSettings::default();
+    let mut afmf = AfmfSettings::default();
+    let missing = FrameGenToolStatus::default();
+    let installed = FrameGenToolStatus {
+        lsfg_vk_installed: true,
+        afmf_installed: true,
+        ..Default::default()
+    };
+
+    assert_eq!(active_frame_gen_method(&lsfg, &afmf), FrameGenMethod::Off);
+    assert_eq!(
+        frame_gen_rows(&lsfg, &afmf, &missing),
+        vec![PerfRow::FgMethod]
+    );
+
+    apply_frame_gen_method(&mut lsfg, &mut afmf, FrameGenMethod::LsfgVk);
+    assert_eq!(
+        active_frame_gen_method(&lsfg, &afmf),
+        FrameGenMethod::LsfgVk
+    );
+    assert!(
+        frame_gen_rows(&lsfg, &afmf, &missing)
+            .contains(&PerfRow::FgInstall(FrameGenInstallKind::LsfgVk))
+    );
+    assert!(
+        !frame_gen_rows(&lsfg, &afmf, &installed)
+            .contains(&PerfRow::FgInstall(FrameGenInstallKind::LsfgVk))
+    );
+
+    apply_frame_gen_method(&mut lsfg, &mut afmf, FrameGenMethod::Mako);
+    lsfg.adaptive_mode = true;
+    lsfg.scaling_method = "fsr".into();
+    let mako_rows = frame_gen_rows(&lsfg, &afmf, &installed);
+    assert!(mako_rows.contains(&PerfRow::MakoTargetFps));
+    assert!(!mako_rows.contains(&PerfRow::LsfgMultiplier));
+    assert!(mako_rows.contains(&PerfRow::MakoScalingSharpness));
+
+    apply_frame_gen_method(&mut lsfg, &mut afmf, FrameGenMethod::Afmf);
+    assert!(!lsfg.enabled && afmf.enabled);
+    assert!(
+        frame_gen_rows(&lsfg, &afmf, &missing)
+            .contains(&PerfRow::FgInstall(FrameGenInstallKind::Afmf))
+    );
+}

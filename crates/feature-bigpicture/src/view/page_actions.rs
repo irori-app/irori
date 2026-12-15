@@ -1,19 +1,22 @@
-//! Game page opening, row activation, value cycling and hero backdrop tracking.
+//! Game page opening, Hero action bar activation, 2D Hero zone navigation,
+//! and hero backdrop tracking.
 
 use std::sync::Arc;
 
-use gpui_kit::{Context, Window};
+use gpui_kit::{Context, ScrollHandle, Window, px};
 use irori_core::{GameId, GameInfo};
 use irori_ui::models;
 
+use super::page::{
+    HeroBarButton, hero_bar_buttons, hero_description, hero_tags, overview_screenshots,
+};
+use super::picker::PickerKind;
 use super::{
-    AchievementFilter, AchievementSort, BigPictureView, GamePage, HERO_DELAY, OverviewFocus,
-    PageFocus, page,
+    AchFocus, AchievementFilter, AchievementSort, BigPictureView, GamePage, HERO_DELAY, HeroZone,
+    NewsFilter, NewsFocus, OptionsFocus, OptionsTab, PageView, page,
 };
-use crate::model::{
-    GameAction, PagePaneTab, PageRow, cover_action, disabled_reason, install_platforms,
-};
-use crate::view::perf_studio::PerfTab;
+use crate::gamepad::GamepadInput;
+use crate::model::{GameAction, cover_action, disabled_reason, main_action};
 
 impl BigPictureView {
     pub(super) fn open_page(&mut self, id: GameId, cx: &mut Context<Self>) {
@@ -26,8 +29,11 @@ impl BigPictureView {
                 .or_else(|| self.find_game(&id).cloned());
             let related = match game.as_ref() {
                 Some(g) => {
-                    let extra_genres: &[String] =
-                        g.extra.as_ref().map(|e| e.genres.as_slice()).unwrap_or(&[]);
+                    let extra_genres: &[String] = if lib.snapshot.store_tags(g).is_empty() {
+                        g.extra.as_ref().map(|e| e.genres.as_slice()).unwrap_or(&[])
+                    } else {
+                        &[]
+                    };
                     irori_services::related::related_games(
                         g,
                         extra_genres,
@@ -48,37 +54,46 @@ impl BigPictureView {
             .filter(|&h| h > 0)
             .and_then(|h| page::HltbSummary::from_hours(h, 0, 0));
         let initial_extras = page::PageExtras {
-            compat: None,
-            achievements: None,
-            achievement_list: None,
             hltb,
             related: related.clone(),
-            mods: Default::default(),
-            needs_prepare: false,
-            matched_bundled: Vec::new(),
+            ..Default::default()
         };
         let load_task = Self::load_page_extras(id.clone(), game.clone(), related, cx);
         self.page = Some(GamePage {
             id,
-            ix: 0,
-            focus: PageFocus::Dock,
-            overview_focus: OverviewFocus::Screenshots,
+            view: PageView::Hero,
+            zone: HeroZone::ActionBar,
+            bar_ix: 0,
+            hero_scroll: ScrollHandle::new(),
+            about_expanded: false,
             screenshot_ix: 0,
             screenshot_lightbox: None,
             related_ix: 0,
+            opt_tab: OptionsTab::Manage,
+            opt_focus: OptionsFocus::Content,
+            opt_ix: 0,
+            opt_scroll: ScrollHandle::new(),
             ach_filter: AchievementFilter::All,
             ach_sort: AchievementSort::Suggested,
+            ach_rarity: None,
+            ach_focus: AchFocus::Grid,
+            ach_rail_ix: 0,
             ach_list_rev: 0,
             ach_cache: page::AchCache::default(),
             ach_ix: 0,
             ach_scroll: gpui_kit::component::VirtualListScrollHandle::new(),
             ach_revealed: std::collections::HashSet::new(),
+            news_filter: NewsFilter::All,
+            news_focus: NewsFocus::Reader,
+            news_ix: 0,
+            news_list_scroll: ScrollHandle::new(),
+            news_reader_scroll: ScrollHandle::new(),
             platform: None,
             mods_vanilla: false,
-            mods_expanded: false,
-            pane_tab: PagePaneTab::Overview,
             extras: initial_extras,
             _load_task: Some(load_task),
+            ludusavi_busy: false,
+            _ludusavi_task: None,
         });
         if let Some(game) = game
             && self.hero.as_ref().map(|h| h.id()) != Some(game.id())
@@ -91,40 +106,12 @@ impl BigPictureView {
         self.after_focus_change(cx);
     }
 
-    pub(super) fn set_pane_tab(
-        &mut self,
-        tab: PagePaneTab,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(page) = &mut self.page {
-            page.pane_tab = tab;
-            page.ach_ix = 0;
-            page.sync_ach_cache();
-            page.ach_scroll
-                .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
-            page.screenshot_lightbox = None;
-        }
-        self.focus.focus(window, cx);
-        cx.notify();
-    }
-
     /// Alt on a cover: the focused game's main command without opening its
     /// page (see [`Self::cover_command`]).
     pub(super) fn quick_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(game) = self.tab_game().cloned() {
             self.cover_command(game, window, cx);
         }
-    }
-
-    pub(super) fn page_mods_state(&self) -> (usize, bool) {
-        self.page
-            .as_ref()
-            .map(|p| {
-                let count = p.extras.mods.items.len();
-                (count, p.mods_expanded && count > 1)
-            })
-            .unwrap_or((0, false))
     }
 
     /// Play, or install with defaults, as [`cover_action`] allows; anything
@@ -141,42 +128,27 @@ impl BigPictureView {
         }
     }
 
-    /// Activate a row of the game page (Enter or a click).
-    pub(super) fn activate_row(
+    pub(crate) fn activate_hero_button(
         &mut self,
-        row: PageRow,
+        btn: HeroBarButton,
         game: Arc<GameInfo>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match row {
-            PageRow::Action(action) => self.activate_action(action, game, window, cx),
-            PageRow::Mods => {
-                let expandable = self
-                    .page
-                    .as_ref()
-                    .is_some_and(|p| p.extras.mods.items.len() > 1);
-                if expandable {
-                    if let Some(page) = &mut self.page {
-                        page.mods_expanded = !page.mods_expanded;
-                    }
-                    cx.notify();
-                } else {
-                    self.change_value(PageRow::Mods, &game, true, cx);
-                }
+        match btn {
+            HeroBarButton::Primary(action) => self.activate_action(action, game, window, cx),
+            HeroBarButton::Stop => self.activate_action(GameAction::Stop, game, window, cx),
+            HeroBarButton::Status => {
+                self.open_picker(PickerKind::PlayStatus { id: game.id() }, cx);
             }
-            PageRow::Platform
-            | PageRow::PlayStatus
-            | PageRow::ModItem(_)
-            | PageRow::Favourite
-            | PageRow::Log
-            | PageRow::LogErrors
-            | PageRow::Hidden => self.change_value(row, &game, true, cx),
-            PageRow::Performance => {
-                self.open_perf_studio_for_game(game.id(), game.title.clone(), PerfTab::Hud, cx);
+            HeroBarButton::Options => {
+                self.enter_options_view(&game, cx);
             }
-            PageRow::LogFilter => self.open_log_filter(window, cx),
-            PageRow::Manage => self.open_manage_sheet(game.id(), cx),
+            HeroBarButton::Favourite => {
+                let fav = Self::game_state(&game, cx).favourite;
+                self.set_favourite(game.id(), !fav, cx);
+                self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
+            }
         }
     }
 
@@ -213,158 +185,331 @@ impl BigPictureView {
         self.run_game_action(action, game, platform, vanilla, window, cx);
     }
 
-    /// Left/Right (or Enter) on a row with a value.
-    pub(super) fn change_value(
+    /// 2D controller navigation on [`PageView::Hero`].
+    pub(super) fn hero_page_input(
         &mut self,
-        row: PageRow,
+        input: GamepadInput,
         game: &Arc<GameInfo>,
-        forward: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let state = Self::game_state(game, cx);
-        match row {
-            PageRow::PlayStatus => {
-                let step = if forward { 1 } else { -1 };
-                let id = game.id();
-                let next =
-                    super::manage_sheet::step_play_status(irori_ui::play_status::of(&id, cx), step);
-                irori_ui::play_status::set(&id, next, cx);
+        let state = self.page_state(game, cx);
+        if input == GamepadInput::Back {
+            if self.show_log {
+                self.show_log = false;
+            } else {
+                self.page = None;
+                self.perf_studio = None;
             }
-            PageRow::Favourite => self.set_favourite(game.id(), !state.favourite, cx),
-            PageRow::Hidden => self.set_hidden(game.id(), !state.hidden, cx),
-            PageRow::Log => self.show_log = !self.show_log,
-            PageRow::LogErrors => self.log_filter.errors_only = !self.log_filter.errors_only,
-            PageRow::ModItem(mod_ix) => {
-                let toggle_req: Option<(GameId, String, bool)> = {
-                    let Some(page) = &mut self.page else {
-                        return;
-                    };
-                    let Some(item) = page.extras.mods.items.get_mut(mod_ix) else {
-                        return;
-                    };
-                    item.enabled = !item.enabled;
-                    let next_enabled = item.enabled;
-                    let mod_id = item.id.clone();
-                    page.extras.mods.enabled_mods =
-                        page.extras.mods.items.iter().filter(|m| m.enabled).count();
-                    if next_enabled {
-                        page.mods_vanilla = false;
-                    }
-                    Some((page.id.clone(), mod_id, next_enabled))
-                };
-                if let Some((id, mod_id, next_enabled)) = toggle_req {
-                    let b = irori_ui::backend(cx);
-                    let target_id = id.clone();
-                    let task = irori_ui::run(cx, async move {
-                        let res = b.set_mod_enabled(&target_id, &mod_id, next_enabled).await;
-                        let b_mods = b.clone();
-                        let summary_id = target_id.clone();
-                        let summary = b
-                            .spawn_blocking(move || b_mods.game_mods_summary(&summary_id))
-                            .await
-                            .unwrap_or_default();
-                        res.map(|()| summary)
-                    });
-                    cx.spawn(async move |this, cx| {
-                        let res = task.await;
-                        if let Ok(summary) = res {
-                            let _ = this.update(cx, |this, cx| {
-                                if let Some(page) = &mut this.page
-                                    && page.id == id
-                                {
-                                    page.extras.mods = summary;
-                                    cx.notify();
-                                }
-                            });
-                        }
-                    })
-                    .detach();
-                }
-            }
-            PageRow::Mods => {
-                let switch_to: Option<(GameId, String)> = {
-                    let Some(page) = &mut self.page else {
-                        return;
-                    };
-                    let profiles = &page.extras.mods.profiles;
-                    if profiles.len() <= 1 {
-                        page.mods_vanilla = !page.mods_vanilla;
-                        None
-                    } else {
-                        // Cycle through [profile_0, ..., profile_n-1, Vanilla].
-                        let slots = profiles.len() + 1;
-                        let current = if page.mods_vanilla {
-                            profiles.len()
-                        } else {
-                            profiles
-                                .iter()
-                                .position(|(id, _)| id == &page.extras.mods.active_profile_id)
-                                .unwrap_or(0)
-                        };
-                        let next = if forward {
-                            (current + 1) % slots
-                        } else {
-                            (current + slots - 1) % slots
-                        };
-                        if next == profiles.len() {
-                            page.mods_vanilla = true;
-                            None
-                        } else {
-                            let target_id = profiles[next].0.clone();
-                            page.mods_vanilla = false;
-                            page.extras.mods.active_profile_id = target_id.clone();
-                            Some((page.id.clone(), target_id))
-                        }
-                    }
-                };
-                if let Some((id, profile_id)) = switch_to {
-                    let b = irori_ui::backend(cx);
-                    let switch_id = id.clone();
-                    let task = irori_ui::run(cx, async move {
-                        b.switch_mod_profile(&switch_id, profile_id).await?;
-                        let b_mods = b.clone();
-                        let summary_id = switch_id.clone();
-                        Ok(
-                            b.spawn_blocking(move || b_mods.game_mods_summary(&summary_id))
-                                .await
-                                .unwrap_or_default(),
-                        )
-                    });
-                    cx.spawn(async move |this, cx| {
-                        if let Ok(summary) = task.await {
-                            let _ = this.update(cx, |this, cx| {
-                                if let Some(page) = &mut this.page
-                                    && page.id == id
-                                {
-                                    page.extras.mods = summary;
-                                    cx.notify();
-                                }
-                            });
-                        }
-                    })
-                    .detach();
-                }
-            }
-            PageRow::Platform => {
-                let platforms = install_platforms(game);
-                let Some(page) = &mut self.page else {
-                    return;
-                };
-                let current = page
-                    .platform
-                    .unwrap_or_else(|| crate::model::default_platform(game));
-                let ix = platforms.iter().position(|p| *p == current).unwrap_or(0);
-                let len = platforms.len().max(1);
-                let next = if forward {
-                    (ix + 1) % len
-                } else {
-                    (ix + len - 1) % len
-                };
-                page.platform = platforms.get(next).copied();
-            }
-            _ => {}
+            self.after_focus_change(cx);
+            return;
         }
-        cx.notify();
+        if matches!(input, GamepadInput::PrevPage | GamepadInput::NextPage) && self.log.is_some() {
+            self.scroll_log_page(input == GamepadInput::NextPage, cx);
+            return;
+        }
+        if input == GamepadInput::Search && main_action(state) == GameAction::Play {
+            self.activate_action(GameAction::PlayWithLog, game.clone(), window, cx);
+            return;
+        }
+        if input == GamepadInput::Alt {
+            let act = if state.playing {
+                GameAction::BackToGame
+            } else {
+                main_action(state)
+            };
+            self.activate_action(act, game.clone(), window, cx);
+            return;
+        }
+
+        let buttons = hero_bar_buttons(state);
+        let (has_shots, shot_count, has_about, has_news, rel_count, has_ach) = {
+            let Some(page) = self.page.as_ref() else {
+                return;
+            };
+            let extra = page.extras.extra.as_ref();
+            let shots = overview_screenshots(game, extra).len();
+            let lib = models(cx).library.read(cx);
+            let store_tags = lib.snapshot.store_tags(game);
+            let about = hero_description(game, extra).is_some()
+                || !hero_tags(game, extra, store_tags).is_empty();
+            let news = models(cx).settings.read(cx).app.news
+                && page
+                    .extras
+                    .news
+                    .as_ref()
+                    .is_some_and(|r| !r.items.is_empty());
+            let ach = page
+                .extras
+                .achievement_list
+                .as_deref()
+                .is_some_and(|l| !l.is_empty())
+                || page
+                    .extras
+                    .achievements
+                    .as_ref()
+                    .is_some_and(|a| a.total > 0);
+            (
+                shots > 0,
+                shots,
+                about,
+                news,
+                page.extras.related.len(),
+                ach,
+            )
+        };
+
+        let mut left_zones: Vec<HeroZone> = Vec::new();
+        if has_shots {
+            left_zones.push(HeroZone::Screenshots);
+        }
+        if has_about {
+            left_zones.push(HeroZone::About);
+        }
+        if has_news {
+            left_zones.push(HeroZone::NewsCard);
+        }
+        if rel_count > 0 {
+            left_zones.push(HeroZone::Related);
+        }
+
+        let Some(zone) = self.page.as_ref().map(|p| p.zone) else {
+            return;
+        };
+
+        let mut open_related: Option<GameId> = None;
+        let mut activate_btn: Option<HeroBarButton> = None;
+
+        match zone {
+            HeroZone::ActionBar => match input {
+                GamepadInput::Left => {
+                    if let Some(p) = self.page.as_mut() {
+                        p.bar_ix = p.bar_ix.saturating_sub(1);
+                    }
+                }
+                GamepadInput::Right => {
+                    if let Some(p) = self.page.as_mut() {
+                        p.bar_ix = (p.bar_ix + 1).min(buttons.len().saturating_sub(1));
+                    }
+                }
+                GamepadInput::Down if !self.show_log => {
+                    let target = left_zones
+                        .first()
+                        .copied()
+                        .or_else(|| has_ach.then_some(HeroZone::AchievementsCard))
+                        .unwrap_or(HeroZone::Details);
+                    if let Some(p) = self.page.as_mut() {
+                        p.zone = target;
+                    }
+                }
+                GamepadInput::Confirm => {
+                    let ix = self
+                        .page
+                        .as_ref()
+                        .map_or(0, |p| p.bar_ix)
+                        .min(buttons.len().saturating_sub(1));
+                    activate_btn = buttons.get(ix).copied();
+                }
+                _ => {}
+            },
+            HeroZone::Screenshots => match input {
+                GamepadInput::Left => {
+                    if let Some(p) = self.page.as_mut() {
+                        p.screenshot_ix = p.screenshot_ix.saturating_sub(1);
+                    }
+                }
+                GamepadInput::Right => {
+                    if let Some(p) = self.page.as_mut() {
+                        let visible_max = shot_count.min(4).saturating_sub(1);
+                        if p.screenshot_ix < visible_max {
+                            p.screenshot_ix += 1;
+                        } else {
+                            p.zone = if has_ach {
+                                HeroZone::AchievementsCard
+                            } else {
+                                HeroZone::Details
+                            };
+                        }
+                    }
+                }
+                GamepadInput::Up => {
+                    if let Some(p) = self.page.as_mut() {
+                        p.zone = HeroZone::ActionBar;
+                    }
+                }
+                GamepadInput::Down => {
+                    let target =
+                        next_in(&left_zones, HeroZone::Screenshots).unwrap_or(HeroZone::Details);
+                    if let Some(p) = self.page.as_mut() {
+                        p.zone = target;
+                    }
+                }
+                GamepadInput::Confirm if shot_count > 0 => {
+                    if let Some(p) = self.page.as_mut() {
+                        p.screenshot_lightbox = Some(p.screenshot_ix.min(shot_count - 1));
+                    }
+                }
+                _ => {}
+            },
+            HeroZone::About => match input {
+                GamepadInput::Up => {
+                    if let Some(p) = self.page.as_mut() {
+                        p.zone =
+                            prev_in(&left_zones, HeroZone::About).unwrap_or(HeroZone::ActionBar);
+                    }
+                }
+                GamepadInput::Down => {
+                    let target = next_in(&left_zones, HeroZone::About).unwrap_or(HeroZone::Details);
+                    if let Some(p) = self.page.as_mut() {
+                        p.zone = target;
+                    }
+                }
+                GamepadInput::Right => {
+                    if let Some(p) = self.page.as_mut() {
+                        p.zone = if has_ach {
+                            HeroZone::AchievementsCard
+                        } else {
+                            HeroZone::Details
+                        };
+                    }
+                }
+                GamepadInput::Confirm => {
+                    if let Some(p) = self.page.as_mut() {
+                        p.about_expanded = !p.about_expanded;
+                    }
+                }
+                _ => {}
+            },
+            HeroZone::NewsCard => match input {
+                GamepadInput::Up => {
+                    if let Some(p) = self.page.as_mut() {
+                        p.zone =
+                            prev_in(&left_zones, HeroZone::NewsCard).unwrap_or(HeroZone::ActionBar);
+                    }
+                }
+                GamepadInput::Down => {
+                    let target =
+                        next_in(&left_zones, HeroZone::NewsCard).unwrap_or(HeroZone::Details);
+                    if let Some(p) = self.page.as_mut() {
+                        p.zone = target;
+                    }
+                }
+                GamepadInput::Right => {
+                    if let Some(p) = self.page.as_mut() {
+                        p.zone = HeroZone::Details;
+                    }
+                }
+                GamepadInput::Confirm => {
+                    if let Some(p) = self.page.as_mut() {
+                        p.view = PageView::News;
+                        p.news_filter = NewsFilter::All;
+                        p.news_focus = NewsFocus::Reader;
+                        p.news_ix = 0;
+                        p.news_list_scroll.scroll_to_item(0);
+                        p.news_reader_scroll
+                            .set_offset(gpui_kit::point(px(0.0), px(0.0)));
+                    }
+                }
+                _ => {}
+            },
+            HeroZone::Related => match input {
+                GamepadInput::Left => {
+                    if let Some(p) = self.page.as_mut() {
+                        p.related_ix = p.related_ix.saturating_sub(1);
+                    }
+                }
+                GamepadInput::Right if rel_count > 0 => {
+                    if let Some(p) = self.page.as_mut() {
+                        if p.related_ix + 1 < rel_count {
+                            p.related_ix += 1;
+                        } else {
+                            p.zone = HeroZone::Details;
+                        }
+                    }
+                }
+                GamepadInput::Up => {
+                    if let Some(p) = self.page.as_mut() {
+                        p.zone =
+                            prev_in(&left_zones, HeroZone::Related).unwrap_or(HeroZone::ActionBar);
+                    }
+                }
+                GamepadInput::Down => {
+                    if let Some(p) = self.page.as_mut() {
+                        p.zone = HeroZone::Details;
+                    }
+                }
+                GamepadInput::Confirm => {
+                    if let Some(p) = self.page.as_ref()
+                        && let Some(rel) = p.extras.related.get(p.related_ix)
+                    {
+                        open_related = Some(rel.game.id());
+                    }
+                }
+                _ => {}
+            },
+            HeroZone::AchievementsCard => match input {
+                GamepadInput::Up => {
+                    if let Some(p) = self.page.as_mut() {
+                        p.zone = HeroZone::ActionBar;
+                    }
+                }
+                GamepadInput::Down => {
+                    if let Some(p) = self.page.as_mut() {
+                        p.zone = HeroZone::Details;
+                    }
+                }
+                GamepadInput::Left => {
+                    if let Some(&target) = left_zones.first()
+                        && let Some(p) = self.page.as_mut()
+                    {
+                        p.zone = target;
+                    }
+                }
+                GamepadInput::Confirm => {
+                    if let Some(p) = self.page.as_mut() {
+                        p.view = PageView::Achievements;
+                        p.ach_focus = AchFocus::Grid;
+                        p.ach_ix = 0;
+                        p.ach_scroll
+                            .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
+                    }
+                }
+                _ => {}
+            },
+            HeroZone::Details => match input {
+                GamepadInput::Up => {
+                    if let Some(p) = self.page.as_mut() {
+                        p.zone = if has_ach {
+                            HeroZone::AchievementsCard
+                        } else {
+                            left_zones.last().copied().unwrap_or(HeroZone::ActionBar)
+                        };
+                    }
+                }
+                GamepadInput::Left => {
+                    if let Some(&target) = left_zones.last()
+                        && let Some(p) = self.page.as_mut()
+                    {
+                        p.zone = target;
+                    }
+                }
+                _ => {}
+            },
+        }
+
+        if let Some(p) = self.page.as_mut()
+            && p.zone != zone
+        {
+            sync_hero_scroll_for_zone(&p.hero_scroll, p.zone);
+        }
+
+        if let Some(btn) = activate_btn {
+            self.activate_hero_button(btn, game.clone(), window, cx);
+        } else if let Some(target_id) = open_related {
+            self.open_page(target_id, cx);
+            return;
+        }
+        self.after_focus_change(cx);
     }
 
     pub(super) fn after_focus_change(&mut self, cx: &mut Context<Self>) {
@@ -390,171 +535,31 @@ impl BigPictureView {
             });
         }));
     }
+}
 
-    pub(super) fn enter_page_pane(&mut self, game: &Arc<GameInfo>, cx: &mut Context<Self>) {
-        let shots = page::overview_screenshots(game).len();
-        let Some(page) = &mut self.page else {
-            return;
-        };
-        let related_len = page.extras.related.len();
-        let can_enter = match page.pane_tab {
-            PagePaneTab::Overview => shots > 0 || related_len > 0,
-            PagePaneTab::Achievements => {
-                page.extras
-                    .achievement_list
-                    .as_ref()
-                    .is_some_and(|l| !l.is_empty())
-                    || page
-                        .extras
-                        .achievements
-                        .as_ref()
-                        .is_some_and(|a| a.total > 0)
-            }
-            PagePaneTab::Compatibility | PagePaneTab::Details => true,
-        };
-        if !can_enter {
-            return;
-        }
-        page.focus = PageFocus::Pane;
-        if page.pane_tab == PagePaneTab::Achievements {
-            page.sync_ach_cache();
-        }
-        if page.pane_tab == PagePaneTab::Overview {
-            page.overview_focus = if shots > 0 {
-                OverviewFocus::Screenshots
-            } else {
-                OverviewFocus::Related
-            };
-        }
-        cx.notify();
-    }
+fn next_in(zones: &[HeroZone], current: HeroZone) -> Option<HeroZone> {
+    let pos = zones.iter().position(|z| *z == current)?;
+    zones.get(pos + 1).copied()
+}
 
-    pub(super) fn page_pane_input(
-        &mut self,
-        input: crate::gamepad::GamepadInput,
-        game: &Arc<GameInfo>,
-        cx: &mut Context<Self>,
-    ) {
-        use crate::gamepad::GamepadInput;
-        let Some(tab) = self.page.as_ref().map(|p| p.pane_tab) else {
-            return;
-        };
-        if input == GamepadInput::Back {
-            if let Some(page) = &mut self.page {
-                page.focus = PageFocus::Dock;
-            }
-            cx.notify();
-            return;
-        }
-        match tab {
-            PagePaneTab::Overview => {
-                let shots = page::overview_screenshots(game).len();
-                let mut open_related: Option<GameId> = None;
-                if let Some(page) = &mut self.page {
-                    let rel_len = page.extras.related.len();
-                    match page.overview_focus {
-                        OverviewFocus::Screenshots => match input {
-                            GamepadInput::Left => {
-                                if page.screenshot_ix == 0 {
-                                    page.focus = PageFocus::Dock;
-                                } else {
-                                    page.screenshot_ix -= 1;
-                                }
-                            }
-                            GamepadInput::Right if shots > 0 => {
-                                page.screenshot_ix = (page.screenshot_ix + 1).min(shots - 1);
-                            }
-                            GamepadInput::Down if rel_len > 0 => {
-                                page.overview_focus = OverviewFocus::Related;
-                                page.related_ix = page.related_ix.min(rel_len - 1);
-                            }
-                            GamepadInput::Confirm if shots > 0 => {
-                                page.screenshot_lightbox = Some(page.screenshot_ix.min(shots - 1));
-                            }
-                            _ => {}
-                        },
-                        OverviewFocus::Related => match input {
-                            GamepadInput::Left => {
-                                if page.related_ix == 0 {
-                                    page.focus = PageFocus::Dock;
-                                } else {
-                                    page.related_ix -= 1;
-                                }
-                            }
-                            GamepadInput::Right if rel_len > 0 => {
-                                page.related_ix = (page.related_ix + 1).min(rel_len - 1);
-                            }
-                            GamepadInput::Up if shots > 0 => {
-                                page.overview_focus = OverviewFocus::Screenshots;
-                                page.screenshot_ix = page.screenshot_ix.min(shots - 1);
-                            }
-                            GamepadInput::Search => {
-                                page.cycle_ach_sort();
-                            }
-                            GamepadInput::Confirm => {
-                                if let Some(rel) = page.extras.related.get(page.related_ix) {
-                                    open_related = Some(rel.game.id());
-                                }
-                            }
-                            _ => {}
-                        },
-                    }
-                }
-                if let Some(target_id) = open_related {
-                    self.open_page(target_id, cx);
-                    return;
-                }
-            }
-            PagePaneTab::Achievements => {
-                if let Some(page) = &mut self.page {
-                    page.sync_ach_cache();
-                    let len = page.ach_cache.item_len();
-                    match input {
-                        GamepadInput::Left => match page.ach_filter.step(-1) {
-                            Some(prev) => page.set_ach_filter(prev),
-                            None => page.focus = PageFocus::Dock,
-                        },
-                        GamepadInput::Right => {
-                            if let Some(next) = page.ach_filter.step(1) {
-                                page.set_ach_filter(next);
-                            }
-                        }
-                        GamepadInput::Up if len > 0 => {
-                            page.ach_ix = page.ach_ix.saturating_sub(1);
-                            page.scroll_to_ach();
-                        }
-                        GamepadInput::Down if len > 0 => {
-                            page.ach_ix = (page.ach_ix + 1).min(len - 1);
-                            page.scroll_to_ach();
-                        }
-                        GamepadInput::Search => {
-                            page.cycle_ach_sort();
-                        }
-                        GamepadInput::Confirm => {
-                            if let Some(ach) = page.ach_cache.achievement_at(
-                                page.ach_ix,
-                                page.extras.achievement_list.as_deref().map(Vec::as_slice),
-                            ) && !ach.visible
-                                && !ach.is_unlocked()
-                            {
-                                let key = ach.id.clone();
-                                if !page.ach_revealed.remove(&key) {
-                                    page.ach_revealed.insert(key);
-                                }
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            PagePaneTab::Compatibility | PagePaneTab::Details => {
-                if input == GamepadInput::Left
-                    && let Some(page) = &mut self.page
-                {
-                    page.focus = PageFocus::Dock;
-                }
-            }
-        }
-        cx.notify();
+fn prev_in(zones: &[HeroZone], current: HeroZone) -> Option<HeroZone> {
+    let pos = zones.iter().position(|z| *z == current)?;
+    pos.checked_sub(1).and_then(|i| zones.get(i).copied())
+}
+
+/// Target vertical scroll fraction (`0.0` top .. `1.0` bottom) for each Hero
+/// zone when navigating via controller/keyboard.
+pub(crate) fn hero_scroll_fraction(zone: HeroZone) -> f32 {
+    match zone {
+        HeroZone::ActionBar | HeroZone::Screenshots | HeroZone::AchievementsCard => 0.0,
+        HeroZone::About => 0.45,
+        HeroZone::NewsCard => 0.78,
+        HeroZone::Related | HeroZone::Details => 1.0,
     }
+}
+
+fn sync_hero_scroll_for_zone(scroll: &ScrollHandle, zone: HeroZone) {
+    let max_y = f32::from(scroll.max_offset().y).max(0.0);
+    let target_y = -(max_y * hero_scroll_fraction(zone)).clamp(0.0, max_y);
+    scroll.set_offset(gpui_kit::point(px(0.0), px(target_y)));
 }

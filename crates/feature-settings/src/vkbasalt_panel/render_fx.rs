@@ -434,6 +434,7 @@ impl VkBasaltPanel {
             .unwrap_or(&[]);
         let entity_toggle = cx.entity();
         let entity_install = cx.entity();
+        let entity_uninstall = cx.entity();
         let packs = shader_packs_disclosure(
             "vkb",
             t("settings.postfx.packs.shared_title"),
@@ -452,6 +453,9 @@ impl VkBasaltPanel {
             },
             move |pack_id, window, cx| {
                 entity_install.update(cx, |this, cx| this.install_pack(pack_id, window, cx));
+            },
+            move |pack_id, window, cx| {
+                entity_uninstall.update(cx, |this, cx| this.uninstall_pack(pack_id, window, cx));
             },
             cx,
         );

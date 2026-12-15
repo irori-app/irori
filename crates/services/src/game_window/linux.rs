@@ -83,10 +83,8 @@ fn pick_kwin_window_match<'a>(
         .map(|(match_id, _)| match_id.as_str())
 }
 
-/// Locate a window belonging to `pids` on KDE Plasma (KWin Wayland/X11) via
-/// `org.kde.KWin /WindowsRunner` + `/KWin::getWindowInfo`, then run `action`
-/// (`""` to activate/raise, `"minimize"` to minimize).
-async fn kwin_window_action(pids: &HashSet<u32>, action: &str) -> Result<Option<bool>> {
+/// Locate the KWin `/WindowsRunner` match id belonging to `pids` on KDE Plasma.
+async fn kwin_find_window_match(pids: &HashSet<u32>) -> Result<Option<Option<String>>> {
     use ashpd::zbus::zvariant::OwnedValue;
     use ashpd::zbus::{Connection, Proxy};
 
@@ -138,11 +136,118 @@ async fn kwin_window_action(pids: &HashSet<u32>, action: &str) -> Result<Option<
             candidates.push((match_id, pid));
         }
     }
-    let Some(match_id) = pick_kwin_window_match(&candidates, pids) else {
+    Ok(Some(
+        pick_kwin_window_match(&candidates, pids).map(str::to_string),
+    ))
+}
+
+/// Activate/raise a window belonging to `pids` on KDE Plasma (KWin Wayland/X11)
+/// via `org.kde.KWin /WindowsRunner`.
+async fn kwin_activate_window(pids: &HashSet<u32>) -> Result<Option<bool>> {
+    use ashpd::zbus::{Connection, Proxy};
+
+    let Some(found) = kwin_find_window_match(pids).await? else {
+        return Ok(None);
+    };
+    let Some(match_id) = found else {
         return Ok(Some(false));
     };
-    runner.call::<_, _, ()>("Run", &(match_id, action)).await?;
+    let Ok(session) = Connection::session().await else {
+        return Ok(None);
+    };
+    let Ok(runner) = Proxy::new(
+        &session,
+        "org.kde.KWin",
+        "/WindowsRunner",
+        "org.kde.krunner1",
+    )
+    .await
+    else {
+        return Ok(None);
+    };
+    runner
+        .call::<_, _, ()>("Run", &(match_id.as_str(), ""))
+        .await?;
     Ok(Some(true))
+}
+
+/// Minimize a window belonging to `pids` (and optional KWin `uuid`) on KDE
+/// Plasma 6 Wayland via `org.kde.KWin /Scripting`, because `/WindowsRunner`
+/// exposes no minimize action and calling `Run(..., "minimize")` activates the
+/// game window instead.
+async fn kwin_minimize_via_scripting(
+    pids: &HashSet<u32>,
+    uuid: Option<&str>,
+) -> Result<Option<bool>> {
+    use ashpd::zbus::{Connection, Proxy};
+
+    let Ok(session) = Connection::session().await else {
+        return Ok(None);
+    };
+    let Ok(scripting) = Proxy::new(
+        &session,
+        "org.kde.KWin",
+        "/Scripting",
+        "org.kde.kwin.Scripting",
+    )
+    .await
+    else {
+        return Ok(None);
+    };
+
+    let pid_list = pids
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    let safe_uuid = uuid
+        .filter(|u| {
+            u.chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '{' | '}' | '-'))
+        })
+        .unwrap_or("");
+    let script_body = format!(
+        "(function(){{var u=\"{safe_uuid}\";var p=[{pid_list}];\
+         var ws=typeof workspace.windowList===\"function\"?workspace.windowList():workspace.clientList();\
+         for(var i=0;i<ws.length;i++){{var w=ws[i];if(!w)continue;\
+         if((u&&w.internalId&&w.internalId.toString()===u)||p.indexOf(w.pid)!==-1){{w.minimized=true;}}}}\
+         }})();"
+    );
+    let plugin_name = format!("irori_min_{}", std::process::id());
+    let script_path = std::env::temp_dir().join(format!("{plugin_name}.js"));
+    if std::fs::write(&script_path, script_body).is_err() {
+        return Ok(None);
+    }
+    let path_str = script_path.to_string_lossy().into_owned();
+    let _ = scripting
+        .call::<_, _, bool>("unloadScript", &(plugin_name.as_str(),))
+        .await;
+    let loaded = scripting
+        .call::<_, _, i32>("loadScript", &(path_str.as_str(), plugin_name.as_str()))
+        .await;
+    let ran = match loaded {
+        Ok(id) if id >= 0 => {
+            let obj_path = format!("/Scripting/Script{id}");
+            let ok = match Proxy::new(
+                &session,
+                "org.kde.KWin",
+                obj_path.as_str(),
+                "org.kde.kwin.Script",
+            )
+            .await
+            {
+                Ok(script) => script.call::<_, _, ()>("run", &()).await.is_ok(),
+                Err(_) => false,
+            };
+            let _ = scripting
+                .call::<_, _, bool>("unloadScript", &(plugin_name.as_str(),))
+                .await;
+            ok
+        }
+        _ => false,
+    };
+    let _ = std::fs::remove_file(&script_path);
+    Ok(Some(ran))
 }
 
 fn find_x11_window(
@@ -257,7 +362,7 @@ pub(super) async fn raise(game: GameProcess) -> Result<Raised> {
     }
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
     let mut kwin_supported = false;
-    if let Ok(Some(found)) = kwin_window_action(&pids, "").await {
+    if let Ok(Some(found)) = kwin_activate_window(&pids).await {
         if found {
             return Ok(Raised::Raised);
         }
@@ -302,11 +407,14 @@ pub(super) async fn minimize(game: GameProcess) -> Result<Minimized> {
     }
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
     let mut kwin_supported = false;
-    if let Ok(Some(found)) = kwin_window_action(&pids, "minimize").await {
-        if found {
-            return Ok(Minimized::Minimized);
-        }
+    if let Ok(Some(found_match)) = kwin_find_window_match(&pids).await {
         kwin_supported = true;
+        if let Some(match_id) = found_match {
+            let uuid = match_id.strip_prefix("0_");
+            if let Ok(Some(true)) = kwin_minimize_via_scripting(&pids, uuid).await {
+                return Ok(Minimized::Minimized);
+            }
+        }
     }
     if std::env::var_os("DISPLAY").is_some() {
         let min = irori_core::task::spawn_blocking(move || minimize_x11(&pids))

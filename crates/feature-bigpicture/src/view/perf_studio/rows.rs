@@ -5,7 +5,10 @@ use irori_core::{HudOrientation, HudPosition, HudPreset, HudVsync};
 use irori_ui::i18n::{t, t_args};
 
 use super::actions::PerfSnapshot;
-use super::{OptiFsr4Mode, PerfRow, PerfScope, PerfTab, active_frame_gen_method, active_opti_fsr4};
+use super::{
+    OptiFsr4Mode, PerfRow, PerfScope, PerfTab, active_frame_gen_method, active_opti_fsr4,
+    has_gamescope_bin, has_mangohud_bin,
+};
 use crate::view::BigPictureView;
 
 /// Value presentation of a single row in the Studio's left control list.
@@ -65,10 +68,30 @@ impl BigPictureView {
                     installed: false,
                 },
             ),
-            PerfRow::HudEnabled => (
-                t("bigpicture.perf.hud"),
-                RowControl::Toggle(snap.hud_enabled),
-            ),
+            PerfRow::HudEnabled => {
+                let ctrl = if !cfg!(target_os = "linux") || has_mangohud_bin() || snap.hud_enabled {
+                    RowControl::Toggle(snap.hud_enabled)
+                } else {
+                    RowControl::DisabledToggle {
+                        on: false,
+                        reason: t("bigpicture.perf.mangohud_missing"),
+                    }
+                };
+                (t("bigpicture.perf.hud"), ctrl)
+            }
+            PerfRow::HudCustomize => {
+                let count = super::hud_customizer::active_hud_metric_count(p);
+                (
+                    t("bigpicture.perf.customize_hud"),
+                    RowControl::Action {
+                        label: irori_ui::i18n::t_args(
+                            "bigpicture.perf.hud_metric_count",
+                            &[("count", &count.to_string())],
+                        ),
+                        installed: false,
+                    },
+                )
+            }
             PerfRow::HudPreset => {
                 let name = t(match p.preset {
                     HudPreset::MinimalFps => "bigpicture.quick.hud_minimal",
@@ -122,6 +145,16 @@ impl BigPictureView {
                         Some(fps) => format!("{fps} FPS").into(),
                         None => t("bigpicture.quick.fps_uncapped"),
                     },
+                    fill: None,
+                },
+            ),
+            PerfRow::FpsLimitMethod => (
+                t("bigpicture.perf.fps_method"),
+                RowControl::Stepper {
+                    label: t(match p.fps_limit_method {
+                        irori_core::FpsLimitMethod::Early => "bigpicture.perf.fps_method_early",
+                        irori_core::FpsLimitMethod::Late => "bigpicture.perf.fps_method_late",
+                    }),
                     fill: None,
                 },
             ),
@@ -291,7 +324,19 @@ impl BigPictureView {
                 RowControl::Toggle(snap.afmf.hud_detect),
             ),
             PerfRow::VkBasaltEnabled => {
-                ("vkBasalt".into(), RowControl::Toggle(snap.vkbasalt.enabled))
+                let available = self
+                    .perf_studio
+                    .as_ref()
+                    .is_some_and(|s| s.vkbasalt_status.availability.available);
+                let ctrl = if available || snap.vkbasalt.enabled {
+                    RowControl::Toggle(snap.vkbasalt.enabled)
+                } else {
+                    RowControl::DisabledToggle {
+                        on: false,
+                        reason: t("bigpicture.perf.vkbasalt_missing"),
+                    }
+                };
+                ("vkBasalt".into(), ctrl)
             }
             PerfRow::VkCas => (
                 t("bigpicture.perf.vk_cas"),
@@ -342,10 +387,45 @@ impl BigPictureView {
                 let active = snap.vkbasalt.effects.iter().any(|e| e == name);
                 (name.clone().into(), RowControl::Toggle(active))
             }
-            PerfRow::GamescopeEnabled => (
-                "Gamescope".into(),
-                RowControl::Toggle(snap.gamescope.is_enabled()),
-            ),
+            PerfRow::GamescopeEnabled => {
+                let on = snap.gamescope.is_enabled();
+                let ctrl = if !cfg!(target_os = "linux") || has_gamescope_bin() || on {
+                    RowControl::Toggle(on)
+                } else {
+                    RowControl::DisabledToggle {
+                        on: false,
+                        reason: t("bigpicture.perf.gamescope_missing"),
+                    }
+                };
+                ("Gamescope".into(), ctrl)
+            }
+            PerfRow::OptiInstall => {
+                let st = self.perf_studio.as_ref();
+                let installed = st.is_some_and(|s| s.optiscaler_installed == Some(true));
+                let enabled = st.is_some_and(|s| s.optiscaler_enabled == Some(true));
+                let version = st.and_then(|s| s.optiscaler_version.clone());
+                let manual = st.is_some_and(|s| {
+                    s.optiscaler_unmanaged == Some(irori_services::ExistingDllKind::Optiscaler)
+                });
+                let label = if installed {
+                    if enabled {
+                        version.unwrap_or_else(|| t("bigpicture.perf.installed"))
+                    } else {
+                        t("bigpicture.toggle.off")
+                    }
+                } else if manual {
+                    t("bigpicture.perf.opti_manual")
+                } else {
+                    t("bigpicture.perf.install")
+                };
+                (
+                    "OptiScaler".into(),
+                    RowControl::Action {
+                        label,
+                        installed: installed && enabled,
+                    },
+                )
+            }
             PerfRow::GamescopeUpscale => {
                 let label = if !snap.gamescope.enable_upscaling
                     || snap.gamescope.upscale_method.trim().is_empty()
@@ -381,6 +461,21 @@ impl BigPictureView {
                     RowControl::Stepper { label, fill: None },
                 )
             }
+            PerfRow::OptiProxyDll => {
+                let label = if snap.optiscaler.proxy_dll.trim().is_empty() {
+                    SharedString::new_static("dxgi.dll")
+                } else {
+                    SharedString::from(snap.optiscaler.proxy_dll.clone())
+                };
+                (
+                    t("bigpicture.perf.opti_proxy_dll"),
+                    RowControl::Stepper { label, fill: None },
+                )
+            }
+            PerfRow::OptiPatcher => (
+                t("bigpicture.perf.opti_patcher"),
+                RowControl::Toggle(snap.optiscaler.enable_optipatcher),
+            ),
             PerfRow::OptiDx12Upscaler => (
                 t("bigpicture.perf.opti_dx12"),
                 RowControl::Stepper {
@@ -400,11 +495,13 @@ impl BigPictureView {
                     snap.fsr4_upgrade,
                     snap.fsr4_rdna3_upgrade,
                     snap.optiscaler.force_fsr4_i8,
+                    snap.optiscaler.fsr4_gpu_mode,
                 );
                 let label = match mode {
                     OptiFsr4Mode::Off => t("bigpicture.toggle.off"),
                     OptiFsr4Mode::Rdna4 => SharedString::from("RDNA 4 (FP8)"),
                     OptiFsr4Mode::Rdna23 => SharedString::from("RDNA 2/3 (INT8)"),
+                    OptiFsr4Mode::Int8Lite => SharedString::from("INT8 Lite"),
                 };
                 ("FSR 4".into(), RowControl::Stepper { label, fill: None })
             }
@@ -434,6 +531,13 @@ impl BigPictureView {
                     fill: None,
                 },
             ),
+            PerfRow::OptiLowLatency => (
+                t("bigpicture.perf.opti_low_latency"),
+                RowControl::Stepper {
+                    label: low_latency_label(&snap.optiscaler.low_latency_output),
+                    fill: None,
+                },
+            ),
             PerfRow::OptiLatencyFlex => (
                 "LatencyFlex".into(),
                 RowControl::Stepper {
@@ -447,12 +551,44 @@ impl BigPictureView {
                     fill: None,
                 },
             ),
+            PerfRow::OptiSpoofDxgi => (
+                t("bigpicture.perf.opti_spoof_dxgi"),
+                RowControl::Stepper {
+                    label: spoof_label(snap.optiscaler.spoof_dxgi),
+                    fill: None,
+                },
+            ),
+            PerfRow::OptiSpoofStreamline => (
+                t("bigpicture.perf.opti_spoof_streamline"),
+                RowControl::Stepper {
+                    label: spoof_label(snap.optiscaler.streamline_spoofing),
+                    fill: None,
+                },
+            ),
+            PerfRow::OptiFgInput => (
+                t("bigpicture.perf.opti_fg_input"),
+                RowControl::Stepper {
+                    label: fg_input_label(&snap.optiscaler.fg_input),
+                    fill: None,
+                },
+            ),
+            PerfRow::OptiFgOutput => (
+                t("bigpicture.perf.opti_fg_output"),
+                RowControl::Stepper {
+                    label: fg_output_label(&snap.optiscaler.fg_output),
+                    fill: None,
+                },
+            ),
+            PerfRow::OptiMlfgRdna3 => (
+                t("bigpicture.perf.opti_mlfg_rdna3"),
+                RowControl::Toggle(snap.optiscaler.force_mlfg_rdna3),
+            ),
             PerfRow::GameMode => {
                 let available = self
                     .perf_studio
                     .as_ref()
                     .is_some_and(|s| s.gamemode_available);
-                let ctrl = if available || snap.game_mode {
+                let ctrl = if !cfg!(target_os = "linux") || available || snap.game_mode {
                     RowControl::Toggle(snap.game_mode)
                 } else {
                     RowControl::DisabledToggle {
@@ -535,6 +671,45 @@ pub(crate) fn upscaler_label(raw: &str) -> SharedString {
         "fsr22" => SharedString::from("FSR 2.2"),
         "fsr31" => SharedString::from("FSR 3.1"),
         "dlss" => SharedString::from("DLSS"),
+        _ => t("bigpicture.perf.auto"),
+    }
+}
+
+pub(crate) fn low_latency_label(raw: &str) -> SharedString {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "antilagvk" | "anti_lag_vk" | "5" => SharedString::from("Anti-Lag Vk"),
+        "antilag2" | "anti_lag_2" | "3" => SharedString::from("Anti-Lag 2"),
+        "latencyflex" | "lfx" | "2" => SharedString::from("LatencyFlex"),
+        "xell" | "4" => SharedString::from("XeLL"),
+        _ => t("bigpicture.perf.auto"),
+    }
+}
+
+pub(crate) fn spoof_label(val: Option<bool>) -> SharedString {
+    match val {
+        None => t("bigpicture.perf.auto"),
+        Some(true) => t("bigpicture.toggle.on"),
+        Some(false) => t("bigpicture.toggle.off"),
+    }
+}
+
+pub(crate) fn fg_input_label(raw: &str) -> SharedString {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "nofg" => t("bigpicture.perf.opti_no_fg"),
+        "dlssg" => SharedString::from("DLSS-G"),
+        "fsrfg" => SharedString::from("FSR FG"),
+        "xefg" => SharedString::from("XeFG"),
+        "nukems" => SharedString::from("Nukems"),
+        _ => t("bigpicture.perf.auto"),
+    }
+}
+
+pub(crate) fn fg_output_label(raw: &str) -> SharedString {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "nofg" => t("bigpicture.perf.opti_no_fg"),
+        "optifg" => SharedString::from("OptiFG"),
+        "fsrfg" => SharedString::from("FSR FG"),
+        "nukems" => SharedString::from("Nukems"),
         _ => t("bigpicture.perf.auto"),
     }
 }

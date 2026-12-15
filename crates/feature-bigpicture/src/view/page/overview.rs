@@ -1,6 +1,10 @@
-//! Enriched Overview tab for the Big Picture Game Page: KPI tiles, 3-milestone
-//! HowLongToBeat progress bar, navigable screenshot strip + full-screen
-//! lightbox, About card, and "More like this" library recommendations.
+//! Hero Game Page lower scrollable canvas: 2-column (or 1-column on narrow
+//! displays) layout with real gameplay screenshots, expandable About + Steam
+//! tags, Latest news & patch notes summary card, "More like this", clickable
+//! Achievements card, 3-segment HowLongToBeat bar, unified Details &
+//! Compatibility block, and full-height borderless screenshot lightbox.
+
+mod cards;
 
 use std::sync::Arc;
 
@@ -10,31 +14,35 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, px,
-    relative, rems,
+    rems,
 };
-use irori_core::GameInfo;
+use irori_core::{ExtraInfo, GameInfo};
+use irori_services::NewsKind;
 use irori_services::related::RelatedReason;
 use irori_ui::components::{ArtImage, GameCover, art_image, art_loading, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
+use irori_ui::rich_text::prepare_steam_news_cached;
 
-use super::preview::{card_box, col, kpi_tile, preview_art, quick_facts, raw_install_size, trunc};
+use super::PageLayout;
+use super::header::genres;
+use super::preview::{card_box, col, trunc};
 use crate::layout::Metrics;
 use crate::model::GameState;
 use crate::text;
-use crate::view::page::HltbSummary;
-use crate::view::page::header::genres;
-use crate::view::{BigPictureView, Colors, OverviewFocus, PageFocus};
+use crate::view::{BigPictureView, Colors, HeroZone, NewsFilter, NewsFocus, PageView};
 
-/// Maximum screenshots shown inline in the Overview strip (lightbox can browse up to 8).
+/// Maximum screenshots shown inline in the Hero strip (lightbox browses up to 8).
 const STRIP_SHOTS: usize = 4;
 const MAX_SHOTS: usize = 8;
 
-/// Landscape media URLs for the Overview screenshot strip & lightbox.
-pub(crate) fn overview_screenshots(game: &GameInfo) -> Vec<String> {
-    let mut shots: Vec<String> = game
-        .extra
-        .as_ref()
+/// Real gameplay screenshot URLs loaded from store `ExtraInfo` (never falls
+/// back to hero art or wide cover banners).
+pub(crate) fn overview_screenshots(game: &GameInfo, extra: Option<&ExtraInfo>) -> Vec<String> {
+    let source = extra
+        .filter(|e| !e.screenshots.is_empty())
+        .or(game.extra.as_ref());
+    source
         .map(|e| {
             e.screenshots
                 .iter()
@@ -43,296 +51,106 @@ pub(crate) fn overview_screenshots(game: &GameInfo) -> Vec<String> {
                 .cloned()
                 .collect()
         })
-        .unwrap_or_default();
-    if shots.is_empty()
-        && let Some(art) = preview_art(game)
-    {
-        shots.push(art.to_string());
-    }
-    shots
+        .unwrap_or_default()
 }
 
-fn fmt_hours(hours: f32) -> String {
-    if hours >= 10.0 || (hours - hours.round()).abs() < 0.05 {
-        format!("{} h", hours.round() as u32)
-    } else {
-        format!("{hours:.1} h")
-    }
-}
-
-fn hltb_card(hltb: HltbSummary, played_minutes: u64, c: Colors) -> Option<AnyElement> {
-    let values =
-        [hltb.main, hltb.main_extra, hltb.completionist].map(|v| v.unwrap_or(0.0).max(0.0));
-    let total = values.iter().copied().fold(0.0_f32, f32::max);
-    if total <= 0.0 {
-        return None;
-    }
-    let played = played_minutes as f32 / 60.0;
-    let clamped = played.min(total);
-    let colors = [c.blue, c.primary, c.green];
-    let labels = [
-        "bigpicture.page.hltb_main_short",
-        "bigpicture.page.hltb_extra",
-        "bigpicture.page.hltb_complete",
-    ];
-    let dark = c.background.l < 0.5;
-    let dim_alpha = if dark { 0.24 } else { 0.26 };
-
-    let mut seg_start = 0.0_f32;
-    let mut segments: Vec<AnyElement> = Vec::new();
-    for (value, color) in values.into_iter().zip(colors) {
-        if value > seg_start {
-            let span = value - seg_start;
-            let width_frac = span / total;
-            let fill_frac = ((clamped - seg_start) / span).clamp(0.0, 1.0);
-            let seg = div()
-                .relative()
-                .h_full()
-                .w(relative(width_frac))
-                .rounded(px(2.0))
-                .overflow_hidden()
-                .child(div().absolute().inset_0().bg(color.opacity(dim_alpha)))
-                .when(fill_frac > 0.0, |d| {
-                    d.child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .bottom_0()
-                            .left_0()
-                            .w(relative(fill_frac))
-                            .rounded(px(2.0))
-                            .bg(color),
-                    )
-                });
-            segments.push(seg.into_any_element());
-            seg_start = value;
-        }
-    }
-
-    let thumb = (played > 0.0).then(|| {
-        let pct = (clamped / total).clamp(0.02, 0.98);
-        div()
-            .absolute()
-            .top(px(-2.0))
-            .left(relative(pct))
-            .ml(px(-6.0))
-            .size(px(12.0))
-            .rounded_full()
-            .bg(c.foreground)
-            .border_2()
-            .border_color(c.popover)
-    });
-
-    let progress_badge: Option<SharedString> = if played <= 0.0 {
-        None
-    } else if played >= total {
-        Some(SharedString::from(format!("100%+ · {}", fmt_hours(played))))
-    } else {
-        values
+/// Plain-text synopsis preferring freshly loaded `ExtraInfo` over static game fields.
+pub(crate) fn hero_description(game: &GameInfo, extra: Option<&ExtraInfo>) -> Option<String> {
+    let from_extra = extra.and_then(|e| {
+        [e.short_description.as_deref(), e.description.as_deref()]
             .into_iter()
-            .find(|&target| target > 0.0 && played < target)
-            .map(|target| {
-                let pct = ((played / target) * 100.0).round().clamp(0.0, 99.0) as u32;
-                SharedString::from(format!(
-                    "{} / {} · {pct}%",
-                    fmt_hours(played),
-                    fmt_hours(target)
-                ))
-            })
-    };
-
-    let milestones: Vec<AnyElement> = labels
-        .iter()
-        .zip(values)
-        .zip(colors)
-        .filter(|((_, v), _)| *v > 0.0)
-        .map(|((key, val), color)| {
-            let done = played >= val;
-            h_flex()
-                .flex_1()
-                .min_w_0()
-                .items_center()
-                .gap_1p5()
-                .px_2p5()
-                .py_1()
-                .rounded(rems(0.55))
-                .bg(c.foreground.opacity(if dark { 0.06 } else { 0.05 }))
-                .border_1()
-                .border_color(if done {
-                    c.green.opacity(0.45)
-                } else {
-                    c.foreground.opacity(0.08)
-                })
-                .child(if done {
-                    Icon::new(IconName::Check)
-                        .xsmall()
-                        .flex_shrink_0()
-                        .text_color(c.green)
-                        .into_any_element()
-                } else {
-                    div()
-                        .size(px(7.0))
-                        .flex_shrink_0()
-                        .rounded_full()
-                        .bg(color)
-                        .into_any_element()
-                })
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .text_xs()
-                        .font_bold()
-                        .text_color(if done { c.green } else { c.foreground })
-                        .child(fmt_hours(val)),
-                )
-                .child(trunc(t(key)).text_xs().text_color(c.muted_foreground))
-                .into_any_element()
-        })
-        .collect();
-
-    Some(
-        card_box(c)
-            .p_3p5()
-            .gap_2p5()
-            .child(
-                h_flex()
-                    .w_full()
-                    .justify_between()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        h_flex()
-                            .gap_1p5()
-                            .items_center()
-                            .text_xs()
-                            .font_bold()
-                            .text_color(c.muted_foreground)
-                            .child(
-                                Icon::new(IconName::Hourglass)
-                                    .xsmall()
-                                    .text_color(c.primary),
-                            )
-                            .child(SharedString::new_static("HOWLONGTOBEAT")),
-                    )
-                    .when_some(progress_badge, |d, text| {
-                        d.child(
-                            div()
-                                .px_2()
-                                .py_0p5()
-                                .rounded_full()
-                                .bg(c.primary.opacity(0.16))
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(c.primary)
-                                .child(text),
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .relative()
-                    .w_full()
-                    .h(px(8.0))
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .h_full()
-                            .gap(px(2.0))
-                            .rounded_full()
-                            .overflow_hidden()
-                            .bg(c.foreground.opacity(0.10))
-                            .children(segments),
-                    )
-                    .children(thumb),
-            )
-            .child(h_flex().w_full().gap_2().children(milestones))
-            .into_any_element(),
-    )
+            .flatten()
+            .map(text::plain_text)
+            .find(|s| !s.is_empty())
+    });
+    from_extra
+        .or_else(|| text::description(game))
+        .filter(|d| !d.trim().eq_ignore_ascii_case(game.title.trim()))
 }
+
+/// Up to 6 top Steam tags for `game`, falling back to store genres.
+pub(crate) fn hero_tags(
+    game: &GameInfo,
+    extra: Option<&ExtraInfo>,
+    store_tags: &[Arc<str>],
+) -> Vec<SharedString> {
+    if !store_tags.is_empty() {
+        return store_tags
+            .iter()
+            .filter(|t| !t.trim().is_empty())
+            .take(6)
+            .map(|t| SharedString::from(t.to_string()))
+            .collect();
+    }
+    genres(game, extra)
+        .iter()
+        .filter(|g| !g.trim().is_empty())
+        .take(6)
+        .map(|g| SharedString::from(g.clone()))
+        .collect()
+}
+
+pub(crate) fn format_news_timestamp(ts: u64) -> SharedString {
+    let Ok(secs) = i64::try_from(ts) else {
+        return SharedString::new_static("");
+    };
+    let Some(dt) = chrono::DateTime::from_timestamp(secs, 0) else {
+        return SharedString::new_static("");
+    };
+    let local = dt.with_timezone(&chrono::Local).date_naive();
+    text::relative_day(local, chrono::Local::now().date_naive())
+}
+
+use cards::hltb_card;
 
 impl BigPictureView {
-    pub(super) fn render_overview_tab(
+    pub(super) fn render_hero_lower(
         &self,
         game: &Arc<GameInfo>,
-        state: GameState,
+        _state: GameState,
         c: Colors,
         m: Metrics,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let library = models(cx).library.read(cx);
-        let id = game.id();
-        let minutes = library.playtime_minutes(&id);
-        let playtime = if minutes > 0 {
-            text::playtime(minutes)
-        } else {
-            t("bigpicture.info.never_played")
-        };
-        let last_played = library
-            .last_played(&id)
-            .and_then(text::last_played)
-            .unwrap_or_else(|| t("bigpicture.info.never_played"));
-        let size_label = t(if state.installed {
-            "bigpicture.page.install_size"
-        } else {
-            "bigpicture.chip.status"
-        });
-        let size_val = raw_install_size(game).map(Into::into).unwrap_or_else(|| {
-            t(if state.installed {
-                "bigpicture.state.installed"
-            } else {
-                "bigpicture.state.not_installed"
-            })
-        });
-
-        let kpis = h_flex()
-            .w_full()
-            .min_w_0()
-            .gap_3()
-            .child(kpi_tile(
-                IconName::Clock,
-                t("bigpicture.details.playtime"),
-                playtime,
-                c,
-            ))
-            .child(kpi_tile(
-                IconName::CalendarClock,
-                t("bigpicture.details.last_played"),
-                last_played,
-                c,
-            ))
-            .child(kpi_tile(IconName::HardDrive, size_label, size_val, c));
-
         let page_ref = self.page.as_ref();
-        let in_pane =
-            page_ref.is_some_and(|p| p.focus == PageFocus::Pane) && self.overlay.is_none();
-        let hltb_el = page_ref
-            .and_then(|p| p.extras.hltb)
-            .and_then(|h| hltb_card(h, minutes, c));
+        let active_hero =
+            self.overlay.is_none() && page_ref.is_some_and(|p| p.view == PageView::Hero);
+        let zone = page_ref.map_or(HeroZone::ActionBar, |p| p.zone);
+        let extra = page_ref.and_then(|p| p.extras.extra.as_ref());
 
-        let shots = overview_screenshots(game);
-        let shot_focus_active =
-            in_pane && page_ref.is_some_and(|p| p.overview_focus == OverviewFocus::Screenshots);
+        let (minutes, tags) = {
+            let library = models(cx).library.read(cx);
+            let id = game.id();
+            let store_tags = library.snapshot.store_tags(game);
+            (
+                library.playtime_minutes(&id),
+                hero_tags(game, extra, store_tags),
+            )
+        };
+
+        // 1. Real gameplay screenshots strip.
+        let shots = overview_screenshots(game, extra);
+        let shot_focus = active_hero && zone == HeroZone::Screenshots;
         let active_shot = page_ref.map_or(0, |p| p.screenshot_ix);
-
         let shots_strip = (!shots.is_empty()).then(|| {
             let shown = shots.len().min(STRIP_SHOTS);
-            let card_w = if shown == 1 { 20.0 } else { 13.5 };
+            let card_w = if shown == 1 { 22.0 } else { 15.0 };
             let card_h = card_w * 9.0 / 16.0;
             let width_px = physical_width(rems(card_w), window);
             let extra_count = shots.len().saturating_sub(STRIP_SHOTS);
             h_flex()
-                .id("bp-overview-shots")
+                .id("bp-hero-shots")
                 .w_full()
                 .min_w_0()
-                .gap_2p5()
+                .gap_3()
                 .children(
                     shots
                         .iter()
                         .take(STRIP_SHOTS)
                         .enumerate()
                         .filter_map(|(ix, url)| {
-                            let focused = shot_focus_active && ix == active_shot.min(shown - 1);
+                            let focused = shot_focus && ix == active_shot.min(shown - 1);
                             let inner: AnyElement = match art_image(url, width_px, false, cx) {
                                 ArtImage::Ready(img) => img
                                     .image_cache(&self.image_cache)
@@ -345,12 +163,12 @@ impl BigPictureView {
                             let show_more = ix + 1 == STRIP_SHOTS && extra_count > 0;
                             Some(
                                 div()
-                                    .id(SharedString::from(format!("bp-overview-shot-{ix}")))
+                                    .id(SharedString::from(format!("bp-hero-shot-{ix}")))
                                     .flex_1()
                                     .min_w_0()
                                     .h(rems(card_h))
                                     .relative()
-                                    .rounded(rems(0.75))
+                                    .rounded(rems(0.8))
                                     .overflow_hidden()
                                     .cursor_pointer()
                                     .bg(c.muted)
@@ -371,7 +189,7 @@ impl BigPictureView {
                                                 .px_2()
                                                 .py_0p5()
                                                 .rounded_full()
-                                                .bg(gpui_kit::black().opacity(0.72))
+                                                .bg(gpui_kit::black().opacity(0.75))
                                                 .text_xs()
                                                 .font_bold()
                                                 .text_color(gpui_kit::white())
@@ -380,8 +198,7 @@ impl BigPictureView {
                                     })
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         if let Some(page) = &mut this.page {
-                                            page.focus = PageFocus::Pane;
-                                            page.overview_focus = OverviewFocus::Screenshots;
+                                            page.zone = HeroZone::Screenshots;
                                             page.screenshot_ix = ix;
                                             page.screenshot_lightbox = Some(ix);
                                         }
@@ -394,104 +211,258 @@ impl BigPictureView {
                 )
         });
 
-        let clean_desc =
-            text::description(game).filter(|d| !d.trim().eq_ignore_ascii_case(game.title.trim()));
-        let g_tags = genres(game);
-        let facts = clean_desc.is_none().then(|| quick_facts(game));
-        let synopsis_body: AnyElement = match clean_desc {
-            Some(desc) => div()
-                .text_base()
-                .line_height(rems(1.5))
-                .line_clamp(if m.compact { 3 } else { 5 })
-                .text_color(c.foreground.opacity(0.90))
-                .child(desc)
-                .into_any_element(),
-            None => {
-                let fact_rows = facts.unwrap_or_default();
-                let n = fact_rows.len();
-                col()
-                    .gap_1()
-                    .children(fact_rows.into_iter().enumerate().map(|(ix, (k, v))| {
-                        h_flex()
-                            .w_full()
-                            .min_w_0()
-                            .justify_between()
-                            .gap_3()
-                            .py_1p5()
-                            .when(ix + 1 < n, |d| {
-                                d.border_b_1().border_color(c.foreground.opacity(0.07))
-                            })
-                            .child(
-                                trunc(k)
-                                    .flex_shrink_0()
-                                    .text_sm()
-                                    .text_color(c.muted_foreground),
-                            )
-                            .child(trunc(v).text_sm().font_semibold().text_color(c.foreground))
-                    }))
-                    .child(
-                        div()
-                            .pt_1p5()
-                            .text_xs()
-                            .text_color(c.muted_foreground.opacity(0.8))
-                            .child(t("bigpicture.page.no_description")),
-                    )
-                    .into_any_element()
-            }
-        };
-        let about_card = card_box(c)
-            .p_4()
-            .gap_2p5()
-            .child(
-                div()
-                    .text_xs()
-                    .font_bold()
-                    .text_color(c.muted_foreground)
-                    .child(SharedString::from(
-                        t("bigpicture.page.about").to_uppercase(),
-                    )),
-            )
-            .child(synopsis_body)
-            .when(!g_tags.is_empty(), |d| {
-                d.child(
+        // 2. Expandable "About this game" + up to 6 Steam tags (hidden if both absent).
+        let desc = hero_description(game, extra);
+        let about_expanded = page_ref.is_some_and(|p| p.about_expanded);
+        let about_focused = active_hero && zone == HeroZone::About;
+        let has_long_desc = desc.as_ref().is_some_and(|d| d.chars().count() > 210);
+        let about_card = (desc.is_some() || !tags.is_empty()).then(|| {
+            card_box(c)
+                .id("bp-hero-about")
+                .p_4()
+                .gap_3()
+                .cursor_pointer()
+                .border_2()
+                .border_color(if about_focused {
+                    c.primary
+                } else {
+                    c.foreground.opacity(0.10)
+                })
+                .when(about_focused, |d| d.shadow_lg())
+                .child(
                     h_flex()
-                        .flex_wrap()
-                        .gap_1p5()
-                        .children(g_tags.iter().take(6).map(|genre| {
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
                             div()
-                                .px_2p5()
-                                .py_0p5()
-                                .rounded_full()
-                                .bg(c.foreground.opacity(0.08))
-                                .border_1()
-                                .border_color(c.foreground.opacity(0.10))
+                                .text_xs()
+                                .font_bold()
+                                .text_color(c.muted_foreground)
+                                .child(SharedString::from(
+                                    t("bigpicture.page.about").to_uppercase(),
+                                )),
+                        )
+                        .when(has_long_desc, |d| {
+                            d.child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(c.primary)
+                                    .child(t(if about_expanded {
+                                        "bigpicture.page.show_less"
+                                    } else {
+                                        "bigpicture.page.show_more"
+                                    }))
+                                    .child(
+                                        Icon::new(if about_expanded {
+                                            IconName::ChevronUp
+                                        } else {
+                                            IconName::ChevronDown
+                                        })
+                                        .xsmall()
+                                        .text_color(c.primary),
+                                    ),
+                            )
+                        }),
+                )
+                .when_some(desc, |d, body| {
+                    let text_el = div()
+                        .text_base()
+                        .line_height(rems(1.55))
+                        .text_color(c.foreground.opacity(0.90))
+                        .when(!about_expanded, |t_div| {
+                            t_div.line_clamp(if m.compact { 3 } else { 4 })
+                        })
+                        .child(body);
+                    d.child(text_el)
+                })
+                .when(!tags.is_empty(), |d| {
+                    d.child(
+                        h_flex()
+                            .flex_wrap()
+                            .gap_1p5()
+                            .children(tags.into_iter().map(|tag| {
+                                div()
+                                    .px_2p5()
+                                    .py_0p5()
+                                    .rounded_full()
+                                    .bg(c.foreground.opacity(0.08))
+                                    .border_1()
+                                    .border_color(c.foreground.opacity(0.10))
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(c.foreground.opacity(0.80))
+                                    .child(tag)
+                            })),
+                    )
+                })
+                .on_click(cx.listener(|this, _, window, cx| {
+                    if let Some(page) = &mut this.page {
+                        page.zone = HeroZone::About;
+                        page.about_expanded = !page.about_expanded;
+                    }
+                    this.focus.focus(window, cx);
+                    cx.notify();
+                }))
+        });
+
+        // 3. Latest news & patch notes summary card.
+        let show_news = models(cx).settings.read(cx).app.news;
+        let news_card = show_news
+            .then(|| page_ref.and_then(|p| p.extras.news.as_ref()))
+            .flatten()
+            .filter(|res| !res.items.is_empty())
+            .and_then(|res| {
+                let first = res.items.first()?;
+                let older = res.items.len().saturating_sub(1);
+                let focused = active_hero && zone == HeroZone::NewsCard;
+                let (kind_label, kind_color) = match first.kind {
+                    NewsKind::PatchNotes => (t("bigpicture.news.patch_notes"), c.green),
+                    NewsKind::News => (t("bigpicture.news.announcement"), c.blue),
+                    NewsKind::Promo => (t("bigpicture.news.promo"), c.muted_foreground),
+                };
+                let date = format_news_timestamp(first.date);
+                let excerpt = prepare_steam_news_cached(&first.contents).excerpt.clone();
+                let more_label = if older > 0 {
+                    t_args(
+                        "bigpicture.news.older_posts",
+                        &[("count", &older.to_string())],
+                    )
+                } else {
+                    t("bigpicture.news.read_full")
+                };
+                Some(
+                    card_box(c)
+                        .id("bp-hero-news")
+                        .p_4()
+                        .gap_2p5()
+                        .cursor_pointer()
+                        .border_2()
+                        .border_color(if focused {
+                            c.primary
+                        } else {
+                            c.foreground.opacity(0.10)
+                        })
+                        .when(focused, |d| d.shadow_lg())
+                        .child(
+                            h_flex()
+                                .w_full()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .child(
+                                    h_flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .text_xs()
+                                        .font_bold()
+                                        .text_color(c.muted_foreground)
+                                        .child(
+                                            Icon::new(IconName::Megaphone)
+                                                .xsmall()
+                                                .text_color(c.primary),
+                                        )
+                                        .child(SharedString::from(
+                                            t("bigpicture.news.latest_heading").to_uppercase(),
+                                        )),
+                                )
+                                .child(
+                                    h_flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .child(
+                                            div()
+                                                .px_2()
+                                                .py_0p5()
+                                                .rounded_full()
+                                                .bg(kind_color.opacity(0.16))
+                                                .text_xs()
+                                                .font_bold()
+                                                .text_color(kind_color)
+                                                .child(kind_label),
+                                        )
+                                        .when(!date.is_empty(), |d| {
+                                            d.child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(c.muted_foreground)
+                                                    .child(date),
+                                            )
+                                        }),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_base()
+                                .font_bold()
+                                .text_color(c.foreground)
+                                .line_clamp(2)
+                                .child(first.title.clone()),
+                        )
+                        .when(!excerpt.trim().is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .text_sm()
+                                    .line_height(rems(1.4))
+                                    .line_clamp(2)
+                                    .text_color(c.muted_foreground)
+                                    .child(excerpt),
+                            )
+                        })
+                        .child(
+                            h_flex()
+                                .w_full()
+                                .items_center()
+                                .justify_between()
+                                .pt_1()
                                 .text_xs()
                                 .font_semibold()
-                                .text_color(c.foreground.opacity(0.78))
-                                .child(genre.clone())
+                                .text_color(c.primary)
+                                .child(more_label)
+                                .child(
+                                    Icon::new(IconName::ChevronRight)
+                                        .xsmall()
+                                        .text_color(c.primary),
+                                ),
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if let Some(page) = &mut this.page {
+                                page.view = PageView::News;
+                                page.news_filter = NewsFilter::All;
+                                page.news_focus = NewsFocus::Reader;
+                                page.news_ix = 0;
+                                page.news_list_scroll.scroll_to_item(0);
+                                page.news_reader_scroll.scroll_to_item(0);
+                            }
+                            this.focus.focus(window, cx);
+                            cx.notify();
                         })),
                 )
             });
 
+        // 4. "More like this" library recommendations.
         let related = page_ref.map(|p| p.extras.related.as_slice()).unwrap_or(&[]);
-        let rel_focus_active =
-            in_pane && page_ref.is_some_and(|p| p.overview_focus == OverviewFocus::Related);
+        let rel_focus = active_hero && zone == HeroZone::Related;
         let active_rel = page_ref.map_or(0, |p| p.related_ix);
         let related_section = (!related.is_empty()).then(|| {
-            let cover_rem = if m.compact { 5.2 } else { 6.2 };
+            let cover_rem = if m.compact { 5.4 } else { 6.6 };
             let tiles: Vec<AnyElement> = related
                 .iter()
                 .enumerate()
                 .map(|(ix, rel)| {
-                    let focused = rel_focus_active && ix == active_rel.min(related.len() - 1);
+                    let focused = rel_focus && ix == active_rel.min(related.len() - 1);
                     let target_id = rel.game.id();
                     let reason: SharedString = match &rel.reason {
                         RelatedReason::Series => t("bigpicture.page.related_series"),
                         RelatedReason::Developer(name) | RelatedReason::Publisher(name) => {
                             SharedString::from(name.clone())
                         }
-                        RelatedReason::Tags(tags) => SharedString::from(
-                            tags.iter().take(2).cloned().collect::<Vec<_>>().join(" · "),
+                        RelatedReason::Tags(ts) => SharedString::from(
+                            ts.iter().take(2).cloned().collect::<Vec<_>>().join(" · "),
                         ),
                         RelatedReason::Genres(gs) => SharedString::from(
                             gs.iter().take(2).cloned().collect::<Vec<_>>().join(" · "),
@@ -503,7 +474,7 @@ impl BigPictureView {
                         .flex_shrink_0()
                         .gap_1()
                         .p_1()
-                        .rounded(rems(0.7))
+                        .rounded(rems(0.75))
                         .border_2()
                         .cursor_pointer()
                         .border_color(if focused {
@@ -513,11 +484,15 @@ impl BigPictureView {
                         })
                         .when(focused, |d| d.bg(c.primary.opacity(0.16)).shadow_md())
                         .child(
-                            div().rounded(rems(0.5)).overflow_hidden().child(
-                                GameCover::new(rel.game.clone())
-                                    .width(rems(cover_rem - 0.5))
-                                    .radius(px(8.0)),
-                            ),
+                            div()
+                                .rounded(rems(0.55))
+                                .overflow_hidden()
+                                .when(!rel.game.is_installed && !focused, |d| d.opacity(0.55))
+                                .child(
+                                    GameCover::new(rel.game.clone())
+                                        .width(rems(cover_rem - 0.5))
+                                        .radius(px(8.0)),
+                                ),
                         )
                         .child(
                             trunc(rel.game.title.clone())
@@ -525,21 +500,7 @@ impl BigPictureView {
                                 .font_semibold()
                                 .text_color(c.foreground),
                         )
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .min_w_0()
-                                .items_center()
-                                .gap_1()
-                                .child(div().flex_shrink_0().size_1p5().rounded_full().bg(
-                                    if rel.game.is_installed {
-                                        c.green
-                                    } else {
-                                        c.muted_foreground.opacity(0.4)
-                                    },
-                                ))
-                                .child(trunc(reason).text_xs().text_color(c.muted_foreground)),
-                        )
+                        .child(trunc(reason).text_xs().text_color(c.muted_foreground))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.open_page(target_id.clone(), cx);
                             this.focus.focus(window, cx);
@@ -569,138 +530,58 @@ impl BigPictureView {
                 )
         });
 
-        col()
-            .gap_3p5()
-            .child(kpis)
-            .when_some(hltb_el, |d, el| d.child(el))
-            .when_some(shots_strip, |d, el| d.child(el))
-            .child(about_card)
-            .when_some(related_section, |d, el| d.child(el))
-            .into_any_element()
-    }
+        // Right column: Clickable Achievements summary card, HLTB bar, unified Details & Compatibility.
+        let ach_card = self.render_hero_achievements_card(
+            active_hero && zone == HeroZone::AchievementsCard,
+            c,
+            window,
+            cx,
+        );
+        let hltb_el = page_ref
+            .and_then(|p| p.extras.hltb)
+            .and_then(|h| hltb_card(h, minutes, c));
+        let details_focused = active_hero && zone == HeroZone::Details;
+        let details_card = card_box(c)
+            .id("bp-hero-details")
+            .p_4()
+            .border_2()
+            .border_color(if details_focused {
+                c.primary
+            } else {
+                c.foreground.opacity(0.10)
+            })
+            .when(details_focused, |d| d.shadow_lg())
+            .child(self.render_details_compat_section(game, c, cx));
 
-    pub(in crate::view::page) fn render_screenshot_lightbox(
-        &self,
-        game: &GameInfo,
-        ix: usize,
-        c: Colors,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let shots = overview_screenshots(game);
-        let url = shots.get(ix.min(shots.len().saturating_sub(1)))?;
-        let total = shots.len();
-        let shown_ix = ix.min(total - 1);
-        let width_px = physical_width(rems(72.0), window);
-        let media: AnyElement = match art_image(url, width_px, false, cx) {
-            ArtImage::Ready(img) => img
-                .image_cache(&self.image_cache)
-                .size_full()
-                .object_fit(ObjectFit::Contain)
+        let left_col = col()
+            .gap_4()
+            .when_some(shots_strip, |d, el| d.child(el))
+            .when_some(about_card, |d, el| d.child(el))
+            .when_some(news_card, |d, el| d.child(el))
+            .when_some(related_section, |d, el| d.child(el));
+
+        let right_col = col()
+            .gap_4()
+            .when_some(ach_card, |d, el| d.child(el))
+            .when_some(hltb_el, |d, el| d.child(el))
+            .child(details_card);
+
+        match PageLayout::of(m.width) {
+            PageLayout::Wide => h_flex()
+                .w_full()
+                .min_w_0()
+                .items_start()
+                .gap_6()
+                .child(div().flex_1().min_w_0().child(left_col))
+                .child(div().w(rems(26.5)).flex_shrink_0().child(right_col))
                 .into_any_element(),
-            ArtImage::Loading => art_loading(),
-            ArtImage::Missing => return None,
-        };
-        Some(
-            div()
-                .id("bp-shot-lightbox")
-                .absolute()
-                .inset_0()
-                .bg(gpui_kit::black().opacity(0.88))
-                .p_6()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
+            PageLayout::Narrow => v_flex()
+                .w_full()
+                .min_w_0()
                 .gap_4()
-                .on_click(cx.listener(|this, _, window, cx| {
-                    if let Some(page) = &mut this.page {
-                        page.screenshot_lightbox = None;
-                    }
-                    this.focus.focus(window, cx);
-                    cx.notify();
-                }))
-                .child(
-                    div()
-                        .id("bp-lb-stage")
-                        .flex_1()
-                        .min_h_0()
-                        .w_full()
-                        .max_w(rems(76.0))
-                        .rounded(rems(0.9))
-                        .overflow_hidden()
-                        .border_1()
-                        .border_color(gpui_kit::white().opacity(0.16))
-                        .on_click(|_, _, cx| cx.stop_propagation())
-                        .child(media),
-                )
-                .child(
-                    h_flex()
-                        .id("bp-lb-controls")
-                        .gap_3()
-                        .items_center()
-                        .px_4()
-                        .py_2()
-                        .rounded_full()
-                        .bg(c.popover.opacity(0.9))
-                        .border_1()
-                        .border_color(c.foreground.opacity(0.15))
-                        .on_click(|_, _, cx| cx.stop_propagation())
-                        .when(total > 1, |d| {
-                            d.child(
-                                div()
-                                    .id("bp-lb-prev")
-                                    .cursor_pointer()
-                                    .p_1()
-                                    .rounded_full()
-                                    .hover(|s| s.bg(c.foreground.opacity(0.12)))
-                                    .child(Icon::new(IconName::ChevronLeft).small())
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        if let Some(page) = &mut this.page {
-                                            let prev = (shown_ix + total - 1) % total;
-                                            page.screenshot_lightbox = Some(prev);
-                                            page.screenshot_ix = prev;
-                                        }
-                                        this.focus.focus(window, cx);
-                                        cx.notify();
-                                    })),
-                            )
-                        })
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_bold()
-                                .text_color(c.foreground)
-                                .child(t_args(
-                                    "bigpicture.page.screenshots",
-                                    &[
-                                        ("index", &(shown_ix + 1).to_string()),
-                                        ("total", &total.to_string()),
-                                    ],
-                                )),
-                        )
-                        .when(total > 1, |d| {
-                            d.child(
-                                div()
-                                    .id("bp-lb-next")
-                                    .cursor_pointer()
-                                    .p_1()
-                                    .rounded_full()
-                                    .hover(|s| s.bg(c.foreground.opacity(0.12)))
-                                    .child(Icon::new(IconName::ChevronRight).small())
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        if let Some(page) = &mut this.page {
-                                            let next = (shown_ix + 1) % total;
-                                            page.screenshot_lightbox = Some(next);
-                                            page.screenshot_ix = next;
-                                        }
-                                        this.focus.focus(window, cx);
-                                        cx.notify();
-                                    })),
-                            )
-                        }),
-                )
+                .child(left_col)
+                .child(right_col)
                 .into_any_element(),
-        )
+        }
     }
 }

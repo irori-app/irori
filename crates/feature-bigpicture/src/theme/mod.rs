@@ -10,8 +10,8 @@
 //! JPEG or WebP of bounded size. A file never names a path or an address, so
 //! importing one reads nothing else and writes only Irori's own copy.
 
-pub mod gallery;
-pub mod store;
+pub(crate) mod gallery;
+pub(crate) mod store;
 
 use std::fmt;
 use std::io::Cursor;
@@ -27,29 +27,29 @@ use serde::{Deserialize, Serialize};
 use crate::layout::HomeLayout;
 
 /// The `format` every theme file carries.
-pub const FORMAT: &str = "irori-bigpicture-theme";
+pub(crate) const FORMAT: &str = "irori-bigpicture-theme";
 /// The newest file version this Irori reads and the one it writes.
-pub const VERSION: u32 = 1;
+pub(crate) const VERSION: u32 = 1;
 /// Ending of theme file names.
-pub const EXTENSION: &str = ".irori-theme.json";
+pub(crate) const EXTENSION: &str = ".irori-theme.json";
 /// Largest theme file read, in bytes (a picture at its limit, in base64).
-pub const MAX_FILE_BYTES: u64 = 12 * 1024 * 1024;
+pub(crate) const MAX_FILE_BYTES: u64 = 12 * 1024 * 1024;
 /// Largest embedded picture, in bytes.
-pub const MAX_PICTURE_BYTES: usize = 8 * 1024 * 1024;
+pub(crate) const MAX_PICTURE_BYTES: usize = 8 * 1024 * 1024;
 /// Largest side of an embedded picture, in pixels.
-pub const MAX_PICTURE_SIDE: u32 = 8192;
+pub(crate) const MAX_PICTURE_SIDE: u32 = 8192;
 /// Longest theme name, in characters.
-pub const MAX_NAME: usize = 48;
+pub(crate) const MAX_NAME: usize = 48;
 /// Longest author line, in characters.
 const MAX_AUTHOR: usize = 64;
 
 /// An sRGB colour without alpha.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Rgb(pub [u8; 3]);
+pub(crate) struct Rgb(pub(crate) [u8; 3]);
 
 impl Rgb {
     /// `#rrggbb` or `#rgb`, in either case.
-    pub fn parse(text: &str) -> Option<Rgb> {
+    pub(crate) fn parse(text: &str) -> Option<Rgb> {
         let hex = text.trim().strip_prefix('#')?;
         if !hex.chars().all(|c| c.is_ascii_hexdigit()) {
             return None;
@@ -64,19 +64,19 @@ impl Rgb {
     }
 
     /// `#rrggbb`.
-    pub fn hex(self) -> String {
+    pub(crate) fn hex(self) -> String {
         let [r, g, b] = self.0;
         format!("#{r:02x}{g:02x}{b:02x}")
     }
 
-    pub fn hsla(self) -> Hsla {
+    pub(crate) fn hsla(self) -> Hsla {
         let [r, g, b] = self.0.map(|c| c as f32 / 255.0);
         Rgba { r, g, b, a: 1.0 }.into()
     }
 
     /// A colour of hue `degrees` at the given saturation and lightness
     /// (0…1), for the editor's colour wheel.
-    pub fn from_hsl(degrees: f32, saturation: f32, lightness: f32) -> Rgb {
+    pub(crate) fn from_hsl(degrees: f32, saturation: f32, lightness: f32) -> Rgb {
         let rgba = Hsla {
             h: (degrees.rem_euclid(360.0)) / 360.0,
             s: saturation,
@@ -91,18 +91,18 @@ impl Rgb {
 /// Colours a theme lays over Irori's own; each left out keeps the
 /// interface theme's.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub struct Palette {
-    pub background: Option<Rgb>,
-    pub foreground: Option<Rgb>,
+pub(crate) struct Palette {
+    pub(crate) background: Option<Rgb>,
+    pub(crate) foreground: Option<Rgb>,
     /// Focus rings and highlighted buttons.
-    pub accent: Option<Rgb>,
+    pub(crate) accent: Option<Rgb>,
     /// Menus and panels.
-    pub surface: Option<Rgb>,
+    pub(crate) surface: Option<Rgb>,
 }
 
 /// The typeface Big Picture writes in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub enum FontChoice {
+pub(crate) enum FontChoice {
     /// Manrope, Irori's own.
     #[default]
     Irori,
@@ -113,14 +113,14 @@ pub enum FontChoice {
 }
 
 impl FontChoice {
-    pub const ALL: [FontChoice; 4] = [
+    pub(crate) const ALL: [FontChoice; 4] = [
         FontChoice::Irori,
         FontChoice::System,
         FontChoice::Serif,
         FontChoice::Mono,
     ];
 
-    pub fn id(self) -> &'static str {
+    pub(crate) fn id(self) -> &'static str {
         match self {
             FontChoice::Irori => "irori",
             FontChoice::System => "system",
@@ -129,18 +129,9 @@ impl FontChoice {
         }
     }
 
-    pub fn label(self) -> SharedString {
-        t(match self {
-            FontChoice::Irori => "bigpicture.theme.font.irori",
-            FontChoice::System => "bigpicture.theme.font.system",
-            FontChoice::Serif => "bigpicture.theme.font.serif",
-            FontChoice::Mono => "bigpicture.theme.font.mono",
-        })
-    }
-
     /// The family to ask GPUI for; a family the system lacks falls back to
     /// GPUI's default.
-    pub fn family(self, mono: &SharedString) -> SharedString {
+    pub(crate) fn family(self, mono: &SharedString) -> SharedString {
         match self {
             FontChoice::Irori => irori_ui::theme::FONT_FAMILY.into(),
             FontChoice::System => ".SystemUIFont".into(),
@@ -153,8 +144,8 @@ impl FontChoice {
 
 /// A picture embedded in a theme, ready to draw.
 #[derive(Debug, Clone)]
-pub struct Picture {
-    pub image: Arc<Image>,
+pub(crate) struct Picture {
+    pub(crate) image: Arc<Image>,
 }
 
 impl PartialEq for Picture {
@@ -166,7 +157,7 @@ impl PartialEq for Picture {
 impl Picture {
     /// Check `bytes` (a PNG, JPEG or WebP within the size limits) and keep
     /// them.
-    pub fn from_bytes(bytes: Vec<u8>) -> Result<Picture, ThemeError> {
+    pub(crate) fn from_bytes(bytes: Vec<u8>) -> Result<Picture, ThemeError> {
         if bytes.len() > MAX_PICTURE_BYTES {
             return Err(ThemeError::PictureTooLarge);
         }
@@ -233,7 +224,7 @@ impl Picture {
 
 /// What fills the screen behind Big Picture.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Background {
+pub(crate) enum Background {
     /// The focused game's art, blurred.
     Art,
     /// Two colours blending at `angle` degrees (0 runs upward, 90 to the
@@ -246,7 +237,7 @@ pub enum Background {
 }
 
 impl Background {
-    pub fn kind(&self) -> &'static str {
+    pub(crate) fn kind(&self) -> &'static str {
         match self {
             Background::Art => "art",
             Background::Gradient { .. } => "gradient",
@@ -255,13 +246,13 @@ impl Background {
         }
     }
 
-    pub fn label(&self) -> SharedString {
+    pub(crate) fn label(&self) -> SharedString {
         kind_label(self.kind())
     }
 }
 
 /// Translated name of a background kind.
-pub fn kind_label(kind: &str) -> SharedString {
+pub(crate) fn kind_label(kind: &str) -> SharedString {
     t(match kind {
         "gradient" => "bigpicture.theme.background.gradient",
         "picture" => "bigpicture.theme.background.picture",
@@ -272,7 +263,7 @@ pub fn kind_label(kind: &str) -> SharedString {
 
 /// The shape of covers, and the art that fills it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub enum CoverShape {
+pub(crate) enum CoverShape {
     /// Box art, 2:3.
     #[default]
     Portrait,
@@ -282,13 +273,13 @@ pub enum CoverShape {
 }
 
 impl CoverShape {
-    pub const ALL: [CoverShape; 3] = [
+    pub(crate) const ALL: [CoverShape; 3] = [
         CoverShape::Portrait,
         CoverShape::Square,
         CoverShape::Landscape,
     ];
 
-    pub fn id(self) -> &'static str {
+    pub(crate) fn id(self) -> &'static str {
         match self {
             CoverShape::Portrait => "portrait",
             CoverShape::Square => "square",
@@ -296,16 +287,8 @@ impl CoverShape {
         }
     }
 
-    pub fn label(self) -> SharedString {
-        t(match self {
-            CoverShape::Portrait => "bigpicture.theme.shape.portrait",
-            CoverShape::Square => "bigpicture.theme.shape.square",
-            CoverShape::Landscape => "bigpicture.theme.shape.landscape",
-        })
-    }
-
     /// Height over width.
-    pub fn ratio(self) -> f32 {
+    pub(crate) fn ratio(self) -> f32 {
         match self {
             CoverShape::Portrait => 1.5,
             CoverShape::Square => 1.0,
@@ -314,7 +297,7 @@ impl CoverShape {
     }
 
     /// The game's art that suits the shape best.
-    pub fn art(self, game: &GameInfo) -> Option<&str> {
+    pub(crate) fn art(self, game: &GameInfo) -> Option<&str> {
         match self {
             CoverShape::Portrait => game.cover_art(),
             CoverShape::Square => game
@@ -329,7 +312,7 @@ impl CoverShape {
 
 /// How large covers are next to what the layout would choose.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub enum CoverSize {
+pub(crate) enum CoverSize {
     Small,
     #[default]
     Medium,
@@ -337,9 +320,9 @@ pub enum CoverSize {
 }
 
 impl CoverSize {
-    pub const ALL: [CoverSize; 3] = [CoverSize::Small, CoverSize::Medium, CoverSize::Large];
+    pub(crate) const ALL: [CoverSize; 3] = [CoverSize::Small, CoverSize::Medium, CoverSize::Large];
 
-    pub fn id(self) -> &'static str {
+    pub(crate) fn id(self) -> &'static str {
         match self {
             CoverSize::Small => "small",
             CoverSize::Medium => "medium",
@@ -347,15 +330,7 @@ impl CoverSize {
         }
     }
 
-    pub fn label(self) -> SharedString {
-        t(match self {
-            CoverSize::Small => "bigpicture.theme.size.small",
-            CoverSize::Medium => "bigpicture.theme.size.medium",
-            CoverSize::Large => "bigpicture.theme.size.large",
-        })
-    }
-
-    pub fn factor(self) -> f32 {
+    pub(crate) fn factor(self) -> f32 {
         match self {
             CoverSize::Small => 1.0,
             CoverSize::Medium => 1.2,
@@ -366,7 +341,7 @@ impl CoverSize {
 
 /// Corners of covers and panels.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub enum Corners {
+pub(crate) enum Corners {
     Sharp,
     /// The interface theme's radius.
     #[default]
@@ -375,36 +350,28 @@ pub enum Corners {
 }
 
 impl Corners {
-    pub const ALL: [Corners; 3] = [Corners::Sharp, Corners::Rounded, Corners::Round];
+    pub(crate) const ALL: [Corners; 3] = [Corners::Sharp, Corners::Rounded, Corners::Round];
 
-    pub fn id(self) -> &'static str {
+    pub(crate) fn id(self) -> &'static str {
         match self {
             Corners::Sharp => "sharp",
             Corners::Rounded => "rounded",
             Corners::Round => "round",
         }
     }
-
-    pub fn label(self) -> SharedString {
-        t(match self {
-            Corners::Sharp => "bigpicture.theme.corners.sharp",
-            Corners::Rounded => "bigpicture.theme.corners.rounded",
-            Corners::Round => "bigpicture.theme.corners.round",
-        })
-    }
 }
 
 /// Covers' shape, size and corners.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub struct CoverStyle {
-    pub shape: CoverShape,
-    pub size: CoverSize,
-    pub corners: Corners,
+pub(crate) struct CoverStyle {
+    pub(crate) shape: CoverShape,
+    pub(crate) size: CoverSize,
+    pub(crate) corners: Corners,
 }
 
 /// A shelf Home can show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ShelfKind {
+pub(crate) enum ShelfKind {
     ContinuePlaying,
     Favourites,
     Installed,
@@ -426,7 +393,7 @@ pub enum ShelfKind {
 }
 
 impl ShelfKind {
-    pub const ALL: [ShelfKind; 11] = [
+    pub(crate) const ALL: [ShelfKind; 11] = [
         ShelfKind::ContinuePlaying,
         ShelfKind::Favourites,
         ShelfKind::Installed,
@@ -442,9 +409,9 @@ impl ShelfKind {
 
     /// Home's default built-in shelves unless a theme says otherwise:
     /// `Installed` followed by the user's own collections (no `Continue playing`).
-    pub const DEFAULT: [ShelfKind; 1] = [ShelfKind::Installed];
+    pub(crate) const DEFAULT: [ShelfKind; 1] = [ShelfKind::Installed];
 
-    pub fn id(self) -> &'static str {
+    pub(crate) fn id(self) -> &'static str {
         match self {
             ShelfKind::ContinuePlaying => "continue_playing",
             ShelfKind::Favourites => "favourites",
@@ -460,7 +427,7 @@ impl ShelfKind {
         }
     }
 
-    pub fn label(self) -> SharedString {
+    pub(crate) fn label(self) -> SharedString {
         t(match self {
             ShelfKind::ContinuePlaying => "bigpicture.shelf.continue_playing",
             ShelfKind::Favourites => "bigpicture.shelf.favourites",
@@ -483,17 +450,17 @@ fn by_id<T: Copy>(all: &[T], id: &str, of: impl Fn(T) -> &'static str) -> Option
 
 /// A Big Picture theme, checked and ready to use.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Theme {
-    pub name: String,
-    pub author: String,
+pub(crate) struct Theme {
+    pub(crate) name: String,
+    pub(crate) author: String,
     /// The layout the theme was made for; applying the theme selects it.
-    pub layout: Option<HomeLayout>,
-    pub palette: Palette,
-    pub font: FontChoice,
-    pub background: Background,
-    pub covers: CoverStyle,
+    pub(crate) layout: Option<HomeLayout>,
+    pub(crate) palette: Palette,
+    pub(crate) font: FontChoice,
+    pub(crate) background: Background,
+    pub(crate) covers: CoverStyle,
     /// Home's shelves, in order.
-    pub shelves: Vec<ShelfKind>,
+    pub(crate) shelves: Vec<ShelfKind>,
 }
 
 impl Default for Theme {
@@ -513,7 +480,7 @@ impl Default for Theme {
 
 /// Why a theme file was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ThemeError {
+pub(crate) enum ThemeError {
     /// Not JSON, or not a Big Picture theme.
     NotATheme,
     TooLarge,
@@ -533,7 +500,7 @@ pub enum ThemeError {
 
 impl ThemeError {
     /// What went wrong, for the user.
-    pub fn message(&self) -> SharedString {
+    pub(crate) fn message(&self) -> SharedString {
         match self {
             ThemeError::NotATheme => t("bigpicture.theme.error.not_a_theme"),
             ThemeError::TooLarge => t("bigpicture.theme.error.too_large"),
@@ -661,7 +628,7 @@ fn choice<T: Copy>(
 
 impl Theme {
     /// Read and check a theme file's text.
-    pub fn from_json(text: &str) -> Result<Theme, ThemeError> {
+    pub(crate) fn from_json(text: &str) -> Result<Theme, ThemeError> {
         if text.len() as u64 > MAX_FILE_BYTES {
             return Err(ThemeError::TooLarge);
         }
@@ -767,7 +734,7 @@ impl Theme {
     }
 
     /// The theme as a file, in the newest version.
-    pub fn to_json(&self) -> String {
+    pub(crate) fn to_json(&self) -> String {
         let file = ThemeFile {
             format: FORMAT.into(),
             version: VERSION,

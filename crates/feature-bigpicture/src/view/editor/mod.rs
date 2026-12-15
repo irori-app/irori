@@ -1,36 +1,27 @@
-//! The theme editor: a sheet at the right of Home that changes a draft of
-//! the theme and layout while Home behind it shows the result. Up and Down
-//! pick a row, Left and Right (or a click) change its value, Confirm runs
-//! the row's command, and Back closes the sheet and keeps the draft: over a
-//! theme of the user's own, or as a new theme when the draft started from
-//! the gallery.
-//!
-//! Choosing a picture, importing and exporting go through the system's file
-//! dialogs; deleting a theme asks first.
+//! Curated 10-foot Theme Editor sheet over Home: 4 visual selectors (`Theme`,
+//! `Layout`, `Accent`, `Backdrop`) that open the centered `Overlay::Picker`
+//! modal on `Confirm` / click, plus `Home shelves` toggles. `Left` / `Right`
+//! never mutate values inline.
 
-use std::path::PathBuf;
-
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnimationExt as _, AnyElement, App, AppContext as _, Context, InteractiveElement as _,
-    IntoElement, ParentElement as _, PathPromptOptions, Role, SharedString, SpringAnimation,
-    StatefulInteractiveElement as _, Styled as _, Task, Window, div, rems,
+    AnimationExt as _, AnyElement, App, Context, InteractiveElement as _, IntoElement,
+    ParentElement as _, Role, SharedString, SpringAnimation, StatefulInteractiveElement as _,
+    Styled as _, Task, Window, div, rems,
 };
 use irori_ui::i18n::{t, t_args};
 
 use super::home::SCROLL_SPRING;
+use super::picker::PickerKind;
 use super::{BigPictureView, Colors, Overlay, Tab};
 use crate::gamepad::GamepadInput;
 use crate::layout::{HomeLayout, Metrics, list_scroll};
 use crate::theme::store::{self, ThemeRef};
-use crate::theme::{
-    Background, MAX_NAME, MAX_PICTURE_BYTES, Picture, Rgb, ShelfKind, Theme, ThemeError, gallery,
-};
+use crate::theme::{MAX_NAME, Rgb, ShelfKind, Theme, ThemeError, gallery};
 
 /// Width of the editor sheet, in rem.
 const SHEET_W: f32 = 30.0;
@@ -41,48 +32,37 @@ const TITLE_H: f32 = 4.5;
 
 mod draft;
 
-pub(super) use draft::EditorRow;
-use draft::{change_draft, step};
+pub(crate) use draft::EditorRow;
+pub(in crate::view) use draft::{BACKDROP_KINDS, accent_options};
+use draft::{set_draft_accent, set_draft_backdrop, toggle_draft_shelf};
 
 /// The editor's state: the draft, where it came from, and the focused row.
 pub(super) struct Editor {
-    pub draft: Theme,
-    pub layout: HomeLayout,
+    pub(crate) draft: Theme,
+    pub(crate) layout: HomeLayout,
     /// The theme the draft started from, and that theme as it was.
-    pub source: ThemeRef,
-    pub original: Theme,
-    pub ix: usize,
-    /// The last picture chosen, kept while another background is tried.
-    pub picture: Option<Picture>,
-    /// The name field, while it has the keyboard.
-    pub naming: bool,
-    pub name: gpui_kit::Entity<InputState>,
+    pub(crate) source: ThemeRef,
+    pub(crate) original: Theme,
+    pub(crate) ix: usize,
     /// The draft before each change, newest last, and the changes undone.
-    pub history: Vec<(Theme, HomeLayout)>,
-    pub undone: Vec<(Theme, HomeLayout)>,
+    pub(crate) history: Vec<(Theme, HomeLayout)>,
+    pub(crate) undone: Vec<(Theme, HomeLayout)>,
 }
 
 /// Changes the editor can undo.
 const UNDO_STEPS: usize = 100;
 
 impl Editor {
-    /// The rows, Delete only for the user's own themes.
-    pub fn rows(&self) -> Vec<EditorRow> {
+    /// Curated rows: 4 visual selectors + Home shelves toggles (+ Delete for
+    /// pre-existing user theme files).
+    pub(crate) fn rows(&self) -> Vec<EditorRow> {
         let mut rows = vec![
             EditorRow::Theme,
             EditorRow::Layout,
             EditorRow::Accent,
-            EditorRow::BackgroundColor,
-            EditorRow::TextColor,
             EditorRow::Backdrop,
-            EditorRow::ChoosePicture,
-            EditorRow::Font,
-            EditorRow::Shape,
-            EditorRow::Size,
-            EditorRow::Corners,
         ];
         rows.extend(ShelfKind::ALL.map(EditorRow::Shelf));
-        rows.extend([EditorRow::Name, EditorRow::Import, EditorRow::Export]);
         if matches!(self.source, ThemeRef::User(_)) {
             rows.push(EditorRow::Delete);
         }
@@ -90,44 +70,73 @@ impl Editor {
     }
 
     /// Start over from `theme`, `source` of it.
-    fn load(&mut self, source: ThemeRef, theme: Theme) {
+    pub(in crate::view) fn load(&mut self, source: ThemeRef, theme: Theme) {
         if let Some(layout) = theme.layout {
-            self.layout = layout;
+            self.layout = match layout {
+                HomeLayout::Spotlight | HomeLayout::Carousel => HomeLayout::Cinema,
+                other => other,
+            };
         }
-        self.picture = match &theme.background {
-            Background::Picture(p) => Some(p.clone()),
-            _ => None,
-        };
         self.source = source;
         self.original = theme.clone();
         self.draft = theme;
-        // Another theme: its changes start afresh.
         self.history.clear();
         self.undone.clear();
     }
 
-    /// Change the value of `row` one step. Returns whether it changed.
-    pub fn change(&mut self, row: EditorRow, forward: bool) -> bool {
-        let before = (self.draft.clone(), self.layout);
-        let changed = change_draft(
-            &mut self.draft,
-            &mut self.layout,
-            self.picture.as_ref(),
-            row,
-            forward,
-        );
-        if changed {
-            self.history.push(before);
-            if self.history.len() > UNDO_STEPS {
-                self.history.remove(0);
-            }
-            self.undone.clear();
+    fn push_undo(&mut self, before: (Theme, HomeLayout)) {
+        self.history.push(before);
+        if self.history.len() > UNDO_STEPS {
+            self.history.remove(0);
         }
-        changed
+        self.undone.clear();
+    }
+
+    pub(in crate::view) fn set_layout(&mut self, layout: HomeLayout) -> bool {
+        if self.layout == layout {
+            return false;
+        }
+        let before = (self.draft.clone(), self.layout);
+        self.layout = layout;
+        self.push_undo(before);
+        true
+    }
+
+    pub(in crate::view) fn set_accent(&mut self, accent: Option<Rgb>) -> bool {
+        let before = (self.draft.clone(), self.layout);
+        set_draft_accent(&mut self.draft, accent);
+        if (self.draft.clone(), self.layout) != before {
+            self.push_undo(before);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(in crate::view) fn set_backdrop(&mut self, kind: &str) -> bool {
+        let before = (self.draft.clone(), self.layout);
+        set_draft_backdrop(&mut self.draft, kind);
+        if (self.draft.clone(), self.layout) != before {
+            self.push_undo(before);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(in crate::view) fn toggle_shelf(&mut self, kind: ShelfKind) -> bool {
+        let before = (self.draft.clone(), self.layout);
+        toggle_draft_shelf(&mut self.draft, kind);
+        if (self.draft.clone(), self.layout) != before {
+            self.push_undo(before);
+            true
+        } else {
+            false
+        }
     }
 
     /// Take back the last change. Returns whether there was one.
-    pub fn undo(&mut self) -> bool {
+    pub(crate) fn undo(&mut self) -> bool {
         let Some(previous) = self.history.pop() else {
             return false;
         };
@@ -138,7 +147,7 @@ impl Editor {
     }
 
     /// Make the last change taken back again. Returns whether there was one.
-    pub fn redo(&mut self) -> bool {
+    pub(crate) fn redo(&mut self) -> bool {
         let Some(next) = self.undone.pop() else {
             return false;
         };
@@ -151,24 +160,14 @@ impl Editor {
     /// The text of `row`'s value.
     fn value(&self, row: EditorRow) -> Option<SharedString> {
         let theme = &self.draft;
-        let color = |c: Option<Rgb>| match c {
-            Some(c) => SharedString::from(c.hex()),
-            None => t("bigpicture.editor.color_default"),
-        };
         Some(match row {
             EditorRow::Theme => theme.name.clone().into(),
             EditorRow::Layout => self.layout.label(),
-            EditorRow::Accent => color(theme.palette.accent),
-            EditorRow::BackgroundColor => color(theme.palette.background),
-            EditorRow::TextColor => match theme.palette.foreground {
-                Some(c) => c.hex().into(),
-                None => t("bigpicture.editor.color_automatic"),
+            EditorRow::Accent => match theme.palette.accent {
+                Some(c) => SharedString::from(c.hex()),
+                None => t("bigpicture.editor.color_default"),
             },
             EditorRow::Backdrop => theme.background.label(),
-            EditorRow::Font => theme.font.label(),
-            EditorRow::Shape => theme.covers.shape.label(),
-            EditorRow::Size => theme.covers.size.label(),
-            EditorRow::Corners => theme.covers.corners.label(),
             EditorRow::Shelf(kind) => {
                 if theme.shelves.contains(&kind) {
                     t("bigpicture.toggle.on")
@@ -176,18 +175,14 @@ impl Editor {
                     t("bigpicture.toggle.off")
                 }
             }
-            EditorRow::Name => theme.name.clone().into(),
-            _ => return None,
+            EditorRow::Delete => return None,
         })
     }
 
     /// The colour a row shows as a swatch.
     fn swatch(&self, row: EditorRow) -> Option<Rgb> {
-        let p = &self.draft.palette;
         match row {
-            EditorRow::Accent => p.accent,
-            EditorRow::BackgroundColor => p.background,
-            EditorRow::TextColor => p.foreground,
+            EditorRow::Accent => self.draft.palette.accent,
             _ => None,
         }
     }
@@ -232,53 +227,16 @@ impl BigPictureView {
     }
 
     /// Open the editor over Home, starting from the theme in use.
-    pub(super) fn open_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_editor(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let theme = self.look.theme.clone();
-        let name =
-            cx.new(|cx| InputState::new(window, cx).placeholder(t("bigpicture.editor.name")));
-        let subscription = cx.subscribe_in(
-            &name,
-            window,
-            |this, input, event: &gpui_kit::component::input::InputEvent, window, cx| {
-                use gpui_kit::component::input::InputEvent;
-                match event {
-                    InputEvent::Change => {
-                        let text: String = input
-                            .read(cx)
-                            .value()
-                            .chars()
-                            .filter(|c| !c.is_control())
-                            .take(MAX_NAME)
-                            .collect();
-                        if let Some(editor) = &mut this.look.editor
-                            && !text.trim().is_empty()
-                        {
-                            editor.draft.name = text.trim().to_owned();
-                        }
-                    }
-                    InputEvent::PressEnter { .. } | InputEvent::Blur => {
-                        this.stop_naming(window, cx)
-                    }
-                    _ => {}
-                }
-                cx.notify();
-            },
-        );
-        self._editor_subscription = Some(subscription);
         self.look.editor = Some(Editor {
             layout: self.look.layout,
             source: self.look.active.clone(),
-            picture: match &theme.background {
-                Background::Picture(p) => Some(p.clone()),
-                _ => None,
-            },
             original: theme.clone(),
             draft: theme,
             ix: 0,
-            naming: false,
             history: Vec::new(),
             undone: Vec::new(),
-            name,
         });
         self.overlay = None;
         self.page = None;
@@ -286,19 +244,10 @@ impl BigPictureView {
         cx.notify();
     }
 
-    fn stop_naming(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(editor) = &mut self.look.editor
-            && editor.naming
-        {
-            editor.naming = false;
-            self.focus.focus(window, cx);
-        }
-    }
-
     pub(super) fn editor_input(
         &mut self,
         input: GamepadInput,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(editor) = &mut self.look.editor else {
@@ -310,12 +259,10 @@ impl BigPictureView {
         match input {
             GamepadInput::Up => editor.ix = ix.saturating_sub(1),
             GamepadInput::Down => editor.ix = (ix + 1).min(last),
-            GamepadInput::Left | GamepadInput::Right => {
-                let forward = input == GamepadInput::Right;
-                self.change_editor_row(rows[ix], forward, cx);
-            }
             GamepadInput::Confirm | GamepadInput::Alt => {
-                self.activate_editor_row(rows[ix], window, cx)
+                if let Some(&row) = rows.get(ix) {
+                    self.activate_editor_row(row, cx);
+                }
             }
             GamepadInput::Back | GamepadInput::Menu => self.close_editor(cx),
             GamepadInput::PrevPage | GamepadInput::NextPage => {
@@ -325,7 +272,6 @@ impl BigPictureView {
                     editor.redo()
                 };
                 if done {
-                    // Shelves may have changed.
                     self.refresh(cx);
                 }
             }
@@ -334,48 +280,66 @@ impl BigPictureView {
         cx.notify();
     }
 
-    fn change_editor_row(&mut self, row: EditorRow, forward: bool, cx: &mut Context<Self>) {
-        if row == EditorRow::Theme {
-            let choices = self.look.choices();
-            let Some(editor) = &self.look.editor else {
-                return;
-            };
-            let next = step(
-                &(0..choices.len()).collect::<Vec<_>>(),
-                choices
-                    .iter()
-                    .position(|c| *c == editor.source)
-                    .unwrap_or(0),
-                forward,
-            );
-            let source = choices[next].clone();
-            if let Some(theme) = self.look.find(&source)
-                && let Some(editor) = &mut self.look.editor
-            {
-                editor.load(source, theme);
-            }
-        } else if let Some(editor) = &mut self.look.editor {
-            editor.change(row, forward);
-        }
-        // Shelves may have changed.
-        self.refresh(cx);
-    }
-
-    fn activate_editor_row(&mut self, row: EditorRow, window: &mut Window, cx: &mut Context<Self>) {
+    /// Apply a discrete choice chosen inside `PickerKind::EditorChoice`.
+    pub(crate) fn editor_apply_choice(
+        &mut self,
+        row: EditorRow,
+        ix: usize,
+        cx: &mut Context<Self>,
+    ) {
         match row {
-            EditorRow::ChoosePicture => self.choose_picture(window, cx),
-            EditorRow::Name => {
-                if let Some(editor) = &mut self.look.editor {
-                    editor.naming = true;
-                    let name = editor.draft.name.clone();
-                    editor.name.update(cx, |input, cx| {
-                        input.set_value(name, window, cx);
-                        input.focus(window, cx);
-                    });
+            EditorRow::Theme => {
+                let choices = self.look.choices();
+                let Some(source) = choices.get(ix).cloned() else {
+                    return;
+                };
+                if let Some(theme) = self.look.find(&source)
+                    && let Some(editor) = &mut self.look.editor
+                {
+                    editor.load(source, theme);
                 }
             }
-            EditorRow::Import => self.import_theme(window, cx),
-            EditorRow::Export => self.export_theme(window, cx),
+            EditorRow::Layout => {
+                if let Some(&layout) = HomeLayout::VISIBLE.get(ix)
+                    && let Some(editor) = &mut self.look.editor
+                {
+                    editor.set_layout(layout);
+                }
+            }
+            EditorRow::Accent => {
+                let accents = accent_options();
+                if let Some(&accent) = accents.get(ix)
+                    && let Some(editor) = &mut self.look.editor
+                {
+                    editor.set_accent(accent);
+                }
+            }
+            EditorRow::Backdrop => {
+                if let Some(&kind) = BACKDROP_KINDS.get(ix)
+                    && let Some(editor) = &mut self.look.editor
+                {
+                    editor.set_backdrop(kind);
+                }
+            }
+            EditorRow::Shelf(_) | EditorRow::Delete => return,
+        }
+        self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
+        self.refresh(cx);
+        cx.notify();
+    }
+
+    fn activate_editor_row(&mut self, row: EditorRow, cx: &mut Context<Self>) {
+        match row {
+            EditorRow::Theme | EditorRow::Layout | EditorRow::Accent | EditorRow::Backdrop => {
+                self.open_picker(PickerKind::EditorChoice { row }, cx);
+            }
+            EditorRow::Shelf(kind) => {
+                if let Some(editor) = &mut self.look.editor {
+                    editor.toggle_shelf(kind);
+                }
+                self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
+                self.refresh(cx);
+            }
             EditorRow::Delete => {
                 if let Some(Editor {
                     source: ThemeRef::User(id),
@@ -388,17 +352,15 @@ impl BigPictureView {
                     });
                 }
             }
-            row => self.change_editor_row(row, true, cx),
         }
         cx.notify();
     }
 
-    /// Close the editor and keep what changed (see the module docs).
+    /// Close the editor and keep what changed.
     pub(super) fn close_editor(&mut self, cx: &mut Context<Self>) {
         let Some(editor) = self.look.editor.take() else {
             return;
         };
-        self._editor_subscription = None;
         let mut draft = editor.draft;
         let theme_changed = draft != editor.original;
         let mut active = editor.source.clone();
@@ -459,125 +421,17 @@ impl BigPictureView {
         cx.notify();
     }
 
-    /// The quick menu's layout entry: the next layout, saved at once.
-    pub(super) fn next_layout(&mut self, cx: &mut Context<Self>) {
-        let next = step(&HomeLayout::ALL, self.look.layout, true);
-        self.look.layout = next;
+    /// Persist a newly selected Home layout immediately.
+    pub(crate) fn set_home_layout(&mut self, layout: HomeLayout, cx: &mut Context<Self>) {
+        self.look.layout = layout;
         let b = irori_ui::backend(cx);
         irori_ui::state::run_infallible(cx, async move {
             b.settings
-                .update_app(|app| app.ui.big_picture_layout = next.id().to_owned())
+                .update_app(|app| app.ui.big_picture_layout = layout.id().to_owned())
         })
         .detach();
+        self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
         cx.notify();
-    }
-
-    fn choose_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(t("bigpicture.editor.choose_picture")),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(mut paths))) = rx.await else {
-                return;
-            };
-            let Some(path) = paths.pop() else { return };
-            let task = cx.update(|_, cx| blocking(cx, move || read_picture(path)));
-            let Ok(task) = task else { return };
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                match result {
-                    Ok(picture) => {
-                        if let Some(editor) = &mut this.look.editor {
-                            editor.picture = Some(picture.clone());
-                            editor.draft.background = Background::Picture(picture);
-                        }
-                    }
-                    Err(e) => notify_error(window, t("bigpicture.editor.picture_failed"), &e, cx),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn import_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(t("bigpicture.editor.import")),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(mut paths))) = rx.await else {
-                return;
-            };
-            let Some(path) = paths.pop() else { return };
-            let task =
-                cx.update(|_, cx| blocking(cx, move || store::import(&store::themes_dir(), &path)));
-            let Ok(task) = task else { return };
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                match result {
-                    Ok(user) => {
-                        let name = user.theme.name.clone();
-                        let source = ThemeRef::User(user.id.clone());
-                        this.look.user.retain(|u| u.id != user.id);
-                        this.look.user.push(user.clone());
-                        if let Some(editor) = &mut this.look.editor {
-                            editor.load(source, user.theme);
-                            editor.ix = 0;
-                        }
-                        window.push_notification(
-                            Notification::success(t_args(
-                                "bigpicture.editor.imported",
-                                &[("name", name.as_str())],
-                            )),
-                            cx,
-                        );
-                        this.refresh(cx);
-                    }
-                    Err(e) => notify_error(window, t("bigpicture.editor.import_failed"), &e, cx),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn export_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(editor) = &self.look.editor else {
-            return;
-        };
-        let mut theme = editor.draft.clone();
-        theme.layout = Some(editor.layout);
-        let dir = dirs_home();
-        let rx = cx.prompt_for_new_path(&dir, Some(&store::export_name(&theme)));
-        cx.spawn_in(window, async move |_, cx| {
-            let Ok(Ok(Some(path))) = rx.await else { return };
-            let task = cx.update(|_, cx| blocking(cx, move || store::export(&theme, &path)));
-            let Ok(task) = task else { return };
-            let result = task.await;
-            let _ = cx.update(|window, cx| match result {
-                Ok(path) => {
-                    let file = path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    window.push_notification(
-                        Notification::success(t_args(
-                            "bigpicture.editor.exported",
-                            &[("file", file.as_str())],
-                        )),
-                        cx,
-                    );
-                }
-                Err(e) => notify_error(window, t("bigpicture.editor.export_failed"), &e, cx),
-            });
-        })
-        .detach();
     }
 
     /// Delete the user's theme `id` (asked first, see `Overlay::DeleteTheme`)
@@ -630,7 +484,6 @@ impl BigPictureView {
             .enumerate()
             .map(|(i, row)| self.editor_row(editor, *row, i, i == ix && focused_overlay, c, cx))
             .collect();
-        let naming = editor.naming.then(|| editor.name.clone());
         Some(
             v_flex()
                 .id("bp-editor")
@@ -688,21 +541,6 @@ impl BigPictureView {
                                 ),
                         ),
                 )
-                .when_some(naming, |d, input| {
-                    d.child(
-                        div()
-                            .key_context(crate::SEARCH_CONTEXT)
-                            .absolute()
-                            .left_5()
-                            .right_5()
-                            .top(rems(m.top_bar + TITLE_H))
-                            .on_action(cx.listener(|this, _: &crate::CloseSearch, window, cx| {
-                                this.stop_naming(window, cx);
-                                cx.notify();
-                            }))
-                            .child(Input::new(&input).large()),
-                    )
-                })
                 .with_animation(
                     "bp-editor-in",
                     gpui_kit::Animation::new(irori_ui::motion::STANDARD)
@@ -727,7 +565,7 @@ impl BigPictureView {
         let swatch = editor.swatch(row);
         let danger = row == EditorRow::Delete;
         let (fg, muted) = if focused {
-            (c.background, c.background.opacity(0.8))
+            (c.background, c.background.opacity(0.82))
         } else {
             (
                 if danger { c.danger } else { c.foreground },
@@ -737,22 +575,6 @@ impl BigPictureView {
         let aria = match &value {
             Some(v) => SharedString::from(format!("{label}: {v}")),
             None => label.clone(),
-        };
-        let arrow = |id: &'static str, icon: IconName, forward: bool| {
-            div()
-                .id(SharedString::from(format!("{}-{id}", row.id())))
-                .flex_shrink_0()
-                .cursor_pointer()
-                .child(Icon::new(icon).small())
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    if let Some(editor) = &mut this.look.editor {
-                        editor.ix = i;
-                    }
-                    this.change_editor_row(row, forward, cx);
-                    this.focus.focus(window, cx);
-                    cx.notify();
-                }))
         };
         h_flex()
             .id(row.id())
@@ -780,17 +602,14 @@ impl BigPictureView {
                         .flex_shrink_0()
                         .max_w(rems(14.))
                         .min_w_0()
-                        .gap_2()
+                        .gap_1p5()
                         .items_center()
                         .text_color(muted)
-                        .when(row.has_value(), |d| {
-                            d.child(arrow("prev", IconName::ChevronLeft, false))
-                        })
                         .when_some(swatch, |d, rgb| {
                             d.child(
                                 div()
                                     .flex_shrink_0()
-                                    .size(rems(1.1))
+                                    .size(rems(1.05))
                                     .rounded_full()
                                     .border_1()
                                     .border_color(fg.opacity(0.5))
@@ -798,8 +617,8 @@ impl BigPictureView {
                             )
                         })
                         .child(div().min_w_0().truncate().child(value))
-                        .when(row.has_value(), |d| {
-                            d.child(arrow("next", IconName::ChevronRight, true))
+                        .when(row.is_picker(), |d| {
+                            d.child(Icon::new(IconName::ChevronDown).xsmall())
                         }),
                 )
             })
@@ -807,32 +626,9 @@ impl BigPictureView {
                 if let Some(editor) = &mut this.look.editor {
                     editor.ix = i;
                 }
-                this.activate_editor_row(row, window, cx);
-                if !this.look.editor.as_ref().is_some_and(|e| e.naming) {
-                    this.focus.focus(window, cx);
-                }
+                this.activate_editor_row(row, cx);
+                this.focus.focus(window, cx);
             }))
             .into_any_element()
     }
-}
-
-/// Where the export dialog starts.
-fn dirs_home() -> PathBuf {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-}
-
-/// Read a picture the user chose, refusing a file too large before reading
-/// it.
-fn read_picture(path: PathBuf) -> Result<Picture> {
-    let size = std::fs::metadata(&path)
-        .with_context(|| t("bigpicture.theme.error.read"))?
-        .len();
-    if size > MAX_PICTURE_BYTES as u64 {
-        return Err(ThemeError::PictureTooLarge.into());
-    }
-    let bytes = std::fs::read(&path).with_context(|| t("bigpicture.theme.error.read"))?;
-    Ok(Picture::from_bytes(bytes)?)
 }

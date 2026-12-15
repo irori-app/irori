@@ -60,7 +60,7 @@ pub fn install_show_irori(show: impl Fn(&mut App) + 'static, cx: &mut App) {
 
 /// Start global in-game keyboard shortcuts where the platform has them
 /// (Windows/macOS). Call once after `irori_ui::init`.
-pub fn install(cx: &mut App) {
+pub(crate) fn install(cx: &mut App) {
     #[cfg(any(target_os = "macos", windows))]
     hotkey::install(cx);
     #[cfg(not(any(target_os = "macos", windows)))]
@@ -146,8 +146,17 @@ pub(crate) fn switch_to_big_picture_from_game(game: GameId, cx: &mut App) {
             if let Some(show) = show {
                 show(cx);
             }
+            // Re-assert Big Picture AFTER `show(cx)`: when `minimizeOnLaunch`
+            // hid Irori to the tray, `open_main_window` recreates the window on
+            // `initial_route()` (`Route::Library`) unless we navigate here.
+            if cx.has_global::<irori_ui::nav::NavigatorHandle>() {
+                irori_ui::nav::navigate(irori_ui::Route::BigPicture, cx);
+            }
             for handle in cx.windows() {
-                let _ = handle.update(cx, |_, window, _| window.refresh());
+                let _ = handle.update(cx, |_, window, _| {
+                    window.activate_window();
+                    window.refresh();
+                });
             }
         });
     })

@@ -570,7 +570,20 @@ fn nintendo_layout_swaps_face_buttons() {
     );
     assert_eq!(
         map_button(PadButton::LeftTrigger, ControllerKind::Xbox),
-        None
+        Some(GamepadInput::PrevTrigger)
+    );
+    assert_eq!(
+        map_button(PadButton::RightTrigger, ControllerKind::Xbox),
+        Some(GamepadInput::NextTrigger)
+    );
+    assert_eq!(
+        ControllerKind::PlayStation5.glyph(GamepadInput::PrevTrigger),
+        "L2"
+    );
+    assert_eq!(ControllerKind::Xbox.glyph(GamepadInput::NextTrigger), "RT");
+    assert_eq!(
+        ControllerKind::Nintendo.glyph(GamepadInput::PrevTrigger),
+        "ZL"
     );
     assert_eq!(
         ControllerKind::PlayStation5.glyph(GamepadInput::Confirm),

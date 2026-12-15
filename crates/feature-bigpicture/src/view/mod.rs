@@ -44,6 +44,7 @@ mod overlay;
 mod page;
 mod page_actions;
 pub(crate) mod perf_studio;
+pub(crate) mod picker;
 mod power_menu;
 mod sound;
 mod spotlight;
@@ -81,8 +82,7 @@ use crate::grid::FocusGrid;
 use crate::layout::wheel::WheelTravel;
 use crate::layout::{HomeLayout, Metrics};
 use crate::model::{
-    GameState, LibraryFilter, PagePaneTab, PageRow, Row, Show, build_rows, filter_row_games,
-    install_platforms, library_games, page_rows, show_options,
+    GameState, LibraryFilter, Row, Show, build_rows, filter_row_games, library_games, show_options,
 };
 use crate::theme::ShelfKind;
 use irori_services::{LibrarySnapshot, UserData};
@@ -95,16 +95,16 @@ const IMAGE_CACHE: usize = 48;
 
 /// Big Picture's top-level tabs, switched with the shoulder buttons.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Tab {
+pub(crate) enum Tab {
     #[default]
     Home,
     Library,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 2] = [Tab::Home, Tab::Library];
+    pub(crate) const ALL: [Tab; 2] = [Tab::Home, Tab::Library];
 
-    pub fn label(self) -> SharedString {
+    pub(crate) fn label(self) -> SharedString {
         t(match self {
             Tab::Home => "bigpicture.tab.home",
             Tab::Library => "bigpicture.tab.library",
@@ -112,20 +112,120 @@ impl Tab {
     }
 }
 
-/// Which column of the Game Page owns controller focus.
+/// Active screen inside an open Game Page.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum PageFocus {
+pub(crate) enum PageView {
     #[default]
-    Dock,
-    Pane,
+    Hero,
+    Options,
+    Achievements,
+    News,
 }
 
-/// Which interactive section is focused when `PageFocus::Pane` is on `Overview`.
+/// Interactive focus zone on [`PageView::Hero`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum OverviewFocus {
+pub(crate) enum HeroZone {
     #[default]
+    ActionBar,
     Screenshots,
+    AchievementsCard,
+    About,
+    NewsCard,
     Related,
+    Details,
+}
+
+/// Navigation section in [`PageView::Options`]'s left rail.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum OptionsTab {
+    #[default]
+    Manage,
+    Compatibility,
+    Saves,
+    Performance,
+    DisplayScaling,
+    FrameGen,
+    PostFx,
+}
+
+impl OptionsTab {
+    pub(crate) const ALL: [Self; 7] = [
+        Self::Manage,
+        Self::Compatibility,
+        Self::Saves,
+        Self::Performance,
+        Self::DisplayScaling,
+        Self::FrameGen,
+        Self::PostFx,
+    ];
+
+    pub(crate) fn step(self, delta: isize) -> Self {
+        let len = Self::ALL.len() as isize;
+        let ix = Self::ALL.iter().position(|t| *t == self).unwrap_or(0) as isize;
+        let next = (ix + delta).rem_euclid(len) as usize;
+        Self::ALL.get(next).copied().unwrap_or(Self::Manage)
+    }
+
+    pub(crate) fn is_perf(self) -> bool {
+        matches!(
+            self,
+            Self::Performance | Self::DisplayScaling | Self::FrameGen | Self::PostFx
+        )
+    }
+
+    pub(crate) fn perf_tab(self) -> Option<perf_studio::PerfTab> {
+        match self {
+            Self::Performance => Some(perf_studio::PerfTab::Hud),
+            Self::DisplayScaling => Some(perf_studio::PerfTab::Upscaling),
+            Self::FrameGen => Some(perf_studio::PerfTab::FrameGen),
+            Self::PostFx => Some(perf_studio::PerfTab::PostFx),
+            Self::Manage | Self::Compatibility | Self::Saves => None,
+        }
+    }
+}
+
+/// Focus side inside [`PageView::Options`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum OptionsFocus {
+    Rail,
+    #[default]
+    Content,
+}
+
+/// Focus side inside [`PageView::Achievements`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum AchFocus {
+    #[default]
+    Grid,
+    Rail,
+}
+
+/// Filter applied to [`PageView::News`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum NewsFilter {
+    #[default]
+    All,
+    PatchNotes,
+    News,
+}
+
+impl NewsFilter {
+    pub(crate) const ALL: [Self; 3] = [Self::All, Self::PatchNotes, Self::News];
+
+    pub(crate) fn step(self, delta: isize) -> Self {
+        let len = Self::ALL.len() as isize;
+        let ix = Self::ALL.iter().position(|f| *f == self).unwrap_or(0) as isize;
+        let next = (ix + delta).rem_euclid(len) as usize;
+        Self::ALL.get(next).copied().unwrap_or(Self::All)
+    }
+}
+
+/// Focus side inside [`PageView::News`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum NewsFocus {
+    #[default]
+    Reader,
+    List,
 }
 
 /// Filter applied to the full Achievements list in the Big Picture Game Page.
@@ -140,14 +240,11 @@ pub(crate) enum AchievementFilter {
 impl AchievementFilter {
     pub(crate) const ALL: [Self; 3] = [Self::All, Self::Unlocked, Self::Locked];
 
-    pub(crate) fn step(self, delta: isize) -> Option<Self> {
+    pub(crate) fn step_wrap(self, delta: isize) -> Self {
+        let len = Self::ALL.len() as isize;
         let ix = Self::ALL.iter().position(|f| *f == self).unwrap_or(0) as isize;
-        let next = ix + delta;
-        if next < 0 || next >= Self::ALL.len() as isize {
-            None
-        } else {
-            Some(Self::ALL[next as usize])
-        }
+        let next = (ix + delta).rem_euclid(len) as usize;
+        Self::ALL.get(next).copied().unwrap_or(Self::All)
     }
 }
 
@@ -189,46 +286,73 @@ impl AchievementSort {
 
 /// The game page over the tabs.
 pub(crate) struct GamePage {
-    id: GameId,
-    /// Focused row in the left Action Dock.
-    ix: usize,
-    /// Whether controller focus is in the Action Dock or the right info pane.
-    focus: PageFocus,
-    /// Active interactive strip inside the Overview tab when `focus == Pane`.
-    overview_focus: OverviewFocus,
-    /// Focused screenshot index inside the Overview screenshot strip.
-    screenshot_ix: usize,
+    pub(crate) id: GameId,
+    /// Active view inside the game page (`Hero`, `Options`, `Achievements`, `News`).
+    pub(crate) view: PageView,
+    /// Active focus zone on [`PageView::Hero`].
+    pub(crate) zone: HeroZone,
+    /// Focused button index on the Hero horizontal action bar.
+    pub(crate) bar_ix: usize,
+    /// Scroll handle for the Hero page body.
+    pub(crate) hero_scroll: gpui_kit::ScrollHandle,
+    /// Whether the "About this game" description is expanded.
+    pub(crate) about_expanded: bool,
+    /// Focused screenshot index inside the Hero screenshot strip.
+    pub(crate) screenshot_ix: usize,
     /// Full-screen screenshot lightbox index when open.
-    screenshot_lightbox: Option<usize>,
-    /// Focused tile index inside Overview's "More like this" strip.
-    related_ix: usize,
-    /// Active filter in the Achievements tab.
-    ach_filter: AchievementFilter,
-    /// Active sort order in the Achievements tab.
-    ach_sort: AchievementSort,
+    pub(crate) screenshot_lightbox: Option<usize>,
+    /// Focused tile index inside Hero's "More like this" strip.
+    pub(crate) related_ix: usize,
+    /// Active section in [`PageView::Options`].
+    pub(crate) opt_tab: OptionsTab,
+    /// Whether controller focus is on the Options left rail or right content.
+    pub(crate) opt_focus: OptionsFocus,
+    /// Focused item index in the active Options section.
+    pub(crate) opt_ix: usize,
+    /// Scroll handle for the active Options content pane.
+    pub(crate) opt_scroll: gpui_kit::ScrollHandle,
+    /// Active filter in [`PageView::Achievements`].
+    pub(crate) ach_filter: AchievementFilter,
+    /// Active sort order in [`PageView::Achievements`].
+    pub(crate) ach_sort: AchievementSort,
+    /// Optional rarity filter toggled from the Achievements left rail.
+    pub(crate) ach_rarity: Option<page::RarityTier>,
+    /// Whether controller focus is in the Achievements grid or rarity rail.
+    pub(crate) ach_focus: AchFocus,
+    /// Focused rarity index in the Achievements left rail (`0..4`).
+    pub(crate) ach_rail_ix: usize,
     /// Monotonic revision bumped whenever `extras.achievement_list` is replaced.
-    ach_list_rev: u64,
+    pub(crate) ach_list_rev: u64,
     /// Cached filtered/grouped rows and summary counts for `v_virtual_list`.
-    ach_cache: page::AchCache,
-    /// Focused achievement row index in the filtered Achievements list.
-    ach_ix: usize,
+    pub(crate) ach_cache: page::AchCache,
+    /// Focused achievement card index in the filtered Achievements list.
+    pub(crate) ach_ix: usize,
     /// Scroll handle keeping the focused achievement row inside the viewport.
-    ach_scroll: gpui_kit::component::VirtualListScrollHandle,
+    pub(crate) ach_scroll: gpui_kit::component::VirtualListScrollHandle,
     /// Hidden achievement IDs explicitly revealed by the user in this session.
-    ach_revealed: HashSet<String>,
-    /// Platform the Install row installs for, when chosen.
-    platform: Option<InstallPlatform>,
+    pub(crate) ach_revealed: HashSet<String>,
+    /// Active filter in [`PageView::News`].
+    pub(crate) news_filter: NewsFilter,
+    /// Whether controller focus is on the News reader or left post list.
+    pub(crate) news_focus: NewsFocus,
+    /// Selected news index in the filtered News list.
+    pub(crate) news_ix: usize,
+    /// Scroll handle for the News left list.
+    pub(crate) news_list_scroll: gpui_kit::ScrollHandle,
+    /// Scroll handle for the News article reader.
+    pub(crate) news_reader_scroll: gpui_kit::ScrollHandle,
+    /// Platform the Install flow installs for, when chosen.
+    pub(crate) platform: Option<InstallPlatform>,
     /// Launch without mods (Play Vanilla) for this game page.
-    mods_vanilla: bool,
-    /// Whether individual installed mods are expanded inline under `Mods`.
-    mods_expanded: bool,
-    /// Active info tab in the right preview pane (when the game log is off).
-    pane_tab: PagePaneTab,
-    /// Locally cached compat, achievements, HLTB, related games, and mods
-    /// loaded off the UI thread so `render` never blocks on disk or network I/O.
-    extras: page::PageExtras,
+    pub(crate) mods_vanilla: bool,
+    /// Locally cached and asynchronously fetched page extras (compat, extra info,
+    /// achievements, HLTB, news, related games, mods, wine builds, Ludusavi).
+    pub(crate) extras: page::PageExtras,
     /// Background loader cancelled automatically when the page closes or switches.
-    _load_task: Option<Task<()>>,
+    pub(crate) _load_task: Option<Task<()>>,
+    /// Dedicated background task for Ludusavi install / backup / restore actions.
+    pub(crate) ludusavi_busy: bool,
+    pub(crate) _ludusavi_task: Option<Task<()>>,
 }
 
 impl GamePage {
@@ -237,8 +361,17 @@ impl GamePage {
             self.ach_list_rev,
             self.extras.achievement_list.as_ref(),
             self.ach_filter,
+            self.ach_rarity,
             self.ach_sort,
         );
+    }
+
+    pub(crate) fn set_ach_rarity(&mut self, rarity: Option<page::RarityTier>) {
+        self.ach_rarity = rarity;
+        self.ach_ix = 0;
+        self.sync_ach_cache();
+        self.ach_scroll
+            .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
     }
 
     pub(crate) fn set_ach_filter(&mut self, filter: AchievementFilter) {
@@ -297,6 +430,11 @@ pub(crate) enum Overlay {
     MediaActivity,
     /// Large 10-foot Performance Studio modal (HUD, Frame Gen, Post-FX, Upscaling, System).
     PerfStudio,
+    /// Dedicated 2-column MangoHud customizer modal with pinned live preview.
+    HudCustomizer,
+    /// Centered translucent modal picker (Status, Compatibility tool, Sync, FPS limit,
+    /// Save backup interval, Restore backup list & confirmation).
+    Picker,
     /// "Uninstall “…”?" with Cancel (0), Uninstall (1), and RemoveArgs options (2..).
     Uninstall {
         id: GameId,
@@ -407,6 +545,10 @@ pub struct BigPictureView {
     pub(crate) media_activity: Option<media_activity::MediaActivityState>,
     pub(crate) last_mod_store_game: Option<GameId>,
     pub(crate) perf_studio: Option<perf_studio::PerfStudioState>,
+    pub(crate) hud_customizer: Option<perf_studio::hud_customizer::HudCustomizerState>,
+    pub(crate) picker: Option<picker::PickerState>,
+    applied_zoom: Option<f32>,
+    last_viewport_h: f32,
     rows: Vec<Row>,
     rows_key: Option<(u64, usize, u32, Vec<ShelfKind>)>,
     /// The Library tab's Show choices, per library revision and user data:
@@ -462,33 +604,62 @@ pub struct BigPictureView {
     /// True after a next-launch enhancer (LSFG/AFMF/vkBasalt) was changed while
     /// a game is running, surfacing 1-click Save & Restart in Quick Access.
     pub(crate) enhancer_restart_needed: bool,
+    /// Games already known to be in [`irori_core::StatusKind::Playing`] so
+    /// newly launched games automatically return Big Picture to Home and focus
+    /// the running cover without fighting the user when they open its page later.
+    known_playing: HashSet<GameId>,
+    /// Short guard window after returning from a running game (`Select + Start`)
+    /// during which stray `Start` presses will not open the Quick Access sidebar.
+    menu_guard_until: Option<std::time::Instant>,
+    /// Tracks window activation transitions so losing focus (e.g. Alt+Tab back
+    /// into a game) automatically restores background-muted game audio.
+    was_window_active: bool,
     /// True while `on_input` is routing a gamepad/keyboard action so semantic
     /// cues triggered by deep handlers coalesce into a single sound per input.
     in_gamepad_input: bool,
     /// Optional high-priority semantic cue set by a handler during `on_input`.
     explicit_cue: Option<crate::nav_sound::Cue>,
     language: irori_ui::i18n::LanguageStamp,
-    _editor_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
 
 /// A library revision and the user data it was read with, by identity.
 type ShowKey = (u64, usize, usize);
 
+/// Page focus snapshot inside [`NavKey`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PageNavKey {
+    id: GameId,
+    view: PageView,
+    zone: HeroZone,
+    bar_ix: usize,
+    opt_tab: OptionsTab,
+    opt_focus: OptionsFocus,
+    opt_ix: usize,
+    ach_focus: AchFocus,
+    ach_rail_ix: usize,
+    ach_ix: usize,
+    news_focus: NewsFocus,
+    news_ix: usize,
+    lightbox: Option<usize>,
+}
+
 /// Where the focus is and what is open, for the navigation sounds.
-type NavKey = (
-    Tab,
-    crate::quick_access::QuickTab,
-    Option<(GameId, usize, PagePaneTab)>,
-    (bool, bool, bool),
-    Option<Overlay>,
-    Option<welcome::WelcomeState>,
-    usize,
-    FocusGrid,
-    HomeFocus,
-    LibraryFocus,
-    usize,
-);
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct NavKey {
+    tab: Tab,
+    quick_tab: crate::quick_access::QuickTab,
+    page: Option<PageNavKey>,
+    flags: (bool, bool, bool),
+    overlay: Option<Overlay>,
+    picker_ix: Option<usize>,
+    welcome: Option<welcome::WelcomeState>,
+    empty_ix: usize,
+    grid: FocusGrid,
+    home_focus: HomeFocus,
+    library_focus: LibraryFocus,
+    library_ix: usize,
+}
 
 /// Snapshot of modal/keyboard/tab state for transition-aware tactile cues.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -567,22 +738,48 @@ impl BigPictureView {
             }),
             cx.observe(&m.settings, |this, settings, cx| {
                 let ui = settings.read(cx).app.ui.clone();
-                irori_ui::theme::set_zoom(Some(ui.big_picture_zoom()), cx);
+                let zoom = ui.big_picture_zoom_for(this.last_viewport_h);
+                this.applied_zoom = Some(zoom);
+                irori_ui::theme::set_zoom(Some(zoom), cx);
                 this.look.follow_settings(&ui);
                 this.refresh(cx);
                 this.schedule_idle(cx);
                 cx.notify();
             }),
-            cx.observe(&m.statuses, |_, _, cx| cx.notify()),
+            cx.observe(&m.statuses, |this, statuses, cx| {
+                let current: HashSet<GameId> = statuses.read(cx).playing().cloned().collect();
+                let newly_started = current
+                    .iter()
+                    .find(|id| !this.known_playing.contains(*id))
+                    .cloned();
+                this.known_playing = current;
+                if let Some(id) = newly_started
+                    && !this.show_log
+                {
+                    this.return_home_for_running_game(id, cx);
+                }
+                cx.notify();
+            }),
             cx.observe(&m.downloads, |_, _, cx| cx.notify()),
             cx.observe(&m.now_playing, |_, _, cx| cx.notify()),
             cx.observe(&art_store(cx), |_, _, cx| cx.notify()),
             cx.observe_global::<crate::ShowGame>(|this, cx| this.show_requested_game(cx)),
+            cx.observe_window_activation(window, |this, window, cx| {
+                let active = window.is_window_active();
+                if this.was_window_active && !active {
+                    let b = irori_ui::backend(cx);
+                    if !b.running_games().is_empty() {
+                        let bg = b.clone();
+                        b.spawn(async move {
+                            bg.restore_minimized_games_on_blur().await;
+                        });
+                    }
+                }
+                this.was_window_active = active;
+            }),
             cx.on_focus_lost(window, |this, window, cx| {
-                let naming = this.look.editor.as_ref().is_some_and(|e| e.naming);
                 if !this.library.searching
                     && !this.home_search.searching
-                    && !naming
                     && !this.log_filter.editing
                 {
                     this.focus.focus(window, cx);
@@ -626,8 +823,10 @@ impl BigPictureView {
         let (log_filter, log_filter_subscription) = log::LogFilter::new(window, cx);
         subscriptions.push(log_filter_subscription);
 
-        // Big Picture's own interface size, for TVs, while it shows.
-        irori_ui::theme::set_zoom(Some(m.settings.read(cx).app.ui.big_picture_zoom()), cx);
+        // Big Picture's own interface size, for TVs and ultrawides, while it shows.
+        let initial_h = f32::from(window.viewport_size().height).max(720.0);
+        let initial_zoom = m.settings.read(cx).app.ui.big_picture_zoom_for(initial_h);
+        irori_ui::theme::set_zoom(Some(initial_zoom), cx);
         cx.on_release(|_, cx| irori_ui::theme::set_zoom(None, cx))
             .detach();
 
@@ -684,6 +883,13 @@ impl BigPictureView {
             if let Some(intro) = this.intro.take() {
                 intro.cleanup(cx);
             }
+            let b = irori_ui::backend(cx);
+            if !b.running_games().is_empty() {
+                let bg = b.clone();
+                b.spawn(async move {
+                    bg.restore_minimized_games_on_blur().await;
+                });
+            }
         })
         .detach();
         let mut this = Self {
@@ -706,6 +912,10 @@ impl BigPictureView {
             media_activity: None,
             last_mod_store_game: None,
             perf_studio: None,
+            hud_customizer: None,
+            picker: None,
+            applied_zoom: Some(initial_zoom),
+            last_viewport_h: initial_h,
             rows: Vec::new(),
             rows_key: None,
             grid: FocusGrid::default(),
@@ -754,10 +964,16 @@ impl BigPictureView {
             adding_roms: false,
             bg_grab: None,
             enhancer_restart_needed: false,
+            known_playing: {
+                let mut known: HashSet<GameId> = m.statuses.read(cx).playing().cloned().collect();
+                known.extend(irori_ui::backend(cx).running_games());
+                known
+            },
+            menu_guard_until: None,
+            was_window_active: window.is_window_active(),
             in_gamepad_input: false,
             explicit_cue: None,
             language: irori_ui::i18n::LanguageStamp::new(),
-            _editor_subscription: None,
             _subscriptions: subscriptions,
         };
         if this.welcome.is_some() || m.library.read(cx).snapshot.games.is_empty() {
@@ -812,6 +1028,35 @@ impl BigPictureView {
         this
     }
 
+    /// Return Big Picture to Home and focus a newly started game so the user
+    /// lands on a clear home view with its live running indicator whenever they
+    /// switch back from the game.
+    pub(crate) fn return_home_for_running_game(&mut self, id: GameId, cx: &mut Context<Self>) {
+        self.page = None;
+        self.overlay = None;
+        self.picker = None;
+        self.hud_customizer = None;
+        self.perf_studio = None;
+        self.install_sheet = None;
+        self.file_picker = None;
+        self.mod_store = None;
+        self.media_activity = None;
+        self.tab = Tab::Home;
+        self.home_focus = HomeFocus::Games;
+        self.refresh(cx);
+        let found = self.rows.iter().enumerate().find_map(|(row, r)| {
+            r.games
+                .iter()
+                .position(|g| g.id() == id)
+                .map(|col| (row, col))
+        });
+        if let Some((row, col)) = found {
+            let lens = self.lens();
+            self.grid.set(row, col, &lens);
+        }
+        self.after_focus_change(cx);
+    }
+
     /// Open the page of the game asked for through [`crate::show_game`],
     /// focusing it on Home when a shelf has it.
     fn show_requested_game(&mut self, cx: &mut Context<Self>) {
@@ -833,7 +1078,7 @@ impl BigPictureView {
     }
 
     /// The focused game: the page's game, else the focused cover of the tab.
-    pub fn focused_game(&self) -> Option<&Arc<GameInfo>> {
+    pub(crate) fn focused_game(&self) -> Option<&Arc<GameInfo>> {
         if let Some(page) = &self.page {
             return self.find_game(&page.id);
         }
@@ -1003,7 +1248,20 @@ impl BigPictureView {
             .find(|g| g.id() == *id)
     }
 
-    fn page_game(&self, cx: &App) -> Option<Arc<GameInfo>> {
+    fn sync_zoom(&mut self, window: &Window, cx: &mut App) {
+        let h = f32::from(window.viewport_size().height);
+        if h <= 0.0 {
+            return;
+        }
+        self.last_viewport_h = h;
+        let zoom = models(cx).settings.read(cx).app.ui.big_picture_zoom_for(h);
+        if self.applied_zoom.is_none_or(|z| (z - zoom).abs() > 0.001) {
+            self.applied_zoom = Some(zoom);
+            irori_ui::theme::set_zoom(Some(zoom), cx);
+        }
+    }
+
+    pub(super) fn page_game(&self, cx: &App) -> Option<Arc<GameInfo>> {
         let id = &self.page.as_ref()?.id;
         models(cx)
             .library
@@ -1014,12 +1272,14 @@ impl BigPictureView {
     }
 
     /// Whether the game page is open.
-    pub fn is_page_open(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_page_open(&self) -> bool {
         self.page.is_some()
     }
 
     /// Whether the quick menu or a confirmation is open.
-    pub fn is_overlay_open(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_overlay_open(&self) -> bool {
         self.overlay.is_some()
     }
 
@@ -1161,27 +1421,12 @@ impl BigPictureView {
         };
         self.overlay = None;
         self.perf_studio = None;
+        self.picker = None;
         self.media_activity = None;
         self.mod_store = None;
         self.bg_grab = None;
         self.resume_running_game(id, window, cx);
         cx.notify();
-    }
-
-    pub(super) fn current_page_rows(&self, game: &GameInfo, cx: &App) -> Vec<PageRow> {
-        let state = self.page_state(game, cx);
-        let (mods_count, mods_expanded) = self.page_mods_state();
-        let mut rows = page_rows(
-            state,
-            install_platforms(game).len(),
-            self.show_log,
-            mods_count,
-            mods_expanded,
-        );
-        if !state.read_only {
-            rows.push(PageRow::Manage);
-        }
-        rows
     }
 }
 
@@ -1195,13 +1440,41 @@ impl Render for BigPictureView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if crate::overlay::take_pending_ingame_return(cx) {
             self.intro = None;
-            self.perf_studio = None;
-            self.media_activity = None;
-            self.mod_store = None;
-            self.open_quick_access(crate::quick_access::QuickTab::Menu, cx);
+            self.menu_guard_until = Some(std::time::Instant::now() + Duration::from_millis(900));
+            if let Some(running_id) = crate::overlay::running_game(cx)
+                .or_else(|| irori_ui::backend(cx).running_games().into_iter().next())
+            {
+                self.return_home_for_running_game(running_id, cx);
+            } else {
+                self.page = None;
+                self.overlay = None;
+                self.picker = None;
+                self.hud_customizer = None;
+                self.perf_studio = None;
+                self.media_activity = None;
+                self.mod_store = None;
+                self.tab = Tab::Home;
+                self.home_focus = HomeFocus::Games;
+                self.after_focus_change(cx);
+            }
             self.focus.focus(window, cx);
         }
+        self.sync_zoom(window, cx);
         self.sync_background_grab(window, cx);
+        if let Some((msg, is_err)) = self
+            .perf_studio
+            .as_mut()
+            .and_then(|st| st.pending_toast.take())
+        {
+            use gpui_kit::component::WindowExt as _;
+            use gpui_kit::component::notification::Notification;
+            let toast = if is_err {
+                Notification::warning(msg)
+            } else {
+                Notification::success(msg)
+            };
+            window.push_notification(toast, cx);
+        }
         if self.language.changed() {
             self.library.search.update(cx, |s, cx| {
                 s.set_placeholder(t("bigpicture.search.placeholder"), window, cx);
@@ -1218,18 +1491,8 @@ impl Render for BigPictureView {
             welcome
         } else if empty {
             self.render_empty_screen(c, metrics, cx)
-        } else if let Some(page) = self.page.as_ref() {
-            let page_id = page.id.clone();
-            let rendered = self.render_page(c, metrics, window, cx);
-            if irori_ui::style::reduce_motion(cx) {
-                rendered
-            } else {
-                irori_ui::motion::rise_in(
-                    SharedString::from(format!("bp-page-{page_id}")),
-                    div().size_full().child(rendered),
-                    14.,
-                )
-            }
+        } else if self.page.is_some() {
+            self.render_page(c, metrics, window, cx)
         } else {
             let tab = match self.tab {
                 Tab::Home => match self.look.layout() {
@@ -1254,7 +1517,7 @@ impl Render for BigPictureView {
                         self.tab,
                         self.look.layout().id()
                     )),
-                    div().size_full().child(tab),
+                    v_flex().flex_1().min_h_0().size_full().child(tab),
                     12.,
                 )
             }
@@ -1325,6 +1588,12 @@ impl Render for BigPictureView {
                     .on_action(cx.listener(|this, _: &gamepad::NextPage, w, cx| {
                         this.on_input(GamepadInput::NextPage, w, cx)
                     }))
+                    .on_action(cx.listener(|this, _: &gamepad::PrevTrigger, w, cx| {
+                        this.on_input(GamepadInput::PrevTrigger, w, cx)
+                    }))
+                    .on_action(cx.listener(|this, _: &gamepad::NextTrigger, w, cx| {
+                        this.on_input(GamepadInput::NextTrigger, w, cx)
+                    }))
                     .on_action(cx.listener(|this, _: &gamepad::Guide, w, cx| {
                         this.on_input(GamepadInput::Guide, w, cx)
                     }))
@@ -1348,9 +1617,19 @@ impl Render for BigPictureView {
                             .inset_0()
                             .size_full()
                             .child(self.render_top_bar(c, metrics, cx))
-                            .child(div().flex_1().min_h_0().w_full().child(content))
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .w_full()
+                                    .overflow_hidden()
+                                    .child(content),
+                            )
                             .child(self.render_hints(c, metrics, cx)),
                     )
+                    .when_some(self.render_page_lightbox(c, window, cx), |d, lb| {
+                        d.child(lb)
+                    })
                     .when_some(self.render_editor(c, metrics, cx), |d, editor| {
                         d.child(editor)
                     })

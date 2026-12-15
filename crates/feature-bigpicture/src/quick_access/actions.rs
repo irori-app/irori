@@ -154,18 +154,54 @@ impl BigPictureView {
             QuickRow::OpenPerfPostFx => self.open_perf_studio(PerfTab::PostFx, cx),
             QuickRow::OpenPerfUpscaling => self.open_perf_studio(PerfTab::Upscaling, cx),
             QuickRow::OpenPerfSystem => self.open_perf_studio(PerfTab::System, cx),
-            QuickRow::AudioNavSounds
-            | QuickRow::AudioStartupIntro
-            | QuickRow::GlyphStyle
-            | QuickRow::ConfirmButton
-            | QuickRow::HidePointer
-            | QuickRow::GameRemapEnabled
-            | QuickRow::GameRemapProfile => self.change_quick_row(row, 1, window, cx),
+            QuickRow::AudioNavSounds => {
+                self.open_picker(
+                    crate::view::picker::PickerKind::QuickChoice {
+                        row: crate::view::picker::QuickChoiceRow::NavSounds,
+                    },
+                    cx,
+                );
+            }
+            QuickRow::AudioStartupIntro => {
+                self.open_picker(
+                    crate::view::picker::PickerKind::QuickChoice {
+                        row: crate::view::picker::QuickChoiceRow::StartupIntro,
+                    },
+                    cx,
+                );
+            }
+            QuickRow::GlyphStyle => {
+                self.open_picker(
+                    crate::view::picker::PickerKind::QuickChoice {
+                        row: crate::view::picker::QuickChoiceRow::GlyphStyle,
+                    },
+                    cx,
+                );
+            }
+            QuickRow::ConfirmButton => {
+                self.open_picker(
+                    crate::view::picker::PickerKind::QuickChoice {
+                        row: crate::view::picker::QuickChoiceRow::ConfirmButton,
+                    },
+                    cx,
+                );
+            }
+            QuickRow::GameRemapProfile => {
+                self.open_picker(
+                    crate::view::picker::PickerKind::QuickChoice {
+                        row: crate::view::picker::QuickChoiceRow::GameRemapProfile,
+                    },
+                    cx,
+                );
+            }
+            QuickRow::HidePointer | QuickRow::GameRemapEnabled => {
+                self.change_quick_row(row, 1, window, cx);
+            }
             QuickRow::DisconnectController(address, _) => {
                 let b = irori_ui::backend(cx);
                 irori_ui::run(cx, async move { b.disconnect_bluetooth(&address).await }).detach();
             }
-            QuickRow::AudioOutput => self.switch_output(1, window, cx),
+            QuickRow::AudioOutput => self.open_audio_output_picker(window, cx),
             QuickRow::RestartRunningGame(id) => {
                 self.enhancer_restart_needed = false;
                 self.overlay = None;
@@ -176,8 +212,7 @@ impl BigPictureView {
                 irori_ui::run(cx, async move { b.now_playing_play_pause().await }).detach();
             }
             QuickRow::MediaVolume => {
-                let b = irori_ui::backend(cx);
-                irori_ui::run(cx, async move { b.now_playing_step_volume(10).await }).detach();
+                self.open_slider_picker(crate::view::picker::PerfSliderRow::MediaVolume, cx);
             }
             QuickRow::MediaSwitchPlayer => {
                 irori_ui::backend(cx).now_playing_cycle_player();
@@ -243,7 +278,16 @@ impl BigPictureView {
                     self.emit_cue(crate::nav_sound::Cue::Bump, cx);
                 } else {
                     self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
-                    self.update_app_settings(move |app| app.ui.big_picture_scale = next, cx);
+                    self.update_app_settings(
+                        move |app| match next {
+                            None => app.ui.big_picture_scale_auto = true,
+                            Some(pct) => {
+                                app.ui.big_picture_scale_auto = false;
+                                app.ui.big_picture_scale = pct;
+                            }
+                        },
+                        cx,
+                    );
                 }
             }
             QuickRow::Menu(MenuItem::Sounds(current)) => {

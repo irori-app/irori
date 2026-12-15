@@ -3,7 +3,7 @@
   "version": 1,
   "name": "Glacier",
   "author": "Irori",
-  "layout": "shelves",
+  "layout": "wall",
   "colors": {
     "background": "#0b1a23",
     "foreground": "#e8f6fb",
@@ -12,6 +12,6 @@
   },
   "font": "irori",
   "background": { "kind": "art" },
-  "covers": { "shape": "portrait", "size": "medium", "corners": "round" },
-  "shelves": ["continue_playing", "favourites", "installed", "systems"]
+  "covers": { "shape": "portrait", "size": "medium", "corners": "rounded" },
+  "shelves": ["installed", "favourites", "continue_playing"]
 }

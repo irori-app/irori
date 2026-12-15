@@ -631,3 +631,35 @@ fn steam_windows_games_support_graphics_mods() {
     .finalize();
     assert!(!crate::supports_reshade(&native));
 }
+
+#[test]
+fn install_params_from_defaults_preserves_channel_and_overwrite_flag() {
+    let defaults = irori_core::OptiscalerDefaults {
+        channel: "nightly".into(),
+        proxy_dll: "version.dll".into(),
+        enable_optipatcher: true,
+        force_fsr4_i8: true,
+        fg_input: "dlssg".into(),
+        fg_output: "optifg".into(),
+        spoof_dxgi: Some(false),
+        streamline_spoofing: Some(true),
+        low_latency_output: "xell".into(),
+        force_mlfg_rdna3: true,
+        ..Default::default()
+    };
+    let params = OptiscalerInstallParams::from_defaults(&defaults, true);
+    assert_eq!(params.config.channel, OptiscalerChannel::Nightly);
+    assert_eq!(params.config.proxy_dll, ProxyDll::Version);
+    assert!(params.config.enable_optipatcher);
+    assert!(params.config.force_fsr4_i8);
+    assert_eq!(params.config.fg_input, irori_reshade::FgInput::Dlssg);
+    assert_eq!(params.config.fg_output, irori_reshade::FgOutput::OptiFg);
+    assert_eq!(params.config.spoof_dxgi, Some(false));
+    assert_eq!(params.config.streamline_spoofing, Some(true));
+    assert_eq!(
+        params.config.low_latency_output,
+        irori_reshade::optiscaler::LowLatencyOutput::XeLL
+    );
+    assert!(params.config.force_mlfg_rdna3);
+    assert!(params.overwrite_proxy);
+}

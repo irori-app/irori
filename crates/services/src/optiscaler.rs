@@ -97,6 +97,28 @@ pub struct OptiscalerInstallParams {
     pub overwrite_proxy: bool,
 }
 
+impl OptiscalerInstallParams {
+    /// Build install parameters honoring the game's configured OptiScaler
+    /// defaults (including `Stable` vs `Nightly` channel, proxy DLL, GPU mode,
+    /// and upscaler preferences).
+    pub fn from_defaults(defaults: &irori_core::OptiscalerDefaults, overwrite_proxy: bool) -> Self {
+        Self {
+            config: OptiscalerConfig::from_defaults(defaults),
+            chosen_exe: None,
+            overwrite_proxy,
+        }
+    }
+}
+
+/// If `err` failed because an unmanaged DLL already occupies the proxy slot,
+/// return the conflicting file name (e.g. `"dxgi.dll"`).
+pub fn optiscaler_dll_taken_name(err: &anyhow::Error) -> Option<String> {
+    match ReshadeError::of(err) {
+        Some(ReshadeError::DllTaken { name }) => Some(name.clone()),
+        _ => None,
+    }
+}
+
 impl Backend {
     fn global_optiscaler_shortcut(&self) -> Option<String> {
         optiscaler::default_shortcut_from(&self.settings.app().game.optiscaler)
@@ -328,11 +350,12 @@ impl Backend {
         })
     }
 
-    /// Patch an already-installed game's `OptiScaler.ini` in-place from
-    /// `defaults` (upscaler backends, Reflex, LatencyFlex, FSR 4 INT8) without
-    /// downloading binaries or changing channel/proxy DLL. Returns `Ok(true)`
-    /// when a live install was updated, `Ok(false)` when OptiScaler is not
-    /// installed for `id`.
+    /// Patch an already-installed game's OptiScaler config and INI files
+    /// in-place from `defaults` (proxy DLL, OptiPatcher, upscaler backends,
+    /// spoofing, OptiFG input/output, Reflex, LatencyFlex, LowLatencyOutput,
+    /// FSR 4 GPU mode, RDNA 3 MLFG) without changing channel. Returns
+    /// `Ok(true)` when a live install was updated, `Ok(false)` when OptiScaler
+    /// is not installed for `id`.
     pub async fn sync_installed_optiscaler_defaults(
         &self,
         id: &GameId,
@@ -350,12 +373,21 @@ impl Backend {
             .clone()
             .unwrap_or_else(|| OptiscalerConfig::from_defaults(defaults));
         let from_def = OptiscalerConfig::from_defaults(defaults);
+        cfg.proxy_dll = from_def.proxy_dll;
+        cfg.enable_optipatcher = from_def.enable_optipatcher;
         cfg.dx12_upscaler = from_def.dx12_upscaler;
         cfg.dx11_upscaler = from_def.dx11_upscaler;
+        cfg.spoof_dxgi = from_def.spoof_dxgi;
+        cfg.streamline_spoofing = from_def.streamline_spoofing;
+        cfg.fg_input = from_def.fg_input;
+        cfg.fg_output = from_def.fg_output;
         cfg.force_reflex = from_def.force_reflex;
         cfg.force_latency_flex = from_def.force_latency_flex;
         cfg.latency_flex_mode = from_def.latency_flex_mode;
+        cfg.low_latency_output = from_def.low_latency_output;
         cfg.force_fsr4_i8 = from_def.force_fsr4_i8;
+        cfg.fsr4_gpu_mode = from_def.fsr4_gpu_mode;
+        cfg.force_mlfg_rdna3 = from_def.force_mlfg_rdna3;
         cfg.fsr4_upgrade = fsr4_upgrade;
         let params = OptiscalerInstallParams {
             config: cfg,

@@ -126,6 +126,10 @@ actions!(
         PrevPage,
         /// Next page (RB / R1).
         NextPage,
+        /// Previous shelf or collection (LT / L2 / ZL).
+        PrevTrigger,
+        /// Next shelf or collection (RT / R2 / ZR).
+        NextTrigger,
         /// Guide / PS / Home button.
         Guide,
         /// Resume the minimized running game from Big Picture (`Select + Start`).
@@ -888,6 +892,8 @@ pub fn action_for(input: GamepadInput) -> Box<dyn Action> {
         GamepadInput::Menu => Box::new(Menu),
         GamepadInput::PrevPage => Box::new(PrevPage),
         GamepadInput::NextPage => Box::new(NextPage),
+        GamepadInput::PrevTrigger => Box::new(PrevTrigger),
+        GamepadInput::NextTrigger => Box::new(NextTrigger),
         GamepadInput::Guide => Box::new(Guide),
     }
 }
@@ -1035,6 +1041,7 @@ pub fn route_in_window(input: GamepadInput, window: &mut Window, cx: &mut App) {
                 window.focus_next(cx);
             }
         }
+        GamepadInput::PrevTrigger | GamepadInput::NextTrigger => {}
     }
 }
 

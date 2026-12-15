@@ -31,6 +31,10 @@ pub enum GamepadInput {
     PrevPage,
     /// Right shoulder (RB / R1 / R).
     NextPage,
+    /// Left trigger (LT / L2 / ZL).
+    PrevTrigger,
+    /// Right trigger (RT / R2 / ZR).
+    NextTrigger,
     /// Guide / PS / Home / Steam button.
     Guide,
 }

@@ -4,36 +4,51 @@ use gpui_kit::{Context, ScrollWheelEvent, Window};
 use irori_ui::models;
 
 use super::{
-    BigPictureView, HomeFocus, LibraryFocus, NavKey, NavSnap, Overlay, Tab, resolve_nav_cue,
-    uses_shelf_rail,
+    BigPictureView, HomeFocus, LibraryFocus, NavKey, NavSnap, Overlay, PageNavKey, PageView, Tab,
+    resolve_nav_cue, uses_shelf_rail,
 };
 use crate::gamepad::{self, GamepadInput};
 use crate::layout::home::{Dir, grid_move, wall_step};
 use crate::layout::wheel::WheelView;
 use crate::layout::{GridStep, HomeLayout, grid_step};
-use crate::model::{Chip, StatusFilter, cycle, main_action};
+use crate::model::{Chip, StatusFilter, cycle};
 
 impl BigPictureView {
     /// What a navigation sound follows: where the focus is and what is
     /// open.
     pub(super) fn nav_key(&self) -> NavKey {
-        (
-            self.tab,
-            self.quick_tab,
-            self.page.as_ref().map(|p| (p.id.clone(), p.ix, p.pane_tab)),
-            (
+        NavKey {
+            tab: self.tab,
+            quick_tab: self.quick_tab,
+            page: self.page.as_ref().map(|p| PageNavKey {
+                id: p.id.clone(),
+                view: p.view,
+                zone: p.zone,
+                bar_ix: p.bar_ix,
+                opt_tab: p.opt_tab,
+                opt_focus: p.opt_focus,
+                opt_ix: p.opt_ix,
+                ach_focus: p.ach_focus,
+                ach_rail_ix: p.ach_rail_ix,
+                ach_ix: p.ach_ix,
+                news_focus: p.news_focus,
+                news_ix: p.news_ix,
+                lightbox: p.screenshot_lightbox,
+            }),
+            flags: (
                 self.show_log,
                 self.look.editor.is_some(),
                 self.active_osk().is_some(),
             ),
-            self.overlay.clone(),
-            self.welcome,
-            self.empty_ix,
-            self.grid.clone(),
-            self.home_focus,
-            self.library.focus,
-            self.library.ix,
-        )
+            overlay: self.overlay.clone(),
+            picker_ix: self.picker.as_ref().map(|p| p.ix),
+            welcome: self.welcome,
+            empty_ix: self.empty_ix,
+            grid: self.grid.clone(),
+            home_focus: self.home_focus,
+            library_focus: self.library.focus,
+            library_ix: self.library.ix,
+        }
     }
 
     /// Emit a semantic tactile cue: inside gamepad/keyboard `on_input` it
@@ -131,6 +146,12 @@ impl BigPictureView {
         } else if self.active_osk().is_some() {
             self.osk_input(input, window, cx);
         } else if input == GamepadInput::Menu {
+            if self
+                .menu_guard_until
+                .is_some_and(|until| std::time::Instant::now() < until)
+            {
+                return;
+            }
             self.open_menu(cx);
         } else if models(cx).library.read(cx).snapshot.games.is_empty() {
             self.empty_input(input, window, cx);
@@ -169,9 +190,34 @@ impl BigPictureView {
         }
     }
 
+    fn step_home_shelf(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.rows.len() <= 1 {
+            return;
+        }
+        self.clear_home_search(window, cx);
+        let lens = self.lens();
+        let cur_row = self.grid.focused(&lens).map_or(0, |(r, _)| r);
+        let len = self.rows.len() as isize;
+        let next_row = (cur_row as isize + delta).rem_euclid(len) as usize;
+        let col = self.grid.column(next_row);
+        self.grid.set(next_row, col, &lens);
+        self.home_focus = HomeFocus::Games;
+        self.emit_cue(crate::nav_sound::Cue::Tab, cx);
+        self.after_focus_change(cx);
+    }
+
     fn home_input(&mut self, input: GamepadInput, window: &mut Window, cx: &mut Context<Self>) {
         if input == GamepadInput::Search {
             self.open_home_search(window, cx);
+            return;
+        }
+        if matches!(input, GamepadInput::PrevTrigger | GamepadInput::NextTrigger) {
+            let delta = if input == GamepadInput::NextTrigger {
+                1
+            } else {
+                -1
+            };
+            self.step_home_shelf(delta, window, cx);
             return;
         }
         let layout = self.look.layout();
@@ -410,18 +456,20 @@ impl BigPictureView {
             cx.notify();
             return;
         };
-        // Full-screen screenshot lightbox intercepts navigation before anything else.
+        // Full-screen screenshot lightbox intercepts navigation before anything else
+        // (supports D-pad Left/Right, left analog stick, and LB/RB shoulders).
         if let Some(lb_ix) = self.page.as_ref().and_then(|p| p.screenshot_lightbox) {
-            let total = super::page::overview_screenshots(&game).len();
+            let extra = self.page.as_ref().and_then(|p| p.extras.extra.as_ref());
+            let total = super::page::overview_screenshots(&game, extra).len();
             match input {
-                GamepadInput::Left if total > 0 => {
+                GamepadInput::Left | GamepadInput::PrevPage if total > 0 => {
                     if let Some(page) = &mut self.page {
                         let next = (lb_ix + total - 1) % total;
                         page.screenshot_lightbox = Some(next);
                         page.screenshot_ix = next;
                     }
                 }
-                GamepadInput::Right if total > 0 => {
+                GamepadInput::Right | GamepadInput::NextPage if total > 0 => {
                     if let Some(page) = &mut self.page {
                         let next = (lb_ix + 1) % total;
                         page.screenshot_lightbox = Some(next);
@@ -438,63 +486,13 @@ impl BigPictureView {
             cx.notify();
             return;
         }
-        if matches!(input, GamepadInput::PrevPage | GamepadInput::NextPage) {
-            if self.log.is_some() {
-                // The shoulders (Page Up and Down) page through the log.
-                self.scroll_log_page(input == GamepadInput::NextPage, cx);
-            } else if let Some(page) = &mut self.page {
-                let step = if input == GamepadInput::NextPage {
-                    1
-                } else {
-                    -1
-                };
-                page.pane_tab = page.pane_tab.step(step);
-                page.ach_ix = 0;
-                page.sync_ach_cache();
-                page.ach_scroll
-                    .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
-                cx.notify();
-            }
-            return;
+        let view = self.page.as_ref().map_or(PageView::Hero, |p| p.view);
+        match view {
+            PageView::Hero => self.hero_page_input(input, &game, window, cx),
+            PageView::Options => self.options_input(input, &game, window, cx),
+            PageView::Achievements => self.achievements_input(input, window, cx),
+            PageView::News => self.news_input(input, cx),
         }
-        let in_pane = self
-            .page
-            .as_ref()
-            .is_some_and(|p| p.focus == super::PageFocus::Pane && !self.show_log);
-        if in_pane {
-            self.page_pane_input(input, &game, cx);
-            return;
-        }
-        let state = self.page_state(&game, cx);
-        let rows = self.current_page_rows(&game, cx);
-        let Some(page) = &mut self.page else {
-            return;
-        };
-        let ix = page.ix.min(rows.len().saturating_sub(1));
-        match input {
-            GamepadInput::Up => page.ix = ix.saturating_sub(1),
-            GamepadInput::Down => page.ix = (ix + 1).min(rows.len().saturating_sub(1)),
-            GamepadInput::Left | GamepadInput::Right => {
-                let forward = input == GamepadInput::Right;
-                if let Some(row) = rows.get(ix).copied().filter(|r| r.has_value()) {
-                    self.change_value(row, &game, forward, cx);
-                } else if forward && !self.show_log {
-                    self.enter_page_pane(&game, cx);
-                }
-            }
-            GamepadInput::Confirm => {
-                if let Some(row) = rows.get(ix).copied() {
-                    self.activate_row(row, game, window, cx);
-                }
-            }
-            GamepadInput::Alt => {
-                let main = main_action(state);
-                self.activate_action(main, game, window, cx);
-            }
-            GamepadInput::Back => self.page = None,
-            _ => {}
-        }
-        self.after_focus_change(cx);
     }
 
     fn overlay_input(
@@ -585,6 +583,12 @@ impl BigPictureView {
             Overlay::PerfStudio => {
                 self.perf_studio_input(input, window, cx);
             }
+            Overlay::HudCustomizer => {
+                self.hud_customizer_input(input, cx);
+            }
+            Overlay::Picker => {
+                self.picker_input(input, window, cx);
+            }
             Overlay::Menu { ix } => {
                 let rows = self.quick_rows(cx);
                 let last = rows.len().saturating_sub(1);
@@ -613,14 +617,6 @@ impl BigPictureView {
                             self.activate_quick_row(row, window, cx);
                         }
                     }
-                    GamepadInput::Left | GamepadInput::Right => {
-                        if let Some(row) = rows.get(ix).cloned()
-                            && row.has_value()
-                        {
-                            let step = if input == GamepadInput::Right { 1 } else { -1 };
-                            self.change_quick_row(row, step, window, cx);
-                        }
-                    }
                     GamepadInput::Back | GamepadInput::Menu => self.overlay = None,
                     _ => {}
                 }
@@ -640,7 +636,10 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.look.editor.is_some() {
+        if self.look.editor.is_some()
+            || (self.page.is_some() && self.overlay.is_none())
+            || matches!(self.overlay, Some(Overlay::Picker))
+        {
             return;
         }
         let view = if self.page.is_some() || self.overlay.is_some() {

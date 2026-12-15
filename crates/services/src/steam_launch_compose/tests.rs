@@ -4,27 +4,6 @@ use irori_runtime::graphics::GpuAdapter;
 use super::*;
 
 #[test]
-fn composes_hud_env_and_args_without_duplicates() {
-    assert_eq!(compose_steam_launch_line(None, &[], &[]), None);
-
-    let hud = "MANGOHUD_CONFIGFILE=\"/tmp/g.conf\" mangohud --dlsym %command%";
-    let composed = compose_steam_launch_line(
-        Some(hud),
-        &[("PROTON_ENABLE_NVAPI", "1")],
-        &["-aspect".into(), "21:9".into(), "-aspect".into()],
-    )
-    .unwrap();
-    assert_eq!(
-        composed,
-        "PROTON_ENABLE_NVAPI=1 MANGOHUD_CONFIGFILE=\"/tmp/g.conf\" mangohud --dlsym %command% -aspect 21:9"
-    );
-
-    let only_args =
-        compose_steam_launch_line(None, &[], &["--doorstop-enable".into(), "true".into()]).unwrap();
-    assert_eq!(only_args, "%command% --doorstop-enable true");
-}
-
-#[test]
 fn unified_composer_combines_mako_vkbasalt_hud_and_args() {
     let mut app = AppSettings::default();
     app.hud.mode = irori_core::GlobalHudMode::IroriProfile;
@@ -128,6 +107,12 @@ fn gamescope_with_mangohud_uses_mangoapp_and_suppresses_wayland() {
     );
     let cmd = comp.command.as_deref().expect("command");
     assert!(cmd.contains("gamescope"), "{cmd}");
+    // Under gamescope (`--mangoapp` with `MANGOHUD=0`), Proton/Wine games use
+    // DXVK/VKD3D to cap the render loop even in Mailbox/VSync-off mode, because
+    // `mangoapp` is an external overlay and gamescope `-r` alone only sets the
+    // nested display refresh rate.
+    assert!(cmd.contains("DXVK_FRAME_RATE=171"), "{cmd}");
+    assert!(cmd.contains("VKD3D_FRAME_RATE=171"), "{cmd}");
     assert!(!cmd.contains("-r 171"), "{cmd}");
     assert!(cmd.contains("--mangoapp"), "{cmd}");
     assert!(cmd.contains("-- gamemoderun %command%"), "{cmd}");
@@ -136,14 +121,14 @@ fn gamescope_with_mangohud_uses_mangoapp_and_suppresses_wayland() {
     assert!(!cmd.contains("MANGOHUD=1"), "{cmd}");
     assert!(!cmd.contains("mangohud --dlsym"), "{cmd}");
     assert!(!cmd.contains("PROTON_ENABLE_WAYLAND"), "{cmd}");
-    assert!(!cmd.contains("DXVK_FRAME_RATE"), "{cmd}");
     assert!(comp.features.contains(&SteamLaunchFeature::Gamescope));
     assert!(comp.features.contains(&SteamLaunchFeature::FpsCap(171)));
     assert!(comp.features.contains(&SteamLaunchFeature::GameMode));
     let sidecar = comp.mangohud_sidecar.expect("mangohud sidecar");
-    assert_eq!(sidecar.profile.fps_limit, Some(171));
+    assert_eq!(sidecar.profile.fps_limit, None);
 
-    // Explicitly selecting Gamescope routes `-r 171` to gamescope and clears MangoHud's cap.
+    // Explicitly selecting Gamescope routes `-r 171 --framerate-limit 171` to
+    // gamescope and clears both DXVK and MangoHud caps.
     let mut gs_game = game;
     gs_game.fps_limiter = FpsLimiter::Gamescope;
     let gs_comp = compose_steam_launch_for_settings_with_extras(
@@ -156,7 +141,8 @@ fn gamescope_with_mangohud_uses_mangoapp_and_suppresses_wayland() {
         &extras,
     );
     let gs_cmd = gs_comp.command.as_deref().expect("command");
-    assert!(gs_cmd.contains("-r 171"), "{gs_cmd}");
+    assert!(gs_cmd.contains("-r 171 --framerate-limit 171"), "{gs_cmd}");
+    assert!(!gs_cmd.contains("DXVK_FRAME_RATE"), "{gs_cmd}");
     assert_eq!(
         gs_comp
             .mangohud_sidecar

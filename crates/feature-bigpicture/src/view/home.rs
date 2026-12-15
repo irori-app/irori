@@ -9,25 +9,27 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnimationExt as _, AnyElement, App, ClickEvent, Context, Div, InteractiveElement as _,
     IntoElement, ObjectFit, ParentElement as _, Role, SharedString, SpringAnimation,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, px, rems,
 };
-use irori_core::{GameInfo, StatusKind};
+use irori_core::GameInfo;
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::motion::rise_in;
 
+use super::glyphs::{active_kind, glyph};
 use super::{BigPictureView, Colors, HomeFocus, uses_shelf_rail};
+use crate::gamepad::GamepadInput;
 use crate::layout::{
     FOCUS_SCALE, Metrics, SHELF_HEADING, TILE_GAP, strip_range, strip_start, strip_tiles,
 };
 use crate::model::GameState;
-use crate::text::{self, status_label, status_with_percent, store_name};
+use crate::text::{self, status_with_percent, store_name};
 use crate::theme::CoverShape;
 use crate::view::tile::{Cover, CoverSlot};
 
@@ -44,14 +46,14 @@ const LOGO_ASPECT: f32 = 6.0;
 #[derive(Debug, Clone, Copy)]
 pub(super) struct InfoStyle {
     /// Size of the title's text, in rem.
-    pub title: f32,
+    pub(crate) title: f32,
     /// Height of the logo in its place, in rem; 0 for none.
-    pub logo: f32,
+    pub(crate) logo: f32,
     /// Lines of description; 0 for none.
-    pub lines: usize,
-    pub centered: bool,
+    pub(crate) lines: usize,
+    pub(crate) centered: bool,
     /// Widest the title may be, in rem.
-    pub max_w: f32,
+    pub(crate) max_w: f32,
 }
 
 impl BigPictureView {
@@ -90,13 +92,41 @@ impl BigPictureView {
         parts.join(" · ").into()
     }
 
+    /// Live "Playing" label, including elapsed session time once at least one
+    /// minute has passed.
+    pub(super) fn live_playing_label(id: &irori_core::GameId, cx: &App) -> SharedString {
+        let base = t("bigpicture.badge.playing");
+        match irori_ui::backend(cx).playing_for(id) {
+            Some(dur) if dur.as_secs() >= 60 => {
+                format!("{base} · {}", text::playtime(dur.as_secs() / 60)).into()
+            }
+            _ => base,
+        }
+    }
+
     /// A pill for what is happening to the game now (playing, installing,
     /// an update waiting), if anything.
     pub(super) fn status_pill(game: &GameInfo, state: GameState, cx: &App) -> Option<AnyElement> {
         if state.playing {
+            let theme = cx.theme();
+            let green = theme.green;
+            let live_label = Self::live_playing_label(&game.id(), cx);
             return Some(
-                Tag::primary()
-                    .child(status_label(StatusKind::Playing))
+                h_flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_1p5()
+                    .px_2p5()
+                    .py_0p5()
+                    .rounded_full()
+                    .bg(green.opacity(0.20))
+                    .border_1()
+                    .border_color(green.opacity(0.68))
+                    .text_sm()
+                    .font_bold()
+                    .text_color(theme.foreground)
+                    .child(div().size_2().rounded_full().flex_shrink_0().bg(green))
+                    .child(live_label)
                     .into_any_element(),
             );
         }
@@ -643,6 +673,9 @@ impl BigPictureView {
                 .into_any_element()
         });
 
+        let show_triggers = self.rows.len() > 1;
+        let kind = show_triggers.then(|| active_kind(cx)).flatten();
+
         h_flex()
             .id("bp-shelf-switcher")
             .role(Role::TabList)
@@ -653,7 +686,13 @@ impl BigPictureView {
             .items_center()
             .overflow_hidden()
             .when(centered, |d| d.justify_center())
+            .when(show_triggers, |d| {
+                d.child(glyph(GamepadInput::PrevTrigger, kind, c, cx))
+            })
             .children(items)
+            .when(show_triggers, |d| {
+                d.child(glyph(GamepadInput::NextTrigger, kind, c, cx))
+            })
             .when_some(active_query, |d, badge| d.child(badge))
             .into_any_element()
     }

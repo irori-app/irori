@@ -21,15 +21,34 @@ async fn pactl(args: &[&str]) -> Result<String> {
     Ok(out.stdout)
 }
 
+async fn client_pids() -> HashMap<u32, Vec<u32>> {
+    if let Ok(text) = pactl(&["-f", "json", "list", "clients"]).await
+        && let Some(map) = parse_clients_json(&text)
+    {
+        return map;
+    }
+    pactl(&["list", "clients"])
+        .await
+        .map(|text| parse_clients_text(&text))
+        .unwrap_or_default()
+}
+
 async fn sink_inputs() -> Result<Vec<SinkInput>> {
-    if let Ok(text) = pactl(&["-f", "json", "list", "sink-inputs"]).await
+    let mut inputs = if let Ok(text) = pactl(&["-f", "json", "list", "sink-inputs"]).await
         && let Some(list) = parse_sink_inputs_json(&text)
     {
-        return Ok(list);
+        list
+    } else {
+        parse_sink_inputs_text(&pactl(&["list", "sink-inputs"]).await?)
+    };
+    if inputs
+        .iter()
+        .any(|s| s.pids.is_empty() && s.client.is_some())
+    {
+        let clients = client_pids().await;
+        attach_client_pids(&mut inputs, &clients);
     }
-    Ok(parse_sink_inputs_text(
-        &pactl(&["list", "sink-inputs"]).await?,
-    ))
+    Ok(inputs)
 }
 
 /// Every process's parent and group, from `/proc`.

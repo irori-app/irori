@@ -453,3 +453,66 @@ fn mangohud_user_config_mode_round_trips_and_resolves() {
         ResolvedHud::Off
     );
 }
+
+#[test]
+fn resolve_effective_hud_runs_headless_mangohud_for_disabled_game_with_fps_or_vsync() {
+    let global = GlobalHudSettings::default();
+    let plain_disabled = GameHudSettings {
+        mode: GameHudMode::Disabled,
+        custom_mangohud: Some(MangoHudProfile::default()),
+        ..Default::default()
+    };
+    assert_eq!(
+        resolve_effective_hud(&global, &plain_disabled, false, false, HudBackend::MangoHud),
+        ResolvedHud::Disabled
+    );
+
+    let capped = MangoHudProfile {
+        fps_limit: Some(60),
+        ..Default::default()
+    };
+    let disabled_with_cap = GameHudSettings {
+        mode: GameHudMode::Disabled,
+        custom_mangohud: Some(capped),
+        ..Default::default()
+    };
+    match resolve_effective_hud(
+        &global,
+        &disabled_with_cap,
+        false,
+        false,
+        HudBackend::MangoHud,
+    ) {
+        ResolvedHud::MangoHudProfile(p) => {
+            assert!(
+                p.no_display,
+                "HUD must stay hidden when GameHudMode::Disabled"
+            );
+            assert_eq!(p.fps_limit, Some(60));
+        }
+        other => panic!("expected headless MangoHudProfile, got {other:?}"),
+    }
+
+    let vsynced = MangoHudProfile {
+        vsync: HudVsync::Adaptive,
+        ..Default::default()
+    };
+    let disabled_with_vsync = GameHudSettings {
+        mode: GameHudMode::Disabled,
+        custom_mangohud: Some(vsynced),
+        ..Default::default()
+    };
+    match resolve_effective_hud(
+        &global,
+        &disabled_with_vsync,
+        false,
+        false,
+        HudBackend::MangoHud,
+    ) {
+        ResolvedHud::MangoHudProfile(p) => {
+            assert!(p.no_display);
+            assert_eq!(p.vsync, HudVsync::Adaptive);
+        }
+        other => panic!("expected headless MangoHudProfile for VSync, got {other:?}"),
+    }
+}

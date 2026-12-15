@@ -299,6 +299,22 @@ fn ui_prefs_from_older_files_keep_defaults() {
     assert!(ui.big_picture_fullscreen, "fullscreen unless turned off");
     let ui: UiPrefs = serde_json::from_str(r#"{"bigPictureFullscreen":false}"#).unwrap();
     assert!(!ui.big_picture_fullscreen);
+    assert!(ui.big_picture_scale_auto, "auto scale defaults on");
+}
+
+#[test]
+fn big_picture_zoom_for_auto_and_manual_scales() {
+    let mut ui = UiPrefs::default();
+    assert!(ui.big_picture_scale_auto);
+    assert_eq!(ui.big_picture_zoom_for(800.0), 1.0);
+    assert_eq!(ui.big_picture_zoom_for(1080.0), 1.25);
+    assert_eq!(ui.big_picture_zoom_for(1440.0), 1.5);
+    assert_eq!(ui.big_picture_zoom_for(2160.0), 2.5);
+    assert_eq!(ui.big_picture_zoom_for(3200.0), 3.0);
+
+    ui.big_picture_scale_auto = false;
+    ui.big_picture_scale = 175;
+    assert_eq!(ui.big_picture_zoom_for(2160.0), 1.75);
 }
 
 #[test]

@@ -544,8 +544,6 @@ impl BigPictureView {
             _ => None,
         };
         let row_click = row.clone();
-        let row_dec = row.clone();
-        let row_inc = row.clone();
 
         let control_el: AnyElement = match control {
             RowControl::Toggle(on) | RowControl::DisabledToggle { on, .. } => h_flex()
@@ -589,54 +587,27 @@ impl BigPictureView {
                 })
                 .child(
                     h_flex()
-                        .id(SharedString::from(format!("bp-perf-dec-{ix}")))
-                        .w(rems(1.65))
-                        .h(rems(1.65))
-                        .justify_center()
+                        .px_3()
+                        .py_1()
+                        .gap_1p5()
                         .items_center()
-                        .rounded_full()
-                        .bg(c.foreground.opacity(if is_dark { 0.1 } else { 0.08 }))
-                        .hover(|s| s.bg(c.foreground.opacity(0.18)))
-                        .cursor_pointer()
-                        .child(Icon::new(IconName::ChevronLeft).xsmall())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            if let Some(st) = this.perf_studio.as_mut() {
-                                st.ix = ix;
-                            }
-                            this.perf_studio_apply_row(row_dec.clone(), -1, cx);
-                            this.focus.focus(window, cx);
-                        })),
-                )
-                .child(
-                    div()
-                        .min_w(rems(7.2))
-                        .text_center()
+                        .rounded(rems(0.55))
+                        .bg(c.foreground.opacity(if is_dark { 0.10 } else { 0.08 }))
+                        .border_1()
+                        .border_color(if focused {
+                            c.primary.opacity(0.55)
+                        } else {
+                            c.foreground.opacity(0.14)
+                        })
                         .text_sm()
                         .font_semibold()
                         .text_color(c.foreground)
-                        .child(val),
-                )
-                .child(
-                    h_flex()
-                        .id(SharedString::from(format!("bp-perf-inc-{ix}")))
-                        .w(rems(1.65))
-                        .h(rems(1.65))
-                        .justify_center()
-                        .items_center()
-                        .rounded_full()
-                        .bg(c.foreground.opacity(if is_dark { 0.1 } else { 0.08 }))
-                        .hover(|s| s.bg(c.foreground.opacity(0.18)))
-                        .cursor_pointer()
-                        .child(Icon::new(IconName::ChevronRight).xsmall())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            if let Some(st) = this.perf_studio.as_mut() {
-                                st.ix = ix;
-                            }
-                            this.perf_studio_apply_row(row_inc.clone(), 1, cx);
-                            this.focus.focus(window, cx);
-                        })),
+                        .child(val)
+                        .child(
+                            Icon::new(IconName::ChevronDown)
+                                .xsmall()
+                                .text_color(c.muted_foreground),
+                        ),
                 )
                 .into_any_element(),
             RowControl::Action {
@@ -737,7 +708,7 @@ impl BigPictureView {
                 if let Some(st) = this.perf_studio.as_mut() {
                     st.ix = ix;
                 }
-                this.perf_studio_apply_row(row_click.clone(), 1, cx);
+                this.activate_perf_studio_row(row_click.clone(), cx);
                 this.focus.focus(window, cx);
             }))
             .into_any_element()

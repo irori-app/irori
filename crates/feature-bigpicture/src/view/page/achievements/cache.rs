@@ -31,6 +31,8 @@ pub(crate) enum RarityTier {
 }
 
 impl RarityTier {
+    pub(crate) const ALL: [Self; 4] = [Self::UltraRare, Self::Rare, Self::Uncommon, Self::Common];
+
     pub fn classify(rarity_pct: f32) -> Self {
         if rarity_pct > 0.0 && rarity_pct < 10.0 {
             Self::UltraRare
@@ -95,10 +97,11 @@ pub(crate) enum AchRow {
     Item { item_ix: usize, ach_ix: usize },
 }
 
-/// Filter and sort achievement indices according to `filter` and `sort`.
+/// Filter and sort achievement indices according to `filter`, optional `rarity`, and `sort`.
 pub(crate) fn filtered_indices(
     list: &[Achievement],
     filter: AchievementFilter,
+    rarity: Option<RarityTier>,
     sort: AchievementSort,
 ) -> Vec<usize> {
     let mut indices: Vec<usize> = list
@@ -109,6 +112,7 @@ pub(crate) fn filtered_indices(
             AchievementFilter::Unlocked => a.is_unlocked(),
             AchievementFilter::Locked => !a.is_unlocked(),
         })
+        .filter(|(_, a)| rarity.is_none_or(|tier| RarityTier::classify(a.rarity) == tier))
         .map(|(ix, _)| ix)
         .collect();
     let rarity_asc_key = |r: f32| if r > 0.0 { r } else { f32::INFINITY };
@@ -165,9 +169,10 @@ pub(crate) fn build_rows(
     list: &[Achievement],
     set_list: &[SetProgress],
     filter: AchievementFilter,
+    rarity: Option<RarityTier>,
     sort: AchievementSort,
 ) -> (Vec<AchRow>, Vec<(usize, usize)>) {
-    let order = filtered_indices(list, filter, sort);
+    let order = filtered_indices(list, filter, rarity, sort);
     if set_list.is_empty() {
         let mut rows = Vec::with_capacity(order.len());
         let mut items = Vec::with_capacity(order.len());
@@ -217,6 +222,7 @@ pub(crate) struct AchCache {
     list_ptr: usize,
     list_len: usize,
     filter: Option<AchievementFilter>,
+    rarity: Option<Option<RarityTier>>,
     sort: Option<AchievementSort>,
     pub(crate) total_count: usize,
     pub(crate) unlocked_count: usize,
@@ -239,6 +245,7 @@ impl Default for AchCache {
             list_ptr: 0,
             list_len: 0,
             filter: None,
+            rarity: None,
             sort: None,
             total_count: 0,
             unlocked_count: 0,
@@ -261,12 +268,13 @@ impl Default for AchCache {
 }
 
 impl AchCache {
-    /// Recompute cached rows and summary counts only when the list, filter, or sort changed.
+    /// Recompute cached rows and summary counts only when the list, filter, rarity, or sort changed.
     pub(crate) fn sync(
         &mut self,
         rev: u64,
         list: Option<&Arc<Vec<Achievement>>>,
         filter: AchievementFilter,
+        rarity: Option<RarityTier>,
         sort: AchievementSort,
     ) {
         let (ptr, len) = match list {
@@ -277,6 +285,7 @@ impl AchCache {
             && self.list_ptr == ptr
             && self.list_len == len
             && self.filter == Some(filter)
+            && self.rarity == Some(rarity)
             && self.sort == Some(sort)
         {
             return;
@@ -286,6 +295,7 @@ impl AchCache {
         self.list_ptr = ptr;
         self.list_len = len;
         self.filter = Some(filter);
+        self.rarity = Some(rarity);
         self.sort = Some(sort);
         self.sizes_rem = px(0.);
 
@@ -325,7 +335,7 @@ impl AchCache {
             self.sets = Rc::new(sets(slice));
         }
 
-        let (rows, items) = build_rows(slice, &self.sets, filter, sort);
+        let (rows, items) = build_rows(slice, &self.sets, filter, rarity, sort);
         self.rows = Rc::new(rows);
         self.items = items;
     }
@@ -430,6 +440,7 @@ mod tests {
             1,
             Some(&list),
             AchievementFilter::All,
+            None,
             AchievementSort::Suggested,
         );
         assert_eq!(cache.total_count, 3);
@@ -472,6 +483,7 @@ mod tests {
             1,
             Some(&list),
             AchievementFilter::Unlocked,
+            None,
             AchievementSort::Suggested,
         );
         assert_eq!(
@@ -499,6 +511,7 @@ mod tests {
             1,
             Some(&list),
             AchievementFilter::Locked,
+            None,
             AchievementSort::Suggested,
         );
         assert!(cache.sets.is_empty());
@@ -543,6 +556,7 @@ mod tests {
             1,
             Some(&list),
             AchievementFilter::All,
+            None,
             AchievementSort::Rarest,
         );
         assert_eq!(
@@ -553,6 +567,7 @@ mod tests {
             1,
             Some(&list),
             AchievementFilter::All,
+            None,
             AchievementSort::Points,
         );
         assert_eq!(
@@ -567,6 +582,7 @@ mod tests {
             1,
             Some(&list),
             AchievementFilter::All,
+            None,
             AchievementSort::Name,
         );
         assert_eq!(

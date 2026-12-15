@@ -15,8 +15,6 @@
   "crates/feature-bigpicture/src/gamepad/input.rs": 1330,
   "crates/feature-bigpicture/src/gamepad/mod.rs": 1176,
   "crates/feature-bigpicture/src/model.rs": 1828,
-  "crates/feature-bigpicture/src/theme/mod.rs": 819,
-  "crates/feature-bigpicture/src/view/editor/mod.rs": 838,
   "crates/feature-bigpicture/src/view/mod.rs": 1878,
   "crates/feature-game/src/install/sections.rs": 1109,
   "crates/feature-game/src/page/achievements.rs": 1513,

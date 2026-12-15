@@ -4,6 +4,8 @@
 
 mod events;
 mod probe;
+mod trigger;
+use trigger::TriggerLatch;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -51,40 +53,40 @@ const TRIGGER_RELEASE: f32 = 0.25;
 #[derive(Debug, Clone)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) struct GrabDevice {
-    pub path: PathBuf,
-    pub kind: ControllerKind,
-    pub key_map: HashMap<u16, PadButton>,
+    pub(crate) path: PathBuf,
+    pub(crate) kind: ControllerKind,
+    pub(crate) key_map: HashMap<u16, PadButton>,
 }
 
 /// Settings shared with the GPUI side, updated live when settings change.
 pub(crate) struct SharedConfig {
-    pub disabled: AtomicBool,
-    pub initial_ms: AtomicU32,
-    pub repeat_ms: AtomicU32,
+    pub(crate) disabled: AtomicBool,
+    pub(crate) initial_ms: AtomicU32,
+    pub(crate) repeat_ms: AtomicU32,
     /// The active Guide + button chords, lock-free packed by [`pack_chords`].
     chords: AtomicU64,
     /// The event devices of the controllers read (Linux), which the overlay
     /// holds from the game while it is open.
-    pub devices: Mutex<Vec<GrabDevice>>,
+    pub(crate) devices: Mutex<Vec<GrabDevice>>,
     /// Live telemetry bridge (opt-in 60Hz snapshots + one-shot rumble commands).
-    pub telemetry: Arc<TelemetryBridge>,
+    pub(crate) telemetry: Arc<TelemetryBridge>,
     /// The button held to open Big Picture: 0 none, 1 Start, 2 Select.
-    pub hold_button: AtomicU8,
-    pub hold_ms: AtomicU32,
+    pub(crate) hold_button: AtomicU8,
+    pub(crate) hold_ms: AtomicU32,
     /// Big Picture is showing, so holding the button does nothing special.
-    pub big_picture: AtomicBool,
+    pub(crate) big_picture: AtomicBool,
     /// Counts the times one of Irori's windows gained or lost the focus: a
     /// Guide held across that may have had its release taken by another
     /// program.
-    pub focus_changes: AtomicU64,
+    pub(crate) focus_changes: AtomicU64,
     /// Button capture mode (`CAPTURE_NONE`, `CAPTURE_CALIBRATED`, or
     /// `CAPTURE_RAW`): sends [`Message::RawButton`] presses and suppresses
     /// normal navigation, holds, directional repeat, and chords until cleared.
-    pub capturing: Arc<AtomicU8>,
+    pub(crate) capturing: Arc<AtomicU8>,
 }
 
 impl SharedConfig {
-    pub fn new(
+    pub(crate) fn new(
         disabled: bool,
         initial_ms: u32,
         repeat_ms: u32,
@@ -237,8 +239,8 @@ struct Device {
     ignored: bool,
     stick_x: StickAxis,
     stick_y: StickAxis,
-    left_trigger_pressed: bool,
-    right_trigger_pressed: bool,
+    left_trigger: TriggerLatch,
+    right_trigger: TriggerLatch,
     /// Kernel driver name, read once when it connects (Linux).
     driver: Option<String>,
     /// Linux input `id/bustype` (`0x0003` USB, `0x0005` Bluetooth), read once on connect.
@@ -607,8 +609,8 @@ impl Reader {
             let (
                 stick_x,
                 stick_y,
-                left_trigger_pressed,
-                right_trigger_pressed,
+                left_trigger,
+                right_trigger,
                 driver,
                 bus_type,
                 usb_product,
@@ -618,8 +620,8 @@ impl Reader {
                 Some(prev) => (
                     prev.stick_x,
                     prev.stick_y,
-                    prev.left_trigger_pressed,
-                    prev.right_trigger_pressed,
+                    prev.left_trigger,
+                    prev.right_trigger,
                     prev.driver,
                     prev.bus_type,
                     prev.usb_product,
@@ -635,8 +637,8 @@ impl Reader {
                     (
                         StickAxis::default(),
                         StickAxis::default(),
-                        false,
-                        false,
+                        TriggerLatch::default(),
+                        TriggerLatch::default(),
                         driver,
                         input_bus_type(&pad),
                         usb_product_string(&pad),
@@ -658,8 +660,8 @@ impl Reader {
                         || self.steam_ignored.ignores(vendor, product),
                     stick_x,
                     stick_y,
-                    left_trigger_pressed,
-                    right_trigger_pressed,
+                    left_trigger,
+                    right_trigger,
                     driver,
                     bus_type,
                     usb_product,
@@ -726,6 +728,8 @@ impl Reader {
                 (Button::West, PadButton::West),
                 (Button::LeftTrigger, PadButton::LeftShoulder),
                 (Button::RightTrigger, PadButton::RightShoulder),
+                (Button::LeftTrigger2, PadButton::LeftTrigger),
+                (Button::RightTrigger2, PadButton::RightTrigger),
                 (Button::Select, PadButton::Select),
                 (Button::Start, PadButton::Start),
                 (Button::Mode, PadButton::Guide),

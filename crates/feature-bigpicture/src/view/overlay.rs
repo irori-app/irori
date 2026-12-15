@@ -166,7 +166,13 @@ impl BigPictureView {
             .size_full()
             .bg(c.background.opacity(scrim_alpha))
             .on_click(cx.listener(|this, _, _, cx| {
+                if matches!(this.overlay, Some(Overlay::Picker)) {
+                    this.close_picker(cx);
+                    return;
+                }
                 this.overlay = None;
+                this.picker = None;
+                this.hud_customizer = None;
                 cx.notify();
             }));
         let panel = match overlay {
@@ -177,6 +183,8 @@ impl BigPictureView {
             Overlay::ModStore => self.render_mod_store(c, m, cx),
             Overlay::MediaActivity => self.render_media_activity(c, m, cx),
             Overlay::PerfStudio => self.render_perf_studio(c, m, cx),
+            Overlay::HudCustomizer => self.render_hud_customizer(c, m, cx),
+            Overlay::Picker => self.render_picker(c, m, cx),
             Overlay::Uninstall { id, choice } => self.render_uninstall_sheet(id, choice, c, m, cx),
             Overlay::PowerMenu { ix } => self.render_power_menu(ix, c, m, cx),
             Overlay::Power { action, choice } => Self::confirm_dialog(

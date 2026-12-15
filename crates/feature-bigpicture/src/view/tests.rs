@@ -25,7 +25,7 @@ use irori_ui::models;
 use super::tile::CoverSlot;
 use super::{BigPictureView, LibraryFocus, Overlay, Tab};
 use crate::gamepad;
-use crate::model::{GameAction, MenuItem, PagePaneTab, PageRow, RowKind, Sort, StatusFilter};
+use crate::model::{GameAction, MenuItem, PageRow, RowKind, Sort, StatusFilter};
 
 struct FakeStore {
     runner: Runner,
@@ -366,8 +366,7 @@ fn home_library_page_and_overlays_follow_keyboard_and_gamepad(cx: &mut TestAppCo
     });
     assert_eq!(focused_title(&view, cx), "Alpha");
 
-    // Enter opens the game's page; Right on Favourite (below Play, Play with
-    // logs, PlayStatus, and Performance) toggles it.
+    // Enter opens the game's page; Right×3 + Confirm on Favourite toggles it.
     cx.simulate_keystrokes(handle, "enter");
     cx.read(|cx| {
         let v = view.read(cx);
@@ -377,16 +376,27 @@ fn home_library_page_and_overlays_follow_keyboard_and_gamepad(cx: &mut TestAppCo
             Some(&GameId::new(Runner::Gog, "a"))
         );
     });
-    for _ in 0..4 {
-        cx.dispatch_action(handle, gamepad::Down);
+    for _ in 0..3 {
+        cx.dispatch_action(handle, gamepad::Right);
     }
-    cx.dispatch_action(handle, gamepad::Right);
+    cx.dispatch_action(handle, gamepad::Confirm);
     let alpha = GameId::new(Runner::Gog, "a");
     wait_for(cx, |cx| models(cx).library.read(cx).is_favourite(&alpha));
 
-    // Uninstall asks first; Back answers the question, not the page.
-    // (Show log, Uninstall.)
-    cx.simulate_keystrokes(handle, "down down enter");
+    // Uninstall lives in Options -> Manage and asks first; Back answers the
+    // question, not the page.
+    cx.dispatch_action(handle, gamepad::Left); // Options
+    cx.dispatch_action(handle, gamepad::Confirm);
+    let manage_len = cx.read(|cx| {
+        let v = view.read(cx);
+        let g = v.page_game(cx).unwrap();
+        v.options_items(&g, v.page_state(&g, cx), super::OptionsTab::Manage, cx)
+            .len()
+    });
+    for _ in 0..manage_len {
+        cx.dispatch_action(handle, gamepad::Down);
+    }
+    cx.dispatch_action(handle, gamepad::Confirm);
     cx.read(|cx| {
         assert_eq!(
             view.read(cx).overlay,
@@ -401,6 +411,14 @@ fn home_library_page_and_overlays_follow_keyboard_and_gamepad(cx: &mut TestAppCo
         let v = view.read(cx);
         assert!(!v.is_overlay_open());
         assert!(v.is_page_open());
+    });
+    // Back returns from Options to Hero.
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().map(|p| p.view),
+            Some(super::PageView::Hero)
+        );
     });
 
     // Menu opens the quick menu over the page; Back closes it, then the page.
@@ -477,28 +495,39 @@ fn show_log_puts_the_game_log_beside_the_rows(cx: &mut TestAppContext) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, "Starting\nerr: missing dll\n").unwrap();
 
-    // Charlie's page: Play, Play with logs, PlayStatus, Performance, Favourite, Show log.
-    // Opened directly: tests share a data folder, so Home's shelves depend on
-    // what the others favourited.
+    // Charlie's page: open Options -> Manage -> Show live log.
     view.update(cx, |v, cx| v.open_page(charlie.clone(), cx));
-    for _ in 0..5 {
-        cx.dispatch_action(handle, gamepad::Down);
-    }
+    cx.dispatch_action(handle, gamepad::Right); // Status
+    cx.dispatch_action(handle, gamepad::Right); // Options
+    cx.dispatch_action(handle, gamepad::Confirm);
     cx.read(|cx| {
         let v = view.read(cx);
-        let game = v.page_game(cx).expect("page game");
-        let rows =
-            crate::model::page_rows(BigPictureView::game_state(&game, cx), 1, false, 0, false);
-        assert_eq!(rows[1], PageRow::Action(GameAction::PlayWithLog));
-        assert_eq!(rows[v.page.as_ref().unwrap().ix], PageRow::Log);
+        assert_eq!(v.page.as_ref().unwrap().view, super::PageView::Options);
         assert!(v.log.is_none());
     });
-    cx.dispatch_action(handle, gamepad::Right);
+    // Row 0 is PlayWithLogs, row 1 is ShowLiveLog.
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.dispatch_action(handle, gamepad::Confirm);
+    // Back returns to Hero where the live log renders.
+    cx.dispatch_action(handle, gamepad::Back);
     draw(cx);
     wait_for(cx, |cx| view.read(cx).log_lines() == Some(2));
 
-    // Leaving the page drops the panel; the next page shows its log again.
+    // Leaving the page drops the panel; Back on Hero with show_log hides the log first,
+    // then a second Back closes the page.
     cx.dispatch_action(handle, gamepad::Back);
+    draw(cx);
+    cx.read(|cx| assert!(!view.read(cx).show_log && view.read(cx).log.is_none()));
+    view.update(cx, |v, cx| {
+        v.show_log = true;
+        cx.notify();
+    });
+    draw(cx);
+    cx.read(|cx| assert!(view.read(cx).log.is_some()));
+    view.update(cx, |v, cx| {
+        v.page = None;
+        cx.notify();
+    });
     draw(cx);
     cx.read(|cx| assert!(view.read(cx).log.is_none()));
     view.update(cx, |v, cx| v.open_page(charlie.clone(), cx));
@@ -538,12 +567,12 @@ fn the_log_pages_with_the_shoulders_and_filters_from_the_page(cx: &mut TestAppCo
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, lines.join("\n")).unwrap();
 
-    // Alpha's page: Play, Play with logs, PlayStatus, Performance, Favourite, Show log.
-    view.update(cx, |v, cx| v.open_page(alpha.clone(), cx));
-    for _ in 0..5 {
-        cx.dispatch_action(handle, gamepad::Down);
-    }
-    cx.dispatch_action(handle, gamepad::Right);
+    // Open Alpha's page and turn Show live log on.
+    view.update(cx, |v, cx| {
+        v.open_page(alpha.clone(), cx);
+        v.show_log = true;
+        cx.notify();
+    });
     draw(cx);
     wait_for(cx, |cx| view.read(cx).log_lines() == Some(150));
     // The log follows its newest line; drawing again applies the scroll.
@@ -565,14 +594,18 @@ fn the_log_pages_with_the_shoulders_and_filters_from_the_page(cx: &mut TestAppCo
     assert_eq!(offset(cx), bottom, "paging stops at the newest line");
     cx.read(|cx| assert!(view.read(cx).is_page_open()));
 
-    // Under Show log: errors and warnings only, then the text filter.
+    // Under Options -> Manage while Show live log is on: errors only + text filter.
     cx.read(|cx| {
         let v = view.read(cx);
         let game = v.page_game(cx).expect("page game");
-        let rows =
-            crate::model::page_rows(BigPictureView::game_state(&game, cx), 1, true, 0, false);
-        assert_eq!(rows[6], PageRow::LogErrors);
-        assert_eq!(rows[7], PageRow::LogFilter);
+        let items = v.options_items(
+            &game,
+            BigPictureView::game_state(&game, cx),
+            super::OptionsTab::Manage,
+            cx,
+        );
+        assert!(items.contains(&super::page::options::OptionItem::LogErrorsOnly));
+        assert!(items.contains(&super::page::options::OptionItem::LogFilter));
         assert!(
             v.hints(cx)
                 .iter()
@@ -580,15 +613,19 @@ fn the_log_pages_with_the_shoulders_and_filters_from_the_page(cx: &mut TestAppCo
             "a hint says the shoulders scroll the log"
         );
     });
-    cx.dispatch_action(handle, gamepad::Down);
-    cx.dispatch_action(handle, gamepad::Right);
+    // Enter Options -> Manage, toggle LogErrorsOnly (ix 2), then activate LogFilter (ix 3).
+    cx.dispatch_action(handle, gamepad::Right); // Status
+    cx.dispatch_action(handle, gamepad::Right); // Options
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.dispatch_action(handle, gamepad::Down); // ShowLiveLog
+    cx.dispatch_action(handle, gamepad::Down); // LogErrorsOnly
+    cx.dispatch_action(handle, gamepad::Confirm);
     draw(cx);
-    cx.read(|cx| assert_eq!(view.read(cx).log_lines(), Some(15)));
-
-    // The filter field takes letters (M doesn't open the menu); Enter
-    // returns to the page with the filter kept.
+    // Activate LogFilter (ix 3), which returns to Hero and opens the filter input.
     cx.dispatch_action(handle, gamepad::Down);
     cx.dispatch_action(handle, gamepad::Confirm);
+    draw(cx);
+    cx.read(|cx| assert_eq!(view.read(cx).log_lines(), Some(15)));
     cx.read(|cx| assert!(view.read(cx).log_filter.editing));
     cx.simulate_input(handle, "failure 14");
     draw(cx);
@@ -748,16 +785,15 @@ fn the_wheel_moves_through_every_layout_the_library_and_the_page(cx: &mut TestAp
     wheel(cx, handle, -60., 0.);
     assert_eq!(focused_title(&view, cx), "Bravo");
 
-    // A game's page goes through its rows, and only vertically.
+    // A game's page lets native scrolling handle the wheel instead of hijacking bar focus.
     cx.simulate_keystrokes(handle, "enter");
     cx.read(|cx| assert!(view.read(cx).is_page_open()));
-    let row = |cx: &mut TestAppContext| cx.read(|cx| view.read(cx).page.as_ref().unwrap().ix);
+    let bar_ix =
+        |cx: &mut TestAppContext| cx.read(|cx| view.read(cx).page.as_ref().unwrap().bar_ix);
     wheel(cx, handle, -600., 0.);
-    assert_eq!(row(cx), 0, "sideways would change a row's value");
+    assert_eq!(bar_ix(cx), 0);
     wheel(cx, handle, 0., -60.);
-    assert_eq!(row(cx), 1);
-    wheel(cx, handle, 0., 60.);
-    assert_eq!(row(cx), 0);
+    assert_eq!(bar_ix(cx), 0);
 }
 
 #[gpui_kit::test]
@@ -817,23 +853,42 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
     cx.read(|cx| assert!(view.read(cx).look.editor.is_some()));
     draw(cx);
 
-    // Layout changes live, without touching the setting yet.
+    // Left / Right never mutate Theme Editor rows; Confirm opens centered Picker.
     cx.simulate_keystrokes(handle, "down right");
     cx.read(|cx| {
         let look = &view.read(cx).look;
-        assert_eq!(look.layout(), HomeLayout::Spotlight);
+        assert_eq!(look.layout(), HomeLayout::Shelves);
+    });
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::Picker)));
+    // Visible layouts: Cinema (0), Shelves (1), Wall (2), Compact (3).
+    cx.dispatch_action(handle, gamepad::Down); // Wall
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.read(|cx| {
+        let look = &view.read(cx).look;
+        assert!(view.read(cx).overlay.is_none());
+        assert_eq!(look.layout(), HomeLayout::Wall);
         assert_eq!(look.layout, HomeLayout::Shelves);
     });
     draw(cx);
 
-    // The next gallery theme brings its own layout; a new accent changes it.
-    cx.simulate_keystrokes(handle, "up right");
+    // Pick Hearth (index 2 in curated 4-theme gallery: Irori, Noir, Hearth, Glacier) via Picker.
+    cx.dispatch_action(handle, gamepad::Up); // Theme row
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.dispatch_action(handle, gamepad::Down); // Noir
+    cx.dispatch_action(handle, gamepad::Down); // Hearth
+    cx.dispatch_action(handle, gamepad::Confirm);
     cx.read(|cx| {
         let look = &view.read(cx).look;
         assert_eq!(look.theme().name, "Hearth");
-        assert_eq!(look.layout(), HomeLayout::Spotlight);
+        assert_eq!(look.layout(), HomeLayout::Shelves);
     });
-    cx.simulate_keystrokes(handle, "down down right");
+    // Pick a new accent color via centered Picker.
+    cx.dispatch_action(handle, gamepad::Down); // Layout
+    cx.dispatch_action(handle, gamepad::Down); // Accent
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.dispatch_action(handle, gamepad::Down); // first hue swatch
+    cx.dispatch_action(handle, gamepad::Confirm);
     draw(cx);
 
     // Page Up (LB) takes the accent back, Page Down (RB) makes it again.
@@ -996,9 +1051,9 @@ fn sound_output_entry_names_the_output_and_explains_what_it_cant_do(cx: &mut Tes
         let v = view.read(cx);
         assert!(v.menu_label(MenuItem::SoundOutput).contains("tv speakers"));
         assert!(
-            v.hints(cx).iter().any(|(inputs, _)| inputs
+            !v.hints(cx).iter().any(|(inputs, _)| inputs
                 == &vec![gamepad::GamepadInput::Left, gamepad::GamepadInput::Right]),
-            "Left and Right switch it"
+            "selectors must not advertise Left/Right inline stepping"
         );
     });
     cx.dispatch_action(handle, gamepad::Right);
@@ -1008,6 +1063,26 @@ fn sound_output_entry_names_the_output_and_explains_what_it_cant_do(cx: &mut Tes
         assert!(!v.switching_output, "nothing to switch to");
         assert_eq!(v.overlay, Some(Overlay::Menu { ix }), "the menu stays");
     });
+
+    // Multiple outputs open the centered AudioOutput picker and restore Menu on Back.
+    cx.update(|cx| {
+        view.update(cx, |v, cx| {
+            v.outputs = Outputs::Ready(vec![output("tv", true), output("headset", false)]);
+            cx.notify();
+        })
+    });
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.read(|cx| {
+        assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
+        assert_eq!(
+            view.read(cx).picker.as_ref().unwrap().kind,
+            super::picker::PickerKind::QuickChoice {
+                row: super::picker::QuickChoiceRow::AudioOutput,
+            }
+        );
+    });
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::Menu { ix })));
 
     // Outputs that couldn't be read: the entry says so and switching doesn't
     // start.
@@ -1200,9 +1275,9 @@ fn empty_big_picture_supports_controller_navigation(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn page_pane_tabs_cycle_and_render_in_dark_and_light_themes(cx: &mut TestAppContext) {
+fn page_views_render_in_dark_and_light_themes(cx: &mut TestAppContext) {
     use irori_core::settings::{ThemePreference, UiPrefs};
-    use irori_services::{GameAchievements, Unlock};
+    use irori_services::{GameAchievements, GameNewsResult, NewsKind, SteamNewsItem, Unlock};
 
     let (handle, view) = open(cx);
     let draw = |cx: &mut TestAppContext| {
@@ -1212,31 +1287,19 @@ fn page_pane_tabs_cycle_and_render_in_dark_and_light_themes(cx: &mut TestAppCont
         })
         .unwrap();
     };
-    let pane_tab =
-        |cx: &mut TestAppContext| cx.read(|cx| view.read(cx).page.as_ref().unwrap().pane_tab);
-    let set_tab = |tab: PagePaneTab, cx: &mut TestAppContext| {
-        cx.update_window(handle, |_, w, cx| {
-            view.update(cx, |v, cx| v.set_pane_tab(tab, w, cx));
-        })
-        .unwrap();
-    };
 
     view.update(cx, |v, cx| v.open_page(GameId::new(Runner::Gog, "a"), cx));
     draw(cx);
-    assert_eq!(pane_tab(cx), PagePaneTab::Overview);
     cx.read(|cx| {
-        let hints = view.read(cx).hints(cx);
-        let switch = irori_ui::i18n::t("bigpicture.hint.switch_info");
-        let pair = vec![
-            gamepad::GamepadInput::PrevPage,
-            gamepad::GamepadInput::NextPage,
-        ];
-        assert!(hints.iter().any(|(i, l)| i == &pair && l == &switch));
+        let p = view.read(cx).page.as_ref().unwrap();
+        assert_eq!(p.view, super::PageView::Hero);
+        assert_eq!(p.zone, super::HeroZone::ActionBar);
     });
 
-    // Populate cached extras to exercise every tab without disk or network I/O.
+    // Populate cached extras to exercise Hero, Options (all 8 tabs), Achievements, and News.
     view.update(cx, |v, cx| {
         if let Some(page) = &mut v.page {
+            page._load_task = None;
             page.extras = super::page::PageExtras {
                 compat: Some(super::page::CachedCompat {
                     protondb: Some("Gold"),
@@ -1257,39 +1320,33 @@ fn page_pane_tabs_cycle_and_render_in_dark_and_light_themes(cx: &mut TestAppCont
                     ..Default::default()
                 }),
                 hltb: super::page::HltbSummary::from_hours(11, 18, 28),
-                mods: Default::default(),
+                news: Some(GameNewsResult {
+                    app_id: 1234,
+                    via_steam: false,
+                    items: vec![SteamNewsItem {
+                        gid: "1".into(),
+                        appid: 1234,
+                        title: "Patch 1.2 Notes".into(),
+                        url: String::new(),
+                        is_external_url: false,
+                        author: "Studio".into(),
+                        contents: "Fixed crashes and improved frame pacing.".into(),
+                        feedlabel: "Product Update".into(),
+                        feedname: "steam_community_announcements".into(),
+                        date: 1_760_000_000,
+                        tags: Vec::new(),
+                        kind: NewsKind::PatchNotes,
+                    }],
+                    offline: false,
+                    rate_limited: false,
+                }),
                 ..Default::default()
             };
         }
         cx.notify();
     });
 
-    // LB / RB and PageUp / PageDown cycle through every tab and wrap.
-    cx.dispatch_action(handle, gamepad::NextPage);
-    assert_eq!(pane_tab(cx), PagePaneTab::Achievements);
-    cx.dispatch_action(handle, gamepad::NextPage);
-    assert_eq!(pane_tab(cx), PagePaneTab::Compatibility);
-    cx.simulate_keystrokes(handle, "pagedown");
-    assert_eq!(pane_tab(cx), PagePaneTab::Details);
-    cx.dispatch_action(handle, gamepad::NextPage);
-    assert_eq!(pane_tab(cx), PagePaneTab::Overview);
-    cx.dispatch_action(handle, gamepad::PrevPage);
-    assert_eq!(pane_tab(cx), PagePaneTab::Details);
-    cx.simulate_keystrokes(handle, "pageup");
-    assert_eq!(pane_tab(cx), PagePaneTab::Compatibility);
-
-    // Direct tab activation (click handler path) and overlay suppression.
-    set_tab(PagePaneTab::Achievements, cx);
-    assert_eq!(pane_tab(cx), PagePaneTab::Achievements);
-    cx.dispatch_action(handle, gamepad::Menu);
-    cx.dispatch_action(handle, gamepad::NextPage);
-    assert_eq!(pane_tab(cx), PagePaneTab::Achievements);
-    cx.dispatch_action(handle, gamepad::Back);
-
-    // Render all 4 tabs cleanly under both dark and light themes.
-    // Pin the neutral default Big Picture theme on each pass so parallel tests
-    // that briefly save a dark user palette to shared test settings cannot
-    // override the light-mode colours.
+    // Render Hero, Options (all 8 tabs), Achievements, and News in Dark and Light themes.
     for pref in [ThemePreference::Dark, ThemePreference::Light] {
         let prefs = UiPrefs {
             theme: pref,
@@ -1312,10 +1369,35 @@ fn page_pane_tabs_cycle_and_render_in_dark_and_light_themes(cx: &mut TestAppCont
                 < 0.5
         });
         assert_eq!(is_dark, pref == ThemePreference::Dark);
-        for tab in PagePaneTab::ALL {
-            set_tab(tab, cx);
+
+        // Hero
+        view.update(cx, |v, cx| {
+            v.page.as_mut().unwrap().view = super::PageView::Hero;
+            cx.notify();
+        });
+        draw(cx);
+
+        // Options across all 8 tabs
+        let game = cx.read(|cx| view.read(cx).page_game(cx).unwrap());
+        view.update(cx, |v, cx| v.enter_options_view(&game, cx));
+        for tab in super::OptionsTab::ALL {
+            view.update(cx, |v, cx| v.set_options_tab(tab, cx));
             draw(cx);
         }
+
+        // Achievements
+        view.update(cx, |v, cx| {
+            v.page.as_mut().unwrap().view = super::PageView::Achievements;
+            cx.notify();
+        });
+        draw(cx);
+
+        // News
+        view.update(cx, |v, cx| {
+            v.page.as_mut().unwrap().view = super::PageView::News;
+            cx.notify();
+        });
+        draw(cx);
     }
 }
 
@@ -1499,6 +1581,15 @@ fn cinema_shelf_rail_navigates_horizontally_across_user_collections(cx: &mut Tes
     .unwrap();
     cx.dispatch_action(handle, gamepad::Down);
     cx.read(|cx| assert_eq!(view.read(cx).home_focus, HomeFocus::Games));
+
+    // L2 / R2 (PrevTrigger / NextTrigger) switch directly between shelves/collections
+    // with wrapping while keeping focus on Games.
+    cx.dispatch_action(handle, gamepad::NextTrigger);
+    assert_eq!(focused_title(&view, cx), "Alpha");
+    cx.read(|cx| assert_eq!(view.read(cx).home_focus, HomeFocus::Games));
+    cx.dispatch_action(handle, gamepad::PrevTrigger);
+    assert_eq!(focused_title(&view, cx), "Bravo");
+    cx.read(|cx| assert_eq!(view.read(cx).home_focus, HomeFocus::Games));
 }
 
 #[gpui_kit::test]
@@ -1641,8 +1732,24 @@ fn mod_store_manage_sheet_and_uninstall_options_work_with_controller(cx: &mut Te
         )
     });
     draw(cx);
+    // Left/Right never mutates PlayStatus inline; Confirm opens the centered Picker
+    // and returns cleanly to Overlay::ManageGame on selection.
     cx.dispatch_action(handle, gamepad::Right);
+    cx.read(|cx| assert_eq!(irori_ui::play_status::of(&alpha, cx), None));
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::Picker)));
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.dispatch_action(handle, gamepad::Confirm);
     wait_for(cx, |cx| irori_ui::play_status::of(&alpha, cx).is_some());
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).overlay,
+            Some(Overlay::ManageGame {
+                id: alpha.clone(),
+                ix: 0
+            })
+        )
+    });
 
     // Open Uninstall options sheet and toggle Delete files option (row 2).
     view.update(cx, |v, cx| v.open_uninstall_sheet(alpha.clone(), cx));
@@ -2547,15 +2654,26 @@ fn ingame_switch_opens_menu_without_splash_and_guide_does_not_open_from_desktop(
         .unwrap();
     };
 
-    // Returning to Big Picture from a running game opens QuickTab::Menu with
-    // no startup splash so Resume is at row 0 and Performance is 1 RB away.
+    // Returning to Big Picture from a running game lands directly on Home with
+    // no startup splash and no auto-opened Quick Access sidebar, and guards
+    // against stray Start/Menu presses during the brief handoff window.
     cx.update(|cx| crate::overlay::switch_to_big_picture_from_game(alpha.clone(), cx));
     draw(cx);
     cx.read(|cx| {
         let v = view.read(cx);
         assert!(v.intro.is_none(), "in-game switch must never play splash");
-        assert_eq!(v.overlay, Some(Overlay::Menu { ix: 0 }));
-        assert_eq!(v.quick_tab, crate::quick_access::QuickTab::Menu);
+        assert!(
+            v.overlay.is_none(),
+            "in-game switch must land on Home without auto-opening the Quick Menu"
+        );
+        assert_eq!(v.tab, Tab::Home);
+    });
+    cx.dispatch_action(handle, gamepad::Menu);
+    cx.read(|cx| {
+        assert!(
+            view.read(cx).overlay.is_none(),
+            "Menu press right after in-game return must be ignored by the transition guard"
+        );
     });
 
     // Leaving Big Picture to Desktop: Guide must NOT hijack into Big Picture
@@ -2572,7 +2690,12 @@ fn ingame_switch_opens_menu_without_splash_and_guide_does_not_open_from_desktop(
 }
 
 #[gpui_kit::test]
-fn game_page_right_pane_achievements_lightbox_and_perf_shortcut(cx: &mut TestAppContext) {
+fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestAppContext) {
+    use irori_core::ExtraInfo;
+    use irori_services::{
+        BackupItem, GameBackups, GameNewsResult, NewsKind, PlayStatus, SteamNewsItem,
+    };
+
     let (handle, view) = open(cx);
     let draw = |cx: &mut TestAppContext| {
         cx.update_window(handle, |_, w, cx| {
@@ -2582,15 +2705,34 @@ fn game_page_right_pane_achievements_lightbox_and_perf_shortcut(cx: &mut TestApp
         .unwrap();
     };
 
+    // Verify PageLayout breakpoint.
+    assert_eq!(
+        super::page::PageLayout::of(63.9),
+        super::page::PageLayout::Narrow
+    );
+    assert_eq!(
+        super::page::PageLayout::of(64.0),
+        super::page::PageLayout::Wide
+    );
+
     // Open the first installed game's page.
     let game_id = cx.read(|cx| view.read(cx).focused_game().unwrap().id());
     view.update(cx, |v, cx| v.open_page(game_id.clone(), cx));
     draw(cx);
 
-    // Seed rich extras: 3-milestone HLTB, full unlocked + locked + hidden achievements.
+    // Seed rich extras: screenshots, HLTB, achievements, news, and Ludusavi backups.
     view.update(cx, |v, cx| {
         if let Some(page) = &mut v.page {
             page._load_task = None;
+            page.extras.extra = Some(ExtraInfo {
+                screenshots: vec![
+                    "https://example.test/s1.jpg".into(),
+                    "https://example.test/s2.jpg".into(),
+                    "https://example.test/s3.jpg".into(),
+                ],
+                short_description: Some("A deep action adventure.".into()),
+                ..Default::default()
+            });
             page.extras.hltb = super::page::HltbSummary::from_hours(10, 16, 25);
             page.extras.achievement_list = Some(Arc::new(vec![
                 irori_core::Achievement {
@@ -2619,90 +2761,687 @@ fn game_page_right_pane_achievements_lightbox_and_perf_shortcut(cx: &mut TestApp
                     ..Default::default()
                 },
             ]));
+            page.extras.news = Some(GameNewsResult {
+                app_id: 1234,
+                via_steam: false,
+                items: vec![
+                    SteamNewsItem {
+                        gid: "n1".into(),
+                        appid: 1234,
+                        title: "Hotfix 1.0.1".into(),
+                        url: String::new(),
+                        is_external_url: false,
+                        author: "Dev".into(),
+                        contents: "Balance updates.".into(),
+                        feedlabel: "Patch".into(),
+                        feedname: "steam_community_announcements".into(),
+                        date: 1_760_000_000,
+                        tags: Vec::new(),
+                        kind: NewsKind::PatchNotes,
+                    },
+                    SteamNewsItem {
+                        gid: "n2".into(),
+                        appid: 1234,
+                        title: "Dev Blog".into(),
+                        url: String::new(),
+                        is_external_url: false,
+                        author: "Dev".into(),
+                        contents: "Behind the scenes.".into(),
+                        feedlabel: "News".into(),
+                        feedname: "steam_community_announcements".into(),
+                        date: 1_750_000_000,
+                        tags: Vec::new(),
+                        kind: NewsKind::News,
+                    },
+                ],
+                offline: false,
+                rate_limited: false,
+            });
+            page.extras.ludusavi_installed = Some(true);
+            page.extras.ludusavi_backups = Some(GameBackups {
+                backups: vec![BackupItem {
+                    id: "backup-1".into(),
+                    when: "2026-12-10T18:30:00Z".into(),
+                    bytes: 4096,
+                    differential: false,
+                    locked: false,
+                    comment: Some("Before final boss".into()),
+                }],
+                ..Default::default()
+            });
         }
         cx.notify();
     });
 
-    // Action Dock includes PlayStatus and Performance rows.
-    let rows = cx.read(|cx| {
-        let v = view.read(cx);
-        let g = v.page_game(cx).unwrap();
-        v.current_page_rows(&g, cx)
-    });
-    assert!(rows.contains(&PageRow::PlayStatus));
-    assert!(rows.contains(&PageRow::Performance));
-
-    // Switch to Achievements tab via RB, enter right pane via D-pad Right from Play.
-    cx.dispatch_action(handle, gamepad::NextPage);
+    // 1. Status picker: Right moves Hero bar focus to Status (never cycles PlayStatus),
+    // Confirm opens Overlay::Picker, Down + Confirm selects Playing.
+    let status_before = cx.read(|cx| irori_ui::play_status::of(&game_id, cx));
     cx.dispatch_action(handle, gamepad::Right);
     cx.read(|cx| {
+        assert_eq!(view.read(cx).page.as_ref().unwrap().bar_ix, 1);
+        assert_eq!(irori_ui::play_status::of(&game_id, cx), status_before);
+    });
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::Picker)));
+    draw(cx);
+    // Index 0 = None, Index 1 = PlayStatus::ALL[0] (Playing).
+    view.update(cx, |v, cx| {
+        if let Some(p) = v.picker.as_mut() {
+            p.ix = 0;
+        }
+        cx.notify();
+    });
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.read(|cx| {
+        assert!(view.read(cx).overlay.is_none());
+        assert_eq!(
+            irori_ui::play_status::of(&game_id, cx),
+            Some(PlayStatus::ALL[0])
+        );
+    });
+
+    // 2. Lightbox: Down enters Screenshots, Confirm opens lightbox, Left/Right AND LB/RB step.
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().zone,
+            super::HeroZone::Screenshots
+        )
+    });
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().screenshot_lightbox,
+            Some(0)
+        )
+    });
+    draw(cx);
+    cx.dispatch_action(handle, gamepad::Right);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().screenshot_lightbox,
+            Some(1)
+        )
+    });
+    cx.dispatch_action(handle, gamepad::NextPage);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().screenshot_lightbox,
+            Some(2)
+        )
+    });
+    cx.dispatch_action(handle, gamepad::PrevPage);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().screenshot_lightbox,
+            Some(1)
+        )
+    });
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().screenshot_lightbox,
+            None
+        )
+    });
+
+    // 3. Hero Details zone reachable via D-pad Down from AchievementsCard with bottom scroll fraction.
+    view.update(cx, |v, cx| {
+        let p = v.page.as_mut().unwrap();
+        p.zone = super::HeroZone::AchievementsCard;
+        cx.notify();
+    });
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().zone,
+            super::HeroZone::Details
+        );
+        assert_eq!(
+            super::page_actions::hero_scroll_fraction(super::HeroZone::Details),
+            1.0
+        );
+    });
+    draw(cx);
+    cx.dispatch_action(handle, gamepad::Up);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().zone,
+            super::HeroZone::AchievementsCard
+        );
+    });
+
+    // 4. Achievements view: open via AchievementsCard, LB/RB filter, rarity rail filter, reveal hidden.
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.read(|cx| {
         let p = view.read(cx).page.as_ref().unwrap();
-        assert_eq!(p.pane_tab, PagePaneTab::Achievements);
-        assert_eq!(p.focus, super::PageFocus::Pane);
+        assert_eq!(p.view, super::PageView::Achievements);
         assert_eq!(p.ach_filter, super::AchievementFilter::All);
     });
     draw(cx);
-
-    // Cycle filter All -> Unlocked -> Locked -> back to Locked list, reveal hidden achievement.
-    cx.dispatch_action(handle, gamepad::Right);
-    cx.dispatch_action(handle, gamepad::Right);
+    // RB twice -> Locked. Sorted by rarity desc: h1 (14%) then l1 (4.2%).
+    cx.dispatch_action(handle, gamepad::NextPage);
+    cx.dispatch_action(handle, gamepad::NextPage);
     cx.read(|cx| {
-        let p = view.read(cx).page.as_ref().unwrap();
-        assert_eq!(p.ach_filter, super::AchievementFilter::Locked);
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().ach_filter,
+            super::AchievementFilter::Locked
+        )
     });
-    // Sorted by rarity descending among locked: h1 (14.0%) comes first, then l1 (4.2%).
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.read(|cx| {
-        let p = view.read(cx).page.as_ref().unwrap();
-        assert!(p.ach_revealed.contains("h1"));
+        assert!(
+            view.read(cx)
+                .page
+                .as_ref()
+                .unwrap()
+                .ach_revealed
+                .contains("h1")
+        )
+    });
+    // Left from col 0 enters rarity rail; Confirm toggles UltraRare; Back clears rarity first, second Back exits to Hero.
+    cx.dispatch_action(handle, gamepad::Left);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().ach_focus,
+            super::AchFocus::Rail
+        )
+    });
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().ach_rarity,
+            Some(super::page::RarityTier::UltraRare)
+        );
     });
     draw(cx);
-
-    // Back returns from Pane to Dock without closing the Game Page.
     cx.dispatch_action(handle, gamepad::Back);
     cx.read(|cx| {
         let p = view.read(cx).page.as_ref().unwrap();
-        assert_eq!(p.focus, super::PageFocus::Dock);
+        assert_eq!(p.ach_rarity, None);
+        assert_eq!(p.view, super::PageView::Achievements);
+    });
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().view,
+            super::PageView::Hero
+        )
     });
 
-    // Activating Performance row opens Performance Studio directly scoped to this game.
-    let perf_ix = rows
-        .iter()
-        .position(|r| *r == PageRow::Performance)
-        .unwrap();
+    // 4. News view: open via NewsCard, filter with RB, Back returns to Hero.
     view.update(cx, |v, cx| {
-        if let Some(p) = &mut v.page {
-            p.ix = perf_ix;
-        }
+        v.page.as_mut().unwrap().zone = super::HeroZone::NewsCard;
+        cx.notify();
+    });
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().view,
+            super::PageView::News
+        )
+    });
+    cx.dispatch_action(handle, gamepad::NextPage);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().news_filter,
+            super::NewsFilter::PatchNotes
+        )
+    });
+    draw(cx);
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().view,
+            super::PageView::Hero
+        )
+    });
+
+    // 5. Options view: Compatibility toggles + Saves restore list -> confirmation dialog + embedded Perf Studio.
+    view.update(cx, |v, cx| {
+        let p = v.page.as_mut().unwrap();
+        p.zone = super::HeroZone::ActionBar;
+        p.bar_ix = 2; // Options
         cx.notify();
     });
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.read(|cx| {
         let v = view.read(cx);
-        assert_eq!(v.overlay, Some(Overlay::PerfStudio));
-        let st = v.perf_studio.as_ref().unwrap();
-        assert_eq!(st.scope.game_id(), Some(&game_id));
+        assert_eq!(v.page.as_ref().unwrap().view, super::PageView::Options);
+        assert_eq!(
+            v.perf_studio.as_ref().unwrap().scope.game_id(),
+            Some(&game_id)
+        );
     });
+    // Switch to Compatibility via RB, toggle WineD3D (ix 2).
+    cx.dispatch_action(handle, gamepad::NextPage);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().opt_tab,
+            super::OptionsTab::Compatibility
+        )
+    });
+    cx.dispatch_action(handle, gamepad::Down); // NVAPI
+    cx.dispatch_action(handle, gamepad::Down); // WineD3D
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.read(|cx| {
+        let gs = view.read(cx).effective_game_settings(&game_id, cx);
+        assert!(!gs.auto_install_dxvk && !gs.auto_install_vkd3d);
+    });
+    // Switch to Saves via RB, select Restore backup (ix 2) -> opens RestoreList -> Confirm opens RestoreConfirm defaulting to Cancel (0).
+    cx.dispatch_action(handle, gamepad::NextPage);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().opt_tab,
+            super::OptionsTab::Saves
+        )
+    });
+    cx.dispatch_action(handle, gamepad::Down); // BackupNow
+    cx.dispatch_action(handle, gamepad::Down); // RestoreBackup
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.read(|cx| {
+        assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
+        assert!(matches!(
+            view.read(cx).picker.as_ref().unwrap().kind,
+            super::picker::PickerKind::RestoreList { .. }
+        ));
+    });
+    draw(cx);
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.read(|cx| {
+        let picker = view.read(cx).picker.as_ref().unwrap();
+        assert!(matches!(
+            picker.kind,
+            super::picker::PickerKind::RestoreConfirm { .. }
+        ));
+        assert_eq!(
+            picker.ix, 0,
+            "Cancel must be focused by default on restore confirmation"
+        );
+    });
+    draw(cx);
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| assert!(view.read(cx).overlay.is_none()));
+
     if cfg!(target_os = "linux") {
-        // Verify Upscaling has XessUpgrade and System (in Game scope) has AmdAntiLag + MesaGlthread.
+        // Verify 7-tab Options rail has zero global Background rows.
+        assert_eq!(super::OptionsTab::ALL.len(), 7);
+        let game = cx.read(|cx| view.read(cx).page_game(cx).unwrap());
+        let state = cx.read(|cx| view.read(cx).page_state(&game, cx));
+        for tab in super::OptionsTab::ALL {
+            let items = cx.read(|cx| view.read(cx).options_items(&game, state, tab, cx));
+            assert!(
+                !items.iter().any(|it| matches!(
+                    it,
+                    super::page::options::OptionItem::Perf(
+                        super::perf_studio::PerfRow::BgMute
+                            | super::perf_studio::PerfRow::BgFpsCap
+                            | super::perf_studio::PerfRow::BgPausePlaytime
+                    )
+                )),
+                "per-game Options must not expose global Background rows on {tab:?}"
+            );
+        }
+
+        // Performance tab: unified FPS limit supports 180 + preserves custom Desktop caps (e.g. 171),
+        // syncs Desktop DXVK cap + MangoHud cap, Customize HUD opens the dedicated 2-column modal,
+        // and X resets back to InheritGlobal.
+        assert!(super::perf_studio::STUDIO_FPS_CAPS.contains(&Some(180)));
+        let custom_caps = super::perf_studio::fps_cap_options(Some(171));
+        assert!(custom_caps.contains(&Some(171)));
+        assert!(custom_caps.contains(&Some(180)));
+
         view.update(cx, |v, cx| {
-            if let Some(st) = v.perf_studio.as_mut() {
-                st.tab = super::perf_studio::PerfTab::Upscaling;
+            v.set_options_tab(super::OptionsTab::Performance, cx);
+            v.set_unified_fps_limit(Some(180), cx);
+        });
+        cx.read(|cx| {
+            let gs = view.read(cx).effective_game_settings(&game_id, cx);
+            assert!(gs.enable_dxvk_fps_limit);
+            assert_eq!(gs.dxvk_fps_cap, "180");
+            assert_eq!(
+                gs.game_hud
+                    .custom_mangohud
+                    .as_ref()
+                    .and_then(|p| p.fps_limit),
+                Some(180)
+            );
+            assert_eq!(
+                view.read(cx).perf_snapshot(cx).hud_profile.fps_limit,
+                Some(180)
+            );
+        });
+        view.update(cx, |v, cx| {
+            if let Some(st) = v.perf_studio.as_mut()
+                && let Some(gs) = st.game_settings.as_mut()
+            {
+                gs.game_hud.mode = irori_core::GameHudMode::Custom;
+                let mut p =
+                    irori_core::MangoHudProfile::from_preset(irori_core::HudPreset::BalancedGaming);
+                p.fps_limit = Some(180);
+                gs.game_hud.custom_mangohud = Some(p);
             }
             cx.notify();
         });
-        let up_rows = cx.read(|cx| view.read(cx).perf_studio_rows(cx));
-        assert!(up_rows.contains(&super::perf_studio::PerfRow::XessUpgrade));
+        let perf_rows = cx.read(|cx| {
+            view.read(cx)
+                .options_perf_rows(super::OptionsTab::Performance, &game, cx)
+        });
+        let custom_ix = perf_rows
+            .iter()
+            .position(|r| *r == super::perf_studio::PerfRow::HudCustomize)
+            .expect("HudCustomize should appear when HUD is enabled");
+        assert!(
+            !perf_rows.contains(&super::perf_studio::PerfRow::MetricFps),
+            "raw metric rows belong in Overlay::HudCustomizer, not inline below HudCustomize"
+        );
+        view.update(cx, |v, cx| {
+            v.page.as_mut().unwrap().opt_ix = custom_ix;
+            cx.notify();
+        });
+        cx.dispatch_action(handle, gamepad::Confirm);
+        cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::HudCustomizer)));
+        draw(cx);
+        // Jump to VRAM row inside HudCustomizer and toggle it -> switches Preset to Custom.
+        let vram_ix = super::perf_studio::hud_customizer::HudCustomRow::ALL
+            .iter()
+            .position(|r| *r == super::perf_studio::hud_customizer::HudCustomRow::Vram)
+            .unwrap();
+        let vram_before = cx.read(|cx| view.read(cx).perf_snapshot(cx).hud_profile.vram);
+        view.update(cx, |v, cx| {
+            v.hud_customizer.as_mut().unwrap().ix = vram_ix;
+            cx.notify();
+        });
+        cx.dispatch_action(handle, gamepad::Confirm);
+        cx.read(|cx| {
+            let p = view.read(cx).perf_snapshot(cx).hud_profile;
+            assert_eq!(p.vram, !vram_before);
+            assert!(matches!(
+                p.preset,
+                irori_core::HudPreset::Custom | irori_core::HudPreset::CustomHorizontal
+            ));
+        });
+        // RB cycles presets live inside the modal, X resets to Balanced, B closes modal.
+        cx.dispatch_action(handle, gamepad::NextPage);
+        cx.dispatch_action(handle, gamepad::Alt);
+        cx.read(|cx| {
+            assert_eq!(
+                view.read(cx).perf_snapshot(cx).hud_profile.preset,
+                irori_core::HudPreset::BalancedGaming
+            );
+        });
+        draw(cx);
+        cx.dispatch_action(handle, gamepad::Back);
+        cx.read(|cx| assert!(view.read(cx).overlay.is_none()));
+
+        // Alt (X) on Performance tab resets back to InheritGlobal & uncapped.
+        cx.dispatch_action(handle, gamepad::Alt);
+        cx.read(|cx| {
+            let st = view.read(cx).perf_studio.as_ref().unwrap();
+            let gs = st.game_settings.as_ref().unwrap();
+            assert_eq!(gs.game_hud.mode, irori_core::GameHudMode::InheritGlobal);
+            assert!(!gs.enable_dxvk_fps_limit);
+            assert!(gs.dxvk_fps_cap.is_empty());
+        });
+
+        // Display & Scaling: OptiScaler is gated on installed Windows builds (`supports_reshade`)
+        // and hides its tuning sub-rows until `optiscaler_installed == Some(true)`.
+        let mut win_game = (*game).clone();
+        win_game.is_installed = true;
+        win_game.is_linux_native = false;
+        win_game.install = Some(irori_core::InstalledInfo {
+            install_path: "/tmp/fake-win-game".into(),
+            platform: irori_core::InstallPlatform::Windows,
+            ..Default::default()
+        });
+
+        view.update(cx, |v, cx| {
+            v.set_options_tab(super::OptionsTab::DisplayScaling, cx);
+            if let Some(st) = v.perf_studio.as_mut() {
+                st.optiscaler_installed = Some(false);
+            }
+            cx.notify();
+        });
+        let ds_before_opti = cx.read(|cx| {
+            view.read(cx)
+                .options_perf_rows(super::OptionsTab::DisplayScaling, &win_game, cx)
+        });
+        assert!(ds_before_opti.contains(&super::perf_studio::PerfRow::XessUpgrade));
+        assert!(ds_before_opti.contains(&super::perf_studio::PerfRow::OptiInstall));
+        assert!(ds_before_opti.contains(&super::perf_studio::PerfRow::OptiProxyDll));
+        assert!(!ds_before_opti.contains(&super::perf_studio::PerfRow::OptiDx12Upscaler));
+        assert!(!ds_before_opti.contains(&super::perf_studio::PerfRow::FgMethod));
 
         view.update(cx, |v, cx| {
             if let Some(st) = v.perf_studio.as_mut() {
-                st.tab = super::perf_studio::PerfTab::System;
+                st.optiscaler_installed = Some(true);
+                st.optiscaler_enabled = Some(true);
             }
             cx.notify();
         });
-        let sys_rows = cx.read(|cx| view.read(cx).perf_studio_rows(cx));
-        assert!(sys_rows.contains(&super::perf_studio::PerfRow::AmdAntiLag));
-        assert!(sys_rows.contains(&super::perf_studio::PerfRow::MesaGlthread));
+        let ds_after_opti = cx.read(|cx| {
+            view.read(cx)
+                .options_perf_rows(super::OptionsTab::DisplayScaling, &win_game, cx)
+        });
+        assert!(ds_after_opti.contains(&super::perf_studio::PerfRow::OptiPatcher));
+        assert!(ds_after_opti.contains(&super::perf_studio::PerfRow::OptiDx12Upscaler));
+        assert!(ds_after_opti.contains(&super::perf_studio::PerfRow::OptiLowLatency));
+        assert!(ds_after_opti.contains(&super::perf_studio::PerfRow::OptiSpoofDxgi));
+        assert!(ds_after_opti.contains(&super::perf_studio::PerfRow::OptiSpoofStreamline));
+
+        // Dedicated Frame Gen tab holds layer Frame Gen and OptiFG when installed.
+        let fg_after_opti = cx.read(|cx| {
+            view.read(cx)
+                .options_perf_rows(super::OptionsTab::FrameGen, &win_game, cx)
+        });
+        assert!(fg_after_opti.contains(&super::perf_studio::PerfRow::FgMethod));
+        assert!(fg_after_opti.contains(&super::perf_studio::PerfRow::OptiFgInput));
+        assert!(fg_after_opti.contains(&super::perf_studio::PerfRow::OptiFgOutput));
+
+        // Native Linux game never shows OptiScaler rows even if state were set.
+        let mut native_game = win_game.clone();
+        native_game.is_linux_native = true;
+        native_game.install = Some(irori_core::InstalledInfo {
+            install_path: "/tmp/fake-linux-game".into(),
+            platform: irori_core::InstallPlatform::Linux,
+            ..Default::default()
+        });
+        native_game.platforms = vec![irori_core::InstallPlatform::Linux];
+        let native_rows = cx.read(|cx| {
+            view.read(cx)
+                .options_perf_rows(super::OptionsTab::DisplayScaling, &native_game, cx)
+        });
+        assert!(!native_rows.contains(&super::perf_studio::PerfRow::OptiInstall));
+        assert!(!native_rows.contains(&super::perf_studio::PerfRow::OptiDx12Upscaler));
+
+        // Centered Picker works for multi-choice rows in dedicated Frame Gen tab.
+        view.update(cx, |v, cx| {
+            v.set_options_tab(super::OptionsTab::FrameGen, cx);
+        });
+        let live_fg_rows = cx.read(|cx| {
+            view.read(cx)
+                .options_perf_rows(super::OptionsTab::FrameGen, &game, cx)
+        });
+        let fg_ix = live_fg_rows
+            .iter()
+            .position(|r| *r == super::perf_studio::PerfRow::FgMethod)
+            .expect("FgMethod should appear on FrameGen tab");
+        view.update(cx, |v, cx| {
+            v.page.as_mut().unwrap().opt_ix = fg_ix;
+            cx.notify();
+        });
+        // Left on a selector row in Options always returns to the left rail without mutating it,
+        // and Right never mutates it inline.
+        cx.dispatch_action(handle, gamepad::Right);
+        cx.read(|cx| assert!(!view.read(cx).perf_snapshot(cx).lsfg.enabled));
+        cx.dispatch_action(handle, gamepad::Left);
+        cx.read(|cx| {
+            assert_eq!(
+                view.read(cx).page.as_ref().unwrap().opt_focus,
+                super::OptionsFocus::Rail
+            );
+            assert!(!view.read(cx).perf_snapshot(cx).lsfg.enabled);
+        });
+        cx.dispatch_action(handle, gamepad::Right); // back to Content
+        cx.dispatch_action(handle, gamepad::Confirm);
+        cx.read(|cx| {
+            assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
+            assert_eq!(
+                view.read(cx).picker.as_ref().unwrap().kind,
+                super::picker::PickerKind::PerfChoice {
+                    row: super::picker::PerfChoiceRow::FgMethod,
+                }
+            );
+        });
+        draw(cx);
+        cx.dispatch_action(handle, gamepad::Down); // LSFG-VK
+        cx.dispatch_action(handle, gamepad::Confirm);
+        cx.read(|cx| {
+            assert!(view.read(cx).overlay.is_none());
+            assert!(view.read(cx).perf_snapshot(cx).lsfg.enabled);
+        });
+        // Reset FrameGen cleanly with X so subsequent assertions start clean.
+        cx.dispatch_action(handle, gamepad::Alt);
+        cx.read(|cx| assert!(!view.read(cx).perf_snapshot(cx).lsfg.enabled));
+
+        // Post-FX: enable vkBasalt, open CAS sharpening 0-100% Slider modal,
+        // verify +5% / +1% steps, Cancel revert, and Confirm persist.
+        view.update(cx, |v, cx| {
+            if let Some(st) = v.perf_studio.as_mut() {
+                st.vkbasalt_status.availability.available = true;
+            }
+            v.set_options_tab(super::OptionsTab::PostFx, cx);
+        });
+        cx.dispatch_action(handle, gamepad::Confirm); // enable vkBasalt
+        let postfx_rows = cx.read(|cx| {
+            view.read(cx)
+                .options_perf_rows(super::OptionsTab::PostFx, &game, cx)
+        });
+        let cas_ix = postfx_rows
+            .iter()
+            .position(|r| *r == super::perf_studio::PerfRow::VkCas)
+            .expect("VkCas should appear when vkBasalt is enabled");
+        view.update(cx, |v, cx| {
+            v.page.as_mut().unwrap().opt_ix = cas_ix;
+            cx.notify();
+        });
+        cx.dispatch_action(handle, gamepad::Confirm);
+        cx.read(|cx| {
+            assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
+            assert_eq!(
+                view.read(cx).picker.as_ref().unwrap().kind,
+                super::picker::PickerKind::Slider {
+                    row: super::picker::PerfSliderRow::VkCas,
+                }
+            );
+        });
+        draw(cx);
+        cx.dispatch_action(handle, gamepad::Right); // +5% -> 5
+        cx.dispatch_action(handle, gamepad::NextPage); // +1% -> 6
+        cx.read(|cx| assert_eq!(view.read(cx).perf_snapshot(cx).vkbasalt.cas, 6));
+        cx.dispatch_action(handle, gamepad::Back); // Cancel reverts to 0
+        cx.read(|cx| {
+            assert!(view.read(cx).overlay.is_none());
+            assert_eq!(view.read(cx).perf_snapshot(cx).vkbasalt.cas, 0);
+        });
+        cx.dispatch_action(handle, gamepad::Confirm);
+        cx.dispatch_action(handle, gamepad::Right); // 5%
+        cx.dispatch_action(handle, gamepad::Right); // 10%
+        cx.dispatch_action(handle, gamepad::Confirm); // Apply & close
+        cx.read(|cx| {
+            assert!(view.read(cx).overlay.is_none());
+            assert_eq!(view.read(cx).perf_snapshot(cx).vkbasalt.cas, 10);
+        });
+
+        // Clicking an already-installed ShaderPack opens Reinstall / Uninstall action picker
+        // defaulting to Reinstall (0) so Uninstall requires an explicit Down step.
+        let std_pack = irori_services::vkbasalt::ShaderPackId::StandardEffects;
+        view.update(cx, |v, cx| {
+            if let Some(st) = v.perf_studio.as_mut() {
+                st.vkbasalt_status.installed_packs = vec![std_pack];
+            }
+            let pack_ix = v
+                .options_perf_rows(super::OptionsTab::PostFx, &game, cx)
+                .iter()
+                .position(|r| *r == super::perf_studio::PerfRow::ShaderPack(std_pack))
+                .expect("StandardEffects pack row should appear in PostFx");
+            v.page.as_mut().unwrap().opt_ix = pack_ix;
+            cx.notify();
+        });
+        cx.dispatch_action(handle, gamepad::Confirm);
+        cx.read(|cx| {
+            let picker = view.read(cx).picker.as_ref().unwrap();
+            assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
+            assert_eq!(
+                picker.kind,
+                super::picker::PickerKind::ShaderPackAction { pack: std_pack }
+            );
+            assert_eq!(picker.ix, 0, "Reinstall must be focused by default");
+        });
+        draw(cx);
+        cx.dispatch_action(handle, gamepad::Down);
+        cx.read(|cx| assert_eq!(view.read(cx).picker.as_ref().unwrap().ix, 1));
+        cx.dispatch_action(handle, gamepad::Back);
+        cx.read(|cx| assert!(view.read(cx).overlay.is_none()));
+
+        // Conflict warnings: Gamescope + Frame Gen uncapped + missing Lossless.dll.
+        view.update(cx, |v, cx| {
+            if let Some(st) = v.perf_studio.as_mut() {
+                st.frame_gen_status.lsfg_dll_found = false;
+                if let Some(gs) = st.game_settings.as_mut() {
+                    gs.gamescope.enabled = Some(true);
+                    gs.lsfg.enabled = true;
+                    gs.lsfg.layer = irori_core::LAYER_LSFG_VK.into();
+                }
+            }
+            cx.notify();
+        });
+        cx.read(|cx| {
+            let v = view.read(cx);
+            let snap = v.perf_snapshot(cx);
+            let conflicts =
+                super::perf_studio::perf_conflicts(&snap, v.perf_studio.as_ref().unwrap());
+            assert!(conflicts.contains(&super::perf_studio::PerfConflict::GamescopeAndFrameGen));
+            assert!(conflicts.contains(&super::perf_studio::PerfConflict::FrameGenUncapped));
+            assert!(conflicts.contains(&super::perf_studio::PerfConflict::LsfgMissingDll));
+        });
+
+        // Steam OutOfSync: Y opens SteamApplyConfirm { exit_after: false },
+        // and B exit guard opens SteamApplyConfirm { exit_after: true }.
+        view.update(cx, |v, cx| {
+            if let Some(st) = v.perf_studio.as_mut() {
+                st.steam_sync = super::perf_studio::steam_sync::SteamSyncStatus::OutOfSync {
+                    steam_running: true,
+                    can_close_steam: true,
+                };
+            }
+            cx.notify();
+        });
+        cx.dispatch_action(handle, gamepad::Search);
+        cx.read(|cx| {
+            assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
+            assert_eq!(
+                view.read(cx).picker.as_ref().unwrap().kind,
+                super::picker::PickerKind::SteamApplyConfirm { exit_after: false }
+            );
+        });
+        draw(cx);
+        cx.dispatch_action(handle, gamepad::Back);
+        cx.read(|cx| assert!(view.read(cx).overlay.is_none()));
+
+        cx.dispatch_action(handle, gamepad::Back);
+        cx.read(|cx| {
+            assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
+            assert_eq!(
+                view.read(cx).picker.as_ref().unwrap().kind,
+                super::picker::PickerKind::SteamApplyConfirm { exit_after: true }
+            );
+        });
+        draw(cx);
+        cx.dispatch_action(handle, gamepad::Back);
+        cx.read(|cx| assert!(view.read(cx).overlay.is_none()));
     }
     draw(cx);
 }
@@ -2862,7 +3601,7 @@ fn romm_quick_menu_and_game_page_actions_follow_configuration(cx: &mut TestAppCo
         );
     });
 
-    // When RomM is not configured, Quick Menu omits SyncRomm and page omits SyncRomm.
+    // When RomM is not configured, Quick Menu omits SyncRomm and Manage omits SyncRomm.
     cx.read(|cx| {
         assert!(!view.read(cx).menu(cx).contains(&MenuItem::SyncRomm));
     });
@@ -2870,19 +3609,29 @@ fn romm_quick_menu_and_game_page_actions_follow_configuration(cx: &mut TestAppCo
     view.update(cx, |v, cx| v.open_page(romm_id_uninstalled.clone(), cx));
     cx.read(|cx| {
         let v = view.read(cx);
-        let rows = v.current_page_rows(&romm_uninstalled, cx);
-        assert_eq!(rows[0], PageRow::Action(GameAction::Install));
-        assert!(!rows.contains(&PageRow::Action(GameAction::SyncRomm)));
+        let state = v.page_state(&romm_uninstalled, cx);
+        let bar = super::page::hero_bar_buttons(state);
+        assert_eq!(
+            bar[0],
+            super::page::HeroBarButton::Primary(GameAction::Install)
+        );
+        let items = v.options_items(&romm_uninstalled, state, super::OptionsTab::Manage, cx);
+        assert!(!items.contains(&super::page::options::OptionItem::SyncRomm));
     });
 
-    // Enable RomM hook: Quick Menu shows SyncRomm and page shows SyncRomm.
+    // Enable RomM hook: Quick Menu shows SyncRomm and Manage shows SyncRomm.
     configured.store(true, Ordering::Relaxed);
     cx.read(|cx| {
         let v = view.read(cx);
         assert!(v.menu(cx).contains(&MenuItem::SyncRomm));
-        let rows = v.current_page_rows(&romm_uninstalled, cx);
-        assert_eq!(rows[0], PageRow::Action(GameAction::Install));
-        assert!(rows.contains(&PageRow::Action(GameAction::SyncRomm)));
+        let state = v.page_state(&romm_uninstalled, cx);
+        let bar = super::page::hero_bar_buttons(state);
+        assert_eq!(
+            bar[0],
+            super::page::HeroBarButton::Primary(GameAction::Install)
+        );
+        let items = v.options_items(&romm_uninstalled, state, super::OptionsTab::Manage, cx);
+        assert!(items.contains(&super::page::options::OptionItem::SyncRomm));
     });
 
     // Activating MenuItem::SyncRomm invokes the sync_romm hook.
@@ -2910,14 +3659,397 @@ fn romm_quick_menu_and_game_page_actions_follow_configuration(cx: &mut TestAppCo
         Some(romm_dir.as_path())
     );
 
-    // Installed RomM game leads with Play (and still offers SyncRomm + Uninstall).
+    // Installed RomM game leads with Play (and Manage still offers SyncRomm + Uninstall).
     let romm_id_installed = GameId::new(Runner::Emulation, "romm:502");
     view.update(cx, |v, cx| v.open_page(romm_id_installed, cx));
     cx.read(|cx| {
         let v = view.read(cx);
-        let rows = v.current_page_rows(&romm_installed, cx);
-        assert_eq!(rows[0], PageRow::Action(GameAction::Play));
-        assert!(rows.contains(&PageRow::Action(GameAction::SyncRomm)));
-        assert!(rows.contains(&PageRow::Action(GameAction::Uninstall)));
+        let state = v.page_state(&romm_installed, cx);
+        let bar = super::page::hero_bar_buttons(state);
+        assert_eq!(
+            bar[0],
+            super::page::HeroBarButton::Primary(GameAction::Play)
+        );
+        let items = v.options_items(&romm_installed, state, super::OptionsTab::Manage, cx);
+        assert!(items.contains(&super::page::options::OptionItem::SyncRomm));
+        assert!(items.contains(&super::page::options::OptionItem::Uninstall));
     });
+}
+
+#[gpui_kit::test]
+fn running_game_returns_home_focuses_tile_and_hero_shows_resume_and_stop(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx);
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        })
+        .unwrap();
+    };
+
+    let charlie = GameId::new(Runner::Legendary, "c");
+    let alpha = GameId::new(Runner::Gog, "a");
+
+    // Open Charlie's Hero page from Library tab so we verify both page close and tab switch.
+    view.update(cx, |v, cx| {
+        v.set_tab(Tab::Library, cx);
+        v.open_page(charlie.clone(), cx);
+    });
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert_eq!(v.tab, Tab::Library);
+        assert_eq!(v.page.as_ref().map(|p| &p.id), Some(&charlie));
+    });
+
+    // Transitioning Charlie to StatusKind::Playing returns Big Picture to Home and focuses Charlie.
+    cx.read(|cx| {
+        irori_ui::backend(cx)
+            .statuses
+            .set(&charlie, irori_core::StatusKind::Playing);
+    });
+    wait_for(cx, |cx| {
+        let v = view.read(cx);
+        v.page.is_none()
+            && v.tab == Tab::Home
+            && v.focused_game().map(|g| g.id()) == Some(charlie.clone())
+    });
+    draw(cx);
+
+    // Opening the running game's Hero page manually stays open and shows Resume + Stop side by side.
+    view.update(cx, |v, cx| v.open_page(charlie.clone(), cx));
+    cx.read(|cx| {
+        let v = view.read(cx);
+        let game = v.find_game(&charlie).unwrap();
+        let state = v.page_state(game, cx);
+        assert!(state.playing);
+        let bar = super::page::hero_bar_buttons(state);
+        assert_eq!(
+            bar,
+            vec![
+                super::page::HeroBarButton::Primary(GameAction::BackToGame),
+                super::page::HeroBarButton::Stop,
+                super::page::HeroBarButton::Status,
+                super::page::HeroBarButton::Options,
+                super::page::HeroBarButton::Favourite,
+            ]
+        );
+        let hints = v.hints(cx);
+        assert!(
+            hints
+                .iter()
+                .any(|(inputs, _)| inputs.as_slice() == [gamepad::GamepadInput::Alt]),
+            "running Hero page must advertise X (Back to game) hint"
+        );
+    });
+    draw(cx);
+
+    // When Play with logs is open (`show_log == true`), a newly started game keeps the log open.
+    view.update(cx, |v, cx| {
+        v.open_page(alpha.clone(), cx);
+        v.show_log = true;
+        cx.notify();
+    });
+    cx.read(|cx| {
+        irori_ui::backend(cx)
+            .statuses
+            .set(&alpha, irori_core::StatusKind::Playing);
+    });
+    wait_for(cx, |cx| {
+        irori_ui::models(cx).statuses.read(cx).is_playing(&alpha)
+    });
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert_eq!(
+            v.page.as_ref().map(|p| &p.id),
+            Some(&alpha),
+            "Play with logs must remain on the game page"
+        );
+        assert!(v.show_log);
+    });
+}
+
+#[gpui_kit::test]
+fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
+    cx: &mut TestAppContext,
+) {
+    let (handle, view) = open(cx);
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        })
+        .unwrap();
+    };
+
+    let alpha_id = GameId::new(Runner::Gog, "a");
+    let win_game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Steam),
+            app_name: "400".into(),
+            title: "Portal".into(),
+            is_installed: true,
+            installable: true,
+            install: Some(irori_core::InstalledInfo {
+                install_path: "/games/Portal".into(),
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+
+    view.update(cx, |v, cx| {
+        v.open_page(alpha_id.clone(), cx);
+        v.enter_options_view(&win_game, cx);
+        v.set_options_tab(super::OptionsTab::DisplayScaling, cx);
+        if let Some(st) = v.perf_studio.as_mut() {
+            st.optiscaler_installed = Some(false);
+            st.optiscaler_unmanaged = Some(irori_services::ExistingDllKind::Optiscaler);
+        }
+        cx.notify();
+    });
+
+    if irori_services::supports_reshade(&win_game) {
+        let rows = cx.read(|cx| {
+            view.read(cx)
+                .options_perf_rows(super::OptionsTab::DisplayScaling, &win_game, cx)
+        });
+        assert!(
+            rows.contains(&super::perf_studio::PerfRow::OptiInstall),
+            "OptiInstall row must be present for Windows games"
+        );
+        assert!(
+            rows.contains(&super::perf_studio::PerfRow::OptiChannel),
+            "OptiChannel must stay selectable before OptiScaler is installed"
+        );
+
+        // Activating OptiInstall when an unmanaged OptiScaler install is detected opens the overwrite picker.
+        let opti_ix = rows
+            .iter()
+            .position(|r| *r == super::perf_studio::PerfRow::OptiInstall)
+            .unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |v, cx| {
+                v.page.as_mut().unwrap().opt_ix = opti_ix;
+                v.activate_option_item(
+                    super::page::options::OptionItem::Perf(
+                        super::perf_studio::PerfRow::OptiInstall,
+                    ),
+                    &win_game,
+                    window,
+                    cx,
+                );
+            });
+        })
+        .unwrap();
+        cx.read(|cx| {
+            let v = view.read(cx);
+            assert_eq!(v.overlay, Some(Overlay::Picker));
+            let picker = v.picker.as_ref().unwrap();
+            assert_eq!(
+                picker.kind,
+                super::picker::PickerKind::OptiscalerOverwrite {
+                    file: "dxgi.dll".to_string(),
+                    kind: irori_services::ExistingDllKind::Optiscaler,
+                }
+            );
+            assert_eq!(picker.ix, 0, "Cancel must be selected by default");
+        });
+        draw(cx);
+        cx.dispatch_action(handle, gamepad::Back);
+    }
+
+    // HUD customizer exposes 28 rows in Vertical and hides Position (27 rows) in Horizontal.
+    let vertical_rows = super::perf_studio::hud_customizer::HudCustomRow::visible(
+        irori_core::HudOrientation::Vertical,
+    );
+    let horizontal_rows = super::perf_studio::hud_customizer::HudCustomRow::visible(
+        irori_core::HudOrientation::Horizontal,
+    );
+    assert_eq!(vertical_rows.len(), 28);
+    assert!(vertical_rows.contains(&super::perf_studio::hud_customizer::HudCustomRow::Position));
+    assert_eq!(horizontal_rows.len(), 27);
+    assert!(!horizontal_rows.contains(&super::perf_studio::hud_customizer::HudCustomRow::Position));
+    view.update(cx, |v, cx| {
+        v.open_hud_customizer(cx);
+    });
+    cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::HudCustomizer)));
+    draw(cx);
+    cx.dispatch_action(handle, gamepad::Back);
+
+    // Setting an FPS cap reveals PerfRow::FpsLimitMethod (Early/Late) right below FPS limit
+    // when Gamescope is OFF, and hides it when Gamescope is ON.
+    view.update(cx, |v, cx| {
+        v.set_options_tab(super::OptionsTab::Performance, cx);
+        if let Some(gs) = v
+            .perf_studio
+            .as_mut()
+            .and_then(|s| s.game_settings.as_mut())
+        {
+            gs.gamescope.enabled = Some(false);
+        }
+        v.set_unified_fps_limit(Some(60), cx);
+    });
+    if super::perf_studio::has_mangohud_bin() && cfg!(target_os = "linux") {
+        let perf_rows = cx.read(|cx| {
+            view.read(cx)
+                .options_perf_rows(super::OptionsTab::Performance, &win_game, cx)
+        });
+        assert_eq!(
+            perf_rows.first(),
+            Some(&super::perf_studio::PerfRow::FpsLimit)
+        );
+        assert_eq!(
+            perf_rows.get(1),
+            Some(&super::perf_studio::PerfRow::FpsLimitMethod)
+        );
+        view.update(cx, |v, cx| {
+            v.set_unified_fps_limit_method(irori_core::FpsLimitMethod::Late, cx);
+        });
+        cx.read(|cx| {
+            assert_eq!(
+                view.read(cx).perf_snapshot(cx).hud_profile.fps_limit_method,
+                irori_core::FpsLimitMethod::Late
+            );
+        });
+        // Enabling Gamescope hides MangoHud-only Early/Late row.
+        view.update(cx, |v, cx| {
+            if let Some(gs) = v
+                .perf_studio
+                .as_mut()
+                .and_then(|s| s.game_settings.as_mut())
+            {
+                gs.gamescope.enabled = Some(true);
+            }
+            cx.notify();
+        });
+        let gs_perf_rows = cx.read(|cx| {
+            view.read(cx)
+                .options_perf_rows(super::OptionsTab::Performance, &win_game, cx)
+        });
+        assert!(
+            !gs_perf_rows.contains(&super::perf_studio::PerfRow::FpsLimitMethod),
+            "Early/Late must hide when Gamescope is enabled"
+        );
+        assert!(
+            !gs_perf_rows.contains(&super::perf_studio::PerfRow::HudPosition),
+            "Position lives inside Customize HUD and must not duplicate in Performance -> Overlay"
+        );
+    }
+
+    // Preset picker opens in 2-column mode with live preview on the right and renders cleanly.
+    view.update(cx, |v, cx| {
+        v.open_picker(
+            super::picker::PickerKind::PerfChoice {
+                row: super::picker::PerfChoiceRow::HudPreset,
+            },
+            cx,
+        );
+    });
+    draw(cx);
+    cx.dispatch_action(handle, gamepad::Back);
+
+    // Unavailable AMD Anti-Lag emits a transient toast instead of sticking a red banner,
+    // and tab switches / re-entering Options clear any lingering perf status banner.
+    view.update(cx, |v, cx| {
+        if let Some(st) = v.perf_studio.as_mut() {
+            st.mesa_anti_lag_available = false;
+            st.status_msg = None;
+            st.pending_toast = None;
+        }
+        v.perf_studio_apply_row(super::perf_studio::PerfRow::AmdAntiLag, 1, cx);
+        let st = v.perf_studio.as_ref().unwrap();
+        assert!(
+            st.status_msg.is_none(),
+            "unavailable toggle must not pin a persistent red banner"
+        );
+        assert!(
+            st.pending_toast.as_ref().is_some_and(|(_, is_err)| *is_err),
+            "unavailable toggle should emit an error toast"
+        );
+    });
+    draw(cx);
+    cx.read(|cx| {
+        let st = view.read(cx).perf_studio.as_ref().unwrap();
+        assert!(st.status_msg.is_none());
+        assert!(
+            st.pending_toast.is_none(),
+            "render should drain pending_toast"
+        );
+    });
+    view.update(cx, |v, cx| {
+        if let Some(st) = v.perf_studio.as_mut() {
+            st.status_msg = Some((gpui_kit::SharedString::new_static("stale"), true));
+        }
+        v.set_options_tab(super::OptionsTab::PostFx, cx);
+    });
+    cx.read(|cx| {
+        assert!(
+            view.read(cx)
+                .perf_studio
+                .as_ref()
+                .unwrap()
+                .status_msg
+                .is_none(),
+            "switching Options tabs must clear stale perf status_msg"
+        );
+    });
+    view.update(cx, |v, cx| {
+        if let Some(st) = v.perf_studio.as_mut() {
+            st.status_msg = Some((gpui_kit::SharedString::new_static("stale"), true));
+        }
+        v.ensure_game_perf_state(
+            alpha_id.clone(),
+            "Alpha".into(),
+            super::perf_studio::PerfTab::Hud,
+            cx,
+        );
+    });
+    cx.read(|cx| {
+        assert!(
+            view.read(cx)
+                .perf_studio
+                .as_ref()
+                .unwrap()
+                .status_msg
+                .is_none(),
+            "re-entering Options for the same game must clear stale perf status_msg"
+        );
+    });
+
+    // Launching game Alpha while Charlie is running opens SwitchRunningGame modal with Charlie's cover.
+    let charlie = GameId::new(Runner::Legendary, "c");
+    cx.read(|cx| {
+        irori_ui::backend(cx)
+            .statuses
+            .set(&charlie, irori_core::StatusKind::Playing);
+    });
+    wait_for(cx, |cx| {
+        irori_ui::models(cx).statuses.read(cx).is_playing(&charlie)
+    });
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            let alpha_game = v.find_game(&alpha_id).unwrap().clone();
+            v.run_game_action(GameAction::Play, alpha_game, None, false, window, cx);
+        });
+    })
+    .unwrap();
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert_eq!(v.overlay, Some(Overlay::Picker));
+        let picker = v.picker.as_ref().unwrap();
+        assert_eq!(
+            picker.kind,
+            super::picker::PickerKind::SwitchRunningGame {
+                running: charlie.clone(),
+                next: alpha_id.clone(),
+                platform: None,
+                vanilla: false,
+                with_log: false,
+            }
+        );
+        assert_eq!(picker.ix, 0, "Cancel must be focused by default");
+    });
+    draw(cx);
 }

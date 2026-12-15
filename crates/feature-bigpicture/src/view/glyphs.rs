@@ -150,6 +150,8 @@ fn keycap(input: GamepadInput, c: Colors) -> AnyElement {
         GamepadInput::Menu => "M",
         GamepadInput::PrevPage => "PgUp",
         GamepadInput::NextPage => "PgDn",
+        GamepadInput::PrevTrigger => "[",
+        GamepadInput::NextTrigger => "]",
         GamepadInput::Guide => "Guide",
         _ => return arrow(input, c),
     };

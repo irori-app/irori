@@ -2,54 +2,48 @@
 //! scope persistence, and live MangoHud / vkBasalt synchronization for
 //! `Overlay::PerfStudio`.
 
+mod mutate;
+
 use gpui_kit::{App, Context, Window};
 use irori_core::{
-    AfmfSettings, GameHudMode, GameId, GameSettings, GlobalHudMode, GlobalHudSettings,
-    HudOrientation, LsfgSettings, MangoHudProfile, OptiscalerDefaults, VkBasaltSettings,
+    AfmfSettings, GameHudMode, GameId, GlobalHudMode, LsfgSettings, MangoHudProfile,
+    OptiscalerDefaults, VkBasaltSettings,
 };
 use irori_services::vkbasalt::SHADER_PACKS;
 use irori_ui::i18n::t;
 use irori_ui::models;
 
-use super::{PerfRow, PerfScope, PerfStudioState, PerfTab, frame_gen_rows};
+use super::{
+    PerfRow, PerfScope, PerfStudioState, PerfTab, frame_gen_rows, has_gamescope_bin,
+    has_mangohud_bin,
+};
 use crate::gamepad::GamepadInput;
-use crate::view::{BigPictureView, Overlay};
+use crate::view::{BigPictureView, OptionsTab, Overlay};
 
 /// Effective read-only snapshot of all settings rendered by the Studio.
 pub(crate) struct PerfSnapshot {
-    pub hud_enabled: bool,
-    pub hud_profile: MangoHudProfile,
-    pub lsfg: LsfgSettings,
-    pub afmf: AfmfSettings,
-    pub vkbasalt: VkBasaltSettings,
-    pub gamescope: irori_core::GamescopeSettings,
-    pub optiscaler: OptiscalerDefaults,
-    pub fsr4_upgrade: bool,
-    pub fsr4_rdna3_upgrade: bool,
-    pub xess_upgrade: bool,
-    pub amd_anti_lag: bool,
-    pub mesa_glthread: bool,
-    pub game_mode: bool,
-    pub bg_mute: bool,
-    pub bg_fps_cap: u32,
-    pub bg_pause_playtime: bool,
+    pub(crate) hud_enabled: bool,
+    pub(crate) hud_profile: MangoHudProfile,
+    pub(crate) lsfg: LsfgSettings,
+    pub(crate) afmf: AfmfSettings,
+    pub(crate) vkbasalt: VkBasaltSettings,
+    pub(crate) gamescope: irori_core::GamescopeSettings,
+    pub(crate) optiscaler: OptiscalerDefaults,
+    pub(crate) fsr4_upgrade: bool,
+    pub(crate) fsr4_rdna3_upgrade: bool,
+    pub(crate) xess_upgrade: bool,
+    pub(crate) amd_anti_lag: bool,
+    pub(crate) mesa_glthread: bool,
+    pub(crate) game_mode: bool,
+    pub(crate) bg_mute: bool,
+    pub(crate) bg_fps_cap: u32,
+    pub(crate) bg_pause_playtime: bool,
 }
 
 impl BigPictureView {
     /// Open the 10-foot Performance Studio modal on `tab`.
     pub(crate) fn open_perf_studio(&mut self, tab: PerfTab, cx: &mut Context<Self>) {
         self.open_perf_studio_inner(tab, None, cx);
-    }
-
-    /// Open the 10-foot Performance Studio modal pre-scoped to a specific game.
-    pub(crate) fn open_perf_studio_for_game(
-        &mut self,
-        id: GameId,
-        title: String,
-        tab: PerfTab,
-        cx: &mut Context<Self>,
-    ) {
-        self.open_perf_studio_inner(tab, Some((id, title)), cx);
     }
 
     fn open_perf_studio_inner(
@@ -148,7 +142,10 @@ impl BigPictureView {
         match scoped_game {
             Some(gs) => {
                 let (hud_enabled, mut hud_profile) = match gs.game_hud.mode {
-                    GameHudMode::Disabled => (false, app.hud.mangohud.clone()),
+                    GameHudMode::Disabled => (
+                        false,
+                        gs.game_hud.custom_mangohud.clone().unwrap_or_default(),
+                    ),
                     GameHudMode::InheritGlobal => (
                         app.hud.mode == GlobalHudMode::IroriProfile,
                         app.hud.mangohud.clone(),
@@ -162,6 +159,18 @@ impl BigPictureView {
                     ),
                 };
                 app.hud.hydrate_profile(&mut hud_profile);
+                // Unified FPS cap parity: honor Desktop's `enable_dxvk_fps_limit` + `dxvk_fps_cap`
+                // so Big Picture always inherits and displays the exact same frame rate limit.
+                if gs.enable_dxvk_fps_limit
+                    && let Some(cap) = gs
+                        .dxvk_fps_cap
+                        .trim()
+                        .parse::<u32>()
+                        .ok()
+                        .filter(|&n| n > 0)
+                {
+                    hud_profile.fps_limit = Some(cap);
+                }
                 PerfSnapshot {
                     hud_enabled,
                     hud_profile,
@@ -222,12 +231,11 @@ impl BigPictureView {
                 if !snap.hud_enabled {
                     rows.push(PerfRow::FpsLimit);
                 } else {
-                    rows.extend([
-                        PerfRow::HudPreset,
-                        PerfRow::HudPosition,
-                        PerfRow::HudOrientation,
-                        PerfRow::FpsLimit,
-                    ]);
+                    rows.push(PerfRow::HudPreset);
+                    if snap.hud_profile.orientation != irori_core::HudOrientation::Horizontal {
+                        rows.push(PerfRow::HudPosition);
+                    }
+                    rows.extend([PerfRow::HudOrientation, PerfRow::FpsLimit]);
                     // VSync requires swapchain init at launch; hide while a game is running.
                     if !has_running {
                         rows.push(PerfRow::Vsync);
@@ -314,6 +322,226 @@ impl BigPictureView {
         }
     }
 
+    /// Goal-oriented per-game Performance rows for the 3-tab `PageView::Options`
+    /// layout (`Performance`, `DisplayScaling`, `PostFx`), with GPU/host gating
+    /// and progressive disclosure.
+    pub(crate) fn options_perf_rows(
+        &self,
+        tab: OptionsTab,
+        game: &irori_core::GameInfo,
+        cx: &App,
+    ) -> Vec<PerfRow> {
+        let Some(st) = self.perf_studio.as_ref() else {
+            return Vec::new();
+        };
+        let has_running = !irori_ui::backend(cx).running_games().is_empty();
+        let snap = self.perf_snapshot(cx);
+        let fg = &st.frame_gen_status;
+        let is_proton_windows = cfg!(target_os = "linux") && !game.is_linux_native;
+        let can_optiscaler = irori_services::supports_reshade(game);
+        let opti_installed = st.optiscaler_installed == Some(true);
+        let mut rows = Vec::new();
+
+        match tab {
+            OptionsTab::Performance => {
+                // 1. Frame Pacing (always visible at top, even with HUD OFF)
+                rows.push(PerfRow::FpsLimit);
+                // Early/Late is MangoHud-only; hide when Gamescope owns the session
+                // (DXVK/VKD3D or Gamescope caps FPS there instead of MangoHud).
+                if cfg!(target_os = "linux")
+                    && has_mangohud_bin()
+                    && !snap.gamescope.is_enabled()
+                    && snap.hud_profile.fps_limit.is_some_and(|v| v > 0)
+                {
+                    rows.push(PerfRow::FpsLimitMethod);
+                }
+                if cfg!(target_os = "linux") && !has_running && has_mangohud_bin() {
+                    rows.push(PerfRow::Vsync);
+                }
+
+                // 2. System Boost (Linux, pre-launch)
+                if cfg!(target_os = "linux") && !has_running {
+                    rows.push(PerfRow::GameMode);
+                    if fg.has_amd_gpu || snap.amd_anti_lag {
+                        rows.push(PerfRow::AmdAntiLag);
+                    }
+                    if !fg.has_nvidia_gpu || fg.has_amd_gpu || snap.mesa_glthread {
+                        rows.push(PerfRow::MesaGlthread);
+                    }
+                }
+
+                // 3. Performance HUD (Preset + dedicated 2-column Customize HUD modal)
+                if cfg!(target_os = "linux") {
+                    rows.push(PerfRow::HudEnabled);
+                    if snap.hud_enabled {
+                        rows.extend([PerfRow::HudPreset, PerfRow::HudCustomize]);
+                    }
+                }
+                rows
+            }
+            OptionsTab::DisplayScaling => {
+                // 1. Gamescope (Linux)
+                if cfg!(target_os = "linux") {
+                    rows.push(PerfRow::GamescopeEnabled);
+                    if snap.gamescope.is_enabled() && has_gamescope_bin() {
+                        rows.push(PerfRow::GamescopeUpscale);
+                        if snap.gamescope.enable_upscaling {
+                            rows.push(PerfRow::GamescopeResolution);
+                        }
+                        rows.extend([PerfRow::GamescopeHdr, PerfRow::GamescopeWindow]);
+                    }
+                }
+
+                // 2. OptiScaler (Windows / Proton games)
+                if can_optiscaler {
+                    rows.extend([
+                        PerfRow::OptiInstall,
+                        PerfRow::OptiChannel,
+                        PerfRow::OptiProxyDll,
+                    ]);
+                    if opti_installed {
+                        rows.extend([
+                            PerfRow::OptiPatcher,
+                            PerfRow::OptiDx12Upscaler,
+                            PerfRow::OptiDx11Upscaler,
+                            PerfRow::OptiReflex,
+                            PerfRow::OptiLowLatency,
+                            PerfRow::OptiLatencyFlex,
+                            PerfRow::OptiSpoofDxgi,
+                            PerfRow::OptiSpoofStreamline,
+                        ]);
+                    }
+                }
+
+                // 3. Proton upscalers (FSR 4 / XeSS)
+                if is_proton_windows {
+                    let fsr4_active = snap.fsr4_upgrade
+                        || snap.fsr4_rdna3_upgrade
+                        || snap.optiscaler.force_fsr4_i8
+                        || snap.optiscaler.fsr4_gpu_mode > 0;
+                    if fg.has_amd_gpu || fsr4_active {
+                        rows.push(PerfRow::OptiFsr4Mode);
+                    }
+                    rows.push(PerfRow::XessUpgrade);
+                }
+                rows
+            }
+            OptionsTab::FrameGen => {
+                // 1. External / Vulkan layer Frame Generation (Linux: LSFG-VK, MAKO, AFMF)
+                if cfg!(target_os = "linux") {
+                    rows.extend(frame_gen_rows(&snap.lsfg, &snap.afmf, fg));
+                }
+
+                // 2. OptiScaler Frame Generation (OptiFG) when OptiScaler is installed
+                if can_optiscaler && opti_installed {
+                    rows.extend([PerfRow::OptiFgInput, PerfRow::OptiFgOutput]);
+                    if is_proton_windows && (fg.has_amd_gpu || snap.optiscaler.force_mlfg_rdna3) {
+                        rows.push(PerfRow::OptiMlfgRdna3);
+                    }
+                }
+                rows
+            }
+            OptionsTab::PostFx => {
+                if !cfg!(target_os = "linux") {
+                    return rows;
+                }
+                rows.push(PerfRow::VkBasaltEnabled);
+                if snap.vkbasalt.enabled {
+                    rows.extend([
+                        PerfRow::VkCas,
+                        PerfRow::VkFxaa,
+                        PerfRow::VkSmaa,
+                        PerfRow::VkDls,
+                    ]);
+                    for spec in SHADER_PACKS {
+                        rows.push(PerfRow::ShaderPack(spec.id));
+                    }
+                    for fx in &st.vkbasalt_status.fx_effects {
+                        rows.push(PerfRow::FxShader(fx.clone()));
+                    }
+                }
+                rows
+            }
+            OptionsTab::Manage | OptionsTab::Compatibility | OptionsTab::Saves => rows,
+        }
+    }
+
+    /// Reset only the per-game settings owned by the active `OptionsTab`.
+    pub(crate) fn reset_options_perf_tab(&mut self, tab: OptionsTab, cx: &mut Context<Self>) {
+        match tab {
+            OptionsTab::Performance => {
+                let scope_game = self
+                    .perf_studio
+                    .as_ref()
+                    .and_then(|s| s.scope.game_id().cloned());
+                let b = irori_ui::backend(cx);
+                if let Some(id) = scope_game {
+                    if let Some(st) = self.perf_studio.as_mut() {
+                        let gs = st.game_settings.get_or_insert_with(|| b.settings.game(&id));
+                        gs.game_hud.mode = GameHudMode::InheritGlobal;
+                        gs.game_hud.custom_mangohud = None;
+                        gs.enable_dxvk_fps_limit = false;
+                        gs.dxvk_fps_cap.clear();
+                        gs.use_game_mode = false;
+                        gs.amd_anti_lag = false;
+                        gs.mesa_glthread = false;
+                        let effective = gs.clone();
+                        irori_ui::run(cx, async move {
+                            b.settings.set_game(&id, &effective);
+                            Ok::<_, anyhow::Error>(())
+                        })
+                        .detach();
+                    }
+                    self.recompute_steam_sync_status(cx);
+                }
+            }
+            OptionsTab::DisplayScaling => {
+                self.mutate_optiscaler_game(
+                    |g| {
+                        g.gamescope = irori_core::GamescopeSettings::default();
+                        let fg_in = std::mem::take(&mut g.optiscaler.fg_input);
+                        let fg_out = std::mem::take(&mut g.optiscaler.fg_output);
+                        let mlfg = g.optiscaler.force_mlfg_rdna3;
+                        g.optiscaler = OptiscalerDefaults {
+                            fg_input: fg_in,
+                            fg_output: fg_out,
+                            force_mlfg_rdna3: mlfg,
+                            ..OptiscalerDefaults::default()
+                        };
+                        g.dlss_upgrade = false;
+                        g.xess_upgrade = false;
+                        g.fsr4_upgrade = false;
+                        g.fsr4_rdna3_upgrade = false;
+                    },
+                    cx,
+                );
+            }
+            OptionsTab::FrameGen => {
+                self.mutate_optiscaler_game(
+                    |g| {
+                        g.lsfg = LsfgSettings::default();
+                        g.afmf = AfmfSettings::default();
+                        g.optiscaler.fg_input = "auto".into();
+                        g.optiscaler.fg_output = "auto".into();
+                        g.optiscaler.force_mlfg_rdna3 = false;
+                    },
+                    cx,
+                );
+            }
+            OptionsTab::PostFx => {
+                self.mutate_game_perf(true, true, |g| g.vkbasalt = VkBasaltSettings::default(), cx);
+            }
+            _ => return,
+        }
+        if let Some(st) = self.perf_studio.as_mut() {
+            let msg = (t("bigpicture.perf.reset_done"), false);
+            st.status_msg = Some(msg.clone());
+            st.pending_toast = Some(msg);
+        }
+        self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
+        cx.notify();
+    }
+
     pub(crate) fn perf_studio_toggle_scope(&mut self, cx: &mut Context<Self>) {
         self.open_perf_scope_picker(cx);
     }
@@ -386,19 +614,10 @@ impl BigPictureView {
                     st.scroll.scroll_to_item(st.ix);
                 }
             }
-            GamepadInput::Left | GamepadInput::Right => {
-                let ix = self.perf_studio.as_ref().map_or(0, |s| s.ix).min(last);
-                if let Some(row) = rows.get(ix).cloned()
-                    && !row.is_action()
-                {
-                    let step = if input == GamepadInput::Right { 1 } else { -1 };
-                    self.perf_studio_apply_row(row, step, cx);
-                }
-            }
             GamepadInput::Confirm => {
                 let ix = self.perf_studio.as_ref().map_or(0, |s| s.ix).min(last);
                 if let Some(row) = rows.get(ix).cloned() {
-                    self.perf_studio_apply_row(row, 1, cx);
+                    self.activate_perf_studio_row(row, cx);
                 }
             }
             GamepadInput::Search => {
@@ -413,6 +632,22 @@ impl BigPictureView {
             _ => {}
         }
         cx.notify();
+    }
+
+    /// Activate a row in `Overlay::PerfStudio` on `Confirm` or click:
+    /// percentage controls open `PickerKind::Slider`, discrete multi-choice
+    /// controls open `PickerKind::PerfChoice`, and toggles/actions run directly.
+    pub(crate) fn activate_perf_studio_row(&mut self, row: PerfRow, cx: &mut Context<Self>) {
+        if let Some(slider_row) = crate::view::picker::PerfSliderRow::from_perf_row(&row) {
+            self.open_slider_picker(slider_row, cx);
+        } else if let Some(choice_row) = crate::view::picker::PerfChoiceRow::from_perf_row(&row) {
+            self.open_picker(
+                crate::view::picker::PickerKind::PerfChoice { row: choice_row },
+                cx,
+            );
+        } else {
+            self.perf_studio_apply_row(row, 1, cx);
+        }
     }
 
     pub(crate) fn perf_studio_reset_tab(&mut self, cx: &mut Context<Self>) {
@@ -481,247 +716,4 @@ impl BigPictureView {
         }
         cx.notify();
     }
-
-    pub(super) fn mutate_hud_enabled(&mut self, enable: bool, cx: &mut Context<Self>) {
-        let scope_game = self
-            .perf_studio
-            .as_ref()
-            .and_then(|s| s.scope.game_id().cloned());
-        let b = irori_ui::backend(cx);
-        match scope_game {
-            None => {
-                let next_mode = if enable {
-                    GlobalHudMode::IroriProfile
-                } else {
-                    GlobalHudMode::Off
-                };
-                self.update_app_settings_and_sync_hud(
-                    move |app| app.hud.mode = next_mode,
-                    None,
-                    Some(!enable),
-                    cx,
-                );
-            }
-            Some(id) => {
-                let global_hud = models(cx).settings.read(cx).app.hud.clone();
-                if let Some(st) = self.perf_studio.as_mut() {
-                    let gs = st.game_settings.get_or_insert_with(|| b.settings.game(&id));
-                    if enable {
-                        gs.game_hud.mode = GameHudMode::Custom;
-                        gs.game_hud.ensure_custom_from(&global_hud);
-                    } else {
-                        gs.game_hud.mode = GameHudMode::Disabled;
-                    }
-                    let effective = gs.clone();
-                    let profile = effective
-                        .game_hud
-                        .custom_mangohud
-                        .clone()
-                        .unwrap_or_else(|| global_hud.mangohud.clone());
-                    irori_ui::run(cx, async move {
-                        b.settings.set_game(&id, &effective);
-                        b.schedule_game_mangohud_live(id, profile, None, Some(!enable));
-                        Ok::<_, anyhow::Error>(())
-                    })
-                    .detach();
-                }
-            }
-        }
-        self.recompute_steam_sync_status(cx);
-        cx.notify();
-    }
-
-    pub(super) fn mutate_hud_profile(
-        &mut self,
-        sync_fps_limit: bool,
-        no_display_update: Option<bool>,
-        f: impl FnOnce(&mut MangoHudProfile) + Send + 'static,
-        enable_hud: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let scope_game = self
-            .perf_studio
-            .as_ref()
-            .and_then(|s| s.scope.game_id().cloned());
-        let b = irori_ui::backend(cx);
-        match scope_game {
-            None => {
-                irori_ui::run(cx, async move {
-                    let mut next_fps = None;
-                    b.settings.update_app(|app| {
-                        let global_copy = app.hud.clone();
-                        global_copy.hydrate_profile(&mut app.hud.mangohud);
-                        f(&mut app.hud.mangohud);
-                        next_fps = Some(app.hud.mangohud.fps_limit);
-                        let mut mangohud = app.hud.mangohud.clone();
-                        mirror_custom_presets(&mut app.hud, &mut mangohud);
-                        app.hud.mangohud = mangohud;
-                        if enable_hud {
-                            app.hud.mode = GlobalHudMode::IroriProfile;
-                        }
-                    });
-                    let fps_update = if sync_fps_limit { next_fps } else { None };
-                    b.schedule_global_mangohud_live(fps_update, no_display_update);
-                    Ok::<_, anyhow::Error>(())
-                })
-                .detach();
-            }
-            Some(id) => {
-                let mut global_hud = models(cx).settings.read(cx).app.hud.clone();
-                if let Some(st) = self.perf_studio.as_mut() {
-                    let gs = st.game_settings.get_or_insert_with(|| b.settings.game(&id));
-                    gs.game_hud.ensure_custom_from(&global_hud);
-                    if enable_hud || gs.game_hud.mode != GameHudMode::Disabled {
-                        gs.game_hud.mode = GameHudMode::Custom;
-                    }
-                    let mut sync_global_customs = false;
-                    if let Some(p) = gs.game_hud.custom_mangohud.as_mut() {
-                        global_hud.hydrate_profile(p);
-                        f(p);
-                        sync_global_customs = mirror_custom_presets(&mut global_hud, p);
-                    }
-                    let effective = gs.clone();
-                    let profile = effective
-                        .game_hud
-                        .custom_mangohud
-                        .clone()
-                        .unwrap_or_else(|| global_hud.mangohud.clone());
-                    let fps_update = sync_fps_limit.then_some(profile.fps_limit);
-                    let next_custom_v = global_hud.custom_preset.clone();
-                    let next_custom_h = global_hud.custom_horizontal_preset.clone();
-                    irori_ui::run(cx, async move {
-                        if sync_global_customs {
-                            b.settings.update_app(|app| {
-                                app.hud.custom_preset = next_custom_v;
-                                app.hud.custom_horizontal_preset = next_custom_h;
-                                let snapshot = app.hud.clone();
-                                snapshot.hydrate_profile(&mut app.hud.mangohud);
-                            });
-                        }
-                        b.settings.set_game(&id, &effective);
-                        b.schedule_game_mangohud_live(id, profile, fps_update, no_display_update);
-                        Ok::<_, anyhow::Error>(())
-                    })
-                    .detach();
-                }
-            }
-        }
-        self.recompute_steam_sync_status(cx);
-        cx.notify();
-    }
-
-    pub(super) fn mutate_optiscaler_game(
-        &mut self,
-        f: impl FnOnce(&mut GameSettings) + Send + 'static,
-        cx: &mut Context<Self>,
-    ) {
-        let b = irori_ui::backend(cx);
-        if !b.running_games().is_empty() {
-            self.enhancer_restart_needed = true;
-        }
-        let scope_game = self
-            .perf_studio
-            .as_ref()
-            .and_then(|s| s.scope.game_id().cloned());
-        match scope_game {
-            None => {
-                irori_ui::run(cx, async move {
-                    b.settings.update_app(|app| f(&mut app.game));
-                    Ok::<_, anyhow::Error>(())
-                })
-                .detach();
-            }
-            Some(id) => {
-                if let Some(st) = self.perf_studio.as_mut() {
-                    let gs = st.game_settings.get_or_insert_with(|| b.settings.game(&id));
-                    f(gs);
-                    let effective = gs.clone();
-                    let opti = effective.optiscaler.clone();
-                    let fsr4_up = effective.fsr4_upgrade;
-                    irori_ui::run(cx, async move {
-                        b.settings.set_game(&id, &effective);
-                        let _ = b
-                            .sync_installed_optiscaler_defaults(&id, &opti, fsr4_up)
-                            .await;
-                        Ok::<_, anyhow::Error>(())
-                    })
-                    .detach();
-                }
-            }
-        }
-        self.recompute_steam_sync_status(cx);
-        cx.notify();
-    }
-
-    pub(super) fn mutate_game_perf(
-        &mut self,
-        is_vulkan_layer: bool,
-        sync_vkbasalt: bool,
-        f: impl FnOnce(&mut GameSettings) + Send + 'static,
-        cx: &mut Context<Self>,
-    ) {
-        let b = irori_ui::backend(cx);
-        if is_vulkan_layer && !b.running_games().is_empty() {
-            self.enhancer_restart_needed = true;
-        }
-        let scope_game = self
-            .perf_studio
-            .as_ref()
-            .and_then(|s| s.scope.game_id().cloned());
-        match scope_game {
-            None => {
-                irori_ui::run(cx, async move {
-                    b.settings.update_app(|app| f(&mut app.game));
-                    if sync_vkbasalt {
-                        let vk = b.settings.app().game.vkbasalt.clone();
-                        let _ = b.sync_vkbasalt_config(None, vk).await;
-                    }
-                    Ok::<_, anyhow::Error>(())
-                })
-                .detach();
-            }
-            Some(id) => {
-                if let Some(st) = self.perf_studio.as_mut() {
-                    let gs = st.game_settings.get_or_insert_with(|| b.settings.game(&id));
-                    f(gs);
-                    let effective = gs.clone();
-                    let vk = effective.vkbasalt.clone();
-                    irori_ui::run(cx, async move {
-                        b.settings.set_game(&id, &effective);
-                        if sync_vkbasalt {
-                            let _ = b.sync_vkbasalt_config(Some(&id), vk).await;
-                        }
-                        Ok::<_, anyhow::Error>(())
-                    })
-                    .detach();
-                }
-            }
-        }
-        self.recompute_steam_sync_status(cx);
-        cx.notify();
-    }
-}
-
-/// Mirror `saved_custom` / `saved_custom_horizontal` snapshots into the shared
-/// global Desktop slots (`GlobalHudSettings.custom_preset` and
-/// `custom_horizontal_preset`), returning `true` when either slot changed.
-fn mirror_custom_presets(global: &mut GlobalHudSettings, profile: &mut MangoHudProfile) -> bool {
-    let mut changed = false;
-    if let Some(mut v) = profile.saved_custom.clone() {
-        v.orientation = HudOrientation::Vertical;
-        profile.saved_custom = Some(v.clone());
-        if global.custom_preset.as_ref() != Some(&v) {
-            global.custom_preset = Some(v);
-            changed = true;
-        }
-    }
-    if let Some(mut h) = profile.saved_custom_horizontal.clone() {
-        h.orientation = HudOrientation::Horizontal;
-        profile.saved_custom_horizontal = Some(h.clone());
-        if global.custom_horizontal_preset.as_ref() != Some(&h) {
-            global.custom_horizontal_preset = Some(h);
-            changed = true;
-        }
-    }
-    changed
 }

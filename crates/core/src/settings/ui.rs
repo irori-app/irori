@@ -321,6 +321,10 @@ pub struct UiPrefs {
     pub big_picture_in_game_mode: bool,
     /// Size of Big Picture's interface in percent, for TVs.
     pub big_picture_scale: u32,
+    /// Pick Big Picture's interface size automatically from the viewport
+    /// height (up to 300 % on 4K TVs); choosing a manual percent turns it off.
+    #[serde(default = "default_true")]
+    pub big_picture_scale_auto: bool,
     /// How Big Picture's Home arranges games (`shelves`, `spotlight`,
     /// `cinema`, `wall`, `carousel`, `compact`); unknown values read as
     /// `cinema`.
@@ -519,6 +523,17 @@ impl UiPrefs {
         self.big_picture_scale.clamp(100, 200) as f32 / 100.0
     }
 
+    /// Effective Big Picture zoom for a window `viewport_h_px` pixels tall.
+    /// When [`Self::big_picture_scale_auto`] is enabled, picks the closest 25 %
+    /// step targeting ~56 rem of height, clamped to `1.0..=3.0`.
+    pub fn big_picture_zoom_for(&self, viewport_h_px: f32) -> f32 {
+        if !self.big_picture_scale_auto {
+            return self.big_picture_zoom();
+        }
+        let raw = viewport_h_px.max(1.0) / (16.0 * 56.0);
+        ((raw * 4.0).round() / 4.0).clamp(1.0, 3.0)
+    }
+
     /// How long [`Self::big_picture_hold_button`] is held to open Big
     /// Picture, limited to the offered range.
     pub fn big_picture_hold(&self) -> std::time::Duration {
@@ -641,6 +656,7 @@ impl Default for UiPrefs {
             window_display: String::new(),
             big_picture_in_game_mode: true,
             big_picture_scale: 100,
+            big_picture_scale_auto: true,
             big_picture_layout: String::new(),
             big_picture_theme: String::new(),
             big_picture_on_controller: false,

@@ -63,10 +63,20 @@ pub fn gamescope_args(gs: &GamescopeSettings, show_mangohud: bool, new_cli: bool
             _ => {}
         }
     }
+    let extra = split_args(&gs.additional_options);
     if gs.enable_limiter {
         if set(&gs.fps_limiter) {
+            let cap = gs.fps_limiter.trim();
             args.push("-r".into());
-            args.push(gs.fps_limiter.trim().into());
+            args.push(cap.into());
+            if new_cli
+                && !extra
+                    .iter()
+                    .any(|a| a == "--framerate-limit" || a.starts_with("--framerate-limit="))
+            {
+                args.push("--framerate-limit".into());
+                args.push(cap.into());
+            }
         }
         if set(&gs.fps_limiter_no_focus) {
             args.push("-o".into());
@@ -76,7 +86,6 @@ pub fn gamescope_args(gs: &GamescopeSettings, show_mangohud: bool, new_cli: bool
     if gs.enable_force_grab_cursor {
         args.push("--force-grab-cursor".into());
     }
-    let extra = split_args(&gs.additional_options);
     if gs.sets_window()
         && gs.enable_upscaling
         && matches!(gs.upscale_method.as_str(), "fsr" | "nis")
@@ -292,6 +301,8 @@ mod tests {
                 "fsr",
                 "-b",
                 "-r",
+                "60",
+                "--framerate-limit",
                 "60",
                 "-o",
                 "15",

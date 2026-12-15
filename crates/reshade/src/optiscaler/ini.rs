@@ -99,6 +99,8 @@ impl OptiscalerConfig {
             UpscalerChoice::from_ini_value(&defaults.dx11_upscaler).unwrap_or(UpscalerChoice::Auto);
         let low_latency_output = LowLatencyOutput::from_pref(&defaults.low_latency_output);
         let fsr4_gpu_mode = Fsr4GpuMode::from_u8(defaults.fsr4_gpu_mode);
+        let fg_input = FgInput::from_ini_value(&defaults.fg_input).unwrap_or(FgInput::Auto);
+        let fg_output = FgOutput::from_ini_value(&defaults.fg_output).unwrap_or(FgOutput::Auto);
         Self {
             channel,
             gpu_driver,
@@ -106,6 +108,10 @@ impl OptiscalerConfig {
             enable_optipatcher: defaults.enable_optipatcher,
             dx12_upscaler,
             dx11_upscaler,
+            spoof_dxgi: defaults.spoof_dxgi,
+            streamline_spoofing: defaults.streamline_spoofing,
+            fg_input,
+            fg_output,
             force_reflex: defaults.force_reflex.min(2),
             force_latency_flex: defaults.force_latency_flex
                 || low_latency_output == LowLatencyOutput::LatencyFlex,

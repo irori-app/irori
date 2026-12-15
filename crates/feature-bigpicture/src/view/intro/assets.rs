@@ -3,9 +3,12 @@
 
 use std::sync::Arc;
 
-use gpui_kit::RenderImage;
+use gpui_kit::{Image, ImageFormat, RenderImage};
 
 use super::{FIRE_FPS, FULL_DURATION, IMPACT_T};
+
+const WORDMARK_SVG: &str = include_str!("../../../../../assets/brand/irori-wordmark.svg");
+pub(super) const WORDMARK_ASPECT: f32 = 488.0 / 221.0;
 
 const PNG_LOGS: &[u8] = include_bytes!("../../../assets/intro-logs.png");
 const PNG_SWORD: &[u8] = include_bytes!("../../../assets/intro-sword.png");
@@ -72,6 +75,27 @@ fn build_radial_bgra(size: u32, stops: &[(f32, [f32; 4])]) -> Arc<RenderImage> {
     Arc::new(RenderImage::new(vec![image::Frame::new(buf)]))
 }
 
+/// Build the boot-only `irori` SVG wordmark with an inline `<mask>` LCD
+/// pixel-matrix grid applied strictly to the vector glyphs (zero rectangle or
+/// bleed over the warm hearth glow behind it).
+pub(super) fn build_lcd_wordmark_svg() -> String {
+    const LCD_DEFS: &str = concat!(
+        "  <defs>\n",
+        "    <pattern id=\"lcd_grid\" width=\"6.0\" height=\"6.0\" patternUnits=\"userSpaceOnUse\">\n",
+        "      <rect width=\"6.0\" height=\"6.0\" fill=\"#ffffff\"/>\n",
+        "      <path d=\"M 6.0 0 L 0 0 0 6.0\" fill=\"none\" stroke=\"#efefef\" stroke-width=\"1.2\"/>\n",
+        "    </pattern>\n",
+        "    <mask id=\"lcd_mask\">\n",
+        "      <rect x=\"-16\" y=\"-16\" width=\"488\" height=\"221\" fill=\"url(#lcd_grid)\"/>\n",
+        "    </mask>\n",
+    );
+    WORDMARK_SVG
+        .replacen("<svg ", r#"<svg width="488" height="221" "#, 1)
+        .replacen("  <defs>\n", LCD_DEFS, 1)
+        .replace("currentColor", "#f5efe6")
+        .replacen("  <g>\n", "  <g mask=\"url(#lcd_mask)\">\n", 1)
+}
+
 /// Pre-decoded splash GPU textures, evicted cleanly once the splash ends.
 #[derive(Clone)]
 pub(super) struct IntroAssets {
@@ -82,6 +106,7 @@ pub(super) struct IntroAssets {
     pub(super) fire: [Arc<RenderImage>; 8],
     pub(super) glow: Arc<RenderImage>,
     pub(super) flash: Arc<RenderImage>,
+    pub(super) wordmark: Arc<Image>,
 }
 
 impl IntroAssets {
@@ -111,6 +136,10 @@ impl IntroAssets {
             .collect::<Option<Vec<_>>>()?
             .try_into()
             .ok()?;
+        let wordmark = Arc::new(Image::from_bytes(
+            ImageFormat::Svg,
+            build_lcd_wordmark_svg().into_bytes(),
+        ));
         Some(Self {
             logs: decode_png_bgra(PNG_LOGS)?,
             sword: decode_png_bgra(PNG_SWORD)?,
@@ -119,6 +148,7 @@ impl IntroAssets {
             fire,
             glow,
             flash,
+            wordmark,
         })
     }
 

@@ -92,7 +92,10 @@ impl BigPictureView {
                 MenuItem::InterfaceSize(*pct).id(),
                 MenuItem::InterfaceSize(*pct).icon(),
                 label_only("bigpicture.menu.interface_size", "percent"),
-                QuickAccessory::Stepper(SharedString::from(format!("{pct}%"))),
+                QuickAccessory::Stepper(match pct {
+                    Some(v) => SharedString::from(format!("{v}%")),
+                    None => t("bigpicture.scale.auto"),
+                }),
             ),
             QuickRow::Menu(MenuItem::Themes) => simple(
                 MenuItem::Themes.id(),

@@ -288,8 +288,9 @@ async fn gamescope_with_mangohud_and_overlay_standby_creates_live_session() {
     );
     let state = mangohud::read_session(&id).expect("live session file written");
     assert!(!state.visible, "HUD off starts hidden (no_display)");
-    assert_eq!(state.fps_limit, Some(60));
-    assert!(state.limits, "MangoHud owns live FPS cap inside gamescope");
+    assert!(flat.windows(2).any(|w| w == ["-r", "60"]));
+    assert_eq!(state.fps_limit, None);
+    assert!(!state.limits);
     mangohud::remove_session(&id);
 }
 

@@ -91,86 +91,44 @@ impl BigPictureView {
                         .into_any_element(),
                 )
             }
-            QuickAccessory::Stepper(val) => {
-                let prev_row = row.clone();
-                let next_row = row.clone();
-                let prev_id = SharedString::from(format!("{}-prev", spec.id));
-                let next_id = SharedString::from(format!("{}-next", spec.id));
-                Some(
-                    h_flex()
-                        .flex_shrink_0()
-                        .max_w(rems(11.5))
-                        .px_1()
-                        .py_0p5()
-                        .gap_0p5()
-                        .items_center()
-                        .rounded(rems(0.45))
-                        .bg(if focused {
-                            c.primary.opacity(if is_dark { 0.24 } else { 0.18 })
-                        } else {
-                            c.foreground.opacity(if is_dark { 0.08 } else { 0.06 })
-                        })
-                        .child(
-                            div()
-                                .id(prev_id)
-                                .px_1()
-                                .py_0p5()
-                                .rounded(rems(0.3))
-                                .cursor_pointer()
-                                .hover(|s| s.bg(c.foreground.opacity(0.12)))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    cx.stop_propagation();
-                                    this.overlay = Some(Overlay::Menu { ix: row_ix });
-                                    this.change_quick_row(prev_row.clone(), -1, window, cx);
-                                    this.focus.focus(window, cx);
-                                }))
-                                .child(Icon::new(IconName::ChevronLeft).xsmall().text_color(
-                                    if focused {
-                                        c.primary
-                                    } else {
-                                        c.muted_foreground.opacity(0.7)
-                                    },
-                                )),
-                        )
-                        .child(
-                            div()
-                                .min_w_0()
-                                .px_0p5()
-                                .truncate()
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(if focused {
-                                    c.foreground
-                                } else {
-                                    c.foreground.opacity(0.88)
-                                })
-                                .child(val),
-                        )
-                        .child(
-                            div()
-                                .id(next_id)
-                                .px_1()
-                                .py_0p5()
-                                .rounded(rems(0.3))
-                                .cursor_pointer()
-                                .hover(|s| s.bg(c.foreground.opacity(0.12)))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    cx.stop_propagation();
-                                    this.overlay = Some(Overlay::Menu { ix: row_ix });
-                                    this.change_quick_row(next_row.clone(), 1, window, cx);
-                                    this.focus.focus(window, cx);
-                                }))
-                                .child(Icon::new(IconName::ChevronRight).xsmall().text_color(
-                                    if focused {
-                                        c.primary
-                                    } else {
-                                        c.muted_foreground.opacity(0.7)
-                                    },
-                                )),
-                        )
-                        .into_any_element(),
-                )
-            }
+            QuickAccessory::Stepper(val) => Some(
+                h_flex()
+                    .flex_shrink_0()
+                    .max_w(rems(11.5))
+                    .px_2()
+                    .py_0p5()
+                    .gap_1()
+                    .items_center()
+                    .rounded(rems(0.45))
+                    .bg(if focused {
+                        c.primary.opacity(if is_dark { 0.24 } else { 0.18 })
+                    } else {
+                        c.foreground.opacity(if is_dark { 0.08 } else { 0.06 })
+                    })
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(if focused {
+                                c.foreground
+                            } else {
+                                c.foreground.opacity(0.88)
+                            })
+                            .child(val),
+                    )
+                    .child(
+                        Icon::new(IconName::ChevronDown)
+                            .xsmall()
+                            .text_color(if focused {
+                                c.primary
+                            } else {
+                                c.muted_foreground.opacity(0.7)
+                            }),
+                    )
+                    .into_any_element(),
+            ),
             QuickAccessory::DoorValue { .. } => Some(
                 h_flex()
                     .flex_shrink_0()

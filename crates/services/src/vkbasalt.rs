@@ -36,7 +36,7 @@ pub struct VkBasaltStatus {
 
 /// Probe Vulkan implicit layer directories (plus MAKO Renderer's bundled
 /// vkBasalt manifest) for `vkBasalt`. Blocking; call off UI thread.
-pub fn detect_vkbasalt() -> VkBasaltAvailability {
+pub(crate) fn detect_vkbasalt() -> VkBasaltAvailability {
     if !cfg!(target_os = "linux") {
         return VkBasaltAvailability::default();
     }
@@ -88,7 +88,7 @@ fn detect_vkbasalt_in(host: &HostEnv, home: &Path) -> VkBasaltAvailability {
 
 /// Render a `vkBasalt.conf` file from `settings` and the `.fx` shaders present
 /// inside `shaders_root`.
-pub fn render_vkbasalt_conf(settings: &VkBasaltSettings, shaders_root: &Path) -> String {
+pub(crate) fn render_vkbasalt_conf(settings: &VkBasaltSettings, shaders_root: &Path) -> String {
     let available_fx: BTreeMap<String, PathBuf> = shader_packs::list_fx_effects(shaders_root)
         .into_iter()
         .collect();
@@ -163,7 +163,7 @@ pub fn render_vkbasalt_conf(settings: &VkBasaltSettings, shaders_root: &Path) ->
 }
 
 /// Write `<data>/vkbasalt/<scope_name>.conf` atomically.
-pub fn write_vkbasalt_conf_for_paths(
+pub(crate) fn write_vkbasalt_conf_for_paths(
     paths: &Paths,
     scope_name: &str,
     settings: &VkBasaltSettings,
@@ -179,7 +179,7 @@ pub fn write_vkbasalt_conf_for_paths(
 }
 
 /// Canonical vkBasalt config scope name for a game (`<runner>_<app>`) or global.
-pub fn vkbasalt_scope_name(id: Option<&GameId>) -> String {
+pub(crate) fn vkbasalt_scope_name(id: Option<&GameId>) -> String {
     irori_core::vkbasalt_scope_name(id)
 }
 
@@ -231,6 +231,13 @@ impl Backend {
         shader_packs::install_pack(pack, &dest, &progress, &cancel).await
     }
 
+    /// Remove a curated ReShade shader pack from Irori's shared `vkBasalt`
+    /// shader library, preserving shared files used by other installed packs.
+    pub async fn uninstall_vkbasalt_shader_pack(&self, pack: ShaderPackId) -> Result<usize> {
+        let dest = Paths::get().vkbasalt_shaders_dir();
+        irori_core::task::spawn_blocking(move || shader_packs::uninstall_pack(pack, &dest)).await?
+    }
+
     /// List installed ReShade shader packs inside a game's ReShade install directory.
     pub async fn reshade_shader_packs(&self, id: &GameId) -> Result<(PathBuf, Vec<ShaderPackId>)> {
         let manifest = crate::reshade::load(GraphicsMod::Reshade, id).await?;
@@ -261,6 +268,21 @@ impl Backend {
         };
         let dest = m.dir.join("reshade-shaders");
         shader_packs::install_pack(pack, &dest, &progress, &cancel).await
+    }
+
+    /// Remove a curated shader pack from a game's ReShade `reshade-shaders/`
+    /// folder, preserving shared files still used by other installed packs.
+    pub async fn uninstall_reshade_shader_pack(
+        &self,
+        id: &GameId,
+        pack: ShaderPackId,
+    ) -> Result<usize> {
+        let manifest = crate::reshade::load(GraphicsMod::Reshade, id).await?;
+        let Some(m) = manifest else {
+            bail!("ReShade is not installed for this game");
+        };
+        let dest = m.dir.join("reshade-shaders");
+        irori_core::task::spawn_blocking(move || shader_packs::uninstall_pack(pack, &dest)).await?
     }
 
     /// Detect local proxy/hook DLLs in a game's install/executable folder,

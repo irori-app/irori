@@ -246,10 +246,21 @@ pub enum VolumeTarget {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SinkInput {
     pub index: u32,
+    /// PipeWire/PulseAudio client index (`Client: N`) used to backfill PIDs
+    /// when native PipeWire streams omit `application.process.id` on the sink input.
+    pub client: Option<u32>,
     /// The process ids the stream names: the client's own, then the one the
     /// server saw (they differ inside a PID namespace).
     pub pids: Vec<u32>,
     pub volume: Volume,
+}
+
+fn parse_u32_value(v: Option<&Value>) -> Option<u32> {
+    match v? {
+        Value::String(s) => s.trim().parse().ok(),
+        Value::Number(n) => n.as_u64().and_then(|n| u32::try_from(n).ok()),
+        _ => None,
+    }
 }
 
 /// The streams in `pactl -f json list sink-inputs`; `None` when the text is
@@ -260,7 +271,8 @@ pub fn parse_sink_inputs_json(text: &str) -> Option<Vec<SinkInput>> {
     Some(
         list.iter()
             .filter_map(|s| {
-                let index = u32::try_from(s.get("index")?.as_u64()?).ok()?;
+                let index = parse_u32_value(s.get("index"))?;
+                let client = parse_u32_value(s.get("client"));
                 let channels: Vec<u32> = s
                     .get("volume")
                     .and_then(Value::as_object)
@@ -272,15 +284,10 @@ pub fn parse_sink_inputs_json(text: &str) -> Option<Vec<SinkInput>> {
                     })
                     .unwrap_or_default();
                 let props = s.get("properties");
-                let prop = |key: &str| {
-                    props.and_then(|p| p.get(key)).and_then(|v| match v {
-                        Value::String(s) => s.parse().ok(),
-                        Value::Number(n) => n.as_u64().and_then(|n| u32::try_from(n).ok()),
-                        _ => None,
-                    })
-                };
+                let prop = |key: &str| parse_u32_value(props.and_then(|p| p.get(key)));
                 Some(SinkInput {
                     index,
+                    client,
                     pids: pids_of(prop("application.process.id"), prop("pipewire.sec.pid")),
                     volume: Volume {
                         percent: average(&channels)?,
@@ -290,6 +297,72 @@ pub fn parse_sink_inputs_json(text: &str) -> Option<Vec<SinkInput>> {
             })
             .collect(),
     )
+}
+
+/// Client index -> process IDs from `pactl -f json list clients`.
+pub fn parse_clients_json(text: &str) -> Option<HashMap<u32, Vec<u32>>> {
+    let list: Vec<Value> = irori_core::json_store::from_str(text).ok()?;
+    let mut out = HashMap::new();
+    for c in &list {
+        let Some(index) = parse_u32_value(c.get("index")) else {
+            continue;
+        };
+        let props = c.get("properties");
+        let prop = |key: &str| parse_u32_value(props.and_then(|p| p.get(key)));
+        let pids = pids_of(prop("application.process.id"), prop("pipewire.sec.pid"));
+        if !pids.is_empty() {
+            out.insert(index, pids);
+        }
+    }
+    Some(out)
+}
+
+/// Client index -> process IDs from `pactl list clients` (text fallback).
+pub fn parse_clients_text(text: &str) -> HashMap<u32, Vec<u32>> {
+    let mut out = HashMap::new();
+    let mut cur: Option<(u32, Option<u32>, Option<u32>)> = None;
+    let flush = |out: &mut HashMap<u32, Vec<u32>>,
+                 item: Option<(u32, Option<u32>, Option<u32>)>| {
+        if let Some((idx, pid, sec_pid)) = item {
+            let pids = pids_of(pid, sec_pid);
+            if !pids.is_empty() {
+                out.insert(idx, pids);
+            }
+        }
+    };
+    for line in text.lines().map(str::trim) {
+        if let Some(rest) = line.strip_prefix("Client #") {
+            flush(&mut out, cur.take());
+            cur = rest.trim().parse().ok().map(|i| (i, None, None));
+        } else if let Some((_, pid, sec_pid)) = cur.as_mut()
+            && let Some((key, value)) = line.split_once(" = ")
+        {
+            let value = value.trim().trim_matches('"');
+            match key.trim() {
+                "application.process.id" => *pid = value.parse().ok(),
+                "pipewire.sec.pid" => *sec_pid = value.parse().ok(),
+                _ => {}
+            }
+        }
+    }
+    flush(&mut out, cur);
+    out
+}
+
+/// Fill missing stream PIDs from `pactl list clients` (native PipeWire clients
+/// such as Proton/Wine expose `application.process.id` on the client, not the sink input).
+pub fn attach_client_pids(inputs: &mut [SinkInput], clients: &HashMap<u32, Vec<u32>>) {
+    for input in inputs {
+        if let Some(cid) = input.client
+            && let Some(cpids) = clients.get(&cid)
+        {
+            for &pid in cpids {
+                if !input.pids.contains(&pid) {
+                    input.pids.push(pid);
+                }
+            }
+        }
+    }
 }
 
 /// The streams in `pactl list sink-inputs`, written with `LC_ALL=C`.
@@ -310,12 +383,15 @@ pub fn parse_sink_inputs_text(text: &str) -> Vec<SinkInput> {
 
 /// One `Sink Input #N` block of the text form, its lines trimmed.
 fn text_block((index, lines): (u32, Vec<&str>)) -> Option<SinkInput> {
+    let mut client = None;
     let mut volume = None;
     let mut muted = false;
     let mut pid = None;
     let mut sec_pid = None;
     for line in lines {
-        if let Some(rest) = line.strip_prefix("Volume:") {
+        if let Some(rest) = line.strip_prefix("Client:") {
+            client = rest.trim().parse().ok();
+        } else if let Some(rest) = line.strip_prefix("Volume:") {
             volume = parse_volume_line(rest);
         } else if let Some(rest) = line.strip_prefix("Mute:") {
             muted = rest.trim() == "yes";
@@ -330,6 +406,7 @@ fn text_block((index, lines): (u32, Vec<&str>)) -> Option<SinkInput> {
     }
     Some(SinkInput {
         index,
+        client,
         pids: pids_of(pid, sec_pid),
         volume: Volume {
             percent: volume?,
