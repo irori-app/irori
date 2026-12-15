@@ -16,30 +16,7 @@ use crate::library::ModLibrary;
 /// System DLLs mod loaders stand in for, without `.dll`. Only names Wine has
 /// a built-in copy of matter: for any other DLL Wine already loads the
 /// game's.
-pub const PROXY_DLLS: &[&str] = &[
-    "d3d8",
-    "d3d9",
-    "d3d10",
-    "d3d10_1",
-    "d3d11",
-    "d3d12",
-    "ddraw",
-    "dinput",
-    "dinput8",
-    "dsound",
-    "dwmapi",
-    "dxgi",
-    "iphlpapi",
-    "msimg32",
-    "opengl32",
-    "version",
-    "winhttp",
-    "wininet",
-    "winmm",
-    "xinput1_3",
-    "xinput1_4",
-    "xinput9_1_0",
-];
+pub const PROXY_DLLS: &[&str] = irori_core::dll_override::WINE_BUILTIN_PROXY_DLLS;
 
 /// The proxy DLLs among `files` (paths relative to the game folder, `/`
 /// separated) that sit in a folder holding a program, as base names in
@@ -55,7 +32,7 @@ pub fn proxy_dlls(files: &[String], mut has_program: impl FnMut(&str) -> bool) -
         let Some(base) = lower.strip_suffix(".dll") else {
             continue;
         };
-        if !PROXY_DLLS.contains(&base) {
+        if !irori_core::dll_override::is_wine_builtin_proxy_dll(base) {
             continue;
         }
         let key = dir.to_lowercase();

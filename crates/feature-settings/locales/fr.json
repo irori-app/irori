@@ -586,7 +586,7 @@
   "settings.field.auto_install_vkd3d.tip": "Installe VKD3D-Proton dans les préfixes Wine autonomes pour exécuter les jeux DirectX 12 sur Vulkan. Proton l’inclut déjà.",
   "settings.field.auto_proxy_dlls.help": "Automatically lets Wine load mod and fix DLLs placed next to the game instead of adding overrides by hand.",
   "settings.field.auto_proxy_dlls.label": "Charger les DLL de mods",
-  "settings.field.auto_proxy_dlls.tip": "Checks the game folder for common mod DLLs (like winmm, version, or dinput8) and DLLs paired with .ini/.cfg/.asi files, and loads them first (native,builtin).",
+  "settings.field.auto_proxy_dlls.tip": "Checks the game folder for Windows/Wine system DLLs commonly replaced by mods (like winmm, version, d3d9, or dinput8) and loads the game's copy first (native,builtin).",
   "settings.field.auto_sync_saves.label": "Synchroniser automatiquement les sauvegardes cloud",
   "settings.field.auto_sync_saves.tip": "Télécharge automatiquement les sauvegardes cloud plus récentes avant le lancement et envoie les nouvelles après fermeture pour garder votre progression synchronisée.",
   "settings.field.auto_update_components.help": "Maintient Wine, Proton et les émulateurs à jour.",

@@ -586,7 +586,7 @@
   "settings.field.auto_install_vkd3d.tip": "Installs VKD3D-Proton into standalone Wine prefixes so DirectX 12 games run over Vulkan. Proton already ships with it.",
   "settings.field.auto_proxy_dlls.help": "Automatically lets Wine load mod and fix DLLs placed next to the game instead of adding overrides by hand.",
   "settings.field.auto_proxy_dlls.label": "Auto-load mod DLLs",
-  "settings.field.auto_proxy_dlls.tip": "Checks the game folder for common mod DLLs (like winmm, version, or dinput8) and DLLs paired with .ini/.cfg/.asi files, and loads them first (native,builtin).",
+  "settings.field.auto_proxy_dlls.tip": "Checks the game folder for Windows/Wine system DLLs commonly replaced by mods (like winmm, version, d3d9, or dinput8) and loads the game's copy first (native,builtin).",
   "settings.field.auto_sync_saves.label": "Auto-sync cloud saves",
   "settings.field.auto_sync_saves.tip": "Automatically downloads newer cloud saves before launching and uploads new saves after closing so progress stays synced across devices.",
   "settings.field.auto_update_components.help": "Keep Wine, Proton, and emulator builds up to date.",

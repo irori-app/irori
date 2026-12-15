@@ -129,6 +129,54 @@ pub fn merge(list: &mut Vec<DllOverride>, add: impl IntoIterator<Item = DllOverr
     }
 }
 
+/// Sorted, lowercase stems (without `.dll`) of Windows/Wine builtin DLLs
+/// commonly shadowed by mod loaders and wrappers next to a game executable.
+///
+/// Only DLLs that Wine provides as builtins need `WINEDLLOVERRIDES` (`n,b`);
+/// for any other DLL, Wine already loads the game folder's copy by default.
+pub const WINE_BUILTIN_PROXY_DLLS: &[&str] = &[
+    "comctl32",
+    "crypt32",
+    "d3d10",
+    "d3d10_1",
+    "d3d11",
+    "d3d12",
+    "d3d8",
+    "d3d9",
+    "dbghelp",
+    "ddraw",
+    "dinput",
+    "dinput8",
+    "dplayx",
+    "dsound",
+    "dwmapi",
+    "dxgi",
+    "dxva2",
+    "iphlpapi",
+    "msacm32",
+    "msimg32",
+    "nvapi64",
+    "ole32",
+    "opengl32",
+    "shlwapi",
+    "uxtheme",
+    "version",
+    "winhttp",
+    "wininet",
+    "winmm",
+    "ws2_32",
+    "wsock32",
+    "xinput1_3",
+    "xinput1_4",
+    "xinput9_1_0",
+];
+
+/// Whether `stem_lower` (already lowercase, without `.dll`) is a known
+/// Windows/Wine builtin DLL that mod loaders commonly proxy.
+pub fn is_wine_builtin_proxy_dll(stem_lower: &str) -> bool {
+    WINE_BUILTIN_PROXY_DLLS.binary_search(&stem_lower).is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,5 +254,21 @@ mod tests {
             mode: "n".into(),
         };
         assert_eq!(broken.wine_pair(), None);
+    }
+
+    #[test]
+    fn wine_builtin_proxy_dlls_are_sorted_and_normalized() {
+        assert!(WINE_BUILTIN_PROXY_DLLS.windows(2).all(|w| w[0] < w[1]));
+        for &stem in WINE_BUILTIN_PROXY_DLLS {
+            assert_eq!(stem, stem.to_ascii_lowercase());
+            assert!(!stem.ends_with(".dll"));
+            assert!(is_wine_builtin_proxy_dll(stem));
+        }
+        assert!(is_wine_builtin_proxy_dll("d3d8"));
+        assert!(is_wine_builtin_proxy_dll("d3d9"));
+        assert!(is_wine_builtin_proxy_dll("d3d12"));
+        assert!(is_wine_builtin_proxy_dll("msimg32"));
+        assert!(!is_wine_builtin_proxy_dll("vorbisfile"));
+        assert!(!is_wine_builtin_proxy_dll("dxwrapper"));
     }
 }
