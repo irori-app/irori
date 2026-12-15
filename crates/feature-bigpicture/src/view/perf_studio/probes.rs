@@ -2,14 +2,28 @@
 
 /// Cached host binary check for `mangohud` on Linux.
 pub(crate) fn has_mangohud_bin() -> bool {
-    static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *HAS.get_or_init(|| cfg!(target_os = "linux") && which::which("mangohud").is_ok())
+    #[cfg(test)]
+    {
+        cfg!(target_os = "linux")
+    }
+    #[cfg(not(test))]
+    {
+        static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *HAS.get_or_init(|| cfg!(target_os = "linux") && which::which("mangohud").is_ok())
+    }
 }
 
 /// Cached host binary check for `gamescope` on Linux.
 pub(crate) fn has_gamescope_bin() -> bool {
-    static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *HAS.get_or_init(|| cfg!(target_os = "linux") && which::which("gamescope").is_ok())
+    #[cfg(test)]
+    {
+        cfg!(target_os = "linux")
+    }
+    #[cfg(not(test))]
+    {
+        static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *HAS.get_or_init(|| cfg!(target_os = "linux") && which::which("gamescope").is_ok())
+    }
 }
 
 /// Cached filesystem check for Mesa's `VK_LAYER_MESA_anti_lag` Vulkan layer
