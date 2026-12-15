@@ -1,8 +1,9 @@
 //! Variable-height virtualized catalog list for `Stores -> Recomp`.
 //!
-//! Item `0` renders the optional ROM discovery banner, the `Popular & Featured`
-//! strip, and the `Catalog (N)` section heading so featured picks scroll
-//! smoothly off the top while only visible rows of the catalog are mounted.
+//! Item `0` renders the optional ROM discovery banner, the widescreen Hero
+//! showcase (`Ready in your library` or `Popular` fallback), and the
+//! `Catalog (N)` section heading so featured picks scroll smoothly off the top
+//! while only visible rows of the catalog are mounted.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -20,9 +21,11 @@ use irori_ui::i18n::{t, t_args};
 use crate::common::{card_grid_columns, card_grid_natural_rows};
 
 use super::actions::{DisplayGroup, ViewMode};
-use super::cards::{render_featured_card, render_list_row, render_poster_card, render_wide_card};
-use super::query::StoreSnapshot;
+use super::cards::render_poster_card;
+use super::featured::render_hero_card;
+use super::query::{ShowcaseKind, StoreSnapshot};
 use super::toolbar::render_catalog_header;
+use super::views::{render_list_row, render_wide_card};
 use super::{MIN_FEAT_CARD_REM, MIN_POSTER_CARD_REM, MIN_WIDE_CARD_REM, PAGE, RecompsSection};
 
 impl RecompsSection {
@@ -30,11 +33,12 @@ impl RecompsSection {
     pub(super) fn render_ready_body(
         &mut self,
         ready_uninstalled: usize,
+        fav_count: usize,
         total: usize,
-        total_matching: usize,
         remaining: usize,
         active_filters: bool,
         dedupe_featured: bool,
+        showcase_kind: ShowcaseKind,
         featured_total: usize,
         visible_featured: Vec<DisplayGroup>,
         shown: Vec<DisplayGroup>,
@@ -55,7 +59,7 @@ impl RecompsSection {
                 .gap_3()
                 .child(self.render_toolbar(
                     ready_uninstalled,
-                    total_matching,
+                    fav_count,
                     active_filters,
                     window,
                     cx,
@@ -105,6 +109,7 @@ impl RecompsSection {
             layout,
             cols,
             featured_total,
+            showcase_kind,
             self.featured_expanded,
             has_banner,
             total,
@@ -138,19 +143,38 @@ impl RecompsSection {
             };
             if ix == 0 {
                 let (banner, featured_header, featured_width, featured_cards) = {
+                    let hovered_id = view_entity.read(cx).hovered_card.clone();
                     let featured_cards: Vec<AnyElement> = featured
                         .iter()
                         .map(|g| {
                             let origin = view_entity.read(cx).origin_label(&g.primary);
-                            render_featured_card(g, origin, &snap, window, cx)
+                            let is_hovered = hovered_id.as_deref() == Some(g.primary.id.as_str());
+                            let hover_id = g.primary.id.clone();
+                            let weak_hover = weak_view.clone();
+                            let on_hover = move |hovered: &bool, _: &mut Window, cx: &mut App| {
+                                let _ = weak_hover.update(cx, |this, cx| {
+                                    this.set_hovered(&hover_id, *hovered, cx);
+                                });
+                            };
+                            render_hero_card(
+                                g,
+                                origin,
+                                showcase_kind,
+                                &snap,
+                                is_hovered,
+                                on_hover,
+                                window,
+                                cx,
+                            )
                         })
                         .collect();
                     let featured_width = view_entity.read(cx).featured_width.clone();
                     let (banner, featured_header) = view_entity.update(cx, |this, cx| {
                         (
                             this.render_discovered_banner(cx),
-                            (!featured_cards.is_empty())
-                                .then(|| this.render_featured_header(featured_total, cx)),
+                            (!featured_cards.is_empty()).then(|| {
+                                this.render_featured_header(showcase_kind, featured_total, cx)
+                            }),
                         )
                     });
                     (banner, featured_header, featured_width, featured_cards)
@@ -262,13 +286,7 @@ impl RecompsSection {
             .size_full()
             .min_h_0()
             .gap_3()
-            .child(self.render_toolbar(
-                ready_uninstalled,
-                total_matching,
-                active_filters,
-                window,
-                cx,
-            ))
+            .child(self.render_toolbar(ready_uninstalled, fav_count, active_filters, window, cx))
             .child(
                 div()
                     .relative()

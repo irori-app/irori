@@ -3,7 +3,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -12,29 +12,23 @@ use gpui_kit::{
 use irori_recomp_api::CatalogEntry;
 use irori_ui::components::SectionTitle;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::{hairline_color, icon_halo};
+use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::surface::icon_halo;
 
-use crate::common::{capsule_input, notify_success, segmented_pill, segmented_track};
+use crate::common::{
+    capsule_input, notify_success, segmented_pill, segmented_track, tonal_pill_surface,
+    wrapped_tooltip,
+};
 
 use super::actions::DisplayGroup;
 use super::folders::{add_recomp_sources, open_recomp_folders_dialog};
-use super::query::{FilterState, StoreSnapshot, filter_and_sort, is_console_entry};
+use super::query::{FilterState, ShowcaseKind, StoreSnapshot, filter_and_sort, is_console_entry};
 use super::{FEATURED_DEFAULT_VISIBLE, FEATURED_LIMIT, PAGE, RecompsSection};
 
 impl RecompsSection {
     /// Trailing Row 1 hub controls (`ROM folders` pill + icon-only `Refresh`).
     pub(crate) fn render_hub_actions(entity: &Entity<Self>, cx: &App) -> Vec<AnyElement> {
-        let this = entity.read(cx);
-        let ready_count = this.ready_uninstalled_count(cx);
-        let reloading = this.reloading;
-        let rom_label = if ready_count > 0 {
-            t_args(
-                "manage.recomps.action.rom_folders_ready",
-                &[("count", &ready_count.to_string())],
-            )
-        } else {
-            t("manage.recomps.action.rom_folders")
-        };
+        let reloading = entity.read(cx).reloading;
         let reload_tip = t("manage.recomps.action.reload");
         let weak = entity.downgrade();
 
@@ -44,7 +38,7 @@ impl RecompsSection {
                 .small()
                 .rounded_full()
                 .icon(IconName::FolderOpen)
-                .label(rom_label)
+                .label(t("manage.recomps.action.rom_folders"))
                 .on_click(|_, window, cx| {
                     open_recomp_folders_dialog(window, cx);
                 })
@@ -66,40 +60,41 @@ impl RecompsSection {
         ]
     }
 
-    pub(super) fn ready_uninstalled_count(&self, cx: &App) -> usize {
-        if self.ready_roms.is_empty() {
-            return 0;
-        }
-        let snap = StoreSnapshot::capture(cx, &self.ready_roms);
-        self.groups
-            .iter()
-            .filter(|g| !snap.group_has_installed(g) && snap.group_has_rom_ready(g))
-            .count()
-    }
-
-    /// Compact single-row pinned command bar sitting above `recomp-body-scroll`:
-    /// search capsule, segmented scope rail, unified `Platforms & filters`
-    /// popover, title count, semantic-icon `Sort` popover, and 3-card `Layout`
-    /// wireframe popover.
+    /// Compact single-row pinned command bar sitting above the catalog list:
+    /// `Search games` capsule, segmented scope rail, tonal `In library` and
+    /// compact `★` favorite chips, unified `Filters` popover, semantic-icon
+    /// `Sort` popover, and 3-card `Layout` wireframe popover.
     pub(super) fn render_toolbar(
         &self,
         ready_count: usize,
-        total: usize,
+        fav_count: usize,
         active_filters: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (muted, primary, warning, mono, count_bg) = {
+        let (fg, muted, primary, success, warning, mono) = {
             let theme = cx.theme();
             (
+                theme.foreground,
                 theme.muted_foreground,
                 theme.primary,
+                theme.success,
                 theme.warning,
                 theme.mono_font_family.clone(),
-                theme.secondary.opacity(0.55),
             )
         };
-        let border = hairline_color(cx);
+        let success_ink = legible(
+            success,
+            &[cx.theme().secondary, cx.theme().background],
+            TEXT_CONTRAST,
+            cx,
+        );
+        let warning_ink = legible(
+            warning,
+            &[cx.theme().secondary, cx.theme().background],
+            TEXT_CONTRAST,
+            cx,
+        );
         let search_icon = Icon::new(IconName::Search)
             .small()
             .text_color(muted)
@@ -119,12 +114,15 @@ impl RecompsSection {
             "manage.recomps.scope.coming_soon",
             &[("count", &soon_count.to_string())],
         );
+        let show_in_library = ready_count > 0 || self.ready_only;
+        let fav_tip = t("manage.recomps.filter.favorites");
+        let clear_tip = t("manage.recomps.action.clear_filters");
 
         let left = h_flex()
             .flex_wrap()
             .items_center()
             .gap_2()
-            .child(div().w(rems(14.5)).flex_shrink_0().child(capsule_input(
+            .child(div().w(rems(11.0)).flex_shrink_0().child(capsule_input(
                 &self.search_input,
                 Some(search_icon),
                 true,
@@ -173,16 +171,88 @@ impl RecompsSection {
                         )
                     }),
             )
-            .child(self.render_filters_popover(ready_count, cx))
+            .when(show_in_library, |row| {
+                let count_bg = if self.ready_only {
+                    success.opacity(0.22)
+                } else {
+                    fg.opacity(0.08)
+                };
+                row.child(
+                    tonal_pill_surface("recomp-filter-library", self.ready_only, success, cx)
+                        .debug_selector(|| "recomp-filter-library".to_string())
+                        .px_2p5()
+                        .py_1()
+                        .gap_1p5()
+                        .child(Icon::new(IconName::Check).xsmall().text_color(success_ink))
+                        .child(t("manage.recomps.filter.in_library"))
+                        .when(ready_count > 0, |pill| {
+                            pill.child(
+                                div()
+                                    .px_1p5()
+                                    .rounded_full()
+                                    .bg(count_bg)
+                                    .font_family(mono.clone())
+                                    .text_xs()
+                                    .child(ready_count.to_string()),
+                            )
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.ready_only = !this.ready_only;
+                            if this.ready_only {
+                                this.coming_soon_only = false;
+                            }
+                            this.visible = PAGE;
+                            cx.notify();
+                        })),
+                )
+            })
+            .child({
+                let count_bg = if self.favorites_only {
+                    warning.opacity(0.22)
+                } else {
+                    fg.opacity(0.08)
+                };
+                let star_icon = if self.favorites_only || fav_count > 0 {
+                    IconName::StarFill
+                } else {
+                    IconName::Star
+                };
+                tonal_pill_surface("recomp-filter-favorites", self.favorites_only, warning, cx)
+                    .debug_selector(|| "recomp-filter-favorites".to_string())
+                    .px_2p5()
+                    .py_1()
+                    .gap_1()
+                    .tooltip(move |w, cx| wrapped_tooltip(fav_tip.clone(), w, cx))
+                    .child(Icon::new(star_icon).xsmall().text_color(warning_ink))
+                    .when(fav_count > 0, |pill| {
+                        pill.child(
+                            div()
+                                .px_1p5()
+                                .rounded_full()
+                                .bg(count_bg)
+                                .font_family(mono)
+                                .text_xs()
+                                .child(fav_count.to_string()),
+                        )
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.favorites_only = !this.favorites_only;
+                        this.visible = PAGE;
+                        cx.notify();
+                    }))
+            })
+            .child(self.render_filters_popover(cx))
             .when(active_filters, |row| {
                 row.child(
                     Button::new("recomp-clear-filters-bar")
                         .debug_selector(|| "recomp-clear-filters-bar".to_string())
                         .ghost()
                         .xsmall()
+                        .compact()
                         .rounded_full()
-                        .icon(IconName::X)
-                        .label(t("manage.recomps.action.clear_filters"))
+                        .icon(IconName::RotateCcw)
+                        .tooltip(clear_tip.clone())
+                        .accessibility_label(clear_tip)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.clear_filters(window, cx);
                         })),
@@ -193,20 +263,6 @@ impl RecompsSection {
             .flex_shrink_0()
             .items_center()
             .gap_1p5()
-            .child(
-                div()
-                    .px_2p5()
-                    .py_1()
-                    .rounded_full()
-                    .bg(count_bg)
-                    .border_1()
-                    .border_color(border)
-                    .font_family(mono)
-                    .text_xs()
-                    .font_medium()
-                    .text_color(muted)
-                    .child(total.to_string()),
-            )
             .child(self.render_sort_popover(cx))
             .child(self.render_layout_popover(cx));
 
@@ -327,12 +383,29 @@ impl RecompsSection {
         )
     }
 
-    /// Popular & Featured section heading with optional Show all / Show top 3 toggle.
+    /// Top showcase heading ("Ready in your library" when local copies are
+    /// detected, falling back to "Popular") with optional expand/collapse toggle.
     pub(super) fn render_featured_header(
         &self,
+        kind: ShowcaseKind,
         featured_total: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let (primary, success) = {
+            let theme = cx.theme();
+            (theme.primary, theme.success)
+        };
+        let dot_color = match kind {
+            ShowcaseKind::Compatible => success,
+            ShowcaseKind::Popular => primary,
+        };
+        let heading = match kind {
+            ShowcaseKind::Compatible => t_args(
+                "manage.recomps.section.compatible",
+                &[("count", &featured_total.to_string())],
+            ),
+            ShowcaseKind::Popular => t("manage.recomps.section.popular"),
+        };
         let can_expand = featured_total > FEATURED_DEFAULT_VISIBLE;
         let toggle_label = if self.featured_expanded {
             t("manage.recomps.featured.show_less")
@@ -347,7 +420,19 @@ impl RecompsSection {
             .items_center()
             .justify_between()
             .gap_3()
-            .child(SectionTitle::new(t("manage.recomps.section.popular")))
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .w(rems(0.45))
+                            .h(rems(0.45))
+                            .rounded_full()
+                            .bg(dot_color),
+                    )
+                    .child(SectionTitle::new(heading)),
+            )
             .when(can_expand, |row| {
                 row.child(
                     Button::new("recomp-featured-toggle")
@@ -370,6 +455,7 @@ impl RecompsSection {
             || self.selected_origin.is_some()
             || self.native_only
             || self.ready_only
+            || self.favorites_only
             || self.consoles_only
             || self.coming_soon_only
     }
@@ -382,6 +468,7 @@ impl RecompsSection {
         self.selected_origin = None;
         self.native_only = false;
         self.ready_only = false;
+        self.favorites_only = false;
         self.consoles_only = false;
         self.coming_soon_only = false;
         self.visible = PAGE;
@@ -410,6 +497,7 @@ impl RecompsSection {
     pub(super) fn select_scope_coming_soon(&mut self, cx: &mut Context<Self>) {
         self.consoles_only = false;
         self.coming_soon_only = true;
+        self.ready_only = false;
         self.selected_origin = None;
         self.visible = PAGE;
         cx.notify();
@@ -454,18 +542,40 @@ impl RecompsSection {
             native_only: !self.coming_soon_only && self.native_only,
             consoles_only: !self.coming_soon_only && self.consoles_only,
         };
-        let out = filter_and_sort(source, &self.origin_names, &filter);
+        let mut out = filter_and_sort(source, &self.origin_names, &filter);
         if self.ready_only && !self.coming_soon_only {
-            out.into_iter()
-                .filter(|g| snap.group_has_rom_ready(g))
-                .collect()
-        } else {
-            out
+            out.retain(|g| snap.group_has_copy(g));
         }
+        if self.favorites_only {
+            out.retain(|g| snap.group_is_favorite(g));
+        }
+        out
     }
 
-    /// Top featured console picks that are not already installed.
-    pub(super) fn featured_groups(&self, snap: &StoreSnapshot) -> Vec<&DisplayGroup> {
+    /// Top showcase picks: library-compatible uninstalled ports when at least
+    /// one local copy (ROM/ISO or installed PC store game) is detected,
+    /// otherwise falling back to popular console highlights.
+    pub(super) fn showcase_groups(
+        &self,
+        snap: &StoreSnapshot,
+    ) -> (ShowcaseKind, Vec<&DisplayGroup>) {
+        let mut compatible: Vec<&DisplayGroup> = self
+            .groups
+            .iter()
+            .filter(|g| !snap.group_has_installed(g) && snap.group_has_copy(g))
+            .collect();
+        if !compatible.is_empty() {
+            compatible.sort_by(|a, b| {
+                b.primary
+                    .stars
+                    .unwrap_or(0)
+                    .cmp(&a.primary.stars.unwrap_or(0))
+                    .then_with(|| a.title.cmp(&b.title))
+            });
+            compatible.truncate(12);
+            return (ShowcaseKind::Compatible, compatible);
+        }
+
         let mut ranked: Vec<&DisplayGroup> = self
             .groups
             .iter()
@@ -483,7 +593,10 @@ impl RecompsSection {
                 })
                 .then_with(|| a.title.cmp(&b.title))
         });
-        ranked.into_iter().take(FEATURED_LIMIT).collect()
+        (
+            ShowcaseKind::Popular,
+            ranked.into_iter().take(FEATURED_LIMIT).collect(),
+        )
     }
 }
 

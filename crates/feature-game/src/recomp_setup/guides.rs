@@ -18,9 +18,10 @@ use gpui_kit::{
 };
 use irori_core::GameId;
 use irori_recomp::launch::format_path_for_target;
-use irori_recomp::{RecompStatus, RomCandidate};
+use irori_recomp::{InstalledPcGame, RecompStatus, RomCandidate};
 use irori_services::LaunchParams;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::models;
 use irori_ui::style::max_h_scroll;
 
 use super::recomp_store;
@@ -62,7 +63,11 @@ impl FirstRunDialog {
     ) -> Self {
         if let Some(store) = recomp_store(cx) {
             let app = id.app_name.clone();
-            let task = irori_ui::run(cx, async move { Ok(store.suggest_roms(&app).await) });
+            let installed_pc =
+                InstalledPcGame::collect_from_library(&models(cx).library.read(cx).snapshot.games);
+            let task = irori_ui::run(cx, async move {
+                Ok(store.suggest_copies(&app, installed_pc).await)
+            });
             cx.spawn_in(window, async move |this, cx| {
                 let first = task.await.ok().and_then(|v| v.into_iter().next());
                 let _ = this.update(cx, |this, cx| {

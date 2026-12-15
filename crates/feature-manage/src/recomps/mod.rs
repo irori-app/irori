@@ -1,18 +1,21 @@
 //! Stores -> Recomp tab: lazy PC recompilation storefront with consolidated
 //! scope and searchable platform filters, competing-port grouping,
 //! host-adaptive compatibility presentation, 1-click install with automatic
-//! Proton binding, and multi-disk ROM folder auto-discovery.
+//! Proton binding, bookmarks, and local copy detection across ROM folders and
+//! installed PC store libraries (Steam, GOG, Epic, Amazon, ZOOM, itch.io).
 
 mod actions;
 mod cards;
 mod catalog_list;
 mod detail;
+mod featured;
 mod folders;
 mod popovers;
 mod query;
 #[cfg(test)]
 mod tests;
 mod toolbar;
+mod views;
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -32,6 +35,7 @@ use gpui_kit::{
     Subscription, Task, Window, div, px, rems,
 };
 use irori_core::settings::RecompStorePrefs;
+use irori_recomp::{CopyScanQuery, DetectedCopy, InstalledPcGame};
 use irori_recomp_api::{Catalog, CatalogEntry};
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::i18n::t;
@@ -46,15 +50,15 @@ pub(crate) use actions::{
     CardStatus, DisplayGroup, RecompSort, ViewMode, card_status, compat_tag, format_stars,
     host_playable, is_native_on_host, is_recomp_installed, recomp_store, trigger_one_click_install,
 };
-use query::StoreSnapshot;
+use query::{ShowcaseKind, StoreSnapshot};
 
 const PAGE: usize = 40;
 const FEATURED_LIMIT: usize = 6;
 const FEATURED_DEFAULT_VISIBLE: usize = 3;
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(200);
-const MIN_POSTER_CARD_REM: f32 = 12.5;
+const MIN_POSTER_CARD_REM: f32 = 11.0;
 const MIN_WIDE_CARD_REM: f32 = 16.5;
-const MIN_FEAT_CARD_REM: f32 = 22.;
+const MIN_FEAT_CARD_REM: f32 = 21.;
 
 enum LoadState {
     Loading,
@@ -62,6 +66,17 @@ enum LoadState {
     Failed(SharedString),
     Unavailable,
 }
+
+type ListLayoutKey = (
+    ViewMode,
+    usize,
+    usize,
+    ShowcaseKind,
+    bool,
+    bool,
+    usize,
+    bool,
+);
 
 /// Lazy storefront section rendered inside `Stores -> Recomp`.
 pub(crate) struct RecompsSection {
@@ -77,22 +92,25 @@ pub(crate) struct RecompsSection {
     sort: RecompSort,
     native_only: bool,
     ready_only: bool,
+    favorites_only: bool,
     consoles_only: bool,
     coming_soon_only: bool,
     featured_expanded: bool,
     layout: ViewMode,
     hovered_card: Option<String>,
     visible: usize,
-    ready_roms: HashSet<String>,
+    detected_copies: HashMap<String, DetectedCopy>,
+    favorites: HashSet<String>,
     discovered_rom_folders: Vec<PathBuf>,
     banner_dismissed: bool,
     last_rom_roots: (Vec<String>, Vec<String>),
+    last_pc_fingerprint: Vec<(String, String)>,
     search_input: Entity<InputState>,
     images: Entity<LruImageCache>,
     featured_width: Rc<Cell<Pixels>>,
     grid_width: Rc<Cell<Pixels>>,
     list_state: ListState,
-    list_key: (ViewMode, usize, usize, bool, bool, usize, bool),
+    list_key: ListLayoutKey,
     list_count: usize,
     language: irori_ui::i18n::LanguageStamp,
     _search_debounce: Option<Task<()>>,
@@ -100,17 +118,29 @@ pub(crate) struct RecompsSection {
     _subs: Vec<Subscription>,
 }
 
+fn pc_library_fingerprint(cx: &App) -> Vec<(String, String)> {
+    let mut fp: Vec<(String, String)> =
+        InstalledPcGame::collect_from_library(&models(cx).library.read(cx).snapshot.games)
+            .into_iter()
+            .map(|g| (g.title, g.install_path.to_string_lossy().into_owned()))
+            .collect();
+    fp.sort();
+    fp
+}
+
 impl RecompsSection {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::i18n::register();
         let app_settings = backend(cx).settings.app();
-        let saved = app_settings.ui.recomps;
+        let saved = app_settings.ui.recomps.clone();
         let last_rom_roots = (
             app_settings.rom_folders.clone(),
             app_settings.recomp_sources.clone(),
         );
+        let last_pc_fingerprint = pc_library_fingerprint(cx);
         let initial_sort: RecompSort = saved.sort.into();
         let initial_layout: ViewMode = saved.layout.into();
+        let favorites: HashSet<String> = saved.favorites.into_iter().collect();
 
         let search_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t("manage.recomps.search_placeholder"))
@@ -120,7 +150,14 @@ impl RecompsSection {
         let art = art_store(cx);
         let mut subs = vec![
             cx.observe(&art, |_, _, cx| cx.notify()),
-            cx.observe(&m.library, |_, _, cx| cx.notify()),
+            cx.observe_in(&m.library, window, |this, _, window, cx| {
+                let fp = pc_library_fingerprint(cx);
+                if fp != this.last_pc_fingerprint {
+                    this.last_pc_fingerprint = fp;
+                    this.schedule_copy_scan(window, cx);
+                }
+                cx.notify();
+            }),
             cx.observe(&m.downloads, |_, _, cx| cx.notify()),
             cx.subscribe_in(
                 &search_input,
@@ -136,10 +173,14 @@ impl RecompsSection {
         subs.push(
             cx.observe_in(&m.settings, window, |this, settings, window, cx| {
                 let app = &settings.read(cx).app;
+                let next_favs: HashSet<String> = app.ui.recomps.favorites.iter().cloned().collect();
+                if next_favs != this.favorites {
+                    this.favorites = next_favs;
+                }
                 let current = (app.rom_folders.clone(), app.recomp_sources.clone());
                 if current != this.last_rom_roots {
                     this.last_rom_roots = current;
-                    this.schedule_rom_scan(window, cx);
+                    this.schedule_copy_scan(window, cx);
                 }
                 cx.notify();
             }),
@@ -164,22 +205,34 @@ impl RecompsSection {
             sort: initial_sort,
             native_only: saved.native_only,
             ready_only: false,
+            favorites_only: false,
             consoles_only: saved.consoles_only,
             coming_soon_only: false,
             featured_expanded: false,
             layout: initial_layout,
             hovered_card: None,
             visible: PAGE,
-            ready_roms: HashSet::new(),
+            detected_copies: HashMap::new(),
+            favorites,
             discovered_rom_folders: Vec::new(),
             banner_dismissed: false,
             last_rom_roots,
+            last_pc_fingerprint,
             search_input,
             images: LruImageCache::with_budget(48, STORES_IMAGE_BUDGET_BYTES, cx),
             featured_width: Rc::new(Cell::new(px(0.))),
             grid_width: Rc::new(Cell::new(px(0.))),
             list_state: ListState::new(0, ListAlignment::Top, px(240.)),
-            list_key: (ViewMode::Grid, 0, 0, false, false, 0, false),
+            list_key: (
+                ViewMode::Grid,
+                0,
+                0,
+                ShowcaseKind::Popular,
+                false,
+                false,
+                0,
+                false,
+            ),
             list_count: 0,
             language: irori_ui::i18n::LanguageStamp::new(),
             _search_debounce: None,
@@ -222,11 +275,11 @@ impl RecompsSection {
         }));
     }
 
-    fn schedule_rom_scan(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn schedule_copy_scan(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(store) = recomp_store(cx) else {
             return;
         };
-        let queries: Vec<(String, Option<String>, String)> = self
+        let queries: Vec<CopyScanQuery> = self
             .groups
             .iter()
             .flat_map(|g| {
@@ -240,19 +293,26 @@ impl RecompsSection {
                                     | irori_recomp_api::FileMode::Unknown
                             )
                     })
-                    .map(|e| (e.id.clone(), e.origin.clone(), g.title.clone()))
+                    .map(|e| CopyScanQuery {
+                        id: e.id.clone(),
+                        origin: e.origin.clone(),
+                        title: g.title.clone(),
+                        game: e.game.clone(),
+                    })
             })
             .collect();
+        let installed_pc =
+            InstalledPcGame::collect_from_library(&models(cx).library.read(cx).snapshot.games);
         let task = irori_ui::run(cx, async move {
             let unlinked = store.discover_unlinked_rom_folders().await;
-            let ready = store.scan_ready_apps(queries).await;
-            Ok((unlinked, ready))
+            let detected = store.scan_detected_copies(queries, installed_pc).await;
+            Ok((unlinked, detected))
         });
         self._rom_scan = Some(cx.spawn_in(window, async move |this, cx| {
-            if let Ok((unlinked, ready)) = task.await {
+            if let Ok((unlinked, detected)) = task.await {
                 let _ = this.update(cx, |this, cx| {
                     this.discovered_rom_folders = unlinked;
-                    this.ready_roms = ready;
+                    this.detected_copies = detected;
                     cx.notify();
                 });
             }
@@ -358,7 +418,7 @@ impl RecompsSection {
         self.origin_names = origin_names;
         self.origin_counts = origin_counts;
         self.load = LoadState::Ready;
-        self.schedule_rom_scan(window, cx);
+        self.schedule_copy_scan(window, cx);
     }
 
     fn set_hovered(&mut self, id: &str, hovered: bool, cx: &mut Context<Self>) {
@@ -374,7 +434,7 @@ impl RecompsSection {
     }
 
     fn persist_prefs(&self, cx: &App) {
-        let mut prefs: RecompStorePrefs = backend(cx).settings.app().ui.recomps;
+        let mut prefs: RecompStorePrefs = backend(cx).settings.app().ui.recomps.clone();
         prefs.layout = self.layout.into();
         prefs.sort = self.sort.into();
         prefs.native_only = self.native_only;
@@ -480,19 +540,25 @@ impl Render for RecompsSection {
                     .into_any_element()
             }
             LoadState::Ready => {
-                let snap = StoreSnapshot::capture(cx, &self.ready_roms);
+                let snap = StoreSnapshot::capture(cx, &self.detected_copies, &self.favorites);
                 let ready_uninstalled = self
                     .groups
                     .iter()
-                    .filter(|g| !snap.group_has_installed(g) && snap.group_has_rom_ready(g))
+                    .filter(|g| !snap.group_has_installed(g) && snap.group_has_copy(g))
+                    .count();
+                let fav_count = self
+                    .groups
+                    .iter()
+                    .chain(self.soon_groups.iter())
+                    .filter(|g| snap.group_is_favorite(g))
                     .count();
                 let active_filters = self.has_active_filters();
                 let show_featured = !active_filters && self.sort == RecompSort::Popular;
 
-                let all_featured: Vec<&DisplayGroup> = if show_featured {
-                    self.featured_groups(&snap)
+                let (showcase_kind, all_featured) = if show_featured {
+                    self.showcase_groups(&snap)
                 } else {
-                    Vec::new()
+                    (ShowcaseKind::Popular, Vec::new())
                 };
                 let featured_total = all_featured.len();
                 let featured_limit = if self.featured_expanded {
@@ -510,9 +576,9 @@ impl Render for RecompsSection {
                     .map(|g| g.primary.id.as_str())
                     .collect();
 
-                // Exclude titles already displayed in the Featured shelf above so the
+                // Exclude titles already displayed in the Hero showcase above so the
                 // top row of Catalog never duplicates them (unless the whole catalog
-                // fits inside the Featured shelf).
+                // fits inside the showcase).
                 let all_filtered = self.filtered_groups(&snap);
                 let dedupe_featured =
                     !featured_ids.is_empty() && all_filtered.len() > featured_ids.len();
@@ -528,19 +594,14 @@ impl Render for RecompsSection {
                 let remaining = total.saturating_sub(self.visible);
                 let shown: Vec<DisplayGroup> =
                     filtered.into_iter().take(self.visible).cloned().collect();
-                let total_matching = total
-                    + if dedupe_featured {
-                        featured_ids.len()
-                    } else {
-                        0
-                    };
                 self.render_ready_body(
                     ready_uninstalled,
+                    fav_count,
                     total,
-                    total_matching,
                     remaining,
                     active_filters,
                     dedupe_featured,
+                    showcase_kind,
                     featured_total,
                     visible_featured,
                     shown,

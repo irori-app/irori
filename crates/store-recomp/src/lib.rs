@@ -13,6 +13,7 @@
 
 pub mod byod;
 pub mod catalog;
+pub mod copy_match;
 mod exe_choice;
 pub mod extract;
 mod install;
@@ -40,6 +41,7 @@ use irori_recomp_api::{Catalog, CatalogEntry, Os};
 use parking_lot::RwLock;
 
 pub use byod::{RecompFilesMissing, RomCandidate};
+pub use copy_match::{CopyScanQuery, DetectedCopy, DetectedSource, InstalledPcGame};
 pub use launch::RecompExecutableMissing;
 pub use records::{ByodState, InstalledRecord, Layout, LinkKind, ReleaseManifest};
 
@@ -286,72 +288,6 @@ impl RecompStore {
         let state = self.state.read();
         let path = state.installed.get(app)?.install_path.trim();
         (!path.is_empty()).then(|| PathBuf::from(path))
-    }
-
-    /// Scan `iroriRomFolders`, `iroriRecompSources`, and (in production)
-    /// auto-discovered multi-disk ROM folders for candidates matching `app`.
-    pub async fn suggest_roms(&self, app: &str) -> Vec<RomCandidate> {
-        let Some(rec) = self.record(app) else {
-            return Vec::new();
-        };
-        let settings = (self.settings)();
-        let auto_discover = self.auto_discover_roms;
-        Self::blocking(move || {
-            let extra = if auto_discover {
-                rom_index::discover_rom_roots()
-            } else {
-                Vec::new()
-            };
-            byod::find_rom_candidates_with_extras(
-                &settings,
-                &extra,
-                rec.origin.as_deref(),
-                &rec.title,
-            )
-        })
-        .await
-        .unwrap_or_default()
-    }
-
-    /// Discover non-empty ROM folders across home and mounted drives that are
-    /// not yet added to `iroriRomFolders` or `iroriRecompSources`.
-    pub async fn discover_unlinked_rom_folders(&self) -> Vec<PathBuf> {
-        if !self.auto_discover_roms {
-            return Vec::new();
-        }
-        let settings = (self.settings)();
-        Self::blocking(move || rom_index::unlinked_discovered_roots(&settings))
-            .await
-            .unwrap_or_default()
-    }
-
-    /// Build a single-pass ROM index across configured and auto-discovered
-    /// multi-disk ROM folders and return the subset of `queries` `(app_id, origin, title)`
-    /// that already have a matching copy on disk.
-    pub async fn scan_ready_apps(
-        &self,
-        queries: Vec<(String, Option<String>, String)>,
-    ) -> HashSet<String> {
-        if queries.is_empty() {
-            return HashSet::new();
-        }
-        let settings = (self.settings)();
-        let auto_discover = self.auto_discover_roms;
-        Self::blocking(move || {
-            let extra = if auto_discover {
-                rom_index::discover_rom_roots()
-            } else {
-                Vec::new()
-            };
-            let index = rom_index::RomIndex::scan(&settings, &extra);
-            queries
-                .into_iter()
-                .filter(|(_, origin, title)| index.has_match(origin.as_deref(), title))
-                .map(|(id, _, _)| id)
-                .collect()
-        })
-        .await
-        .unwrap_or_default()
     }
 
     /// Link a user-selected file or folder (one-off per game, without altering

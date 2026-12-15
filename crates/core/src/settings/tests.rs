@@ -892,6 +892,7 @@ fn recomp_store_prefs_defaults_and_round_trip() {
     assert!(!ui.recomps.hide_installed);
     assert!(!ui.recomps.consoles_only);
     assert!(!ui.recomps.steam_deck_only);
+    assert!(ui.recomps.favorites.is_empty());
 
     let custom = UiPrefs {
         recomps: RecompStorePrefs {
@@ -901,6 +902,7 @@ fn recomp_store_prefs_defaults_and_round_trip() {
             hide_installed: true,
             consoles_only: true,
             steam_deck_only: true,
+            favorites: vec!["shipwright".into(), "openmw".into()],
         },
         ..UiPrefs::default()
     };
@@ -911,6 +913,10 @@ fn recomp_store_prefs_defaults_and_round_trip() {
     assert_eq!(value["recomps"]["hideInstalled"], Value::Bool(true));
     assert_eq!(value["recomps"]["consolesOnly"], Value::Bool(true));
     assert_eq!(value["recomps"]["steamDeckOnly"], Value::Bool(true));
+    assert_eq!(
+        value["recomps"]["favorites"],
+        serde_json::json!(["shipwright", "openmw"])
+    );
     let back: UiPrefs = serde_json::from_value(value).unwrap();
     assert_eq!(back.recomps, custom.recomps);
 

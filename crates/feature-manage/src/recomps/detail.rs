@@ -16,19 +16,23 @@ use gpui_kit::{
     StyledImage as _, Subscription, Window, div, rems,
 };
 use irori_core::{GameId, Runner};
+use irori_recomp::DetectedCopy;
 use irori_recomp_api::CatalogEntry;
 use irori_ui::art::art_store;
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{TEXT_CONTRAST, legible, max_h_scroll};
 use irori_ui::surface::{hairline_color, icon_halo, surface_inset};
-use irori_ui::{Route, navigate, web_url};
+use irori_ui::{Route, models, navigate, web_url};
 
 use crate::common::{info_tip, segmented_pill, segmented_track};
 
-use super::actions::{badge_pill, neutral_pill};
+use super::actions::{badge_pill, is_recomp_favorite, neutral_pill, toggle_recomp_favorite};
 use super::folders::open_recomp_folders_dialog;
-use super::query::entry_rating;
+use super::query::{
+    build_facts_line, clean_why, collect_feature_chips, entry_rating, format_downloads,
+    truncate_ellipsis,
+};
 use super::{
     CardStatus, DisplayGroup, card_status, compat_tag, format_stars, is_recomp_installed,
     recomp_store, trigger_one_click_install,
@@ -40,6 +44,7 @@ const MAX_FEATURE_CHIPS: usize = 8;
 pub(crate) fn open_detail_dialog(
     group: DisplayGroup,
     origin_label: Option<String>,
+    detected_copy: Option<DetectedCopy>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -51,15 +56,20 @@ pub(crate) fn open_detail_dialog(
         .unwrap_or(0);
     let view = cx.new(|cx| {
         let art = art_store(cx);
-        let art_sub = cx.observe(&art, |_, _, cx| cx.notify());
+        let settings = models(cx).settings.clone();
+        let subs = vec![
+            cx.observe(&art, |_, _, cx| cx.notify()),
+            cx.observe(&settings, |_, _, cx| cx.notify()),
+        ];
         RecompDetailDialog {
             group,
             origin_label,
+            detected_copy,
             selected_ix: initial_ix,
             expanded_desc: false,
             expanded_features: false,
             images: irori_ui::art::LruImageCache::new(12, cx),
-            _art_sub: art_sub,
+            _subs: subs,
         }
     });
     let width = window.rem_size() * 46.;
@@ -71,11 +81,12 @@ pub(crate) fn open_detail_dialog(
 struct RecompDetailDialog {
     group: DisplayGroup,
     origin_label: Option<String>,
+    detected_copy: Option<DetectedCopy>,
     selected_ix: usize,
     expanded_desc: bool,
     expanded_features: bool,
     images: gpui_kit::Entity<irori_ui::art::LruImageCache>,
-    _art_sub: Subscription,
+    _subs: Vec<Subscription>,
 }
 
 impl RecompDetailDialog {
@@ -93,103 +104,6 @@ impl RecompDetailDialog {
             .copied()
             .unwrap_or(self.group.primary.as_ref())
     }
-}
-
-fn format_downloads(count: u64) -> String {
-    if count >= 1_000_000 {
-        format!("{:.1}M", count as f64 / 1_000_000.0)
-    } else if count >= 1_000 {
-        format!("{:.1}k", count as f64 / 1_000.0)
-    } else {
-        count.to_string()
-    }
-}
-
-/// Truncate `text` cleanly on a word boundary to at most `max_chars` characters,
-/// appending `…`. Returns `(display_text, was_truncated)`.
-pub(crate) fn truncate_ellipsis(text: &str, max_chars: usize) -> (String, bool) {
-    let trimmed = text.trim();
-    if trimmed.chars().count() <= max_chars {
-        return (trimmed.to_owned(), false);
-    }
-    let byte_limit = trimmed
-        .char_indices()
-        .nth(max_chars)
-        .map(|(i, _)| i)
-        .unwrap_or(trimmed.len());
-    let slice = &trimmed[..byte_limit];
-    let cut = slice
-        .rfind(|c: char| c.is_whitespace())
-        .filter(|&i| i >= byte_limit / 2)
-        .unwrap_or(byte_limit);
-    let clean = slice[..cut]
-        .trim_end_matches(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | ':' | '-'));
-    (format!("{clean}…"), true)
-}
-
-/// Drop upstream-only phrases (like "Settings in the launcher") from `why`.
-fn clean_why(raw: &str) -> Option<String> {
-    let parts: Vec<&str> = raw
-        .split('·')
-        .map(str::trim)
-        .filter(|p| !p.is_empty() && !p.eq_ignore_ascii_case("settings in the launcher"))
-        .collect();
-    (!parts.is_empty()).then(|| parts.join(" · "))
-}
-
-/// Deduplicated high-signal port features merged from `tags` and `features`.
-fn collect_feature_chips(entry: &CatalogEntry) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for raw in entry.tags.iter().chain(entry.features.iter()) {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() || out.iter().any(|x| x.eq_ignore_ascii_case(trimmed)) {
-            continue;
-        }
-        out.push(trimmed.to_owned());
-    }
-    out
-}
-
-/// Compact one-line summary of original game metadata and port author.
-fn build_facts_line(entry: &CatalogEntry) -> Option<SharedString> {
-    let mut parts: Vec<String> = Vec::new();
-    if let Some(about) = entry.about.as_ref() {
-        if let Some(rel) = about
-            .released
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            parts.push(rel.to_owned());
-        }
-        if let Some(dev) = about
-            .developer
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            parts.push(dev.to_owned());
-        }
-        let genres: Vec<&str> = about
-            .genres
-            .iter()
-            .map(|g| g.trim())
-            .filter(|g| !g.is_empty())
-            .take(3)
-            .collect();
-        if !genres.is_empty() {
-            parts.push(genres.join(", "));
-        }
-    }
-    if let Some(author) = entry
-        .author
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        parts.push(t_args("manage.recomps.detail.by_author", &[("author", author)]).to_string());
-    }
-    (!parts.is_empty()).then(|| SharedString::from(parts.join(" · ")))
 }
 
 impl Render for RecompDetailDialog {
@@ -367,6 +281,20 @@ impl Render for RecompDetailDialog {
                     needs_text.clone().map(SharedString::from),
                     t("manage.recomps.detail.setup_pending"),
                     true,
+                )
+            } else if let Some(copy) = self.detected_copy.as_ref() {
+                let source = copy.source_badge();
+                let path_str = copy.path.display().to_string();
+                (
+                    IconName::Check,
+                    success,
+                    t_args("manage.recomps.detail.copy_found", &[("source", &source)]),
+                    Some(SharedString::from(path_str.clone())),
+                    t_args(
+                        "manage.recomps.badge.copy_detected_path",
+                        &[("source", &source), ("path", &path_str)],
+                    ),
+                    false,
                 )
             } else if let Some(req) = needs_text {
                 let mut tip =
@@ -555,6 +483,19 @@ impl Render for RecompDetailDialog {
         let max_body_h =
             (irori_ui::style::visible_size(window).height - rem * 14.).clamp(rem * 20., rem * 42.);
 
+        let is_fav = is_recomp_favorite(&self.group.primary.id, cx);
+        let fav_id = self.group.primary.id.clone();
+        let fav_tip = if is_fav {
+            t("manage.recomps.action.unfavorite")
+        } else {
+            t("manage.recomps.action.favorite")
+        };
+        let fav_icon = if is_fav {
+            Icon::new(IconName::StarFill).text_color(warning)
+        } else {
+            Icon::new(IconName::Star).text_color(muted)
+        };
+
         v_flex()
             .image_cache(self.images.clone())
             .gap_4()
@@ -674,6 +615,19 @@ impl Render for RecompDetailDialog {
             ))
             .child(
                 DialogFooter::new()
+                    .child(
+                        Button::new("recomp-detail-fav")
+                            .ghost()
+                            .small()
+                            .compact()
+                            .rounded_full()
+                            .icon(fav_icon)
+                            .tooltip(fav_tip.clone())
+                            .accessibility_label(fav_tip)
+                            .on_click(move |_, _, cx| {
+                                toggle_recomp_favorite(fav_id.clone(), cx);
+                            }),
+                    )
                     .when_some(repo_url, |f, url| {
                         f.child(
                             Button::new("recomp-detail-repo")
