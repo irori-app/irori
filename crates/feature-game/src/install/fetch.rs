@@ -207,6 +207,7 @@ impl InstallSheet {
             self.selected_dlcs.retain(|d| owned.contains(d));
         } else {
             self.selection_made = true;
+            self.apply_store_default_dir(&info, window, cx);
             self.sdl = info
                 .sdl
                 .iter()

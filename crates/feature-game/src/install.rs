@@ -556,6 +556,39 @@ impl InstallSheet {
         self.refresh_disk(window, cx);
     }
 
+    /// Preselect the store's preferred folder (a RomM platform's own download
+    /// folder), adding it as a destination chip when no chip names it yet.
+    fn apply_store_default_dir(
+        &mut self,
+        info: &InstallInfo,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_modify() {
+            return;
+        }
+        let Some(dir) = info.default_install_dir.as_ref() else {
+            return;
+        };
+        let dir = dir.display().to_string();
+        let listed = self
+            .install_targets
+            .iter()
+            .any(|target| irori_core::settings::same_folder(&target.base_path, &dir));
+        if !listed {
+            // Appended rather than inserted: the drive probe updates chips by index.
+            self.install_targets.push(InstallTarget {
+                label: irori_core::settings::folder_name(&dir).into(),
+                base_path: dir.clone(),
+                free: None,
+                is_default: false,
+            });
+        }
+        self.path
+            .update(cx, |state, cx| state.set_value(dir, window, cx));
+        self.refresh_disk(window, cx);
+    }
+
     /// The store offers packages to choose between rather than builds to
     /// pin (the Microsoft Store's PC and Xbox packages, editions).
     fn package_choice(&self) -> bool {

@@ -149,6 +149,12 @@ impl EmulationStore {
                     .map(str::trim)
                     .filter(|id| !id.is_empty() && systems::get(id).is_some())
                     .map(str::to_string);
+                p.download_folder = p
+                    .download_folder
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|folder| !folder.is_empty())
+                    .map(str::to_string);
                 p
             })
             .collect();
@@ -335,6 +341,7 @@ fn merge_platforms(
                     rom_count: p.rom_count,
                     enabled: prev.enabled,
                     system_id,
+                    download_folder: prev.download_folder.clone(),
                 }
             } else {
                 let system_id = map_platform(p);
@@ -349,6 +356,7 @@ fn merge_platforms(
                     rom_count: p.rom_count,
                     enabled,
                     system_id,
+                    download_folder: None,
                 }
             }
         })

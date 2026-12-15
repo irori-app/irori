@@ -303,6 +303,7 @@ pub fn map_install_info(
         third_party_managed_app: None,
         is_native: platform == InstallPlatform::Linux,
         resumable: false,
+        default_install_dir: None,
     }
 }
 

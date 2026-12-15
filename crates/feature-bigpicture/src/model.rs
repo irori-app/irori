@@ -1267,13 +1267,15 @@ pub(crate) fn install_dir_for(app: &irori_core::AppSettings, id: &GameId) -> std
 }
 
 /// Install request with default options (see
-/// [`InstallRequest::with_defaults`]).
+/// [`InstallRequest::with_defaults`]), installing into the store's preferred
+/// folder (a RomM platform's own folder) when it reports one.
 pub(crate) fn default_install_request(
     info: &InstallInfo,
     install_dir: &Path,
     platform: InstallPlatform,
 ) -> InstallRequest {
-    InstallRequest::with_defaults(info, install_dir, platform)
+    let dir = info.default_install_dir.as_deref().unwrap_or(install_dir);
+    InstallRequest::with_defaults(info, dir, platform)
 }
 
 #[cfg(test)]

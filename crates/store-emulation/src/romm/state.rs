@@ -80,6 +80,10 @@ pub struct RommPlatformConfig {
     /// when unmapped.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub system_id: Option<String>,
+    /// Folder where this platform's downloads go as-is (no `<system>/`
+    /// subfolder appended), or `None` to use the global RomM download folder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download_folder: Option<String>,
 }
 
 /// Non-secret RomM catalog and sync state persisted in `<config_dir>/romm.json`.
@@ -171,6 +175,19 @@ impl RommState {
             }
             Err(err) => tracing::warn!("loading RomM state stopped: {err:#}"),
         }
+    }
+
+    /// Expanded download folder configured for RomM platform `platform_id`.
+    pub(crate) fn platform_download_folder(&self, platform_id: u64) -> Option<PathBuf> {
+        let catalog = self.catalog.read();
+        let folder = catalog
+            .platforms
+            .iter()
+            .find(|p| p.platform_id == platform_id)?
+            .download_folder
+            .as_deref()?
+            .trim();
+        (!folder.is_empty()).then(|| irori_core::paths::expand_home(folder))
     }
 
     /// Whether RomM credentials are currently loaded in memory.

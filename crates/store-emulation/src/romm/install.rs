@@ -18,8 +18,13 @@ use crate::romm::fs::{
 use crate::romm::sync::map_authenticated_error;
 use crate::{EmulationStore, RomEntry};
 
-/// Build [`InstallInfo`] for a RomM entry before starting a download.
-pub(crate) fn install_info(entry: &RomEntry, platform: InstallPlatform) -> Result<InstallInfo> {
+/// Build [`InstallInfo`] for a RomM entry before starting a download,
+/// offering the platform's own download folder (if any) as the default.
+pub(crate) fn install_info(
+    store: &EmulationStore,
+    entry: &RomEntry,
+    platform: InstallPlatform,
+) -> Result<InstallInfo> {
     let romm = entry
         .romm
         .as_ref()
@@ -31,8 +36,37 @@ pub(crate) fn install_info(entry: &RomEntry, platform: InstallPlatform) -> Resul
         download_size: romm.remote_size_bytes,
         disk_size: romm.remote_size_bytes,
         is_native: true,
+        default_install_dir: store.romm.platform_download_folder(romm.platform_id),
         ..Default::default()
     })
+}
+
+/// Pick `(root, destination)` for a download. A platform folder is used
+/// as-is when the request targets it (or names no folder); any other folder
+/// gets the usual `<system>/` subfolder so unrelated systems never mix.
+pub(super) fn download_dirs(
+    request_path: &Path,
+    platform_folder: Option<PathBuf>,
+    global_folder: impl FnOnce() -> PathBuf,
+    system_id: &str,
+) -> (PathBuf, PathBuf) {
+    if let Some(folder) = platform_folder
+        && (request_path.as_os_str().is_empty() || same_dir(request_path, &folder))
+    {
+        return (folder.clone(), folder);
+    }
+    let base = if request_path.as_os_str().is_empty() {
+        global_folder()
+    } else {
+        request_path.to_path_buf()
+    };
+    let dest = base.join(safe_component(system_id, "rom"));
+    (base, dest)
+}
+
+/// Component-wise comparison, so a trailing separator does not matter.
+fn same_dir(a: &Path, b: &Path) -> bool {
+    a.components().eq(b.components())
 }
 
 /// Download and install a RomM entry into `<dest>/<system_id>/`.
@@ -51,13 +85,12 @@ pub(crate) async fn install(
         .context("Entry is not managed by RomM")?;
     let client = store.romm.build_client()?;
 
-    let base_dir = if request.path.as_os_str().is_empty() {
-        (store.settings)().effective_romm_download_folder()
-    } else {
-        request.path.clone()
-    };
-    let sys_folder = safe_component(&entry.system, "rom");
-    let dest_dir = base_dir.join(sys_folder);
+    let (base_dir, dest_dir) = download_dirs(
+        &request.path,
+        store.romm.platform_download_folder(romm.platform_id),
+        || (store.settings)().effective_romm_download_folder(),
+        &entry.system,
+    );
     tokio::fs::create_dir_all(&dest_dir)
         .await
         .with_context(|| format!("creating {}", dest_dir.display()))?;
