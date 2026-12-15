@@ -1,11 +1,13 @@
 //! Grouping, plain-language copy, badges, and version-list compaction for the
 //! Wine manager's downloadable Proton and Wine sources.
 
-use gpui_kit::{App, Div, SharedString};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{Icon, Sizable as _};
+use gpui_kit::{App, Div, IntoElement as _, SharedString};
 use irori_runtime::manager::{Release, ReleaseKind};
 use irori_ui::i18n::t;
 
-use super::ui::{PillTone, pill};
+use super::ui::{PillTone, pill, pill_with_icon};
 
 /// Number of recent numbered versions shown before collapsing older ones.
 pub(super) const INITIAL_VISIBLE_VERSIONS: usize = 8;
@@ -62,7 +64,35 @@ impl SourceBadge {
             Self::Experimental => PillTone::Warning,
             Self::OlderGpus | Self::Discontinued => PillTone::Muted,
         };
+        if matches!(self, Self::Recommended) {
+            return pill_with_icon(
+                Icon::new(IconName::Star).xsmall().into_any_element(),
+                self.label(),
+                tone,
+                cx,
+            );
+        }
         pill(self.label(), tone, false, cx)
+    }
+}
+
+/// Upstream project / maintainer shown alongside date and size on rolling
+/// channel banners.
+pub(super) fn source_maintainer(kind: ReleaseKind) -> &'static str {
+    match kind {
+        ReleaseKind::GeProton | ReleaseKind::WineGe => "GloriousEggroll",
+        ReleaseKind::ProtonCachyOs => "CachyOS",
+        ReleaseKind::ProtonWineland => "nanomatters",
+        ReleaseKind::WineKron4ek => "Kron4ek",
+        ReleaseKind::WineCrossover => "Heroic-Games-Launcher",
+        ReleaseKind::WineStagingMac | ReleaseKind::GamePortingToolkit => "Gcenx",
+        ReleaseKind::Sikarugir => "Sikarugir-App",
+        ReleaseKind::NexusRuntime => "domsvoboda",
+        ReleaseKind::DwProton => "dawn.wine",
+        ReleaseKind::UmuProton => "Open-Wine-Components",
+        ReleaseKind::ProtonEm => "BananaWorks07",
+        ReleaseKind::ProtonGeRtsp => "SpookySkeletons",
+        ReleaseKind::ProtonSarek => "pythonlover02",
     }
 }
 

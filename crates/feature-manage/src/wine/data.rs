@@ -226,14 +226,18 @@ impl WineManagerView {
         if self.system.is_none() {
             self.system = Some(SystemState::Loading);
         }
-        let app = backend(cx).settings.app();
+        let b = backend(cx);
+        let app = b.settings.app();
         let custom = app.custom_wine_paths.clone();
         let available: HashSet<&'static str> = ReleaseKind::available()
             .iter()
             .map(|k| k.type_str())
             .collect();
         let task = irori_ui::run(cx, async move {
-            let installs = irori_runtime::wine_installations(&app).await;
+            let (installs, pinned_games) = futures::join!(
+                irori_runtime::wine_installations(&app),
+                b.wine_pinned_games()
+            );
             let cached = irori_core::task::spawn_blocking(manager::cached_releases)
                 .await
                 .unwrap_or_default();
@@ -258,10 +262,11 @@ impl WineManagerView {
             }
             let detected = group(&exclude_managed(&installs, &managed), &custom, &own);
             let limited_until = release_checks::exhausted_until(irori_core::util::unix_now());
-            Ok((managed, detected, installs, limited_until))
+            Ok((managed, detected, installs, pinned_games, limited_until))
         });
         self.system_task = Some(cx.spawn_in(window, async move |this, cx| {
-            let Ok((managed, detected, all_installs, limited_until)) = task.await else {
+            let Ok((managed, detected, all_installs, pinned_games, limited_until)) = task.await
+            else {
                 return;
             };
             let _ = this.update_in(cx, |this, window, cx| {
@@ -272,6 +277,7 @@ impl WineManagerView {
                     managed,
                     detected,
                     all_installs,
+                    pinned_games,
                 });
                 this.sync_default_select(window, cx);
                 cx.notify();

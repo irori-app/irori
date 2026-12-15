@@ -25,11 +25,12 @@ use irori_ui::surface::{hairline_color, hover_wash};
 
 use super::installed::{OriginBuckets, OriginFilter, WineOrigin, origin_buckets, shorten_home};
 use super::ui::{
-    PillTone, choice_pill, eid, flat_list_row, inset_fill, muted_color, muted_xs, pane_shell,
-    pill_with_icon, section_bar, wine_capsule_input,
+    PaneSpec, PillTone, choice_pill, eid, flat_list_row, inset_fill, muted_color, muted_xs,
+    pane_shell, pill_with_icon, section_bar, wine_capsule_input,
 };
-use super::{SystemState, WineManagerView};
+use super::{SystemState, WineManagerView, pinned_games_for_release};
 use crate::common::{backend_op, plain_tooltip};
+use crate::format;
 
 const SEARCH_AUTO_SHOW_THRESHOLD: usize = 6;
 
@@ -71,13 +72,15 @@ impl WineManagerView {
     pub(super) fn render_installed_pane(
         &self,
         inner_scroll: bool,
+        recessed: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (bg, mono, hairline) = (
+        let (bg, mono, hairline, muted) = (
             cx.theme().background,
             cx.theme().mono_font_family.clone(),
             hairline_color(cx),
+            muted_color(cx),
         );
         let app = models(cx).settings.read(cx).app.clone();
         let (total_builds, buckets) = self.installed_buckets();
@@ -86,7 +89,17 @@ impl WineManagerView {
         let show_origin_pills = buckets.distinct_count() >= 2;
         let show_search_toggle = total_builds > 0 && total_builds < SEARCH_AUTO_SHOW_THRESHOLD;
         let search_toggled_open = self.installed_search_open || !query.is_empty();
-        let show_search_box = total_builds >= SEARCH_AUTO_SHOW_THRESHOLD || search_toggled_open;
+        let inline_search_takeover = show_search_toggle && search_toggled_open;
+        let auto_show_search = total_builds >= SEARCH_AUTO_SHOW_THRESHOLD;
+        let disk_summary = format::size(self.managed_disk_bytes());
+
+        let count_label = |label: SharedString, count: usize| -> SharedString {
+            if count > 0 {
+                format!("{label} ({count})").into()
+            } else {
+                label
+            }
+        };
 
         let filters = show_origin_pills.then(|| {
             h_flex()
@@ -96,7 +109,7 @@ impl WineManagerView {
                 .min_w_0()
                 .child(self.origin_pill(
                     "wine-origin-all",
-                    t("manage.wine.installed.filter.all"),
+                    count_label(t("manage.wine.installed.filter.all"), total_builds),
                     active_filter,
                     OriginFilter::All,
                     cx,
@@ -104,7 +117,7 @@ impl WineManagerView {
                 .when(buckets.has_irori, |r| {
                     r.child(self.origin_pill(
                         "wine-origin-irori",
-                        t("manage.wine.installed.filter.irori"),
+                        count_label(t("manage.wine.installed.filter.irori"), buckets.irori_count),
                         active_filter,
                         OriginFilter::Irori,
                         cx,
@@ -113,7 +126,7 @@ impl WineManagerView {
                 .when(buckets.has_steam, |r| {
                     r.child(self.origin_pill(
                         "wine-origin-steam",
-                        t("manage.wine.installed.filter.steam"),
+                        count_label(t("manage.wine.installed.filter.steam"), buckets.steam_count),
                         active_filter,
                         OriginFilter::Steam,
                         cx,
@@ -122,7 +135,7 @@ impl WineManagerView {
                 .when(buckets.has_other, |r| {
                     r.child(self.origin_pill(
                         "wine-origin-other",
-                        t("manage.wine.installed.filter.other"),
+                        count_label(t("manage.wine.installed.filter.other"), buckets.other_count),
                         active_filter,
                         OriginFilter::Other,
                         cx,
@@ -130,79 +143,108 @@ impl WineManagerView {
                 })
         });
 
-        let header = v_flex()
-            .child(
-                h_flex()
-                    .w_full()
-                    .gap_2()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_semibold()
-                            .truncate()
-                            .child(t("manage.wine.pane.installed")),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_1()
-                            .items_center()
-                            .flex_shrink_0()
-                            .when(show_search_toggle, |row| {
-                                row.child(
-                                    Button::new("toggle-installed-search")
-                                        .debug_selector(|| "toggle-installed-search".into())
-                                        .map(|b| {
-                                            if search_toggled_open {
-                                                b.outline()
-                                            } else {
-                                                b.ghost()
-                                            }
-                                        })
-                                        .small()
-                                        .rounded_full()
-                                        .icon(IconName::Search)
-                                        .tooltip(t("manage.wine.installed.search_tooltip"))
-                                        .accessibility_label(t(
-                                            "manage.wine.installed.search_tooltip",
-                                        ))
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            let currently_open = this.installed_search_open
-                                                || !this
-                                                    .installed_search
-                                                    .read(cx)
-                                                    .value()
-                                                    .trim()
-                                                    .is_empty();
-                                            if currently_open {
-                                                this.installed_search_open = false;
-                                                this.installed_search.update(cx, |s, cx| {
-                                                    s.set_value("", window, cx)
-                                                });
-                                            } else {
-                                                this.installed_search_open = true;
-                                                this.installed_search
-                                                    .update(cx, |s, cx| s.focus(window, cx));
-                                            }
-                                            cx.notify();
-                                        })),
-                                )
-                            })
-                            .child(
-                                Button::new("add-path")
-                                    .outline()
+        let top_row = if inline_search_takeover {
+            h_flex()
+                .w_full()
+                .gap_1p5()
+                .items_center()
+                .child(
+                    div()
+                        .debug_selector(|| "wine-installed-search-box".into())
+                        .flex_1()
+                        .min_w_0()
+                        .child(wine_capsule_input(
+                            &self.installed_search,
+                            true,
+                            true,
+                            false,
+                            window,
+                            cx,
+                        )),
+                )
+                .child(
+                    Button::new("toggle-installed-search")
+                        .debug_selector(|| "toggle-installed-search".into())
+                        .ghost()
+                        .small()
+                        .rounded_full()
+                        .icon(IconName::X)
+                        .tooltip(t("manage.wine.installed.search_tooltip"))
+                        .accessibility_label(t("manage.wine.installed.search_tooltip"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.installed_search_open = false;
+                            this.installed_search
+                                .update(cx, |s, cx| s.set_value("", window, cx));
+                            cx.notify();
+                        })),
+                )
+        } else {
+            h_flex()
+                .w_full()
+                .gap_2()
+                .items_center()
+                .justify_between()
+                .child(
+                    h_flex()
+                        .min_w_0()
+                        .gap_1p5()
+                        .items_center()
+                        .child(Icon::new(IconName::HardDrive).xsmall().text_color(muted))
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_semibold()
+                                .truncate()
+                                .child(t("manage.wine.pane.installed")),
+                        )
+                        .when_some(disk_summary, |row, size| {
+                            row.child(
+                                muted_xs(format!("· {size}"), cx)
+                                    .font_semibold()
+                                    .flex_shrink_0(),
+                            )
+                        }),
+                )
+                .child(
+                    h_flex()
+                        .gap_1()
+                        .items_center()
+                        .flex_shrink_0()
+                        .when(show_search_toggle, |row| {
+                            row.child(
+                                Button::new("toggle-installed-search")
+                                    .debug_selector(|| "toggle-installed-search".into())
+                                    .ghost()
                                     .small()
                                     .rounded_full()
-                                    .icon(IconName::FolderPlus)
-                                    .label(t("manage.wine.custom.add"))
-                                    .on_click(
-                                        cx.listener(|this, _, w, cx| this.add_custom_path(w, cx)),
-                                    ),
-                            ),
-                    ),
-            )
-            .when(show_origin_pills || show_search_box, |col| {
+                                    .icon(IconName::Search)
+                                    .tooltip(t("manage.wine.installed.search_tooltip"))
+                                    .accessibility_label(t("manage.wine.installed.search_tooltip"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.installed_search_open = true;
+                                        this.installed_search
+                                            .update(cx, |s, cx| s.focus(window, cx));
+                                        cx.notify();
+                                    })),
+                            )
+                        })
+                        .child(
+                            Button::new("add-path")
+                                .outline()
+                                .small()
+                                .rounded_full()
+                                .icon(IconName::FolderPlus)
+                                .label(t("manage.wine.custom.add"))
+                                .on_click(
+                                    cx.listener(|this, _, w, cx| this.add_custom_path(w, cx)),
+                                ),
+                        ),
+                )
+        };
+
+        let header = v_flex()
+            .child(top_row)
+            .when(show_origin_pills || auto_show_search, |col| {
                 col.child(
                     h_flex()
                         .w_full()
@@ -211,7 +253,7 @@ impl WineManagerView {
                         .items_center()
                         .justify_between()
                         .children(filters)
-                        .when(show_search_box, |row| {
+                        .when(auto_show_search, |row| {
                             row.child(
                                 div()
                                     .debug_selector(|| "wine-installed-search-box".into())
@@ -285,9 +327,12 @@ impl WineManagerView {
             });
 
         pane_shell(
-            "wine-installed-pane",
-            "wine-installed-scroll",
-            inner_scroll,
+            PaneSpec {
+                id: "wine-installed-pane",
+                scroll: "wine-installed-scroll",
+                inner_scroll,
+                recessed,
+            },
             header,
             None,
             self.render_installed_body(&app, active_filter, cx),
@@ -315,7 +360,10 @@ impl WineManagerView {
         let query = self.installed_search.read(cx).value().trim().to_lowercase();
 
         let Some(SystemState::Loaded {
-            managed, detected, ..
+            managed,
+            detected,
+            pinned_games,
+            ..
         }) = &self.system
         else {
             return h_flex()
@@ -424,7 +472,9 @@ impl WineManagerView {
             has_section = true;
             for (ix, r) in f_managed.iter().enumerate() {
                 let has_rb = previous.iter().any(|p| p == &r.version);
-                col = col.child(self.render_managed_row(r, default_bin, has_rb, ix == 0, cx));
+                let pinned = pinned_games_for_release(r, pinned_games);
+                col =
+                    col.child(self.render_managed_row(r, default_bin, has_rb, pinned, ix == 0, cx));
             }
         }
 
@@ -509,6 +559,10 @@ impl WineManagerView {
         first_group: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let pinned_games = match &self.system {
+            Some(SystemState::Loaded { pinned_games, .. }) => Some(pinned_games),
+            _ => None,
+        };
         let (muted, fg, hairline, hover) = (
             muted_color(cx),
             cx.theme().foreground,
@@ -566,7 +620,19 @@ impl WineManagerView {
         );
         if !collapsed {
             for (ix, w) in list.into_iter().enumerate() {
-                grp = grp.child(self.render_detected_row(origin, ix, w, default_bin, ix == 0, cx));
+                let pinned = pinned_games
+                    .and_then(|map| map.get(&w.bin))
+                    .cloned()
+                    .unwrap_or_default();
+                grp = grp.child(self.render_detected_row(
+                    origin,
+                    ix,
+                    w,
+                    default_bin,
+                    pinned,
+                    ix == 0,
+                    cx,
+                ));
             }
         }
         grp.into_any_element()

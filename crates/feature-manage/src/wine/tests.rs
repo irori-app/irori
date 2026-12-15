@@ -4,6 +4,7 @@
 //! popover bounds, Prefixes `+N` overflow & Trash modal, and Remove/Rollback
 //! confirmation dialogs.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -20,7 +21,8 @@ use irori_ui::{Route, models};
 
 use super::installed::WineOrigin;
 use super::prefixes::PrefixState;
-use super::{SystemState, WineManagerView, WineTab};
+use super::sources::source_maintainer;
+use super::{SystemState, WineManagerView, WineTab, pinned_games_for_release};
 use crate::ui_tests::{setup, write_settings_lock};
 
 fn click(vcx: &mut VisualTestContext, selector: &'static str) {
@@ -98,6 +100,32 @@ fn wine_tabs_step_forward_and_backward_with_wraparound() {
     assert_eq!(WineTab::Prefixes.stepped(-1), WineTab::Builds);
 }
 
+#[test]
+fn pinned_games_match_release_install_dir_and_all_sources_have_maintainers() {
+    for &kind in &ReleaseKind::ALL {
+        assert!(
+            !source_maintainer(kind).is_empty(),
+            "{kind:?} missing maintainer"
+        );
+    }
+    let rel = fake_managed("GE-Proton-latest");
+    let mut pinned = HashMap::new();
+    pinned.insert(
+        "/tmp/irori-test/GE-Proton-latest/proton".to_string(),
+        vec![
+            (GameId::new(Runner::Gog, "2"), "Elden Ring".into()),
+            (GameId::new(Runner::Gog, "1"), "Cyberpunk 2077".into()),
+        ],
+    );
+    pinned.insert(
+        "/usr/bin/wine".to_string(),
+        vec![(GameId::new(Runner::Gog, "3"), "Hades II".into())],
+    );
+    let matched = pinned_games_for_release(&rel, &pinned);
+    let titles: Vec<&str> = matched.iter().map(|(_, t)| t.as_str()).collect();
+    assert_eq!(titles, ["Cyberpunk 2077", "Elden Ring"]);
+}
+
 #[gpui_kit::test]
 fn narrow_more_sources_popover_folds_secondary_and_stays_in_bounds(cx: &mut TestAppContext) {
     let available = ReleaseKind::available();
@@ -121,8 +149,29 @@ fn narrow_more_sources_popover_folds_secondary_and_stays_in_bounds(cx: &mut Test
     let mut vcx = VisualTestContext::from_window(handle, cx);
     draw(&mut vcx);
 
-    click(&mut vcx, "wine-pane-download");
+    // Narrow mode renders a single adaptive CapsuleTabs bar (Installed | Download | Prefixes | Options)
+    // and hides the Default strip while viewing Download.
+    assert!(vcx.debug_bounds("wine-tab-builds").is_none());
+    assert!(vcx.debug_bounds("wine-pane-installed").is_some());
+    assert!(vcx.debug_bounds("wine-controls").is_some());
+
+    // NextTab / PrevTab step through all 4 slots cleanly in narrow mode.
+    vcx.update(|window, cx| window.focus(&_view.focus_handle(cx), cx));
     draw(&mut vcx);
+    vcx.update(|window, cx| window.dispatch_action(Box::new(NextTab), cx));
+    draw(&mut vcx);
+    assert!(vcx.debug_bounds("wine-catalog-pane").is_some());
+    assert!(
+        vcx.debug_bounds("wine-controls").is_none(),
+        "narrow Download tab hides the Default build bar"
+    );
+    vcx.update(|window, cx| window.dispatch_action(Box::new(NextTab), cx));
+    draw(&mut vcx);
+    assert!(vcx.debug_bounds("wine-prefixes-content").is_some());
+    vcx.update(|window, cx| window.dispatch_action(Box::new(PrevTab), cx));
+    draw(&mut vcx);
+    assert!(vcx.debug_bounds("wine-catalog-pane").is_some());
+
     click(&mut vcx, "wine-more-builds");
     draw(&mut vcx);
 
@@ -308,11 +357,17 @@ fn installed_pane_progressive_disclosure_for_origins_and_search(cx: &mut TestApp
                 managed: vec![fake_managed("GE-Proton10-4"), fake_managed("GE-Proton10-3")],
                 detected: Vec::new(),
                 all_installs: Vec::new(),
+                pinned_games: HashMap::from([(
+                    "/tmp/irori-test/GE-Proton10-4/proton".into(),
+                    vec![(GameId::new(Runner::Gog, "1"), "Cyberpunk 2077".into())],
+                )]),
             });
             cx.notify();
         });
     });
     draw(&mut vcx);
+    assert!(vcx.debug_bounds("wine-pinned-GE-Proton10-4").is_some());
+    assert!(vcx.debug_bounds("wine-pinned-GE-Proton10-3").is_none());
     assert!(vcx.debug_bounds("wine-origin-all").is_none());
     assert!(vcx.debug_bounds("toggle-installed-search").is_some());
     assert!(vcx.debug_bounds("wine-installed-search-box").is_none());
@@ -361,6 +416,7 @@ fn installed_pane_progressive_disclosure_for_origins_and_search(cx: &mut TestApp
                     vec![fake_detected("System Wine", "/usr/bin/wine")],
                 )],
                 all_installs: Vec::new(),
+                pinned_games: HashMap::new(),
             });
             cx.notify();
         });

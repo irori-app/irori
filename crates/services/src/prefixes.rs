@@ -9,10 +9,10 @@
 //! in a browser, or through Steam (whose Proton prefixes are Steam's) use
 //! none. Listing reads folder names only; sizes stay with Settings → Storage.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-use irori_core::settings::AppSettings;
+use irori_core::settings::{AppSettings, GameSettingsOverrides};
 use irori_core::{GameId, HostPlatform, InstallPlatform, Paths, Runner};
 
 use crate::Backend;
@@ -130,11 +130,69 @@ pub(crate) fn uses_prefix(runner: Runner, platform: InstallPlatform, browser: bo
         && HostPlatform::current().needs_wine(platform)
 }
 
+/// Extract the pinned Wine/Proton binary path from a game's overrides when
+/// `wineVersion` is explicitly overridden with a non-empty `bin`.
+fn pinned_wine_bin(overrides: &GameSettingsOverrides) -> Option<String> {
+    overrides
+        .0
+        .get("wineVersion")
+        .and_then(|v| v.get("bin"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+/// Group installed games by their pinned Wine/Proton binary path, sorted
+/// alphabetically within each bucket.
+fn group_pinned_games(
+    items: impl IntoIterator<Item = (String, GameId, String)>,
+) -> HashMap<String, Vec<(GameId, String)>> {
+    let mut by_bin: HashMap<String, Vec<(GameId, String)>> = HashMap::new();
+    for (bin, id, title) in items {
+        let bucket = by_bin.entry(bin).or_default();
+        if !bucket.iter().any(|(existing, _)| existing == &id) {
+            bucket.push((id, title));
+        }
+    }
+    for games in by_bin.values_mut() {
+        irori_core::util::sort_by_key(games, |(_, title)| title.to_lowercase());
+    }
+    by_bin
+}
+
 impl Backend {
     /// Installed Wine / Proton compatibility tools visible to this host.
     pub async fn wine_installations(&self) -> Vec<irori_core::settings::WineInstallation> {
         let app = self.settings.app();
         irori_runtime::wine_installations(&app).await
+    }
+
+    /// Installed non-DLC games explicitly pinned to a specific Wine or Proton
+    /// binary via per-game `wineVersion` overrides, keyed by `bin` path.
+    pub async fn wine_pinned_games(&self) -> HashMap<String, Vec<(GameId, String)>> {
+        let settings = self.settings.clone();
+        let games: Vec<(GameId, String)> = self
+            .library()
+            .all_games()
+            .filter(|g| !g.is_dlc && g.is_installed)
+            .filter(|game| {
+                let platform = game
+                    .installed_platform()
+                    .unwrap_or(InstallPlatform::Windows);
+                uses_prefix(game.runner(), platform, game.browser_url.is_some())
+            })
+            .map(|g| (g.id(), g.title.clone()))
+            .collect();
+        irori_core::task::spawn_blocking(move || {
+            let pinned = games.into_iter().filter_map(|(id, title)| {
+                let bin = pinned_wine_bin(&settings.overrides(&id))?;
+                Some((bin, id, title))
+            });
+            group_pinned_games(pinned)
+        })
+        .await
+        .unwrap_or_default()
     }
 
     /// Every Wine prefix on this computer with the installed games that use
@@ -320,5 +378,47 @@ mod tests {
             uses_prefix(Runner::Gog, InstallPlatform::Windows, false),
             !cfg!(windows)
         );
+    }
+
+    #[test]
+    fn pinned_games_extract_overrides_and_sort_alphabetically() {
+        let empty = GameSettingsOverrides::default();
+        assert_eq!(pinned_wine_bin(&empty), None);
+
+        let blank: GameSettingsOverrides =
+            serde_json::from_str(r#"{"wineVersion":{"bin":"   ","name":"Default"}}"#).unwrap();
+        assert_eq!(pinned_wine_bin(&blank), None);
+
+        let pinned: GameSettingsOverrides = serde_json::from_str(
+            r#"{"wineVersion":{"bin":"/tools/GE-Proton-latest/proton","name":"GE-Proton-latest"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            pinned_wine_bin(&pinned).as_deref(),
+            Some("/tools/GE-Proton-latest/proton")
+        );
+
+        let grouped = group_pinned_games([
+            (
+                "/tools/GE-Proton-latest/proton".into(),
+                id("elden"),
+                "Elden Ring".into(),
+            ),
+            (
+                "/tools/GE-Proton-latest/proton".into(),
+                id("cp77"),
+                "Cyberpunk 2077".into(),
+            ),
+            (
+                "/tools/GE-Proton-latest/proton".into(),
+                id("cp77"),
+                "Cyberpunk 2077".into(),
+            ),
+            ("/usr/bin/wine".into(), id("hades"), "Hades II".into()),
+        ]);
+        let ge = grouped.get("/tools/GE-Proton-latest/proton").unwrap();
+        let titles: Vec<&str> = ge.iter().map(|(_, t)| t.as_str()).collect();
+        assert_eq!(titles, ["Cyberpunk 2077", "Elden Ring"]);
+        assert_eq!(grouped.get("/usr/bin/wine").unwrap().len(), 1);
     }
 }
