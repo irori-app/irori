@@ -211,6 +211,39 @@ fn reads_the_macos_volume_settings() {
         None
     );
     assert_eq!(parse_volume_settings(""), None);
+    assert_eq!(
+        parse_input_volume("output volume:44, input volume:50, output muted:false"),
+        Some(50)
+    );
+    assert_eq!(
+        parse_input_volume("output volume:44, input volume:missing value"),
+        None
+    );
+}
+
+#[test]
+fn lists_microphones_without_the_outputs_monitors() {
+    let json = r#"[
+        {"index": 1, "name": "alsa_output.pci.analog-stereo.monitor",
+         "description": "Monitor of Built-in Audio", "monitor_of_sink": "alsa_output.pci.analog-stereo"},
+        {"index": 2, "name": "alsa_input.pci.analog-stereo",
+         "description": "Built-in Audio Analog Stereo", "monitor_of_sink": "n/a"},
+        {"index": 3, "name": "bluez_input.AA_BB", "description": "Headset",
+         "properties": {"device.class": "sound"}},
+        {"index": 4, "name": "easyeffects_sink_monitor", "description": "Effects",
+         "properties": {"device.class": "monitor"}}
+    ]"#;
+    let mics = parse_sources_json(json, "bluez_input.AA_BB\n").unwrap();
+    let ids: Vec<&str> = mics.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, ["alsa_input.pci.analog-stereo", "bluez_input.AA_BB"]);
+    assert!(mics[1].current && !mics[0].current);
+    assert_eq!(mics[0].name, "Built-in Audio Analog Stereo");
+    assert!(parse_sources_json("Source #1", "x").is_none());
+    let short = "1\talsa_output.pci.monitor\tPipeWire\ts16le\tIDLE\n\
+2\talsa_input.pci\tPipeWire\ts16le\tRUNNING\n";
+    let mics = parse_sources_short(short, "alsa_input.pci");
+    assert_eq!(mics.len(), 1);
+    assert!(mics[0].current);
 }
 
 #[test]
@@ -247,7 +280,6 @@ fn backfills_pipewire_native_client_pids_when_sink_input_omits_pid() {
     attach_client_pids(&mut inputs, &clients);
     assert_eq!(inputs[0].pids, vec![1857852]);
 
-    // Text fallback parses Client # and merges identically.
     let clients_text = "Client #59601\n\tProperties:\n\t\tpipewire.sec.pid = \"1857852\"\n";
     assert_eq!(
         parse_clients_text(clients_text).get(&59601),

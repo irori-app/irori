@@ -85,27 +85,58 @@ async fn streams_of(game: &GameProcess) -> Result<Vec<SinkInput>> {
     Ok(out)
 }
 
-async fn system() -> Result<Volume> {
-    let volume = pactl(&["get-sink-volume", "@DEFAULT_SINK@"]).await?;
-    let mute = pactl(&["get-sink-mute", "@DEFAULT_SINK@"]).await?;
+/// The default output (`sink`) or microphone (`source`).
+#[derive(Clone, Copy)]
+enum Device {
+    Sink,
+    Source,
+}
+
+impl Device {
+    fn name(self) -> &'static str {
+        match self {
+            Device::Sink => "@DEFAULT_SINK@",
+            Device::Source => "@DEFAULT_SOURCE@",
+        }
+    }
+
+    /// `pactl`'s command for `action` (`get-…-volume`, `set-…-mute`).
+    fn command(self, action: &str, what: &str) -> String {
+        let kind = match self {
+            Device::Sink => "sink",
+            Device::Source => "source",
+        };
+        format!("{action}-{kind}-{what}")
+    }
+}
+
+async fn level(device: Device) -> Result<Volume> {
+    let volume = pactl(&[&device.command("get", "volume"), device.name()]).await?;
+    let mute = pactl(&[&device.command("get", "mute"), device.name()]).await?;
     Ok(Volume {
+        // The text format is the same for sinks and sources.
         percent: parse_sink_volume(&volume).context("Could not read the volume")?,
         muted: parse_mute(&mute).unwrap_or(false),
     })
 }
 
-async fn change_system(change: Change) -> Result<()> {
+async fn system() -> Result<Volume> {
+    level(Device::Sink).await
+}
+
+async fn change_level(device: Device, change: Change) -> Result<()> {
+    let name = device.name();
     match change {
         Change::Step(step) => {
-            let now = system().await?;
+            let now = level(device).await?;
             let next = format!("{}%", stepped(now.percent, step));
-            pactl(&["set-sink-volume", "@DEFAULT_SINK@", &next]).await?;
+            pactl(&[&device.command("set", "volume"), name, &next]).await?;
             if now.muted {
-                pactl(&["set-sink-mute", "@DEFAULT_SINK@", "0"]).await?;
+                pactl(&[&device.command("set", "mute"), name, "0"]).await?;
             }
         }
         Change::ToggleMute => {
-            pactl(&["set-sink-mute", "@DEFAULT_SINK@", "toggle"]).await?;
+            pactl(&[&device.command("set", "mute"), name, "toggle"]).await?;
         }
     }
     Ok(())
@@ -113,6 +144,8 @@ async fn change_system(change: Change) -> Result<()> {
 
 pub(super) async fn audio(game: Option<GameProcess>) -> Result<GameAudio> {
     let system = system().await;
+    // No microphone is no error: many computers have none.
+    let microphone = level(Device::Source).await.ok();
     let streams = match game.as_ref() {
         Some(game) => streams_of(game).await.unwrap_or_default(),
         None => Vec::new(),
@@ -124,6 +157,7 @@ pub(super) async fn audio(game: Option<GameProcess>) -> Result<GameAudio> {
     Ok(GameAudio {
         system: system.ok(),
         game: combined(&refs),
+        microphone,
     })
 }
 
@@ -133,7 +167,8 @@ pub(super) async fn change(
     change: Change,
 ) -> Result<()> {
     match target {
-        VolumeTarget::System => change_system(change).await?,
+        VolumeTarget::System => change_level(Device::Sink, change).await?,
+        VolumeTarget::Microphone => change_level(Device::Source, change).await?,
         VolumeTarget::Game => {
             let game = game.as_ref().context("The game isn't running")?;
             let streams = streams_of(game).await?;
@@ -187,5 +222,24 @@ pub(super) async fn set_output(game: Option<GameProcess>, id: String) -> Result<
             }
         }
     }
+    Ok(())
+}
+
+pub(super) async fn inputs() -> Result<Vec<AudioOutput>> {
+    let default = pactl(&["get-default-source"]).await.unwrap_or_default();
+    if let Ok(text) = pactl(&["-f", "json", "list", "sources"]).await
+        && let Some(inputs) = parse_sources_json(&text, &default)
+    {
+        return Ok(inputs);
+    }
+    Ok(parse_sources_short(
+        &pactl(&["list", "sources", "short"]).await?,
+        &default,
+    ))
+}
+
+pub(super) async fn set_input(id: String) -> Result<()> {
+    // Recording streams follow the default source unless they chose one.
+    pactl(&["set-default-source", &id]).await?;
     Ok(())
 }
