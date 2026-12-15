@@ -40,6 +40,9 @@ pub(crate) struct Record {
     /// Mods were applied for the session; they come out when it ends.
     #[serde(default)]
     pub mods: bool,
+    /// Started via Windows UAC elevation.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub elevated: bool,
 }
 
 /// Every read and write of the file, so two sessions ending at once never
@@ -212,6 +215,7 @@ impl Backend {
                 watch: None,
                 sandbox: None,
                 sandbox_job: None,
+                elevated: record.elevated,
                 handoff,
                 wine_prefix: None,
                 background: Default::default(),

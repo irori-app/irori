@@ -122,7 +122,8 @@ impl FolderWatcher {
                 .iter()
                 .map(|a| a.to_string_lossy().into_owned())
                 .collect();
-            irori_core::process::runs_from(&self.folder, p.exe(), &cmd)
+            let exe = irori_core::process::resolve_process_exe(p.pid().as_u32(), p.exe());
+            irori_core::process::runs_from(&self.folder, exe.as_deref(), &cmd)
         })
     }
 
@@ -454,13 +455,35 @@ pub(crate) struct FollowOutcome {
     pub started: bool,
 }
 
+/// Async process handle awaited by [`follow_with_start`].
+pub(crate) trait WaitableChild {
+    /// Non-blocking exit check: `Some(exit_status)` once exited, `None` while running.
+    fn try_wait_exit(&mut self) -> Option<Option<ExitStatus>>;
+    /// Cancel-safe wait until the process exits.
+    fn wait_exit(&mut self) -> impl std::future::Future<Output = Option<ExitStatus>> + Send;
+}
+
+impl WaitableChild for Child {
+    fn try_wait_exit(&mut self) -> Option<Option<ExitStatus>> {
+        match self.try_wait() {
+            Ok(Some(status)) => Some(Some(status)),
+            Ok(None) => None,
+            Err(_) => Some(None),
+        }
+    }
+
+    async fn wait_exit(&mut self) -> Option<ExitStatus> {
+        self.wait().await.ok()
+    }
+}
+
 /// Wait for the followed game to end: once `probe` saw it and no longer
 /// does, or (when it never shows up) once the launcher exits or the grace
 /// period passes. Invokes `on_started` once when `started_probe` (or `probe`
 /// when `None`) first observes the game process. If `cancel` fires before the
 /// game starts, stops waiting immediately.
-pub(crate) async fn follow_with_start(
-    child: &mut Child,
+pub(crate) async fn follow_with_start<C: WaitableChild>(
+    child: &mut C,
     probe: Probe,
     started_probe: Option<Probe>,
     wait: Option<WaitFn>,
@@ -481,13 +504,13 @@ pub(crate) async fn follow_with_start(
                 .await
                 .unwrap_or(false);
             if launcher.is_none()
-                && let Ok(Some(status)) = child.try_wait()
+                && let Some(status) = child.try_wait_exit()
             {
-                launcher = Some(Some(status));
+                launcher = Some(status);
             }
             if !waited {
                 tokio::select! {
-                    status = child.wait(), if launcher.is_none() => launcher = Some(status.ok()),
+                    status = child.wait_exit(), if launcher.is_none() => launcher = Some(status),
                     _ = tokio::time::sleep(POLL) => {}
                 }
             }
@@ -503,13 +526,13 @@ pub(crate) async fn follow_with_start(
                                 started: false,
                             };
                         }
-                        status = child.wait(), if launcher.is_none() => launcher = Some(status.ok()),
+                        status = child.wait_exit(), if launcher.is_none() => launcher = Some(status),
                         _ = tokio::time::sleep(poll) => {}
                     }
                 }
                 _ => {
                     tokio::select! {
-                        status = child.wait(), if launcher.is_none() => launcher = Some(status.ok()),
+                        status = child.wait_exit(), if launcher.is_none() => launcher = Some(status),
                         _ = tokio::time::sleep(poll) => {}
                     }
                 }
@@ -542,9 +565,9 @@ pub(crate) async fn follow_with_start(
         }
         if seen {
             if launcher.is_none()
-                && let Ok(Some(status)) = child.try_wait()
+                && let Some(status) = child.try_wait_exit()
             {
-                launcher = Some(Some(status));
+                launcher = Some(status);
             }
             return FollowOutcome {
                 exit: launcher.flatten(),
@@ -653,6 +676,58 @@ mod tests {
         .await;
         assert!(!outcome.started);
         assert!(!callback_fired.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn follow_with_start_supports_oneshot_waitable_child() {
+        use super::{ExitStatus, WaitableChild};
+        struct OneshotChild {
+            rx: Option<tokio::sync::oneshot::Receiver<Option<ExitStatus>>>,
+            cached: Option<Option<ExitStatus>>,
+        }
+        impl WaitableChild for OneshotChild {
+            fn try_wait_exit(&mut self) -> Option<Option<ExitStatus>> {
+                if let Some(s) = self.cached {
+                    return Some(s);
+                }
+                let rx = self.rx.as_mut()?;
+                match rx.try_recv() {
+                    Ok(s) => {
+                        self.rx = None;
+                        self.cached = Some(s);
+                        Some(s)
+                    }
+                    Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
+                        self.rx = None;
+                        self.cached = Some(None);
+                        Some(None)
+                    }
+                    Err(tokio::sync::oneshot::error::TryRecvError::Empty) => None,
+                }
+            }
+            async fn wait_exit(&mut self) -> Option<ExitStatus> {
+                if let Some(s) = self.cached {
+                    return s;
+                }
+                let rx = self.rx.as_mut()?;
+                let s = rx.await.ok().flatten();
+                self.rx = None;
+                self.cached = Some(s);
+                s
+            }
+        }
+
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let mut child = OneshotChild {
+            rx: Some(rx),
+            cached: None,
+        };
+        let _ = tx.send(None);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let c = calls.clone();
+        let probe: super::Probe = Arc::new(move || c.fetch_add(1, Ordering::SeqCst) == 0);
+        let outcome = follow_with_start(&mut child, probe, None, None, None, None).await;
+        assert!(outcome.started);
     }
 
     fn proc(pid: u32, parent: u32, start: u64) -> Proc {

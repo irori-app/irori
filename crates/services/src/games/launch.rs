@@ -18,9 +18,7 @@ use crate::Backend;
 use crate::inhibit::Inhibitor;
 
 use super::log::{append_log, run_script, write_log_header};
-use super::sandbox_spawn::{
-    LaunchedChild, SpawnedGame, cleanup_firewall, preflight_windows_sandbox, spawn_game,
-};
+use super::sandbox_spawn::{SpawnedGame, cleanup_firewall, preflight_windows_sandbox, spawn_game};
 use super::{
     LAUNCH_CANCEL_GRACE, LaunchParams, RunningGame, SessionEnd, check_launch, failed_start,
     launch_sandbox, launch_steam_runtime, launch_step, propagate_env_remove,
@@ -430,6 +428,7 @@ impl Backend {
             mut child,
             sandbox_job,
             firewall: windows_sandbox_firewall,
+            elevated,
         } = match spawn_game(
             self,
             id,
@@ -467,7 +466,8 @@ impl Backend {
         // A game another program owns is followed through it below. A browser
         // opened through `xdg-open` may start the user's whole browser, which
         // is no game's to keep.
-        let handoff = (plan.watch.is_none()
+        let handoff = (pid != 0
+            && plan.watch.is_none()
             && id.runner != irori_core::Runner::Launchers
             && target.platform != InstallPlatform::Browser)
             .then(|| crate::follow::Handoff::new(pid));
@@ -484,6 +484,7 @@ impl Backend {
                 watch: plan.watch.clone(),
                 sandbox,
                 sandbox_job,
+                elevated,
                 handoff: handoff.clone(),
                 wine_prefix: None,
                 background: Default::default(),
@@ -491,7 +492,7 @@ impl Backend {
         );
         // For client-owned launches (such as Steam starting silently), keep
         // `Launching` until the game's watch observes an actual game process.
-        let defer_playing = plan.watch.is_some() && matches!(child, LaunchedChild::Regular(_));
+        let defer_playing = plan.watch.is_some() && child.is_watchable();
         let launch_guard = if defer_playing {
             Some(guard)
         } else {
@@ -501,7 +502,7 @@ impl Backend {
         // Kept on disk, so an Irori that closes or crashes before the game
         // ends follows it again when it starts. A game another program owns
         // is that program's to follow, and a browser is no game's.
-        if plan.watch.is_none() && target.platform != InstallPlatform::Browser {
+        if pid != 0 && plan.watch.is_none() && target.platform != InstallPlatform::Browser {
             let process_start = self
                 .spawn_blocking(move || crate::running::process_start(pid))
                 .await
@@ -518,6 +519,7 @@ impl Backend {
                 process_start,
                 folder,
                 mods,
+                elevated,
             });
         }
         // Recording starts before the status says "playing", so whatever

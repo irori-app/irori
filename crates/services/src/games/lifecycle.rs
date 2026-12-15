@@ -10,7 +10,7 @@ use irori_core::{
 };
 use serde_json::Value;
 
-use super::stop_handoff;
+use super::{stop_elevated_game, stop_handoff};
 use crate::Backend;
 
 impl Backend {
@@ -57,7 +57,7 @@ impl Backend {
 
     /// Stop a running game and everything in its prefix.
     pub async fn stop(&self, id: &GameId) -> Result<()> {
-        let (pid, watch, handoff, wine_prefix, sandbox_job) = self
+        let (pid, watch, handoff, wine_prefix, sandbox_job, elevated) = self
             .running
             .lock()
             .get_mut(id)
@@ -69,16 +69,21 @@ impl Backend {
                     r.handoff.clone(),
                     r.wine_prefix.clone(),
                     r.sandbox_job.clone(),
+                    r.elevated,
                 )
             })
             .unwrap_or_default();
         if let Some(job) = &sandbox_job {
             job.terminate();
         }
-        if let Some(pid) = pid {
-            process::kill_group(pid, false);
+        if elevated {
+            stop_elevated_game(pid, handoff.clone()).await;
+        } else {
+            if let Some(pid) = pid.filter(|&p| p != 0) {
+                process::kill_group(pid, false);
+            }
+            stop_handoff(handoff.clone(), false).await;
         }
-        stop_handoff(handoff.clone(), false).await;
         if let Some(watch) = &watch {
             let w = watch.clone();
             let _ = irori_core::task::spawn_blocking(move || w.stop(false)).await;
@@ -95,7 +100,7 @@ impl Backend {
             let app = self.settings.app();
             let _ = irori_runtime::kill_game_prefix(&app, &self.settings.game(id), &game).await;
         }
-        if let Some(pid) = pid {
+        if !elevated && let Some(pid) = pid.filter(|&p| p != 0) {
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
             if self.is_running(id) {
                 process::kill_group(pid, true);

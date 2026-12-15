@@ -56,7 +56,8 @@ impl XboxWatch {
             .iter()
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
-        process::runs_from(&self.folder, p.exe(), &cmd)
+        let exe = process::resolve_process_exe(p.pid().as_u32(), p.exe());
+        process::runs_from(&self.folder, exe.as_deref(), &cmd)
     }
 }
 

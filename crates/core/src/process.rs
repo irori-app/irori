@@ -4,6 +4,7 @@
 mod run;
 pub use run::{run, run_with_timeout};
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -742,6 +743,98 @@ pub fn runs_from(folder: &str, exe: Option<&Path>, cmd: &[String]) -> bool {
         s.contains(&folder) || (!tail.is_empty() && s.contains(tail))
     };
     exe.is_some_and(|e| hit(&e.to_string_lossy())) || cmd.iter().any(|a| hit(a))
+}
+
+/// Full executable path of `pid` on Windows via `PROCESS_QUERY_LIMITED_INFORMATION`
+/// and `QueryFullProcessImageNameW`. Works for elevated processes when the caller
+/// is not elevated, where `sysinfo` (`GetModuleFileNameExW`) returns an empty path.
+#[cfg(windows)]
+pub fn process_exe_path(pid: u32) -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt as _;
+
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, ERROR_INSUFFICIENT_BUFFER, GetLastError, HANDLE,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    };
+
+    struct HandleGuard(HANDLE);
+    impl Drop for HandleGuard {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                // SAFETY: `self.0` is an open process handle returned by `OpenProcess`.
+                unsafe { CloseHandle(self.0) };
+            }
+        }
+    }
+
+    if pid == 0 {
+        return None;
+    }
+    // SAFETY: `OpenProcess` is safe to call for any PID; null indicates failure.
+    let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if raw.is_null() {
+        return None;
+    }
+    let handle = HandleGuard(raw);
+
+    let mut stack_buf = [0u16; 512];
+    let mut len = stack_buf.len() as u32;
+    // SAFETY: `handle.0` is a valid process handle and `stack_buf` has `len` writable elements.
+    if unsafe { QueryFullProcessImageNameW(handle.0, 0, stack_buf.as_mut_ptr(), &mut len) } != 0 {
+        return (len > 0).then(|| PathBuf::from(OsString::from_wide(&stack_buf[..len as usize])));
+    }
+    // SAFETY: reads the error code of the immediately preceding `QueryFullProcessImageNameW` call.
+    if unsafe { GetLastError() } != ERROR_INSUFFICIENT_BUFFER {
+        return None;
+    }
+
+    let mut capacity = 1024usize;
+    while capacity <= 32_768 {
+        let mut heap_buf = vec![0u16; capacity];
+        let mut heap_len = heap_buf.len() as u32;
+        // SAFETY: `handle.0` is a valid process handle and `heap_buf` has `heap_len` writable elements.
+        if unsafe { QueryFullProcessImageNameW(handle.0, 0, heap_buf.as_mut_ptr(), &mut heap_len) }
+            != 0
+        {
+            return (heap_len > 0)
+                .then(|| PathBuf::from(OsString::from_wide(&heap_buf[..heap_len as usize])));
+        }
+        // SAFETY: reads the error code of the immediately preceding `QueryFullProcessImageNameW` call.
+        if unsafe { GetLastError() } != ERROR_INSUFFICIENT_BUFFER {
+            return None;
+        }
+        capacity *= 2;
+    }
+    None
+}
+
+/// Full executable path of `pid` on Windows; always `None` on other platforms.
+#[cfg(not(windows))]
+pub fn process_exe_path(_pid: u32) -> Option<PathBuf> {
+    None
+}
+
+/// Return `sysinfo_exe` when non-empty, otherwise fall back to [`process_exe_path`]
+/// on Windows so watchers can still detect elevated game processes from a
+/// standard-user Irori.
+pub fn resolve_process_exe<'a>(pid: u32, sysinfo_exe: Option<&'a Path>) -> Option<Cow<'a, Path>> {
+    resolve_process_exe_with(sysinfo_exe, || process_exe_path(pid))
+}
+
+fn resolve_process_exe_with<'a>(
+    sysinfo_exe: Option<&'a Path>,
+    fallback: impl FnOnce() -> Option<PathBuf>,
+) -> Option<Cow<'a, Path>> {
+    if let Some(path) = sysinfo_exe
+        && !path.as_os_str().is_empty()
+    {
+        return Some(Cow::Borrowed(path));
+    }
+    fallback()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(Cow::Owned)
 }
 
 /// Start a long-lived process (a game) without piping its output through

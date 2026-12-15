@@ -3,7 +3,8 @@ use super::lifecycle::{remove_prefix_dir, titles_in_prefix};
 use super::move_install::copy_dir;
 use super::move_install::{Moved, holds_files, move_dir};
 use super::windows_elevate::{
-    ERROR_ELEVATION_REQUIRED, format_shell_execute_parameters, is_elevation_required,
+    ERROR_ELEVATION_REQUIRED, elevation_log_note, format_shell_execute_parameters,
+    format_taskkill_parameters, is_elevation_required, shell_execute_show_cmd,
 };
 use super::*;
 
@@ -97,10 +98,11 @@ mod platform_tests {
 mod launch_tests {
     use super::sandbox_spawn::detect_external_launcher_on;
     use super::{
-        ERROR_ELEVATION_REQUIRED, failed_start, format_shell_execute_parameters,
-        is_elevation_required, launch_sandbox, launch_steam_runtime, propagate_env_remove,
+        ERROR_ELEVATION_REQUIRED, elevation_log_note, failed_start,
+        format_shell_execute_parameters, format_taskkill_parameters, is_elevation_required,
+        launch_sandbox, launch_steam_runtime, propagate_env_remove, shell_execute_show_cmd,
     };
-    use irori_core::process::CommandSpec;
+    use irori_core::process::{CommandSpec, ConsoleWindow};
     use irori_core::{InstallPlatform, Runner, SandboxSettings};
     use std::process::ExitStatus;
 
@@ -467,6 +469,46 @@ mod launch_tests {
         assert_eq!(
             format_shell_execute_parameters(&msi),
             r#"/i "C:\My Folder\game.msi" /qn /norestart "INSTALLDIR=C:\Games\My Game" """#
+        );
+    }
+
+    #[test]
+    fn elevation_log_note_lists_env_names_without_values() {
+        let plain = CommandSpec::new(r"C:\Games\game.exe");
+        let plain_note = elevation_log_note(&plain);
+        assert!(plain_note.contains("Win32 error 740"));
+        assert!(!plain_note.contains("skipped variables"));
+
+        let with_env = CommandSpec::new(r"C:\Games\game.exe")
+            .env("AMAZON_GAMES_FUEL_ENTITLEMENT_ID", "super-secret-value")
+            .env("CUSTOM_FLAG", "1")
+            .env_remove("MANGOHUD")
+            .env_remove("CUSTOM_FLAG");
+        let env_note = elevation_log_note(&with_env);
+        assert!(env_note.contains("AMAZON_GAMES_FUEL_ENTITLEMENT_ID"));
+        assert!(env_note.contains("CUSTOM_FLAG"));
+        assert!(env_note.contains("MANGOHUD"));
+        assert!(!env_note.contains("super-secret-value"));
+    }
+
+    #[test]
+    fn shell_execute_show_cmd_maps_console_window() {
+        assert_eq!(shell_execute_show_cmd(ConsoleWindow::Hidden), 0);
+        assert_eq!(shell_execute_show_cmd(ConsoleWindow::Shown), 1);
+        assert_eq!(shell_execute_show_cmd(ConsoleWindow::Auto), 1);
+    }
+
+    #[test]
+    fn formats_elevated_taskkill_parameters_deduping_and_skipping_zero() {
+        assert_eq!(format_taskkill_parameters(&[], true), None);
+        assert_eq!(format_taskkill_parameters(&[0, 0], true), None);
+        assert_eq!(
+            format_taskkill_parameters(&[1234, 0, 5678, 1234], true).as_deref(),
+            Some("/T /F /PID 1234 /PID 5678")
+        );
+        assert_eq!(
+            format_taskkill_parameters(&[42], false).as_deref(),
+            Some("/T /PID 42")
         );
     }
 }
