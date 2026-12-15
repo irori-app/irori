@@ -81,12 +81,16 @@ impl OriginFilter {
     }
 }
 
-/// Which origin filter buckets are currently populated in the Installed pane.
+/// Which origin filter buckets are currently populated in the Installed pane,
+/// along with their build counts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct OriginBuckets {
     pub(crate) has_irori: bool,
     pub(crate) has_steam: bool,
     pub(crate) has_other: bool,
+    pub(crate) irori_count: usize,
+    pub(crate) steam_count: usize,
+    pub(crate) other_count: usize,
 }
 
 impl OriginBuckets {
@@ -112,21 +116,33 @@ pub(crate) fn origin_buckets(
     managed: &[Release],
     detected: &[(WineOrigin, Vec<WineInstallation>)],
 ) -> OriginBuckets {
-    let has_irori = !managed.is_empty()
-        || detected
-            .iter()
-            .any(|(origin, list)| *origin == WineOrigin::Irori && !list.is_empty());
-    let has_steam = cfg!(target_os = "linux")
-        && detected
-            .iter()
-            .any(|(origin, list)| *origin == WineOrigin::Steam && !list.is_empty());
-    let has_other = detected
+    let irori_detected: usize = detected
         .iter()
-        .any(|(origin, list)| OriginFilter::Other.matches_detected(*origin) && !list.is_empty());
+        .filter(|(origin, _)| *origin == WineOrigin::Irori)
+        .map(|(_, list)| list.len())
+        .sum();
+    let irori_count = managed.len() + irori_detected;
+    let steam_count: usize = if cfg!(target_os = "linux") {
+        detected
+            .iter()
+            .filter(|(origin, _)| *origin == WineOrigin::Steam)
+            .map(|(_, list)| list.len())
+            .sum()
+    } else {
+        0
+    };
+    let other_count: usize = detected
+        .iter()
+        .filter(|(origin, _)| OriginFilter::Other.matches_detected(*origin))
+        .map(|(_, list)| list.len())
+        .sum();
     OriginBuckets {
-        has_irori,
-        has_steam,
-        has_other,
+        has_irori: irori_count > 0,
+        has_steam: steam_count > 0,
+        has_other: other_count > 0,
+        irori_count,
+        steam_count,
+        other_count,
     }
 }
 

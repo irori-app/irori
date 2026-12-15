@@ -5,11 +5,13 @@
 
 mod catalog;
 mod data;
+mod header;
 mod installed;
 mod installed_pane;
 mod installed_rows;
 mod modals;
 mod prefixes;
+mod release_card;
 mod settings_tab;
 mod sources;
 mod ui;
@@ -19,39 +21,36 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{SelectEvent, SelectItem, SelectState};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, v_flex};
+use gpui_kit::component::v_flex;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Render, SharedString, Size,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, canvas, div, px,
+    IntoElement, ParentElement as _, Pixels, Render, SharedString, Size, Styled as _, Subscription,
+    Task, Window, canvas, px,
 };
-use irori_core::WineInstallation;
+use irori_core::{GameId, WineInstallation};
 use irori_runtime::manager::{Release, ReleaseKind};
-use irori_ui::components::{CapsuleTab, CapsuleTabs, PageHeader};
 use irori_ui::focus_zones::{NextTab, PrevTab, ZoneSlot, register_zone};
-use irori_ui::i18n::{t, t_args};
+use irori_ui::i18n::t;
 use irori_ui::models;
-use irori_ui::surface::hairline_color;
 use irori_ui::wine_installs::{WineOps, wine_ops};
 
-use crate::common::{backend_op, plain_tooltip};
+use crate::common::backend_op;
 use installed::{OriginFilter, WineOrigin};
 use settings_tab::{
     CpuLevelChoice, FolderField, cpu_level_choices, cpu_level_index, crossover_placeholder,
 };
 
 const PROGRESS_TICK: Duration = Duration::from_millis(300);
+pub(super) const SPLIT_MIN_WIDTH_REM: f32 = 58.;
 
 pub(super) fn source_label(kind: ReleaseKind) -> &'static str {
     kind.type_str()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum WineTab {
+pub(super) enum WineTab {
     Builds,
     Prefixes,
     Settings,
@@ -60,7 +59,7 @@ enum WineTab {
 impl WineTab {
     const ALL: [Self; 3] = [Self::Builds, Self::Prefixes, Self::Settings];
 
-    fn index(self) -> usize {
+    pub(super) fn index(self) -> usize {
         match self {
             Self::Builds => 0,
             Self::Prefixes => 1,
@@ -68,7 +67,7 @@ impl WineTab {
         }
     }
 
-    fn from_index(ix: usize) -> Self {
+    pub(super) fn from_index(ix: usize) -> Self {
         match ix {
             0 => Self::Builds,
             1 => Self::Prefixes,
@@ -76,7 +75,7 @@ impl WineTab {
         }
     }
 
-    fn stepped(self, delta: isize) -> Self {
+    pub(super) fn stepped(self, delta: isize) -> Self {
         let len = Self::ALL.len();
         let idx = self.index();
         let next = if delta >= 0 {
@@ -111,6 +110,7 @@ pub(super) enum SystemState {
         managed: Vec<Release>,
         detected: Vec<(WineOrigin, Vec<WineInstallation>)>,
         all_installs: Vec<WineInstallation>,
+        pinned_games: HashMap<String, Vec<(GameId, String)>>,
     },
 }
 
@@ -137,6 +137,28 @@ pub(super) fn release_is_default(release: &Release, default_bin: &str) -> bool {
                 .install_dir
                 .as_deref()
                 .is_some_and(|d| !d.is_empty() && default_bin.starts_with(d)))
+}
+
+/// Installed games explicitly pinned to `release` via per-game `wineVersion`.
+pub(super) fn pinned_games_for_release(
+    release: &Release,
+    pinned_games: &HashMap<String, Vec<(GameId, String)>>,
+) -> Vec<(GameId, String)> {
+    if pinned_games.is_empty() {
+        return Vec::new();
+    }
+    let mut out: Vec<(GameId, String)> = Vec::new();
+    for (bin, games) in pinned_games {
+        if release_is_default(release, bin) {
+            for (id, title) in games {
+                if !out.iter().any(|(existing, _)| existing == id) {
+                    out.push((id.clone(), title.clone()));
+                }
+            }
+        }
+    }
+    irori_core::util::sort_by_key(&mut out, |(_, title)| title.to_lowercase());
+    out
 }
 
 /// Unified Wine & Proton manager view: `Builds`, `Prefixes`, and `Settings`.
@@ -333,6 +355,9 @@ impl WineManagerView {
                 &models(cx).library.clone(),
                 window,
                 |this, _, window, cx| {
+                    if this.system.is_some() {
+                        this.load_system(window, cx);
+                    }
                     if this.prefixes.is_some() {
                         this.load_prefixes(window, cx);
                     }
@@ -395,7 +420,7 @@ impl WineManagerView {
         this
     }
 
-    fn select_tab(&mut self, tab: WineTab, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn select_tab(&mut self, tab: WineTab, window: &mut Window, cx: &mut Context<Self>) {
         if self.active_tab == tab {
             return;
         }
@@ -410,11 +435,6 @@ impl WineManagerView {
             self.sync_settings_controls(window, cx);
         }
         cx.notify();
-    }
-
-    fn step_tab(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
-        let next = self.active_tab.stepped(delta);
-        self.select_tab(next, window, cx);
     }
 
     pub(super) fn select_source(
@@ -449,7 +469,7 @@ impl WineManagerView {
         self.load_system(window, cx);
     }
 
-    fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.active_tab {
             WineTab::Builds => {
                 self.load_system(window, cx);
@@ -489,6 +509,13 @@ impl WineManagerView {
                 }
             }
         }));
+    }
+
+    pub(super) fn managed_disk_bytes(&self) -> u64 {
+        let Some(SystemState::Loaded { managed, .. }) = &self.system else {
+            return 0;
+        };
+        managed.iter().map(|r| r.disksize).sum()
     }
 
     pub(super) fn build_counts(&self) -> (usize, usize) {
@@ -554,88 +581,7 @@ impl Render for WineManagerView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_placeholders(window, cx);
         register_zone(ZoneSlot::Content, &self.focus_handle, window, cx);
-        let warning = cx.theme().warning;
-        let hairline = hairline_color(cx);
-        let (total_installed, _) = self.build_counts();
-        let prefix_counts = self.prefix_counts();
-
-        let unused_dot = prefix_counts.and_then(|(_, unused)| {
-            (unused > 0).then(|| {
-                let tip = if unused == 1 {
-                    t("manage.wine.prefixes.unused_one")
-                } else {
-                    t_args(
-                        "manage.wine.prefixes.unused_other",
-                        &[("count", &unused.to_string())],
-                    )
-                };
-                div()
-                    .id("wine-prefixes-unused-dot")
-                    .w_1p5()
-                    .h_1p5()
-                    .rounded_full()
-                    .bg(warning)
-                    .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
-                    .into_any_element()
-            })
-        });
-        let switcher = CapsuleTabs::new("wine-tabs")
-            .selected_index(self.active_tab.index())
-            .child(
-                CapsuleTab::new(t("manage.wine.tab.builds"))
-                    .icon(IconName::Package)
-                    .debug_selector("wine-tab-builds")
-                    .opt_badge((total_installed > 0).then(|| total_installed.to_string().into())),
-            )
-            .child(
-                CapsuleTab::new(t("manage.wine.tab.prefixes"))
-                    .icon(IconName::Folder)
-                    .debug_selector("wine-tab-prefixes")
-                    .opt_badge(
-                        prefix_counts
-                            .filter(|(total, _)| *total > 0)
-                            .map(|(total, _)| total.to_string().into()),
-                    )
-                    .opt_suffix(unused_dot),
-            )
-            .child(
-                CapsuleTab::new(t("manage.wine.tab.settings"))
-                    .icon(IconName::SlidersHorizontal)
-                    .debug_selector("wine-tab-settings"),
-            )
-            .on_click(cx.listener(|this, ix: &usize, w, cx| {
-                this.select_tab(WineTab::from_index(*ix), w, cx);
-            }));
-
-        let title = if cfg!(target_os = "macos") {
-            t("manage.wine.title_macos")
-        } else {
-            t("manage.wine.title")
-        };
-
-        let header = div()
-            .id("wine-header")
-            .debug_selector(|| "wine-header".into())
-            .flex_shrink_0()
-            .w_full()
-            .px_6()
-            .py_3()
-            .border_b_1()
-            .border_color(hairline)
-            .child(
-                PageHeader::new(title).action(switcher).action(
-                    Button::new("refresh-wine")
-                        .ghost()
-                        .small()
-                        .rounded_full()
-                        .icon(IconName::RefreshCw)
-                        .tooltip(t("manage.wine.refresh"))
-                        .accessibility_label(t("manage.wine.refresh"))
-                        .loading(self.refreshing_kind.is_some())
-                        .disabled(self.refreshing_kind.is_some())
-                        .on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx))),
-                ),
-            );
+        let header = self.render_header(window, cx);
 
         let body = match self.active_tab {
             WineTab::Builds => self.render_builds(window, cx),

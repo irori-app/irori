@@ -2475,6 +2475,7 @@ fn steam_library_dialog_keeps_cancel_button_inside_footer(cx: &mut TestAppContex
 #[gpui_kit::test]
 fn wine_manager_uses_two_tabs_and_adapts_to_ultrawide(cx: &mut TestAppContext) {
     setup(cx);
+    let _lock = write_settings_lock();
     let options = cx.update(|_| WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(
             Default::default(),

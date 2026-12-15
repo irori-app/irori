@@ -5,25 +5,86 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, div,
+    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div,
 };
-use irori_core::WineInstallation;
+use irori_core::{GameId, WineInstallation};
 use irori_runtime::manager::Release;
-use irori_ui::i18n::t;
+use irori_ui::Route;
+use irori_ui::i18n::{t, t_args};
 use irori_ui::wine_installs::{cancel_install, release_key, start_install};
 
 use super::installed::{WineOrigin, kind_label, shorten_home};
 use super::ui::{
-    PillTone, eid, ellipsis_menu, flat_list_row, muted_xs, pill, render_op, view_menu_item,
+    PillTone, eid, ellipsis_menu, flat_list_row, muted_xs, pill, pill_with_icon, render_op,
+    view_menu_item,
 };
 use super::{WineManagerView, release_is_default};
 use crate::common::plain_tooltip;
 use crate::format;
+
+fn default_pill(cx: &App) -> gpui_kit::Div {
+    pill_with_icon(
+        Icon::new(IconName::Star).xsmall().into_any_element(),
+        t("manage.wine.tag.default"),
+        PillTone::Accent,
+        cx,
+    )
+}
+
+fn pinned_games_chip(
+    id: ElementId,
+    selector: String,
+    pinned: Vec<(GameId, String)>,
+    is_default: bool,
+    cx: &App,
+) -> Option<AnyElement> {
+    if pinned.is_empty() {
+        return None;
+    }
+    let count = pinned.len();
+    let label = if count == 1 {
+        t("manage.wine.installed.pinned_one")
+    } else {
+        t_args(
+            "manage.wine.installed.pinned_other",
+            &[("count", &count.to_string())],
+        )
+    };
+    let primary = cx.theme().primary;
+    Some(
+        Button::new(id)
+            .debug_selector(move || selector.clone())
+            .outline()
+            .xsmall()
+            .rounded_full()
+            .icon(Icon::new(IconName::Pin).xsmall().text_color(primary))
+            .label(label)
+            .dropdown_menu(move |mut menu, _, _| {
+                for (game_id, title) in &pinned {
+                    let game_id = game_id.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(title.clone())
+                            .icon(IconName::Gamepad2)
+                            .on_click(move |_, _, cx| {
+                                irori_ui::navigate(Route::Game(game_id.clone()), cx)
+                            }),
+                    );
+                }
+                if is_default {
+                    menu = menu
+                        .separator()
+                        .label(t("manage.wine.installed.default_inherit_note"));
+                }
+                menu
+            })
+            .into_any_element(),
+    )
+}
 
 impl WineManagerView {
     pub(super) fn render_managed_row(
@@ -31,6 +92,7 @@ impl WineManagerView {
         release: &Release,
         default_bin: &str,
         has_rb: bool,
+        pinned: Vec<(GameId, String)>,
         first: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -70,11 +132,7 @@ impl WineManagerView {
             );
             let (ver_rb, rel_upd, rel_rem) =
                 (release.version.clone(), release.clone(), release.clone());
-            let (mrb, dir_rb_inline, dir_rb_menu) = (
-                ver_rb.clone(),
-                release.install_dir.clone(),
-                release.install_dir.clone(),
-            );
+            let dir_rb_menu = release.install_dir.clone();
             let mut bar = h_flex().gap_1().flex_shrink_0().items_center();
             if has_update {
                 bar = bar.child(
@@ -82,22 +140,11 @@ impl WineManagerView {
                         .primary()
                         .small()
                         .rounded_full()
+                        .icon(IconName::RefreshCw)
                         .label(t("manage.wine.update"))
                         .on_click(move |_, _, cx| {
                             start_install(rel_upd.clone(), false, cx);
                         }),
-                );
-            } else if has_rb {
-                bar = bar.child(
-                    Button::new(eid("go-back", &ver_rb))
-                        .outline()
-                        .small()
-                        .rounded_full()
-                        .icon(IconName::Undo2)
-                        .label(t("manage.updates.go_back"))
-                        .on_click(cx.listener(move |this, _, w, cx| {
-                            this.confirm_rollback(ver_rb.clone(), dir_rb_inline.clone(), w, cx)
-                        })),
                 );
             }
             bar.child(ellipsis_menu(
@@ -117,7 +164,7 @@ impl WineManagerView {
                     }
                     if has_rb {
                         has_items = true;
-                        let (rb, rb_dir) = (mrb.clone(), dir_rb_menu.clone());
+                        let (rb, rb_dir) = (ver_rb.clone(), dir_rb_menu.clone());
                         menu = menu.item(view_menu_item(
                             t("manage.updates.go_back"),
                             IconName::Undo2,
@@ -173,20 +220,28 @@ impl WineManagerView {
                     .truncate()
                     .child(release.version.clone()),
             )
-            .when(is_default, |h| {
-                h.child(pill(
-                    t("manage.wine.tag.default"),
-                    PillTone::Accent,
-                    true,
-                    cx,
-                ))
-            });
+            .when(is_default, |h| h.child(default_pill(cx)));
+        let pinned_chip = pinned_games_chip(
+            eid("managed-pinned", &key),
+            format!("wine-pinned-{}", release.version),
+            pinned,
+            is_default,
+            cx,
+        );
+        let meta_row = (pinned_chip.is_some() || !meta.is_empty()).then(|| {
+            h_flex()
+                .gap_1p5()
+                .flex_wrap()
+                .items_center()
+                .children(pinned_chip)
+                .when(!meta.is_empty(), |r| r.child(muted_xs(meta, cx)))
+        });
         let left = v_flex()
             .flex_1()
             .min_w_0()
-            .gap_0p5()
+            .gap_1()
             .child(head)
-            .when(!meta.is_empty(), |c| c.child(muted_xs(meta, cx)));
+            .children(meta_row);
         let sel_ver = release.version.clone();
         flat_list_row(is_default, first, cx)
             .id(eid("managed-row", &key))
@@ -205,12 +260,14 @@ impl WineManagerView {
             .into_any_element()
     }
 
+    #[allow(clippy::too_many_arguments)] // Row renderer splits origin/index/data/pinned without allocating a wrapper struct per detected install.
     pub(super) fn render_detected_row(
         &self,
         origin: WineOrigin,
         ix: usize,
         w: &WineInstallation,
         default_bin: &str,
+        pinned: Vec<(GameId, String)>,
         first: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -237,15 +294,15 @@ impl WineManagerView {
                     .truncate()
                     .child(w.name.clone()),
             )
-            .when(is_default, |h| {
-                h.child(pill(
-                    t("manage.wine.tag.default"),
-                    PillTone::Accent,
-                    true,
-                    cx,
-                ))
-            })
+            .when(is_default, |h| h.child(default_pill(cx)))
             .child(pill(kind_label(w.kind).into(), PillTone::Muted, false, cx));
+        let pinned_chip = pinned_games_chip(
+            eid("sys-pinned", format!("{origin:?}-{ix}")),
+            format!("wine-pinned-sys-{ix}"),
+            pinned,
+            is_default,
+            cx,
+        );
         let path_el = muted_xs(shorten_home(&w.bin), cx)
             .font_family(mono)
             .id(eid("sys-path", format!("{origin:?}-{ix}")))
@@ -284,7 +341,8 @@ impl WineManagerView {
                             .min_w_0()
                             .gap_0p5()
                             .child(head)
-                            .child(path_el),
+                            .child(path_el)
+                            .children(pinned_chip),
                     )
                     .child(menu),
             )

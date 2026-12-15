@@ -199,13 +199,19 @@ pub(super) fn danger_ghost_button(id: impl Into<ElementId>, cx: &App) -> Button 
 /// Borderless tonal tile (`surface_inset`) for catalog release entries.
 pub(super) fn release_tile(installed: bool, cx: &App) -> Div {
     let t = cx.theme();
+    let bg = if installed {
+        t.success
+            .opacity(if t.mode.is_dark() { 0.06 } else { 0.07 })
+    } else {
+        inset_fill(cx)
+    };
     let idle_border = if installed {
-        t.success.opacity(0.34)
+        t.success.opacity(0.32)
     } else {
         transparent_black()
     };
     let hover_border = if installed {
-        t.success.opacity(0.55)
+        t.success.opacity(0.52)
     } else {
         hairline_strong(cx)
     };
@@ -216,23 +222,26 @@ pub(super) fn release_tile(installed: bool, cx: &App) -> Div {
         .py_2p5()
         .gap_2()
         .rounded(t.radius)
-        .bg(inset_fill(cx))
+        .bg(bg)
         .border_1()
         .border_color(idle_border)
         .hover(move |s| s.border_color(hover_border))
 }
 
 /// Flat hairline-divided row inside a pane (zero card-in-card nesting).
+/// Highlighted (default) rows receive a subtle accent wash and a 3 px left bar.
 pub(super) fn flat_list_row(highlighted: bool, first: bool, cx: &App) -> Div {
     let t = cx.theme();
     let hairline = hairline_color(cx);
     let hover = hover_wash(cx);
+    let accent = t.primary;
     let bg = if highlighted {
         t.primary.opacity(0.07)
     } else {
         transparent_black()
     };
     v_flex()
+        .relative()
         .w_full()
         .min_w_0()
         .px_3p5()
@@ -241,6 +250,17 @@ pub(super) fn flat_list_row(highlighted: bool, first: bool, cx: &App) -> Div {
         .bg(bg)
         .when(!first, |d| d.border_t_1().border_color(hairline))
         .hover(move |s| s.bg(hover))
+        .when(highlighted, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left_0()
+                    .w(px(3.))
+                    .bg(accent),
+            )
+        })
 }
 
 /// Recessed uppercase section bar inside the Installed pane.
@@ -393,7 +413,7 @@ pub(super) fn wine_capsule_input(
         .cleanable(cleanable);
     h_flex()
         .w_full()
-        .h(rems(1.9))
+        .h(rems(2.0))
         .px_2p5()
         .gap_1p5()
         .items_center()
@@ -440,7 +460,7 @@ where
     };
     h_flex()
         .w_full()
-        .h(rems(1.95))
+        .h(rems(2.05))
         .px_2p5()
         .items_center()
         .rounded_full()
@@ -456,18 +476,32 @@ where
         .into_any_element()
 }
 
-/// Flat hairline-bordered tonal pane surface (`secondary` fill, zero shadow).
+/// Layout options for [`pane_shell`].
+pub(super) struct PaneSpec {
+    pub id: &'static str,
+    pub scroll: &'static str,
+    pub inner_scroll: bool,
+    /// Use a quieter recessed surface for the local `Installed` rail in split view.
+    pub recessed: bool,
+}
+
+/// Flat hairline-bordered tonal pane surface (zero shadow).
 pub(super) fn pane_shell(
-    id: &'static str,
-    scroll: &'static str,
-    inner_scroll: bool,
+    spec: PaneSpec,
     header: Div,
     pinned: Option<AnyElement>,
     body: AnyElement,
     cx: &App,
 ) -> AnyElement {
+    let PaneSpec {
+        id,
+        scroll,
+        inner_scroll,
+        recessed,
+    } = spec;
     let t = cx.theme();
     let border = hairline_color(cx);
+    let fill = if recessed { t.muted } else { t.secondary };
     let scroll_content = v_flex()
         .w_full()
         .when_some(pinned, |col, top| col.child(top))
@@ -502,7 +536,7 @@ pub(super) fn pane_shell(
         .rounded(t.radius_lg)
         .border_1()
         .border_color(border)
-        .bg(t.secondary)
+        .bg(fill)
         .overflow_hidden()
         .child(
             header
