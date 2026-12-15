@@ -212,6 +212,27 @@ fn default_choice_skips_uninstallable_lead_engine_for_new_users() {
 }
 
 #[test]
+fn default_choice_falls_back_to_installed_engine_when_saved_choice_is_missing() {
+    let _ = crate::test_root("default-choice-fallback");
+    let win = Host {
+        os: Os::Windows,
+        arch: "x86_64",
+    };
+    // Saved choice is NOT installed, while another choice for `psx` IS installed:
+    // default_choice_for_host must pick the installed one instead of demanding an install.
+    let picked = crate::default_choice_for_host("psx", Some("duckstation"), win, false, |c| {
+        c.engine == "retroarch" && c.core.as_deref() == Some("swanstation")
+    });
+    assert_eq!(
+        picked.map(|c| c.to_string()).as_deref(),
+        Some("retroarch:swanstation")
+    );
+    // When NOTHING is installed, the saved choice is still preserved.
+    let kept = crate::default_choice_for_host("psx", Some("duckstation"), win, false, |_| false);
+    assert_eq!(kept.map(|c| c.to_string()).as_deref(), Some("duckstation"));
+}
+
+#[test]
 fn recommendation_reason_and_recommended_systems_helpers() {
     let _ = crate::test_root("rec-reason");
     let parsed: crate::RecommendationReason = serde_json::from_str("\"accuracy\"").unwrap();

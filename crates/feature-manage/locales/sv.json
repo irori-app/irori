@@ -397,6 +397,7 @@
   "manage.emulators.bios.unrecognized": "BIOS hittades men kändes inte igen, det kanske inte fungerar: {files}",
   "manage.emulators.cancel": "Avbryt",
   "manage.emulators.cheevos_tooltip": "Stöder RetroAchievements",
+  "manage.emulators.clear_program": "Ta bort valt program",
   "manage.emulators.close": "Stäng",
   "manage.emulators.configure": "Konfigurera",
   "manage.emulators.configure.advanced": "Avancerat",

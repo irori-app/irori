@@ -276,7 +276,12 @@ impl PlatformDialog {
         .detach();
     }
 
-    fn pick_path(&mut self, engine: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn pick_path(
+        &mut self,
+        engine: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let is_bios = engine.is_none();
         let prompt = if is_bios {
             "manage.emulators.bios.choose"
@@ -299,15 +304,31 @@ impl PlatformDialog {
             let _ = this.update_in(cx, |this, window, cx| {
                 let b = backend(cx);
                 match engine.clone() {
-                    Some(id) => this.run_action(
-                        t("manage.emulators.program_failed"),
-                        window,
-                        cx,
-                        async move {
-                            b.set_engine_program(&id, Some(path)).await?;
-                            b.set_engine_default(&id, "custom").await
-                        },
-                    ),
+                    Some(id) => {
+                        let sys_id = this.system_id.clone();
+                        let had_ready = this.statuses.as_deref().is_some_and(|statuses| {
+                            irori_engines::choices_for(&sys_id)
+                                .iter()
+                                .any(|c| Self::choice_installed(c, statuses))
+                        });
+                        this.run_action(
+                            t("manage.emulators.program_failed"),
+                            window,
+                            cx,
+                            async move {
+                                b.set_engine_program(&id, Some(path)).await?;
+                                b.set_engine_default(&id, "custom").await?;
+                                if !had_ready {
+                                    let choice = EngineRef {
+                                        engine: id,
+                                        core: None,
+                                    };
+                                    b.set_system_engine(&sys_id, Some(&choice));
+                                }
+                                Ok(())
+                            },
+                        )
+                    }
                     None => {
                         let sys_id = this.system_id.clone();
                         this.run_action(
@@ -321,6 +342,21 @@ impl PlatformDialog {
             });
         })
         .detach();
+    }
+
+    pub(super) fn clear_custom_program(
+        &mut self,
+        engine: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let b = backend(cx);
+        self.run_action(
+            t("manage.emulators.program_failed"),
+            window,
+            cx,
+            async move { b.set_engine_program(&engine, None).await },
+        );
     }
 
     fn pick_bios_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -657,58 +693,18 @@ impl PlatformDialog {
                 update,
                 cx,
             )
-        } else if can_dl {
-            let (c, eng_inst) = (choice.clone(), st.is_installed());
-            let sel = format!("platform-install-{}", choice.to_string().replace(':', "-"));
-            Button::new(eid("platform-install", ix))
-                .debug_selector(move || sel.clone())
-                .map(|b| {
-                    if is_recommended && !any_ready {
-                        b.primary()
-                    } else {
-                        b.outline()
-                    }
-                })
-                .xsmall()
-                .rounded(PILL)
-                .icon(IconName::Download)
-                .label(t("manage.emulators.install"))
-                .on_click(cx.listener(move |this, _, w, cx| {
-                    install_choice(&c, eng_inst, cx);
-                    if !any_ready {
-                        this.set_default(c.clone(), cx);
-                    }
-                    this.ensure_ticker(w, cx);
-                }))
-                .into_any_element()
         } else {
-            let (id, url) = (m.id.clone(), m.homepage.clone());
-            let pick = Button::new(eid("platform-pick", ix))
-                .outline()
-                .xsmall()
-                .rounded(PILL)
-                .icon(IconName::FolderOpen)
-                .label(t("manage.emulators.use_program"))
-                .on_click(
-                    cx.listener(move |this, _, w, cx| this.pick_path(Some(id.clone()), w, cx)),
-                );
-            h_flex()
-                .gap_1p5()
-                .items_center()
-                .child(pick)
-                .when(!url.is_empty(), |r| {
-                    let site = Button::new(eid("platform-site", ix))
-                        .ghost()
-                        .xsmall()
-                        .compact()
-                        .rounded(PILL)
-                        .icon(IconName::ExternalLink)
-                        .tooltip(t("manage.emulators.download_page"))
-                        .accessibility_label(t("manage.emulators.download_page"))
-                        .on_click(move |_, _, cx| cx.open_url(&url));
-                    r.child(site)
-                })
-                .into_any_element()
+            self.render_uninstalled_actions(
+                ix,
+                choice,
+                st,
+                render::UninstalledRowFlags {
+                    can_dl,
+                    is_recommended,
+                    any_ready,
+                },
+                cx,
+            )
         };
 
         let sha256_verified = choice.core.is_none()

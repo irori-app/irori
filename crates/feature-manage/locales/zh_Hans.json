@@ -397,6 +397,7 @@
   "manage.emulators.bios.unrecognized": "已找到 BIOS 但无法识别，可能无法使用：{files}",
   "manage.emulators.cancel": "取消",
   "manage.emulators.cheevos_tooltip": "支持 RetroAchievements",
+  "manage.emulators.clear_program": "移除已选程序",
   "manage.emulators.close": "关闭",
   "manage.emulators.configure": "配置",
   "manage.emulators.configure.advanced": "高级",

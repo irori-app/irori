@@ -397,6 +397,7 @@
   "manage.emulators.bios.unrecognized": "BIOS が見つかりましたが認識できません。動作しない可能性があります: {files}",
   "manage.emulators.cancel": "キャンセル",
   "manage.emulators.cheevos_tooltip": "RetroAchievements対応",
+  "manage.emulators.clear_program": "選択したプログラムを解除",
   "manage.emulators.close": "閉じる",
   "manage.emulators.configure": "設定",
   "manage.emulators.configure.advanced": "詳細設定",

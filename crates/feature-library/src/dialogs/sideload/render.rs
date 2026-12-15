@@ -203,6 +203,15 @@ impl Render for SideloadDialog {
                 })
                 .unwrap_or_else(|| t("library.sideload.emulator_system_hint"))
         });
+        let raw_exec = text(&self.executable, cx);
+        let emulator_exe_warning = (emulated && !raw_exec.is_empty())
+            .then(|| {
+                let path = PathBuf::from(&raw_exec);
+                let pref = selected_sys.map(|s| s.id.as_str());
+                super::rom_systems::detect_emulator_executable(&path, pref)
+                    .map(|manifest| self.render_emulator_exe_warning(manifest, path, cx))
+            })
+            .flatten();
         let bios_row = selected_sys
             .filter(|sys| !sys.bios.files.is_empty())
             .map(|sys| self.render_bios_row(sys, cx));
@@ -264,6 +273,9 @@ impl Render for SideloadDialog {
                             ),
                     ),
                 )
+                .when_some(emulator_exe_warning, |form, card| {
+                    form.child(field().label_indent(false).child(card))
+                })
                 .child(
                     field().label_indent(false).child(
                         v_flex()

@@ -581,3 +581,57 @@ fn editing_unoverridden_sideload_game_inherits_store_sandbox_default() {
     let initial_override = initial_sideload_sandbox(true, stale_global, store_default);
     assert_eq!(initial_override, stale_global);
 }
+
+#[test]
+fn detect_emulator_executable_matches_known_emulators_without_rom_false_positives() {
+    use super::rom_systems::detect_emulator_executable;
+
+    assert_eq!(
+        detect_emulator_executable(Path::new(r"D:\Emulators\PCSX2\pcsx2-qt.exe"), Some("ps2"))
+            .map(|m| m.id.clone())
+            .as_deref(),
+        Some("pcsx2")
+    );
+    assert_eq!(
+        detect_emulator_executable(Path::new(r"D:\Emulators\RPCS3\rpcs3.exe"), Some("ps3"))
+            .map(|m| m.id.clone())
+            .as_deref(),
+        Some("rpcs3")
+    );
+    assert_eq!(
+        detect_emulator_executable(
+            Path::new("/opt/pcsx2-v2.4.0-linux-appimage-x64-Qt.AppImage"),
+            None
+        )
+        .map(|m| m.id.clone())
+        .as_deref(),
+        Some("pcsx2")
+    );
+    assert_eq!(
+        detect_emulator_executable(Path::new("/Applications/RPCS3.app"), Some("ps3"))
+            .map(|m| m.id.clone())
+            .as_deref(),
+        Some("rpcs3")
+    );
+    assert_eq!(
+        detect_emulator_executable(Path::new(r"C:\Tools\PPSSPPWindows64.exe"), None)
+            .map(|m| m.id.clone())
+            .as_deref(),
+        Some("ppsspp")
+    );
+
+    // ROMs and regular DOS/PC game executables must NOT trigger false positives.
+    for path in [
+        r"D:\ROMs\ps2\Shadow of the Colossus.iso",
+        r"D:\ROMs\ps2\pcsx2-qt.iso",
+        r"D:\ROMs\psx\scph5501.bin",
+        r"D:\ROMs\snes\Super Mario World.sfc",
+        r"D:\Games\DOS\KEEN1.EXE",
+        r"D:\Games\DOS\DOOM.EXE",
+    ] {
+        assert!(
+            detect_emulator_executable(Path::new(path), Some("ps2")).is_none(),
+            "unexpected emulator match for {path}"
+        );
+    }
+}

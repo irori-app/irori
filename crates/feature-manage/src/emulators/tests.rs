@@ -674,3 +674,96 @@ fn closed_source_metadata_distinguishes_freeware_from_duckstation() {
     assert!(!duckstation.is_closed_source());
     assert_eq!(duckstation.license, "CC-BY-NC-ND-4.0");
 }
+
+#[gpui_kit::test]
+fn platform_dialog_offers_choose_program_for_downloadable_emulators_and_recognizes_custom_exe(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::component::WindowExt as _;
+    use irori_engines::{Installation, Origin};
+    use std::sync::Arc;
+
+    crate::ui_tests::setup(cx);
+    let (handle, _) = cx.update(|cx| {
+        let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
+        let opts = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            ..Default::default()
+        };
+        gpui_kit::open_window(opts, cx, |w, cx| cx.new(|cx| EmulatorsView::new(w, cx)))
+            .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    let pcsx2 = Arc::new(built_in_manifest("pcsx2"));
+
+    let dialog = vcx.update(|w, cx| {
+        let dlg = cx.new(|cx| platform_dialog::PlatformDialog::new("ps2".into(), w, cx));
+        let d_clone = dlg.clone();
+        w.open_dialog(cx, move |d, _, _| d.child(d_clone.clone()));
+        dlg
+    });
+    vcx.run_until_parked();
+
+    // 1. Uninstalled downloadable emulator (PCSX2) must expose BOTH Choose program… and Install.
+    vcx.update(|w, cx| {
+        dialog.update(cx, |d, cx| {
+            d.statuses = Some(vec![EngineStatus {
+                installations: Vec::new(),
+                default: None,
+                cores: Vec::new(),
+                managed_flatpak: None,
+                manifest: pcsx2.clone(),
+            }]);
+            cx.notify();
+        });
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("platform-pick-pcsx2").is_some(),
+        "downloadable uninstalled emulator must still offer Choose program…"
+    );
+    assert!(
+        vcx.debug_bounds("platform-install-pcsx2").is_some(),
+        "downloadable uninstalled emulator keeps Install action"
+    );
+
+    // 2. Once a custom executable is registered, the row switches to installed actions
+    //    (Open/Configure/More) and no longer asks for installation.
+    vcx.update(|w, cx| {
+        dialog.update(cx, |d, cx| {
+            d.statuses = Some(vec![EngineStatus {
+                installations: vec![Installation {
+                    engine: "pcsx2".into(),
+                    origin: Origin::Custom,
+                    version: None,
+                    program: "/tmp/portable/pcsx2-qt.exe".into(),
+                    flatpak: None,
+                    dir: None,
+                    size: 0,
+                }],
+                default: Some("custom".into()),
+                cores: Vec::new(),
+                managed_flatpak: None,
+                manifest: pcsx2.clone(),
+            }]);
+            cx.notify();
+        });
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("platform-install-pcsx2").is_none(),
+        "installed custom executable must not keep asking for installation"
+    );
+    assert!(
+        vcx.debug_bounds("platform-open-0").is_some(),
+        "installed custom executable renders Open action"
+    );
+    assert!(
+        vcx.debug_bounds("platform-more-0").is_some(),
+        "installed custom executable keeps overflow menu for changing/removing program"
+    );
+}

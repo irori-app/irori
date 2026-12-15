@@ -1141,83 +1141,6 @@ impl Store for EmulationStore {
         let manifest = irori_engines::engine(&choice.engine)
             .with_context(|| format!("Irori does not know the emulator {}", choice.engine))?;
 
-        // Checked first: no emulator download helps a game without its BIOS.
-        let app = (self.settings)();
-        let mut bios_roots: Vec<PathBuf> = Vec::new();
-        if !app.bios_folder.trim().is_empty() {
-            bios_roots.push(irori_core::paths::expand_home(&app.bios_folder));
-        }
-        for folder in app.system_bios_folders.values() {
-            if !folder.trim().is_empty() {
-                let p = irori_core::paths::expand_home(folder);
-                if !bios_roots.contains(&p) {
-                    bios_roots.push(p);
-                }
-            }
-        }
-        let preferred_root = app
-            .system_bios_folders
-            .get(&entry.system)
-            .filter(|s| !s.trim().is_empty())
-            .map(|s| irori_core::paths::expand_home(s));
-        let (sys_id, manifest_for_bios) = (entry.system.clone(), manifest.clone());
-        let index = irori_core::task::spawn_blocking(move || -> Result<bios::BiosIndex> {
-            let mut index = bios::cached_index();
-            let current_roots: Vec<PathBuf> = index
-                .all_roots()
-                .into_iter()
-                .map(Path::to_path_buf)
-                .collect();
-            let mut rescanned = false;
-            if !bios_roots.is_empty() && (current_roots != bios_roots || index.is_stale()) {
-                index = bios::scan_roots(&bios_roots, &index)?;
-                rescanned = true;
-            }
-            // Prefer files inside the system's own BIOS folder when both a
-            // per-system folder and the shared folder contain matching files.
-            if let Some(pref) = &preferred_root {
-                irori_core::util::sort_by_key(&mut index.files, |f| !f.path.starts_with(pref));
-            }
-            let system = systems::get(&sys_id).context("unknown system")?;
-            if let Err(err) = BiosMissing::check_for_engine(system, &manifest_for_bios, &index) {
-                if !rescanned && !bios_roots.is_empty() {
-                    index = bios::scan_roots(&bios_roots, &index)?;
-                    if let Some(pref) = &preferred_root {
-                        irori_core::util::sort_by_key(&mut index.files, |f| {
-                            !f.path.starts_with(pref)
-                        });
-                    }
-                    BiosMissing::check_for_engine(system, &manifest_for_bios, &index)?;
-                } else {
-                    return Err(err.into());
-                }
-            }
-            Ok(index)
-        })
-        .await
-        .context("checking BIOS files stopped")??;
-
-        // RetroArch cores are small: fetch a missing one on the way.
-        if let Some(core) = &choice.core
-            && irori_engines::retroarch::installed_core(core).is_none()
-        {
-            (ctx.step)("Installing the emulator core");
-            let installed = irori_engines::retroarch::install_core(core, &ctx).await;
-            if !matches!(installed, Ok(Some(_))) {
-                let missing = EngineMissing {
-                    engine: manifest.id.clone(),
-                    name: manifest.name.clone(),
-                    core: Some(core.clone()),
-                    pinned: None,
-                };
-                return Err(match installed {
-                    Err(e) => anyhow::Error::new(missing).context(format!("{e:#}")),
-                    _ => missing.into(),
-                });
-            }
-            self.bus.emit(Event::EnginesChanged);
-        }
-
         let (m, game_path, sys_id, values_set) = (
             manifest.clone(),
             entry.path.clone(),
@@ -1268,6 +1191,93 @@ impl Store for EmulationStore {
         })
         .await
         .context("finding the emulator stopped")??;
+
+        // Only gate on BIOS when Irori manages the emulator's BIOS folder;
+        // external/custom emulators and `own_settings` handle their own BIOS.
+        let check_bios = irori_engines::launch::should_check_bios(
+            &manifest,
+            &installation,
+            own_settings,
+            irori_engines::Os::current(),
+        );
+        let app = (self.settings)();
+        let mut bios_roots: Vec<PathBuf> = Vec::new();
+        if !app.bios_folder.trim().is_empty() {
+            bios_roots.push(irori_core::paths::expand_home(&app.bios_folder));
+        }
+        for folder in app.system_bios_folders.values() {
+            if !folder.trim().is_empty() {
+                let p = irori_core::paths::expand_home(folder);
+                if !bios_roots.contains(&p) {
+                    bios_roots.push(p);
+                }
+            }
+        }
+        let preferred_root = app
+            .system_bios_folders
+            .get(&entry.system)
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| irori_core::paths::expand_home(s));
+        let (sys_id, manifest_for_bios) = (entry.system.clone(), manifest.clone());
+        let index = irori_core::task::spawn_blocking(move || -> Result<bios::BiosIndex> {
+            let mut index = bios::cached_index();
+            let current_roots: Vec<PathBuf> = index
+                .all_roots()
+                .into_iter()
+                .map(Path::to_path_buf)
+                .collect();
+            let mut rescanned = false;
+            if !bios_roots.is_empty() && (current_roots != bios_roots || index.is_stale()) {
+                index = bios::scan_roots(&bios_roots, &index)?;
+                rescanned = true;
+            }
+            // Prefer files inside the system's own BIOS folder when both a
+            // per-system folder and the shared folder contain matching files.
+            if let Some(pref) = &preferred_root {
+                irori_core::util::sort_by_key(&mut index.files, |f| !f.path.starts_with(pref));
+            }
+            if check_bios {
+                let system = systems::get(&sys_id).context("unknown system")?;
+                if let Err(err) = BiosMissing::check_for_engine(system, &manifest_for_bios, &index)
+                {
+                    if !rescanned && !bios_roots.is_empty() {
+                        index = bios::scan_roots(&bios_roots, &index)?;
+                        if let Some(pref) = &preferred_root {
+                            irori_core::util::sort_by_key(&mut index.files, |f| {
+                                !f.path.starts_with(pref)
+                            });
+                        }
+                        BiosMissing::check_for_engine(system, &manifest_for_bios, &index)?;
+                    } else {
+                        return Err(err.into());
+                    }
+                }
+            }
+            Ok(index)
+        })
+        .await
+        .context("checking BIOS files stopped")??;
+
+        // RetroArch cores are small: fetch a missing one on the way.
+        if let Some(core) = &choice.core
+            && irori_engines::retroarch::installed_core(core).is_none()
+        {
+            (ctx.step)("Installing the emulator core");
+            let installed = irori_engines::retroarch::install_core(core, &ctx).await;
+            if !matches!(installed, Ok(Some(_))) {
+                let missing = EngineMissing {
+                    engine: manifest.id.clone(),
+                    name: manifest.name.clone(),
+                    core: Some(core.clone()),
+                    pinned: None,
+                };
+                return Err(match installed {
+                    Err(e) => anyhow::Error::new(missing).context(format!("{e:#}")),
+                    _ => missing.into(),
+                });
+            }
+            self.bus.emit(Event::EnginesChanged);
+        }
 
         if manifest.kind == EngineKind::Relinker {
             if irori_engines::relink::udmabuf_denied()

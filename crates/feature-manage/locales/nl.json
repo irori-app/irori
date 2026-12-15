@@ -397,6 +397,7 @@
   "manage.emulators.bios.unrecognized": "BIOS gevonden maar niet herkend, werkt misschien niet: {files}",
   "manage.emulators.cancel": "Annuleren",
   "manage.emulators.cheevos_tooltip": "Ondersteunt RetroAchievements",
+  "manage.emulators.clear_program": "Gekozen programma verwijderen",
   "manage.emulators.close": "Sluiten",
   "manage.emulators.configure": "Configureren",
   "manage.emulators.configure.advanced": "Geavanceerd",

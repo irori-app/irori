@@ -175,6 +175,25 @@ impl BiosMissing {
     }
 }
 
+/// Whether Irori manages BIOS files for this launch and should gate startup on
+/// [`BiosMissing`].
+///
+/// External/custom installations (`Origin::Custom`, `Origin::Windows`,
+/// `Origin::System`, `Origin::App`, `Origin::Flatpak`), user-added custom
+/// manifests, `"Use the emulator's own settings"`, and engines without a
+/// managed BIOS directory handle their own BIOS/firmware.
+pub fn should_check_bios(
+    manifest: &EngineManifest,
+    installation: &Installation,
+    own_settings: bool,
+    os: Os,
+) -> bool {
+    if own_settings || manifest.custom || installation.origin != Origin::Managed {
+        return false;
+    }
+    manifest.kind == EngineKind::Retroarch || manifest.bios_dir.get(os).is_some()
+}
+
 /// The installation to use: the game's pin when set, else the engine's
 /// default, else the best one found.
 pub fn resolve<'a>(

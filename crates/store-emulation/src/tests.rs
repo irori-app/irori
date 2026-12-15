@@ -144,9 +144,25 @@ async fn launches_with_the_chosen_emulator_and_checks_bios() {
     touch(&roms.join("DOS/Keen/KEEN1.EXE"), b"MZ");
     touch(&roms.join("PS1/Game (USA).chd"), b"x");
     let dosbox = test_dosbox();
-    let duck = dir.join("bin/duckstation");
+    let duck_dir = dir.join("managed/duckstation/1.0");
+    let duck = duck_dir.join("duckstation");
     touch(&duck, b"#!/bin/sh");
-    irori_engines::install::set_custom("duckstation", Some(&duck)).unwrap();
+    irori_engines::state::update(|s| {
+        s.managed.insert(
+            "duckstation".into(),
+            vec![irori_engines::state::ManagedInstall {
+                version: "1.0".into(),
+                dir: duck_dir.clone(),
+                program: duck.clone(),
+                size: 1,
+                installed_at: String::new(),
+                url: String::new(),
+            }],
+        );
+        s.preferred
+            .insert("duckstation".into(), "managed:1.0".into());
+    })
+    .unwrap();
     let bios_dir = dir.join("bios");
     std::fs::create_dir_all(&bios_dir).unwrap();
     let app = AppSettings {
@@ -735,6 +751,11 @@ async fn launch_bios_check_respects_engine_system_bios_override() {
         "systems": ["saturn", "atari2600"],
         "sources": [],
         "launch": { "args": ["{rom}"] },
+        "biosDir": {
+            "linux": "{engine_dir}/bios",
+            "macos": "{engine_dir}/bios",
+            "windows": "{engine_dir}/bios"
+        },
         "biosLayout": {
             "systemBios": {
                 "saturn": { "rule": "optional", "files": [] },
@@ -748,9 +769,24 @@ async fn launch_bios_check_respects_engine_system_bios_override() {
     touch(&override_path, manifest_json.as_bytes());
     irori_engines::reload();
 
-    let bin = dir.join("bin/test-bios-override");
+    let bin_dir = dir.join("managed/test-bios-override/1.0");
+    let bin = bin_dir.join("test-bios-override");
     touch(&bin, b"#!/bin/sh");
-    irori_engines::install::set_custom(custom_id, Some(&bin)).unwrap();
+    irori_engines::state::update(|s| {
+        s.managed.insert(
+            custom_id.into(),
+            vec![irori_engines::state::ManagedInstall {
+                version: "1.0".into(),
+                dir: bin_dir.clone(),
+                program: bin.clone(),
+                size: 1,
+                installed_at: String::new(),
+                url: String::new(),
+            }],
+        );
+        s.preferred.insert(custom_id.into(), "managed:1.0".into());
+    })
+    .unwrap();
 
     let empty_bios = dir.join("empty-bios");
     std::fs::create_dir_all(&empty_bios).unwrap();
@@ -831,9 +867,24 @@ async fn launch_rescans_stale_bios_index_and_recognizes_ps2_rom0() {
     touch(&override_path, manifest_json.as_bytes());
     irori_engines::reload();
 
-    let bin = dir.join("bin/test-pcsx2");
+    let bin_dir = dir.join("managed/test-pcsx2-rom0/1.0");
+    let bin = bin_dir.join("test-pcsx2");
     touch(&bin, b"#!/bin/sh");
-    irori_engines::install::set_custom(custom_id, Some(&bin)).unwrap();
+    irori_engines::state::update(|s| {
+        s.managed.insert(
+            custom_id.into(),
+            vec![irori_engines::state::ManagedInstall {
+                version: "1.0".into(),
+                dir: bin_dir.clone(),
+                program: bin.clone(),
+                size: 1,
+                installed_at: String::new(),
+                url: String::new(),
+            }],
+        );
+        s.preferred.insert(custom_id.into(), "managed:1.0".into());
+    })
+    .unwrap();
 
     // Build a 4 MiB PS2 `.rom0` image with a valid ROMDIR (RESET + ROMVER) plus `.rom1`.
     let bios_dir = dir.join("bios-ps2");
@@ -899,4 +950,112 @@ async fn launch_rescans_stale_bios_index_and_recognizes_ps2_rom0() {
 
     let _ = std::fs::remove_file(&override_path);
     irori_engines::reload();
+}
+
+#[tokio::test]
+async fn custom_emulator_program_and_own_settings_skip_bios_gate_on_launch() {
+    let _guard = ENGINE_STATE_LOCK.lock().await;
+    let dir = test_dir("custom-skips-bios");
+    let rom = dir.join("ROMs/ps2/Shadow.iso");
+    touch(&rom, b"x");
+    let empty_bios = dir.join("empty-bios");
+    std::fs::create_dir_all(&empty_bios).unwrap();
+
+    // 1. Without any PCSX2 installation or BIOS, launching must ask for the
+    //    missing emulator first (so the user can point at an existing exe)
+    //    rather than blocking with BiosMissing.
+    irori_engines::state::update(|s| {
+        s.managed.remove("pcsx2");
+        s.custom.remove("pcsx2");
+        s.preferred.remove("pcsx2");
+    })
+    .unwrap();
+    let s = store(
+        &dir,
+        AppSettings {
+            bios_folder: empty_bios.display().to_string(),
+            ..Default::default()
+        },
+    );
+    s.init().await.unwrap();
+    let ps2_id = s
+        .add_game(&rom, Some("ps2"), Some("Shadow".into()))
+        .await
+        .unwrap();
+    let err = s
+        .launch(
+            &ps2_id.app_name,
+            &request(GameSettings::default(), &dir),
+            OpContext::detached(),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        EngineMissing::of(&err).is_some() || irori_engines::EngineUnavailable::of(&err).is_some(),
+        "expected EngineMissing/EngineUnavailable before BiosMissing, got: {err:#}"
+    );
+    assert!(
+        BiosMissing::of(&err).is_none(),
+        "missing emulator must not be masked by BiosMissing"
+    );
+
+    // 2. Pointing PCSX2 at an existing user executable (`Origin::Custom`)
+    //    must launch directly without requiring Irori-managed BIOS files.
+    let custom_pcsx2 = dir.join("portable-pcsx2/pcsx2-qt.exe");
+    touch(&custom_pcsx2, b"MZ");
+    irori_engines::install::set_custom("pcsx2", Some(&custom_pcsx2)).unwrap();
+    irori_engines::install::set_preferred("pcsx2", "custom").unwrap();
+    let plan = s
+        .launch(
+            &ps2_id.app_name,
+            &request(GameSettings::default(), &dir),
+            OpContext::detached(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(plan.command.program, custom_pcsx2);
+
+    // 3. Managed PCSX2 with `engine_own_settings = true` also skips the BIOS gate.
+    let managed_dir = dir.join("managed/pcsx2/2.0");
+    let managed_exe = managed_dir.join("pcsx2-qt.exe");
+    touch(&managed_exe, b"MZ");
+    irori_engines::state::update(|s| {
+        s.custom.remove("pcsx2");
+        s.managed.insert(
+            "pcsx2".into(),
+            vec![irori_engines::state::ManagedInstall {
+                version: "2.0".into(),
+                dir: managed_dir.clone(),
+                program: managed_exe.clone(),
+                size: 1,
+                installed_at: String::new(),
+                url: String::new(),
+            }],
+        );
+        s.preferred.insert("pcsx2".into(), "managed:2.0".into());
+    })
+    .unwrap();
+    let own = GameSettings {
+        engine_own_settings: true,
+        ..Default::default()
+    };
+    let plan = s
+        .launch(&ps2_id.app_name, &request(own, &dir), OpContext::detached())
+        .await
+        .unwrap();
+    assert_eq!(plan.command.program, managed_exe);
+
+    // 4. Managed PCSX2 without `engine_own_settings` still gates on missing BIOS.
+    let err = s
+        .launch(
+            &ps2_id.app_name,
+            &request(GameSettings::default(), &dir),
+            OpContext::detached(),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        BiosMissing::of(&err).is_some(),
+        "managed PCSX2 without BIOS must still return BiosMissing, got: {err:#}"
+    );
 }

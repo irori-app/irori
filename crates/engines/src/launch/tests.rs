@@ -619,3 +619,75 @@ fn managed_dolphin_passes_isolated_user_dir_arg() {
             .any(|a| a.to_string_lossy().starts_with("--user="))
     );
 }
+
+#[test]
+fn should_check_bios_gates_only_managed_engines_with_managed_bios() {
+    let _ = crate::test_root("should-check-bios");
+    let pcsx2 = crate::engine("pcsx2").unwrap();
+    let rpcs3 = crate::engine("rpcs3").unwrap();
+    let retroarch = crate::engine("retroarch").unwrap();
+    let managed_pcsx2 = installation("pcsx2", Origin::Managed, Path::new("/opt/pcsx2-qt.exe"));
+    let custom_pcsx2 = installation(
+        "pcsx2",
+        Origin::Custom,
+        Path::new("C:\\PCSX2\\pcsx2-qt.exe"),
+    );
+    let win_pcsx2 = installation(
+        "pcsx2",
+        Origin::Windows,
+        Path::new("C:\\PCSX2\\pcsx2-qt.exe"),
+    );
+    let sys_pcsx2 = installation("pcsx2", Origin::System, Path::new("/usr/bin/pcsx2-qt"));
+    let fp_pcsx2 = installation("pcsx2", Origin::Flatpak, Path::new("flatpak"));
+    let managed_rpcs3 = installation("rpcs3", Origin::Managed, Path::new("/opt/rpcs3.exe"));
+    let managed_ra = installation("retroarch", Origin::Managed, Path::new("/opt/retroarch"));
+
+    assert!(should_check_bios(
+        &pcsx2,
+        &managed_pcsx2,
+        false,
+        Os::Windows
+    ));
+    assert!(should_check_bios(&pcsx2, &managed_pcsx2, false, Os::Linux));
+    assert!(should_check_bios(
+        &retroarch,
+        &managed_ra,
+        false,
+        Os::Windows
+    ));
+
+    // External/custom installations and `own_settings` manage their own BIOS.
+    assert!(!should_check_bios(
+        &pcsx2,
+        &custom_pcsx2,
+        false,
+        Os::Windows
+    ));
+    assert!(!should_check_bios(&pcsx2, &win_pcsx2, false, Os::Windows));
+    assert!(!should_check_bios(&pcsx2, &sys_pcsx2, false, Os::Linux));
+    assert!(!should_check_bios(&pcsx2, &fp_pcsx2, false, Os::Linux));
+    assert!(!should_check_bios(
+        &pcsx2,
+        &managed_pcsx2,
+        true,
+        Os::Windows
+    ));
+
+    // Engines without a managed `biosDir` (e.g. RPCS3) never gate on BIOS.
+    assert!(!should_check_bios(
+        &rpcs3,
+        &managed_rpcs3,
+        false,
+        Os::Windows
+    ));
+
+    // User-added custom manifests never gate on BIOS.
+    let mut custom_manifest = (*pcsx2).clone();
+    custom_manifest.custom = true;
+    assert!(!should_check_bios(
+        &custom_manifest,
+        &managed_pcsx2,
+        false,
+        Os::Windows
+    ));
+}
