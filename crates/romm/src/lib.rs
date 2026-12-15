@@ -10,7 +10,8 @@
 //!
 //! * `GET /api/users/me` ([`Client::verify_connection`])
 //! * `GET /api/platforms` ([`Client::platforms`])
-//! * `GET /api/roms?platform_id={id}&limit=200&offset={n}&with_provider_metadata=false`
+//! * `GET /api/roms?platform_id={id}&platform_ids={id}&limit=200&offset={n}&with_provider_metadata=false`
+//!   (RomM 4.x filters on `platform_ids`, older servers on `platform_id`)
 //!   ([`Client::platform_roms`], bounded against infinite pagination)
 //! * `GET /api/roms/{id}` ([`Client::rom_detail`])
 //! * Streaming ROM downloads with optional `Range` resume and cancellation
