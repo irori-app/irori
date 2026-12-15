@@ -164,6 +164,38 @@ impl AccountsView {
             .then(|| Self::turn_off_button(runner))
             .flatten();
 
+        let has_full_steam_library = account_signed_in
+            || card_data
+                .steam_client
+                .as_ref()
+                .is_some_and(|c| c.read_at.is_some());
+        let sync_action =
+            (runner == Runner::Steam && is_connected && !card_data.disabled).then(|| {
+                let syncing = self.syncing_steam_playtime
+                    || self.refreshing.contains(&(runner, STORE_WIDE.to_string()))
+                    || self.syncing_all;
+                div()
+                    .id("steam-sync-playtime-tip")
+                    .tooltip(|window, cx| {
+                        plain_tooltip(t("manage.steam.playtime_sync.tooltip"), window, cx)
+                    })
+                    .child(
+                        Button::new("steam-sync-playtime")
+                            .debug_selector(|| "steam-sync-playtime".into())
+                            .small()
+                            .outline()
+                            .rounded_full()
+                            .icon(IconName::Clock)
+                            .label(t("manage.steam.playtime_sync.button"))
+                            .loading(syncing)
+                            .disabled(syncing)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.sync_steam_playtime(has_full_steam_library, window, cx)
+                            })),
+                    )
+                    .into_any_element()
+            });
+
         let priority_rank = is_connected.then(|| {
             let eff = app.ui.effective_store_priority();
             store_priority_rank(&eff, runner)
@@ -175,6 +207,7 @@ impl AccountsView {
                 steam_connected,
                 state_pill,
                 blurb,
+                sync_action,
                 open_store,
                 primary_cta,
                 turn_off,

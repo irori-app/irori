@@ -33,6 +33,8 @@ pub struct LibraryModel {
     categories_stale: bool,
     /// A store refresh is in progress.
     pub refreshing: bool,
+    /// Queued follow-up refresh requested while one was already in flight (`full`).
+    pending_refresh: Option<bool>,
 }
 
 impl LibraryModel {
@@ -401,6 +403,7 @@ pub(crate) fn install(cx: &mut App) {
         categories,
         categories_stale: false,
         refreshing: false,
+        pending_refresh: None,
     });
     let statuses = cx.new(|_| StatusModel {
         statuses: b
@@ -724,6 +727,9 @@ pub fn set_viewer_mode(enabled: bool, cx: &mut App) {
 pub fn refresh_library(full: bool, cx: &mut App) {
     let m = models(cx).library.clone();
     if m.read(cx).refreshing {
+        m.update(cx, |l, _| {
+            l.pending_refresh = Some(l.pending_refresh.unwrap_or(false) || full);
+        });
         return;
     }
     m.update(cx, |l, cx| {
@@ -734,10 +740,14 @@ pub fn refresh_library(full: bool, cx: &mut App) {
     let task = crate::state::run_infallible(cx, async move { b.refresh_all(full).await });
     cx.spawn(async move |cx| {
         task.await;
-        m.update(cx, |l, cx| {
+        let next = m.update(cx, |l, cx| {
             l.refreshing = false;
             cx.notify();
+            l.pending_refresh.take()
         });
+        if let Some(next_full) = next {
+            cx.update(|cx| refresh_library(next_full, cx));
+        }
     })
     .detach();
 }

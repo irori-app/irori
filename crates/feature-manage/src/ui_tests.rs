@@ -1728,6 +1728,113 @@ fn steam_card_reads_the_library_from_the_client(cx: &mut TestAppContext) {
     );
 }
 
+#[gpui_kit::test]
+fn steam_sync_playtime_button_imports_local_playtime(cx: &mut TestAppContext) {
+    use irori_core::{AppSettings, EventBus, GameId};
+
+    let dir = tempfile::tempdir().expect("temp dir").keep();
+    let steam = dir.join("Steam");
+    let steamapps = steam.join("steamapps");
+    let userdata_cfg = steam.join("userdata").join("12345").join("config");
+    std::fs::create_dir_all(&steamapps).expect("mkdir steamapps");
+    std::fs::create_dir_all(&userdata_cfg).expect("mkdir userdata");
+    std::fs::write(
+        steamapps.join("appmanifest_620.acf"),
+        r#""AppState"
+{
+    "appid" "620"
+    "name" "Portal 2"
+    "installdir" "Portal 2"
+    "StateFlags" "4"
+}"#,
+    )
+    .expect("write manifest");
+    std::fs::write(
+        userdata_cfg.join("localconfig.vdf"),
+        r#""UserLocalConfigStore"
+{
+    "Software"
+    {
+        "Valve"
+        {
+            "Steam"
+            {
+                "apps"
+                {
+                    "620"
+                    {
+                        "Playtime" "145"
+                        "LastPlayed" "1700000000"
+                    }
+                }
+            }
+        }
+    }
+}"#,
+    )
+    .expect("write localconfig");
+    let data = steam.join("irori");
+    std::fs::create_dir_all(data.join("cache")).expect("mkdir cache");
+    let app = Arc::new(AppSettings::default());
+    let dead = "http://127.0.0.1:9".to_string();
+    let store = irori_steam::SteamStore::with_layout(
+        EventBus::new(),
+        Arc::new(move || app.clone()),
+        steam,
+        &data,
+        irori_steam_api::Endpoints {
+            api: dead.clone(),
+            store: dead.clone(),
+            login: dead.clone(),
+            assets: dead,
+        },
+    );
+    let registered: DynStore = store.clone();
+    setup_with(cx, move || vec![registered]);
+    cx.update(|cx| crate::install_steam_library_store(store.clone(), cx));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !store.client_library_state().steam_found && std::time::Instant::now() < deadline {
+        cx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| AccountsView::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+
+    let btn = vcx
+        .debug_bounds("steam-sync-playtime")
+        .expect("Steam detail renders Sync playtime button");
+    vcx.simulate_click(btn.center(), Default::default());
+
+    let key = GameId::new(Runner::Steam, "620").key();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        vcx.run_until_parked();
+        let mins = vcx.update(|_, cx| {
+            irori_ui::backend(cx)
+                .userdata
+                .snapshot()
+                .playtime
+                .get(&key)
+                .map_or(0, |r| r.total_minutes)
+        });
+        if mins == 145 {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "clicking Sync playtime must import local Steam playtime (got {mins} min)"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
 #[cfg(not(windows))]
 #[gpui_kit::test]
 fn ea_card_recognizes_versioned_install_layout(cx: &mut TestAppContext) {

@@ -70,6 +70,7 @@ pub mod optiscaler;
 mod other_launchers;
 pub mod play_status;
 mod playtime_sync;
+pub use playtime_sync::PlaytimeSyncReport;
 pub mod power;
 pub mod prefixes;
 mod program_icons;
@@ -1083,11 +1084,7 @@ impl Backend {
                 }
             });
         futures::future::join_all(jobs).await;
-        let playtime_changed = if !offline {
-            self.sync_store_playtime().await
-        } else {
-            false
-        };
+        let playtime_changed = self.sync_store_playtime(offline).await;
         let mut saw_change = full || playtime_changed;
         loop {
             match rx.try_recv() {
@@ -1228,7 +1225,7 @@ impl Backend {
         let result = store.refresh(full).await;
         self.note_login(runner, result.as_ref().err());
         result?;
-        if !self.working_offline() && store.is_logged_in() {
+        if (!self.working_offline() || refreshes_offline(runner)) && store.is_logged_in() {
             self.sync_single_store_playtime(&store).await;
         }
         self.rebuild_library();
@@ -1309,6 +1306,9 @@ impl Backend {
         let result = store.refresh_account(slot, full).await;
         self.note_login(runner, result.as_ref().err());
         result?;
+        if store.is_logged_in() {
+            self.sync_single_store_playtime(&store).await;
+        }
         self.rebuild_library();
         Ok(())
     }
@@ -1322,6 +1322,9 @@ impl Backend {
             return Ok(false);
         };
         steam.set_active(true).await?;
+        if steam.is_logged_in() {
+            self.sync_single_store_playtime(&steam).await;
+        }
         self.rebuild_library();
         Ok(steam.is_logged_in())
     }

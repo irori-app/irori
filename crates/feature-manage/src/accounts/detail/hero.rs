@@ -23,6 +23,7 @@ pub(super) struct StoreHeroProps {
     pub steam_connected: bool,
     pub state_pill: gpui_kit::Div,
     pub blurb: SharedString,
+    pub sync_action: Option<AnyElement>,
     pub open_store: Option<AnyElement>,
     pub primary_cta: AnyElement,
     pub turn_off: Option<AnyElement>,
@@ -229,6 +230,7 @@ pub(super) fn render_store_hero(props: StoreHeroProps, cx: &App) -> AnyElement {
                         .items_center()
                         .gap_2()
                         .flex_shrink_0()
+                        .children(props.sync_action)
                         .children(props.open_store)
                         .child(props.primary_cta)
                         .children(props.turn_off),
@@ -243,6 +245,7 @@ fn store_capability_tags(runner: Runner) -> Vec<(IconName, SharedString)> {
     match runner {
         Runner::Steam => vec![
             (IconName::Users, t("manage.accounts.cap.multi_account")),
+            (IconName::Clock, t("manage.accounts.cap.playtime")),
             (IconName::Cloud, t("manage.accounts.cap.cloud_saves")),
             (IconName::Trophy, t("manage.accounts.cap.achievements")),
             (IconName::Heart, t("manage.accounts.cap.friends")),

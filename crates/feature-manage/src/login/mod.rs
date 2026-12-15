@@ -528,8 +528,16 @@ impl LoginDialog {
         cx.notify();
         let runner = self.runner;
         let slot = self.slot.clone();
+        let b = irori_ui::backend(cx);
         let task = irori_ui::run(cx, async move {
-            store.account_login(slot.as_deref(), &text).await
+            let user = store.account_login(slot.as_deref(), &text).await?;
+            if let Err(e) = b.sync_store_playtime_for(runner).await {
+                tracing::warn!(
+                    "syncing {} playtime after sign-in: {e:#}",
+                    runner.store_name()
+                );
+            }
+            Ok(user)
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
