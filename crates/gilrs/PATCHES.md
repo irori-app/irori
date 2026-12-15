@@ -47,3 +47,8 @@ Now:
   devices for all currently-connected FF-capable controllers, replays any
   queued pre-start messages (such as `SetListenerPosition`) after `Message::Open`,
   and spawns the `"gilrs-ff"` worker thread on first rumble use.
+
+### Cross-thread `Waker` re-export (`src/gamepad.rs`, `src/lib.rs`)
+
+- Exposed `Gilrs::waker(&self) -> Waker` (re-exporting `gilrs_core::Waker`) so
+  callers can interrupt `next_event_blocking` on Linux without idle polling.

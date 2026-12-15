@@ -248,6 +248,7 @@ fn render_stick_circularity_canvas(
     sectors: [f32; CIRCULARITY_SECTORS],
     stick: (f32, f32),
     drifting: bool,
+    size_rem: f32,
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
@@ -270,7 +271,7 @@ fn render_stick_circularity_canvas(
 
     let hairline = irori_ui::surface::hairline_color(cx);
     div()
-        .size(rems(7.6))
+        .size(rems(size_rem))
         .flex_shrink_0()
         .relative()
         .rounded_full()

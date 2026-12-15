@@ -1,183 +1,154 @@
-//! Navigation binding table for `Overview` (`Big Picture` and `Overlay open`).
+//! Inline navigation remap picker dock, slim stage footer, and binding
+//! assignment helper for `Settings -> Controller -> Overview`.
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, div, rems,
+    AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _, div,
 };
 use irori_bigpicture::gamepad::bindings::{ButtonMap, REBINDABLE};
 use irori_bigpicture::gamepad::{ControllerKind, GamepadInput, PadButton};
-use irori_core::controller_prefs::ControllerPrefs;
-use irori_ui::i18n::t;
-use irori_ui::surface::hairline_color;
+use irori_ui::i18n::{t, t_args};
 
-use crate::widgets::{CAPSULE_RADIUS, group_panel};
+use crate::widgets::CAPSULE_RADIUS;
 
 use super::super::{ButtonMapPanel, Job};
-
+use super::diagram_stage::stage_hairline_color;
 use super::*;
 
 impl ButtonMapPanel {
-    /// Unified `Action | Controller` table for `Big Picture` and `Overlay open`,
-    /// listing only rebindable actions (non-rebindable `Guide` and `Move focus`
-    /// stay on the SVG diagram callouts) and hover-synced with the diagram above.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn render_nav_table(
+    /// Render the inline remap picker dock (when a navigation binding is being
+    /// edited) plus the slim status footer at the bottom of the Overview stage.
+    pub(super) fn render_overview_dock_and_footer(
         &self,
         rows: &'static [NavBindingRow],
-        prefs: &ControllerPrefs,
         map: &ButtonMap,
         actual: ControllerKind,
         shown: ControllerKind,
+        has_controller: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (fg, muted_fg, primary) = {
+        let (fg, muted_fg, primary, success, muted_bg) = {
             let theme = cx.theme();
-            (theme.foreground, theme.muted_foreground, theme.primary)
+            (
+                theme.foreground,
+                theme.muted_foreground,
+                theme.primary,
+                theme.success,
+                theme.muted,
+            )
         };
-        let border = hairline_color(cx);
-        let rebound = !prefs.buttons.is_empty();
-        let active_hover = self.resolved_overview_hover(rows, map, actual);
+        let border = stage_hairline_color(cx);
 
-        let header = h_flex()
+        let edit_dock = self.editing_nav_input.map(|editing_input| {
+            let job_label: SharedString = rows
+                .iter()
+                .find(|r| r.job == Job::Input(editing_input))
+                .map(|r| t(r.label_key))
+                .unwrap_or_default();
+            let current_btn = map.button_for(editing_input, actual);
+            let picks = REBINDABLE.into_iter().enumerate().map(|(ix, btn)| {
+                let selected = current_btn == Some(btn);
+                Button::new(("overview-nav-pick", ix))
+                    .debug_selector(move || format!("overview-nav-pick-{}", btn.id()))
+                    .when(selected, |b| b.primary())
+                    .when(!selected, |b| b.outline())
+                    .xsmall()
+                    .rounded(CAPSULE_RADIUS)
+                    .label(shown.button_label(btn))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.assign_nav_and_stop(editing_input, btn, actual, window, cx);
+                    }))
+            });
+
+            h_flex()
+                .debug_selector(|| "overview-remap-dock".into())
+                .w_full()
+                .min_w_0()
+                .px_3p5()
+                .py_2p5()
+                .gap_2p5()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .border_t_1()
+                .border_color(primary.opacity(0.45))
+                .bg(primary.opacity(0.10))
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .min_w_0()
+                        .child(div().size_2().flex_shrink_0().rounded_full().bg(primary))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .text_xs()
+                                .font_semibold()
+                                .text_color(fg)
+                                .child(t_args(
+                                    "settings.controller_map.overview.remapping_short",
+                                    &[("job", job_label.as_ref())],
+                                )),
+                        ),
+                )
+                .child(
+                    h_flex()
+                        .gap_1()
+                        .flex_wrap()
+                        .items_center()
+                        .children(picks)
+                        .child(
+                            Button::new("overview-nav-cancel")
+                                .debug_selector(|| "overview-nav-cancel".into())
+                                .ghost()
+                                .xsmall()
+                                .rounded(CAPSULE_RADIUS)
+                                .label(t("settings.common.cancel"))
+                                .on_click(cx.listener(|this, _, _, cx| this.stop_editing(cx))),
+                        ),
+                )
+        });
+
+        let footer_text = if has_controller {
+            t("settings.controller_map.overview.connected_hint")
+        } else {
+            t("settings.controller_map.overview.click_to_remap_hint")
+        };
+
+        let footer = h_flex()
+            .debug_selector(|| "overview-stage-footer".into())
             .w_full()
-            .px_4()
-            .py_2p5()
-            .gap_3()
+            .min_w_0()
+            .px_3p5()
+            .py_2()
+            .gap_2()
             .items_center()
+            .border_t_1()
+            .border_color(border)
+            .bg(muted_bg.opacity(0.65))
+            .when(has_controller, |row| {
+                row.child(div().size_2().flex_shrink_0().rounded_full().bg(success))
+            })
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .text_xs()
-                    .font_medium()
                     .text_color(muted_fg)
-                    .child(t("settings.controller_map.overview.col_action")),
-            )
-            .when(rebound, |row| {
-                row.child(
-                    Button::new("overview-nav-reset")
-                        .outline()
-                        .xsmall()
-                        .rounded(CAPSULE_RADIUS)
-                        .icon(IconName::RotateCcw)
-                        .label(t("settings.controller_map.reset"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let next = ButtonMap::reset(&ButtonMapPanel::prefs(cx));
-                            ButtonMapPanel::save(next, cx);
-                            this.stop_editing(cx);
-                        })),
-                )
-            })
-            .child(
-                div()
-                    .w(rems(11.5))
-                    .flex_shrink_0()
-                    .text_xs()
-                    .font_medium()
-                    .text_color(muted_fg)
-                    .child(t("settings.controller_map.overview.col_controller")),
+                    .child(footer_text),
             );
 
-        let mut card = group_panel(cx)
+        v_flex()
+            .w_full()
             .min_w_0()
-            .overflow_hidden()
-            .flex()
-            .flex_col()
-            .child(header);
-
-        for (ix, &row) in rows.iter().enumerate() {
-            let Job::Input(input) = row.job else {
-                continue;
-            };
-            let shortcut_id = HoveredShortcut::Nav(row.job);
-            let row_hovered = active_hover == Some(shortcut_id);
-            let current_btn = map.button_for(input, actual);
-            let content = match current_btn {
-                Some(btn) => h_flex()
-                    .items_center()
-                    .gap_1p5()
-                    .child(render_button_badge(btn, shown, cx))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(fg)
-                            .child(shown.button_label(btn)),
-                    )
-                    .into_any_element(),
-                None => div()
-                    .text_xs()
-                    .text_color(muted_fg)
-                    .child("-")
-                    .into_any_element(),
-            };
-            let ctrl_el = Button::new(("overview-nav-btn", ix))
-                .outline()
-                .small()
-                .rounded(CAPSULE_RADIUS)
-                .dropdown_caret(true)
-                .child(content)
-                .dropdown_menu(move |mut menu, _, _| {
-                    for btn in REBINDABLE {
-                        menu = menu.item(
-                            PopupMenuItem::new(shown.button_label(btn))
-                                .checked(current_btn == Some(btn))
-                                .on_click(move |_, window, cx| {
-                                    assign_nav_button(input, btn, actual, window, cx);
-                                }),
-                        );
-                    }
-                    menu
-                })
-                .into_any_element();
-
-            card = card.child(
-                h_flex()
-                    .id(("overview-nav-row", ix))
-                    .debug_selector(move || format!("overview-nav-row-{ix}"))
-                    .w_full()
-                    .px_4()
-                    .py_3()
-                    .gap_3()
-                    .items_center()
-                    .border_t_1()
-                    .border_color(border)
-                    .when(row_hovered, |r| r.bg(primary.opacity(0.08)))
-                    .on_hover(cx.listener(move |this, is_hovered: &bool, _, cx| {
-                        let next = is_hovered.then_some(shortcut_id);
-                        if this.hovered_shortcut != next {
-                            this.hovered_shortcut = next;
-                            if next.is_some() {
-                                this.hovered_part = None;
-                            }
-                            cx.notify();
-                        }
-                    }))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_sm()
-                            .font_medium()
-                            .text_color(fg)
-                            .child(t(row.label_key)),
-                    )
-                    .child(
-                        h_flex()
-                            .w(rems(11.5))
-                            .flex_shrink_0()
-                            .items_center()
-                            .child(ctrl_el),
-                    ),
-            );
-        }
-
-        card.into_any_element()
+            .children(edit_dock)
+            .child(footer)
+            .into_any_element()
     }
 }
 

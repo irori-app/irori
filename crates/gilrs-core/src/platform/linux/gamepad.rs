@@ -20,6 +20,7 @@ use vec_map::VecMap;
 use inotify::{EventMask, Inotify, WatchMask};
 use nix::errno::Errno;
 use nix::sys::epoll::{Epoll, EpollCreateFlags, EpollEvent, EpollFlags, EpollTimeout};
+use nix::sys::eventfd::{EfdFlags, EventFd};
 use std::collections::VecDeque;
 use std::error;
 use std::ffi::OsStr;
@@ -33,9 +34,11 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::io::{AsRawFd, BorrowedFd, RawFd};
 use std::path::{Path, PathBuf};
 use std::str;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const HOTPLUG_DATA: u64 = u64::MAX;
+const WAKE_DATA: u64 = u64::MAX - 1;
 
 #[derive(Debug)]
 enum HotplugSource {
@@ -46,9 +49,10 @@ enum HotplugSource {
 #[derive(Debug)]
 pub struct Gilrs {
     gamepads: Vec<Gamepad>,
-    // Irori patch: `epoll` is declared before `hotplug_source` so the epoll fd
-    // closes before the monitored udev/inotify fd.
+    // Irori patch: `epoll` is declared before `hotplug_source` and `wake_fd` so
+    // the epoll fd closes before any monitored descriptor.
     epoll: Epoll,
+    wake_fd: Arc<EventFd>,
     hotplug_source: HotplugSource,
     hotplug_queue: VecDeque<HotplugEvent>,
     to_check: VecDeque<usize>,
@@ -66,10 +70,18 @@ const INPUT_DIR_PATH: &str = "/dev/input";
 impl Gilrs {
     pub(crate) fn new() -> Result<Self, PlatformError> {
         let mut gamepads = Vec::new();
-        // Irori patch: set CLOEXEC on epoll and fold the udev/inotify hotplug
-        // fd directly into `epoll` instead of spawning a second OS thread.
+        // Irori patch: set CLOEXEC on epoll, register a non-blocking CLOEXEC
+        // eventfd for cross-thread wakeups (e.g. one-shot rumble from idle), and
+        // fold the udev/inotify hotplug fd directly into `epoll`.
         let epoll = Epoll::new(EpollCreateFlags::EPOLL_CLOEXEC)
             .map_err(|e| errno_to_platform_error(e, "creating epoll fd"))?;
+        let wake_fd = Arc::new(
+            EventFd::from_value_and_flags(0, EfdFlags::EFD_NONBLOCK | EfdFlags::EFD_CLOEXEC)
+                .map_err(|e| errno_to_platform_error(e, "creating wake eventfd"))?,
+        );
+        epoll
+            .add(&*wake_fd, EpollEvent::new(EpollFlags::EPOLLIN, WAKE_DATA))
+            .map_err(|e| errno_to_platform_error(e, "adding wake eventfd to epoll"))?;
 
         if Path::new("/.flatpak-info").exists() || std::env::var("GILRS_DISABLE_UDEV").is_ok() {
             log::debug!("Looks like we're in an environment without udev. Falling back to inotify");
@@ -121,6 +133,7 @@ impl Gilrs {
             return Ok(Gilrs {
                 gamepads,
                 epoll,
+                wake_fd,
                 hotplug_source: HotplugSource::Inotify(inotify),
                 hotplug_queue: VecDeque::new(),
                 to_check: VecDeque::new(),
@@ -186,6 +199,7 @@ impl Gilrs {
         Ok(Gilrs {
             gamepads,
             epoll,
+            wake_fd,
             hotplug_source: HotplugSource::Udev {
                 _udev: udev,
                 monitor,
@@ -194,6 +208,10 @@ impl Gilrs {
             to_check: VecDeque::new(),
             discovery_backend: DiscoveryBackend::Udev,
         })
+    }
+
+    pub(crate) fn wake_fd(&self) -> Arc<EventFd> {
+        Arc::clone(&self.wake_fd)
     }
 
     pub(crate) fn next_event(&mut self) -> Option<Event> {
@@ -234,6 +252,8 @@ impl Gilrs {
                 if event.events().contains(EpollFlags::EPOLLIN) {
                     if event.data() == HOTPLUG_DATA {
                         check_hotplug = true;
+                    } else if event.data() == WAKE_DATA {
+                        let _ = self.wake_fd.read();
                     } else {
                         self.to_check.push_back(event.data() as usize);
                     }

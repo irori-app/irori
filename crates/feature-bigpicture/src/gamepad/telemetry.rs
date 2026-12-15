@@ -160,15 +160,27 @@ pub(crate) struct TelemetryBridge {
     reset_epoch: AtomicU64,
     latest: Mutex<LivePadSnapshot>,
     pending_rumble: Mutex<Option<RumbleCommand>>,
+    waker: Mutex<Option<gilrs::Waker>>,
 }
 
 impl TelemetryBridge {
+    pub(crate) fn set_waker(&self, waker: gilrs::Waker) {
+        *self.waker.lock() = Some(waker);
+    }
+
+    fn wake_reader(&self) {
+        if let Some(waker) = self.waker.lock().as_ref() {
+            waker.wake();
+        }
+    }
+
     pub(crate) fn is_active(&self) -> bool {
         self.active_listeners.load(Ordering::Acquire) > 0
     }
 
     pub(crate) fn acquire(self: &Arc<Self>) -> TelemetryGuard {
         self.active_listeners.fetch_add(1, Ordering::AcqRel);
+        self.wake_reader();
         TelemetryGuard {
             bridge: Arc::clone(self),
         }
@@ -197,6 +209,7 @@ impl TelemetryBridge {
 
     pub(crate) fn queue_rumble(&self, cmd: RumbleCommand) {
         *self.pending_rumble.lock() = Some(cmd);
+        self.wake_reader();
     }
 
     pub(crate) fn take_rumble(&self) -> Option<RumbleCommand> {

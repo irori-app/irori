@@ -1,9 +1,8 @@
 //! Settings -> Controller: Interactive controller views for three sub-tabs:
 //!
-//! 1. **Overview** (`PanelMode::Overview`): connected controller selector strip,
-//!    glyphs (`Buttons`) + `Confirm` button preferences, purely visual controller
-//!    diagram with hover-synchronized callouts, and `Overlay open` / `Big Picture`
-//!    navigation binding tables.
+//! 1. **Overview** (`PanelMode::Overview`): connected controller selector strip
+//!    with quick vibration test, `Icons` + `Confirm` preferences, direct-manipulation
+//!    controller diagram with clickable binding cards and inline remap dock.
 //! 2. **In-game remaps** (`PanelMode::Games`): connected controller selector,
 //!    global enable switch, named per-controller remap profiles exported via
 //!    `SDL_GAMECONTROLLERCONFIG` / `SDL_GAMECONTROLLERCONFIG_FILE`, combined
@@ -16,6 +15,7 @@ mod calibrate;
 mod games;
 pub(crate) mod overlay_shortcuts;
 mod overview;
+pub(crate) use overview::CONTROLLER_MAX_WIDTH_REM;
 mod profiles;
 mod stage;
 #[cfg(test)]
@@ -26,6 +26,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -37,9 +38,11 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
     Styled as _, Subscription, Window, div, rems,
 };
-use irori_bigpicture::gamepad::bindings::{ButtonMap, CALIBRATION_ORDER};
+use irori_bigpicture::gamepad::bindings::{ButtonMap, CALIBRATION_ORDER, REBINDABLE};
 use irori_bigpicture::gamepad::drawing::{Colours, Part, Shape};
-use irori_bigpicture::gamepad::{self, ControllerKind, GamepadInput, PadButton};
+use irori_bigpicture::gamepad::{
+    self, ControllerKind, GamepadInput, PadButton, RumbleCommand, RumblePattern,
+};
 use irori_core::controller_prefs::{ConfirmButton, ControllerPrefs, GlyphStyle};
 use irori_ui::art::LruImageCache;
 use irori_ui::i18n::{t, t_args};
@@ -190,7 +193,7 @@ pub(super) fn render_keycap(
 
 /// Short layout family name shown in the controller diagram header and icon badge:
 /// always one of `"Xbox"`, `"PlayStation"`, or `"Nintendo"`.
-pub(super) fn layout_family_name(kind: ControllerKind) -> &'static str {
+pub(crate) fn layout_family_name(kind: ControllerKind) -> &'static str {
     match Shape::of(kind) {
         Shape::PlayStation => "PlayStation",
         Shape::Nintendo => "Nintendo",
@@ -210,7 +213,9 @@ pub(crate) struct ButtonMapPanel {
     pub(super) mode: PanelMode,
     hovered_shortcut: Option<HoveredShortcut>,
     pub(super) hovered_part: Option<Part>,
+    pub(super) editing_nav_input: Option<GamepadInput>,
     pub(super) editing_game_btn: Option<PadButton>,
+    pub(super) overview_rumble_until: Option<Instant>,
     pub(super) deleting_profile: bool,
     pub(super) profile_name_mode: Option<ProfileNameMode>,
     pub(super) profile_name_input: Entity<InputState>,
@@ -334,7 +339,9 @@ impl ButtonMapPanel {
             mode,
             hovered_shortcut: None,
             hovered_part: None,
+            editing_nav_input: None,
             editing_game_btn: None,
+            overview_rumble_until: None,
             deleting_profile: false,
             profile_name_mode: None,
             profile_name_input,
@@ -383,6 +390,60 @@ impl ButtonMapPanel {
         self.cal_capture = None;
     }
 
+    pub(super) fn start_editing_nav(
+        &mut self,
+        input: GamepadInput,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.editing_nav_input == Some(input) {
+            self.stop_editing(cx);
+            return;
+        }
+        self.editing_nav_input = Some(input);
+        self.hovered_shortcut = None;
+        self.hovered_part = None;
+        let handle = window.window_handle();
+        let view = cx.entity().downgrade();
+        self.capture = Some(gamepad::capture_buttons_raw(cx, move |button, _, _, cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                let _ = view.update(cx, |this, cx| {
+                    this.on_raw_nav_button(button, window, cx);
+                });
+            });
+        }));
+        self.focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn trigger_overview_rumble(&mut self, cx: &mut Context<Self>) {
+        let dur = Duration::from_millis(450);
+        gamepad::trigger_rumble(
+            RumbleCommand::with_pattern(0.85, 0.85, dur, RumblePattern::Steady),
+            cx,
+        );
+        self.overview_rumble_until = Some(Instant::now() + dur);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(dur).await;
+            let _ = this.update(cx, |this, cx| {
+                if this
+                    .overview_rumble_until
+                    .is_some_and(|until| Instant::now() >= until)
+                {
+                    this.overview_rumble_until = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn is_overview_rumbling(&self) -> bool {
+        self.overview_rumble_until
+            .is_some_and(|until| Instant::now() < until)
+    }
+
     pub(super) fn start_editing_game(
         &mut self,
         logical: PadButton,
@@ -404,9 +465,29 @@ impl ButtonMapPanel {
     }
 
     pub(super) fn stop_editing(&mut self, cx: &mut Context<Self>) {
-        if self.editing_game_btn.take().is_some() | self.capture.take().is_some() {
+        let changed = self.editing_nav_input.take().is_some()
+            | self.editing_game_btn.take().is_some()
+            | self.capture.take().is_some();
+        if changed {
             cx.notify();
         }
+    }
+
+    fn on_raw_nav_button(
+        &mut self,
+        physical: PadButton,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(input) = self.editing_nav_input else {
+            self.capture = None;
+            return;
+        };
+        if !REBINDABLE.contains(&physical) {
+            return;
+        }
+        let actual = Self::actual_kind(cx);
+        self.assign_nav_and_stop(input, physical, actual, window, cx);
     }
 
     fn on_raw_game_button(&mut self, physical: PadButton, cx: &mut Context<Self>) {
@@ -439,8 +520,13 @@ impl ButtonMapPanel {
         cx.notify();
     }
 
-    fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if self.editing_game_btn.is_some()
+    pub(super) fn on_key_down(
+        &mut self,
+        event: &KeyDownEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if (self.editing_game_btn.is_some() || self.editing_nav_input.is_some())
             && event.keystroke.key.eq_ignore_ascii_case("escape")
             && !event.keystroke.modifiers.modified()
         {
@@ -552,6 +638,7 @@ impl Render for ButtonMapPanel {
                 &controllers,
                 ControllerStripSpec {
                     id_prefix: "games-controllers",
+                    extra_action: None,
                     footer: None,
                 },
                 Some(on_refresh),
@@ -574,6 +661,7 @@ impl Render for ButtonMapPanel {
                 shown,
                 live: &live_snap,
             },
+            window,
             cx,
         );
 

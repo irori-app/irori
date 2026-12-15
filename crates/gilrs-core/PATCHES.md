@@ -100,6 +100,10 @@ and SDL's own WGI backend compares them by address too.
   `unwrap()`/`expect()` calls (`CString::new`, `thread::Builder::spawn`,
   `EpollTimeout::try_from`), and replaced `str::from_utf8_unchecked` in
   `Gamepad::power_info` with checked `std::str::from_utf8`.
+- Added a non-blocking `EFD_CLOEXEC` `eventfd` (`WAKE_DATA`) to `Gilrs.epoll`
+  and exposed `Gilrs::waker() -> Waker` so cross-thread callers (such as
+  one-shot rumble or opt-in telemetry activation) can wake `next_event_blocking`
+  immediately without idle polling.
 
 ## Not fixed here
 

@@ -172,6 +172,11 @@ impl Gilrs {
         self.next_event_inner(true, timeout)
     }
 
+    /// Irori patch: returns a cloneable waker that interrupts [`Self::next_event_blocking`].
+    pub fn waker(&self) -> gilrs_core::Waker {
+        self.inner.waker()
+    }
+
     fn next_event_inner(
         &mut self,
         is_blocking: bool,

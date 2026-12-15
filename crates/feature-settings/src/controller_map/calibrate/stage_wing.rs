@@ -128,6 +128,7 @@ impl ButtonMapPanel {
         left_side: bool,
         snap: &LivePadSnapshot,
         shown: ControllerKind,
+        wing_max_w: f32,
         cx: &Context<Self>,
     ) -> AnyElement {
         let (fg, muted_fg, bg, success, warning, secondary, radius, mono_font) = {
@@ -376,7 +377,11 @@ impl ButtonMapPanel {
                     ),
             )
             .child(render_stick_circularity_canvas(
-                sectors, stick_xy, drifting, cx,
+                sectors,
+                stick_xy,
+                drifting,
+                (wing_max_w * 0.48).clamp(7.6, 11.4),
+                cx,
             ))
             .child(
                 v_flex()
@@ -427,7 +432,7 @@ impl ButtonMapPanel {
         v_flex()
             .flex_1()
             .min_w(rems(11.5))
-            .max_w(rems(15.5))
+            .max_w(rems(wing_max_w))
             .gap_2()
             .child(trigger_box)
             .child(stick_box)

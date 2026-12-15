@@ -553,7 +553,7 @@ impl ButtonMap {
         }
         let swap = map.swaps(kind);
         let mut next = prefs.clone();
-        for (b, j) in jobs {
+        for &(b, j) in &jobs {
             if j == base_input(b, swap) {
                 next.buttons.remove(b.id());
             } else {
@@ -561,6 +561,21 @@ impl ButtonMap {
                     b.id().to_owned(),
                     j.map_or(NOTHING, GamepadInput::id).to_owned(),
                 );
+            }
+        }
+        // When `ConfirmButton::Auto` is active, `South` and `East` swap their base
+        // jobs between Xbox and Nintendo. If only one of them was overridden above,
+        // pinning the other preserves both `Confirm` and `Back` on every family.
+        if !ButtonMap::from_prefs(&next).usable_as_written(&next) {
+            for &(b, j) in &jobs {
+                if matches!(b, PadButton::South | PadButton::East)
+                    && !next.buttons.contains_key(b.id())
+                {
+                    next.buttons.insert(
+                        b.id().to_owned(),
+                        j.map_or(NOTHING, GamepadInput::id).to_owned(),
+                    );
+                }
             }
         }
         ButtonMap::from_prefs(&next)

@@ -9,6 +9,10 @@
 //!    and Linux-only `Save replay` (`gpu-screen-recorder`), plus direct Linux
 //!    desktop shortcut setup when portal shortcuts are not yet bound.
 
+mod preview;
+
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
@@ -18,19 +22,24 @@ use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Subscription, Window, div, px, rems,
+    AnyElement, AnyWindowHandle, ClipboardItem, Context, Entity, Image, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, px, rems,
 };
 use irori_bigpicture::gamepad::bindings::ButtonMap;
+use irori_bigpicture::gamepad::drawing::{Colours, Shape};
 use irori_bigpicture::gamepad::{self, ControllerKind, PadButton};
 use irori_bigpicture::overlay::support::{Os, Support};
 use irori_core::settings::OverlayChordAction;
 use irori_services::ShortcutState;
+use irori_ui::art::LruImageCache;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::{hairline_color, surface_inset};
 use irori_ui::{backend, models};
 
+use crate::controller_map::CONTROLLER_MAX_WIDTH_REM;
 use crate::controller_map::overlay_shortcuts::{
     chord_action_label, open_big_picture_description, render_open_big_picture_dropdown,
     render_screenshot_key_dropdown, render_single_chord_dropdown, render_volume_chord_dropdown,
@@ -41,6 +50,8 @@ use crate::controllers::{active_controller, selected_controller_model};
 use crate::widgets::{
     CAPSULE_RADIUS, group_header, group_panel, info_tip_icon, label_with_tooltip,
 };
+
+use preview::HoveredShortcutRow;
 
 /// Whether the Linux desktop global-shortcut setup button should be shown for
 /// `os` in `shortcut` state (never on Windows or macOS, which use native hotkeys).
@@ -69,6 +80,10 @@ pub(crate) struct OverlayPanel {
     shortcut: ShortcutState,
     asking_shortcuts: bool,
     copied_commands: bool,
+    hovered_row: Option<HoveredShortcutRow>,
+    images: Entity<LruImageCache>,
+    base_svgs: HashMap<(Shape, Colours), Arc<Image>>,
+    window_handle: Option<AnyWindowHandle>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -82,6 +97,7 @@ impl OverlayPanel {
         subscriptions.push(cx.observe(&settings, |_, _, cx| cx.notify()));
         let selected = selected_controller_model(cx);
         subscriptions.push(cx.observe(&selected, |_, _, cx| cx.notify()));
+        let images = LruImageCache::new(16, cx);
         Self {
             shortcut: if Os::current() == Os::Linux {
                 backend(cx).clip_shortcut()
@@ -90,8 +106,24 @@ impl OverlayPanel {
             },
             asking_shortcuts: false,
             copied_commands: false,
+            hovered_row: None,
+            images,
+            base_svgs: HashMap::new(),
+            window_handle: None,
             _subscriptions: subscriptions,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn hovered_row_id(&self) -> Option<&'static str> {
+        self.hovered_row.map(|r| match r {
+            HoveredShortcutRow::OpenWith => "open_with",
+            HoveredShortcutRow::Switch => "switch",
+            HoveredShortcutRow::Screenshot => "screenshot",
+            HoveredShortcutRow::Moment => "moment",
+            HoveredShortcutRow::Volume => "volume",
+            HoveredShortcutRow::Replay => "replay",
+        })
     }
 
     fn ask_for_shortcuts(&mut self, cx: &mut Context<Self>) {
@@ -284,17 +316,26 @@ impl OverlayPanel {
         let shown = ButtonMap::from_prefs(&app.controller).display_kind(actual);
         let support = Support::of(os);
 
+        self.window_handle = Some(window.window_handle());
         let vis_rem =
             f32::from(irori_ui::style::visible_size(window).width) / f32::from(window.rem_size());
+        let avail_w_rem = (vis_rem - 25.0).clamp(0.0, CONTROLLER_MAX_WIDTH_REM - 4.5);
+        let split_preview = avail_w_rem >= 64.0;
         let compact = vis_rem < 56.0;
         let ctrl_w = if compact { rems(8.75) } else { rems(10.5) };
         let kb_w = if compact { rems(7.25) } else { rems(9.5) };
 
-        let (fg, muted_fg, bg) = {
+        let (fg, muted_fg, bg, primary) = {
             let theme = cx.theme();
-            (theme.foreground, theme.muted_foreground, theme.background)
+            (
+                theme.foreground,
+                theme.muted_foreground,
+                theme.background,
+                theme.primary,
+            )
         };
         let border = hairline_color(cx);
+        let hovered_row = self.hovered_row;
 
         let col_header = || {
             h_flex()
@@ -334,10 +375,14 @@ impl OverlayPanel {
         };
 
         let table_row = |selector: &'static str,
+                         row_kind: HoveredShortcutRow,
                          action_el: AnyElement,
                          ctrl_el: AnyElement,
-                         kb_el: AnyElement| {
+                         kb_el: AnyElement,
+                         cx: &mut Context<Self>| {
+            let active = hovered_row == Some(row_kind);
             h_flex()
+                .id(selector)
                 .debug_selector(move || selector.to_owned())
                 .w_full()
                 .min_w_0()
@@ -347,6 +392,18 @@ impl OverlayPanel {
                 .items_center()
                 .border_t_1()
                 .border_color(border)
+                .when(active, |d| d.bg(primary.opacity(0.08)))
+                .on_hover(cx.listener(move |this, is_hovered: &bool, _, cx| {
+                    if *is_hovered {
+                        if this.hovered_row != Some(row_kind) {
+                            this.hovered_row = Some(row_kind);
+                            cx.notify();
+                        }
+                    } else if this.hovered_row == Some(row_kind) {
+                        this.hovered_row = None;
+                        cx.notify();
+                    }
+                }))
                 .child(div().flex_1().min_w_0().child(action_el))
                 .child(
                     h_flex()
@@ -441,6 +498,22 @@ impl OverlayPanel {
             None => muted_dash(),
         };
 
+        let bp_open_row = table_row(
+            "overlay-row-open-with",
+            HoveredShortcutRow::OpenWith,
+            open_with_action,
+            open_with_ctrl,
+            muted_dash(),
+            cx,
+        );
+        let bp_switch_row = table_row(
+            "overlay-row-switch",
+            HoveredShortcutRow::Switch,
+            switch_action,
+            switch_ctrl,
+            switch_kb,
+            cx,
+        );
         let big_picture_card = v_flex()
             .w_full()
             .min_w_0()
@@ -454,18 +527,8 @@ impl OverlayPanel {
             .child(
                 group_panel(cx)
                     .child(col_header())
-                    .child(table_row(
-                        "overlay-row-open-with",
-                        open_with_action,
-                        open_with_ctrl,
-                        muted_dash(),
-                    ))
-                    .child(table_row(
-                        "overlay-row-switch",
-                        switch_action,
-                        switch_ctrl,
-                        switch_kb,
-                    )),
+                    .child(bp_open_row)
+                    .child(bp_switch_row),
             );
 
         // --- Card 2: IN-GAME SHORTCUTS ---
@@ -546,15 +609,42 @@ impl OverlayPanel {
             let replay_kb = self.render_linux_key_cell(true, cx);
             table_row(
                 "overlay-row-replay",
+                HoveredShortcutRow::Replay,
                 label_el(chord_action_label(OverlayChordAction::Clip)),
                 replay_ctrl,
                 replay_kb,
+                cx,
             )
         });
 
         let commands_block = (os == Os::Linux)
             .then(|| self.render_commands_block(cx))
             .flatten();
+
+        let row_shot = table_row(
+            "overlay-row-screenshot",
+            HoveredShortcutRow::Screenshot,
+            label_el(chord_action_label(OverlayChordAction::Screenshot)),
+            screenshot_ctrl,
+            screenshot_kb,
+            cx,
+        );
+        let row_moment = table_row(
+            "overlay-row-moment",
+            HoveredShortcutRow::Moment,
+            label_el(chord_action_label(OverlayChordAction::Moment)),
+            moment_ctrl,
+            muted_dash(),
+            cx,
+        );
+        let row_volume = table_row(
+            "overlay-row-volume",
+            HoveredShortcutRow::Volume,
+            volume_action,
+            volume_ctrl,
+            muted_dash(),
+            cx,
+        );
 
         let ingame_card = v_flex()
             .w_full()
@@ -564,34 +654,64 @@ impl OverlayPanel {
             .child(
                 group_panel(cx)
                     .child(col_header())
-                    .child(table_row(
-                        "overlay-row-screenshot",
-                        label_el(chord_action_label(OverlayChordAction::Screenshot)),
-                        screenshot_ctrl,
-                        screenshot_kb,
-                    ))
-                    .child(table_row(
-                        "overlay-row-moment",
-                        label_el(chord_action_label(OverlayChordAction::Moment)),
-                        moment_ctrl,
-                        muted_dash(),
-                    ))
-                    .child(table_row(
-                        "overlay-row-volume",
-                        volume_action,
-                        volume_ctrl,
-                        muted_dash(),
-                    ))
+                    .child(row_shot)
+                    .child(row_moment)
+                    .child(row_volume)
                     .children(replay_row)
                     .children(commands_block),
             );
 
-        v_flex()
-            .w_full()
+        let cards_col = v_flex()
+            .flex_1()
             .min_w_0()
             .child(big_picture_card)
-            .child(ingame_card)
-            .into_any_element()
+            .child(ingame_card);
+
+        if split_preview {
+            let preview_w = (avail_w_rem * 0.36).clamp(26.0, 42.0);
+            let svg_w = (preview_w - 4.0).clamp(21.0, 36.0);
+            let preview_card = self.render_controller_preview_card(
+                shown,
+                app.ui.big_picture_hold_button,
+                overlay,
+                os,
+                svg_w,
+                cx,
+            );
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .items_start()
+                .gap_5()
+                .child(cards_col)
+                .child(
+                    div()
+                        .w(rems(preview_w))
+                        .flex_shrink_0()
+                        .pt_6()
+                        .child(preview_card),
+                )
+                .into_any_element()
+        } else if avail_w_rem >= 42.0 {
+            let svg_w = (avail_w_rem * 0.48).clamp(18.0, 26.0);
+            let preview_card = self.render_controller_preview_card(
+                shown,
+                app.ui.big_picture_hold_button,
+                overlay,
+                os,
+                svg_w,
+                cx,
+            );
+            v_flex()
+                .w_full()
+                .min_w_0()
+                .gap_3()
+                .child(cards_col)
+                .child(preview_card)
+                .into_any_element()
+        } else {
+            cards_col.into_any_element()
+        }
     }
 }
 

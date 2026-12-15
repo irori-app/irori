@@ -388,6 +388,7 @@ pub(crate) fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
             return;
         }
     };
+    shared.telemetry.set_waker(gilrs.waker());
     let (initial, interval) = shared.timing();
     let now = Instant::now();
     let initial_reset_epoch = shared.telemetry.reset_epoch();
@@ -429,7 +430,7 @@ pub(crate) fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
 
         let now = Instant::now();
         let telemetry_on = reader.shared.telemetry.is_active();
-        if telemetry_on && let Some(cmd) = reader.shared.telemetry.take_rumble() {
+        if let Some(cmd) = reader.shared.telemetry.take_rumble() {
             reader.play_rumble(cmd, &mut gilrs);
         }
         let battery_due =
@@ -477,9 +478,12 @@ pub(crate) fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
         if reader
             .active_rumble
             .as_ref()
-            .is_some_and(|(_, stop_at)| now >= *stop_at || !telemetry_active)
+            .is_some_and(|(_, stop_at)| now >= *stop_at)
         {
             reader.stop_rumble();
+        }
+        if let Some(cmd) = reader.shared.telemetry.take_rumble() {
+            reader.play_rumble(cmd, &mut gilrs);
         }
         let reset_epoch = reader.shared.telemetry.reset_epoch();
         if reset_epoch != reader.live_reset_epoch {
@@ -510,9 +514,6 @@ pub(crate) fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
                     reader.sync_live_snapshot_from_pad(id, &gilrs);
                     reader.flush_telemetry(now);
                 }
-            }
-            if let Some(cmd) = reader.shared.telemetry.take_rumble() {
-                reader.play_rumble(cmd, &mut gilrs);
             }
             if reader.live_dirty
                 && now.duration_since(reader.last_telemetry_sent) >= TELEMETRY_INTERVAL

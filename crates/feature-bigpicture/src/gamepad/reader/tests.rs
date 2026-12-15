@@ -237,3 +237,19 @@ fn trigger_latch_fires_once_per_pull_for_analog_dual_and_digital_pads() {
     assert_eq!(pro.update(1.00, key), Some(true));
     assert_eq!(pro.update(0.00, key), Some(false));
 }
+
+#[test]
+fn pulse_envelope_stays_strictly_below_duration_for_all_ms() {
+    for ms in (100..=1600).step_by(5) {
+        let (play_for, ramp) = events::pulse_envelope_ticks(ms);
+        assert!(
+            ramp < play_for,
+            "fade_length ({ramp:?}) must be strictly < play_for ({play_for:?}) at {ms}ms"
+        );
+        assert!(
+            ramp + ramp < play_for,
+            "attack + fade ({:?}) must be strictly < play_for ({play_for:?}) at {ms}ms",
+            ramp + ramp
+        );
+    }
+}

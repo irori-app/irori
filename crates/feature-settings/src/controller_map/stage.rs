@@ -29,14 +29,12 @@ use crate::controllers::render_connection_badge;
 use crate::widgets::{CAPSULE_RADIUS, group_panel};
 
 use super::calibrate::RumbleSide;
+use super::overview::{CONTROLLER_MAX_WIDTH_REM, SETTINGS_CHROME_W_REM};
 use super::wizard::{calibration_button_name, calibration_cap_label};
 use super::{
     ButtonMapPanel, PanelMode, game_and_test_lit_parts, is_round_button, layout_family_name,
     render_keycap, wizard,
 };
-
-const HERO_WIDTH_FLANKED_REM: f32 = 20.5;
-const HERO_WIDTH_SOLO_REM: f32 = 25.0;
 
 pub(super) struct OverlaySpec<'a> {
     pub(super) shape: Shape,
@@ -102,6 +100,7 @@ impl ButtonMapPanel {
     pub(super) fn render_hero_stage(
         &mut self,
         ctx: HeroStageCtx<'_>,
+        window: &gpui_kit::Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let HeroStageCtx {
@@ -127,12 +126,17 @@ impl ButtonMapPanel {
         let is_test = self.mode == PanelMode::Test;
 
         let shape = Shape::of(shown);
+        let studio_body = body.blend(fg_main.opacity(0.095));
+        let studio_outline = border.blend(fg_main.opacity(0.24));
+        let studio_part = muted.blend(fg_main.opacity(0.055));
+        let halo_outer = fg_main.opacity(0.026);
+        let halo_inner = primary.opacity(0.045);
         let colours = Colours {
-            body: hex(body),
-            outline: hex(border),
-            part: hex(muted),
-            lit: hex(body.blend(primary.opacity(0.24))),
-            lit_stroke: hex(body.blend(primary.opacity(0.68))),
+            body: hex(studio_body),
+            outline: hex(studio_outline),
+            part: hex(studio_part),
+            lit: hex(studio_body.blend(primary.opacity(0.26))),
+            lit_stroke: hex(studio_body.blend(primary.opacity(0.74))),
             active: hex(primary),
             ring: hex(ring),
         };
@@ -150,10 +154,23 @@ impl ButtonMapPanel {
                 }
             }
         }
+        let vis = irori_ui::style::visible_size(window);
+        let rem = f32::from(window.rem_size()).max(1.0);
+        let vis_w_rem = f32::from(vis.width) / rem;
+        let vis_h_rem = f32::from(vis.height) / rem;
+        let avail_w_rem =
+            (vis_w_rem - SETTINGS_CHROME_W_REM).clamp(24.0, CONTROLLER_MAX_WIDTH_REM - 4.5);
+
+        let wing_max_w = (avail_w_rem * 0.24).clamp(15.5, 24.5);
         let box_w = if is_games {
-            HERO_WIDTH_SOLO_REM
+            let avail_svg_h = (vis_h_rem - 26.0).clamp(15.0, 32.0);
+            let max_w_from_h = avail_svg_h * drawing::WIDTH / drawing::HEIGHT;
+            (avail_w_rem * 0.56).min(max_w_from_h).clamp(24.0, 42.0)
         } else {
-            HERO_WIDTH_FLANKED_REM
+            let max_w_from_w = (avail_w_rem - 2.0 * wing_max_w - 4.0).max(20.5);
+            let avail_svg_h = (vis_h_rem - 31.0).clamp(13.5, 27.5);
+            let max_w_from_h = avail_svg_h * drawing::WIDTH / drawing::HEIGHT;
+            max_w_from_w.min(max_w_from_h).clamp(20.5, 36.0)
         };
         let box_h = box_w * drawing::HEIGHT / drawing::WIDTH;
 
@@ -230,6 +247,27 @@ impl ButtonMapPanel {
             .flex_shrink_0()
             .w(rems(box_w))
             .h(rems(box_h))
+            // Soft concentric studio backdrop behind the controller (zero blur cost).
+            .child(
+                div()
+                    .absolute()
+                    .left(rems(-box_w * 0.08))
+                    .top(rems(box_h * 0.04))
+                    .w(rems(box_w * 1.16))
+                    .h(rems(box_h * 0.88))
+                    .rounded_full()
+                    .bg(halo_outer),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(rems(box_w * 0.08))
+                    .top(rems(box_h * 0.14))
+                    .w(rems(box_w * 0.84))
+                    .h(rems(box_h * 0.66))
+                    .rounded_full()
+                    .bg(halo_inner),
+            )
             .child(
                 div()
                     .absolute()
@@ -277,15 +315,17 @@ impl ButtonMapPanel {
             });
 
         let arena: AnyElement = if is_test {
-            let left_col = self.render_cal_stage_wing(true, live, shown, cx);
-            let right_col = self.render_cal_stage_wing(false, live, shown, cx);
+            let left_col = self.render_cal_stage_wing(true, live, shown, wing_max_w, cx);
+            let right_col = self.render_cal_stage_wing(false, live, shown, wing_max_w, cx);
             h_flex()
                 .w_full()
                 .min_w_0()
                 .flex_wrap()
                 .items_center()
                 .justify_center()
-                .gap_3()
+                .when(avail_w_rem >= 80.0, |r| r.gap_6())
+                .when(avail_w_rem < 80.0, |r| r.gap_3())
+                .py_1()
                 .child(left_col)
                 .child(diagram)
                 .child(right_col)
