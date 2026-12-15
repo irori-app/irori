@@ -47,9 +47,18 @@ impl Grab {
             return None;
         }
         let (read, write) = linux::pipe()?;
+        shared
+            .focus_changes
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let spawned = std::thread::Builder::new()
             .name("irori-overlay-grab".into())
-            .spawn(move || linux::run(devices, read, shared, tx));
+            .spawn(move || {
+                let finish = shared.clone();
+                linux::run(devices, read, shared, tx);
+                finish
+                    .focus_changes
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            });
         match spawned {
             Ok(_) => Some(Self { stop: Some(write) }),
             Err(e) => {
@@ -92,7 +101,7 @@ mod linux {
 
     use futures::channel::mpsc::UnboundedSender;
 
-    use super::super::evdev::{ABS_X, ABS_Y, EV_KEY, RawPad};
+    use super::super::evdev::{ABS_RZ, ABS_X, ABS_Y, ABS_Z, EV_KEY, RawPad};
     use super::super::input::{
         ControllerKind, GamepadInput, GuideTap, PadButton, Repeater, SelectStartChord,
         SelectStartEvent,
@@ -197,7 +206,7 @@ mod linux {
             .filter_map(|dev| {
                 let fd = open_grabbed(&dev.path)?;
                 let mut pad = RawPad::with_key_map(dev.kind, dev.key_map);
-                for axis in [ABS_X, ABS_Y] {
+                for axis in [ABS_X, ABS_Y, ABS_Z, ABS_RZ] {
                     if let Some((min, max)) = axis_range(&fd, axis) {
                         pad.set_range(axis, min, max);
                     }

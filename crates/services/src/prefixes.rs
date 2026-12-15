@@ -131,6 +131,12 @@ pub(crate) fn uses_prefix(runner: Runner, platform: InstallPlatform, browser: bo
 }
 
 impl Backend {
+    /// Installed Wine / Proton compatibility tools visible to this host.
+    pub async fn wine_installations(&self) -> Vec<irori_core::settings::WineInstallation> {
+        let app = self.settings.app();
+        irori_runtime::wine_installations(&app).await
+    }
+
     /// Every Wine prefix on this computer with the installed games that use
     /// it, by name. Reads folders, so it runs on a blocking thread.
     pub async fn wine_prefixes(&self) -> Vec<PrefixEntry> {

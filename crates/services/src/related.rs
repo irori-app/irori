@@ -14,13 +14,19 @@ use crate::userdata::UserData;
 
 mod taxonomy;
 use taxonomy::{
-    gameplay_family, is_broad_term, is_mood_term, is_ultra_specific_family, is_umbrella_genre,
+    gameplay_family, is_broad_term, is_dark_mood, is_exclusive_primary_family, is_genre_pillar,
+    is_lighthearted_mood, is_mood_term, is_ultra_specific_family, is_umbrella_genre,
 };
 
-/// Only Steam's highest-voted tags define a game's real identity; tags ranked
-/// past the top 6 are notoriously noisy crowd-sourced labels ("RPG",
-/// "Strategy", "Combat") that cause false positives across genres.
+/// Collect up to 6 distinct non-broad gameplay terms from the top 16 raw Steam
+/// tags (not double-charging synonyms of the same gameplay family such as
+/// "Open World" + "Sandbox", and never letting mood tags steal gameplay slots).
+/// Scanning 16 raw tags ensures co-op games whose top 10 tags contain 5-6
+/// broad labels ("Co-op", "Local Co-Op", "Online Co-Op", "Singleplayer",
+/// "Action", "Adventure") still reach their real subgenres ("Physics",
+/// "Collectathon", "3D Platformer").
 const TOP_STEAM_TAGS: usize = 6;
+const MAX_RAW_STEAM_TAGS: usize = 16;
 
 /// Unified gameplay term extracted from a game's Top 6 Steam tags (or specific
 /// genres when Steam tags are unavailable).
@@ -42,15 +48,31 @@ fn collect_terms(
     let mut seen = BTreeSet::new();
     let store_tags = library.store_tags(game);
     // Prefer Steam's top community-voted tags when present (unless the caller
-    // supplied an explicit genre list override).
+    // supplied an explicit genre list override). Filter out broad labels
+    // before capping at `TOP_STEAM_TAGS`, scanning at most `MAX_RAW_STEAM_TAGS`.
     if !store_tags.is_empty() && extra_genres.is_empty() {
-        for (rank, raw) in store_tags.iter().take(TOP_STEAM_TAGS).enumerate() {
+        let mut core_slots = 0usize;
+        let mut seen_families: BTreeSet<&'static str> = BTreeSet::new();
+        for (raw_idx, raw) in store_tags.iter().take(MAX_RAW_STEAM_TAGS).enumerate() {
             let key = fold(raw);
             if key.is_empty() || is_broad_term(&key) || !seen.insert(key.clone()) {
                 continue;
             }
-            let weight = if rank < 3 { 1.0 } else { 0.72 };
+            let mood = is_mood_term(&key);
             let family = gameplay_family(&key);
+            let rank = if mood {
+                raw_idx
+            } else {
+                if core_slots >= TOP_STEAM_TAGS {
+                    continue;
+                }
+                let r = core_slots;
+                if family.is_none_or(|f| seen_families.insert(f)) {
+                    core_slots += 1;
+                }
+                r
+            };
+            let weight = if rank < 3 { 1.0 } else { 0.72 };
             out.push(GameTerm {
                 key,
                 raw: raw.to_string(),
@@ -141,7 +163,7 @@ pub struct Related {
 /// Strip trademark markers and trailing edition suffixes so two editions of
 /// the same game (for example "Shadow of Mordor" and "Shadow of Mordor Game
 /// of the Year Edition") collapse to one canonical candidate key.
-pub fn edition_key(title: &str) -> String {
+pub(crate) fn edition_key(title: &str) -> String {
     let cleaned = title.replace(['™', '®', '©'], " ");
     let folded = fold(&cleaned);
     let mut words: Vec<&str> = folded.split_whitespace().collect();
@@ -204,6 +226,25 @@ pub fn edition_key(title: &str) -> String {
     words.join(" ")
 }
 
+fn game_developer(game: &GameInfo) -> Option<&str> {
+    game.developer
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            game.extra
+                .as_ref()
+                .and_then(|e| e.developers.first().map(String::as_str))
+                .filter(|s| !s.trim().is_empty())
+        })
+}
+
+fn primary_specific_family(terms: &[GameTerm]) -> Option<&'static str> {
+    terms
+        .iter()
+        .find(|t| !is_mood_term(&t.key) && !is_umbrella_genre(&t.key) && t.family.is_some())
+        .and_then(|t| t.family)
+}
+
 /// Up to `limit` games related to `game`, closest first. `genres` are the
 /// game's genres when the page knows more than the library entry (its store
 /// page); hidden games, DLCs, and duplicate editions are left out.
@@ -219,10 +260,19 @@ pub fn related_games(
     }
     let id = game.id();
     let series = series_stem(&game.title);
-    let developer = game.developer.as_deref().and_then(company);
+    let dev_display = game_developer(game);
+    let developer = dev_display.and_then(company);
     let publisher = game.publisher.as_deref().and_then(company);
     let (own_terms, own_has_tags) = collect_terms(game, genres, library);
     let own_core_count = own_terms.iter().filter(|t| !is_mood_term(&t.key)).count();
+    let own_primary_family = primary_specific_family(&own_terms);
+    let own_families: BTreeSet<&'static str> = own_terms
+        .iter()
+        .filter(|t| !is_mood_term(&t.key))
+        .filter_map(|t| t.family)
+        .collect();
+    let own_light = own_terms.iter().any(|t| is_lighthearted_mood(&t.key));
+    let own_dark = own_terms.iter().any(|t| is_dark_mood(&t.key));
     let own_edition = edition_key(&game.title);
 
     // Build document frequencies over visible non-DLC entries for IDF weighting
@@ -258,6 +308,15 @@ pub fn related_games(
         ((n + 1.0) / (freq + 1.0)).ln().clamp(0.35, 3.0)
     };
 
+    struct CoreHit {
+        weight: f32,
+        label: String,
+        from_tag: bool,
+        non_umbrella: bool,
+        ultra_top4: bool,
+        family: Option<&'static str>,
+    }
+
     struct Scored {
         score: u32,
         specific_hits: usize,
@@ -282,12 +341,15 @@ pub fn related_games(
                 .zip(series_stem(&other.title))
                 .is_some_and(|(a, b)| same_series(a, &b));
             let same_dev =
-                developer.is_some() && other.developer.as_deref().and_then(company) == developer;
+                developer.is_some() && game_developer(other).and_then(company) == developer;
             let same_pub =
                 publisher.is_some() && other.publisher.as_deref().and_then(company) == publisher;
 
             let (other_terms, other_has_tags) = collect_terms(other, &[], library);
             let other_core_count = other_terms.iter().filter(|t| !is_mood_term(&t.key)).count();
+            let other_primary_family = primary_specific_family(&other_terms);
+            let other_light = other_terms.iter().any(|t| is_lighthearted_mood(&t.key));
+            let other_dark = other_terms.iter().any(|t| is_dark_mood(&t.key));
             let other_by_key: HashMap<&str, &GameTerm> =
                 other_terms.iter().map(|t| (t.key.as_str(), t)).collect();
             let mut other_by_family: HashMap<&'static str, &GameTerm> = HashMap::new();
@@ -299,8 +361,7 @@ pub fn related_games(
                 }
             }
 
-            // (weight, display_label, from_tag, non_umbrella, ultra_specific_top4)
-            let mut core_hits: Vec<(f32, String, bool, bool, bool)> = Vec::new();
+            let mut core_hits: Vec<CoreHit> = Vec::new();
             let mut matched_families: BTreeSet<&'static str> = BTreeSet::new();
             let mut mood_hits: usize = 0;
 
@@ -313,7 +374,7 @@ pub fn related_games(
                 }
                 if let Some(their) = other_by_key.get(own.key.as_str()) {
                     let freq = df.get(&own.key).copied().unwrap_or(1);
-                    let w = idf_for(freq) * (own.weight + their.weight) * 0.5;
+                    let weight = idf_for(freq) * (own.weight + their.weight) * 0.5;
                     let non_umbrella = !is_umbrella_genre(&own.key);
                     let ultra_top4 = own.rank < 4
                         && their.rank < 4
@@ -326,46 +387,62 @@ pub fn related_games(
                     {
                         continue;
                     }
-                    core_hits.push((
-                        w,
-                        own.raw.clone(),
-                        own.from_tag || their.from_tag,
+                    core_hits.push(CoreHit {
+                        weight,
+                        label: own.raw.clone(),
+                        from_tag: own.from_tag || their.from_tag,
                         non_umbrella,
                         ultra_top4,
-                    ));
+                        family: own.family,
+                    });
                 } else if let Some(fam) = own.family
                     && !matched_families.contains(fam)
                     && let Some(their) = other_by_family.get(fam)
                 {
                     let freq = family_df.get(fam).copied().unwrap_or(1);
-                    let w = idf_for(freq) * (own.weight + their.weight) * 0.44;
+                    let weight = idf_for(freq) * (own.weight + their.weight) * 0.44;
                     let non_umbrella =
                         !is_umbrella_genre(&own.key) && !is_umbrella_genre(&their.key);
                     let ultra_top4 =
                         own.rank < 4 && their.rank < 4 && is_ultra_specific_family(fam);
                     matched_families.insert(fam);
-                    core_hits.push((
-                        w,
-                        own.raw.clone(),
-                        own.from_tag || their.from_tag,
+                    core_hits.push(CoreHit {
+                        weight,
+                        label: own.raw.clone(),
+                        from_tag: own.from_tag || their.from_tag,
                         non_umbrella,
                         ultra_top4,
-                    ));
+                        family: Some(fam),
+                    });
                 }
             }
 
-            irori_core::util::sort_by(&mut core_hits, |a, b| b.0.total_cmp(&a.0));
-            let core_weight: f32 = core_hits.iter().take(4).map(|(w, ..)| *w).sum();
-            let has_non_umbrella = core_hits.iter().any(|(_, _, _, nu, _)| *nu);
-            let has_ultra_top4 = core_hits.iter().any(|(_, _, _, _, u)| *u);
+            irori_core::util::sort_by(&mut core_hits, |a, b| b.weight.total_cmp(&a.weight));
+            let core_weight: f32 = core_hits.iter().take(4).map(|h| h.weight).sum();
+            let has_non_umbrella = core_hits.iter().any(|h| h.non_umbrella);
+            let has_ultra_top4 = core_hits.iter().any(|h| h.ultra_top4);
+            let has_genre_pillar = core_hits
+                .iter()
+                .any(|h| h.family.is_some_and(is_genre_pillar));
+            let tone_clash =
+                (own_dark && other_light && !own_light) || (own_light && other_dark && !own_dark);
             let both_genre_only = !own_has_tags && !other_has_tags;
-            let strong_gameplay = (core_hits.len() >= 2
-                && (has_non_umbrella || both_genre_only)
+            let exclusive_mismatch = other_primary_family
+                .is_some_and(|fam| is_exclusive_primary_family(fam) && !own_families.contains(fam));
+            let genre_with_context = core_hits.len() >= 2
+                && has_genre_pillar
+                && !tone_clash
+                && (mood_hits >= 1
+                    || core_hits.len() >= 3
+                    || matched_families.contains("open_world"));
+            let strong_gameplay = ((core_hits.len() >= 2
+                && (has_non_umbrella || genre_with_context || both_genre_only)
                 && core_weight >= 0.55)
                 || has_ultra_top4
                 || (both_genre_only
                     && core_hits.len() == 1
-                    && (own_core_count == 1 || other_core_count == 1));
+                    && (own_core_count == 1 || other_core_count == 1)))
+                && (!exclusive_mismatch || has_ultra_top4);
 
             let mut score: u32 = 0;
             if same_series {
@@ -380,10 +457,21 @@ pub fn related_games(
                 score += 22;
             }
             if strong_gameplay {
-                let base = (core_weight * 16.0).round().clamp(16.0, 52.0) as u32;
+                let dice = (2.0 * core_hits.len() as f32)
+                    / (own_core_count + other_core_count).max(1) as f32;
+                let precision_factor = (0.65 + 0.55 * dice).clamp(0.65, 1.2);
+                let base = (core_weight * 16.0 * precision_factor)
+                    .round()
+                    .clamp(14.0, 56.0) as u32;
                 let multi_bonus = if core_hits.len() >= 2 { 10 } else { 0 };
+                let primary_bonus = match (own_primary_family, other_primary_family) {
+                    (Some(a), Some(b)) if a == b => 14,
+                    _ => 0,
+                };
                 let mood_bonus = (mood_hits.min(3) * 4) as u32;
-                score += base + multi_bonus + mood_bonus;
+                let gameplay_score = (base + multi_bonus + primary_bonus + mood_bonus)
+                    .saturating_sub(if tone_clash { 8 } else { 0 });
+                score += gameplay_score;
             }
 
             let qualified = same_series || same_dev || same_pub || strong_gameplay;
@@ -394,14 +482,11 @@ pub fn related_games(
             let reason = if same_series {
                 RelatedReason::Series
             } else if same_dev {
-                RelatedReason::Developer(game.developer.clone().unwrap_or_default())
+                RelatedReason::Developer(dev_display.unwrap_or_default().to_string())
             } else if strong_gameplay {
-                let any_tag = own_has_tags && core_hits.iter().take(2).any(|(_, _, t, ..)| *t);
-                let labels: Vec<String> = core_hits
-                    .iter()
-                    .take(2)
-                    .map(|(_, raw, ..)| raw.clone())
-                    .collect();
+                let any_tag = own_has_tags && core_hits.iter().take(2).any(|h| h.from_tag);
+                let labels: Vec<String> =
+                    core_hits.iter().take(2).map(|h| h.label.clone()).collect();
                 if any_tag {
                     RelatedReason::Tags(labels)
                 } else {
@@ -458,7 +543,7 @@ pub fn related_games(
 /// The series part of a title: folded, without a leading article, cut
 /// before a subtitle (`:`, `–`, `—`, ` - `) and without trailing sequel numbers
 /// or edition words. `None` when too little is left to compare.
-pub fn series_stem(title: &str) -> Option<String> {
+pub(crate) fn series_stem(title: &str) -> Option<String> {
     let cleaned = title.replace(['™', '®', '©'], " ");
     let cut = cleaned
         .split([':', '–', '—'])
@@ -528,244 +613,4 @@ fn company(name: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn game(app: &str, title: &str, f: impl FnOnce(&mut GameInfo)) -> Arc<GameInfo> {
-        let mut g = GameInfo {
-            app_name: app.into(),
-            title: title.into(),
-            ..Default::default()
-        };
-        f(&mut g);
-        Arc::new(g.finalize())
-    }
-
-    fn library(games: Vec<Arc<GameInfo>>) -> LibrarySnapshot {
-        let mut s = LibrarySnapshot::default();
-        s.games = games;
-        s
-    }
-
-    #[test]
-    fn series_stems() {
-        assert_eq!(
-            series_stem("The Witcher 3: Wild Hunt").as_deref(),
-            Some("witcher")
-        );
-        assert_eq!(series_stem("The Witcher 2").as_deref(), Some("witcher"));
-        assert_eq!(series_stem("Dark Souls III").as_deref(), Some("dark souls"));
-        assert_eq!(
-            series_stem("Dark Souls: Remastered").as_deref(),
-            Some("dark souls")
-        );
-        assert_eq!(series_stem("Half-Life 2").as_deref(), Some("half life"));
-        assert_eq!(
-            series_stem("Mass Effect Legendary Edition").as_deref(),
-            Some("mass effect legendary")
-        );
-        assert_eq!(series_stem("Ys"), None);
-        assert!(same_series("doom", "doom eternal"));
-        assert!(!same_series("dark", "darksiders"));
-    }
-
-    #[test]
-    fn edition_key_collapses_goty_and_remastered_variants() {
-        assert_eq!(
-            edition_key("Middle-earth™: Shadow of Mordor™"),
-            edition_key("Middle-earth™: Shadow of Mordor™ Game of the Year Edition")
-        );
-        assert_ne!(
-            edition_key("Middle-earth™: Shadow of Mordor™"),
-            edition_key("Middle-earth™: Shadow of War™")
-        );
-    }
-
-    #[test]
-    fn ranks_series_then_studio_then_genres() {
-        let me = game("w3", "The Witcher 3: Wild Hunt", |g| {
-            g.developer = Some("CD PROJEKT RED".into());
-            g.publisher = Some("CD PROJEKT S.A.".into());
-            g.genres = vec!["RPG".into(), "Open world".into(), "Action".into()];
-        });
-        let games = vec![
-            me.clone(),
-            game("w2", "The Witcher 2: Assassins of Kings", |_| {}),
-            game("cp", "Cyberpunk 2077", |g| {
-                g.developer = Some("CD Projekt Red".into());
-                g.publisher = Some("CD Projekt SA".into());
-            }),
-            game("gw", "Gwent", |g| {
-                g.publisher = Some("CD PROJEKT S.A.".into())
-            }),
-            game("sk", "Skyrim", |g| {
-                g.genres = vec!["RPG".into(), "Open World".into()];
-            }),
-            // One shared broad genre is not enough.
-            game("dm", "Doom", |g| {
-                g.genres = vec!["Action".into(), "Shooter".into()]
-            }),
-            game("hidden", "The Witcher Enhanced Edition", |_| {}),
-        ];
-        let lib = library(games);
-        let mut user = UserData::default();
-        user.hidden.insert(
-            GameInfo {
-                app_name: "hidden".into(),
-                ..Default::default()
-            }
-            .id()
-            .key(),
-        );
-        let related = related_games(&me, &[], &lib, &user, 10);
-        let titles: Vec<&str> = related.iter().map(|r| r.game.title.as_str()).collect();
-        assert_eq!(
-            titles,
-            [
-                "The Witcher 2: Assassins of Kings",
-                "Cyberpunk 2077",
-                "Skyrim",
-                "Gwent"
-            ]
-        );
-        assert_eq!(related[0].reason, RelatedReason::Series);
-        assert_eq!(
-            related[1].reason,
-            RelatedReason::Developer("CD PROJEKT RED".into())
-        );
-        assert_eq!(
-            related[2].reason,
-            RelatedReason::Genres(vec!["RPG".into(), "Open world".into()])
-        );
-        assert_eq!(
-            related[3].reason,
-            RelatedReason::Publisher("CD PROJEKT S.A.".into())
-        );
-        // The page's richer genres take over the entry's.
-        let more = related_games(&me, &["Shooter".into(), "Action".into()], &lib, &user, 10);
-        assert!(more.iter().any(|r| r.game.title == "Doom"));
-    }
-
-    #[test]
-    fn rejects_broad_action_adventure_noise_and_deduplicates_editions() {
-        let me = game("sow", "Middle-earth™: Shadow of War™", |g| {
-            g.genres = vec!["Action".into(), "Adventure".into()];
-            g.store_tags = vec![
-                "Open World".into(),
-                "Stealth".into(),
-                "Dark Fantasy".into(),
-                "Action".into(),
-            ];
-        });
-        let games = vec![
-            me.clone(),
-            game("som1", "Middle-earth™: Shadow of Mordor™", |g| {
-                g.is_installed = false;
-            }),
-            game(
-                "som2",
-                "Middle-earth™: Shadow of Mordor™ Game of the Year Edition",
-                |g| {
-                    g.is_installed = true;
-                },
-            ),
-            game(
-                "som_dlc",
-                "Middle-earth™: Shadow of War™ Season Pass",
-                |g| {
-                    g.is_dlc = true;
-                },
-            ),
-            // Broad-only Action + Adventure noise must NOT match.
-            game("gunk", "The Gunk", |g| {
-                g.genres = vec!["Action".into(), "Adventure".into()];
-                g.store_tags = vec!["Action".into(), "Adventure".into(), "Indie".into()];
-            }),
-            // Genuine specific tag match MUST rank cleanly.
-            game("ac", "Assassin's Creed Origins", |g| {
-                g.genres = vec!["Action".into(), "Adventure".into()];
-                g.store_tags = vec!["Open World".into(), "Stealth".into(), "Parkour".into()];
-            }),
-        ];
-        let lib = library(games);
-        let user = UserData::default();
-        let related = related_games(&me, &[], &lib, &user, 4);
-        let titles: Vec<&str> = related.iter().map(|r| r.game.title.as_str()).collect();
-        assert_eq!(
-            titles,
-            [
-                "Middle-earth™: Shadow of Mordor™ Game of the Year Edition",
-                "Assassin's Creed Origins"
-            ]
-        );
-        assert_eq!(related[0].reason, RelatedReason::Series);
-        assert!(matches!(related[1].reason, RelatedReason::Tags(_)));
-    }
-
-    #[test]
-    fn matches_gameplay_families_across_stores_and_rejects_mood_only_horror() {
-        let me = game("dawn", "20 Minutes Till Dawn", |g| {
-            g.genres = vec!["Action".into(), "Casual".into()];
-            g.store_tags = vec![
-                "Action Roguelike".into(),
-                "Bullet Hell".into(),
-                "Survival".into(),
-                "Roguelite".into(),
-                "Shoot 'Em Up".into(),
-                "Top-Down Shooter".into(),
-                // Low-ranked noisy community tags past Top 6 MUST be ignored:
-                "Lovecraftian".into(),
-                "Horror".into(),
-                "RPG".into(),
-                "Strategy".into(),
-                "Combat".into(),
-            ];
-        });
-        let games = vec![
-            me.clone(),
-            // Cross-family Top-6 tag match: Roguelite + Bullet Heaven.
-            game("vs", "Vampire Survivors", |g| {
-                g.store_tags = vec![
-                    "Roguelite".into(),
-                    "Bullet Heaven".into(),
-                    "Pixel Graphics".into(),
-                ];
-            }),
-            // Cross-store genre-only match (no cached store_tags at all!).
-            game("brotato", "Brotato", |g| {
-                g.genres = vec!["Action".into(), "Roguelite".into(), "Arena Shooter".into()];
-            }),
-            // Mood-only overlap (Survival + Horror) MUST be rejected.
-            game("hio", "Hell is Others", |g| {
-                g.store_tags = vec![
-                    "Survival".into(),
-                    "Horror".into(),
-                    "Extraction Shooter".into(),
-                    "Dark".into(),
-                ];
-            }),
-            // Umbrella RPG + Strategy games MUST NOT leak via tags #9/#10.
-            game("bg3", "Baldur's Gate", |g| {
-                g.store_tags = vec!["RPG".into(), "Strategy".into(), "Story Rich".into()];
-            }),
-            // Single loose Roguelite tag on a hex deckbuilder MUST NOT match.
-            game("maho", "Mahokenshi", |g| {
-                g.store_tags = vec![
-                    "Deckbuilding".into(),
-                    "Turn-Based Strategy".into(),
-                    "Roguelite".into(),
-                    "Fantasy".into(),
-                ];
-            }),
-        ];
-        let lib = library(games);
-        let user = UserData::default();
-        let related = related_games(&me, &[], &lib, &user, 12);
-        let titles: Vec<&str> = related.iter().map(|r| r.game.title.as_str()).collect();
-        assert!(titles.contains(&"Vampire Survivors"), "{titles:?}");
-        assert!(titles.contains(&"Brotato"), "{titles:?}");
-        assert!(!titles.contains(&"Hell is Others"), "{titles:?}");
-        assert!(!titles.contains(&"Baldur's Gate"), "{titles:?}");
-        assert!(!titles.contains(&"Mahokenshi"), "{titles:?}");
-    }
-}
+mod tests;

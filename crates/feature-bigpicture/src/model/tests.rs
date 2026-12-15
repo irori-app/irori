@@ -652,7 +652,11 @@ fn covers_offer_play_or_install_only_when_they_can_run() {
         busy: Some(StatusKind::Playing),
         ..installed
     };
-    assert_eq!(cover_action(playing), None, "Stop stays on the page");
+    assert_eq!(
+        cover_action(playing),
+        Some(GameAction::BackToGame),
+        "running cover resumes; Stop stays on the page"
+    );
     let verifying = GameState {
         busy: Some(StatusKind::Repairing),
         ..installed
@@ -690,19 +694,19 @@ fn menu_offers_download_control_only_with_downloads() {
             false,
             false,
             false,
-            100,
+            Some(100),
             HomeLayout::Shelves,
             NavSounds::Off,
             &[]
         )[0],
-        MenuItem::InterfaceSize(100)
+        MenuItem::InterfaceSize(Some(100))
     );
     assert_eq!(
         menu_items(
             true,
             false,
             false,
-            100,
+            Some(100),
             HomeLayout::Shelves,
             NavSounds::Off,
             &[]
@@ -714,7 +718,7 @@ fn menu_offers_download_control_only_with_downloads() {
             true,
             true,
             false,
-            150,
+            Some(150),
             HomeLayout::Shelves,
             NavSounds::Off,
             &[]
@@ -725,12 +729,12 @@ fn menu_offers_download_control_only_with_downloads() {
         true,
         true,
         false,
-        150,
+        Some(150),
         HomeLayout::Wall,
         NavSounds::Off,
         &[],
     );
-    assert_eq!(items[1], MenuItem::InterfaceSize(150));
+    assert_eq!(items[1], MenuItem::InterfaceSize(Some(150)));
     assert_eq!(items[2], MenuItem::Layout(HomeLayout::Wall));
     assert_eq!(items[3], MenuItem::Themes);
     assert_eq!(items[4], MenuItem::Sounds(NavSounds::Off));
@@ -746,7 +750,7 @@ fn menu_offers_sync_romm_only_when_configured() {
         false,
         false,
         false,
-        100,
+        Some(100),
         HomeLayout::Shelves,
         NavSounds::Off,
         &[],
@@ -757,7 +761,7 @@ fn menu_offers_sync_romm_only_when_configured() {
         false,
         false,
         true,
-        100,
+        Some(100),
         HomeLayout::Shelves,
         NavSounds::Off,
         &[],
@@ -776,7 +780,7 @@ fn menu_offers_the_power_actions_the_system_allows_last() {
         false,
         false,
         false,
-        100,
+        Some(100),
         HomeLayout::Shelves,
         NavSounds::Off,
         &[PowerAction::PowerOff, PowerAction::Sleep],
@@ -796,7 +800,7 @@ fn menu_offers_the_power_actions_the_system_allows_last() {
         false,
         false,
         false,
-        100,
+        Some(100),
         HomeLayout::Shelves,
         NavSounds::Off,
         &[],
@@ -812,7 +816,7 @@ fn menu_offers_the_power_actions_the_system_allows_last() {
         false,
         false,
         false,
-        100,
+        Some(100),
         HomeLayout::Shelves,
         NavSounds::Off,
         &[PowerAction::PowerOff, PowerAction::LogOut],
@@ -828,7 +832,7 @@ fn menu_offers_the_power_actions_the_system_allows_last() {
         false,
         false,
         false,
-        100,
+        Some(100),
         HomeLayout::Shelves,
         NavSounds::Off,
         &[PowerAction::PowerOff],
@@ -840,17 +844,20 @@ fn menu_offers_the_power_actions_the_system_allows_last() {
 
 #[test]
 fn interface_size_cycles_through_the_offered_scales() {
-    assert_eq!(next_scale(100), 125);
-    assert_eq!(next_scale(175), 200);
-    assert_eq!(next_scale(200), 100);
-    assert_eq!(next_scale(130), 150);
-    assert_eq!(next_scale(0), 100);
-    assert_eq!(step_scale(100, -1), 100);
-    assert_eq!(step_scale(100, 1), 125);
-    assert_eq!(step_scale(150, -1), 125);
-    assert_eq!(step_scale(150, 1), 175);
-    assert_eq!(step_scale(200, 1), 200);
-    assert_eq!(step_scale(200, -1), 175);
+    assert_eq!(next_scale(None), Some(100));
+    assert_eq!(next_scale(Some(100)), Some(125));
+    assert_eq!(next_scale(Some(175)), Some(200));
+    assert_eq!(next_scale(Some(200)), None);
+    assert_eq!(next_scale(Some(130)), Some(150));
+    assert_eq!(next_scale(Some(0)), Some(100));
+    assert_eq!(step_scale(None, -1), None);
+    assert_eq!(step_scale(None, 1), Some(100));
+    assert_eq!(step_scale(Some(100), -1), None);
+    assert_eq!(step_scale(Some(100), 1), Some(125));
+    assert_eq!(step_scale(Some(150), -1), Some(125));
+    assert_eq!(step_scale(Some(150), 1), Some(175));
+    assert_eq!(step_scale(Some(200), 1), Some(200));
+    assert_eq!(step_scale(Some(200), -1), Some(175));
 }
 
 #[test]

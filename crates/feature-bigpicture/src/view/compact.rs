@@ -15,9 +15,11 @@ use irori_ui::components::{art_img, physical_width};
 use irori_ui::models;
 use irori_ui::motion::rise_in;
 
+use super::glyphs::{active_kind, glyph};
 use super::home::{InfoStyle, SCROLL_SPRING};
 use super::tile::CoverSlot;
 use super::{BigPictureView, Colors};
+use crate::gamepad::GamepadInput;
 use crate::layout::home::{LIST_ROW, SHELF_CHIPS};
 use crate::layout::{Metrics, end_scroll, list_scroll, strip_start};
 
@@ -238,7 +240,13 @@ impl BigPictureView {
                     .gap_2()
                     .items_center()
                     .overflow_hidden()
-                    .children(chips),
+                    .when(self.rows.len() > 1, |d| {
+                        d.child(glyph(GamepadInput::PrevTrigger, active_kind(cx), c, cx))
+                    })
+                    .children(chips)
+                    .when(self.rows.len() > 1, |d| {
+                        d.child(glyph(GamepadInput::NextTrigger, active_kind(cx), c, cx))
+                    }),
             )
             .child(
                 h_flex()

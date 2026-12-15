@@ -30,7 +30,7 @@ pub enum HomeLayout {
 }
 
 impl HomeLayout {
-    pub const ALL: [HomeLayout; 6] = [
+    pub(crate) const ALL: [HomeLayout; 6] = [
         HomeLayout::Shelves,
         HomeLayout::Spotlight,
         HomeLayout::Cinema,
@@ -39,8 +39,16 @@ impl HomeLayout {
         HomeLayout::Compact,
     ];
 
+    /// Curated Home layouts exposed in Big Picture UI selectors.
+    pub(crate) const VISIBLE: [HomeLayout; 4] = [
+        HomeLayout::Cinema,
+        HomeLayout::Shelves,
+        HomeLayout::Wall,
+        HomeLayout::Compact,
+    ];
+
     /// The id in settings and theme files.
-    pub fn id(self) -> &'static str {
+    pub(crate) fn id(self) -> &'static str {
         match self {
             HomeLayout::Shelves => "shelves",
             HomeLayout::Spotlight => "spotlight",
@@ -51,16 +59,20 @@ impl HomeLayout {
         }
     }
 
-    pub fn from_id(id: &str) -> Option<HomeLayout> {
+    pub(crate) fn from_id(id: &str) -> Option<HomeLayout> {
         Self::ALL.into_iter().find(|l| l.id() == id)
     }
 
-    /// The layout a setting names; Shelves for anything unknown.
-    pub fn from_setting(id: &str) -> HomeLayout {
-        Self::from_id(id).unwrap_or_default()
+    /// The layout a setting names; normalizes retired layouts (`spotlight`,
+    /// `carousel`) and unknown IDs to the default (`Cinema`).
+    pub(crate) fn from_setting(id: &str) -> HomeLayout {
+        match Self::from_id(id).unwrap_or_default() {
+            HomeLayout::Spotlight | HomeLayout::Carousel => HomeLayout::Cinema,
+            other => other,
+        }
     }
 
-    pub fn label(self) -> SharedString {
+    pub(crate) fn label(self) -> SharedString {
         t(match self {
             HomeLayout::Shelves => "bigpicture.layout.shelves",
             HomeLayout::Spotlight => "bigpicture.layout.spotlight",
@@ -74,7 +86,7 @@ impl HomeLayout {
 
 /// A direction pressed on Home.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Dir {
+pub(crate) enum Dir {
     Up,
     Down,
     Left,
@@ -84,7 +96,7 @@ pub enum Dir {
 /// The focus move a direction makes in `layout`, for every layout but the
 /// wall (see [`wall_step`]). The compact layout lists a shelf from top to
 /// bottom, so Up and Down run along it and Left and Right change shelves.
-pub fn grid_move(layout: HomeLayout, dir: Dir) -> GridMove {
+pub(crate) fn grid_move(layout: HomeLayout, dir: Dir) -> GridMove {
     let vertical = layout == HomeLayout::Compact;
     match (dir, vertical) {
         (Dir::Up, false) | (Dir::Left, true) => GridMove::Up,
@@ -98,25 +110,25 @@ pub fn grid_move(layout: HomeLayout, dir: Dir) -> GridMove {
 
 /// Breathing room between the horizontal shelf/collection rail and the cover
 /// strip below it so a scaled focused cover stays clear of the pills.
-pub const RAIL_GAP: f32 = 0.75;
+pub(crate) const RAIL_GAP: f32 = 0.75;
 
 /// The spotlight layout: a hero with the focused game's cover large, and a
 /// strip of the shelf's covers under it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Spotlight {
+pub(crate) struct Spotlight {
     /// Width of a strip cover at rest.
-    pub tile: f32,
+    pub(crate) tile: f32,
     /// Height of the strip, heading included.
-    pub strip: f32,
+    pub(crate) strip: f32,
     /// Height of the hero above the strip.
-    pub hero: f32,
+    pub(crate) hero: f32,
     /// The large cover's size.
-    pub feature_w: f32,
-    pub feature_h: f32,
+    pub(crate) feature_w: f32,
+    pub(crate) feature_h: f32,
 }
 
 impl Metrics {
-    pub fn spotlight(&self) -> Spotlight {
+    pub(crate) fn spotlight(&self) -> Spotlight {
         let area = self.area();
         let limit = shape_scale(self.ratio);
         let tile = ((area * 0.33 - SHELF_HEADING - RAIL_GAP - TILE_GAP)
@@ -145,24 +157,24 @@ impl Metrics {
 // ---- cinema ------------------------------------------------------------------
 
 /// Wide-screen cinema's aspect ratio, which the band of art takes.
-pub const SCOPE: f32 = 2.39;
+pub(crate) const SCOPE: f32 = 2.39;
 /// Stills in the cinema's filmstrip are 16:9.
-pub const STILL_RATIO: f32 = 0.5625;
+pub(crate) const STILL_RATIO: f32 = 0.5625;
 
 /// The cinema layout: a letterboxed band of art over a filmstrip.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Cinema {
+pub(crate) struct Cinema {
     /// The bar above the band.
-    pub bar: f32,
-    pub band: f32,
+    pub(crate) bar: f32,
+    pub(crate) band: f32,
     /// Width of a still at rest.
-    pub still: f32,
+    pub(crate) still: f32,
     /// Height of the filmstrip, heading included.
-    pub strip: f32,
+    pub(crate) strip: f32,
 }
 
 impl Metrics {
-    pub fn cinema(&self) -> Cinema {
+    pub(crate) fn cinema(&self) -> Cinema {
         let area = self.area();
         let still = ((area * 0.42 - SHELF_HEADING - RAIL_GAP - TILE_GAP)
             / (STILL_RATIO * FOCUS_SCALE))
@@ -185,22 +197,22 @@ impl Metrics {
 // ---- wall --------------------------------------------------------------------
 
 /// Scale of the focused cover on the wall: small, as neighbours are close.
-pub const WALL_FOCUS_SCALE: f32 = 1.08;
+pub(crate) const WALL_FOCUS_SCALE: f32 = 1.08;
 /// Space between covers on the wall, in rem.
-pub const WALL_GAP: f32 = 0.75;
+pub(crate) const WALL_GAP: f32 = 0.75;
 
 /// The wall: every shelf as a section of rows of small covers.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Wall {
-    pub cols: usize,
+pub(crate) struct Wall {
+    pub(crate) cols: usize,
     /// Cover width at rest.
-    pub tile: f32,
-    pub row: f32,
-    pub heading: f32,
+    pub(crate) tile: f32,
+    pub(crate) row: f32,
+    pub(crate) heading: f32,
 }
 
 impl Metrics {
-    pub fn wall(&self) -> Wall {
+    pub(crate) fn wall(&self) -> Wall {
         let target = 6.75 * shape_scale(self.ratio) * self.size;
         let room = self.width - 2.0 * self.gutter + WALL_GAP;
         let cols = ((room / (target * WALL_FOCUS_SCALE + WALL_GAP)).floor() as usize).max(3);
@@ -216,12 +228,12 @@ impl Metrics {
 
 impl Wall {
     /// Rows a section of `len` covers takes.
-    pub fn rows(&self, len: usize) -> usize {
+    pub(crate) fn rows(&self, len: usize) -> usize {
         len.div_ceil(self.cols.max(1))
     }
 
     /// The top of each section (its heading) and the height of them all.
-    pub fn sections(&self, lens: &[usize]) -> (Vec<f32>, f32) {
+    pub(crate) fn sections(&self, lens: &[usize]) -> (Vec<f32>, f32) {
         let mut tops = Vec::with_capacity(lens.len());
         let mut y = 0.0;
         for len in lens {
@@ -234,7 +246,7 @@ impl Wall {
     }
 
     /// The top of the row holding cover `col` of section `section`.
-    pub fn row_top(&self, tops: &[f32], section: usize, col: usize) -> f32 {
+    pub(crate) fn row_top(&self, tops: &[f32], section: usize, col: usize) -> f32 {
         tops.get(section).copied().unwrap_or(0.0)
             + self.heading
             + (col / self.cols.max(1)) as f32 * self.row
@@ -242,7 +254,7 @@ impl Wall {
 
     /// How far the wall scrolls to keep the focused row about two fifths of
     /// the way down `view`, without scrolling past either end.
-    pub fn scroll(&self, tops: &[f32], total: f32, focus: (usize, usize), view: f32) -> f32 {
+    pub(crate) fn scroll(&self, tops: &[f32], total: f32, focus: (usize, usize), view: f32) -> f32 {
         let (section, col) = focus;
         let top = self.row_top(tops, section, col);
         // A section's first row brings its heading into view with it.
@@ -259,7 +271,7 @@ impl Wall {
 /// wide, over sections of `lens` covers. Up and Down cross into the
 /// neighbouring sections at the same column; Left and Right stay in the
 /// section. `None` when there is nowhere to go.
-pub fn wall_step(
+pub(crate) fn wall_step(
     lens: &[usize],
     cols: usize,
     (row, col): (usize, usize),
@@ -292,7 +304,7 @@ pub fn wall_step(
 // ---- carousel ----------------------------------------------------------------
 
 /// Covers drawn on each side of the focused one on the wheel.
-pub const WHEEL_SIDE: usize = 5;
+pub(crate) const WHEEL_SIDE: usize = 5;
 /// Angle between neighbours on the wheel, in radians.
 const WHEEL_STEP: f32 = 0.3;
 /// How much the wheel tilts away: 0 is seen edge-on, 1 from above.
@@ -301,30 +313,30 @@ const WHEEL_TILT: f32 = 0.32;
 /// The carousel: a shelf on a wheel seen from slightly above, turning so
 /// the focused cover comes to the front.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Wheel {
+pub(crate) struct Wheel {
     /// The focused cover's width.
-    pub tile: f32,
-    pub radius: f32,
+    pub(crate) tile: f32,
+    pub(crate) radius: f32,
     /// Height of the title and facts above the wheel.
-    pub info: f32,
+    pub(crate) info: f32,
     /// Height of the wheel's area.
-    pub height: f32,
+    pub(crate) height: f32,
     /// Covers' height over their width.
-    pub ratio: f32,
+    pub(crate) ratio: f32,
 }
 
 /// Where a cover sits on the wheel.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Place {
+pub(crate) struct Place {
     /// The cover's centre, from the area's left edge and top.
-    pub x: f32,
-    pub y: f32,
-    pub scale: f32,
-    pub opacity: f32,
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) scale: f32,
+    pub(crate) opacity: f32,
 }
 
 impl Metrics {
-    pub fn wheel(&self) -> Wheel {
+    pub(crate) fn wheel(&self) -> Wheel {
         let info = if self.compact { 5.0 } else { 9.0 };
         let height = self.area() - info - SHELF_HEADING;
         let limit = shape_scale(self.ratio);
@@ -345,7 +357,7 @@ impl Metrics {
 impl Wheel {
     /// Where the cover `d` places from the focus sits (fractions while the
     /// wheel turns) in an area `width` wide.
-    pub fn place(&self, d: f32, width: f32) -> Place {
+    pub(crate) fn place(&self, d: f32, width: f32) -> Place {
         let limit = std::f32::consts::FRAC_PI_2;
         let angle = (d * WHEEL_STEP).clamp(-limit, limit);
         let (sin, cos) = angle.sin_cos();
@@ -366,21 +378,21 @@ impl Wheel {
 // ---- compact -------------------------------------------------------------------
 
 /// Height of a row in the compact layout's list, in rem.
-pub const LIST_ROW: f32 = 3.5;
+pub(crate) const LIST_ROW: f32 = 3.5;
 /// Height of the compact layout's shelf chips.
-pub const SHELF_CHIPS: f32 = 3.25;
+pub(crate) const SHELF_CHIPS: f32 = 3.25;
 
 /// The compact layout: shelf chips over a list of titles, the focused
 /// game's cover beside it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Compact {
-    pub list_w: f32,
-    pub list_h: f32,
-    pub cover_w: f32,
+pub(crate) struct Compact {
+    pub(crate) list_w: f32,
+    pub(crate) list_h: f32,
+    pub(crate) cover_w: f32,
 }
 
 impl Metrics {
-    pub fn compact_layout(&self) -> Compact {
+    pub(crate) fn compact_layout(&self) -> Compact {
         let list_h = self.area() - SHELF_CHIPS;
         let list_w = (self.width * 0.44).clamp(18.0, 36.0);
         let side = self.width - list_w - 3.0 * self.gutter;

@@ -23,10 +23,9 @@ use gpui_kit::{
     RenderImage, Styled as _, Task, Window, div, img, px, rems, rgb,
 };
 use irori_core::big_picture_prefs::StartupIntroMode;
-use irori_ui::components::BrandWordmark;
 use irori_ui::models;
 
-use self::assets::IntroAssets;
+use self::assets::{IntroAssets, WORDMARK_ASPECT};
 use super::BigPictureView;
 use crate::gamepad::GamepadInput;
 use crate::nav_sound::{self, IntroAudioHandle};
@@ -88,6 +87,7 @@ impl IntroState {
         }
         if let IntroPhase::Playing { assets, .. } = self.phase {
             let all = assets.all();
+            let wordmark = assets.wordmark;
             let dropped = self
                 .window_handle
                 .update(cx, |_, window, cx| {
@@ -101,6 +101,7 @@ impl IntroState {
                     cx.drop_image(image, None);
                 }
             }
+            irori_ui::art::drop_image_asset_in(wordmark, self.window_handle, cx);
         }
     }
 }
@@ -419,6 +420,13 @@ impl BigPictureView {
     }
 }
 
+fn lcd_wordmark(wordmark_rems: gpui_kit::Rems, assets: &IntroAssets) -> gpui_kit::Img {
+    img(assets.wordmark.clone())
+        .h(wordmark_rems)
+        .w(wordmark_rems * WORDMARK_ASPECT)
+        .flex_shrink_0()
+}
+
 fn render_reduced_frame(
     el: gpui_kit::Stateful<gpui_kit::Div>,
     assets: &IntroAssets,
@@ -430,7 +438,6 @@ fn render_reduced_frame(
     let fade_out = 1.0 - ease_in_out_cubic(seg(t, 0.72, 1.0));
     let alpha = clamp01(fade_in * fade_out);
     let wordmark_rems = rems((mark_size * 0.285) / rem_px);
-    let wordmark_color: Hsla = rgb(0xf5efe6).into();
 
     el.opacity(fade_out).child(
         div()
@@ -440,7 +447,7 @@ fn render_reduced_frame(
             .gap(px(mark_size * 0.09))
             .opacity(alpha)
             .child(img(assets.fire[0].clone()).size(px(mark_size)))
-            .child(BrandWordmark::new(wordmark_rems, wordmark_color)),
+            .child(lcd_wordmark(wordmark_rems, assets)),
     )
 }
 
@@ -539,7 +546,6 @@ fn render_full_frame(
     let accent_w = 124.0 * scale * ease_out_quint(seg(t, 0.29, 0.50));
     let accent_alpha = word_u * 0.55;
     let wordmark_rems = rems((mark_size * 0.285) / rem_px);
-    let wordmark_color: Hsla = rgb(0xf5efe6).into();
 
     let mut sparks_layer = div().absolute().inset_0();
     for &e in &EMBERS {
@@ -669,7 +675,7 @@ fn render_full_frame(
                     .flex_col()
                     .items_center()
                     .gap(px(10.0 * scale))
-                    .child(BrandWordmark::new(wordmark_rems, wordmark_color))
+                    .child(lcd_wordmark(wordmark_rems, assets))
                     .child(
                         div()
                             .w(px(accent_w))
@@ -731,6 +737,13 @@ mod tests {
     fn pixel_bonfire_png_frames_and_glows_decode_to_render_images() {
         let assets = IntroAssets::decode().expect("all intro PNGs should decode");
         assert_eq!(assets.all().len(), 14);
+        let svg = assets::build_lcd_wordmark_svg();
+        assert!(svg.contains(r#"width="488" height="221""#));
+        assert!(svg.contains(r#"id="lcd_mask""#));
+        assert!(svg.contains(r#"width="6.0" height="6.0""#));
+        assert!(svg.contains(r##"stroke="#efefef""##));
+        assert!(svg.contains(r#"<g mask="url(#lcd_mask)">"#));
+        assert!(!svg.contains("currentColor"));
         assert_eq!(assets.logs.size(0).width.0, 576);
         assert_eq!(assets.logs.size(0).height.0, 576);
         assert!(Arc::ptr_eq(

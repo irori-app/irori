@@ -18,14 +18,14 @@ const MAX_ID: usize = 40;
 
 /// Which theme Big Picture uses.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum ThemeRef {
+pub(crate) enum ThemeRef {
     BuiltIn(String),
     User(String),
 }
 
 impl ThemeRef {
     /// Read the setting; anything unknown is Irori's own theme.
-    pub fn parse(setting: &str) -> ThemeRef {
+    pub(crate) fn parse(setting: &str) -> ThemeRef {
         match setting.split_once(':') {
             Some(("user", id)) if is_valid_id(id) => ThemeRef::User(id.into()),
             Some(("builtin", id)) if gallery::get(id).is_some() => ThemeRef::BuiltIn(id.into()),
@@ -34,7 +34,7 @@ impl ThemeRef {
     }
 
     /// The setting's value.
-    pub fn setting(&self) -> String {
+    pub(crate) fn setting(&self) -> String {
         match self {
             ThemeRef::BuiltIn(id) if id == gallery::DEFAULT_ID => String::new(),
             ThemeRef::BuiltIn(id) => format!("builtin:{id}"),
@@ -45,14 +45,14 @@ impl ThemeRef {
 
 /// A theme the user made or imported.
 #[derive(Debug, Clone, PartialEq)]
-pub struct UserTheme {
-    pub id: String,
-    pub theme: Theme,
+pub(crate) struct UserTheme {
+    pub(crate) id: String,
+    pub(crate) theme: Theme,
 }
 
 /// Whether `id` may name a theme file: lower-case letters, digits and
 /// inner dashes.
-pub fn is_valid_id(id: &str) -> bool {
+pub(crate) fn is_valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= MAX_ID
         && !id.starts_with('-')
@@ -63,7 +63,7 @@ pub fn is_valid_id(id: &str) -> bool {
 }
 
 /// An id for a theme called `name` that none of `taken` has.
-pub fn new_id<'a>(name: &str, taken: impl IntoIterator<Item = &'a str> + Clone) -> String {
+pub(crate) fn new_id<'a>(name: &str, taken: impl IntoIterator<Item = &'a str> + Clone) -> String {
     let mut base = String::new();
     for c in name.chars().flat_map(char::to_lowercase) {
         if c.is_ascii_alphanumeric() {
@@ -92,7 +92,7 @@ pub fn new_id<'a>(name: &str, taken: impl IntoIterator<Item = &'a str> + Clone) 
 }
 
 /// Where the user's themes live.
-pub fn themes_dir() -> PathBuf {
+pub(crate) fn themes_dir() -> PathBuf {
     irori_core::Paths::get()
         .config
         .join("bigpicture")
@@ -104,7 +104,7 @@ fn file_of(dir: &Path, id: &str) -> Option<PathBuf> {
 }
 
 /// Read a theme file of at most [`MAX_FILE_BYTES`].
-pub fn read_file(path: &Path) -> Result<Theme> {
+pub(crate) fn read_file(path: &Path) -> Result<Theme> {
     let size = std::fs::metadata(path)
         .with_context(|| t("bigpicture.theme.error.read"))?
         .len();
@@ -117,7 +117,7 @@ pub fn read_file(path: &Path) -> Result<Theme> {
 
 /// Every readable theme in `dir`, by name. A file that doesn't read is
 /// left out (and logged), so one broken file never hides the others.
-pub fn load(dir: &Path) -> Vec<UserTheme> {
+pub(crate) fn load(dir: &Path) -> Vec<UserTheme> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -152,14 +152,14 @@ pub fn load(dir: &Path) -> Vec<UserTheme> {
 }
 
 /// Write `theme` as the user's theme `id`.
-pub fn save(dir: &Path, id: &str, theme: &Theme) -> Result<()> {
+pub(crate) fn save(dir: &Path, id: &str, theme: &Theme) -> Result<()> {
     let path = file_of(dir, id).context("invalid theme id")?;
     irori_core::json_store::write_bytes(&path, theme.to_json().as_bytes())
         .with_context(|| t("bigpicture.theme.error.save"))
 }
 
 /// Remove the user's theme `id`: its one file, nothing else.
-pub fn delete(dir: &Path, id: &str) -> Result<()> {
+pub(crate) fn delete(dir: &Path, id: &str) -> Result<()> {
     let path = file_of(dir, id).context("invalid theme id")?;
     match std::fs::remove_file(&path) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
@@ -171,7 +171,8 @@ pub fn delete(dir: &Path, id: &str) -> Result<()> {
 
 /// Read the theme file at `path` and keep a copy among the user's themes,
 /// under a new id made from its name.
-pub fn import(dir: &Path, path: &Path) -> Result<UserTheme> {
+#[cfg(test)]
+pub(crate) fn import(dir: &Path, path: &Path) -> Result<UserTheme> {
     let theme = read_file(path)?;
     let taken: Vec<String> = load(dir).into_iter().map(|u| u.id).collect();
     let id = new_id(&theme.name, taken.iter().map(String::as_str));
@@ -181,7 +182,8 @@ pub fn import(dir: &Path, path: &Path) -> Result<UserTheme> {
 
 /// Write `theme` to `path`, adding the theme ending when it is missing.
 /// Returns where it was written.
-pub fn export(theme: &Theme, path: &Path) -> Result<PathBuf> {
+#[cfg(test)]
+pub(crate) fn export(theme: &Theme, path: &Path) -> Result<PathBuf> {
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
@@ -198,6 +200,7 @@ pub fn export(theme: &Theme, path: &Path) -> Result<PathBuf> {
 }
 
 /// The name to suggest when exporting `theme`.
-pub fn export_name(theme: &Theme) -> String {
+#[cfg(test)]
+pub(crate) fn export_name(theme: &Theme) -> String {
     format!("{}{EXTENSION}", new_id(&theme.name, std::iter::empty()))
 }

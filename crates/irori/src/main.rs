@@ -554,6 +554,19 @@ fn open_main_window(app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     }) {
         Ok((handle, _)) => {
             app.lock().window = handle.downcast::<Root>();
+            let _ = handle.update(cx, |_, window, _| window.activate_window());
+            // Wayland compositors (notably KWin) may keep a newly mapped window
+            // unfocused behind a fullscreen game; ask KWin to activate it once mapped.
+            cx.spawn(async move |cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(120))
+                    .await;
+                cx.update(|cx| {
+                    irori_ui::state::run_infallible(cx, irori_services::power::activate_window())
+                        .detach();
+                });
+            })
+            .detach();
         }
         Err(e) => tracing::error!("opening window: {e:#}"),
     }

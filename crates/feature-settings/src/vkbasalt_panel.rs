@@ -37,7 +37,7 @@ pub(super) const VKB_TOGGLE_KEYS: &[&str] = &[
     "F12",
 ];
 
-pub struct VkBasaltPanel {
+pub(crate) struct VkBasaltPanel {
     pub(super) id: GameId,
     pub(super) status: Option<VkBasaltStatus>,
     pub(super) loading: bool,
@@ -64,7 +64,7 @@ fn toggle_key_items(current: &str) -> Vec<ChoiceItem> {
 }
 
 impl VkBasaltPanel {
-    pub fn new(id: GameId, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(id: GameId, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t("settings.postfx.vkbasalt.search_fx"))
         });
@@ -260,6 +260,53 @@ impl VkBasaltPanel {
                         window.push_notification(
                             Notification::error(format!("{e:#}"))
                                 .title(t("settings.postfx.pack.install_failed")),
+                            cx,
+                        );
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(super) fn uninstall_pack(
+        &mut self,
+        pack: ShaderPackId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.installing_pack.is_some() {
+            return;
+        }
+        self.installing_pack = Some(pack);
+        let b = backend(cx);
+        let task = irori_ui::run(
+            cx,
+            async move { b.uninstall_vkbasalt_shader_pack(pack).await },
+        );
+        let pack_name = pack.spec().name;
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            this.update_in(cx, |this, window, cx| {
+                this.installing_pack = None;
+                match res {
+                    Ok(files) => {
+                        window.push_notification(
+                            Notification::success(t_args(
+                                "settings.postfx.pack.uninstalled_notice",
+                                &[("name", pack_name), ("count", &files.to_string())],
+                            )),
+                            cx,
+                        );
+                        this.reload(window, cx);
+                    }
+                    Err(e) => {
+                        window.push_notification(
+                            Notification::error(format!("{e:#}"))
+                                .title(t("settings.postfx.pack.uninstall_failed")),
                             cx,
                         );
                     }

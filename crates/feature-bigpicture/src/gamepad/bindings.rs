@@ -57,8 +57,8 @@ pub const CALIBRATION_ORDER: [PadButton; 17] = [
     PadButton::Guide,
 ];
 
-/// The jobs a rebindable button can take.
-pub const BINDABLE: [GamepadInput; 7] = [
+#[cfg(test)]
+const BINDABLE: [GamepadInput; 7] = [
     GamepadInput::Confirm,
     GamepadInput::Back,
     GamepadInput::Alt,
@@ -93,7 +93,7 @@ impl PadButton {
     }
 
     /// The rebindable button of an id.
-    pub fn from_id(id: &str) -> Option<PadButton> {
+    fn from_id(id: &str) -> Option<PadButton> {
         REBINDABLE.into_iter().find(|b| b.id() == id)
     }
 
@@ -105,7 +105,7 @@ impl PadButton {
 
 impl GamepadInput {
     /// Stable id of a job in `iroriController.buttons`.
-    pub fn id(self) -> &'static str {
+    fn id(self) -> &'static str {
         match self {
             GamepadInput::Up => "up",
             GamepadInput::Down => "down",
@@ -118,18 +118,34 @@ impl GamepadInput {
             GamepadInput::Menu => "menu",
             GamepadInput::PrevPage => "prev_page",
             GamepadInput::NextPage => "next_page",
+            GamepadInput::PrevTrigger => "prev_trigger",
+            GamepadInput::NextTrigger => "next_trigger",
             GamepadInput::Guide => "guide",
         }
     }
 
     /// The bindable job of an id.
-    pub fn from_id(id: &str) -> Option<GamepadInput> {
+    #[cfg(test)]
+    fn from_id(id: &str) -> Option<GamepadInput> {
         BINDABLE.into_iter().find(|i| i.id() == id)
+    }
+
+    fn from_stored_id(id: &str) -> Option<GamepadInput> {
+        const ALL: [GamepadInput; 7] = [
+            GamepadInput::Confirm,
+            GamepadInput::Back,
+            GamepadInput::Alt,
+            GamepadInput::Search,
+            GamepadInput::Menu,
+            GamepadInput::PrevPage,
+            GamepadInput::NextPage,
+        ];
+        ALL.into_iter().find(|i| i.id() == id)
     }
 }
 
 /// What `iroriController.buttons` gives a button that does nothing.
-pub const NOTHING: &str = "none";
+const NOTHING: &str = "none";
 
 impl ControllerKind {
     /// What is printed on `button` on this family's controllers.
@@ -190,7 +206,7 @@ impl ControllerKind {
 /// face button confirms, the right one goes back, unless `swap` (Nintendo's
 /// layout, or the user's choice) turns the face buttons round. Triggers and
 /// stick clicks have no default navigation job (`None`).
-pub fn base_input(button: PadButton, swap: bool) -> Option<GamepadInput> {
+pub(super) fn base_input(button: PadButton, swap: bool) -> Option<GamepadInput> {
     Some(match button {
         PadButton::South if swap => GamepadInput::Back,
         PadButton::East if swap => GamepadInput::Confirm,
@@ -203,15 +219,14 @@ pub fn base_input(button: PadButton, swap: bool) -> Option<GamepadInput> {
         PadButton::Start | PadButton::Select => GamepadInput::Menu,
         PadButton::LeftShoulder => GamepadInput::PrevPage,
         PadButton::RightShoulder => GamepadInput::NextPage,
+        PadButton::LeftTrigger => GamepadInput::PrevTrigger,
+        PadButton::RightTrigger => GamepadInput::NextTrigger,
         PadButton::Guide => GamepadInput::Guide,
         PadButton::DPadUp => GamepadInput::Up,
         PadButton::DPadDown => GamepadInput::Down,
         PadButton::DPadLeft => GamepadInput::Left,
         PadButton::DPadRight => GamepadInput::Right,
-        PadButton::LeftTrigger
-        | PadButton::RightTrigger
-        | PadButton::LeftStickClick
-        | PadButton::RightStickClick => return None,
+        PadButton::LeftStickClick | PadButton::RightStickClick => return None,
     })
 }
 
@@ -239,7 +254,7 @@ impl ButtonMap {
                 let button = PadButton::from_id(button)?;
                 let job = match job.as_str() {
                     NOTHING => None,
-                    id => Some(GamepadInput::from_id(id)?),
+                    id => Some(GamepadInput::from_stored_id(id)?),
                 };
                 Some((button, job))
             })
@@ -284,21 +299,6 @@ impl ButtonMap {
             .get(&identity.profile_key())
             .and_then(|map| map.get(&button).copied())
             .unwrap_or(button)
-    }
-
-    /// Which physical button currently triggers logical game button `logical`
-    /// on `identity`, falling back to `logical` itself when unremapped.
-    pub fn physical_for_game_button(
-        &self,
-        logical: PadButton,
-        identity: &PadIdentity,
-    ) -> PadButton {
-        if let Some(map) = self.calibrations.get(&identity.profile_key())
-            && let Some((&phys, _)) = map.iter().find(|(_, l)| **l == logical)
-        {
-            return phys;
-        }
-        logical
     }
 
     /// Whether a saved physical calibration or in-game remap exists for `identity`.
@@ -371,7 +371,7 @@ impl ButtonMap {
 
     /// Translate a physical button inside a specific game profile (`"default"`
     /// or custom id), falling back to identity when unremapped.
-    pub fn translate_for_game_profile(
+    pub(crate) fn translate_for_game_profile(
         prefs: &ControllerPrefs,
         profile_id: &str,
         physical: PadButton,
@@ -413,17 +413,17 @@ impl ButtonMap {
         next
     }
 
-    /// Reassign logical game button `logical` on `identity` inside `profile_id`
-    /// to be triggered by `physical`, swapping any button previously mapped to
+    /// Reassign logical game button `logical` on `identity` inside the active
+    /// global game profile, swapping any button previously mapped to
     /// `physical` so no button is stranded.
-    pub fn assigning_game_button_in_profile(
+    pub fn assigning_game_button(
         prefs: &ControllerPrefs,
-        profile_id: &str,
         identity: &PadIdentity,
         sdl_profile: irori_core::controller_prefs::SdlControllerProfile,
         logical: PadButton,
         physical: PadButton,
     ) -> ControllerPrefs {
+        let profile_id = prefs.active_game_profile_id();
         let mut phys_to_log: HashMap<PadButton, PadButton> = CALIBRATION_ORDER
             .iter()
             .map(|&btn| {
@@ -454,26 +454,6 @@ impl ButtonMap {
         Self::saving_game_profile(prefs, profile_id, identity, Some(sdl_profile), &pairs)
     }
 
-    /// Reassign logical game button `logical` on `identity` inside the active
-    /// global game profile.
-    pub fn assigning_game_button(
-        prefs: &ControllerPrefs,
-        identity: &PadIdentity,
-        sdl_profile: irori_core::controller_prefs::SdlControllerProfile,
-        logical: PadButton,
-        physical: PadButton,
-    ) -> ControllerPrefs {
-        let profile_id = prefs.active_game_profile_id().to_owned();
-        Self::assigning_game_button_in_profile(
-            prefs,
-            &profile_id,
-            identity,
-            sdl_profile,
-            logical,
-            physical,
-        )
-    }
-
     /// Return updated preferences with any saved calibration for `identity` removed.
     pub fn clearing_calibration(
         prefs: &ControllerPrefs,
@@ -498,7 +478,7 @@ impl ButtonMap {
 
     /// Whether the face buttons are turned round on a controller of `kind`:
     /// as the family shown has it, or as the user chose.
-    pub fn swaps(&self, kind: ControllerKind) -> bool {
+    fn swaps(&self, kind: ControllerKind) -> bool {
         match self.confirm {
             ConfirmButton::Auto => self.display_kind(kind).swaps_face_buttons(),
             ConfirmButton::South => false,
@@ -508,7 +488,7 @@ impl ButtonMap {
 
     /// The job `button` has on a controller of `kind`, `None` when the user
     /// gave it none.
-    pub fn input(&self, button: PadButton, kind: ControllerKind) -> Option<GamepadInput> {
+    pub(crate) fn input(&self, button: PadButton, kind: ControllerKind) -> Option<GamepadInput> {
         match self.rebound.iter().find(|(b, _)| *b == button) {
             Some((_, job)) => *job,
             None => base_input(button, self.swaps(kind)),
@@ -516,7 +496,7 @@ impl ButtonMap {
     }
 
     /// Whether `button` was given another job than its own.
-    pub fn is_rebound(&self, button: PadButton) -> bool {
+    fn is_rebound(&self, button: PadButton) -> bool {
         self.rebound.iter().any(|(b, _)| *b == button)
     }
 
@@ -528,6 +508,8 @@ impl ButtonMap {
             GamepadInput::Down => Some(PadButton::DPadDown),
             GamepadInput::Left => Some(PadButton::DPadLeft),
             GamepadInput::Right => Some(PadButton::DPadRight),
+            GamepadInput::PrevTrigger => Some(PadButton::LeftTrigger),
+            GamepadInput::NextTrigger => Some(PadButton::RightTrigger),
             GamepadInput::Guide => Some(PadButton::Guide),
             _ => REBINDABLE
                 .into_iter()
@@ -536,7 +518,7 @@ impl ButtonMap {
     }
 
     /// Whether some button confirms and some goes back, whatever the family.
-    pub fn usable(&self) -> bool {
+    fn usable(&self) -> bool {
         [ControllerKind::Xbox, ControllerKind::Nintendo]
             .into_iter()
             .all(|kind| {
@@ -616,7 +598,7 @@ pub(crate) fn set(map: ButtonMap) -> bool {
 }
 
 /// The map in use.
-pub fn current() -> ButtonMap {
+pub(crate) fn current() -> ButtonMap {
     CURRENT.read().clone()
 }
 
@@ -632,7 +614,7 @@ pub(crate) fn input(button: PadButton, kind: ControllerKind) -> Option<GamepadIn
 
 /// Translate a raw physical button press on `identity` through the active
 /// per-device calibration map (falling back to identity when uncalibrated).
-pub fn translate_physical(button: PadButton, identity: &PadIdentity) -> PadButton {
+pub(super) fn translate_physical(button: PadButton, identity: &PadIdentity) -> PadButton {
     CURRENT.read().translate_physical(button, identity)
 }
 

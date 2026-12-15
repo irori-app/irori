@@ -23,21 +23,21 @@ use crate::game_window::{Minimized, Raised};
 #[derive(Debug, Default, Clone)]
 pub(crate) struct BackgroundState {
     /// Whether the user minimized this game to Big Picture.
-    pub minimized: bool,
+    pub(crate) minimized: bool,
     /// When playtime pausing started (only set when `pause_playtime_when_minimized` is enabled).
-    pub paused_since: Option<Instant>,
+    pub(crate) paused_since: Option<Instant>,
     /// Total duration already paused across prior minimize/resume cycles.
-    pub paused_total: Duration,
+    pub(crate) paused_total: Duration,
     /// True if Irori muted the game on minimize (so resume restores unmuted).
-    pub muted_by_background: bool,
+    pub(crate) muted_by_background: bool,
     /// Previous MangoHud `fps_limit` before applying the background cap.
-    pub saved_fps_limit: Option<Option<u32>>,
+    pub(crate) saved_fps_limit: Option<Option<u32>>,
 }
 
 impl BackgroundState {
     /// Total duration excluded from playtime so far (completed pauses plus any
     /// active pause right now).
-    pub fn total_paused(&self, now: Instant) -> Duration {
+    pub(crate) fn total_paused(&self, now: Instant) -> Duration {
         self.paused_total
             + self
                 .paused_since
@@ -46,7 +46,7 @@ impl BackgroundState {
     }
 
     /// Record entering the minimized state; returns true if newly minimized.
-    pub fn enter_minimized(&mut self, pause_playtime: bool, now: Instant) -> bool {
+    pub(crate) fn enter_minimized(&mut self, pause_playtime: bool, now: Instant) -> bool {
         if self.minimized {
             return false;
         }
@@ -58,7 +58,7 @@ impl BackgroundState {
     }
 
     /// Record leaving the minimized state; returns `(was_muted, saved_fps_limit)`.
-    pub fn leave_minimized(&mut self, now: Instant) -> (bool, Option<Option<u32>>) {
+    pub(crate) fn leave_minimized(&mut self, now: Instant) -> (bool, Option<Option<u32>>) {
         self.minimized = false;
         if let Some(since) = self.paused_since.take() {
             self.paused_total += now.saturating_duration_since(since);
@@ -72,7 +72,7 @@ impl BackgroundState {
     /// user's newly edited FPS limit so resuming applies it instead of the old
     /// pre-minimize limit. Returns `true` when the temporary cap should remain
     /// active until resume.
-    pub fn update_saved_fps_limit(&mut self, new_limit: Option<u32>) -> bool {
+    pub(crate) fn update_saved_fps_limit(&mut self, new_limit: Option<u32>) -> bool {
         if self.minimized && self.saved_fps_limit.is_some() {
             self.saved_fps_limit = Some(new_limit.filter(|&v| v > 0));
             true
@@ -83,14 +83,6 @@ impl BackgroundState {
 }
 
 impl Backend {
-    /// Whether `id` is currently minimized to the background by Big Picture.
-    pub fn is_game_minimized(&self, id: &GameId) -> bool {
-        self.running
-            .lock()
-            .get(id)
-            .is_some_and(|r| r.background.minimized)
-    }
-
     /// When `id` is minimized under a temporary background FPS cap, record the
     /// user's newly configured FPS limit to apply on resume and return `true`.
     pub(crate) fn defer_fps_limit_while_minimized(
@@ -154,9 +146,10 @@ impl Backend {
         Ok(minimized)
     }
 
-    /// Resume a running game from the background: restore audio mute, MangoHud
-    /// FPS cap, playtime tracking, and bring its window back to front.
-    pub async fn resume_game_from_background(&self, id: &GameId) -> Result<Raised> {
+    /// Restore audio mute, MangoHud FPS cap, and playtime tracking for a
+    /// minimized game without changing window focus (used both by explicit
+    /// Resume and automatically when Big Picture loses focus or exits).
+    async fn restore_background_state(&self, id: &GameId) -> Result<()> {
         let now = Instant::now();
         let (should_unmute, restore_fps) = {
             let mut running = self.running.lock();
@@ -180,7 +173,29 @@ impl Backend {
             state.fps_limit = prev_fps;
             let _ = self.set_mangohud(id, state).await;
         }
+        Ok(())
+    }
 
+    /// Restore any games currently minimized in background when Big Picture
+    /// loses window focus (e.g. the user Alt+Tabbed back to the game) or exits.
+    pub async fn restore_minimized_games_on_blur(&self) {
+        let minimized_ids: Vec<GameId> = {
+            let running = self.running.lock();
+            running
+                .iter()
+                .filter(|(_, g)| g.background.minimized)
+                .map(|(id, _)| id.clone())
+                .collect()
+        };
+        for id in minimized_ids {
+            let _ = self.restore_background_state(&id).await;
+        }
+    }
+
+    /// Resume a running game from the background: restore audio mute, MangoHud
+    /// FPS cap, playtime tracking, and bring its window back to front.
+    pub async fn resume_game_from_background(&self, id: &GameId) -> Result<Raised> {
+        self.restore_background_state(id).await?;
         self.focus_game_window(id).await
     }
 }

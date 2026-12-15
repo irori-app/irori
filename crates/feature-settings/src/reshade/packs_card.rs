@@ -85,6 +85,53 @@ impl ReshadePanel {
         cx.notify();
     }
 
+    pub(super) fn uninstall_shader_pack(
+        &mut self,
+        pack: ShaderPackId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.installing_pack.is_some() || self.busy.is_some() {
+            return;
+        }
+        self.installing_pack = Some(pack);
+        let b = backend(cx);
+        let id = self.id.clone();
+        let pack_name = pack.spec().name;
+        let task = irori_ui::run(cx, async move {
+            b.uninstall_reshade_shader_pack(&id, pack).await
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            this.update_in(cx, |this, window, cx| {
+                this.installing_pack = None;
+                match res {
+                    Ok(files) => {
+                        window.push_notification(
+                            Notification::success(t_args(
+                                "settings.postfx.pack.uninstalled_notice",
+                                &[("name", pack_name), ("count", &files.to_string())],
+                            )),
+                            cx,
+                        );
+                        this.load_shader_packs(window, cx);
+                    }
+                    Err(e) => {
+                        window.push_notification(
+                            Notification::error(format!("{e:#}"))
+                                .title(t("settings.postfx.pack.uninstall_failed")),
+                            cx,
+                        );
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub(super) fn render_shader_packs_disclosure(
         &self,
         install_dir: &std::path::Path,
@@ -96,6 +143,7 @@ impl ReshadePanel {
             .unwrap_or_else(|| install_dir.join("reshade-shaders"));
         let entity_toggle = cx.entity();
         let entity_install = cx.entity();
+        let entity_uninstall = cx.entity();
         shader_packs_disclosure(
             "reshade",
             t("settings.postfx.packs.game_title"),
@@ -114,6 +162,11 @@ impl ReshadePanel {
             },
             move |pack_id, window, cx| {
                 entity_install.update(cx, |this, cx| this.install_shader_pack(pack_id, window, cx));
+            },
+            move |pack_id, window, cx| {
+                entity_uninstall.update(cx, |this, cx| {
+                    this.uninstall_shader_pack(pack_id, window, cx)
+                });
             },
             cx,
         )

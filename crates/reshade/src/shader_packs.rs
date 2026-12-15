@@ -1,7 +1,7 @@
 //! Curated open-source ReShade shader packs (usable by both ReShade and Linux
 //! `vkBasalt`), downloaded and cached safely from official GitHub repositories.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -90,13 +90,6 @@ impl ShaderPackId {
             .find(|s| s.id == self)
             .unwrap_or(&SHADER_PACKS[0])
     }
-
-    pub fn from_slug(slug: &str) -> Option<Self> {
-        SHADER_PACKS
-            .iter()
-            .find(|s| s.slug.eq_ignore_ascii_case(slug.trim()))
-            .map(|s| s.id)
-    }
 }
 
 fn marker_path(reshade_shaders_dir: &Path, pack: ShaderPackId) -> PathBuf {
@@ -108,12 +101,16 @@ pub fn installed_packs(reshade_shaders_dir: &Path) -> Vec<ShaderPackId> {
     if !reshade_shaders_dir.is_dir() {
         return Vec::new();
     }
+    let any_marker = SHADER_PACKS
+        .iter()
+        .any(|spec| marker_path(reshade_shaders_dir, spec.id).is_file());
     let has_standard_dir = reshade_shaders_dir.join("Shaders").is_dir();
     SHADER_PACKS
         .iter()
         .filter(|spec| {
             marker_path(reshade_shaders_dir, spec.id).is_file()
-                || (spec.id == ShaderPackId::StandardEffects
+                || (!any_marker
+                    && spec.id == ShaderPackId::StandardEffects
                     && has_standard_dir
                     && reshade_shaders_dir
                         .join("Shaders")
@@ -165,7 +162,7 @@ pub fn list_fx_effects(reshade_shaders_dir: &Path) -> Vec<(String, PathBuf)> {
 
 /// Extract `Shaders/...` and `Textures/...` entries from a GitHub zip archive,
 /// stripping the top-level repository directory prefix.
-pub fn extract_pack_files(archive: &[u8]) -> Result<Vec<(PathBuf, Vec<u8>)>> {
+fn extract_pack_files(archive: &[u8]) -> Result<Vec<(PathBuf, Vec<u8>)>> {
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive))
         .context("Shader pack archive is not a valid zip")?;
     let mut out = Vec::new();
@@ -249,17 +246,110 @@ pub async fn install_pack(
         let files = extract_pack_files(&archive)?;
         fs::create_dir_all(&dest)?;
         let count = files.len();
+        let mut manifest = String::new();
         for (rel, bytes) in files {
             let target = dest.join(&rel);
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent)?;
             }
             fs::write(&target, bytes)?;
+            let line = rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/");
+            manifest.push_str(&line);
+            manifest.push('\n');
         }
-        let _ = fs::write(marker_path(&dest, pack), spec.slug.as_bytes());
+        let _ = fs::write(marker_path(&dest, pack), manifest.as_bytes());
         Ok(count)
     })
     .await?
+}
+
+fn read_marker_files(marker: &Path) -> Vec<PathBuf> {
+    let Ok(text) = fs::read_to_string(marker) else {
+        return Vec::new();
+    };
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && (line.contains('/') || line.contains('\\')))
+        .filter_map(|line| relative_entry_path(Path::new(line)))
+        .collect()
+}
+
+fn pack_files_from_cache(cache_dir: &Path, pack: ShaderPackId) -> Vec<PathBuf> {
+    let cache_path = cache_dir.join(format!("{}.zip", pack.spec().slug));
+    let Ok(bytes) = fs::read(&cache_path) else {
+        return Vec::new();
+    };
+    extract_pack_files(&bytes)
+        .map(|entries| entries.into_iter().map(|(rel, _)| rel).collect())
+        .unwrap_or_default()
+}
+
+fn owned_pack_files(pack: ShaderPackId, dest: &Path, cache_dir: &Path) -> Vec<PathBuf> {
+    let from_marker = read_marker_files(&marker_path(dest, pack));
+    if !from_marker.is_empty() {
+        return from_marker;
+    }
+    pack_files_from_cache(cache_dir, pack)
+}
+
+fn prune_empty_dirs(root: &Path) {
+    let Ok(rd) = fs::read_dir(root) else {
+        return;
+    };
+    for entry in rd.flatten() {
+        let path = entry.path();
+        if entry.file_type().is_ok_and(|ft| ft.is_dir()) {
+            prune_empty_dirs(&path);
+        }
+    }
+    let _ = fs::remove_dir(root);
+}
+
+fn uninstall_pack_with_cache(
+    pack: ShaderPackId,
+    dest_reshade_shaders: &Path,
+    cache_dir: &Path,
+) -> Result<usize> {
+    let owned = owned_pack_files(pack, dest_reshade_shaders, cache_dir);
+    let mut protected: BTreeSet<PathBuf> = BTreeSet::new();
+    for other in installed_packs(dest_reshade_shaders) {
+        if other == pack {
+            continue;
+        }
+        for rel in owned_pack_files(other, dest_reshade_shaders, cache_dir) {
+            protected.insert(rel);
+        }
+    }
+
+    let mut removed = 0usize;
+    for rel in owned {
+        if protected.contains(&rel) {
+            continue;
+        }
+        let Some(safe_rel) = relative_entry_path(&rel) else {
+            continue;
+        };
+        let target = dest_reshade_shaders.join(&safe_rel);
+        if target.is_file() && fs::remove_file(&target).is_ok() {
+            removed += 1;
+        }
+    }
+    let _ = fs::remove_file(marker_path(dest_reshade_shaders, pack));
+    prune_empty_dirs(&dest_reshade_shaders.join("Shaders"));
+    prune_empty_dirs(&dest_reshade_shaders.join("Textures"));
+    Ok(removed)
+}
+
+/// Remove a curated shader pack from `dest_reshade_shaders`, preserving any
+/// shared shader/texture files still owned by other installed packs. Returns
+/// the number of files deleted.
+pub fn uninstall_pack(pack: ShaderPackId, dest_reshade_shaders: &Path) -> Result<usize> {
+    let cache_dir = crate::layer::GraphicsMod::Reshade.cache_dir().join("packs");
+    uninstall_pack_with_cache(pack, dest_reshade_shaders, &cache_dir)
 }
 
 #[cfg(test)]
@@ -307,5 +397,63 @@ mod tests {
         let effects = list_fx_effects(dir.path());
         let names: Vec<&str> = effects.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, vec!["Curves", "Vibrance"]);
+    }
+
+    #[test]
+    fn uninstall_pack_removes_owned_files_and_preserves_shared_files() {
+        let dest = tempfile::tempdir().unwrap();
+        let cache = tempfile::tempdir().unwrap();
+
+        let std_zip = build_pack_zip(&[
+            ("std/Shaders/ReShade.fxh", b"shared header"),
+            ("std/Shaders/Deband.fx", b"deband"),
+            ("std/Textures/lut.png", b"png"),
+        ]);
+        let sweet_zip = build_pack_zip(&[
+            ("sweet/Shaders/ReShade.fxh", b"shared header"),
+            ("sweet/Shaders/Vibrance.fx", b"vibrance"),
+        ]);
+        fs::write(cache.path().join("crosire-standard.zip"), &std_zip).unwrap();
+        fs::write(cache.path().join("sweetfx.zip"), &sweet_zip).unwrap();
+
+        for (rel, bytes) in extract_pack_files(&std_zip).unwrap() {
+            let p = dest.path().join(&rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, bytes).unwrap();
+        }
+        fs::write(
+            marker_path(dest.path(), ShaderPackId::StandardEffects),
+            "Shaders/ReShade.fxh\nShaders/Deband.fx\nTextures/lut.png\n",
+        )
+        .unwrap();
+
+        for (rel, bytes) in extract_pack_files(&sweet_zip).unwrap() {
+            let p = dest.path().join(&rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, bytes).unwrap();
+        }
+        fs::write(marker_path(dest.path(), ShaderPackId::SweetFx), "sweetfx").unwrap();
+
+        assert_eq!(
+            installed_packs(dest.path()),
+            vec![ShaderPackId::StandardEffects, ShaderPackId::SweetFx]
+        );
+
+        let removed_std =
+            uninstall_pack_with_cache(ShaderPackId::StandardEffects, dest.path(), cache.path())
+                .unwrap();
+        assert_eq!(removed_std, 2);
+        assert!(!dest.path().join("Shaders/Deband.fx").exists());
+        assert!(!dest.path().join("Textures/lut.png").exists());
+        assert!(dest.path().join("Shaders/ReShade.fxh").is_file());
+        assert!(dest.path().join("Shaders/Vibrance.fx").is_file());
+        assert_eq!(installed_packs(dest.path()), vec![ShaderPackId::SweetFx]);
+
+        let removed_sweet =
+            uninstall_pack_with_cache(ShaderPackId::SweetFx, dest.path(), cache.path()).unwrap();
+        assert_eq!(removed_sweet, 2);
+        assert!(!dest.path().join("Shaders/Vibrance.fx").exists());
+        assert!(!dest.path().join("Shaders/ReShade.fxh").exists());
+        assert!(installed_packs(dest.path()).is_empty());
     }
 }

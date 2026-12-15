@@ -27,9 +27,9 @@ use crate::model::{default_platform, install_platforms};
 
 #[derive(Debug, Clone)]
 pub(crate) struct DriveChoice {
-    pub label: SharedString,
-    pub path: PathBuf,
-    pub free: Option<u64>,
+    pub(crate) label: SharedString,
+    pub(crate) path: PathBuf,
+    pub(crate) free: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,17 +44,17 @@ pub(crate) enum InstallRow {
 }
 
 pub(crate) struct InstallSheetState {
-    pub game: Arc<GameInfo>,
-    pub platform: InstallPlatform,
-    pub platforms: Vec<InstallPlatform>,
-    pub drives: Vec<DriveChoice>,
-    pub drive_ix: usize,
-    pub info: Option<InstallInfo>,
-    pub language_ix: usize,
-    pub branch_ix: usize,
-    pub selected_dlcs: HashSet<String>,
-    pub loading: bool,
-    pub error: Option<SharedString>,
+    pub(crate) game: Arc<GameInfo>,
+    pub(crate) platform: InstallPlatform,
+    pub(crate) platforms: Vec<InstallPlatform>,
+    pub(crate) drives: Vec<DriveChoice>,
+    pub(crate) drive_ix: usize,
+    pub(crate) info: Option<InstallInfo>,
+    pub(crate) language_ix: usize,
+    pub(crate) branch_ix: usize,
+    pub(crate) selected_dlcs: HashSet<String>,
+    pub(crate) loading: bool,
+    pub(crate) error: Option<SharedString>,
     _task: Option<Task<()>>,
 }
 
@@ -279,12 +279,6 @@ impl BigPictureView {
                     ix: (ix + 1).min(last),
                 });
             }
-            GamepadInput::Left | GamepadInput::Right => {
-                let step = if input == GamepadInput::Right { 1 } else { -1 };
-                if let Some(row) = rows.get(ix).cloned() {
-                    self.step_install_row(row, step, cx);
-                }
-            }
             GamepadInput::Confirm | GamepadInput::Alt => {
                 if let Some(row) = rows.get(ix).cloned() {
                     self.activate_install_row(row, window, cx);
@@ -299,57 +293,43 @@ impl BigPictureView {
         cx.notify();
     }
 
-    fn step_install_row(&mut self, row: InstallRow, step: isize, cx: &mut Context<Self>) {
+    pub(crate) fn apply_install_choice(
+        &mut self,
+        row: crate::view::picker::InstallChoiceRow,
+        ix: usize,
+        cx: &mut Context<Self>,
+    ) {
         let Some(sheet) = &mut self.install_sheet else {
             return;
         };
         match row {
-            InstallRow::Folder if !sheet.drives.is_empty() => {
-                let len = sheet.drives.len() as isize;
-                sheet.drive_ix = (sheet.drive_ix as isize + step).rem_euclid(len) as usize;
-            }
-            InstallRow::Platform if sheet.platforms.len() > 1 => {
-                let len = sheet.platforms.len() as isize;
-                let cur = sheet
-                    .platforms
-                    .iter()
-                    .position(|p| *p == sheet.platform)
-                    .unwrap_or(0) as isize;
-                let next = sheet.platforms[(cur + step).rem_euclid(len) as usize];
-                sheet.platform = next;
-                let id = sheet.game.id();
-                let configured: Vec<PathBuf> =
-                    sheet.drives.iter().map(|d| d.path.clone()).collect();
-                self.load_install_sheet_info(id, next, configured, cx);
-            }
-            InstallRow::Language => {
-                if let Some(info) = &sheet.info
-                    && info.languages.len() > 1
+            crate::view::picker::InstallChoiceRow::Platform => {
+                if let Some(&next) = sheet.platforms.get(ix)
+                    && next != sheet.platform
                 {
-                    let len = info.languages.len() as isize;
-                    sheet.language_ix =
-                        (sheet.language_ix as isize + step).rem_euclid(len) as usize;
+                    sheet.platform = next;
+                    let id = sheet.game.id();
+                    let configured: Vec<PathBuf> =
+                        sheet.drives.iter().map(|d| d.path.clone()).collect();
+                    self.load_install_sheet_info(id, next, configured, cx);
                 }
             }
-            InstallRow::Branch => {
+            crate::view::picker::InstallChoiceRow::Language => {
                 if let Some(info) = &sheet.info
-                    && info.branches.len() > 1
+                    && ix < info.languages.len()
                 {
-                    let len = info.branches.len() as isize;
-                    sheet.branch_ix = (sheet.branch_ix as isize + step).rem_euclid(len) as usize;
+                    sheet.language_ix = ix;
                 }
             }
-            InstallRow::Dlc(i) => {
-                if let Some(dlc) = sheet.info.as_ref().and_then(|inf| inf.dlcs.get(i)) {
-                    if sheet.selected_dlcs.contains(&dlc.app_name) {
-                        sheet.selected_dlcs.remove(&dlc.app_name);
-                    } else {
-                        sheet.selected_dlcs.insert(dlc.app_name.clone());
-                    }
+            crate::view::picker::InstallChoiceRow::Branch => {
+                if let Some(info) = &sheet.info
+                    && ix < info.branches.len()
+                {
+                    sheet.branch_ix = ix;
                 }
             }
-            _ => {}
         }
+        cx.notify();
     }
 
     fn activate_install_row(
@@ -395,7 +375,61 @@ impl BigPictureView {
                     );
                 }
             }
-            other => self.step_install_row(other, 1, cx),
+            InstallRow::Platform => {
+                if self
+                    .install_sheet
+                    .as_ref()
+                    .is_some_and(|s| s.platforms.len() > 1)
+                {
+                    self.open_picker(
+                        crate::view::picker::PickerKind::InstallChoice {
+                            row: crate::view::picker::InstallChoiceRow::Platform,
+                        },
+                        cx,
+                    );
+                }
+            }
+            InstallRow::Language => {
+                if self
+                    .install_sheet
+                    .as_ref()
+                    .and_then(|s| s.info.as_ref())
+                    .is_some_and(|inf| inf.languages.len() > 1)
+                {
+                    self.open_picker(
+                        crate::view::picker::PickerKind::InstallChoice {
+                            row: crate::view::picker::InstallChoiceRow::Language,
+                        },
+                        cx,
+                    );
+                }
+            }
+            InstallRow::Branch => {
+                if self
+                    .install_sheet
+                    .as_ref()
+                    .and_then(|s| s.info.as_ref())
+                    .is_some_and(|inf| inf.branches.len() > 1)
+                {
+                    self.open_picker(
+                        crate::view::picker::PickerKind::InstallChoice {
+                            row: crate::view::picker::InstallChoiceRow::Branch,
+                        },
+                        cx,
+                    );
+                }
+            }
+            InstallRow::Dlc(i) => {
+                if let Some(sheet) = &mut self.install_sheet
+                    && let Some(dlc) = sheet.info.as_ref().and_then(|inf| inf.dlcs.get(i))
+                {
+                    if sheet.selected_dlcs.contains(&dlc.app_name) {
+                        sheet.selected_dlcs.remove(&dlc.app_name);
+                    } else {
+                        sheet.selected_dlcs.insert(dlc.app_name.clone());
+                    }
+                }
+            }
         }
     }
 

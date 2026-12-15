@@ -24,7 +24,7 @@ use irori_ui::components::{art_img, strongest_legible_weight};
 use irori_ui::motion::STANDARD;
 use irori_ui::style::{art_tint, reduce_motion};
 
-use super::{BigPictureView, Colors};
+use super::{BigPictureView, Colors, PageView};
 use crate::theme::Background;
 
 /// Width in physical pixels of the stand-in shown until the blurred copy is
@@ -84,6 +84,77 @@ fn layer(game: Option<&GameInfo>, c: Colors, cx: &mut App) -> gpui_kit::Div {
                 linear_color_stop(tint.opacity(0.), 0.7),
             )))
         })
+}
+
+/// Crisp full-resolution game hero art for the Game Page and its sub-views
+/// (Options, Achievements, News), falling back to the blurred ambient copy
+/// while the full image decodes.
+fn crisp_hero_layer(
+    game: Option<&GameInfo>,
+    width_px: u32,
+    image_cache: &gpui_kit::Entity<irori_ui::art::LruImageCache>,
+    c: Colors,
+    subview: bool,
+    cx: &mut App,
+) -> gpui_kit::Div {
+    let url = game.and_then(|g| g.hero_art().map(str::to_owned));
+    let crisp = url.as_deref().and_then(|u| art_img(u, width_px, false, cx));
+    let fallback = crisp.is_none().then(|| {
+        url.as_deref()
+            .and_then(|u| irori_ui::art::ambient(u, cx))
+            .map(|a| gpui_kit::img(a.backdrop))
+    });
+    let is_dark = c.background.l < 0.5;
+    let left_start = if subview {
+        if is_dark { 0.88 } else { 0.90 }
+    } else if is_dark {
+        0.90
+    } else {
+        0.92
+    };
+    let left_end = if subview {
+        if is_dark { 0.34 } else { 0.50 }
+    } else if is_dark {
+        0.22
+    } else {
+        0.42
+    };
+    let bottom_start = if subview { 0.30 } else { 0.22 };
+    let bottom_end = if subview { 0.84 } else { 0.96 };
+
+    div()
+        .absolute()
+        .inset_0()
+        .size_full()
+        .bg(c.background)
+        .when_some(crisp, |d, img| {
+            d.child(
+                img.image_cache(image_cache)
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .object_fit(ObjectFit::Cover),
+            )
+        })
+        .when_some(fallback.flatten(), |d, img| {
+            d.child(
+                img.absolute()
+                    .inset_0()
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+                    .opacity(0.75),
+            )
+        })
+        .child(div().absolute().inset_0().bg(linear_gradient(
+            90.,
+            linear_color_stop(c.background.opacity(left_start), 0.),
+            linear_color_stop(c.background.opacity(left_end), 0.78),
+        )))
+        .child(div().absolute().inset_0().bg(linear_gradient(
+            180.,
+            linear_color_stop(c.background.opacity(bottom_start), 0.),
+            linear_color_stop(c.background.opacity(bottom_end), 0.88),
+        )))
 }
 
 impl BigPictureView {
@@ -160,6 +231,16 @@ impl BigPictureView {
                 )
                 .into_any_element();
             }
+        }
+        if let Some(page) = self.page.as_ref() {
+            let subview = page.view != PageView::Hero;
+            let width_px = (f32::from(window.viewport_size().width) * window.scale_factor())
+                .round()
+                .clamp(640.0, 3840.0) as u32;
+            let page_game = self.page_game(cx);
+            let target = page_game.as_deref().or(self.hero.as_deref());
+            return crisp_hero_layer(target, width_px, &self.image_cache, c, subview, cx)
+                .into_any_element();
         }
         let animate = !reduce_motion(cx) && self.hero_gen > 0;
         let current = layer(self.hero.as_deref(), c, cx);

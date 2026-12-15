@@ -73,6 +73,7 @@ impl BigPictureView {
                         col: ix,
                     },
                 };
+                let playing = Self::game_state(&cover.game, cx).playing;
                 let tile = self.cover_tile(&cover, c, window, cx);
                 let d = ix as f32 - col as f32;
                 let element = tile
@@ -86,7 +87,7 @@ impl BigPictureView {
                             } else {
                                 0.0
                             };
-                            focus_frame(
+                            let frame = focus_frame(
                                 el.absolute()
                                     .left(rems(p.x - w * p.scale / 2.0))
                                     .top(rems(p.y - h * p.scale / 2.0))
@@ -95,7 +96,12 @@ impl BigPictureView {
                                     .opacity(p.opacity),
                                 c,
                                 front,
-                            )
+                            );
+                            if playing && front < 0.5 {
+                                frame.border_color(c.green.opacity(0.92))
+                            } else {
+                                frame
+                            }
                         },
                     )
                     .into_any_element();

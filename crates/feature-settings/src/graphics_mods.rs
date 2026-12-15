@@ -173,6 +173,7 @@ pub(crate) fn shader_packs_disclosure(
     open_shaders_dir: Option<PathBuf>,
     on_toggle: impl Fn(&mut Window, &mut App) + Clone + 'static,
     on_install: impl Fn(ShaderPackId, &mut Window, &mut App) + Clone + 'static,
+    on_uninstall: impl Fn(ShaderPackId, &mut Window, &mut App) + Clone + 'static,
     cx: &App,
 ) -> AnyElement {
     let (muted_fg, primary, secondary) = {
@@ -253,6 +254,7 @@ pub(crate) fn shader_packs_disclosure(
                 let installed = installed_packs.contains(&spec.id);
                 let pack_id = spec.id;
                 let on_install = on_install.clone();
+                let on_uninstall = on_uninstall.clone();
                 h_flex()
                     .w_full()
                     .flex_wrap()
@@ -290,20 +292,43 @@ pub(crate) fn shader_packs_disclosure(
                             ),
                     )
                     .child(
-                        Button::new(ElementId::Name(
-                            format!("{id_prefix}-pack-{}", spec.slug).into(),
-                        ))
-                        .outline()
-                        .xsmall()
-                        .rounded(CAPSULE_RADIUS)
-                        .label(if installed {
-                            t("settings.postfx.pack.reinstall")
-                        } else {
-                            t("settings.postfx.pack.install")
-                        })
-                        .loading(busy_pack == Some(pack_id))
-                        .disabled(disabled || busy_pack.is_some())
-                        .on_click(move |_, window, cx| on_install(pack_id, window, cx)),
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .flex_shrink_0()
+                            .when(installed, |row| {
+                                row.child(
+                                    Button::new(ElementId::Name(
+                                        format!("{id_prefix}-pack-remove-{}", spec.slug).into(),
+                                    ))
+                                    .ghost()
+                                    .danger()
+                                    .xsmall()
+                                    .rounded(CAPSULE_RADIUS)
+                                    .icon(IconName::Trash)
+                                    .tooltip(t("settings.postfx.pack.uninstall"))
+                                    .disabled(disabled || busy_pack.is_some())
+                                    .on_click(
+                                        move |_, window, cx| on_uninstall(pack_id, window, cx),
+                                    ),
+                                )
+                            })
+                            .child(
+                                Button::new(ElementId::Name(
+                                    format!("{id_prefix}-pack-{}", spec.slug).into(),
+                                ))
+                                .outline()
+                                .xsmall()
+                                .rounded(CAPSULE_RADIUS)
+                                .label(if installed {
+                                    t("settings.postfx.pack.reinstall")
+                                } else {
+                                    t("settings.postfx.pack.install")
+                                })
+                                .loading(busy_pack == Some(pack_id))
+                                .disabled(disabled || busy_pack.is_some())
+                                .on_click(move |_, window, cx| on_install(pack_id, window, cx)),
+                            ),
                     )
             }))
     });

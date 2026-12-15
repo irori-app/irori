@@ -31,13 +31,17 @@ pub enum GamepadInput {
     PrevPage,
     /// Right shoulder (RB / R1 / R).
     NextPage,
+    /// Left trigger (LT / L2 / ZL).
+    PrevTrigger,
+    /// Right trigger (RT / R2 / ZR).
+    NextTrigger,
     /// Guide / PS / Home / Steam button.
     Guide,
 }
 
 impl GamepadInput {
     /// Directional inputs repeat while held; buttons fire once per press.
-    pub fn is_directional(self) -> bool {
+    pub(crate) fn is_directional(self) -> bool {
         matches!(
             self,
             GamepadInput::Up | GamepadInput::Down | GamepadInput::Left | GamepadInput::Right
@@ -63,7 +67,7 @@ impl ControllerKind {
     /// Detect the family from USB ids and the device name. PlayStation 5
     /// controllers are matched before PlayStation 4 ones, so a DualSense is
     /// never mistaken for a DualShock.
-    pub fn detect(vendor: Option<u16>, product: Option<u16>, name: &str) -> Self {
+    pub(crate) fn detect(vendor: Option<u16>, product: Option<u16>, name: &str) -> Self {
         let name = name.to_ascii_lowercase();
         match vendor {
             Some(0x28de) => return ControllerKind::SteamDeck,
@@ -99,7 +103,7 @@ impl ControllerKind {
 
     /// Human-readable, translated family name. Sony's product names
     /// (DualShock 4, DualSense) are brands and stay as they are.
-    pub fn label(self) -> SharedString {
+    pub(crate) fn label(self) -> SharedString {
         crate::register_catalogs();
         match self {
             ControllerKind::Xbox => t("bigpicture.controller.xbox"),
@@ -114,7 +118,7 @@ impl ControllerKind {
     /// Glyph printed on the button that produces `input` on this family,
     /// with the buttons' jobs in use (`bindings`); `?` when no button
     /// gives it.
-    pub fn glyph(self, input: GamepadInput) -> &'static str {
+    pub(crate) fn glyph(self, input: GamepadInput) -> &'static str {
         match super::bindings::button_for(input, self) {
             Some(button) => self.button_label(button),
             None => "?",
@@ -123,13 +127,13 @@ impl ControllerKind {
 
     /// Whether the face buttons are labelled the Nintendo way, which swaps
     /// the positional south/east and west/north meanings.
-    pub fn swaps_face_buttons(self) -> bool {
+    pub(crate) fn swaps_face_buttons(self) -> bool {
         self == ControllerKind::Nintendo
     }
 }
 
 /// Devices that report as gamepads but must never drive the UI.
-pub fn is_ignored_device(vendor: Option<u16>, product: Option<u16>, name: &str) -> bool {
+pub(crate) fn is_ignored_device(vendor: Option<u16>, product: Option<u16>, name: &str) -> bool {
     // Logitech G29 racing wheel.
     if vendor == Some(0x046d) && product == Some(0xc24f) {
         return true;
@@ -143,7 +147,11 @@ pub fn is_ignored_device(vendor: Option<u16>, product: Option<u16>, name: &str) 
 /// single pad isn't counted twice while Steam runs in the background, while
 /// still working on Steam Deck Gaming Mode or Remote Play where it is the only
 /// visible pad.
-pub fn is_steam_virtual_gamepad(vendor: Option<u16>, product: Option<u16>, name: &str) -> bool {
+pub(crate) fn is_steam_virtual_gamepad(
+    vendor: Option<u16>,
+    product: Option<u16>,
+    name: &str,
+) -> bool {
     (vendor == Some(0x28de) && product == Some(0x11ff))
         || name.eq_ignore_ascii_case("steam virtual gamepad")
 }
@@ -173,25 +181,26 @@ pub enum PadButton {
 
 /// The input a physical button produces on a controller family before the
 /// user changes anything (see `bindings` for the map in use).
-pub fn map_button(button: PadButton, kind: ControllerKind) -> Option<GamepadInput> {
+#[cfg(test)]
+pub(crate) fn map_button(button: PadButton, kind: ControllerKind) -> Option<GamepadInput> {
     super::bindings::base_input(button, kind.swaps_face_buttons())
 }
 
 /// Analog stick deflection beyond which a direction is pressed.
-pub const STICK_PRESS: f32 = 0.5;
+pub(crate) const STICK_PRESS: f32 = 0.5;
 /// Deflection below which a pressed direction is released (hysteresis, so a
 /// stick resting near the threshold does not chatter).
-pub const STICK_RELEASE: f32 = 0.35;
+pub(crate) const STICK_RELEASE: f32 = 0.35;
 
 /// One stick axis turned into a digital direction with hysteresis.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct StickAxis {
+pub(crate) struct StickAxis {
     pressed: Option<bool>,
 }
 
 /// Change of a stick axis's digital state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AxisChange {
+pub(crate) enum AxisChange {
     /// The positive (`true`) or negative (`false`) direction was pressed.
     Press(bool),
     /// The previously pressed direction was released.
@@ -201,7 +210,7 @@ pub enum AxisChange {
 impl StickAxis {
     /// Feed a new axis value in `-1.0..=1.0`; returns the transitions it
     /// causes (a flick from one side to the other releases, then presses).
-    pub fn update(&mut self, value: f32) -> Vec<AxisChange> {
+    pub(crate) fn update(&mut self, value: f32) -> Vec<AxisChange> {
         let mut out = Vec::new();
         let target = if value >= STICK_PRESS {
             Some(true)
@@ -228,7 +237,7 @@ impl StickAxis {
 /// Repeat timing of a held direction: the press fires immediately, the first
 /// repeat after `initial`, then every `interval`.
 #[derive(Debug, Clone)]
-pub struct Repeater {
+pub(crate) struct Repeater {
     held: Option<(GamepadInput, Instant)>,
     initial: Duration,
     interval: Duration,
@@ -238,7 +247,7 @@ pub struct Repeater {
 const MIN_INTERVAL: Duration = Duration::from_millis(5);
 
 impl Repeater {
-    pub fn new(initial: Duration, interval: Duration) -> Self {
+    pub(crate) fn new(initial: Duration, interval: Duration) -> Self {
         Self {
             held: None,
             initial,
@@ -247,42 +256,42 @@ impl Repeater {
     }
 
     /// Change the timing; a direction being held keeps its next deadline.
-    pub fn set_timing(&mut self, initial: Duration, interval: Duration) {
+    pub(crate) fn set_timing(&mut self, initial: Duration, interval: Duration) {
         self.initial = initial;
         self.interval = interval.max(MIN_INTERVAL);
     }
 
     /// Start holding `input`. Returns the input to emit now.
-    pub fn press(&mut self, input: GamepadInput, now: Instant) -> GamepadInput {
+    pub(crate) fn press(&mut self, input: GamepadInput, now: Instant) -> GamepadInput {
         self.held = Some((input, now + self.initial));
         input
     }
 
     /// Stop holding `input` (ignored if another direction took over).
-    pub fn release(&mut self, input: GamepadInput) {
+    pub(crate) fn release(&mut self, input: GamepadInput) {
         if self.held.is_some_and(|(held, _)| held == input) {
             self.held = None;
         }
     }
 
     /// Forget any held direction (controller disconnected, input disabled).
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.held = None;
     }
 
-    pub fn held(&self) -> Option<GamepadInput> {
+    pub(crate) fn held(&self) -> Option<GamepadInput> {
         self.held.map(|(input, _)| input)
     }
 
     /// When the next repeat is due, if a direction is held.
-    pub fn deadline(&self) -> Option<Instant> {
+    pub(crate) fn deadline(&self) -> Option<Instant> {
         self.held.map(|(_, at)| at)
     }
 
     /// Emit a repeat when due. After a stall (the reader was blocked for longer
     /// than one interval) a single repeat fires and the schedule restarts from
     /// `now`, instead of bursting the missed repeats.
-    pub fn poll(&mut self, now: Instant) -> Option<GamepadInput> {
+    pub(crate) fn poll(&mut self, now: Instant) -> Option<GamepadInput> {
         let (input, at) = self.held?;
         if now < at {
             return None;
@@ -303,15 +312,15 @@ impl Repeater {
 /// second identical press from a different device within [`Self::WINDOW`] is
 /// ignored.
 #[derive(Debug, Default)]
-pub struct Deduper {
+pub(crate) struct Deduper {
     last: Option<(GamepadInput, usize, Instant)>,
 }
 
 impl Deduper {
-    pub const WINDOW: Duration = Duration::from_millis(40);
+    pub(crate) const WINDOW: Duration = Duration::from_millis(40);
 
     /// Whether a press of `input` from device `device` at `now` is new.
-    pub fn accept(&mut self, input: GamepadInput, device: usize, now: Instant) -> bool {
+    pub(crate) fn accept(&mut self, input: GamepadInput, device: usize, now: Instant) -> bool {
         if let Some((last, last_device, at)) = self.last
             && last == input
             && last_device != device
@@ -330,7 +339,7 @@ impl Deduper {
 /// virtual one in `SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT`). Reading both
 /// would act on every press twice.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SteamIgnoreList {
+pub(crate) struct SteamIgnoreList {
     ignore: Vec<(u16, u16)>,
     /// When set, every device not listed is ignored.
     only: Option<Vec<(u16, u16)>>,
@@ -338,7 +347,7 @@ pub struct SteamIgnoreList {
 
 impl SteamIgnoreList {
     /// The lists from this process's environment.
-    pub fn from_env() -> Self {
+    pub(crate) fn from_env() -> Self {
         let var = |key: &str| std::env::var(key).ok();
         Self::parse(
             var("SDL_GAMECONTROLLER_IGNORE_DEVICES").as_deref(),
@@ -348,7 +357,7 @@ impl SteamIgnoreList {
 
     /// Parse SDL's `0xVVVV/0xPPPP,…` lists. An empty "except" list means no
     /// restriction, as in SDL.
-    pub fn parse(ignore: Option<&str>, except: Option<&str>) -> Self {
+    pub(crate) fn parse(ignore: Option<&str>, except: Option<&str>) -> Self {
         let only = except.map(parse_ids).filter(|ids| !ids.is_empty());
         Self {
             ignore: ignore.map(parse_ids).unwrap_or_default(),
@@ -358,7 +367,7 @@ impl SteamIgnoreList {
 
     /// Whether the device with these USB ids must be ignored. Devices that
     /// report no ids are kept.
-    pub fn ignores(&self, vendor: Option<u16>, product: Option<u16>) -> bool {
+    pub(crate) fn ignores(&self, vendor: Option<u16>, product: Option<u16>) -> bool {
         let (Some(vendor), Some(product)) = (vendor, product) else {
             return false;
         };
@@ -397,7 +406,7 @@ fn parse_ids(list: &str) -> Vec<(u16, u16)> {
 /// window gains or loses the focus ([`Self::reset`]), so a later press is
 /// never taken for a chord.
 #[derive(Debug, Default)]
-pub struct GuideTap {
+pub(crate) struct GuideTap {
     pressed: Vec<HeldGuide>,
 }
 
@@ -412,11 +421,11 @@ struct HeldGuide {
 
 impl GuideTap {
     /// Longest hold that still counts as a press.
-    pub const MAX_HOLD: Duration = Duration::from_millis(600);
+    pub(crate) const MAX_HOLD: Duration = Duration::from_millis(600);
     /// How long a held Guide lasts without a chord.
-    pub const STALE: Duration = Duration::from_secs(5);
+    pub(crate) const STALE: Duration = Duration::from_secs(5);
 
-    pub fn press(&mut self, device: usize, now: Instant) {
+    pub(crate) fn press(&mut self, device: usize, now: Instant) {
         self.expire(now);
         self.pressed.retain(|held| held.device != device);
         self.pressed.push(HeldGuide {
@@ -428,7 +437,7 @@ impl GuideTap {
     }
 
     /// Whether the release at `now` ends a short press on `device`.
-    pub fn release(&mut self, device: usize, now: Instant) -> bool {
+    pub(crate) fn release(&mut self, device: usize, now: Instant) -> bool {
         let Some(ix) = self.pressed.iter().position(|held| held.device == device) else {
             return false;
         };
@@ -438,7 +447,7 @@ impl GuideTap {
 
     /// Whether a button pressed on `device` at `now` makes a chord with
     /// Guide held there. Guide's release then no longer counts as a press.
-    pub fn chord(&mut self, device: usize, now: Instant) -> bool {
+    pub(crate) fn chord(&mut self, device: usize, now: Instant) -> bool {
         self.expire(now);
         match self.pressed.iter_mut().find(|held| held.device == device) {
             Some(held) => {
@@ -451,12 +460,13 @@ impl GuideTap {
     }
 
     /// Forget Guide on a controller that went away.
-    pub fn forget(&mut self, device: usize) {
+    #[cfg(test)]
+    pub(crate) fn forget(&mut self, device: usize) {
         self.pressed.retain(|held| held.device != device);
     }
 
     /// Forget every held Guide (see the type's docs).
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.pressed.clear();
     }
 
@@ -466,14 +476,14 @@ impl GuideTap {
     }
 }
 
-/// A controller as [`ConnectWatch`] tells them apart. A controller that
+/// A controller as `ConnectWatch` tells them apart. A controller that
 /// changes mode (an 8BitDo pad switched between XInput, DInput and Switch)
 /// reports other ids and another name, so it counts as another controller.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct PadIdentity {
-    pub vendor: Option<u16>,
-    pub product: Option<u16>,
-    pub name: String,
+    pub(crate) vendor: Option<u16>,
+    pub(crate) product: Option<u16>,
+    pub(crate) name: String,
 }
 
 impl PadIdentity {
@@ -499,7 +509,7 @@ impl PadIdentity {
 /// wasn't active and returns within [`Self::RETURN_WAIT`] of it becoming
 /// active again is the same one coming back, not news.
 #[derive(Debug, Default)]
-pub struct ConnectWatch {
+pub(crate) struct ConnectWatch {
     connected: Vec<PadIdentity>,
     hidden: Vec<PadIdentity>,
     active: bool,
@@ -509,11 +519,11 @@ pub struct ConnectWatch {
 impl ConnectWatch {
     /// How long after Irori's window became active a controller hidden in
     /// the background may come back without counting as connected.
-    pub const RETURN_WAIT: Duration = Duration::from_secs(5);
+    pub(crate) const RETURN_WAIT: Duration = Duration::from_secs(5);
 
     /// The controllers listed now; `active` is whether Irori's window is.
     /// Returns whether a controller connected.
-    pub fn update(&mut self, list: &[PadIdentity], active: bool, now: Instant) -> bool {
+    pub(crate) fn update(&mut self, list: &[PadIdentity], active: bool, now: Instant) -> bool {
         if active && !self.active {
             self.activated = Some(now);
         }
@@ -554,7 +564,7 @@ impl ConnectWatch {
 /// Big Picture. One hold at a time: pressing the button on a second
 /// controller starts over there.
 #[derive(Debug, Default)]
-pub struct HoldTimer {
+pub(crate) struct HoldTimer {
     held: Option<Hold>,
 }
 
@@ -568,7 +578,7 @@ struct Hold {
 
 /// What letting go of the held button meant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HoldRelease {
+pub(crate) enum HoldRelease {
     /// The button wasn't being held for Big Picture.
     NotHeld,
     /// Let go too early: a press, whose input is due now.
@@ -582,7 +592,7 @@ pub enum HoldRelease {
 
 impl HoldTimer {
     /// Start holding on `device` for `duration`.
-    pub fn press(&mut self, device: usize, now: Instant, duration: Duration) {
+    pub(crate) fn press(&mut self, device: usize, now: Instant, duration: Duration) {
         self.held = Some(Hold {
             device,
             since: now,
@@ -592,7 +602,7 @@ impl HoldTimer {
     }
 
     /// The button was let go on `device` at `now`.
-    pub fn release(&mut self, device: usize, now: Instant) -> HoldRelease {
+    pub(crate) fn release(&mut self, device: usize, now: Instant) -> HoldRelease {
         let Some(hold) = self.held.filter(|h| h.device == device) else {
             return HoldRelease::NotHeld;
         };
@@ -607,13 +617,13 @@ impl HoldTimer {
     }
 
     /// When the hold completes, while one is under way.
-    pub fn deadline(&self) -> Option<Instant> {
+    pub(crate) fn deadline(&self) -> Option<Instant> {
         self.held.filter(|h| !h.fired).map(|h| h.since + h.duration)
     }
 
     /// Whether the hold completes at `now`. It completes once; the button
     /// stays held until its release.
-    pub fn poll(&mut self, now: Instant) -> bool {
+    pub(crate) fn poll(&mut self, now: Instant) -> bool {
         match &mut self.held {
             Some(hold) if !hold.fired && now >= hold.since + hold.duration => {
                 hold.fired = true;
@@ -624,7 +634,8 @@ impl HoldTimer {
     }
 
     /// Since when the button is held, while the hold is under way.
-    pub fn progress(&self) -> Option<(Instant, Duration)> {
+    #[cfg(test)]
+    pub(crate) fn progress(&self) -> Option<(Instant, Duration)> {
         self.held
             .filter(|h| !h.fired)
             .map(|h| (h.since, h.duration))
@@ -632,12 +643,12 @@ impl HoldTimer {
 
     /// Give up the hold (its controller went away, input was turned off).
     /// Returns whether one was under way.
-    pub fn cancel(&mut self) -> bool {
+    pub(crate) fn cancel(&mut self) -> bool {
         self.held.take().is_some_and(|h| !h.fired)
     }
 
     /// Give up the hold when it is on `device`.
-    pub fn cancel_device(&mut self, device: usize) -> bool {
+    pub(crate) fn cancel_device(&mut self, device: usize) -> bool {
         if self.held.is_some_and(|h| h.device == device) {
             self.cancel()
         } else {
@@ -647,7 +658,7 @@ impl HoldTimer {
 }
 
 /// The button [`HoldTimer`] watches for a setting, `None` when off.
-pub fn hold_button(setting: irori_core::settings::HoldButton) -> Option<PadButton> {
+pub(crate) fn hold_button(setting: irori_core::settings::HoldButton) -> Option<PadButton> {
     use irori_core::settings::HoldButton;
     match setting {
         HoldButton::Off => None,
@@ -659,23 +670,23 @@ pub fn hold_button(setting: irori_core::settings::HoldButton) -> Option<PadButto
 /// XInput's bits for Back (View) and Start (Menu) in `wButtons`.
 // Only Windows reads XInput (`xinput`); the chord is tested everywhere.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub const XINPUT_BACK: u16 = 0x0020;
+pub(crate) const XINPUT_BACK: u16 = 0x0020;
 #[cfg_attr(not(windows), allow(dead_code))]
-pub const XINPUT_START: u16 = 0x0010;
+pub(crate) const XINPUT_START: u16 = 0x0010;
 
 /// Back + Start pressed together on one of XInput's four controller slots
 /// (see `gamepad::xinput`): it counts once when the second of the two goes
 /// down, and again only after one of them was let go.
 #[derive(Debug, Default)]
 #[cfg_attr(not(windows), allow(dead_code))]
-pub struct BackStart {
+pub(crate) struct BackStart {
     held: [bool; 4],
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
 impl BackStart {
     /// The buttons `slot` holds now; whether that makes the chord.
-    pub fn update(&mut self, slot: usize, buttons: u16) -> bool {
+    pub(crate) fn update(&mut self, slot: usize, buttons: u16) -> bool {
         let both = XINPUT_BACK | XINPUT_START;
         let pressed = buttons & both == both;
         let Some(held) = self.held.get_mut(slot) else {
@@ -689,7 +700,7 @@ impl BackStart {
 
 /// Result of feeding a `Select` or `Start` press/release into [`SelectStartChord`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SelectStartEvent {
+pub(crate) enum SelectStartEvent {
     /// Not a `Select` or `Start` transition, or first button went down (waiting).
     None,
     /// Both `Select` and `Start` are now held simultaneously (rising edge).
@@ -705,7 +716,7 @@ pub enum SelectStartEvent {
 /// Per-controller `Select + Start` (`Back + Start` / `View + Menu`) chord state
 /// machine shared by both the gilrs reader and the Linux `evdev` grab thread.
 #[derive(Debug, Default, Clone)]
-pub struct SelectStartChord {
+pub(crate) struct SelectStartChord {
     select_down: bool,
     start_down: bool,
     latched: bool,
@@ -714,7 +725,7 @@ pub struct SelectStartChord {
 
 impl SelectStartChord {
     /// Feed a `Select` or `Start` button transition (`pressed = true` on down).
-    pub fn update(&mut self, button: PadButton, pressed: bool) -> SelectStartEvent {
+    pub(crate) fn update(&mut self, button: PadButton, pressed: bool) -> SelectStartEvent {
         let is_select = match button {
             PadButton::Select => true,
             PadButton::Start => false,
@@ -752,14 +763,14 @@ impl SelectStartChord {
         }
     }
 
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         *self = Self::default();
     }
 }
 
 /// What a button pressed with Guide held does without opening anything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Chord {
+pub(crate) enum Chord {
     /// Guide + X (Square): save a clip of the replay buffer.
     Clip,
     /// Guide + RB (R1): take a screenshot.
@@ -775,16 +786,16 @@ pub enum Chord {
 /// Which Guide + button chords are active (`iroriOverlay`'s custom chord
 /// bindings and overlay toggles).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Chords {
+pub(crate) struct Chords {
     /// Save a clip of the replay buffer (active even when the overlay is off,
     /// unless explicitly turned off by the user).
-    pub clip: Option<PadButton>,
+    pub(crate) clip: Option<PadButton>,
     /// Take a screenshot (requires the overlay to be on and available).
-    pub screenshot: Option<PadButton>,
+    pub(crate) screenshot: Option<PadButton>,
     /// Mark a moment in the journal (requires the overlay to be on and available).
-    pub moment: Option<PadButton>,
+    pub(crate) moment: Option<PadButton>,
     /// `(volume_up, volume_down)` button pair (requires the overlay to be on and available).
-    pub volume: Option<(PadButton, PadButton)>,
+    pub(crate) volume: Option<(PadButton, PadButton)>,
 }
 
 impl Default for Chords {
@@ -802,7 +813,7 @@ impl Chords {
     /// Resolve the active Guide chords from `prefs`. In-game shortcuts
     /// (screenshot, moment, volume) are active whenever enabled individually
     /// and supported on this system (`available`).
-    pub fn from_prefs(prefs: &irori_core::settings::OverlayPrefs, available: bool) -> Self {
+    pub(crate) fn from_prefs(prefs: &irori_core::settings::OverlayPrefs, available: bool) -> Self {
         use irori_core::settings::{OverlayChordAction, VolumeChordMode};
         let on = available;
         let button_for = |action: OverlayChordAction| -> Option<PadButton> {
@@ -830,7 +841,7 @@ impl Chords {
 
 impl Chord {
     /// The chord `button` makes with Guide held.
-    pub fn of(button: PadButton, chords: Chords) -> Option<Self> {
+    pub(crate) fn of(button: PadButton, chords: Chords) -> Option<Self> {
         if chords.screenshot == Some(button) {
             return Some(Chord::Screenshot);
         }
@@ -854,7 +865,7 @@ impl Chord {
 
 /// Where an input came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InputSource {
+pub(crate) enum InputSource {
     Controller,
     Keyboard,
 }
@@ -864,16 +875,21 @@ pub enum InputSource {
 /// controller. Whichever source reports an input first wins; the same input
 /// from the other source right after is an echo and dropped.
 #[derive(Debug, Default)]
-pub struct EchoFilter {
+pub(crate) struct EchoFilter {
     controller: HashMap<GamepadInput, Instant>,
     keyboard: HashMap<GamepadInput, Instant>,
 }
 
 impl EchoFilter {
-    pub const WINDOW: Duration = Duration::from_millis(150);
+    pub(crate) const WINDOW: Duration = Duration::from_millis(150);
 
     /// Whether `input` from `source` at `now` is new rather than an echo.
-    pub fn accept(&mut self, source: InputSource, input: GamepadInput, now: Instant) -> bool {
+    pub(crate) fn accept(
+        &mut self,
+        source: InputSource,
+        input: GamepadInput,
+        now: Instant,
+    ) -> bool {
         let (mine, other) = match source {
             InputSource::Controller => (&mut self.controller, &self.keyboard),
             InputSource::Keyboard => (&mut self.keyboard, &self.controller),
@@ -891,7 +907,7 @@ impl EchoFilter {
 
 /// The input an unmodified key press stands for, for the keys Steam Input's
 /// desktop layout sends.
-pub fn keyboard_equivalent(key: &str) -> Option<GamepadInput> {
+pub(crate) fn keyboard_equivalent(key: &str) -> Option<GamepadInput> {
     Some(match key {
         "up" => GamepadInput::Up,
         "down" => GamepadInput::Down,

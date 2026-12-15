@@ -530,6 +530,16 @@ pub struct OptiscalerDefaults {
     pub dx12_upscaler: String,
     /// Preferred DirectX 11 / Vulkan upscaler (`"auto"`, `"xess"`, `"fsr22"`, `"fsr31"`, `"dlss"`).
     pub dx11_upscaler: String,
+    /// `[FrameGen] FGInput` preference (`"auto"`, `"nofg"`, `"dlssg"`, `"fsrfg"`, `"xefg"`, `"nukems"`).
+    pub fg_input: String,
+    /// `[FrameGen] FGOutput` preference (`"auto"`, `"nofg"`, `"optifg"`, `"fsrfg"`, `"nukems"`).
+    pub fg_output: String,
+    /// `[Spoofing] Dxgi` override (`None` = `auto`, `Some(true)` = `true`, `Some(false)` = `false`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spoof_dxgi: Option<bool>,
+    /// `[Spoofing] StreamlineSpoofing` override (`None` = `auto`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub streamline_spoofing: Option<bool>,
 }
 
 impl Default for OptiscalerDefaults {
@@ -549,6 +559,10 @@ impl Default for OptiscalerDefaults {
             fsr4_gpu_mode: 0,
             dx12_upscaler: "auto".into(),
             dx11_upscaler: "auto".into(),
+            fg_input: "auto".into(),
+            fg_output: "auto".into(),
+            spoof_dxgi: None,
+            streamline_spoofing: None,
         }
     }
 }

@@ -5,7 +5,7 @@ use crate::gamepad::GamepadInput;
 
 /// Active key layer on the virtual keyboard.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub enum OskLayer {
+pub(crate) enum OskLayer {
     #[default]
     Alpha,
     Upper,
@@ -15,7 +15,7 @@ pub enum OskLayer {
 
 /// One key on the virtual keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum OskKey {
+pub(crate) enum OskKey {
     Char(&'static str),
     Shift,
     Backspace,
@@ -149,7 +149,7 @@ const ACCENT_ROWS: &[&[OskKey]] = &[ACCENT_ROW_0, ACCENT_ROW_1, ACCENT_ROW_2, AC
 
 /// Result of handling one controller input or key press on the OSK.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OskOutcome {
+pub(crate) enum OskOutcome {
     QueryChanged,
     LayerChanged,
     Moved,
@@ -159,15 +159,15 @@ pub enum OskOutcome {
 
 /// Focused key and active layer of the on-screen keyboard.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub struct OskState {
-    pub layer: OskLayer,
-    pub row: usize,
-    pub col: usize,
+pub(crate) struct OskState {
+    pub(crate) layer: OskLayer,
+    pub(crate) row: usize,
+    pub(crate) col: usize,
 }
 
 impl OskState {
     /// Rows of the active layer.
-    pub fn rows(&self) -> &'static [&'static [OskKey]] {
+    pub(crate) fn rows(&self) -> &'static [&'static [OskKey]] {
         match self.layer {
             OskLayer::Alpha | OskLayer::Upper => ALPHA_ROWS,
             OskLayer::Symbols => SYMBOL_ROWS,
@@ -176,12 +176,12 @@ impl OskState {
     }
 
     /// Currently focused key.
-    pub fn focused_key(&self) -> Option<OskKey> {
+    pub(crate) fn focused_key(&self) -> Option<OskKey> {
         self.rows().get(self.row)?.get(self.col).copied()
     }
 
     /// Cycle between letters, numbers/symbols, and accented letters.
-    pub fn toggle_layer(&mut self) {
+    pub(crate) fn toggle_layer(&mut self) {
         self.layer = match self.layer {
             OskLayer::Alpha | OskLayer::Upper => OskLayer::Symbols,
             OskLayer::Symbols => OskLayer::Accents,
@@ -191,7 +191,7 @@ impl OskState {
     }
 
     /// Toggle lowercase/uppercase while on the letter layers.
-    pub fn toggle_shift(&mut self) {
+    pub(crate) fn toggle_shift(&mut self) {
         self.layer = match self.layer {
             OskLayer::Alpha => OskLayer::Upper,
             OskLayer::Upper => OskLayer::Alpha,
@@ -200,7 +200,7 @@ impl OskState {
     }
 
     /// Apply one key press to `query`.
-    pub fn activate_key(&mut self, key: OskKey, query: &mut String) -> OskOutcome {
+    pub(crate) fn activate_key(&mut self, key: OskKey, query: &mut String) -> OskOutcome {
         match key {
             OskKey::Char(ch) => {
                 match self.layer {
@@ -247,7 +247,7 @@ impl OskState {
     /// - `Menu` (`Y`) inserts a space from anywhere
     /// - `PrevPage` / `NextPage` (`LB`/`RB`) toggles `ABC` / `123`
     /// - `Back` (`B`) closes the OSK and returns focus to the filtered games
-    pub fn handle_input(&mut self, input: GamepadInput, query: &mut String) -> OskOutcome {
+    pub(crate) fn handle_input(&mut self, input: GamepadInput, query: &mut String) -> OskOutcome {
         let rows = self.rows();
         let row_count = rows.len();
         if row_count == 0 {
@@ -301,7 +301,10 @@ impl OskState {
                 OskOutcome::LayerChanged
             }
             GamepadInput::Back => OskOutcome::CloseToGrid,
-            GamepadInput::Menu | GamepadInput::Guide => OskOutcome::None,
+            GamepadInput::Menu
+            | GamepadInput::Guide
+            | GamepadInput::PrevTrigger
+            | GamepadInput::NextTrigger => OskOutcome::None,
         }
     }
 

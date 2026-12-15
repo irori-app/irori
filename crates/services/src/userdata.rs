@@ -15,6 +15,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+mod auto_play;
+pub use auto_play::AUTO_PLAYING_MIN_SECS;
+
 use irori_core::game::{GameOverrides, PlaytimeRecord};
 use irori_core::{Event, EventBus, GameId, GameInfo, Paths, json_store, util};
 use parking_lot::RwLock;

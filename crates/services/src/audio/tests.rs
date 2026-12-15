@@ -117,6 +117,7 @@ fn finds_the_games_streams_by_group_or_ancestry() {
 
     let stream = |index, pids: &[u32], percent, muted| SinkInput {
         index,
+        client: None,
         pids: pids.to_vec(),
         volume: Volume { percent, muted },
     };
@@ -210,37 +211,46 @@ fn reads_the_macos_volume_settings() {
         None
     );
     assert_eq!(parse_volume_settings(""), None);
-    assert_eq!(
-        parse_input_volume("output volume:44, input volume:50, output muted:false"),
-        Some(50)
-    );
-    assert_eq!(
-        parse_input_volume("output volume:44, input volume:missing value"),
-        None
-    );
 }
 
 #[test]
-fn lists_microphones_without_the_outputs_monitors() {
-    let json = r#"[
-        {"index": 1, "name": "alsa_output.pci.analog-stereo.monitor",
-         "description": "Monitor of Built-in Audio", "monitor_of_sink": "alsa_output.pci.analog-stereo"},
-        {"index": 2, "name": "alsa_input.pci.analog-stereo",
-         "description": "Built-in Audio Analog Stereo", "monitor_of_sink": "n/a"},
-        {"index": 3, "name": "bluez_input.AA_BB", "description": "Headset",
-         "properties": {"device.class": "sound"}},
-        {"index": 4, "name": "easyeffects_sink_monitor", "description": "Effects",
-         "properties": {"device.class": "monitor"}}
+fn backfills_pipewire_native_client_pids_when_sink_input_omits_pid() {
+    let sink_json = r#"[
+        {
+            "index": 59602,
+            "client": "59601",
+            "mute": false,
+            "volume": {
+                "front-left": { "value_percent": "100%" },
+                "front-right": { "value_percent": "100%" }
+            },
+            "properties": {
+                "application.name": "Bang-On Balls: Chronicles"
+            }
+        }
     ]"#;
-    let mics = parse_sources_json(json, "bluez_input.AA_BB\n").unwrap();
-    let ids: Vec<&str> = mics.iter().map(|m| m.id.as_str()).collect();
-    assert_eq!(ids, ["alsa_input.pci.analog-stereo", "bluez_input.AA_BB"]);
-    assert!(mics[1].current && !mics[0].current);
-    assert_eq!(mics[0].name, "Built-in Audio Analog Stereo");
-    assert!(parse_sources_json("Source #1", "x").is_none());
-    let short = "1\talsa_output.pci.monitor\tPipeWire\ts16le\tIDLE\n\
-2\talsa_input.pci\tPipeWire\ts16le\tRUNNING\n";
-    let mics = parse_sources_short(short, "alsa_input.pci");
-    assert_eq!(mics.len(), 1);
-    assert!(mics[0].current);
+    let clients_json = r#"[
+        {
+            "index": 59601,
+            "properties": {
+                "application.process.id": "1857852",
+                "pipewire.sec.pid": "1857852"
+            }
+        }
+    ]"#;
+    let mut inputs = parse_sink_inputs_json(sink_json).expect("sink inputs parse");
+    assert_eq!(inputs.len(), 1);
+    assert_eq!(inputs[0].client, Some(59601));
+    assert!(inputs[0].pids.is_empty());
+
+    let clients = parse_clients_json(clients_json).expect("clients parse");
+    attach_client_pids(&mut inputs, &clients);
+    assert_eq!(inputs[0].pids, vec![1857852]);
+
+    // Text fallback parses Client # and merges identically.
+    let clients_text = "Client #59601\n\tProperties:\n\t\tpipewire.sec.pid = \"1857852\"\n";
+    assert_eq!(
+        parse_clients_text(clients_text).get(&59601),
+        Some(&vec![1857852])
+    );
 }

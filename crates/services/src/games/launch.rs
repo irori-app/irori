@@ -724,6 +724,9 @@ impl Backend {
             // After the history, so screens redrawn for the new playtime
             // also count the new session.
             self.userdata.record_session(&id, seconds);
+            if !crashed && seconds >= crate::userdata::AUTO_PLAYING_MIN_SECS {
+                self.userdata.auto_mark_playing(&id);
+            }
         }
         if let Some(store) = self.store(id.runner)
             && let Err(e) = store.after_exit(&id.app_name, seconds).await

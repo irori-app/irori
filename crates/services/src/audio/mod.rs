@@ -19,16 +19,11 @@
 //!   volume, so the game's can't be changed there ([`PER_GAME`]).
 //!
 //! The overlay, and Big Picture outside a game ([`Backend::set_system_audio_output`]),
-//! also switch the sound output ([`Backend::audio_outputs`], [`Backend::set_audio_output`]):
+//! also switch the sound output ([`Backend::audio_outputs`]):
 //! `pactl set-default-sink` on Linux, moving the game's streams along (PipeWire leaves a stream
 //! on the output it started on when that was chosen for it); Core Audio's default output device
 //! on macOS; and on Windows the policy configuration COM object Windows' own sound settings use
-//! (`IPolicyConfig`, which Microsoft doesn't document but every output switcher relies on), for every role.
-//!
-//! The default microphone is read, muted and switched the same ways ([`GameAudio::microphone`],
-//! [`Backend::audio_inputs`], [`Backend::set_audio_input`]): `pactl`'s default source (monitors of
-//! the outputs left out) on Linux, Core Audio's default input device on macOS (its level through
-//! `osascript`), and the default capture endpoint on Windows.
+//! `IPolicyConfig`, which Microsoft doesn't document but every output switcher relies on), for every role.
 
 use std::collections::{HashMap, HashSet};
 
@@ -73,14 +68,6 @@ mod platform {
     pub(super) async fn set_output(_game: Option<GameProcess>, _id: String) -> Result<()> {
         anyhow::bail!("Sound outputs can't be switched on this system")
     }
-
-    pub(super) async fn inputs() -> Result<Vec<AudioOutput>> {
-        anyhow::bail!("Microphones can't be switched on this system")
-    }
-
-    pub(super) async fn set_input(_id: String) -> Result<()> {
-        anyhow::bail!("Microphones can't be switched on this system")
-    }
 }
 
 /// A name `pactl` gives, unless it is empty or PipeWire's "(null)".
@@ -92,7 +79,7 @@ fn shown_name(v: Option<&Value>) -> Option<&str> {
 
 /// The outputs in `pactl list sinks short`, for `pactl` without JSON: their
 /// names only.
-pub fn parse_sinks_short(text: &str, default: &str) -> Vec<AudioOutput> {
+pub(crate) fn parse_sinks_short(text: &str, default: &str) -> Vec<AudioOutput> {
     text.lines()
         .filter_map(|line| line.split('\t').nth(1))
         .map(str::trim)
@@ -119,42 +106,9 @@ pub struct AudioOutput {
 
 /// The outputs in `pactl -f json list sinks`, `default` (`pactl
 /// get-default-sink`) marked current. `None` when the text isn't that JSON.
-pub fn parse_sinks_json(text: &str, default: &str) -> Option<Vec<AudioOutput>> {
+pub(crate) fn parse_sinks_json(text: &str, default: &str) -> Option<Vec<AudioOutput>> {
     let sinks: Vec<Value> = irori_core::json_store::from_str(text).ok()?;
     Some(devices_of(&sinks, default))
-}
-
-/// The microphones in `pactl -f json list sources`, `default` (`pactl
-/// get-default-source`) marked current: every source but the monitors,
-/// which record what an output plays rather than a microphone. `None` when
-/// the text isn't that JSON.
-pub fn parse_sources_json(text: &str, default: &str) -> Option<Vec<AudioOutput>> {
-    let sources: Vec<Value> = irori_core::json_store::from_str(text).ok()?;
-    let microphones: Vec<Value> = sources.into_iter().filter(|s| !is_monitor(s)).collect();
-    Some(devices_of(&microphones, default))
-}
-
-/// Whether a source of `pactl -f json list sources` is an output's monitor.
-fn is_monitor(source: &Value) -> bool {
-    let of_sink = source
-        .get("monitor_of_sink")
-        .and_then(Value::as_str)
-        .is_some_and(|sink| !sink.is_empty() && sink != "n/a");
-    let class = source
-        .get("properties")
-        .and_then(|p| p.get("device.class"))
-        .and_then(Value::as_str);
-    let name = source.get("name").and_then(Value::as_str).unwrap_or("");
-    of_sink || class == Some("monitor") || name.ends_with(".monitor")
-}
-
-/// The microphones in `pactl list sources short`: their names, monitors
-/// left out.
-pub fn parse_sources_short(text: &str, default: &str) -> Vec<AudioOutput> {
-    parse_sinks_short(text, default)
-        .into_iter()
-        .filter(|source| !source.id.ends_with(".monitor"))
-        .collect()
 }
 
 /// Sinks or sources as `pactl -f json` lists them, `default` marked.
@@ -208,9 +162,10 @@ pub(crate) struct GameProcess {
 }
 
 /// How far one press of the volume controls moves a volume, in percent.
-pub const VOLUME_STEP: i32 = 5;
+#[cfg(test)]
+pub(crate) const VOLUME_STEP: i32 = 5;
 /// The loudest Irori sets a volume to: past 100% PulseAudio amplifies.
-pub const MAX_VOLUME: u32 = 100;
+pub(crate) const MAX_VOLUME: u32 = 100;
 
 /// A volume and whether it is muted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -228,9 +183,6 @@ pub struct GameAudio {
     /// The game's streams together (the loudest of them, and muted when all
     /// of them are); `None` while the game plays no sound.
     pub game: Option<Volume>,
-    /// The default microphone's input level; `None` without one, or when it
-    /// couldn't be read.
-    pub microphone: Option<Volume>,
 }
 
 /// Whose volume to change.
@@ -238,29 +190,39 @@ pub struct GameAudio {
 pub enum VolumeTarget {
     System,
     Game,
-    /// The default microphone: muting it, or its input level.
-    Microphone,
 }
 
 /// One playing stream, as `pactl` lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SinkInput {
+pub(crate) struct SinkInput {
     pub index: u32,
+    /// PipeWire/PulseAudio client index (`Client: N`) used to backfill PIDs
+    /// when native PipeWire streams omit `application.process.id` on the sink input.
+    pub client: Option<u32>,
     /// The process ids the stream names: the client's own, then the one the
     /// server saw (they differ inside a PID namespace).
     pub pids: Vec<u32>,
     pub volume: Volume,
 }
 
+fn parse_u32_value(v: Option<&Value>) -> Option<u32> {
+    match v? {
+        Value::String(s) => s.trim().parse().ok(),
+        Value::Number(n) => n.as_u64().and_then(|n| u32::try_from(n).ok()),
+        _ => None,
+    }
+}
+
 /// The streams in `pactl -f json list sink-inputs`; `None` when the text is
 /// not that JSON (older `pactl` versions write broken JSON for some
 /// streams, and then the text form is read instead).
-pub fn parse_sink_inputs_json(text: &str) -> Option<Vec<SinkInput>> {
+pub(crate) fn parse_sink_inputs_json(text: &str) -> Option<Vec<SinkInput>> {
     let list: Vec<Value> = irori_core::json_store::from_str(text).ok()?;
     Some(
         list.iter()
             .filter_map(|s| {
-                let index = u32::try_from(s.get("index")?.as_u64()?).ok()?;
+                let index = parse_u32_value(s.get("index"))?;
+                let client = parse_u32_value(s.get("client"));
                 let channels: Vec<u32> = s
                     .get("volume")
                     .and_then(Value::as_object)
@@ -272,15 +234,10 @@ pub fn parse_sink_inputs_json(text: &str) -> Option<Vec<SinkInput>> {
                     })
                     .unwrap_or_default();
                 let props = s.get("properties");
-                let prop = |key: &str| {
-                    props.and_then(|p| p.get(key)).and_then(|v| match v {
-                        Value::String(s) => s.parse().ok(),
-                        Value::Number(n) => n.as_u64().and_then(|n| u32::try_from(n).ok()),
-                        _ => None,
-                    })
-                };
+                let prop = |key: &str| parse_u32_value(props.and_then(|p| p.get(key)));
                 Some(SinkInput {
                     index,
+                    client,
                     pids: pids_of(prop("application.process.id"), prop("pipewire.sec.pid")),
                     volume: Volume {
                         percent: average(&channels)?,
@@ -292,8 +249,74 @@ pub fn parse_sink_inputs_json(text: &str) -> Option<Vec<SinkInput>> {
     )
 }
 
+/// Client index -> process IDs from `pactl -f json list clients`.
+pub(crate) fn parse_clients_json(text: &str) -> Option<HashMap<u32, Vec<u32>>> {
+    let list: Vec<Value> = irori_core::json_store::from_str(text).ok()?;
+    let mut out = HashMap::new();
+    for c in &list {
+        let Some(index) = parse_u32_value(c.get("index")) else {
+            continue;
+        };
+        let props = c.get("properties");
+        let prop = |key: &str| parse_u32_value(props.and_then(|p| p.get(key)));
+        let pids = pids_of(prop("application.process.id"), prop("pipewire.sec.pid"));
+        if !pids.is_empty() {
+            out.insert(index, pids);
+        }
+    }
+    Some(out)
+}
+
+/// Client index -> process IDs from `pactl list clients` (text fallback).
+pub(crate) fn parse_clients_text(text: &str) -> HashMap<u32, Vec<u32>> {
+    let mut out = HashMap::new();
+    let mut cur: Option<(u32, Option<u32>, Option<u32>)> = None;
+    let flush = |out: &mut HashMap<u32, Vec<u32>>,
+                 item: Option<(u32, Option<u32>, Option<u32>)>| {
+        if let Some((idx, pid, sec_pid)) = item {
+            let pids = pids_of(pid, sec_pid);
+            if !pids.is_empty() {
+                out.insert(idx, pids);
+            }
+        }
+    };
+    for line in text.lines().map(str::trim) {
+        if let Some(rest) = line.strip_prefix("Client #") {
+            flush(&mut out, cur.take());
+            cur = rest.trim().parse().ok().map(|i| (i, None, None));
+        } else if let Some((_, pid, sec_pid)) = cur.as_mut()
+            && let Some((key, value)) = line.split_once(" = ")
+        {
+            let value = value.trim().trim_matches('"');
+            match key.trim() {
+                "application.process.id" => *pid = value.parse().ok(),
+                "pipewire.sec.pid" => *sec_pid = value.parse().ok(),
+                _ => {}
+            }
+        }
+    }
+    flush(&mut out, cur);
+    out
+}
+
+/// Fill missing stream PIDs from `pactl list clients` (native PipeWire clients
+/// such as Proton/Wine expose `application.process.id` on the client, not the sink input).
+pub(crate) fn attach_client_pids(inputs: &mut [SinkInput], clients: &HashMap<u32, Vec<u32>>) {
+    for input in inputs {
+        if let Some(cid) = input.client
+            && let Some(cpids) = clients.get(&cid)
+        {
+            for &pid in cpids {
+                if !input.pids.contains(&pid) {
+                    input.pids.push(pid);
+                }
+            }
+        }
+    }
+}
+
 /// The streams in `pactl list sink-inputs`, written with `LC_ALL=C`.
-pub fn parse_sink_inputs_text(text: &str) -> Vec<SinkInput> {
+pub(crate) fn parse_sink_inputs_text(text: &str) -> Vec<SinkInput> {
     let mut out = Vec::new();
     let mut block: Option<(u32, Vec<&str>)> = None;
     for line in text.lines().map(str::trim) {
@@ -310,12 +333,15 @@ pub fn parse_sink_inputs_text(text: &str) -> Vec<SinkInput> {
 
 /// One `Sink Input #N` block of the text form, its lines trimmed.
 fn text_block((index, lines): (u32, Vec<&str>)) -> Option<SinkInput> {
+    let mut client = None;
     let mut volume = None;
     let mut muted = false;
     let mut pid = None;
     let mut sec_pid = None;
     for line in lines {
-        if let Some(rest) = line.strip_prefix("Volume:") {
+        if let Some(rest) = line.strip_prefix("Client:") {
+            client = rest.trim().parse().ok();
+        } else if let Some(rest) = line.strip_prefix("Volume:") {
             volume = parse_volume_line(rest);
         } else if let Some(rest) = line.strip_prefix("Mute:") {
             muted = rest.trim() == "yes";
@@ -330,6 +356,7 @@ fn text_block((index, lines): (u32, Vec<&str>)) -> Option<SinkInput> {
     }
     Some(SinkInput {
         index,
+        client,
         pids: pids_of(pid, sec_pid),
         volume: Volume {
             percent: volume?,
@@ -348,14 +375,14 @@ fn pids_of(first: Option<u32>, second: Option<u32>) -> Vec<u32> {
 
 /// The volume in `pactl get-sink-volume` (`Volume: front-left: 26214 /  40% /
 /// -23.88 dB,   front-right: …`): the average of the channels.
-pub fn parse_sink_volume(text: &str) -> Option<u32> {
+pub(crate) fn parse_sink_volume(text: &str) -> Option<u32> {
     text.lines()
         .find_map(|line| line.trim().strip_prefix("Volume:"))
         .and_then(parse_volume_line)
 }
 
 /// Whether `pactl get-sink-mute` (`Mute: yes`) says muted.
-pub fn parse_mute(text: &str) -> Option<bool> {
+pub(crate) fn parse_mute(text: &str) -> Option<bool> {
     let value = text
         .lines()
         .find_map(|line| line.trim().strip_prefix("Mute:"))?;
@@ -392,7 +419,7 @@ fn average(channels: &[u32]) -> Option<u32> {
 /// The parent and process group in a `/proc/<pid>/stat` line. The command
 /// name is in parentheses and may hold spaces and parentheses itself, so
 /// the fields are read after the last `)`.
-pub fn parse_stat(text: &str) -> Option<(u32, u32)> {
+pub(crate) fn parse_stat(text: &str) -> Option<(u32, u32)> {
     let rest = &text[text.rfind(')')? + 1..];
     let mut fields = rest.split_whitespace();
     let _state = fields.next()?;
@@ -404,7 +431,7 @@ pub fn parse_stat(text: &str) -> Option<(u32, u32)> {
 /// Whether `pid` belongs to the game Irori started as `game`: it is in the
 /// game's process group or descends from it. `procs` maps every process to
 /// its parent and process group.
-pub fn belongs_to(pid: u32, game: u32, procs: &HashMap<u32, (u32, u32)>) -> bool {
+pub(crate) fn belongs_to(pid: u32, game: u32, procs: &HashMap<u32, (u32, u32)>) -> bool {
     let mut current = pid;
     // A loop in a stale table can't hang this: the depth is bounded.
     for _ in 0..64 {
@@ -426,7 +453,7 @@ pub fn belongs_to(pid: u32, game: u32, procs: &HashMap<u32, (u32, u32)>) -> bool
 }
 
 /// The streams of the game started as `game`.
-pub fn game_streams<'a>(
+pub(crate) fn game_streams<'a>(
     inputs: &'a [SinkInput],
     game: u32,
     procs: &HashMap<u32, (u32, u32)>,
@@ -438,7 +465,7 @@ pub fn game_streams<'a>(
 }
 
 /// The game's streams as one volume: the loudest, muted when all are.
-pub fn combined(streams: &[&SinkInput]) -> Option<Volume> {
+pub(crate) fn combined(streams: &[&SinkInput]) -> Option<Volume> {
     combine(streams.iter().map(|s| s.volume))
 }
 
@@ -464,7 +491,9 @@ pub fn stepped(current: u32, step: i32) -> u32 {
 }
 
 /// A Core Audio level (0.0 to 1.0) in percent.
-pub fn level_percent(level: f32) -> u32 {
+// Used on Windows; tested everywhere.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn level_percent(level: f32) -> u32 {
     (level.clamp(0.0, 1.0) * 100.0).round() as u32
 }
 
@@ -510,19 +539,6 @@ pub(crate) fn parse_volume_settings(text: &str) -> Option<Volume> {
     })
 }
 
-/// The microphone's input level in `osascript`'s `get volume settings`;
-/// `None` without an input (`missing value`).
-// Used on macOS; the parser is tested everywhere.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(crate) fn parse_input_volume(text: &str) -> Option<u32> {
-    text.trim().split(',').find_map(|part| {
-        let (key, value) = part.split_once(':')?;
-        (key.trim() == "input volume")
-            .then(|| value.trim().parse().ok())
-            .flatten()
-    })
-}
-
 impl Backend {
     /// The process Irori started for the running game `id`.
     pub(crate) fn game_process(&self, id: &GameId) -> Option<GameProcess> {
@@ -552,25 +568,12 @@ impl Backend {
     }
 
     /// The system's volume and the running game's.
-    pub async fn audio(&self, id: &GameId) -> Result<GameAudio> {
+    pub(crate) async fn audio(&self, id: &GameId) -> Result<GameAudio> {
         platform::audio(self.game_process(id)).await
     }
 
-    /// Move a volume by `step` percent (a game's streams all together) and
-    /// unmute it; returns the sound as it is then.
-    pub async fn change_volume(
-        &self,
-        id: &GameId,
-        target: VolumeTarget,
-        step: i32,
-    ) -> Result<GameAudio> {
-        let game = self.game_process(id);
-        platform::change(game.clone(), target, Change::Step(step)).await?;
-        platform::audio(game).await
-    }
-
     /// Mute a volume, or unmute it when it is muted.
-    pub async fn toggle_mute(&self, id: &GameId, target: VolumeTarget) -> Result<GameAudio> {
+    pub(crate) async fn toggle_mute(&self, id: &GameId, target: VolumeTarget) -> Result<GameAudio> {
         let game = self.game_process(id);
         platform::change(game.clone(), target, Change::ToggleMute).await?;
         platform::audio(game).await
@@ -579,24 +582,6 @@ impl Backend {
     /// The sound outputs, the one in use marked.
     pub async fn audio_outputs(&self) -> Result<Vec<AudioOutput>> {
         platform::outputs().await
-    }
-
-    /// Send sound to `output` (an [`AudioOutput::id`]): the system's
-    /// default, and the running game `id`'s sound with it.
-    pub async fn set_audio_output(&self, id: &GameId, output: &str) -> Result<()> {
-        platform::set_output(self.game_process(id), output.to_owned()).await
-    }
-
-    /// The microphones, the one in use marked.
-    pub async fn audio_inputs(&self) -> Result<Vec<AudioOutput>> {
-        platform::inputs().await
-    }
-
-    /// Record from `input` (an [`AudioOutput::id`] of
-    /// [`Self::audio_inputs`]): the system's default microphone, which games
-    /// follow unless they picked their own.
-    pub async fn set_audio_input(&self, input: &str) -> Result<()> {
-        platform::set_input(input.to_owned()).await
     }
 
     /// Move the system's volume by `step` percent for the controller's

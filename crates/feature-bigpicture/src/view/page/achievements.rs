@@ -6,9 +6,10 @@
 //! points, hardcore badges, and progress bars.
 
 mod cache;
+mod rail;
 mod summary;
 
-pub(crate) use cache::AchCache;
+pub(crate) use cache::{AchCache, RarityTier};
 
 use std::ops::Range;
 
@@ -27,8 +28,8 @@ use irori_ui::i18n::{t, t_args};
 
 use super::preview::{card_box, trunc};
 use crate::text;
-use crate::view::{AchievementFilter, BigPictureView, Colors, PageFocus};
-use cache::{ACH_ROW_REMS, ACH_SET_REMS, AchRow, RarityTier};
+use crate::view::{AchFocus, AchievementFilter, BigPictureView, Colors};
+use cache::{ACH_ROW_REMS, ACH_SET_REMS, AchRow};
 
 /// Achievement icon side in rem.
 const ACH_ICON_REM: f32 = 2.45;
@@ -270,7 +271,7 @@ impl BigPictureView {
                 .child(label)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if let Some(page) = &mut this.page {
-                        page.focus = PageFocus::Pane;
+                        page.ach_focus = AchFocus::Grid;
                         page.set_ach_filter(target);
                     }
                     this.focus.focus(window, cx);
@@ -306,7 +307,7 @@ impl BigPictureView {
             .child(sort_label)
             .on_click(cx.listener(|this, _, window, cx| {
                 if let Some(page) = &mut this.page {
-                    page.focus = PageFocus::Pane;
+                    page.ach_focus = AchFocus::Grid;
                     page.cycle_ach_sort();
                 }
                 this.focus.focus(window, cx);
@@ -347,12 +348,17 @@ impl BigPictureView {
             .child(sort_pill);
 
         let list_el: AnyElement = if rows_empty {
+            let empty_key = if self.page.as_ref().is_some_and(|p| p.ach_rarity.is_some()) {
+                "bigpicture.ach.empty_filtered"
+            } else {
+                "bigpicture.page.achievements_start"
+            };
             card_box(c)
                 .p_5()
                 .items_center()
                 .text_sm()
                 .text_color(c.muted_foreground)
-                .child(t("bigpicture.page.achievements_start"))
+                .child(t(empty_key))
                 .into_any_element()
         } else {
             v_virtual_list(
@@ -395,7 +401,7 @@ impl BigPictureView {
         };
         let rows = page.ach_cache.rows.clone();
         let sets = page.ach_cache.sets.clone();
-        let in_pane = page.focus == PageFocus::Pane && self.overlay.is_none();
+        let in_pane = page.ach_focus == AchFocus::Grid && self.overlay.is_none();
         let active_ix = page.ach_ix.min(page.ach_cache.item_len().saturating_sub(1));
         let icon_px = physical_width(rems(ACH_ICON_REM), window);
 
@@ -767,7 +773,7 @@ impl BigPictureView {
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if let Some(page) = &mut this.page {
-                            page.focus = PageFocus::Pane;
+                            page.ach_focus = AchFocus::Grid;
                             page.ach_ix = item_ix;
                             if hidden_covered {
                                 page.ach_revealed.insert(ach_id_click.clone());

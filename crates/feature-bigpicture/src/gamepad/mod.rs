@@ -29,7 +29,7 @@
 //!    also while a game has the window. With the overlay on, Guide + RB takes
 //!    a screenshot and Guide + Up/Down change the system's volume.
 //! 5. A routed input hides the mouse pointer until the mouse moves
-//!    (`iroriController.hidePointer`, [`mod@pointer`]).
+//!    (`iroriController.hidePointer`, `pointer`).
 //!
 //! Holding Start (or Select, `iroriUi.bigPictureHoldButton`) for
 //! `iroriUi.bigPictureHoldMs` (a second unless changed) opens Big Picture
@@ -39,7 +39,7 @@
 //!
 //! With `iroriUi.bigPictureOnController` on, a controller connecting while
 //! Irori runs, or one there when it starts, brings Irori to the front in Big
-//! Picture unless a game is running ([`ConnectWatch`] tells new controllers
+//! Picture unless a game is running (`ConnectWatch` tells new controllers
 //! from those a system hid while Irori was in the background).
 //!
 //! Input is ignored while `disable_controller` is set. When Irori is not the
@@ -93,11 +93,9 @@ use parking_lot::RwLock;
 
 pub use capture::{ButtonCapture, capture_buttons, capture_buttons_raw, is_capturing};
 pub use hint::HoldHintView;
-pub use input::{
-    Chord, Chords, ConnectWatch, ControllerKind, Deduper, EchoFilter, GamepadInput, GuideTap,
-    HoldRelease, HoldTimer, InputSource, PadButton, PadIdentity, Repeater, SteamIgnoreList,
-    StickAxis, hold_button, is_ignored_device, keyboard_equivalent, map_button,
-};
+pub(crate) use input::InputSource;
+use input::{Chord, Chords, ConnectWatch, EchoFilter, keyboard_equivalent};
+pub use input::{ControllerKind, GamepadInput, PadButton, PadIdentity};
 use reader::{HoldEvent, Message, SharedConfig};
 pub use telemetry::{LivePadSnapshot, RumbleCommand, RumblePattern, TelemetryGuard};
 
@@ -126,6 +124,10 @@ actions!(
         PrevPage,
         /// Next page (RB / R1).
         NextPage,
+        /// Previous shelf or collection (LT / L2 / ZL).
+        PrevTrigger,
+        /// Next shelf or collection (RT / R2 / ZR).
+        NextTrigger,
         /// Guide / PS / Home button.
         Guide,
         /// Resume the minimized running game from Big Picture (`Select + Start`).
@@ -149,7 +151,7 @@ pub enum Battery {
 impl Battery {
     /// Short translated text such as "80%" or "Charging 40%"; `None` when
     /// unknown or wired.
-    pub fn label(self) -> Option<String> {
+    pub(crate) fn label(self) -> Option<String> {
         crate::register_catalogs();
         let text = match self {
             Battery::Discharging(level) => t_args(
@@ -312,12 +314,6 @@ pub(crate) fn set_connected(list: Vec<ControllerInfo>) {
     *CONNECTED.write() = list;
 }
 
-/// Names of the connected controllers, for the settings page. Empty until
-/// [`install`] ran and a controller is plugged in.
-pub fn connected_controllers() -> Vec<String> {
-    CONNECTED.read().iter().map(|c| c.name.clone()).collect()
-}
-
 /// Details of the connected controllers.
 pub fn controllers() -> Vec<ControllerInfo> {
     CONNECTED.read().clone()
@@ -336,9 +332,9 @@ pub struct GamepadModel {
 /// A button being held to open Big Picture: since when, and for how long
 /// it must be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HoldHint {
-    pub since: Instant,
-    pub duration: std::time::Duration,
+pub(crate) struct HoldHint {
+    pub(crate) since: Instant,
+    pub(crate) duration: std::time::Duration,
 }
 
 impl GamepadModel {
@@ -346,14 +342,9 @@ impl GamepadModel {
         &self.controllers
     }
 
-    /// Whether any controller is connected.
-    pub fn is_connected(&self) -> bool {
-        !self.controllers.is_empty()
-    }
-
     /// Family of the controller used most recently, else of the first
     /// connected one; `None` without controllers.
-    pub fn active_kind(&self) -> Option<ControllerKind> {
+    pub(crate) fn active_kind(&self) -> Option<ControllerKind> {
         if self.controllers.is_empty() {
             return None;
         }
@@ -364,7 +355,7 @@ impl GamepadModel {
     }
 
     /// The hold under way that opens Big Picture, for its hint.
-    pub fn hold(&self) -> Option<HoldHint> {
+    pub(crate) fn hold(&self) -> Option<HoldHint> {
         self.hold
     }
 
@@ -394,7 +385,7 @@ struct GamepadGlobal {
 
 impl Global for GamepadGlobal {}
 
-/// The controller model, if [`install`] ran.
+/// The controller model, if `install` ran.
 pub fn model(cx: &App) -> Option<Entity<GamepadModel>> {
     cx.try_global::<GamepadGlobal>().map(|g| g.model.clone())
 }
@@ -425,7 +416,7 @@ pub fn reset_telemetry(cx: &App) -> u64 {
 /// its inputs. Call once after `irori_ui::init`; later calls do nothing.
 /// Follows `disable_controller`, `gamepad_initial_repeat_delay` and
 /// `gamepad_repeat_delay` live.
-pub fn install(cx: &mut App) {
+pub(crate) fn install(cx: &mut App) {
     if cx.has_global::<GamepadGlobal>() {
         return;
     }
@@ -649,17 +640,17 @@ thread_local! {
 }
 
 /// Source of the most recent navigation input.
-pub fn last_input_source() -> InputSource {
+pub(crate) fn last_input_source() -> InputSource {
     LAST_INPUT_SOURCE.get()
 }
 
 /// Record whether the latest user input came from a controller or keyboard/mouse.
-pub fn set_last_input_source(source: InputSource) {
+pub(crate) fn set_last_input_source(source: InputSource) {
     LAST_INPUT_SOURCE.set(source);
 }
 
 /// Whether Irori is currently synthesizing a keystroke on behalf of a controller.
-pub fn is_synthesizing() -> bool {
+pub(crate) fn is_synthesizing() -> bool {
     SYNTHESIZING.get()
 }
 
@@ -875,7 +866,7 @@ fn on_chord(chord: Chord, cx: &mut App) {
 }
 
 /// The action dispatched for an input when the focused element handles it.
-pub fn action_for(input: GamepadInput) -> Box<dyn Action> {
+pub(crate) fn action_for(input: GamepadInput) -> Box<dyn Action> {
     match input {
         GamepadInput::Up => Box::new(Up),
         GamepadInput::Down => Box::new(Down),
@@ -888,6 +879,8 @@ pub fn action_for(input: GamepadInput) -> Box<dyn Action> {
         GamepadInput::Menu => Box::new(Menu),
         GamepadInput::PrevPage => Box::new(PrevPage),
         GamepadInput::NextPage => Box::new(NextPage),
+        GamepadInput::PrevTrigger => Box::new(PrevTrigger),
+        GamepadInput::NextTrigger => Box::new(NextTrigger),
         GamepadInput::Guide => Box::new(Guide),
     }
 }
@@ -931,7 +924,7 @@ fn active_window(cx: &mut App) -> Option<AnyWindowHandle> {
 /// Desktop, and `Select + Start` switches between a running game and Big
 /// Picture. Inside Big Picture (and the in-game overlay, handled earlier),
 /// every controller input routes normally.
-pub fn dispatch_input(input: GamepadInput, cx: &mut App) {
+pub(crate) fn dispatch_input(input: GamepadInput, cx: &mut App) {
     if capture::is_capturing(cx) {
         return;
     }
@@ -984,7 +977,7 @@ pub fn dispatch_raw_button_for(
 
 /// Route one input inside `window`: the matching action when the focused
 /// element handles it, otherwise the keyboard/focus translation.
-pub fn route_in_window(input: GamepadInput, window: &mut Window, cx: &mut App) {
+pub(crate) fn route_in_window(input: GamepadInput, window: &mut Window, cx: &mut App) {
     set_last_input_source(InputSource::Controller);
     let action = action_for(input);
     if window.is_action_available(action.as_ref(), cx) {
@@ -1035,6 +1028,7 @@ pub fn route_in_window(input: GamepadInput, window: &mut Window, cx: &mut App) {
                 window.focus_next(cx);
             }
         }
+        GamepadInput::PrevTrigger | GamepadInput::NextTrigger => {}
     }
 }
 

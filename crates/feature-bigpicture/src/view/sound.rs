@@ -90,6 +90,64 @@ impl BigPictureView {
         }
     }
 
+    /// Open the centered audio output picker when multiple outputs are ready,
+    /// or fall back to [`Self::switch_output`] so single-output / error
+    /// notifications still appear cleanly.
+    pub(crate) fn open_audio_output_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(&self.outputs, Outputs::Ready(list) if list.len() > 1) {
+            self.open_picker(
+                super::picker::PickerKind::QuickChoice {
+                    row: super::picker::QuickChoiceRow::AudioOutput,
+                },
+                cx,
+            );
+        } else {
+            self.switch_output(1, window, cx);
+        }
+    }
+
+    /// Switch directly to audio output at `ix` in the loaded list.
+    pub(crate) fn select_output_index(
+        &mut self,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.switching_output {
+            return;
+        }
+        let next = match &self.outputs {
+            Outputs::Ready(list) => match list.get(ix) {
+                Some(out) if !out.current => out.id.clone(),
+                _ => return,
+            },
+            _ => return,
+        };
+        self.switching_output = true;
+        cx.notify();
+        let b = irori_ui::backend(cx);
+        let task = irori_ui::run(cx, async move {
+            b.set_system_audio_output(&next).await?;
+            b.audio_outputs().await
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.switching_output = false;
+                match result {
+                    Ok(list) => this.outputs = Outputs::Ready(list),
+                    Err(e) => window.push_notification(
+                        Notification::error(format!("{e:#}"))
+                            .title(t("bigpicture.error.sound_output")),
+                        cx,
+                    ),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// Send sound to the output `step` places from the one in use, then read
     /// the outputs again. Says why when there is nothing to switch to.
     pub(crate) fn switch_output(&mut self, step: i32, window: &mut Window, cx: &mut Context<Self>) {

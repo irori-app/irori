@@ -16,9 +16,7 @@ use super::super::telemetry::{
     CIRCULARITY_SECTORS, LivePadSnapshot, RumbleCommand, RumblePattern, button_bit,
 };
 use super::probe::{ConnectionProbe, detect_connection_kind, face_fix};
-use super::{
-    HoldEvent, Message, Reader, Source, TRIGGER_PRESS, TRIGGER_RELEASE, battery, pad_button,
-};
+use super::{HoldEvent, Message, Reader, Source, TRIGGER_PRESS, battery, pad_button};
 
 impl Reader {
     pub(super) fn clear_telemetry_peaks(&mut self) {
@@ -375,17 +373,34 @@ impl Reader {
         if focus != self.focus_seen {
             self.focus_seen = focus;
             self.guide.reset();
+            // Clear any in-flight Select+Start chord when focus flips (e.g.
+            // when `EVIOCGRAB` takes or drops exclusive ownership of evdev and
+            // swallows a release), so the next press triggers on the first try.
+            for chord in self.select_start.values_mut() {
+                chord.reset();
+            }
         }
         match event {
             EventType::Connected | EventType::Disconnected => {
                 self.guide.reset();
+                for chord in self.select_start.values_mut() {
+                    chord.reset();
+                }
                 self.refresh_devices(gilrs);
             }
             EventType::ButtonPressed(button, _) => {
+                // Triggers are handled exclusively via `EventType::ButtonChanged`
+                // (gilrs always emits `ButtonChanged` for both digital 1.0/0.0 and
+                // analog values; ignoring `ButtonPressed`/`ButtonReleased` avoids
+                // double-firing when gilrs's `0.65` axis release fires while the
+                // trigger is still above our `0.50` press threshold).
+                if matches!(button, Button::LeftTrigger2 | Button::RightTrigger2) {
+                    return;
+                }
                 let Some(raw) = pad_button(button) else {
                     return;
                 };
-                let (button, kind, identity, already_down) = {
+                let (button, kind, identity) = {
                     let Some(device) = self.devices.get_mut(&id) else {
                         return;
                     };
@@ -393,26 +408,14 @@ impl Reader {
                         return;
                     }
                     let fixed = face_fix(raw, device.swap_north_west);
-                    let already = match fixed {
-                        PadButton::LeftTrigger => {
-                            let prev = device.left_trigger_pressed;
-                            device.left_trigger_pressed = true;
-                            prev
-                        }
-                        PadButton::RightTrigger => {
-                            let prev = device.right_trigger_pressed;
-                            device.right_trigger_pressed = true;
-                            prev
-                        }
-                        _ => false,
-                    };
-                    (fixed, device.kind, device.identity.clone(), already)
+                    (fixed, device.kind, device.identity.clone())
                 };
-                if !already_down {
-                    self.handle_button_pressed(id, button, kind, identity);
-                }
+                self.handle_button_pressed(id, button, kind, identity);
             }
             EventType::ButtonReleased(button, _) => {
+                if matches!(button, Button::LeftTrigger2 | Button::RightTrigger2) {
+                    return;
+                }
                 let Some(raw) = pad_button(button) else {
                     return;
                 };
@@ -421,11 +424,6 @@ impl Reader {
                         return;
                     };
                     let fixed = face_fix(raw, device.swap_north_west);
-                    match fixed {
-                        PadButton::LeftTrigger => device.left_trigger_pressed = false,
-                        PadButton::RightTrigger => device.right_trigger_pressed = false,
-                        _ => {}
-                    }
                     (fixed, device.kind, device.identity.clone())
                 };
                 self.handle_button_released(id, button, kind, &identity);
@@ -433,7 +431,7 @@ impl Reader {
             EventType::ButtonChanged(
                 button @ (Button::LeftTrigger2 | Button::RightTrigger2),
                 value,
-                _,
+                code,
             ) => {
                 let Some(raw) = pad_button(button) else {
                     return;
@@ -445,20 +443,14 @@ impl Reader {
                     if device.ignored {
                         return;
                     }
-                    let slot = if raw == PadButton::LeftTrigger {
-                        &mut device.left_trigger_pressed
+                    let latch = if raw == PadButton::LeftTrigger {
+                        &mut device.left_trigger
                     } else {
-                        &mut device.right_trigger_pressed
+                        &mut device.right_trigger
                     };
-                    if !*slot && value >= TRIGGER_PRESS {
-                        *slot = true;
-                        Some((true, device.kind, device.identity.clone()))
-                    } else if *slot && value < TRIGGER_RELEASE {
-                        *slot = false;
-                        Some((false, device.kind, device.identity.clone()))
-                    } else {
-                        None
-                    }
+                    latch
+                        .update(value, code.into_u32())
+                        .map(|pressed| (pressed, device.kind, device.identity.clone()))
                 };
                 if let Some((pressed, kind, identity)) = transition {
                     if pressed {

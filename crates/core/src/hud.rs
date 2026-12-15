@@ -299,7 +299,7 @@ impl HardwareVendor {
     }
 
     /// Official brand-aligned 6-digit uppercase hex color legible on dark HUDs.
-    pub const fn brand_hex(self, fallback: &'static str) -> &'static str {
+    const fn brand_hex(self, fallback: &'static str) -> &'static str {
         match self {
             Self::Amd => "ED1C24",
             Self::Nvidia => "76B900",
@@ -885,7 +885,7 @@ impl MangoHudProfile {
     /// Hydrate this profile's custom preset slots from globally shared
     /// snapshots, also updating the live metric toggles when the active preset
     /// is [`HudPreset::Custom`] or [`HudPreset::CustomHorizontal`].
-    pub fn hydrate_global_customs(
+    fn hydrate_global_customs(
         &mut self,
         vertical: Option<&CustomPresetSnapshot>,
         horizontal: Option<&CustomPresetSnapshot>,
@@ -1097,7 +1097,7 @@ pub struct GlobalHudSettings {
 impl GlobalHudSettings {
     /// Shared vertical custom preset snapshot, falling back to legacy
     /// `mangohud.saved_custom` when `custom_preset` has not been written yet.
-    pub fn effective_custom_preset(&self) -> Option<CustomPresetSnapshot> {
+    fn effective_custom_preset(&self) -> Option<CustomPresetSnapshot> {
         self.custom_preset
             .clone()
             .or_else(|| self.mangohud.saved_custom.clone())
@@ -1113,7 +1113,7 @@ impl GlobalHudSettings {
     /// Shared horizontal custom preset snapshot, falling back to
     /// `mangohud.saved_custom_horizontal` when `custom_horizontal_preset` has
     /// not been written yet.
-    pub fn effective_custom_horizontal_preset(&self) -> Option<CustomPresetSnapshot> {
+    fn effective_custom_horizontal_preset(&self) -> Option<CustomPresetSnapshot> {
         self.custom_horizontal_preset
             .clone()
             .or_else(|| self.mangohud.saved_custom_horizontal.clone())
@@ -1199,7 +1199,20 @@ pub fn resolve_effective_hud(
     match backend {
         HudBackend::Unsupported => ResolvedHud::Off,
         HudBackend::MangoHud => match game.mode {
-            GameHudMode::Disabled => ResolvedHud::Disabled,
+            GameHudMode::Disabled => {
+                // Honor per-game FPS cap or VSync overrides even when the
+                // visual overlay is disabled by running MangoHud headless.
+                if let Some(custom) = game.custom_mangohud.as_ref()
+                    && (custom.fps_limit.is_some() || custom.vsync != HudVsync::Default)
+                {
+                    let mut profile = custom.clone();
+                    global.hydrate_profile(&mut profile);
+                    profile.no_display = true;
+                    ResolvedHud::MangoHudProfile(Box::new(profile))
+                } else {
+                    ResolvedHud::Disabled
+                }
+            }
             GameHudMode::Custom => {
                 let mut profile = game
                     .custom_mangohud
@@ -1266,7 +1279,7 @@ pub fn sanitize_game_id_for_filename(id: &str) -> String {
 /// Maximum character length for MangoHud `gpu_text` / `cpu_text` labels so
 /// they stay inside column 1 of MangoHud's 3-column vertical ImGui table
 /// without overlapping column 2 values (even at `100%` or with `hud_compact`).
-pub const MAX_HUD_LABEL_CHARS: usize = 11;
+const MAX_HUD_LABEL_CHARS: usize = 11;
 
 /// Strip MangoHud config delimiters and control characters from custom GPU/CPU labels.
 pub fn sanitize_hud_label(label: &str) -> String {
@@ -1278,7 +1291,7 @@ pub fn sanitize_hud_label(label: &str) -> String {
         .to_string()
 }
 
-/// Truncate a sanitized HUD hardware label to at most [`MAX_HUD_LABEL_CHARS`]
+/// Truncate a sanitized HUD hardware label to at most `MAX_HUD_LABEL_CHARS`
 /// characters, appending ASCII `"..."` (MangoHud's default font atlas omits
 /// Unicode `U+2026`) and trimming dangling separators before the ellipsis.
 pub fn truncate_hud_label(label: &str) -> String {

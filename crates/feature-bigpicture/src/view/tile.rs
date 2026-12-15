@@ -37,20 +37,20 @@ const LIFT: f32 = 0.5;
 
 /// A cover to draw.
 pub(super) struct Cover {
-    pub game: Arc<GameInfo>,
+    pub(crate) game: Arc<GameInfo>,
     /// Unique among the covers on screen (shelf or grid, and the game).
-    pub id: SharedString,
+    pub(crate) id: SharedString,
     /// Width at rest, in rem.
-    pub width: f32,
+    pub(crate) width: f32,
     /// Scale when focused.
-    pub scale: f32,
+    pub(crate) scale: f32,
     /// The art's shape; the cover is `width × ratio` tall.
-    pub shape: CoverShape,
+    pub(crate) shape: CoverShape,
     /// Space around the cover in its slot, in rem.
-    pub gap: f32,
-    pub focused: bool,
+    pub(crate) gap: f32,
+    pub(crate) focused: bool,
     /// Where it sits, so a click can focus it.
-    pub slot: CoverSlot,
+    pub(crate) slot: CoverSlot,
 }
 
 /// Where a cover sits: a shelf on Home, or the Library grid.
@@ -133,13 +133,28 @@ impl BigPictureView {
         let (width, scale, ratio, gap) = (cover.width, cover.scale, cover.shape.ratio(), cover.gap);
         let id = cover.id.clone();
         let focused = cover.focused;
+        let playing = Self::game_state(&cover.game, cx).playing;
         let tile = self.cover_tile(&cover, c, window, cx);
         let lifted = tile.with_spring(
             SharedString::from(format!("{id}-focus")),
             SpringAnimation::new(HOVER_SPRING).to(if focused { 1.0 } else { 0.0 }),
             move |el, f: f32| {
                 let w = width * (1.0 + (scale - 1.0) * f);
-                focus_frame(el.w(rems(w)).h(rems(w * ratio)).top(rems(-LIFT * f)), c, f)
+                let frame =
+                    focus_frame(el.w(rems(w)).h(rems(w * ratio)).top(rems(-LIFT * f)), c, f);
+                if playing && f < 0.5 {
+                    frame
+                        .border_color(c.green.opacity(0.92))
+                        .shadow(vec![BoxShadow {
+                            color: c.green.opacity(0.32),
+                            offset: point(px(0.), px(0.)),
+                            blur_radius: px(12.),
+                            spread_radius: px(1.),
+                            inset: false,
+                        }])
+                } else {
+                    frame
+                }
             },
         );
         div()
@@ -183,10 +198,33 @@ impl BigPictureView {
             .then(|| program_icon_img(&game, rems(width * scale), shape.ratio(), window, cx))
             .flatten();
 
-        let badge = if state.playing {
-            Some(Tag::primary().small().child(t("bigpicture.badge.playing")))
+        let badge: Option<AnyElement> = if state.playing {
+            let live_label = Self::live_playing_label(&game.id(), cx);
+            Some(
+                h_flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_1p5()
+                    .px_2p5()
+                    .py_0p5()
+                    .rounded_full()
+                    .bg(c.background.opacity(0.84))
+                    .border_1()
+                    .border_color(c.green.opacity(0.85))
+                    .text_xs()
+                    .font_bold()
+                    .text_color(c.foreground)
+                    .child(div().size_2().rounded_full().flex_shrink_0().bg(c.green))
+                    .child(live_label)
+                    .into_any_element(),
+            )
         } else if state.has_update {
-            Some(Tag::secondary().small().child(t("bigpicture.badge.update")))
+            Some(
+                Tag::secondary()
+                    .small()
+                    .child(t("bigpicture.badge.update"))
+                    .into_any_element(),
+            )
         } else {
             None
         };
@@ -259,22 +297,6 @@ impl BigPictureView {
                         ),
                 ),
             })
-            .when(
-                state.installed && badge.is_none() && progress.is_none(),
-                |d| {
-                    d.child(
-                        div()
-                            .absolute()
-                            .top_2()
-                            .right_2()
-                            .size(rems(0.5))
-                            .rounded_full()
-                            .bg(c.green)
-                            .border_1()
-                            .border_color(c.background.opacity(0.75)),
-                    )
-                },
-            )
             .when_some(badge, |d, badge| {
                 d.child(
                     h_flex()

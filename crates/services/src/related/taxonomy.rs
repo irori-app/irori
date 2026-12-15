@@ -83,9 +83,10 @@ pub(super) fn is_mood_term(folded: &str) -> bool {
     MOOD_TERMS.contains(&folded)
 }
 
-/// Broad genre umbrellas that should not qualify a gameplay match on their own
-/// when paired only with another umbrella (for example "RPG" + "Strategy"
-/// leaking from low-ranked tags).
+/// Broad genre or structural umbrellas that should not qualify a gameplay match
+/// on their own when paired only with another umbrella (for example "RPG" +
+/// "Strategy" or "Open World" + "Exploration" linking an open-world 3D comedy
+/// platformer to a medieval action-RPG).
 pub(super) fn is_umbrella_genre(folded: &str) -> bool {
     matches!(
         folded,
@@ -96,6 +97,64 @@ pub(super) fn is_umbrella_genre(folded: &str) -> bool {
             | "simulation"
             | "combat"
             | "arcade"
+            | "open world"
+            | "sandbox"
+            | "exploration"
+            | "third person"
+            | "first person"
+    )
+}
+
+/// Broad genre families that represent a real primary genre pillar (unlike
+/// structural tags such as "Open World", "Exploration", or "Combat"), so
+/// pairing one with "Open World" or matching theme/setting (e.g. Open World +
+/// RPG + Fantasy/Medieval) qualifies even when a game's top tags lack a narrow
+/// subgenre tag like "Souls-like" or "Action RPG".
+pub(super) fn is_genre_pillar(family: &str) -> bool {
+    matches!(family, "rpg" | "action_adventure" | "strategy")
+}
+
+/// Core gameplay families distinct enough that when a candidate's primary
+/// identity belongs to one of these and the source game does not share it at
+/// all, the candidate should be penalized as a cross-genre mismatch.
+pub(super) fn is_exclusive_primary_family(family: &str) -> bool {
+    matches!(
+        family,
+        "platformer"
+            | "puzzle"
+            | "racing"
+            | "sports"
+            | "rhythm"
+            | "visual_novel"
+            | "deckbuilder"
+            | "builder_sim"
+            | "bullet_hell"
+            | "fps"
+            | "tactics"
+    )
+}
+
+/// Tone tags that indicate lighthearted/playful games, used to dampen false
+/// ties against grim/serious games.
+pub(super) fn is_lighthearted_mood(folded: &str) -> bool {
+    matches!(
+        folded,
+        "comedy" | "funny" | "cartoon" | "cute" | "cozy" | "colorful" | "relaxing"
+    )
+}
+
+/// Tone tags that indicate dark/grim games.
+pub(super) fn is_dark_mood(folded: &str) -> bool {
+    matches!(
+        folded,
+        "dark fantasy"
+            | "dark"
+            | "horror"
+            | "survival horror"
+            | "psychological horror"
+            | "gore"
+            | "blood"
+            | "lovecraftian"
     )
 }
 
@@ -132,7 +191,8 @@ pub(super) fn gameplay_family(folded: &str) -> Option<&'static str> {
         "souls like" | "soulslike" => Some("soulslike"),
         "metroidvania" | "search action" => Some("metroidvania"),
         "rpg" | "role playing" | "role playing rpg" | "action rpg" | "arpg" | "jrpg" | "crpg"
-        | "party based rpg" | "turn based rpg" | "dungeon crawler" => Some("rpg"),
+        | "mmorpg" | "party based rpg" | "turn based rpg" | "dungeon crawler" => Some("rpg"),
+        "action adventure" => Some("action_adventure"),
         "tactics"
         | "tactical"
         | "tactical rpg"

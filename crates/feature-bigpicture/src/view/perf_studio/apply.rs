@@ -1,24 +1,25 @@
 //! Row value mutations for `Overlay::PerfStudio`.
 
-use gpui_kit::{Context, SharedString};
-use irori_core::process::CancellationToken;
+mod choices;
+mod install;
+
+use gpui_kit::Context;
 use irori_core::{HudOrientation, HudPreset, MangoHudProfile};
-use irori_services::frame_gen::FrameGenInstallKind;
-use irori_services::vkbasalt::ShaderPackId;
-use irori_ui::i18n::t_args;
 
 use super::{
     AFMF_MIN_FPS, AFMF_MODES, AFMF_SEARCH, GAMESCOPE_SCALERS, GAMESCOPE_WINDOWS, MAKO_SCALERS,
-    MAKO_TARGET_FPS, OPTI_DX11_UPSCALERS, OPTI_DX12_UPSCALERS, PerfRow, active_frame_gen_method,
-    active_opti_fsr4, apply_frame_gen_method, apply_opti_fsr4, step_bg_alpha, step_flow_scale,
-    step_font_scale, step_gamescope_resolution, step_hud_orientation, step_hud_position_six,
-    step_hud_preset_all, step_lsfg_multiplier, step_opti_latency_flex, step_percent_clamped,
-    step_slice, step_str_slice, step_studio_fps_limit, step_vsync,
+    MAKO_TARGET_FPS, OPTI_DX11_UPSCALERS, OPTI_DX12_UPSCALERS, OPTI_FG_INPUTS, OPTI_FG_OUTPUTS,
+    OPTI_LOW_LATENCY, OPTI_PROXY_DLLS, OPTI_SPOOF_STATES, PerfRow, active_frame_gen_method,
+    active_opti_fsr4, apply_frame_gen_method, apply_opti_fsr4, has_gamescope_bin, has_mangohud_bin,
+    step_bg_alpha, step_flow_scale, step_font_scale, step_gamescope_resolution,
+    step_hud_orientation, step_hud_position_six, step_hud_preset_all, step_lsfg_multiplier,
+    step_opti_latency_flex, step_percent_clamped, step_slice, step_str_slice,
+    step_studio_fps_limit, step_vsync, visible_frame_gen_methods,
 };
 use crate::quick_access::step_bg_fps_cap;
 use crate::view::BigPictureView;
 
-fn mark_custom_preset(p: &mut MangoHudProfile) {
+pub(crate) fn mark_custom_preset(p: &mut MangoHudProfile) {
     if p.orientation == HudOrientation::Horizontal {
         p.preset = HudPreset::CustomHorizontal;
         p.saved_custom_horizontal = Some(p.custom_snapshot());
@@ -39,8 +40,20 @@ impl BigPictureView {
         match row {
             PerfRow::SteamApply => self.trigger_perf_steam_apply(false, cx),
             PerfRow::HudEnabled => {
-                let enable = !self.perf_snapshot(cx).hud_enabled;
-                self.mutate_hud_enabled(enable, cx);
+                let currently_on = self.perf_snapshot(cx).hud_enabled;
+                if cfg!(target_os = "linux") && !has_mangohud_bin() && !currently_on {
+                    self.emit_cue(crate::nav_sound::Cue::Bump, cx);
+                    if let Some(st) = self.perf_studio.as_mut() {
+                        st.pending_toast =
+                            Some((irori_ui::i18n::t("bigpicture.perf.mangohud_missing"), true));
+                    }
+                    cx.notify();
+                } else {
+                    self.mutate_hud_enabled(!currently_on, cx);
+                }
+            }
+            PerfRow::HudCustomize => {
+                self.open_hud_customizer(cx);
             }
             PerfRow::HudPreset => {
                 self.mutate_hud_profile(
@@ -80,13 +93,17 @@ impl BigPictureView {
                 );
             }
             PerfRow::FpsLimit => {
-                self.mutate_hud_profile(
-                    true,
-                    None,
-                    move |p| p.fps_limit = step_studio_fps_limit(p.fps_limit, step),
-                    false,
-                    cx,
-                );
+                let cur = self.perf_snapshot(cx).hud_profile.fps_limit;
+                let next = step_studio_fps_limit(cur, step);
+                self.set_unified_fps_limit(next, cx);
+            }
+            PerfRow::FpsLimitMethod => {
+                let cur = self.perf_snapshot(cx).hud_profile.fps_limit_method;
+                let next = match cur {
+                    irori_core::FpsLimitMethod::Early => irori_core::FpsLimitMethod::Late,
+                    irori_core::FpsLimitMethod::Late => irori_core::FpsLimitMethod::Early,
+                };
+                self.set_unified_fps_limit_method(next, cx);
             }
             PerfRow::Vsync => {
                 self.mutate_hud_profile(
@@ -219,11 +236,18 @@ impl BigPictureView {
                 );
             }
             PerfRow::FgMethod => {
+                let fg_status = self
+                    .perf_studio
+                    .as_ref()
+                    .map(|s| s.frame_gen_status.clone())
+                    .unwrap_or_default();
                 self.mutate_game_perf(
                     true,
                     false,
                     move |g| {
-                        let next = active_frame_gen_method(&g.lsfg, &g.afmf).step(step);
+                        let cur = active_frame_gen_method(&g.lsfg, &g.afmf);
+                        let methods = visible_frame_gen_methods(&fg_status, cur);
+                        let next = step_slice(&methods, cur, step);
                         apply_frame_gen_method(&mut g.lsfg, &mut g.afmf, next);
                     },
                     cx,
@@ -349,7 +373,26 @@ impl BigPictureView {
                 self.mutate_game_perf(true, false, |g| g.afmf.hud_detect = !g.afmf.hud_detect, cx);
             }
             PerfRow::VkBasaltEnabled => {
-                self.mutate_game_perf(true, true, |g| g.vkbasalt.enabled = !g.vkbasalt.enabled, cx);
+                let available = self
+                    .perf_studio
+                    .as_ref()
+                    .is_some_and(|s| s.vkbasalt_status.availability.available);
+                let currently_on = self.perf_snapshot(cx).vkbasalt.enabled;
+                if !available && !currently_on {
+                    self.emit_cue(crate::nav_sound::Cue::Bump, cx);
+                    if let Some(st) = self.perf_studio.as_mut() {
+                        st.pending_toast =
+                            Some((irori_ui::i18n::t("bigpicture.perf.vkbasalt_missing"), true));
+                    }
+                    cx.notify();
+                } else {
+                    self.mutate_game_perf(
+                        true,
+                        true,
+                        |g| g.vkbasalt.enabled = !g.vkbasalt.enabled,
+                        cx,
+                    );
+                }
             }
             PerfRow::VkCas => {
                 self.mutate_game_perf(
@@ -399,12 +442,25 @@ impl BigPictureView {
                 );
             }
             PerfRow::GamescopeEnabled => {
-                self.mutate_game_perf(
-                    true,
-                    false,
-                    |g| g.gamescope.enabled = Some(!g.gamescope.is_enabled()),
-                    cx,
-                );
+                let currently_on = self.perf_snapshot(cx).gamescope.is_enabled();
+                if cfg!(target_os = "linux") && !has_gamescope_bin() && !currently_on {
+                    self.emit_cue(crate::nav_sound::Cue::Bump, cx);
+                    if let Some(st) = self.perf_studio.as_mut() {
+                        st.pending_toast =
+                            Some((irori_ui::i18n::t("bigpicture.perf.gamescope_missing"), true));
+                    }
+                    cx.notify();
+                } else {
+                    self.mutate_game_perf(
+                        true,
+                        false,
+                        |g| g.gamescope.enabled = Some(!g.gamescope.is_enabled()),
+                        cx,
+                    );
+                }
+            }
+            PerfRow::OptiInstall => {
+                self.install_perf_optiscaler(false, cx);
             }
             PerfRow::GamescopeUpscale => {
                 self.mutate_game_perf(
@@ -463,6 +519,21 @@ impl BigPictureView {
                     cx,
                 );
             }
+            PerfRow::OptiProxyDll => {
+                self.mutate_optiscaler_game(
+                    move |g| {
+                        g.optiscaler.proxy_dll =
+                            step_str_slice(&OPTI_PROXY_DLLS, &g.optiscaler.proxy_dll, step).into();
+                    },
+                    cx,
+                );
+            }
+            PerfRow::OptiPatcher => {
+                self.mutate_optiscaler_game(
+                    |g| g.optiscaler.enable_optipatcher = !g.optiscaler.enable_optipatcher,
+                    cx,
+                );
+            }
             PerfRow::OptiDx12Upscaler => {
                 self.mutate_optiscaler_game(
                     move |g| {
@@ -490,12 +561,14 @@ impl BigPictureView {
                             g.fsr4_upgrade,
                             g.fsr4_rdna3_upgrade,
                             g.optiscaler.force_fsr4_i8,
+                            g.optiscaler.fsr4_gpu_mode,
                         )
                         .step(step);
-                        let (rdna4, rdna23_env, opti_i8) = apply_opti_fsr4(next);
+                        let (rdna4, rdna23_env, opti_i8, gpu_mode) = apply_opti_fsr4(next);
                         g.fsr4_upgrade = rdna4;
                         g.fsr4_rdna3_upgrade = rdna23_env;
                         g.optiscaler.force_fsr4_i8 = opti_i8;
+                        g.optiscaler.fsr4_gpu_mode = gpu_mode;
                     },
                     cx,
                 );
@@ -525,6 +598,24 @@ impl BigPictureView {
                     cx,
                 );
             }
+            PerfRow::OptiLowLatency => {
+                self.mutate_optiscaler_game(
+                    move |g| {
+                        let cur = if g.optiscaler.low_latency_output.trim().is_empty() {
+                            "auto"
+                        } else {
+                            g.optiscaler.low_latency_output.as_str()
+                        };
+                        let next = step_str_slice(&OPTI_LOW_LATENCY, cur, step);
+                        g.optiscaler.low_latency_output = if next == "auto" {
+                            String::new()
+                        } else {
+                            next.into()
+                        };
+                    },
+                    cx,
+                );
+            }
             PerfRow::OptiLatencyFlex => {
                 self.mutate_optiscaler_game(
                     move |g| {
@@ -539,16 +630,58 @@ impl BigPictureView {
                     cx,
                 );
             }
+            PerfRow::OptiSpoofDxgi => {
+                self.mutate_optiscaler_game(
+                    move |g| {
+                        g.optiscaler.spoof_dxgi =
+                            step_slice(&OPTI_SPOOF_STATES, g.optiscaler.spoof_dxgi, step);
+                    },
+                    cx,
+                );
+            }
+            PerfRow::OptiSpoofStreamline => {
+                self.mutate_optiscaler_game(
+                    move |g| {
+                        g.optiscaler.streamline_spoofing =
+                            step_slice(&OPTI_SPOOF_STATES, g.optiscaler.streamline_spoofing, step);
+                    },
+                    cx,
+                );
+            }
+            PerfRow::OptiFgInput => {
+                self.mutate_optiscaler_game(
+                    move |g| {
+                        g.optiscaler.fg_input =
+                            step_str_slice(&OPTI_FG_INPUTS, &g.optiscaler.fg_input, step).into();
+                    },
+                    cx,
+                );
+            }
+            PerfRow::OptiFgOutput => {
+                self.mutate_optiscaler_game(
+                    move |g| {
+                        g.optiscaler.fg_output =
+                            step_str_slice(&OPTI_FG_OUTPUTS, &g.optiscaler.fg_output, step).into();
+                    },
+                    cx,
+                );
+            }
+            PerfRow::OptiMlfgRdna3 => {
+                self.mutate_optiscaler_game(
+                    |g| g.optiscaler.force_mlfg_rdna3 = !g.optiscaler.force_mlfg_rdna3,
+                    cx,
+                );
+            }
             PerfRow::GameMode => {
                 let available = self
                     .perf_studio
                     .as_ref()
                     .is_some_and(|s| s.gamemode_available);
                 let currently_on = self.perf_snapshot(cx).game_mode;
-                if !available && !currently_on {
+                if cfg!(target_os = "linux") && !available && !currently_on {
                     self.emit_cue(crate::nav_sound::Cue::Bump, cx);
                     if let Some(st) = self.perf_studio.as_mut() {
-                        st.status_msg =
+                        st.pending_toast =
                             Some((irori_ui::i18n::t("bigpicture.perf.gamemode_missing"), true));
                     }
                     cx.notify();
@@ -565,7 +698,7 @@ impl BigPictureView {
                 if !available && !currently_on {
                     self.emit_cue(crate::nav_sound::Cue::Bump, cx);
                     if let Some(st) = self.perf_studio.as_mut() {
-                        st.status_msg = Some((
+                        st.pending_toast = Some((
                             irori_ui::i18n::t("bigpicture.perf.amd_anti_lag_missing"),
                             true,
                         ));
@@ -604,110 +737,6 @@ impl BigPictureView {
                     cx,
                 );
             }
-        }
-    }
-
-    pub(super) fn install_perf_fg_tool(
-        &mut self,
-        kind: FrameGenInstallKind,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(st) = self.perf_studio.as_mut() else {
-            return;
-        };
-        if st.busy_label.is_some() {
-            return;
-        }
-        let label = kind.label();
-        st.busy_label = Some(t_args("bigpicture.perf.installing", &[("name", label)]));
-        st.status_msg = None;
-        let b = irori_ui::backend(cx);
-        let task = b.clone().spawn(async move {
-            let res = b.install_frame_gen_tool(kind).await;
-            let fg_status = b.frame_gen_status().await;
-            (res, fg_status)
-        });
-        st._install_task = Some(cx.spawn(async move |this, cx| {
-            let Ok((res, fg_status)) = task.await else {
-                return;
-            };
-            let _ = this.update(cx, |this, cx| {
-                if let Some(st) = this.perf_studio.as_mut() {
-                    st.busy_label = None;
-                    st.frame_gen_status = fg_status;
-                    st.status_msg = Some(match res {
-                        Ok(tag) => (
-                            t_args(
-                                "bigpicture.perf.installed_ok",
-                                &[("name", label), ("ver", tag.as_str())],
-                            ),
-                            false,
-                        ),
-                        Err(err) => (SharedString::from(format!("{err:#}")), true),
-                    });
-                    cx.notify();
-                }
-            });
-        }));
-        cx.notify();
-    }
-
-    pub(super) fn install_perf_shader_pack(&mut self, pack: ShaderPackId, cx: &mut Context<Self>) {
-        let Some(st) = self.perf_studio.as_mut() else {
-            return;
-        };
-        if st.busy_label.is_some() {
-            return;
-        }
-        let name = pack.spec().name;
-        st.busy_label = Some(t_args("bigpicture.perf.installing", &[("name", name)]));
-        st.status_msg = None;
-        let b = irori_ui::backend(cx);
-        let task = b.clone().spawn(async move {
-            let res = b
-                .install_vkbasalt_shader_pack(
-                    pack,
-                    std::sync::Arc::new(|_| {}),
-                    CancellationToken::new(),
-                )
-                .await;
-            let vk_status = b.vkbasalt_status().await;
-            (res, vk_status)
-        });
-        st._install_task = Some(cx.spawn(async move |this, cx| {
-            let Ok((res, vk_status)) = task.await else {
-                return;
-            };
-            let _ = this.update(cx, |this, cx| {
-                if let Some(st) = this.perf_studio.as_mut() {
-                    st.busy_label = None;
-                    st.vkbasalt_status = vk_status;
-                    st.status_msg = Some(match res {
-                        Ok(count) => {
-                            let c_str = count.to_string();
-                            (
-                                t_args(
-                                    "bigpicture.perf.pack_installed",
-                                    &[("name", name), ("count", c_str.as_str())],
-                                ),
-                                false,
-                            )
-                        }
-                        Err(err) => (SharedString::from(format!("{err:#}")), true),
-                    });
-                    cx.notify();
-                }
-            });
-        }));
-        cx.notify();
-    }
-
-    pub(crate) fn perf_studio_restart_game(&mut self, cx: &mut Context<Self>) {
-        let running = irori_ui::backend(cx).running_games();
-        if let Some(id) = running.first().cloned() {
-            self.enhancer_restart_needed = false;
-            self.close_perf_studio(cx);
-            self.restart_running_game(id, cx);
         }
     }
 }

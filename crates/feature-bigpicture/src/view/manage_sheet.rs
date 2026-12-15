@@ -9,7 +9,6 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_core::{ClientAction, GameId, Runner};
-use irori_services::PlayStatus;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::motion::fade_in;
 
@@ -31,15 +30,8 @@ pub(crate) enum ManageRow {
     Mods,
 }
 
-pub(crate) fn step_play_status(current: Option<PlayStatus>, step: isize) -> Option<PlayStatus> {
-    let mut slots: Vec<Option<PlayStatus>> = vec![None];
-    slots.extend(PlayStatus::ALL.into_iter().map(Some));
-    let ix = slots.iter().position(|s| *s == current).unwrap_or(0) as isize;
-    let len = slots.len() as isize;
-    slots[(ix + step).rem_euclid(len) as usize]
-}
-
 impl BigPictureView {
+    #[cfg(test)]
     pub(crate) fn open_manage_sheet(&mut self, id: GameId, cx: &mut Context<Self>) {
         self.overlay = Some(Overlay::ManageGame { id, ix: 0 });
         cx.notify();
@@ -98,13 +90,6 @@ impl BigPictureView {
                     ix: (ix + 1).min(last),
                 });
             }
-            GamepadInput::Left | GamepadInput::Right
-                if rows.get(ix) == Some(&ManageRow::PlayStatus) =>
-            {
-                let step = if input == GamepadInput::Right { 1 } else { -1 };
-                let next = step_play_status(irori_ui::play_status::of(&id, cx), step);
-                irori_ui::play_status::set(&id, next, cx);
-            }
             GamepadInput::Confirm | GamepadInput::Alt => {
                 if let Some(&row) = rows.get(ix) {
                     self.activate_manage_row(id, row, window, cx);
@@ -125,8 +110,7 @@ impl BigPictureView {
     ) {
         match row {
             ManageRow::PlayStatus => {
-                let next = step_play_status(irori_ui::play_status::of(&id, cx), 1);
-                irori_ui::play_status::set(&id, next, cx);
+                self.open_picker(crate::view::picker::PickerKind::PlayStatus { id }, cx);
             }
             ManageRow::BackupSaves => {
                 self.overlay = None;

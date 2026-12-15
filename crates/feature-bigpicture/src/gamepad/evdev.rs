@@ -12,13 +12,18 @@ use std::collections::{BTreeSet, HashMap};
 
 use super::input::{AxisChange, ControllerKind, GamepadInput, PadButton, StickAxis};
 
-pub const EV_KEY: u16 = 0x01;
-pub const EV_ABS: u16 = 0x03;
+pub(crate) const EV_KEY: u16 = 0x01;
+pub(crate) const EV_ABS: u16 = 0x03;
 
-pub const ABS_X: u16 = 0x00;
-pub const ABS_Y: u16 = 0x01;
-pub const ABS_HAT0X: u16 = 0x10;
-pub const ABS_HAT0Y: u16 = 0x11;
+pub(crate) const ABS_X: u16 = 0x00;
+pub(crate) const ABS_Y: u16 = 0x01;
+pub(crate) const ABS_Z: u16 = 0x02;
+pub(crate) const ABS_RZ: u16 = 0x05;
+pub(crate) const ABS_HAT0X: u16 = 0x10;
+pub(crate) const ABS_HAT0Y: u16 = 0x11;
+
+const TRIGGER_PRESS: f32 = 0.5;
+const TRIGGER_RELEASE: f32 = 0.25;
 
 const BTN_SOUTH: u16 = 0x130;
 const BTN_EAST: u16 = 0x131;
@@ -26,6 +31,8 @@ const BTN_NORTH: u16 = 0x133;
 const BTN_WEST: u16 = 0x134;
 const BTN_TL: u16 = 0x136;
 const BTN_TR: u16 = 0x137;
+const BTN_TL2: u16 = 0x138;
+const BTN_TR2: u16 = 0x139;
 const BTN_SELECT: u16 = 0x13a;
 const BTN_START: u16 = 0x13b;
 const BTN_MODE: u16 = 0x13c;
@@ -59,6 +66,8 @@ fn button(code: u16, kind: ControllerKind) -> Option<PadButton> {
         }
         BTN_TL => PadButton::LeftShoulder,
         BTN_TR => PadButton::RightShoulder,
+        BTN_TL2 => PadButton::LeftTrigger,
+        BTN_TR2 => PadButton::RightTrigger,
         BTN_SELECT => PadButton::Select,
         BTN_START => PadButton::Start,
         BTN_MODE => PadButton::Guide,
@@ -71,11 +80,11 @@ fn button(code: u16, kind: ControllerKind) -> Option<PadButton> {
 }
 
 /// A change of one input: pressed (`true`) or released.
-pub type Transition = (GamepadInput, bool);
+pub(crate) type Transition = (GamepadInput, bool);
 
 /// One grabbed controller's state.
 #[derive(Debug, Clone)]
-pub struct RawPad {
+pub(crate) struct RawPad {
     kind: ControllerKind,
     /// Exact per-device `evdev` keycode -> [`PadButton`] map exported by `gilrs`.
     /// When empty (unit tests or unmapped pads), falls back to [`button`].
@@ -83,28 +92,35 @@ pub struct RawPad {
     /// The left stick's range on each axis, from the device.
     x_range: Option<(i32, i32)>,
     y_range: Option<(i32, i32)>,
+    /// Analog trigger ranges (`ABS_Z` = LT/L2, `ABS_RZ` = RT/R2).
+    lt_range: Option<(i32, i32)>,
+    rt_range: Option<(i32, i32)>,
     stick_x: StickAxis,
     stick_y: StickAxis,
     stick_held: [bool; 2],
+    trigger_held: [bool; 2],
     hat: (i32, i32),
     keys: BTreeSet<u16>,
 }
 
 impl RawPad {
     #[cfg(test)]
-    pub fn new(kind: ControllerKind) -> Self {
+    pub(crate) fn new(kind: ControllerKind) -> Self {
         Self::with_key_map(kind, HashMap::new())
     }
 
-    pub fn with_key_map(kind: ControllerKind, key_map: HashMap<u16, PadButton>) -> Self {
+    pub(crate) fn with_key_map(kind: ControllerKind, key_map: HashMap<u16, PadButton>) -> Self {
         Self {
             kind,
             key_map,
             x_range: None,
             y_range: None,
+            lt_range: None,
+            rt_range: None,
             stick_x: StickAxis::default(),
             stick_y: StickAxis::default(),
             stick_held: [false; 2],
+            trigger_held: [false; 2],
             hat: (0, 0),
             keys: BTreeSet::new(),
         }
@@ -112,7 +128,7 @@ impl RawPad {
 
     /// Resolve a raw Linux `EV_KEY` code to a logical [`PadButton`], preferring
     /// the exact per-device `gilrs` SDL mapping when present.
-    pub fn resolve_button(&self, code: u16) -> Option<PadButton> {
+    pub(crate) fn resolve_button(&self, code: u16) -> Option<PadButton> {
         if !self.key_map.is_empty() {
             self.key_map.get(&code).copied()
         } else {
@@ -121,25 +137,30 @@ impl RawPad {
     }
 
     /// Give the left stick's range on `axis` (`ABS_X` or `ABS_Y`).
-    pub fn set_range(&mut self, axis: u16, min: i32, max: i32) {
+    pub(crate) fn set_range(&mut self, axis: u16, min: i32, max: i32) {
         if max <= min {
             return;
         }
         match axis {
             ABS_X => self.x_range = Some((min, max)),
             ABS_Y => self.y_range = Some((min, max)),
+            ABS_Z => self.lt_range = Some((min, max)),
+            ABS_RZ => self.rt_range = Some((min, max)),
             _ => {}
         }
     }
 
     /// Whether anything is still pressed or deflected, so releasing the grab
     /// now would hand the game a release it never saw pressed.
-    pub fn any_held(&self) -> bool {
-        !self.keys.is_empty() || self.hat != (0, 0) || self.stick_held.iter().any(|h| *h)
+    pub(crate) fn any_held(&self) -> bool {
+        !self.keys.is_empty()
+            || self.hat != (0, 0)
+            || self.stick_held.iter().any(|h| *h)
+            || self.trigger_held.iter().any(|h| *h)
     }
 
     /// Feed one event; returns the inputs it presses and releases.
-    pub fn event(&mut self, kind: u16, code: u16, value: i32) -> Vec<Transition> {
+    pub(crate) fn event(&mut self, kind: u16, code: u16, value: i32) -> Vec<Transition> {
         match kind {
             EV_KEY => self.key(code, value),
             EV_ABS => self.abs(code, value),
@@ -151,6 +172,14 @@ impl RawPad {
         let Some(button) = self.resolve_button(code) else {
             return Vec::new();
         };
+        // When the controller exposes an analog trigger axis (`ABS_Z` / `ABS_RZ`),
+        // let `abs()` own that trigger exclusively so pads emitting both `BTN_TL2`
+        // and `ABS_Z` (e.g. DualSense / DualShock 4) never fire twice per pull.
+        if (button == PadButton::LeftTrigger && self.lt_range.is_some())
+            || (button == PadButton::RightTrigger && self.rt_range.is_some())
+        {
+            return Vec::new();
+        }
         let Some(input) = super::bindings::input(button, self.kind) else {
             return Vec::new();
         };
@@ -221,6 +250,36 @@ impl RawPad {
                         (input, pressed)
                     })
                     .collect()
+            }
+            ABS_Z | ABS_RZ => {
+                let left = code == ABS_Z;
+                let range = if left { self.lt_range } else { self.rt_range };
+                let Some((min, max)) = range else {
+                    return Vec::new();
+                };
+                let span = (i64::from(max) - i64::from(min)) as f32;
+                if span <= 0.0 {
+                    return Vec::new();
+                }
+                let frac = ((i64::from(value) - i64::from(min)) as f32 / span).clamp(0.0, 1.0);
+                let slot = usize::from(!left);
+                let button = if left {
+                    PadButton::LeftTrigger
+                } else {
+                    PadButton::RightTrigger
+                };
+                let Some(input) = super::bindings::input(button, self.kind) else {
+                    return Vec::new();
+                };
+                if !self.trigger_held[slot] && frac >= TRIGGER_PRESS {
+                    self.trigger_held[slot] = true;
+                    vec![(input, true)]
+                } else if self.trigger_held[slot] && frac < TRIGGER_RELEASE {
+                    self.trigger_held[slot] = false;
+                    vec![(input, false)]
+                } else {
+                    Vec::new()
+                }
             }
             _ => Vec::new(),
         }
@@ -339,5 +398,33 @@ mod tests {
         pad.set_range(ABS_X, 0, 255);
         assert_eq!(pad.event(EV_ABS, ABS_X, 128), []);
         assert_eq!(pad.event(EV_ABS, ABS_X, 255), [(Right, true)]);
+    }
+
+    #[test]
+    fn triggers_map_both_digital_buttons_and_analog_axes_with_hysteresis() {
+        let mut pad = RawPad::new(ControllerKind::PlayStation5);
+        assert_eq!(pad.event(EV_KEY, BTN_TL2, 1), [(PrevTrigger, true)]);
+        assert_eq!(pad.event(EV_KEY, BTN_TL2, 0), [(PrevTrigger, false)]);
+        assert_eq!(pad.event(EV_KEY, BTN_TR2, 1), [(NextTrigger, true)]);
+        assert_eq!(pad.event(EV_KEY, BTN_TR2, 0), [(NextTrigger, false)]);
+
+        pad.set_range(ABS_Z, 0, 255);
+        pad.set_range(ABS_RZ, 0, 255);
+        // Once analog ranges are present, digital BTN_TL2/BTN_TR2 are ignored so
+        // DualSense/DualShock pads emitting both events do not double-fire.
+        assert_eq!(pad.event(EV_KEY, BTN_TL2, 1), []);
+        assert_eq!(pad.event(EV_ABS, ABS_Z, 50), []);
+        assert_eq!(pad.event(EV_ABS, ABS_Z, 200), [(PrevTrigger, true)]);
+        assert!(pad.any_held());
+        // Still above release threshold (25%) -> stays held.
+        assert_eq!(pad.event(EV_ABS, ABS_Z, 100), []);
+        // Drops below release threshold -> releases.
+        assert_eq!(pad.event(EV_ABS, ABS_Z, 20), [(PrevTrigger, false)]);
+        assert_eq!(pad.event(EV_KEY, BTN_TL2, 0), []);
+        assert!(!pad.any_held());
+        assert_eq!(pad.event(EV_KEY, BTN_TR2, 1), []);
+        assert_eq!(pad.event(EV_ABS, ABS_RZ, 255), [(NextTrigger, true)]);
+        assert_eq!(pad.event(EV_ABS, ABS_RZ, 0), [(NextTrigger, false)]);
+        assert_eq!(pad.event(EV_KEY, BTN_TR2, 0), []);
     }
 }

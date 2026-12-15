@@ -202,3 +202,38 @@ fn mode_button_maps_to_guide_and_telemetry_bit() {
     assert!(snap.is_pressed(PadButton::Guide));
     assert!(!snap.is_pressed(PadButton::Start));
 }
+
+#[test]
+fn trigger_latch_fires_once_per_pull_for_analog_dual_and_digital_pads() {
+    // Pure analog trigger (Xbox / Steam Deck): full pull + release across 0.65 fires once.
+    let mut xbox = TriggerLatch::default();
+    let abs = 0x0003_0002;
+    assert_eq!(xbox.update(0.10, abs), None);
+    assert_eq!(xbox.update(0.50, abs), Some(true));
+    assert_eq!(xbox.update(0.75, abs), None);
+    assert_eq!(xbox.update(1.00, abs), None);
+    assert_eq!(xbox.update(0.65, abs), None);
+    assert_eq!(xbox.update(0.30, abs), None);
+    assert_eq!(xbox.update(0.20, abs), Some(false));
+    assert_eq!(xbox.update(0.00, abs), None);
+
+    // Dual-source trigger (DualSense emitting BTN_TL2 + ABS_Z): fires once on pull #1 and #2.
+    let mut ds = TriggerLatch::default();
+    let key = 0x0001_0138;
+    assert_eq!(ds.update(1.00, key), Some(true));
+    assert_eq!(ds.update(0.03, abs), None);
+    assert_eq!(ds.update(0.55, abs), None);
+    assert_eq!(ds.update(1.00, abs), None);
+    assert_eq!(ds.update(0.10, abs), None);
+    assert_eq!(ds.update(0.00, key), Some(false));
+    // Pull #2 locks onto analog axis and ignores digital key.
+    assert_eq!(ds.update(1.00, key), None);
+    assert_eq!(ds.update(0.50, abs), Some(true));
+    assert_eq!(ds.update(0.20, abs), Some(false));
+    assert_eq!(ds.update(0.00, key), None);
+
+    // Digital-only trigger (Switch Pro ZL/ZR): 1.0 -> press, 0.0 -> release.
+    let mut pro = TriggerLatch::default();
+    assert_eq!(pro.update(1.00, key), Some(true));
+    assert_eq!(pro.update(0.00, key), Some(false));
+}

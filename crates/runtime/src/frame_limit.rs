@@ -62,7 +62,7 @@ pub fn resolve(settings: &GameSettings, cx: LimitContext) -> Option<FrameLimit> 
 
 /// Same as [`resolve`], also honoring an explicit `MangoHudProfile.fps_limit`
 /// set in Performance Studio when Heroic's `enable_dxvk_fps_limit` is off.
-pub fn resolve_with_hud_limit(
+pub(crate) fn resolve_with_hud_limit(
     settings: &GameSettings,
     cx: LimitContext,
     hud_fps_limit: Option<u32>,
@@ -91,7 +91,10 @@ pub fn resolve_with_hud_limit(
     } else {
         let can = |limiter: Limiter| match limiter {
             Limiter::Gamescope => cx.gamescope,
-            Limiter::MangoHud => cx.mangohud,
+            // Inside Gamescope (`--mangoapp`), Irori forces `MANGOHUD=0` so
+            // `libMangoHud.so` is not loaded into the game process and
+            // `MANGOHUD_CONFIGFILE`'s `fps_limit` cannot cap the game's FPS.
+            Limiter::MangoHud => cx.mangohud && !cx.gamescope,
             Limiter::Dxvk => cx.wine,
         };
         let chosen = match settings.fps_limiter {
@@ -102,10 +105,14 @@ pub fn resolve_with_hud_limit(
         };
         match chosen.filter(|l| can(*l)) {
             Some(limiter) => limiter,
-            // Prefer MangoHud / mangoapp under Auto so FPS limits can change live
-            // on the fly via inotify even when running inside Gamescope.
-            None if cx.mangohud => Limiter::MangoHud,
+            // Inside Gamescope (`--mangoapp` + `MANGOHUD=0`), prefer DXVK/VKD3D
+            // for Wine/Proton games so the game's render loop is actually capped
+            // even with VSync off / Mailbox (gamescope `-r` alone only sets the
+            // nested refresh rate). For native Linux games, use Gamescope.
+            None if cx.gamescope && cx.wine => Limiter::Dxvk,
             None if cx.gamescope => Limiter::Gamescope,
+            // Outside Gamescope, prefer MangoHud so FPS limits change live.
+            None if cx.mangohud => Limiter::MangoHud,
             None if cx.wine => Limiter::Dxvk,
             None => return None,
         }
@@ -118,9 +125,17 @@ pub fn resolve_with_hud_limit(
 /// cleared otherwise (while preserving `fps_limiter_no_focus` for `-o`).
 pub fn apply(settings: &GameSettings, limit: Option<FrameLimit>) -> GameSettings {
     let mut out = settings.clone();
-    let limiter = limit.map(|l| l.limiter);
-    if limiter != Some(Limiter::Dxvk) {
-        out.enable_dxvk_fps_limit = false;
+    match limit {
+        Some(FrameLimit {
+            limiter: Limiter::Dxvk,
+            fps,
+        }) => {
+            out.enable_dxvk_fps_limit = true;
+            out.dxvk_fps_cap = fps.to_string();
+        }
+        _ => {
+            out.enable_dxvk_fps_limit = false;
+        }
     }
     match limit {
         Some(FrameLimit {
@@ -169,14 +184,18 @@ mod tests {
             wine: true,
             ..LINUX
         };
-        // MangoHud / mangoapp is preferred so FPS caps can change live on the fly.
-        assert_eq!(at(all), Some(Limiter::MangoHud));
-        // Without MangoHud, Gamescope takes over, then DXVK.
-        let no_mango = LimitContext {
-            mangohud: false,
+        // Inside Gamescope (`--mangoapp` with `MANGOHUD=0`), Wine/Proton games
+        // use DXVK/VKD3D to cap the render loop even in Mailbox/VSync-off mode,
+        // while native Linux games use Gamescope's compositor limiter.
+        assert_eq!(at(all), Some(Limiter::Dxvk));
+        let native_gs = LimitContext { wine: false, ..all };
+        assert_eq!(at(native_gs), Some(Limiter::Gamescope));
+        // Outside Gamescope, live MangoHud takes precedence, then DXVK.
+        let no_gs = LimitContext {
+            gamescope: false,
             ..all
         };
-        assert_eq!(at(no_mango), Some(Limiter::Gamescope));
+        assert_eq!(at(no_gs), Some(Limiter::MangoHud));
         let wine_only = LimitContext {
             gamescope: false,
             mangohud: false,
@@ -199,6 +218,20 @@ mod tests {
         assert_eq!(
             resolve_with_hud_limit(&hud_only, all, Some(90)),
             Some(FrameLimit {
+                limiter: Limiter::Dxvk,
+                fps: 90,
+            })
+        );
+        assert_eq!(
+            resolve_with_hud_limit(&hud_only, native_gs, Some(90)),
+            Some(FrameLimit {
+                limiter: Limiter::Gamescope,
+                fps: 90,
+            })
+        );
+        assert_eq!(
+            resolve_with_hud_limit(&hud_only, no_gs, Some(90)),
+            Some(FrameLimit {
                 limiter: Limiter::MangoHud,
                 fps: 90,
             })
@@ -213,24 +246,30 @@ mod tests {
             wine: true,
             ..LINUX
         };
+        let no_gs = LimitContext {
+            gamescope: false,
+            ..cx
+        };
         let at = |limiter, cx| resolve(&limited("90", limiter), cx).map(|l| l.limiter);
         assert_eq!(at(FpsLimiter::Dxvk, cx), Some(Limiter::Dxvk));
-        assert_eq!(at(FpsLimiter::MangoHud, cx), Some(Limiter::MangoHud));
-        let native = LimitContext { wine: false, ..cx };
+        // Under Gamescope (`--mangoapp` + `MANGOHUD=0`), MangoHud falls back to
+        // DXVK for Proton/Wine games and Gamescope for native Linux games.
+        assert_eq!(at(FpsLimiter::MangoHud, cx), Some(Limiter::Dxvk));
+        assert_eq!(at(FpsLimiter::MangoHud, no_gs), Some(Limiter::MangoHud));
+        let native = LimitContext {
+            wine: false,
+            ..no_gs
+        };
         assert_eq!(
             at(FpsLimiter::Dxvk, native),
             Some(Limiter::MangoHud),
-            "no DXVK for a native game: automatic prefers live MangoHud"
+            "no DXVK for a native game outside Gamescope: automatic prefers live MangoHud"
         );
-        let native_no_mango = LimitContext {
-            wine: false,
-            mangohud: false,
-            ..cx
-        };
+        let native_gs = LimitContext { wine: false, ..cx };
         assert_eq!(
-            at(FpsLimiter::Dxvk, native_no_mango),
+            at(FpsLimiter::Dxvk, native_gs),
             Some(Limiter::Gamescope),
-            "without MangoHud, falls back to Gamescope"
+            "under Gamescope, falls back to Gamescope `-r`"
         );
         // Off, unreadable or 0: no limit at all.
         let mut off = limited("90", FpsLimiter::MangoHud);

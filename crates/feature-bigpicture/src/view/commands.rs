@@ -1,6 +1,8 @@
 //! What Big Picture asks the backend to do: game commands, favourites and
 //! hidden games, and the quick menu's entries. Failures become notifications.
 
+mod menu;
+
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
@@ -12,10 +14,9 @@ use irori_services::LaunchParams;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
-use super::{BigPictureView, Overlay, page};
+use super::{BigPictureView, Overlay};
 use crate::model::{
-    GameAction, GameState, MenuItem, default_install_request, default_platform, install_dir_for,
-    is_romm_game, menu_items, next_scale,
+    GameAction, GameState, default_install_request, default_platform, install_dir_for, is_romm_game,
 };
 use crate::text::store_name;
 
@@ -45,6 +46,93 @@ impl BigPictureView {
     /// the game's default. When `vanilla` is true, Play / PlayWithLog skip
     /// deploying mods for this launch.
     pub(crate) fn run_game_action(
+        &mut self,
+        action: GameAction,
+        game: Arc<GameInfo>,
+        platform: Option<InstallPlatform>,
+        vanilla: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let b = irori_ui::backend(cx);
+        let id = game.id();
+        if matches!(action, GameAction::Play | GameAction::PlayWithLog) {
+            let other_running = b
+                .running_games()
+                .into_iter()
+                .find(|r| r != &id)
+                .or_else(|| {
+                    models(cx)
+                        .statuses
+                        .read(cx)
+                        .playing()
+                        .find(|r| *r != &id)
+                        .cloned()
+                });
+            if let Some(running) = other_running {
+                self.open_picker(
+                    super::picker::PickerKind::SwitchRunningGame {
+                        running,
+                        next: id,
+                        platform,
+                        vanilla,
+                        with_log: action == GameAction::PlayWithLog,
+                    },
+                    cx,
+                );
+                return;
+            }
+        }
+        self.run_game_action_direct(action, game, platform, vanilla, window, cx);
+    }
+
+    /// Stop `running`, wait briefly for it to exit cleanly, then launch `next`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn switch_running_game_and_launch(
+        &mut self,
+        running: GameId,
+        next: GameId,
+        platform: Option<InstallPlatform>,
+        vanilla: bool,
+        with_log: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(next_game) = self.find_game(&next).cloned() else {
+            return;
+        };
+        let b = irori_ui::backend(cx);
+        self.pending.insert(running.clone());
+        self.pending.insert(next.clone());
+        cx.notify();
+        let stop_id = running.clone();
+        let stop_task = irori_ui::run(cx, async move {
+            let _ = b.stop(&stop_id).await;
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
+            while b.running_games().iter().any(|r| r == &stop_id)
+                && std::time::Instant::now() < deadline
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+            }
+            Ok::<_, anyhow::Error>(())
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let _ = stop_task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.pending.remove(&running);
+                this.pending.remove(&next);
+                let action = if with_log {
+                    GameAction::PlayWithLog
+                } else {
+                    GameAction::Play
+                };
+                this.run_game_action_direct(action, next_game, platform, vanilla, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn run_game_action_direct(
         &mut self,
         action: GameAction,
         game: Arc<GameInfo>,
@@ -507,244 +595,5 @@ impl BigPictureView {
     pub(super) fn set_hidden(&mut self, id: GameId, on: bool, cx: &mut Context<Self>) {
         let b = irori_ui::backend(cx);
         irori_ui::state::run_infallible(cx, async move { b.userdata.set_hidden(&id, on) }).detach();
-    }
-
-    pub(crate) fn menu(&self, cx: &App) -> Vec<MenuItem> {
-        let m = models(cx);
-        let dl = m.downloads.read(cx);
-        let queue = &dl.queue;
-        let web = &dl.web;
-        let active = !queue.active.is_empty() || !web.active.is_empty();
-        let web_paused = web.paused
-            || (!web.active.is_empty()
-                && web
-                    .active
-                    .iter()
-                    .all(|w| w.state == irori_services::WebDownloadState::Paused));
-        let paused = match (!queue.active.is_empty(), !web.active.is_empty()) {
-            (true, true) => queue.paused && web_paused,
-            (true, false) => queue.paused,
-            (false, true) => web_paused,
-            (false, false) => false,
-        };
-        let app = &m.settings.read(cx).app;
-        menu_items(
-            active,
-            paused,
-            irori_ui::hooks::romm_configured(cx),
-            app.ui.big_picture_scale,
-            self.look.layout(),
-            app.big_picture.sounds,
-            &self.power,
-        )
-    }
-
-    pub(crate) fn activate_menu_item(
-        &mut self,
-        item: MenuItem,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let b = irori_ui::backend(cx);
-        match item {
-            MenuItem::PauseDownloads | MenuItem::ResumeDownloads => {
-                let pause = item == MenuItem::PauseDownloads;
-                let task = irori_ui::run(cx, async move {
-                    if pause {
-                        b.pause_all_downloads();
-                    } else {
-                        b.resume_all_downloads();
-                    }
-                    Ok(())
-                });
-                cx.spawn_in(window, async move |_, cx| {
-                    if let Err(e) = task.await {
-                        let _ = cx.update(|window, cx| {
-                            window.push_notification(
-                                Notification::error(format!("{e:#}"))
-                                    .title(t("bigpicture.error.downloads")),
-                                cx,
-                            )
-                        });
-                    }
-                })
-                .detach();
-            }
-            MenuItem::InterfaceSize(current) => {
-                let next = next_scale(current);
-                let task = irori_ui::run(cx, async move {
-                    b.settings.update_app(|app| app.ui.big_picture_scale = next);
-                    Ok::<_, anyhow::Error>(())
-                });
-                task.detach();
-            }
-            MenuItem::Layout(_) => self.next_layout(cx),
-            MenuItem::Sounds(current) => {
-                let next = crate::model::next_sounds(current);
-                let task = irori_ui::run(cx, async move {
-                    b.settings.update_app(|app| app.big_picture.sounds = next);
-                    Ok::<_, anyhow::Error>(())
-                });
-                task.detach();
-            }
-            MenuItem::Themes => self.open_editor(window, cx),
-            MenuItem::ToggleFullscreen => window.toggle_fullscreen(),
-            MenuItem::SetUpEmulation => {
-                self.overlay = None;
-                crate::exit_big_picture(cx);
-                irori_ui::hooks::open_emulation_setup(window, cx);
-            }
-            MenuItem::SyncRomm => self.sync_romm(window, cx),
-            MenuItem::ExitBigPicture => {
-                self.overlay = None;
-                crate::exit_big_picture(cx);
-            }
-            MenuItem::SoundOutput => self.switch_output(1, window, cx),
-            MenuItem::QuitIrori => cx.quit(),
-            MenuItem::Power(action) => self.overlay = Some(Overlay::Power { action, choice: 0 }),
-        }
-        cx.notify();
-    }
-
-    /// Run an on-demand RomM library sync and report completion or error via a
-    /// Big Picture notification without leaving Game Mode.
-    pub(super) fn sync_romm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.syncing_romm {
-            return;
-        }
-        let Some(task) = irori_ui::hooks::sync_romm(cx) else {
-            return;
-        };
-        self.syncing_romm = true;
-        cx.notify();
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.syncing_romm = false;
-                match result {
-                    Ok(summary) => {
-                        let msg = if summary.games == 1 {
-                            t("bigpicture.romm.sync_done_one")
-                        } else {
-                            t_args(
-                                "bigpicture.romm.sync_done_other",
-                                &[("count", &summary.games.to_string())],
-                            )
-                        };
-                        window.push_notification(Notification::success(msg), cx);
-                    }
-                    Err(e) => {
-                        window.push_notification(
-                            Notification::error(format!("{e:#}"))
-                                .title(t("bigpicture.romm.sync_failed")),
-                            cx,
-                        );
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// Load locally cached compat, HLTB milestones, achievements, mods, and
-    /// first-launch prep state off the UI thread (zero blocking on UI).
-    pub(super) fn load_page_extras(
-        id: GameId,
-        game: Option<Arc<GameInfo>>,
-        related: Vec<irori_services::related::Related>,
-        cx: &mut Context<Self>,
-    ) -> Task<()> {
-        let b = irori_ui::backend(cx);
-        let lang = irori_ui::i18n::language().to_string();
-        let (key, read_id) = (id.key(), id.clone());
-        let read_task = irori_ui::run(cx, async move {
-            let wiki = match game.as_ref() {
-                Some(g) => b.cached_wiki_info(g).await,
-                None => None,
-            };
-            let compat = match game.as_ref() {
-                Some(g) => b
-                    .cached_compat(g)
-                    .await
-                    .flatten()
-                    .or_else(|| wiki.as_ref().and_then(|w| w.steam.clone()))
-                    .map(|c| page::CachedCompat {
-                        protondb: c
-                            .protondb
-                            .map(|t| t.label())
-                            .filter(|l| !matches!(*l, "Pending" | "Unknown")),
-                        steam_deck: c.steam_deck.map(|d| d.label()).filter(|l| *l != "Unknown"),
-                    }),
-                None => None,
-            };
-            let achievements = b.achievement_index().await.games.get(&key).cloned();
-            let achievement_list = b.achievements(&read_id, &lang).await.ok();
-            let mods_id = read_id.clone();
-            let prep_id = read_id;
-            let b_mods = b.clone();
-            let mods = b
-                .spawn_blocking(move || b_mods.game_mods_summary(&mods_id))
-                .await
-                .unwrap_or_default();
-            let offer = b.first_launch_offer(&prep_id).await;
-            let needs_prepare = offer.should_prompt;
-            let matched_bundled = offer
-                .matched_bundled
-                .into_iter()
-                .map(|r| r.rel_path)
-                .collect();
-            let hltb_fallback = b.hltb_times().hours.get(&key).copied();
-            let hltb = wiki
-                .as_ref()
-                .and_then(|w| w.howlongtobeat.as_ref())
-                .and_then(|h| {
-                    page::HltbSummary::from_hours(h.main_story, h.main_extra, h.completionist)
-                })
-                .or_else(|| {
-                    hltb_fallback
-                        .filter(|&h| h > 0)
-                        .and_then(|h| page::HltbSummary::from_hours(h, 0, 0))
-                });
-            Ok(page::PageExtras {
-                compat,
-                achievements,
-                achievement_list,
-                hltb,
-                related,
-                mods,
-                needs_prepare,
-                matched_bundled,
-            })
-        });
-        cx.spawn(async move |this, cx| {
-            if let Ok(extras) = read_task.await {
-                let _ = this.update(cx, |this, cx| {
-                    let prev_row = this.page.as_ref().and_then(|page| {
-                        (page.id == id && page.ix > 0).then(|| {
-                            this.page_game(cx)
-                                .and_then(|g| this.current_page_rows(&g, cx).get(page.ix).copied())
-                        })?
-                    });
-                    if let Some(page) = &mut this.page
-                        && page.id == id
-                    {
-                        page.set_extras(extras);
-                        let new_ix = prev_row.and_then(|prev| {
-                            let game = this.page_game(cx)?;
-                            this.current_page_rows(&game, cx)
-                                .iter()
-                                .position(|r| *r == prev)
-                        });
-                        if let Some(ix) = new_ix
-                            && let Some(page) = &mut this.page
-                        {
-                            page.ix = ix;
-                        }
-                        cx.notify();
-                    }
-                });
-            }
-        })
     }
 }

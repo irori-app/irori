@@ -27,20 +27,20 @@ pub(crate) enum QuickTab {
 }
 
 impl QuickTab {
-    pub const ALL: [Self; 4] = [
+    pub(crate) const ALL: [Self; 4] = [
         Self::Menu,
         Self::Performance,
         Self::Audio,
         Self::Controllers,
     ];
 
-    pub fn step(self, delta: isize) -> Self {
+    pub(crate) fn step(self, delta: isize) -> Self {
         let ix = Self::ALL.iter().position(|t| *t == self).unwrap_or(0) as isize;
         let len = Self::ALL.len() as isize;
         Self::ALL[(ix + delta).rem_euclid(len) as usize]
     }
 
-    pub fn label(self) -> SharedString {
+    pub(crate) fn label(self) -> SharedString {
         t(match self {
             Self::Menu => "bigpicture.menu.title",
             Self::Performance => "bigpicture.quick.tab.performance",
@@ -49,7 +49,7 @@ impl QuickTab {
         })
     }
 
-    pub fn icon(self) -> IconName {
+    pub(crate) fn icon(self) -> IconName {
         match self {
             Self::Menu => IconName::LayoutGrid,
             Self::Performance => IconName::Gauge,
@@ -111,30 +111,6 @@ pub(crate) enum QuickRow {
     ToggleDownloads,
     /// Activity tab: refresh all connected stores.
     RefreshLibrary,
-}
-
-impl QuickRow {
-    pub fn has_value(&self) -> bool {
-        matches!(
-            self,
-            Self::Menu(MenuItem::SoundOutput)
-                | Self::Menu(MenuItem::InterfaceSize(_))
-                | Self::Menu(MenuItem::Layout(_))
-                | Self::Menu(MenuItem::Sounds(_))
-                | Self::OfflineMode
-                | Self::MediaPlayPause
-                | Self::MediaVolume
-                | Self::MediaSwitchPlayer
-                | Self::AudioOutput
-                | Self::AudioNavSounds
-                | Self::AudioStartupIntro
-                | Self::GlyphStyle
-                | Self::ConfirmButton
-                | Self::HidePointer
-                | Self::GameRemapEnabled
-                | Self::GameRemapProfile
-        )
-    }
 }
 
 pub(crate) const BG_FPS_CAPS: [u32; 4] = [0, 10, 15, 30];

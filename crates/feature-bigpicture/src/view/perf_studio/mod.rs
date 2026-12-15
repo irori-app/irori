@@ -5,7 +5,9 @@
 
 pub(crate) mod actions;
 pub(crate) mod apply;
+pub(crate) mod hud_customizer;
 pub(crate) mod preview;
+pub(crate) mod probes;
 pub(crate) mod render;
 pub(crate) mod rows;
 pub(crate) mod scope_picker;
@@ -18,6 +20,7 @@ use irori_core::{
     LAYER_LSFG_VK, LAYER_MAKO, LsfgSettings,
 };
 use irori_services::frame_gen::{FrameGenInstallKind, FrameGenToolStatus};
+use irori_services::steam_launch_compose::SteamGameLaunchExtras;
 use irori_services::vkbasalt::{ShaderPackId, VkBasaltStatus};
 use irori_ui::i18n::t;
 
@@ -33,7 +36,7 @@ pub(crate) enum PerfTab {
 }
 
 impl PerfTab {
-    pub const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 5] = [
         Self::Hud,
         Self::FrameGen,
         Self::PostFx,
@@ -42,9 +45,9 @@ impl PerfTab {
     ];
 
     /// Tabs that apply live on the fly while a game is running.
-    pub const LIVE_ONLY: [Self; 2] = [Self::Hud, Self::System];
+    pub(crate) const LIVE_ONLY: [Self; 2] = [Self::Hud, Self::System];
 
-    pub fn visible(has_running: bool) -> &'static [Self] {
+    pub(crate) fn visible(has_running: bool) -> &'static [Self] {
         if has_running {
             &Self::LIVE_ONLY
         } else {
@@ -52,13 +55,13 @@ impl PerfTab {
         }
     }
 
-    pub fn step_in(self, tabs: &[Self], delta: isize) -> Self {
+    pub(crate) fn step_in(self, tabs: &[Self], delta: isize) -> Self {
         let ix = tabs.iter().position(|t| *t == self).unwrap_or(0) as isize;
         let len = tabs.len() as isize;
         tabs[(ix + delta).rem_euclid(len) as usize]
     }
 
-    pub fn label(self) -> SharedString {
+    pub(crate) fn label(self) -> SharedString {
         t(match self {
             Self::Hud => "bigpicture.perf.tab.hud",
             Self::FrameGen => "bigpicture.perf.tab.framegen",
@@ -68,7 +71,7 @@ impl PerfTab {
         })
     }
 
-    pub fn icon(self) -> IconName {
+    pub(crate) fn icon(self) -> IconName {
         match self {
             Self::Hud => IconName::Gauge,
             Self::FrameGen => IconName::Scaling,
@@ -87,7 +90,7 @@ pub(crate) enum PerfScope {
 }
 
 impl PerfScope {
-    pub fn game_id(&self) -> Option<&GameId> {
+    pub(crate) fn game_id(&self) -> Option<&GameId> {
         match self {
             Self::Global => None,
             Self::Game(id, _) => Some(id),
@@ -105,15 +108,9 @@ pub(crate) enum FrameGenMethod {
 }
 
 impl FrameGenMethod {
-    pub const ALL: [Self; 4] = [Self::Off, Self::LsfgVk, Self::Mako, Self::Afmf];
+    pub(crate) const ALL: [Self; 4] = [Self::Off, Self::LsfgVk, Self::Mako, Self::Afmf];
 
-    pub fn step(self, delta: isize) -> Self {
-        let ix = Self::ALL.iter().position(|m| *m == self).unwrap_or(0) as isize;
-        let len = Self::ALL.len() as isize;
-        Self::ALL[(ix + delta).rem_euclid(len) as usize]
-    }
-
-    pub fn label(self) -> SharedString {
+    pub(crate) fn label(self) -> SharedString {
         match self {
             Self::Off => t("bigpicture.toggle.off"),
             Self::LsfgVk => SharedString::from("LSFG-VK"),
@@ -183,8 +180,10 @@ pub(crate) enum PerfRow {
     HudEnabled,
     HudPreset,
     HudPosition,
+    HudCustomize,
     HudOrientation,
     FpsLimit,
+    FpsLimitMethod,
     Vsync,
     FontScale,
     BgAlpha,
@@ -228,13 +227,24 @@ pub(crate) enum PerfRow {
     GamescopeResolution,
     GamescopeHdr,
     GamescopeWindow,
+    OptiInstall,
+    OptiChannel,
+    OptiProxyDll,
+    OptiPatcher,
     OptiDx12Upscaler,
     OptiDx11Upscaler,
+    OptiReflex,
+    OptiLowLatency,
+    OptiLatencyFlex,
+    OptiSpoofDxgi,
+    OptiSpoofStreamline,
     OptiFsr4Mode,
     XessUpgrade,
-    OptiChannel,
-    OptiReflex,
-    OptiLatencyFlex,
+
+    // OptiScaler Frame Generation (OptiFG)
+    OptiFgInput,
+    OptiFgOutput,
+    OptiMlfgRdna3,
 
     // System & Background tab
     GameMode,
@@ -245,88 +255,102 @@ pub(crate) enum PerfRow {
     BgPausePlaytime,
 }
 
-impl PerfRow {
-    pub fn is_stepper(&self) -> bool {
-        matches!(
-            self,
-            Self::HudPreset
-                | Self::HudPosition
-                | Self::HudOrientation
-                | Self::FpsLimit
-                | Self::Vsync
-                | Self::FontScale
-                | Self::BgAlpha
-                | Self::FgMethod
-                | Self::LsfgMultiplier
-                | Self::LsfgFlowScale
-                | Self::MakoTargetFps
-                | Self::MakoScalingMethod
-                | Self::MakoScalingSharpness
-                | Self::AfmfMode
-                | Self::AfmfSearch
-                | Self::AfmfMinFps
-                | Self::VkCas
-                | Self::VkFxaa
-                | Self::VkSmaa
-                | Self::VkDls
-                | Self::GamescopeUpscale
-                | Self::GamescopeResolution
-                | Self::GamescopeWindow
-                | Self::OptiDx12Upscaler
-                | Self::OptiDx11Upscaler
-                | Self::OptiFsr4Mode
-                | Self::OptiChannel
-                | Self::OptiReflex
-                | Self::OptiLatencyFlex
-                | Self::BgFpsCap
-        )
-    }
+/// Real runtime conflicts or missing dependencies surfaced in the Options stack bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PerfConflict {
+    GamescopeAndFrameGen,
+    FrameGenUncapped,
+    LsfgMissingDll,
+    MakoNotInstalled,
+}
 
-    pub fn is_action(&self) -> bool {
-        matches!(
-            self,
-            Self::SteamApply | Self::FgInstall(_) | Self::ShaderPack(_)
-        )
+/// Frame generation methods available on the current GPU (keeping `current`
+/// visible if already enabled).
+pub(crate) fn visible_frame_gen_methods(
+    status: &FrameGenToolStatus,
+    current: FrameGenMethod,
+) -> Vec<FrameGenMethod> {
+    FrameGenMethod::ALL
+        .into_iter()
+        .filter(|&m| {
+            m != FrameGenMethod::Afmf || status.has_amd_gpu || current == FrameGenMethod::Afmf
+        })
+        .collect()
+}
+
+pub(crate) fn perf_conflicts(
+    snap: &actions::PerfSnapshot,
+    st: &PerfStudioState,
+) -> Vec<PerfConflict> {
+    let mut out = Vec::new();
+    let fg = active_frame_gen_method(&snap.lsfg, &snap.afmf);
+    if fg != FrameGenMethod::Off {
+        if snap.gamescope.is_enabled() {
+            out.push(PerfConflict::GamescopeAndFrameGen);
+        }
+        if snap.hud_profile.fps_limit.is_none() {
+            out.push(PerfConflict::FrameGenUncapped);
+        }
+        if fg == FrameGenMethod::LsfgVk && !st.frame_gen_status.lsfg_dll_found {
+            out.push(PerfConflict::LsfgMissingDll);
+        }
+        if fg == FrameGenMethod::Mako && !st.frame_gen_status.mako_installed {
+            out.push(PerfConflict::MakoNotInstalled);
+        }
     }
+    out
 }
 
 /// Live state for `Overlay::PerfStudio`.
 pub(crate) struct PerfStudioState {
-    pub tab: PerfTab,
-    pub ix: usize,
-    pub scope: PerfScope,
+    pub(crate) tab: PerfTab,
+    pub(crate) ix: usize,
+    pub(crate) scope: PerfScope,
     /// Running or focused game that `Y` can switch scope to.
-    pub candidate_game: Option<(GameId, String)>,
+    pub(crate) candidate_game: Option<(GameId, String)>,
     /// Loaded effective per-game settings when editing a game scope.
-    pub game_settings: Option<GameSettings>,
+    pub(crate) game_settings: Option<GameSettings>,
     /// Whether OptiScaler is installed in the scoped game (`None` in Global scope or unknown).
-    pub optiscaler_installed: Option<bool>,
+    pub(crate) optiscaler_installed: Option<bool>,
+    /// Whether an installed OptiScaler is currently enabled (not renamed `.disabled`).
+    pub(crate) optiscaler_enabled: Option<bool>,
+    /// Installed OptiScaler version tag when managed by Irori (e.g. `v0.9.5` or `nightly-20261213`).
+    pub(crate) optiscaler_version: Option<SharedString>,
+    /// Unmanaged/manual OptiScaler detected on disk without an Irori manifest.
+    pub(crate) optiscaler_unmanaged: Option<irori_services::ExistingDllKind>,
+    /// True while installing, toggling, or removing OptiScaler for the scoped game.
+    pub(crate) opti_busy: bool,
+    /// Cached real per-game Steam Launch Options extras (DLL overrides, OptiScaler env, GPU).
+    pub(crate) steam_extras: SteamGameLaunchExtras,
     /// Cached Steam `localconfig.vdf` probe for the scoped Steam game.
-    pub steam_probe: Option<steam_sync::SteamProbeCache>,
+    pub(crate) steam_probe: Option<steam_sync::SteamProbeCache>,
     /// Effective Steam Launch Options sync status for the active scope.
-    pub steam_sync: steam_sync::SteamSyncStatus,
+    pub(crate) steam_sync: steam_sync::SteamSyncStatus,
     /// Inline 10-foot confirmation when closing Steam (`Some(0)` = Confirm, `Some(1)` = Cancel).
-    pub steam_confirm: Option<usize>,
+    pub(crate) steam_confirm: Option<usize>,
     /// Inline 10-foot Scope / Game picker opened with `Y` or by clicking the scope pill.
-    pub scope_picker: Option<scope_picker::ScopePickerState>,
+    pub(crate) scope_picker: Option<scope_picker::ScopePickerState>,
     /// Scroll handle keeping the controller-focused row inside the viewport.
-    pub scroll: ScrollHandle,
-    pub vkbasalt_status: VkBasaltStatus,
-    pub frame_gen_status: FrameGenToolStatus,
+    pub(crate) scroll: ScrollHandle,
+    pub(crate) vkbasalt_status: VkBasaltStatus,
+    pub(crate) frame_gen_status: FrameGenToolStatus,
     /// Whether Mesa's `VK_LAYER_MESA_anti_lag` Vulkan layer manifest exists on this Linux host.
-    pub mesa_anti_lag_available: bool,
+    pub(crate) mesa_anti_lag_available: bool,
     /// Whether Feral GameMode's `gamemoderun` binary exists on `$PATH` on this Linux host.
-    pub gamemode_available: bool,
-    pub busy_label: Option<SharedString>,
-    pub status_msg: Option<(SharedString, bool)>,
-    pub _load_task: Option<Task<()>>,
-    pub _steam_probe_task: Option<Task<()>>,
-    pub _opti_probe_task: Option<Task<()>>,
-    pub _install_task: Option<Task<()>>,
+    pub(crate) gamemode_available: bool,
+    pub(crate) busy_label: Option<SharedString>,
+    pub(crate) busy_pack: Option<ShaderPackId>,
+    pub(crate) busy_fg: Option<FrameGenInstallKind>,
+    pub(crate) status_msg: Option<(SharedString, bool)>,
+    pub(crate) pending_toast: Option<(SharedString, bool)>,
+    pub(crate) _load_task: Option<Task<()>>,
+    pub(crate) _steam_probe_task: Option<Task<()>>,
+    pub(crate) _opti_probe_task: Option<Task<()>>,
+    pub(crate) _install_task: Option<Task<()>>,
 }
 
 impl PerfStudioState {
-    pub fn new(
+    pub(crate) fn new(
         tab: PerfTab,
         scope: PerfScope,
         candidate_game: Option<(GameId, String)>,
@@ -339,6 +363,11 @@ impl PerfStudioState {
             candidate_game,
             game_settings,
             optiscaler_installed: None,
+            optiscaler_enabled: None,
+            optiscaler_version: None,
+            optiscaler_unmanaged: None,
+            opti_busy: false,
+            steam_extras: SteamGameLaunchExtras::default(),
             steam_probe: None,
             steam_sync: steam_sync::SteamSyncStatus::NotSteam,
             steam_confirm: None,
@@ -349,7 +378,10 @@ impl PerfStudioState {
             mesa_anti_lag_available: has_mesa_anti_lag_layer(),
             gamemode_available: irori_services::steam_launch_compose::cached_has_gamemode_bin(),
             busy_label: None,
+            busy_pack: None,
+            busy_fg: None,
             status_msg: None,
+            pending_toast: None,
             _load_task: None,
             _steam_probe_task: None,
             _opti_probe_task: None,
@@ -358,7 +390,7 @@ impl PerfStudioState {
     }
 }
 
-pub(crate) const STUDIO_FPS_CAPS: [Option<u32>; 11] = [
+pub(crate) const STUDIO_FPS_CAPS: [Option<u32>; 12] = [
     None,
     Some(30),
     Some(40),
@@ -369,8 +401,47 @@ pub(crate) const STUDIO_FPS_CAPS: [Option<u32>; 11] = [
     Some(120),
     Some(144),
     Some(165),
+    Some(180),
     Some(240),
 ];
+
+/// FPS limit choices for the Big Picture picker, inserting any non-standard
+/// active cap (e.g. `171` configured on Desktop) in ascending order so it is
+/// never hidden or lost when opening the picker.
+pub(crate) fn fps_cap_options(current: Option<u32>) -> Vec<Option<u32>> {
+    let mut caps = STUDIO_FPS_CAPS.to_vec();
+    if let Some(val) = current.filter(|&v| v > 0)
+        && !caps.contains(&Some(val))
+    {
+        let pos = caps
+            .iter()
+            .position(|c| c.is_some_and(|n| n > val))
+            .unwrap_or(caps.len());
+        caps.insert(pos, Some(val));
+    }
+    caps
+}
+
+pub(crate) fn hud_preset_label(preset: HudPreset) -> SharedString {
+    t(match preset {
+        HudPreset::MinimalFps => "bigpicture.quick.hud_minimal",
+        HudPreset::HorizontalCompact => "bigpicture.quick.hud_compact",
+        HudPreset::BalancedGaming => "bigpicture.quick.hud_balanced",
+        HudPreset::FullDiagnostics => "bigpicture.quick.hud_full",
+        HudPreset::Custom => "bigpicture.perf.preset_custom_v",
+        HudPreset::CustomHorizontal => "bigpicture.perf.preset_custom_h",
+    })
+}
+
+pub(crate) fn hud_preset_desc(preset: HudPreset) -> SharedString {
+    t(match preset {
+        HudPreset::MinimalFps => "bigpicture.perf.preset_desc.minimal",
+        HudPreset::HorizontalCompact => "bigpicture.perf.preset_desc.compact",
+        HudPreset::BalancedGaming => "bigpicture.perf.preset_desc.balanced",
+        HudPreset::FullDiagnostics => "bigpicture.perf.preset_desc.full",
+        HudPreset::Custom | HudPreset::CustomHorizontal => "bigpicture.perf.preset_desc.custom",
+    })
+}
 
 pub(crate) const STUDIO_HUD_POSITIONS: [HudPosition; 6] = [
     HudPosition::TopLeft,
@@ -404,41 +475,65 @@ pub(crate) const GAMESCOPE_RESOLUTIONS: [(&str, &str); 5] = [
     ("1920", "1080"),
     ("2560", "1440"),
 ];
+pub(crate) const OPTI_PROXY_DLLS: [&str; 8] = [
+    "dxgi.dll",
+    "version.dll",
+    "dbghelp.dll",
+    "d3d12.dll",
+    "wininet.dll",
+    "winhttp.dll",
+    "winmm.dll",
+    "OptiScaler.asi",
+];
 pub(crate) const OPTI_DX12_UPSCALERS: [&str; 6] =
     ["auto", "xess", "fsr31", "fsr22", "fsr21", "dlss"];
 pub(crate) const OPTI_DX11_UPSCALERS: [&str; 5] = ["auto", "xess", "fsr31", "fsr22", "dlss"];
+pub(crate) const OPTI_LOW_LATENCY: [&str; 5] =
+    ["auto", "antiLagVk", "antiLag2", "latencyFlex", "xell"];
+pub(crate) const OPTI_SPOOF_STATES: [Option<bool>; 3] = [None, Some(true), Some(false)];
+pub(crate) const OPTI_FG_INPUTS: [&str; 6] = ["auto", "nofg", "dlssg", "fsrfg", "xefg", "nukems"];
+pub(crate) const OPTI_FG_OUTPUTS: [&str; 5] = ["auto", "nofg", "optifg", "fsrfg", "nukems"];
 
-/// Active OptiScaler FSR 4 path (`Off`, `RDNA 4 FP8`, `RDNA 2/3 INT8`).
+/// Active OptiScaler FSR 4 path (`Off`, `RDNA 4 FP8`, `RDNA 2/3 INT8`, `INT8 Lite`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OptiFsr4Mode {
     Off,
     Rdna4,
     Rdna23,
+    Int8Lite,
 }
 
 impl OptiFsr4Mode {
-    pub const ALL: [Self; 3] = [Self::Off, Self::Rdna4, Self::Rdna23];
+    pub(crate) const ALL: [Self; 4] = [Self::Off, Self::Rdna4, Self::Rdna23, Self::Int8Lite];
 
-    pub fn step(self, delta: isize) -> Self {
+    pub(crate) fn step(self, delta: isize) -> Self {
         step_slice(&Self::ALL, self, delta)
     }
 }
 
-pub(crate) fn active_opti_fsr4(rdna4: bool, rdna23_env: bool, opti_i8: bool) -> OptiFsr4Mode {
-    if rdna23_env || opti_i8 {
+pub(crate) fn active_opti_fsr4(
+    rdna4: bool,
+    rdna23_env: bool,
+    opti_i8: bool,
+    gpu_mode: u8,
+) -> OptiFsr4Mode {
+    if gpu_mode == 4 {
+        OptiFsr4Mode::Int8Lite
+    } else if rdna23_env || opti_i8 || gpu_mode == 2 || gpu_mode == 3 {
         OptiFsr4Mode::Rdna23
-    } else if rdna4 {
+    } else if rdna4 || gpu_mode == 1 {
         OptiFsr4Mode::Rdna4
     } else {
         OptiFsr4Mode::Off
     }
 }
 
-pub(crate) fn apply_opti_fsr4(mode: OptiFsr4Mode) -> (bool, bool, bool) {
+pub(crate) fn apply_opti_fsr4(mode: OptiFsr4Mode) -> (bool, bool, bool, u8) {
     match mode {
-        OptiFsr4Mode::Off => (false, false, false),
-        OptiFsr4Mode::Rdna4 => (true, false, false),
-        OptiFsr4Mode::Rdna23 => (false, true, true),
+        OptiFsr4Mode::Off => (false, false, false, 0),
+        OptiFsr4Mode::Rdna4 => (true, false, false, 1),
+        OptiFsr4Mode::Rdna23 => (false, true, true, 2),
+        OptiFsr4Mode::Int8Lite => (false, true, true, 4),
     }
 }
 
@@ -588,150 +683,7 @@ pub(crate) fn frame_gen_rows(
     rows
 }
 
-/// Cached filesystem check for Mesa's `VK_LAYER_MESA_anti_lag` Vulkan layer
-/// manifest on Linux (zero subprocesses, evaluated once per process).
-pub(crate) fn has_mesa_anti_lag_layer() -> bool {
-    #[cfg(not(target_os = "linux"))]
-    {
-        false
-    }
-    #[cfg(target_os = "linux")]
-    {
-        use std::path::PathBuf;
-        use std::sync::OnceLock;
-        static AVAILABLE: OnceLock<bool> = OnceLock::new();
-        *AVAILABLE.get_or_init(|| {
-            let mut dirs = vec![
-                PathBuf::from("/usr/share/vulkan/implicit_layer.d"),
-                PathBuf::from("/usr/share/vulkan/explicit_layer.d"),
-                PathBuf::from("/etc/vulkan/implicit_layer.d"),
-                PathBuf::from("/etc/vulkan/explicit_layer.d"),
-                PathBuf::from("/usr/local/share/vulkan/implicit_layer.d"),
-                PathBuf::from("/usr/local/share/vulkan/explicit_layer.d"),
-                PathBuf::from("/run/host/usr/share/vulkan/implicit_layer.d"),
-            ];
-            if let Some(home) = std::env::var_os("HOME") {
-                let h = PathBuf::from(home);
-                dirs.push(h.join(".local/share/vulkan/implicit_layer.d"));
-                dirs.push(h.join(".local/share/vulkan/explicit_layer.d"));
-            }
-            for dir in dirs {
-                let Ok(entries) = std::fs::read_dir(dir) else {
-                    continue;
-                };
-                for entry in entries.flatten() {
-                    let name = entry.file_name();
-                    let lower = name.to_string_lossy().to_ascii_lowercase();
-                    if lower.contains("anti_lag") && lower.ends_with(".json") {
-                        return true;
-                    }
-                }
-            }
-            false
-        })
-    }
-}
+pub(crate) use probes::{has_gamescope_bin, has_mangohud_bin, has_mesa_anti_lag_layer};
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn perf_tab_wraps_in_both_directions() {
-        assert_eq!(PerfTab::Hud.step_in(&PerfTab::ALL, 1), PerfTab::FrameGen);
-        assert_eq!(PerfTab::Hud.step_in(&PerfTab::ALL, -1), PerfTab::System);
-        assert_eq!(PerfTab::System.step_in(&PerfTab::ALL, 1), PerfTab::Hud);
-        assert_eq!(PerfTab::visible(true), &[PerfTab::Hud, PerfTab::System]);
-        assert_eq!(
-            PerfTab::Hud.step_in(PerfTab::visible(true), 1),
-            PerfTab::System
-        );
-        assert_eq!(
-            PerfTab::System.step_in(PerfTab::visible(true), 1),
-            PerfTab::Hud
-        );
-    }
-
-    #[test]
-    fn stepping_helpers_clamp_and_wrap() {
-        assert_eq!(step_studio_fps_limit(None, 1), Some(30));
-        assert_eq!(step_studio_fps_limit(Some(240), 1), None);
-        assert_eq!(step_studio_fps_limit(None, -1), Some(240));
-
-        assert!((step_font_scale(1.0, 1) - 1.15).abs() < 0.001);
-        assert!((step_font_scale(1.50, 1) - 1.50).abs() < 0.001);
-        assert!((step_font_scale(0.75, -1) - 0.75).abs() < 0.001);
-
-        assert!((step_bg_alpha(0.5, 1) - 0.6).abs() < 0.001);
-        assert!((step_bg_alpha(0.0, -1) - 0.0).abs() < 0.001);
-        assert!((step_bg_alpha(1.0, 1) - 1.0).abs() < 0.001);
-
-        assert_eq!(step_flow_scale(100, -1), 95);
-        assert_eq!(step_flow_scale(25, -1), 25);
-        assert_eq!(step_flow_scale(100, 1), 100);
-        assert_eq!(step_percent_clamped(0, 5, -1), 0);
-        assert_eq!(step_percent_clamped(95, 10, 1), 100);
-        assert_eq!(step_opti_latency_flex(false, 0, 1), (true, 0));
-        assert_eq!(step_opti_latency_flex(true, 0, 1), (true, 1));
-        assert_eq!(step_opti_latency_flex(true, 1, 1), (false, 0));
-        assert_eq!(step_str_slice(&OPTI_DX12_UPSCALERS, "auto", 1), "xess");
-        assert_eq!(step_str_slice(&OPTI_DX12_UPSCALERS, "dlss", 1), "auto");
-        assert_eq!(step_str_slice(&OPTI_DX11_UPSCALERS, "fsr22", 1), "dlss");
-        assert_eq!(active_opti_fsr4(false, false, false), OptiFsr4Mode::Off);
-        assert_eq!(active_opti_fsr4(true, false, false), OptiFsr4Mode::Rdna4);
-        assert_eq!(active_opti_fsr4(false, false, true), OptiFsr4Mode::Rdna23);
-        assert_eq!(apply_opti_fsr4(OptiFsr4Mode::Rdna23), (false, true, true));
-        assert_eq!(OptiFsr4Mode::Rdna23.step(1), OptiFsr4Mode::Off);
-        assert_eq!(step_gamescope_resolution("", "", 1), ("1280", "720"));
-        assert_eq!(step_gamescope_resolution("1280", "720", 1), ("1600", "900"));
-        assert_eq!(step_gamescope_resolution("2560", "1440", 1), ("", ""));
-        assert_eq!(step_gamescope_resolution("", "", -1), ("2560", "1440"));
-    }
-
-    #[test]
-    fn frame_gen_method_switching_and_row_filtering() {
-        let mut lsfg = LsfgSettings::default();
-        let mut afmf = AfmfSettings::default();
-        let missing = FrameGenToolStatus::default();
-        let installed = FrameGenToolStatus {
-            lsfg_vk_installed: true,
-            afmf_installed: true,
-            ..Default::default()
-        };
-
-        assert_eq!(active_frame_gen_method(&lsfg, &afmf), FrameGenMethod::Off);
-        assert_eq!(
-            frame_gen_rows(&lsfg, &afmf, &missing),
-            vec![PerfRow::FgMethod]
-        );
-
-        apply_frame_gen_method(&mut lsfg, &mut afmf, FrameGenMethod::LsfgVk);
-        assert_eq!(
-            active_frame_gen_method(&lsfg, &afmf),
-            FrameGenMethod::LsfgVk
-        );
-        assert!(
-            frame_gen_rows(&lsfg, &afmf, &missing)
-                .contains(&PerfRow::FgInstall(FrameGenInstallKind::LsfgVk))
-        );
-        assert!(
-            !frame_gen_rows(&lsfg, &afmf, &installed)
-                .contains(&PerfRow::FgInstall(FrameGenInstallKind::LsfgVk))
-        );
-
-        apply_frame_gen_method(&mut lsfg, &mut afmf, FrameGenMethod::Mako);
-        lsfg.adaptive_mode = true;
-        lsfg.scaling_method = "fsr".into();
-        let mako_rows = frame_gen_rows(&lsfg, &afmf, &installed);
-        assert!(mako_rows.contains(&PerfRow::MakoTargetFps));
-        assert!(!mako_rows.contains(&PerfRow::LsfgMultiplier));
-        assert!(mako_rows.contains(&PerfRow::MakoScalingSharpness));
-
-        apply_frame_gen_method(&mut lsfg, &mut afmf, FrameGenMethod::Afmf);
-        assert!(!lsfg.enabled && afmf.enabled);
-        assert!(
-            frame_gen_rows(&lsfg, &afmf, &missing)
-                .contains(&PerfRow::FgInstall(FrameGenInstallKind::Afmf))
-        );
-    }
-}
+mod tests;

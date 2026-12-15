@@ -4,10 +4,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    AnyElement, IntoElement, ParentElement as _, SharedString, Styled as _, div, px, rems,
-};
-use irori_core::{HudOrientation, HudPosition};
+use gpui_kit::{AnyElement, IntoElement, ParentElement as _, SharedString, Styled as _, div, rems};
 use irori_services::frame_gen::FrameGenToolStatus;
 use irori_services::vkbasalt::VkBasaltStatus;
 use irori_ui::i18n::t;
@@ -21,12 +18,9 @@ use super::{
 };
 use crate::view::Colors;
 
-/// Sample vertical offsets (top margin in px inside a 16px plot) matching
-/// MangoHud's jagged green frametime waveform.
-const FRAMETIME_WAVE_TOP_PX: [f32; 28] = [
-    8.0, 8.0, 7.0, 9.0, 6.0, 9.0, 8.0, 7.0, 8.0, 8.0, 8.0, 7.0, 9.0, 7.0, 8.0, 8.0, 6.0, 9.0, 7.0,
-    8.0, 8.0, 7.0, 8.0, 5.0, 10.0, 7.0, 8.0, 8.0,
-];
+mod hud_stage;
+
+pub(crate) use hud_stage::render_hud_preview_stage;
 
 pub(crate) fn render_perf_preview(
     st: &PerfStudioState,
@@ -164,190 +158,7 @@ fn render_launch_integration_card(
 
 fn render_hud_preview(snap: &PerfSnapshot, c: Colors, is_dark: bool) -> AnyElement {
     let p = &snap.hud_profile;
-    let sim_fps = p.fps_limit.filter(|&v| v > 0).unwrap_or(120);
-    let sim_ms = 1000.0_f32 / (sim_fps as f32);
-    let mut lines: Vec<(&'static str, SharedString)> = Vec::new();
-    // Follow MangoHud's real top-to-bottom row order: GPU, VRAM, CPU, RAM, BAT, FPS, 1% Low, Frametime graph.
-    if p.gpu_stats || p.gpu_temp || p.gpu_junction_temp {
-        let gpu_line = if p.gpu_junction_temp {
-            "74% 72°C Jnc"
-        } else if p.gpu_temp {
-            "74% 64°C"
-        } else {
-            "74%"
-        };
-        lines.push(("GPU", gpu_line.into()));
-    }
-    if p.vram {
-        lines.push(("VRAM", "6.2GB".into()));
-    }
-    if p.cpu_stats || p.cpu_temp {
-        lines.push(("CPU", "38% 58°C".into()));
-    }
-    if p.ram {
-        lines.push(("RAM", "11.4GB".into()));
-    }
-    if p.device_battery || p.gamepad_battery {
-        lines.push(("BAT", "84%".into()));
-    }
-    if p.fps || p.frametime {
-        let fps_val: SharedString = if p.frametime || p.frame_timing {
-            format!("{sim_fps} FPS {sim_ms:.1}ms").into()
-        } else {
-            format!("{sim_fps} FPS").into()
-        };
-        lines.push(("DXVK", fps_val));
-    }
-    if p.fps_1_low {
-        let low = ((sim_fps as f32) * 0.82).round() as u32;
-        lines.push(("1% Low", format!("{low} FPS").into()));
-    }
-    if lines.is_empty() && !p.frame_timing {
-        lines.push(("FPS", format!("{sim_fps}").into()));
-    }
-
-    let font_px = (10.5 * p.font_scale.clamp(0.75, 1.50)).round();
-    let alpha = p.background_alpha.clamp(0.0, 1.0);
-    let corner_px = f32::from(p.round_corners.min(14));
-    let horizontal = p.orientation == HudOrientation::Horizontal;
-    let show_graph = p.frame_timing;
-    let graph_color = gpui_kit::hsla(135.0 / 360.0, 0.78, 0.56, 1.0);
-    let minmax: SharedString = format!(
-        "min: {:.1}ms  max: {:.1}ms",
-        (sim_ms * 0.72).max(0.1),
-        sim_ms * 1.38
-    )
-    .into();
-
-    let hud_box = if horizontal {
-        h_flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .px_2p5()
-            .py_1()
-            .rounded(px(corner_px))
-            .bg(gpui_kit::black().opacity(alpha))
-            .border_1()
-            .border_color(gpui_kit::white().opacity(if alpha > 0.1 { 0.14 } else { 0.0 }))
-            .text_size(px(font_px))
-            .children(lines.into_iter().map(|(k, v)| {
-                h_flex()
-                    .gap_1()
-                    .child(div().text_color(c.primary).font_semibold().child(k))
-                    .child(div().text_color(gpui_kit::white()).child(v))
-            }))
-            .when(show_graph, |d| {
-                d.child(h_flex().w(px(44.0)).h(px(12.0)).items_start().children(
-                    FRAMETIME_WAVE_TOP_PX.iter().take(14).map(|&top| {
-                        div()
-                            .flex_1()
-                            .h_full()
-                            .pt(px((top - 2.0).max(1.0)))
-                            .child(div().w_full().h(px(1.5)).bg(graph_color))
-                    }),
-                ))
-            })
-            .into_any_element()
-    } else {
-        v_flex()
-            .min_w(rems(9.5))
-            .gap_0p5()
-            .px_2p5()
-            .py_1p5()
-            .rounded(px(corner_px))
-            .bg(gpui_kit::black().opacity(alpha))
-            .border_1()
-            .border_color(gpui_kit::white().opacity(if alpha > 0.1 { 0.14 } else { 0.0 }))
-            .text_size(px(font_px))
-            .children(lines.into_iter().map(|(k, v)| {
-                h_flex()
-                    .gap_2()
-                    .justify_between()
-                    .child(div().text_color(c.primary).font_semibold().child(k))
-                    .child(div().text_color(gpui_kit::white()).child(v))
-            }))
-            .when(show_graph, |d| {
-                d.child(
-                    v_flex()
-                        .w_full()
-                        .pt_1()
-                        .gap_0p5()
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .justify_between()
-                                .gap_2()
-                                .text_size(px((font_px * 0.82).max(8.0)))
-                                .child(
-                                    div()
-                                        .text_color(c.primary)
-                                        .font_semibold()
-                                        .child("Frametime"),
-                                )
-                                .child(
-                                    div()
-                                        .text_color(gpui_kit::white().opacity(0.85))
-                                        .child(minmax),
-                                ),
-                        )
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .h(px(16.0))
-                                .items_start()
-                                .bg(gpui_kit::white().opacity(0.05))
-                                .rounded(px(2.0))
-                                .children(FRAMETIME_WAVE_TOP_PX.iter().map(|&top| {
-                                    div()
-                                        .flex_1()
-                                        .h_full()
-                                        .pt(px(top))
-                                        .child(div().w_full().h(px(1.5)).bg(graph_color))
-                                })),
-                        ),
-                )
-            })
-            .into_any_element()
-    };
-
-    let stage = div()
-        .w_full()
-        .h(rems(12.5))
-        .p_3()
-        .rounded(rems(0.8))
-        .bg(gpui_kit::hsla(
-            222.0 / 360.0,
-            0.28,
-            if is_dark { 0.08 } else { 0.14 },
-            1.0,
-        ))
-        .border_1()
-        .border_color(c.foreground.opacity(0.10))
-        .flex()
-        .map(|d| match p.position {
-            HudPosition::TopLeft => d.items_start().justify_start(),
-            HudPosition::TopCenter => d.items_start().justify_center(),
-            HudPosition::TopRight => d.items_start().justify_end(),
-            HudPosition::BottomLeft => d.items_end().justify_start(),
-            HudPosition::BottomCenter => d.items_end().justify_center(),
-            HudPosition::BottomRight => d.items_end().justify_end(),
-            HudPosition::MiddleLeft => d.items_center().justify_start(),
-            HudPosition::MiddleRight => d.items_center().justify_end(),
-        })
-        .when(snap.hud_enabled, |d| d.child(hud_box))
-        .when(!snap.hud_enabled, |d| {
-            d.items_center().justify_center().child(
-                div()
-                    .px_3()
-                    .py_1()
-                    .rounded_full()
-                    .bg(gpui_kit::white().opacity(0.08))
-                    .text_sm()
-                    .text_color(gpui_kit::white().opacity(0.65))
-                    .child(t("bigpicture.perf.hud_off_preview")),
-            )
-        });
+    let stage = render_hud_preview_stage(snap, c, is_dark, 12.5);
 
     let fps_str = match p.fps_limit {
         Some(fps) => SharedString::from(format!("{fps} FPS")),
@@ -560,10 +371,12 @@ fn render_upscaling_preview(
         snap.fsr4_upgrade,
         snap.fsr4_rdna3_upgrade,
         snap.optiscaler.force_fsr4_i8,
+        snap.optiscaler.fsr4_gpu_mode,
     ) {
         OptiFsr4Mode::Off => t("bigpicture.toggle.off"),
         OptiFsr4Mode::Rdna4 => "RDNA 4 (FP8)".into(),
         OptiFsr4Mode::Rdna23 => "RDNA 2/3 (INT8)".into(),
+        OptiFsr4Mode::Int8Lite => "INT8 Lite".into(),
     };
 
     let opti_status_el: AnyElement = match (scope, opti_installed) {
