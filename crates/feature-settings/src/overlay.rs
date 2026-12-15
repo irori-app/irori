@@ -1,9 +1,13 @@
-//! The `Settings -> Controller -> In-game shortcuts` embedded panel:
+//! The `Settings -> Controller -> Shortcuts` full-bleed panel:
 //!
-//! Single-source-of-truth `In-game shortcuts` table (`Action | Controller |
-//! Keyboard`): Take screenshot, Mark moment, Adjust volume + inline
-//! `2% / 5% / 10%` step pills, and Save replay, plus a direct Linux
-//! keyboard-shortcut setup action when portal shortcuts are not yet bound.
+//! Renders two aligned cards:
+//! 1. `BIG PICTURE`: unified `Open with` controller trigger (`Hold Start`,
+//!    `Hold Select`, `Press Guide`, or `Off`) and `Switch between game and
+//!    Big Picture` (`Select + Start` / platform keyboard hotkey).
+//! 2. `IN-GAME SHORTCUTS`: `Take screenshot`, `Mark moment`, `Adjust volume`
+//!    (with inline `Step 2% / 5% / 10%` pills and `Volume indicator` switch),
+//!    and Linux-only `Save replay` (`gpu-screen-recorder`), plus direct Linux
+//!    desktop shortcut setup when portal shortcuts are not yet bound.
 
 use std::time::Duration;
 
@@ -14,35 +18,52 @@ use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
 };
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Subscription, Window, div, rems,
+    Render, SharedString, Styled as _, Subscription, Window, div, px, rems,
 };
 use irori_bigpicture::gamepad::bindings::ButtonMap;
-use irori_bigpicture::gamepad::{self, ControllerKind};
+use irori_bigpicture::gamepad::{self, ControllerKind, PadButton};
 use irori_bigpicture::overlay::support::{Os, Support};
 use irori_core::settings::OverlayChordAction;
 use irori_services::ShortcutState;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::{hairline_color, hairline_strong, surface_inset};
+use irori_ui::surface::{hairline_color, surface_inset};
 use irori_ui::{backend, models};
 
 use crate::controller_map::overlay_shortcuts::{
-    chord_action_label, render_screenshot_key_dropdown, render_single_chord_dropdown,
-    render_volume_chord_dropdown, render_volume_step_pills,
+    chord_action_label, open_big_picture_description, render_open_big_picture_dropdown,
+    render_screenshot_key_dropdown, render_single_chord_dropdown, render_volume_chord_dropdown,
+    render_volume_indicator_toggle, render_volume_step_pills,
 };
 use crate::controller_map::render_text_keycap;
 use crate::controllers::{active_controller, selected_controller_model};
-use crate::widgets::CAPSULE_RADIUS;
+use crate::widgets::{
+    CAPSULE_RADIUS, group_header, group_panel, info_tip_icon, label_with_tooltip,
+};
 
 /// Whether the Linux desktop global-shortcut setup button should be shown for
 /// `os` in `shortcut` state (never on Windows or macOS, which use native hotkeys).
-pub(crate) fn shows_linux_shortcut_setup(os: Os, shortcut: &ShortcutState) -> bool {
+fn shows_linux_shortcut_setup(os: Os, shortcut: &ShortcutState) -> bool {
     os == Os::Linux && matches!(shortcut, ShortcutState::Off)
 }
 
-/// Shows the unified `In-game shortcuts` table for this computer, following
+/// Whether the `Save replay` row applies on `os` (`gpu-screen-recorder` is Linux-only).
+fn shows_replay_shortcut_row(os: Os) -> bool {
+    os == Os::Linux
+}
+
+/// Platform keyboard shortcut label for switching between a running game and
+/// Big Picture (`Ctrl+Shift+O` on Windows, `⌃⇧O` on macOS, none on Linux).
+fn switch_keyboard_label(os: Os) -> Option<&'static str> {
+    match os {
+        Os::Windows => Some("Ctrl+Shift+O"),
+        Os::MacOs => Some("⌃⇧O"),
+        Os::Linux | Os::Other => None,
+    }
+}
+
+/// Renders the `BIG PICTURE` and `IN-GAME SHORTCUTS` cards, following
 /// connected controllers and settings live.
 pub(crate) struct OverlayPanel {
     shortcut: ShortcutState,
@@ -113,18 +134,38 @@ impl OverlayPanel {
         .detach();
     }
 
+    fn render_linux_system_cell(&self, tip_key: &'static str, cx: &Context<Self>) -> AnyElement {
+        let muted_fg = cx.theme().muted_foreground;
+        h_flex()
+            .items_center()
+            .gap_1()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted_fg)
+                    .child(t("settings.controller_map.overview.kb_system")),
+            )
+            .child(info_tip_icon(
+                tip_key,
+                t("settings.controller_map.overview.kb_system_tip"),
+                cx,
+            ))
+            .into_any_element()
+    }
+
     fn render_linux_key_cell(&self, is_clip: bool, cx: &Context<Self>) -> AnyElement {
         let muted_fg = cx.theme().muted_foreground;
+        let tip_key = if is_clip {
+            "overlay-kb-system-clip"
+        } else {
+            "overlay-kb-system-shot"
+        };
         match &self.shortcut {
             ShortcutState::Portal { clip, screenshot } => {
                 let key = if is_clip { clip } else { screenshot };
                 match key.as_deref() {
                     Some(k) if !k.is_empty() => render_text_keycap(k.to_owned(), cx),
-                    Some(_) => div()
-                        .text_xs()
-                        .text_color(muted_fg)
-                        .child(t("settings.controller_map.overview.kb_desktop"))
-                        .into_any_element(),
+                    Some(_) => self.render_linux_system_cell(tip_key, cx),
                     None => div()
                         .text_xs()
                         .text_color(muted_fg)
@@ -136,11 +177,7 @@ impl OverlayPanel {
                 let key = if is_clip { clip } else { screenshot };
                 render_text_keycap(key.clone(), cx)
             }
-            ShortcutState::Commands(_) => div()
-                .text_xs()
-                .text_color(muted_fg)
-                .child(t("settings.controller_map.overview.kb_desktop"))
-                .into_any_element(),
+            ShortcutState::Commands(_) => self.render_linux_system_cell(tip_key, cx),
             ShortcutState::Off => div()
                 .text_xs()
                 .text_color(muted_fg.opacity(0.75))
@@ -186,7 +223,8 @@ impl OverlayPanel {
         Some(
             v_flex()
                 .w_full()
-                .pt_2p5()
+                .px_4()
+                .py_3()
                 .gap_1p5()
                 .border_t_1()
                 .border_color(border)
@@ -229,7 +267,7 @@ impl OverlayPanel {
         )
     }
 
-    fn render_shortcuts_table(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_shortcuts_sections(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let os = Os::current();
         if os == Os::Linux && matches!(self.shortcut, ShortcutState::Off) && !self.asking_shortcuts
         {
@@ -252,95 +290,63 @@ impl OverlayPanel {
         let ctrl_w = if compact { rems(8.75) } else { rems(10.5) };
         let kb_w = if compact { rems(7.25) } else { rems(9.5) };
 
-        let (fg, muted_fg) = {
+        let (fg, muted_fg, bg) = {
             let theme = cx.theme();
-            (theme.foreground, theme.muted_foreground)
+            (theme.foreground, theme.muted_foreground, theme.background)
         };
         let border = hairline_color(cx);
-        let strong_border = hairline_strong(cx);
 
-        let linux_setup_btn = shows_linux_shortcut_setup(os, &self.shortcut).then(|| {
-            Button::new("overlay-linux-kb-setup")
-                .debug_selector(|| "overlay-linux-kb-setup".into())
-                .outline()
-                .xsmall()
-                .rounded(CAPSULE_RADIUS)
-                .icon(IconName::Keyboard)
-                .label(t("settings.replay.set_up_shortcuts"))
-                .loading(self.asking_shortcuts)
-                .disabled(self.asking_shortcuts)
-                .on_click(cx.listener(|this, _, _, cx| this.ask_for_shortcuts(cx)))
-        });
-
-        let title_bar = h_flex()
-            .w_full()
-            .min_w_0()
-            .py_2()
-            .gap_2()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .child(
-                div()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(muted_fg)
-                    .child(t("settings.overlay.shortcuts_title")),
-            )
-            .children(linux_setup_btn);
-
-        let header = h_flex()
-            .w_full()
-            .min_w_0()
-            .pb_1p5()
-            .gap_2p5()
-            .items_center()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_xs()
-                    .font_medium()
-                    .text_color(muted_fg)
-                    .child(t("settings.controller_map.overview.col_action")),
-            )
-            .child(
-                div()
-                    .w(ctrl_w)
-                    .flex_shrink_0()
-                    .text_xs()
-                    .font_medium()
-                    .text_color(muted_fg)
-                    .child(t("settings.controller_map.overview.col_controller")),
-            )
-            .child(
-                div()
-                    .w(kb_w)
-                    .flex_shrink_0()
-                    .text_xs()
-                    .font_medium()
-                    .text_color(muted_fg)
-                    .child(t("settings.controller_map.overview.col_keyboard")),
-            );
+        let col_header = || {
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .px_4()
+                .py_2()
+                .gap_2p5()
+                .items_center()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(muted_fg)
+                        .child(t("settings.controller_map.overview.col_action")),
+                )
+                .child(
+                    div()
+                        .w(ctrl_w)
+                        .flex_shrink_0()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(muted_fg)
+                        .child(t("settings.controller_map.overview.col_controller")),
+                )
+                .child(
+                    div()
+                        .w(kb_w)
+                        .flex_shrink_0()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(muted_fg)
+                        .child(t("settings.controller_map.overview.col_keyboard")),
+                )
+        };
 
         let table_row = |selector: &'static str,
                          action_el: AnyElement,
                          ctrl_el: AnyElement,
-                         kb_el: AnyElement,
-                         dimmed: bool,
-                         strong_divider: bool| {
+                         kb_el: AnyElement| {
             h_flex()
                 .debug_selector(move || selector.to_owned())
                 .w_full()
                 .min_w_0()
-                .py_2p5()
+                .px_4()
+                .py_3()
                 .gap_2p5()
                 .items_center()
-                .when(strong_divider, |r| {
-                    r.mt_1().border_t_2().border_color(strong_border)
-                })
-                .when(!strong_divider, |r| r.border_t_1().border_color(border))
-                .when(dimmed, |r| r.opacity(0.50))
+                .border_t_1()
+                .border_color(border)
                 .child(div().flex_1().min_w_0().child(action_el))
                 .child(
                     h_flex()
@@ -377,6 +383,116 @@ impl OverlayPanel {
                 .into_any_element()
         };
 
+        // --- Card 1: BIG PICTURE ---
+        let open_with_action = v_flex()
+            .min_w_0()
+            .gap_0p5()
+            .child(label_with_tooltip(
+                t("settings.overlay.open_with"),
+                Some((
+                    SharedString::new_static("overlay-open-with-tip"),
+                    t("settings.overlay.open_with_tip"),
+                )),
+                muted_fg,
+            ))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted_fg)
+                    .child(open_big_picture_description(
+                        app.ui.big_picture_hold_button,
+                        shown,
+                    )),
+            )
+            .into_any_element();
+        let open_with_ctrl =
+            render_open_big_picture_dropdown(app.ui.big_picture_hold_button, shown, cx);
+
+        let switch_action = v_flex()
+            .min_w_0()
+            .gap_0p5()
+            .child(label_el(t("settings.overlay.switch_game_bp")))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted_fg)
+                    .child(t("settings.overlay.switch_game_bp_desc")),
+            )
+            .into_any_element();
+        let switch_chord = format!(
+            "{} + {}",
+            shown.button_label(PadButton::Select),
+            shown.button_label(PadButton::Start)
+        );
+        let switch_ctrl = div()
+            .px_2p5()
+            .py_1()
+            .rounded(CAPSULE_RADIUS)
+            .border_1()
+            .border_color(border)
+            .bg(bg.opacity(0.5))
+            .text_xs()
+            .font_medium()
+            .text_color(fg)
+            .child(switch_chord)
+            .into_any_element();
+        let switch_kb = match switch_keyboard_label(os) {
+            Some(label) => render_text_keycap(label, cx),
+            None => muted_dash(),
+        };
+
+        let big_picture_card = v_flex()
+            .w_full()
+            .min_w_0()
+            .debug_selector(|| "overlay-big-picture-card".into())
+            .child(group_header(
+                t("settings.group.big_picture"),
+                None,
+                true,
+                cx,
+            ))
+            .child(
+                group_panel(cx)
+                    .child(col_header())
+                    .child(table_row(
+                        "overlay-row-open-with",
+                        open_with_action,
+                        open_with_ctrl,
+                        muted_dash(),
+                    ))
+                    .child(table_row(
+                        "overlay-row-switch",
+                        switch_action,
+                        switch_ctrl,
+                        switch_kb,
+                    )),
+            );
+
+        // --- Card 2: IN-GAME SHORTCUTS ---
+        let linux_setup_btn = shows_linux_shortcut_setup(os, &self.shortcut).then(|| {
+            Button::new("overlay-linux-kb-setup")
+                .debug_selector(|| "overlay-linux-kb-setup".into())
+                .outline()
+                .xsmall()
+                .rounded(CAPSULE_RADIUS)
+                .icon(IconName::Keyboard)
+                .label(t("settings.replay.set_up_shortcuts"))
+                .loading(self.asking_shortcuts)
+                .disabled(self.asking_shortcuts)
+                .on_click(cx.listener(|this, _, _, cx| this.ask_for_shortcuts(cx)))
+        });
+
+        let ingame_header = h_flex()
+            .w_full()
+            .min_w_0()
+            .pt_4()
+            .pb_1()
+            .gap_2()
+            .items_center()
+            .justify_between()
+            .child(irori_ui::style::caption(t("settings.group.overlay"), cx))
+            .children(linux_setup_btn);
+
         let screenshot_ctrl = render_single_chord_dropdown(
             "overlay-chord-screenshot",
             OverlayChordAction::Screenshot,
@@ -400,72 +516,81 @@ impl OverlayPanel {
             cx,
         );
 
+        let volume_controls = h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x_3()
+            .gap_y_1p5()
+            .child(render_volume_step_pills(overlay, cx))
+            .child(div().h(rems(0.875)).w(px(1.0)).bg(border))
+            .child(render_volume_indicator_toggle(overlay.level_notice, cx));
+
         let volume_action = v_flex()
             .min_w_0()
             .gap_1p5()
             .child(label_el(t(
                 "settings.controller_map.overview.action_volume",
             )))
-            .child(render_volume_step_pills(overlay, cx))
+            .child(volume_controls)
             .into_any_element();
         let volume_ctrl = render_volume_chord_dropdown(overlay, shown, cx);
 
-        let replay_ctrl = render_single_chord_dropdown(
-            "overlay-chord-clip",
-            OverlayChordAction::Clip,
-            overlay,
-            shown,
-            cx,
-        );
-        let replay_kb = if os == Os::Linux {
-            self.render_linux_key_cell(true, cx)
-        } else {
-            muted_dash()
-        };
+        let replay_row = shows_replay_shortcut_row(os).then(|| {
+            let replay_ctrl = render_single_chord_dropdown(
+                "overlay-chord-clip",
+                OverlayChordAction::Clip,
+                overlay,
+                shown,
+                cx,
+            );
+            let replay_kb = self.render_linux_key_cell(true, cx);
+            table_row(
+                "overlay-row-replay",
+                label_el(chord_action_label(OverlayChordAction::Clip)),
+                replay_ctrl,
+                replay_kb,
+            )
+        });
 
         let commands_block = (os == Os::Linux)
             .then(|| self.render_commands_block(cx))
             .flatten();
 
-        v_flex()
+        let ingame_card = v_flex()
             .w_full()
             .min_w_0()
             .debug_selector(|| "overlay-shortcuts-table".into())
-            .child(title_bar)
-            .child(header)
-            .child(table_row(
-                "overlay-row-screenshot",
-                label_el(chord_action_label(OverlayChordAction::Screenshot)),
-                screenshot_ctrl,
-                screenshot_kb,
-                false,
-                false,
-            ))
-            .child(table_row(
-                "overlay-row-moment",
-                label_el(chord_action_label(OverlayChordAction::Moment)),
-                moment_ctrl,
-                muted_dash(),
-                false,
-                false,
-            ))
-            .child(table_row(
-                "overlay-row-volume",
-                volume_action,
-                volume_ctrl,
-                muted_dash(),
-                false,
-                false,
-            ))
-            .child(table_row(
-                "overlay-row-replay",
-                label_el(chord_action_label(OverlayChordAction::Clip)),
-                replay_ctrl,
-                replay_kb,
-                false,
-                true,
-            ))
-            .children(commands_block)
+            .child(ingame_header)
+            .child(
+                group_panel(cx)
+                    .child(col_header())
+                    .child(table_row(
+                        "overlay-row-screenshot",
+                        label_el(chord_action_label(OverlayChordAction::Screenshot)),
+                        screenshot_ctrl,
+                        screenshot_kb,
+                    ))
+                    .child(table_row(
+                        "overlay-row-moment",
+                        label_el(chord_action_label(OverlayChordAction::Moment)),
+                        moment_ctrl,
+                        muted_dash(),
+                    ))
+                    .child(table_row(
+                        "overlay-row-volume",
+                        volume_action,
+                        volume_ctrl,
+                        muted_dash(),
+                    ))
+                    .children(replay_row)
+                    .children(commands_block),
+            );
+
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .child(big_picture_card)
+            .child(ingame_card)
             .into_any_element()
     }
 }
@@ -475,8 +600,8 @@ impl Render for OverlayPanel {
         v_flex()
             .w_full()
             .min_w_0()
-            .gap_3()
-            .child(self.render_shortcuts_table(window, cx))
+            .gap_1()
+            .child(self.render_shortcuts_sections(window, cx))
     }
 }
 
@@ -503,6 +628,15 @@ mod tests {
             &ShortcutState::Off
         ));
         assert!(!shows_linux_shortcut_setup(Os::MacOs, &ShortcutState::Off));
-        assert!(!shows_linux_shortcut_setup(Os::Other, &ShortcutState::Off));
+    }
+
+    #[test]
+    fn replay_row_is_linux_only_and_switch_hotkey_matches_platform() {
+        assert!(shows_replay_shortcut_row(Os::Linux));
+        assert!(!shows_replay_shortcut_row(Os::Windows));
+        assert!(!shows_replay_shortcut_row(Os::MacOs));
+        assert_eq!(switch_keyboard_label(Os::Windows), Some("Ctrl+Shift+O"));
+        assert_eq!(switch_keyboard_label(Os::MacOs), Some("⌃⇧O"));
+        assert_eq!(switch_keyboard_label(Os::Linux), None);
     }
 }

@@ -55,7 +55,7 @@ fn controller_subtab(path: &str) -> Option<&'static str> {
         "panel.button-map" => Some("overview"),
         "panel.game-remaps" => Some("in-game-remaps"),
         "panel.controllers" | "panel.controller-test" => Some("test"),
-        "panel.overlay" | "iroriOverlay.levelNotice" => Some("overlay"),
+        "panel.overlay" => Some("overlay"),
         _ => None,
     }
 }
@@ -124,7 +124,6 @@ pub(crate) fn is_segmented_choice(path: &str) -> bool {
             | "iroriSunshine.games"
             | "iroriProtonCpuLevel"
             | "iroriLudusaviInterval"
-            | "iroriUi.bigPictureHoldButton"
             | "iroriBigPicture.sounds"
             | "iroriBigPicture.idleScreen"
     )
@@ -144,7 +143,6 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "iroriUi.middleClickScroll"
         | "iroriUi.quickLaunchShortcut"
         | "panel.quick_launch"
-        | "iroriUi.bigPictureHoldButton"
         | "iroriUi.bigPictureScale"
         | "startInConsoleMode"
         | "iroriUi.bigPictureInGameMode"

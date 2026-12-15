@@ -22,33 +22,34 @@
 //!    one that keeps every arrow. Every screen is reachable through Menu
 //!    (the palette lists them all) and left with Back. The keys typed this
 //!    way count as keyboard input, so focus rings show.
-//! 3. Guide toggles Big Picture from anywhere. With the in-game overlay on
-//!    (`iroriOverlay`), Guide while a game Irori started runs opens the
-//!    overlay instead, and every input goes to it while it is open.
-//! 4. Guide + X (Square on PlayStation) saves a clip of the replay buffer,
-//!    also while a game has the window. With the overlay on, Guide + RB takes
-//!    a screenshot and Guide + Up/Down change the system's volume.
-//! 5. A routed input hides the mouse pointer until the mouse moves
+//! 3. Inside Big Picture, Guide opens the quick menu or closes an active
+//!    overlay. Outside Big Picture (Desktop mode), Guide stays free for Steam
+//!    by default; setting `iroriUi.bigPictureHoldButton` to `guide` lets a
+//!    short press of Guide open Big Picture while an Irori window is focused
+//!    and no game is running.
+//! 4. `Select + Start` switches between a running game and Big Picture (read
+//!    through XInput on Windows while a game has focus).
+//! 5. Guide + X (Square on PlayStation) saves a clip of the replay buffer on
+//!    Linux, Guide + RB takes a screenshot, Guide + Y marks a moment in the
+//!    journal, and Guide + Up/Down change the system volume (on Windows, read
+//!    in-game via `XInputGetStateEx` ordinal 100 while a game runs).
+//! 6. A routed input hides the mouse pointer until the mouse moves
 //!    (`iroriController.hidePointer`, [`mod@pointer`]).
 //!
-//! Holding Start (or Select, `iroriUi.bigPictureHoldButton`) for
-//! `iroriUi.bigPictureHoldMs` (a second unless changed) opens Big Picture
-//! from anywhere in Irori's window while no game runs; a hint shows how long
-//! is left ([`HoldHintView`]). That button's usual input (the palette) then
-//! comes when it is let go, unless Big Picture opened.
+//! Holding Start or Select (or short-pressing Guide, depending on
+//! `iroriUi.bigPictureHoldButton`) opens Big Picture from Irori's focused
+//! Desktop window while no game runs; for hold triggers, a hint shows how long
+//! is left ([`HoldHintView`]) and that button's usual input comes on release
+//! unless Big Picture opened.
 //!
 //! With `iroriUi.bigPictureOnController` on, a controller connecting while
 //! Irori runs, or one there when it starts, brings Irori to the front in Big
 //! Picture unless a game is running ([`ConnectWatch`] tells new controllers
 //! from those a system hid while Irori was in the background).
 //!
-//! Input is ignored while `disable_controller` is set. When Irori is not the
-//! active window only Guide is honoured, and only while no game is running:
-//! it brings Irori to the front in Big Picture instead of acting on input
-//! meant for a game (with the overlay on, it opens the overlay while a game
-//! runs, whichever window is active). Guide acts on a short press, so
-//! holding it to switch a controller off does nothing. A Guide whose release
-//! never came (another program took it) is let go after a while, when
+//! Input is ignored while `disable_controller` is set. Guide acts on a short
+//! press, so holding it to switch a controller off does nothing. A Guide whose
+//! release never came (another program took it) is let go after a while, when
 //! controllers come or go and when Irori's window gains or loses the focus,
 //! so later presses are not taken for chords.
 //!
@@ -277,6 +278,10 @@ static WEBVIEW_POINTER: RwLock<Option<irori_ui::hooks::WebViewPointerSink>> = Rw
 /// right back to the game.
 const BACK_START_COOLDOWN: std::time::Duration = std::time::Duration::from_millis(750);
 static LAST_BACK_START: RwLock<Option<Instant>> = RwLock::new(None);
+/// Short deduplication window for identical Guide chords so simultaneous WGI
+/// and background XInput delivery on Windows cannot double-fire an action.
+const CHORD_DEDUPE_WINDOW: std::time::Duration = std::time::Duration::from_millis(150);
+static LAST_CHORD: RwLock<Option<(Chord, Instant)>> = RwLock::new(None);
 
 /// Attach or clear the active in-app WebView (`irori-sign-in --store`)
 /// virtual-pointer sink so controller navigation drives the Nexus download
@@ -506,7 +511,7 @@ pub fn install(cx: &mut App) {
     });
 
     #[cfg(windows)]
-    watch_back_start(tx.clone(), cx);
+    watch_back_start(shared.clone(), tx.clone(), cx);
     #[cfg(not(target_os = "linux"))]
     {
         let thread_shared = shared.clone();
@@ -557,24 +562,29 @@ pub fn install(cx: &mut App) {
     .detach();
 }
 
-/// Whether Back + Start should be read now (see `xinput`): the overlay and
-/// the chord are on, this system needs the chord, and a game runs.
-// Only Windows reads the chord; the rule is tested everywhere.
+/// Whether background Windows XInput polling (`Select + Start` and in-game
+/// Guide chords) should run now: this system needs it, the chord preference is
+/// enabled, and a game Irori started is running.
+// Only Windows reads XInput; the rule is tested everywhere.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn back_start_wanted(prefs: &irori_core::settings::OverlayPrefs, game_running: bool) -> bool {
     let support = crate::overlay::support::Support::current();
-    support.available && support.back_start && prefs.enabled && prefs.back_start && game_running
+    support.available && support.back_start && prefs.back_start && game_running
 }
 
-/// Read Back + Start through XInput while it is wanted.
+/// Read Back + Start and in-game Guide chords through XInput while a game runs.
 #[cfg(windows)]
-fn watch_back_start(tx: futures::channel::mpsc::UnboundedSender<Message>, cx: &mut App) {
+fn watch_back_start(
+    shared: Arc<SharedConfig>,
+    tx: futures::channel::mpsc::UnboundedSender<Message>,
+    cx: &mut App,
+) {
     let Some(models) = cx.try_global::<irori_ui::Models>() else {
         return;
     };
     let (statuses, settings) = (models.statuses.clone(), models.settings.clone());
     let wanted = Arc::new(xinput::Wanted::default());
-    xinput::start(wanted.clone(), tx);
+    xinput::start(wanted.clone(), shared, tx);
     let update = {
         let wanted = wanted.clone();
         move |cx: &mut App| {
@@ -834,6 +844,16 @@ fn on_hold(event: HoldEvent, disabled: bool, model: &Entity<GamepadModel>, cx: &
 
 /// A button pressed with Guide held (see the module docs).
 fn on_chord(chord: Chord, cx: &mut App) {
+    let now = Instant::now();
+    {
+        let mut last = LAST_CHORD.write();
+        if last.is_some_and(|(prev, at)| {
+            prev == chord && now.saturating_duration_since(at) < CHORD_DEDUPE_WINDOW
+        }) {
+            return;
+        }
+        *last = Some((chord, now));
+    }
     let backend = irori_ui::backend(cx);
     match chord {
         Chord::Clip => {
@@ -928,15 +948,25 @@ fn active_window(cx: &mut App) -> Option<AnyWindowHandle> {
     })
 }
 
+/// Whether `iroriUi.bigPictureHoldButton` is set to open Big Picture on a
+/// short press of the Guide button.
+fn guide_opens_big_picture(cx: &App) -> bool {
+    cx.try_global::<irori_ui::Models>().is_some_and(|m| {
+        m.settings.read(cx).app.ui.big_picture_hold_button
+            == irori_core::settings::HoldButton::Guide
+    })
+}
+
 /// Route one input to the active window (see the module docs).
 /// Suppressed while a [`ButtonCapture`] guard is active.
 ///
 /// Outside Big Picture (desktop screens), controllers do not hijack desktop
-/// mouse/keyboard navigation and `Guide`/`Home` is left untouched for Steam:
-/// only `Hold to open Big Picture` (Start/Select hold) opens Big Picture from
-/// Desktop, and `Select + Start` switches between a running game and Big
-/// Picture. Inside Big Picture (and the in-game overlay, handled earlier),
-/// every controller input routes normally.
+/// mouse/keyboard navigation and `Guide`/`Home` is left untouched for Steam by
+/// default: `iroriUi.bigPictureHoldButton` opens Big Picture from Desktop
+/// (hold Start/Select by default, or short-press Guide when explicitly chosen
+/// while an Irori window is focused and no game is running), and
+/// `Select + Start` switches between a running game and Big Picture. Inside
+/// Big Picture, every controller input routes normally.
 pub fn dispatch_input(input: GamepadInput, cx: &mut App) {
     if capture::is_capturing(cx) {
         return;
@@ -944,6 +974,14 @@ pub fn dispatch_input(input: GamepadInput, cx: &mut App) {
     let in_desktop_mode = cx.has_global::<irori_ui::nav::NavigatorHandle>()
         && navigator(cx).read(cx).current() != &Route::BigPicture;
     if in_desktop_mode {
+        if input == GamepadInput::Guide
+            && guide_opens_big_picture(cx)
+            && !game_running(cx)
+            && let Some(handle) = active_window(cx)
+        {
+            activate_window_handle(handle, cx);
+            nav::navigate(Route::BigPicture, cx);
+        }
         return;
     }
     if let Some(handle) = active_window(cx) {

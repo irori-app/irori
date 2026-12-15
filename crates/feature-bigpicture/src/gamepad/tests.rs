@@ -234,24 +234,17 @@ fn holding_the_button_shows_its_hint_then_opens_big_picture(cx: &mut TestAppCont
 }
 
 #[test]
-fn back_and_start_are_read_only_while_a_game_runs_with_the_overlay_on() {
-    let on = irori_core::settings::OverlayPrefs {
-        enabled: true,
-        ..Default::default()
-    };
-    // Only Windows needs the chord: elsewhere Guide reaches Irori.
-    assert_eq!(back_start_wanted(&on, true), cfg!(windows));
-    assert!(!back_start_wanted(&on, false), "no game");
+fn back_and_start_are_read_while_a_game_runs_regardless_of_legacy_overlay_flag() {
+    let default_prefs = irori_core::settings::OverlayPrefs::default();
+    assert!(!default_prefs.enabled, "legacy overlay flag defaults off");
+    // Only Windows needs the XInput background reader.
+    assert_eq!(back_start_wanted(&default_prefs, true), cfg!(windows));
+    assert!(!back_start_wanted(&default_prefs, false), "no game");
     let off = irori_core::settings::OverlayPrefs {
         back_start: false,
-        ..on.clone()
+        ..default_prefs
     };
     assert!(!back_start_wanted(&off, true), "chord turned off");
-    let disabled = irori_core::settings::OverlayPrefs {
-        enabled: false,
-        ..Default::default()
-    };
-    assert!(!back_start_wanted(&disabled, true), "overlay off");
 }
 
 #[test]

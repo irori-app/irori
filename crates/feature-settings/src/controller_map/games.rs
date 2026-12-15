@@ -33,6 +33,26 @@ use crate::widgets::{
 
 use super::{ButtonMapPanel, ProfileNameMode, write_profile_file_async};
 
+/// Tooltip text for the `In-game remaps` enable switch; on Windows it explains
+/// that remapping relies on `SDL_GAMECONTROLLERCONFIG` and does not intercept
+/// native games reading XInput or DirectInput directly.
+pub(crate) fn games_enable_hint(enabled: bool, is_windows: bool) -> SharedString {
+    let base = if enabled {
+        t("settings.controller_map.games.per_game_hint")
+    } else {
+        t("settings.controller_map.games.disabled_note")
+    };
+    if is_windows {
+        format!(
+            "{base} {}",
+            t("settings.controller_map.games.windows_sdl_note")
+        )
+        .into()
+    } else {
+        base
+    }
+}
+
 impl ButtonMapPanel {
     pub(super) fn render_games_toolbar(
         &self,
@@ -51,15 +71,22 @@ impl ButtonMapPanel {
         let is_custom_profile = active_id != DEFAULT_GAME_PROFILE_ID;
         let controller_key = pad.identity().profile_key();
         let has_remaps = prefs.profile_has_remaps(&active_id, &controller_key);
-        let hint_text = if enabled {
-            t("settings.controller_map.games.per_game_hint")
-        } else {
-            t("settings.controller_map.games.disabled_note")
-        };
+        let hint_text = games_enable_hint(enabled, cfg!(windows));
+        let windows_sdl_badge = cfg!(windows).then(|| {
+            let tip = t("settings.controller_map.games.windows_sdl_note");
+            div()
+                .id("ctrl-games-windows-sdl")
+                .tooltip(move |window, cx| plain_tooltip(tip.clone(), window, cx))
+                .child(neutral_pill_tag(
+                    t("settings.controller_map.games.windows_sdl_badge"),
+                    cx,
+                ))
+        });
 
         let enable_group = h_flex()
             .gap_2p5()
             .items_center()
+            .flex_wrap()
             .child(
                 Switch::new("controller-games-enabled")
                     .checked(enabled)
@@ -71,7 +98,8 @@ impl ButtonMapPanel {
                 t("settings.controller_map.games.enable"),
                 Some((SharedString::new_static("ctrl-games-hint"), hint_text)),
                 muted_fg,
-            ));
+            ))
+            .children(windows_sdl_badge);
 
         let panel_view = cx.entity().downgrade();
         let menu_view = cx.entity().downgrade();

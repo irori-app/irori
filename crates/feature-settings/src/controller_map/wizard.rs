@@ -74,6 +74,7 @@ pub(super) fn calibration_button_name(button: PadButton, shown: ControllerKind) 
 
 /// Open the centered spotlight calibration modal for `target`, saving into
 /// the default hardware calibration profile.
+#[cfg(test)]
 pub(crate) fn open_calibration_wizard(
     target: ControllerInfo,
     window: &mut Window,

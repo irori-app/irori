@@ -631,7 +631,7 @@
   "ui.time.minutes_ago": "il y a {count} min",
   "ui.time.yesterday": "hier",
   "ui.tour.back": "Retour",
-  "ui.tour.big_picture.body": "Mode plein écran pensé pour la manette sur TV ou console portable. Ouvrez-le ici ou appuyez sur Guide.",
+  "ui.tour.big_picture.body": "Mode plein écran pensé pour la manette sur TV ou console portable. Ouvrez-le ici ou utilisez votre raccourci manette.",
   "ui.tour.big_picture.title": "Depuis le canapé",
   "ui.tour.done": "Terminé",
   "ui.tour.games.body": "Cliquez sur un jeu pour ouvrir sa fiche, ou faites un clic droit pour jouer, installer et gérer vos collections.",

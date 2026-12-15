@@ -219,6 +219,16 @@ fn every_live_controller_and_overlay_key_is_translated() {
         !t("settings.field.overlay_level_notice.help").contains("Guide + Up or Down"),
         "level notice tooltip should not hardcode Guide + Up or Down"
     );
+    let linux_hint = super::games::games_enable_hint(true, false);
+    let win_hint = super::games::games_enable_hint(true, true);
+    assert!(
+        !linux_hint.contains("XInput"),
+        "Linux hint must not carry Windows XInput caveat: {linux_hint}"
+    );
+    assert!(
+        win_hint.contains("SDL_GAMECONTROLLERCONFIG") && win_hint.contains("XInput"),
+        "Windows hint must explain SDL_GAMECONTROLLERCONFIG / XInput limitation: {win_hint}"
+    );
 }
 
 #[gpui_kit::test]
@@ -298,23 +308,33 @@ fn overlay_panel_renders_shortcuts_table_and_updates_chords(cx: &mut TestAppCont
         window.refresh();
         let _ = window.draw(cx);
     });
+    assert!(vcx.debug_bounds("overlay-big-picture-card").is_some());
+    assert!(vcx.debug_bounds("overlay-open-with").is_some());
+    assert!(vcx.debug_bounds("overlay-row-switch").is_some());
     assert!(vcx.debug_bounds("overlay-chord-screenshot").is_some());
-    assert!(vcx.debug_bounds("overlay-chord-clip").is_some());
     assert!(vcx.debug_bounds("overlay-chord-moment").is_some());
     assert!(vcx.debug_bounds("overlay-chord-volume").is_some());
     assert!(vcx.debug_bounds("overlay-vol-step-5").is_some());
+    assert!(vcx.debug_bounds("overlay-vol-indicator").is_some());
     let row_shot = vcx
         .debug_bounds("overlay-row-screenshot")
         .expect("screenshot row");
     let row_moment = vcx.debug_bounds("overlay-row-moment").expect("moment row");
     let row_volume = vcx.debug_bounds("overlay-row-volume").expect("volume row");
-    let row_replay = vcx.debug_bounds("overlay-row-replay").expect("replay row");
     assert!(
-        row_shot.top() < row_moment.top()
-            && row_moment.top() < row_volume.top()
-            && row_volume.top() < row_replay.top(),
-        "Save replay must be the last row in In-game shortcuts: {row_shot:?}, {row_moment:?}, {row_volume:?}, {row_replay:?}"
+        row_shot.top() < row_moment.top() && row_moment.top() < row_volume.top(),
+        "In-game shortcuts order: {row_shot:?}, {row_moment:?}, {row_volume:?}"
     );
+    if cfg!(target_os = "linux") {
+        assert!(vcx.debug_bounds("overlay-chord-clip").is_some());
+        let row_replay = vcx.debug_bounds("overlay-row-replay").expect("replay row");
+        assert!(
+            row_volume.top() < row_replay.top(),
+            "Save replay must be the last row in In-game shortcuts: {row_volume:?}, {row_replay:?}"
+        );
+    } else {
+        assert!(vcx.debug_bounds("overlay-row-replay").is_none());
+    }
 
     vcx.update(|_, cx| {
         backend(cx).settings.update_app(|s| {
@@ -383,13 +403,18 @@ fn overlay_panel_narrow_viewport_fits_without_overflow(cx: &mut TestAppContext) 
     let table = vcx
         .debug_bounds("overlay-shortcuts-table")
         .expect("overlay shortcuts table bounds");
-    for selector in [
+    let mut selectors = vec![
+        "overlay-open-with",
         "overlay-chord-screenshot",
-        "overlay-chord-clip",
         "overlay-chord-moment",
         "overlay-chord-volume",
         "overlay-vol-step-10",
-    ] {
+        "overlay-vol-indicator",
+    ];
+    if cfg!(target_os = "linux") {
+        selectors.push("overlay-chord-clip");
+    }
+    for selector in selectors {
         let bounds = vcx
             .debug_bounds(selector)
             .unwrap_or_else(|| panic!("missing bounds for {selector}"));

@@ -631,7 +631,7 @@
   "ui.time.minutes_ago": "há {count} min",
   "ui.time.yesterday": "ontem",
   "ui.tour.back": "Voltar",
-  "ui.tour.big_picture.body": "Modo de ecrã inteiro pensado para comando em TV ou portátil. Abra aqui ou prima Guide.",
+  "ui.tour.big_picture.body": "Modo de ecrã inteiro pensado para comando na TV ou consola portátil. Abra aqui ou use o atalho do comando.",
   "ui.tour.big_picture.title": "Do sofá",
   "ui.tour.done": "Concluído",
   "ui.tour.games.body": "Clique num jogo para abrir a sua página, ou com o botão direito para jogar, instalar e gerir coleções.",

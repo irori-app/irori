@@ -160,7 +160,6 @@ impl ButtonMapPanel {
             controllers,
             ControllerStripSpec {
                 id_prefix: "overview-controllers",
-                remap_profile_id: None,
                 footer: Some(prefs_footer),
             },
             Some(on_refresh),

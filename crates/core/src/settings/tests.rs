@@ -472,6 +472,14 @@ fn holding_a_button_opens_big_picture_after_a_second_by_default() {
     assert_eq!(json["bigPictureHoldMs"], 1000);
     let back: UiPrefs = serde_json::from_value(json).unwrap();
     assert_eq!(back.big_picture_hold_button, HoldButton::Off);
+    let guide_json = serde_json::to_value(UiPrefs {
+        big_picture_hold_button: HoldButton::Guide,
+        ..UiPrefs::default()
+    })
+    .unwrap();
+    assert_eq!(guide_json["bigPictureHoldButton"], "guide");
+    let back_guide: UiPrefs = serde_json::from_value(guide_json).unwrap();
+    assert_eq!(back_guide.big_picture_hold_button, HoldButton::Guide);
 }
 
 #[test]

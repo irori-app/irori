@@ -97,7 +97,7 @@ pub(crate) const CONTROLLER_TABS: &[SubTab] = &[
     SubTab {
         id: "overlay",
         label_key: "settings.subtab.controller.overlay",
-        icon: IconName::Layers,
+        icon: IconName::Keyboard,
     },
 ];
 

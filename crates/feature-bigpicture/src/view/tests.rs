@@ -2677,14 +2677,60 @@ fn ingame_switch_opens_menu_without_splash_and_guide_does_not_open_from_desktop(
     });
 
     // Leaving Big Picture to Desktop: Guide must NOT hijack into Big Picture
-    // (only Hold to open Big Picture opens it from Desktop).
+    // by default (`HoldButton::Start`), keeping Guide/Home free for Steam.
     cx.update(|cx| irori_ui::nav::navigate(irori_ui::Route::Library, cx));
     cx.update(|cx| gamepad::dispatch_input(gamepad::GamepadInput::Guide, cx));
     cx.read(|cx| {
         assert_eq!(
             irori_ui::nav::navigator(cx).read(cx).current(),
             &irori_ui::Route::Library,
-            "Guide/Home must remain free for Steam outside Big Picture"
+            "Guide/Home must remain free for Steam outside Big Picture by default"
+        );
+    });
+
+    // Opting into `HoldButton::Guide` opens Big Picture on a short Guide press
+    // while Irori's Desktop window is focused and no game is running.
+    cx.update_window(handle, |_, w, _| w.activate_window())
+        .unwrap();
+    cx.update(|cx| {
+        irori_ui::backend(cx).settings.update_app(|s| {
+            s.ui.big_picture_hold_button = irori_core::settings::HoldButton::Guide;
+        });
+    });
+    wait_for(cx, |cx| {
+        irori_ui::models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ui
+            .big_picture_hold_button
+            == irori_core::settings::HoldButton::Guide
+    });
+    cx.update(|cx| gamepad::dispatch_input(gamepad::GamepadInput::Guide, cx));
+    cx.read(|cx| {
+        assert_eq!(
+            irori_ui::nav::navigator(cx).read(cx).current(),
+            &irori_ui::Route::BigPicture,
+            "HoldButton::Guide must open Big Picture from a focused Desktop window"
+        );
+    });
+
+    // Even with `HoldButton::Guide`, Guide must not hijack while a game runs.
+    cx.update(|cx| {
+        irori_ui::nav::navigate(irori_ui::Route::Library, cx);
+        irori_ui::backend(cx)
+            .statuses
+            .set(&alpha, irori_core::StatusKind::Playing);
+    });
+    wait_for(cx, |cx| {
+        irori_ui::models(cx).statuses.read(cx).is_playing(&alpha)
+    });
+    cx.update(|cx| gamepad::dispatch_input(gamepad::GamepadInput::Guide, cx));
+    cx.read(|cx| {
+        assert_eq!(
+            irori_ui::nav::navigator(cx).read(cx).current(),
+            &irori_ui::Route::Library,
+            "HoldButton::Guide must not hijack Desktop mode while a game is running"
         );
     });
 }

@@ -349,7 +349,7 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
         "controller/overlay",
         SettingsSection::Controller,
         "settings.subtab.controller.overlay",
-        "shortcuts in-game overlay guide chord screenshot volume moment clip",
+        "shortcuts in-game overlay big picture open with hold start select guide chord switch screenshot volume indicator moment clip",
     );
     push(
         "backup/saves",

@@ -631,7 +631,7 @@
   "ui.time.minutes_ago": "vor {count} Min.",
   "ui.time.yesterday": "gestern",
   "ui.tour.back": "Zurück",
-  "ui.tour.big_picture.body": "Controller-orientierter Vollbildmodus für TV oder Handheld. Hier öffnen oder Guide-Taste drücken.",
+  "ui.tour.big_picture.body": "Controller-orientierter Vollbildmodus für TV oder Handheld. Hier öffnen oder über dein Controller-Kürzel starten.",
   "ui.tour.big_picture.title": "Vom Sofa aus",
   "ui.tour.done": "Fertig",
   "ui.tour.games.body": "Klicke auf ein Spiel für seine Seite oder per Rechtsklick zum Spielen, Installieren und für Sammlungen.",

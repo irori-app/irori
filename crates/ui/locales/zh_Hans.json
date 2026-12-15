@@ -631,7 +631,7 @@
   "ui.time.minutes_ago": "{count} 分钟前",
   "ui.time.yesterday": "昨天",
   "ui.tour.back": "上一步",
-  "ui.tour.big_picture.body": "面向电视与掌机的手柄优先全屏模式。在此打开或按下 Guide 键。",
+  "ui.tour.big_picture.body": "面向电视或掌机的手柄优先全屏模式。在此打开或使用手柄快捷键。",
   "ui.tour.big_picture.title": "在沙发上",
   "ui.tour.done": "完成",
   "ui.tour.games.body": "点击游戏打开详情页，或右键进行启动、安装和合集管理。",

@@ -1,6 +1,6 @@
 //! Registry specs for Big Picture settings (hosted under `General -> App`).
 
-use super::options::{BIG_PICTURE_HOLD, BIG_PICTURE_SCALE, IDLE_SCREEN, NAV_SOUNDS};
+use super::options::{BIG_PICTURE_SCALE, IDLE_SCREEN, NAV_SOUNDS};
 use super::types::{
     FieldKind::{Choice, Text, Toggle},
     FieldSection::General,
@@ -8,23 +8,6 @@ use super::types::{
 };
 
 pub(super) const FIELDS: &[FieldSpec] = &[
-    app(
-        "iroriUi.bigPictureHoldButton",
-        "settings.field.big_picture_hold_button.label",
-        General,
-        "settings.group.big_picture",
-        Choice(BIG_PICTURE_HOLD),
-    )
-    .tooltip("settings.field.big_picture_hold_button.tip")
-    .keywords(&[
-        "gamepad",
-        "controller",
-        "hold",
-        "start",
-        "select",
-        "console",
-        "big picture",
-    ]),
     app(
         "iroriUi.bigPictureScale",
         "settings.field.ui_big_picture_scale.label",

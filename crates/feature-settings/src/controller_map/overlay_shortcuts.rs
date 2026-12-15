@@ -1,9 +1,11 @@
-//! Reusable in-game overlay shortcut controls (Guide chord pickers, volume
-//! chord mode selector, and inline `2% / 5% / 10%` volume step pills) used by
-//! `Settings -> Controller -> Overlay`.
+//! Reusable Big Picture and in-game shortcut controls (Open Big Picture
+//! trigger picker, Guide chord pickers, volume chord mode selector, inline
+//! `2% / 5% / 10%` volume step pills, and inline volume indicator switch)
+//! used by `Settings -> Controller -> Shortcuts`.
 
 use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -11,13 +13,13 @@ use gpui_kit::{
 };
 use irori_bigpicture::gamepad::bindings::REBINDABLE;
 use irori_bigpicture::gamepad::{ControllerKind, PadButton};
-use irori_core::settings::{OverlayChordAction, OverlayPrefs, VolumeChordMode};
+use irori_core::settings::{HoldButton, OverlayChordAction, OverlayPrefs, VolumeChordMode};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::surface::hairline_color;
 
-use crate::widgets::CAPSULE_RADIUS;
+use crate::widgets::{CAPSULE_RADIUS, info_tip_icon};
 
 use super::{guide_label, render_button_badge, render_text_keycap};
 
@@ -25,6 +27,186 @@ const VOLUME_STEP_PRESETS: [u32; 3] = [2, 5, 10];
 
 pub(crate) fn save_overlay(cx: &mut App, update: impl FnOnce(&mut OverlayPrefs)) {
     backend(cx).settings.update_app(|s| update(&mut s.overlay));
+}
+
+fn save_open_big_picture(cx: &mut App, button: HoldButton) {
+    backend(cx)
+        .settings
+        .update_app(|s| s.ui.big_picture_hold_button = button);
+}
+
+pub(crate) fn open_big_picture_description(
+    current: HoldButton,
+    shown: ControllerKind,
+) -> SharedString {
+    match current {
+        HoldButton::Start => t_args(
+            "settings.overlay.open_with_desc_hold",
+            &[
+                ("button", shown.button_label(PadButton::Start)),
+                ("guide", guide_label(shown)),
+            ],
+        ),
+        HoldButton::Select => t_args(
+            "settings.overlay.open_with_desc_hold",
+            &[
+                ("button", shown.button_label(PadButton::Select)),
+                ("guide", guide_label(shown)),
+            ],
+        ),
+        HoldButton::Guide => t_args(
+            "settings.overlay.open_with_desc_guide",
+            &[("guide", guide_label(shown))],
+        ),
+        HoldButton::Off => t("settings.overlay.open_with_desc_off"),
+    }
+}
+
+pub(crate) fn render_open_big_picture_dropdown(
+    current: HoldButton,
+    shown: ControllerKind,
+    cx: &App,
+) -> AnyElement {
+    let (fg, muted_fg) = {
+        let theme = cx.theme();
+        (theme.foreground, theme.muted_foreground)
+    };
+    let start_label = shown.button_label(PadButton::Start);
+    let select_label = shown.button_label(PadButton::Select);
+    let guide_name = guide_label(shown);
+
+    let content = match current {
+        HoldButton::Start => h_flex()
+            .items_center()
+            .gap_1()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted_fg)
+                    .child(t("settings.overlay.trigger_hold")),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .font_medium()
+                    .text_color(fg)
+                    .child(start_label),
+            )
+            .into_any_element(),
+        HoldButton::Select => h_flex()
+            .items_center()
+            .gap_1()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted_fg)
+                    .child(t("settings.overlay.trigger_hold")),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .font_medium()
+                    .text_color(fg)
+                    .child(select_label),
+            )
+            .into_any_element(),
+        HoldButton::Guide => h_flex()
+            .items_center()
+            .gap_1()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted_fg)
+                    .child(t("settings.overlay.trigger_press")),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .font_medium()
+                    .text_color(fg)
+                    .child(guide_name),
+            )
+            .into_any_element(),
+        HoldButton::Off => div()
+            .text_xs()
+            .text_color(muted_fg)
+            .child(t("settings.controller_map.overview.off"))
+            .into_any_element(),
+    };
+
+    let hold_start_menu = t_args(
+        "settings.overlay.open_with_hold_option",
+        &[("button", start_label)],
+    );
+    let hold_select_menu = t_args(
+        "settings.overlay.open_with_hold_option",
+        &[("button", select_label)],
+    );
+    let press_guide_menu = t_args(
+        "settings.overlay.open_with_press_option",
+        &[("button", guide_name)],
+    );
+
+    Button::new("overlay-open-with")
+        .debug_selector(|| "overlay-open-with".into())
+        .w_full()
+        .outline()
+        .small()
+        .rounded(CAPSULE_RADIUS)
+        .dropdown_caret(true)
+        .child(content)
+        .dropdown_menu(move |menu, _, _| {
+            menu.item(
+                PopupMenuItem::new(hold_start_menu.clone())
+                    .checked(current == HoldButton::Start)
+                    .on_click(|_, _, cx| save_open_big_picture(cx, HoldButton::Start)),
+            )
+            .item(
+                PopupMenuItem::new(hold_select_menu.clone())
+                    .checked(current == HoldButton::Select)
+                    .on_click(|_, _, cx| save_open_big_picture(cx, HoldButton::Select)),
+            )
+            .item(
+                PopupMenuItem::new(press_guide_menu.clone())
+                    .checked(current == HoldButton::Guide)
+                    .on_click(|_, _, cx| save_open_big_picture(cx, HoldButton::Guide)),
+            )
+            .item(
+                PopupMenuItem::new(t("settings.controller_map.overview.off"))
+                    .checked(current == HoldButton::Off)
+                    .on_click(|_, _, cx| save_open_big_picture(cx, HoldButton::Off)),
+            )
+        })
+        .into_any_element()
+}
+
+pub(crate) fn render_volume_indicator_toggle(enabled: bool, cx: &App) -> AnyElement {
+    let muted_fg = cx.theme().muted_foreground;
+    h_flex()
+        .debug_selector(|| "overlay-vol-indicator".into())
+        .items_center()
+        .gap_1p5()
+        .child(
+            div()
+                .text_xs()
+                .text_color(muted_fg)
+                .child(t("settings.field.overlay_level_notice.label")),
+        )
+        .child(info_tip_icon(
+            "overlay-vol-osd",
+            t("settings.field.overlay_level_notice.help"),
+            cx,
+        ))
+        .child(
+            Switch::new("overlay-vol-indicator-switch")
+                .small()
+                .checked(enabled)
+                .on_click(|checked: &bool, _, cx| {
+                    let next = *checked;
+                    save_overlay(cx, |o| o.level_notice = next);
+                }),
+        )
+        .into_any_element()
 }
 
 pub(crate) fn chord_action_label(action: OverlayChordAction) -> SharedString {
@@ -99,6 +281,7 @@ pub(crate) fn render_single_chord_dropdown(
     let current_id = current_btn.map(PadButton::id);
     Button::new(id)
         .debug_selector(move || id.to_owned())
+        .w_full()
         .outline()
         .small()
         .rounded(CAPSULE_RADIUS)
@@ -159,6 +342,7 @@ pub(crate) fn render_volume_chord_dropdown(
 
     Button::new("overlay-chord-volume")
         .debug_selector(|| "overlay-chord-volume".into())
+        .w_full()
         .outline()
         .small()
         .rounded(CAPSULE_RADIUS)

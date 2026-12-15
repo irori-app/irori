@@ -631,7 +631,7 @@
   "ui.time.minutes_ago": "för {count} min sedan",
   "ui.time.yesterday": "i går",
   "ui.tour.back": "Tillbaka",
-  "ui.tour.big_picture.body": "Helskärmsläge för handkontroll på TV eller handhållen enhet. Öppna här eller tryck på Guide.",
+  "ui.tour.big_picture.body": "Helskärmsläge byggt för handkontroll på TV eller handhållen enhet. Öppna här eller använd handkontrollens genväg.",
   "ui.tour.big_picture.title": "Från soffan",
   "ui.tour.done": "Klar",
   "ui.tour.games.body": "Klicka på ett spel för dess sida, eller högerklicka för att spela, installera och hantera samlingar.",
