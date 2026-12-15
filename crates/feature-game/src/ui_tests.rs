@@ -1352,3 +1352,133 @@ fn viewer_mode_hides_hero_primary_and_keeps_rating(cx: &mut TestAppContext) {
     );
     cx.update(|cx| crate::ops::set_rating(&id, None, cx));
 }
+
+#[gpui_kit::test]
+fn focus_install_setup_updates_after_sideload_executable_directory_change(cx: &mut TestAppContext) {
+    use irori_sideload::{SideloadApp, SideloadPlatform, SideloadStore};
+    use irori_ui::hooks::GamePanel;
+
+    cx.executor().allow_parking();
+    let _ = test_root();
+
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let old_dir = tmp.path().join("old-game-dir");
+    let new_dir = tmp.path().join("new-game-dir");
+    std::fs::create_dir_all(&old_dir).expect("old dir");
+    std::fs::create_dir_all(&new_dir).expect("new dir");
+    let old_exe = old_dir.join("game.exe");
+    let new_exe = new_dir.join("game.exe");
+    std::fs::write(&old_exe, vec![0u8; 1024]).expect("write old exe");
+    std::fs::write(&new_exe, vec![0u8; 8192]).expect("write new exe");
+
+    let cfg_dir = tmp.path().join("sideload-cfg");
+    let store_slot: Arc<OnceLock<Arc<SideloadStore>>> = Arc::new(OnceLock::new());
+    let slot_for_init = store_slot.clone();
+    let b = Backend::start_for_tests(move |bus, settings| {
+        let store = SideloadStore::with_config_dir(bus, settings, cfg_dir.clone());
+        let _ = slot_for_init.set(store.clone());
+        vec![store as DynStore]
+    })
+    .expect("backend");
+    let store = store_slot.get().expect("sideload store").clone();
+
+    let id = b
+        .runtime()
+        .block_on(store.add_app(SideloadApp {
+            title: "Focus Moved Game".into(),
+            executable: Some(old_exe),
+            platform: SideloadPlatform::Windows,
+            install_folder: Some(old_dir.clone()),
+            ..Default::default()
+        }))
+        .expect("add sideload app");
+
+    for _ in 0..100 {
+        if b.library().get(&id).is_some() {
+            break;
+        }
+        settle();
+    }
+
+    let shared = b.clone();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(shared, cx);
+        crate::init(cx);
+        crate::install_hooks(
+            crate::GameHooks::new().with_compatibility(Arc::new(move |_, _| {
+                gpui_kit::Task::ready(Ok(crate::CompatibilityInfo::default()))
+            })),
+            cx,
+        );
+    });
+
+    let focus_id = id.clone();
+    let (handle, page) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| GamePage::embedded(focus_id, GamePanel::Focus, window, cx))
+        })
+        .expect("open window")
+    });
+    let pump = |cx: &mut TestAppContext| {
+        settle();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .expect("draw");
+    };
+    for _ in 0..20 {
+        pump(cx);
+        if cx.read(|cx| page.read(cx).measured_size_for_test().is_some()) {
+            break;
+        }
+    }
+    assert_eq!(
+        cx.read(|cx| page.read(cx).install_path_for_test()),
+        Some(old_dir)
+    );
+    let initial_size = cx
+        .read(|cx| page.read(cx).measured_size_for_test())
+        .expect("initial measured size");
+    assert!(
+        (1024..8192).contains(&initial_size),
+        "expected initial size near 1024 bytes, got {initial_size}"
+    );
+
+    // Edit only `executable` to point at `new_dir/game.exe` (as in issue #773).
+    let mut edited = store.app(&id.app_name).expect("stored app");
+    edited.executable = Some(new_exe);
+    b.runtime()
+        .block_on(store.edit_app(&id.app_name, edited))
+        .expect("edit app");
+
+    for _ in 0..40 {
+        pump(cx);
+        let path_ok = cx.read(|cx| page.read(cx).install_path_for_test()) == Some(new_dir.clone());
+        let size_ok = cx
+            .read(|cx| page.read(cx).measured_size_for_test())
+            .is_some_and(|s| s >= 8192);
+        if path_ok && size_ok {
+            break;
+        }
+    }
+
+    assert_eq!(
+        cx.read(|cx| page.read(cx).install_path_for_test()),
+        Some(new_dir),
+        "Focus layout GamePage must register the new install directory"
+    );
+    let updated_size = cx
+        .read(|cx| page.read(cx).measured_size_for_test())
+        .expect("recomputed measured size");
+    assert!(
+        updated_size >= 8192,
+        "Installation & setup size badge must re-measure the new folder (got {updated_size})"
+    );
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("game-install-setup").is_some());
+    assert!(vcx.debug_bounds("game-setup-paths").is_some());
+}

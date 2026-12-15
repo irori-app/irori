@@ -18,6 +18,43 @@ use super::overlay::{self, EosOverlayPanel};
 use crate::ops;
 
 impl GamePage {
+    /// Refresh install-derived state (disk size, availability, shortcuts,
+    /// redistributables, launch options) when `is_installed` flips or when an
+    /// installed game's install path or executable changes.
+    pub(super) fn sync_install_state(
+        &mut self,
+        previous: Option<&GameInfo>,
+        first: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let installed = self.game.as_ref().is_some_and(|g| g.is_installed);
+        let location_changed = match (previous, self.game.as_deref()) {
+            (Some(a), Some(b)) => {
+                a.install.as_ref().map(|i| (&i.install_path, &i.executable))
+                    != b.install.as_ref().map(|i| (&i.install_path, &i.executable))
+            }
+            _ => false,
+        };
+        if installed != self.was_installed || (installed && location_changed && !first) {
+            self.was_installed = installed;
+            if location_changed {
+                self.measured_size = None;
+            }
+            self.load_install_state(window, cx);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn install_path_for_test(&self) -> Option<std::path::PathBuf> {
+        self.game.as_ref().and_then(|g| g.install_path())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn measured_size_for_test(&self) -> Option<u64> {
+        self.measured_size
+    }
+
     /// Data that depends on the game being installed.
     pub(super) fn load_install_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(game) = self.game.clone() else {

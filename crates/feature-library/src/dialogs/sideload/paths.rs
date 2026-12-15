@@ -18,6 +18,45 @@ use super::helpers::{InstallerState, title_from_executable};
 use super::openers::new_app_prefix;
 
 impl SideloadDialog {
+    /// Keep an untouched `install_folder` aligned when the user moves
+    /// `executable` to another directory in the edit dialog.
+    pub(super) fn sync_install_folder_for_executable(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.initial_install_folder.is_none() {
+            return;
+        }
+        let current_folder = text(&self.install_folder, cx);
+        if current_folder != self.last_synced_install_folder {
+            return;
+        }
+        let raw_exe = text(&self.executable, cx);
+        if raw_exe.is_empty() {
+            return;
+        }
+        let expanded = irori_core::paths::expand_home(&raw_exe);
+        if !expanded.is_absolute() || expanded.file_name().is_none() {
+            return;
+        }
+        let next = irori_sideload::reconcile_install_folder(
+            self.initial_executable.as_deref(),
+            Some(&expanded),
+            self.initial_install_folder.as_deref(),
+            self.launch_link.is_some(),
+        );
+        let next_text = next
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if next_text != current_folder {
+            self.last_synced_install_folder = next_text.clone();
+            self.install_folder
+                .update(cx, |s, cx| s.set_value(next_text, window, cx));
+        }
+    }
+
     pub(super) fn sync_new_app_prefix(
         &self,
         state: &Entity<InputState>,
@@ -128,6 +167,7 @@ impl SideloadDialog {
                         this.installer = InstallerState::Idle;
                     }
                     this.prefix_found_exe = None;
+                    this.sync_install_folder_for_executable(window, cx);
                     this.schedule_rom_detection(window, cx);
                 }
                 this.error = None;

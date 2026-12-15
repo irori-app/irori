@@ -310,3 +310,95 @@ fn stored_app_roundtrips_through_game_info_and_extras() {
         assert_eq!(recovered, original);
     }
 }
+
+#[test]
+fn reconcile_install_folder_tracks_executable_directory_changes() {
+    let old_flat = PathBuf::from(absolute("/games/OldGame"));
+    let old_flat_exe = old_flat.join("game.exe");
+    let new_flat = PathBuf::from(absolute("/moved/NewGame"));
+    let new_flat_exe = new_flat.join("game.exe");
+
+    // Flat move clears redundant explicit `install_folder` so `install_dir()` follows `new_exe`.
+    assert_eq!(
+        reconcile_install_folder(
+            Some(&old_flat_exe),
+            Some(&new_flat_exe),
+            Some(&old_flat),
+            false
+        ),
+        None
+    );
+
+    // `keep_explicit = true` (e.g. launch_link apps) sets the new folder explicitly.
+    assert_eq!(
+        reconcile_install_folder(
+            Some(&old_flat_exe),
+            Some(&new_flat_exe),
+            Some(&old_flat),
+            true
+        ),
+        Some(new_flat.clone())
+    );
+
+    // Changing to another executable inside the same install folder keeps `old_install_folder`.
+    let inside_sub = old_flat.join("bin/launcher.exe");
+    assert_eq!(
+        reconcile_install_folder(
+            Some(&old_flat_exe),
+            Some(&inside_sub),
+            Some(&old_flat),
+            false
+        ),
+        Some(old_flat.clone())
+    );
+
+    // Sibling folder with shared prefix name (`OldGame2` vs `OldGame`) is NOT inside `OldGame`.
+    let sibling_exe = PathBuf::from(absolute("/games/OldGame2/game.exe"));
+    assert_eq!(
+        reconcile_install_folder(
+            Some(&old_flat_exe),
+            Some(&sibling_exe),
+            Some(&old_flat),
+            false
+        ),
+        None
+    );
+
+    // Nested executable preserves relative subfolder when re-rooting.
+    let old_root = PathBuf::from(absolute("/games/UnrealOld"));
+    let old_nested = old_root.join("Binaries/Win64/Game.exe");
+    let new_root = PathBuf::from(absolute("/drive2/UnrealNew"));
+    let new_nested = new_root.join("Binaries/Win64/GameDX12.exe");
+    assert_eq!(
+        reconcile_install_folder(Some(&old_nested), Some(&new_nested), Some(&old_root), false),
+        Some(new_root)
+    );
+
+    // Never collapses `install_folder` to a bare filesystem/drive root.
+    let shallow_nested = PathBuf::from(absolute("/Binaries/Win64/Game.exe"));
+    assert_eq!(
+        reconcile_install_folder(
+            Some(&old_nested),
+            Some(&shallow_nested),
+            Some(&old_root),
+            false
+        ),
+        None
+    );
+
+    // When no explicit `install_folder` was set, stay `None`.
+    assert_eq!(
+        reconcile_install_folder(Some(&old_flat_exe), Some(&new_flat_exe), None, false),
+        None
+    );
+
+    // On Windows, case differences inside the same folder still count as inside.
+    if cfg!(windows) {
+        let upper = PathBuf::from(r"C:\Games\OldGame");
+        let lower_exe = PathBuf::from(r"c:/games/oldgame/bin/other.exe");
+        assert_eq!(
+            reconcile_install_folder(Some(&old_flat_exe), Some(&lower_exe), Some(&upper), false),
+            Some(upper)
+        );
+    }
+}
