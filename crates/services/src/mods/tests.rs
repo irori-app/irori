@@ -113,20 +113,33 @@ fn fomod_target_prefix_falls_back_to_layout_rules_for_non_bethesda_games() {
     touch(&bethesda, "Data/Skyrim.esm");
     let bethesda_built = tmp.path().join("skyrim_built");
     touch(&bethesda_built, "custom/file.ini");
-    assert_eq!(fomod_target_prefix(&bethesda_built, &bethesda), "Data");
+    assert_eq!(fomod_target_prefix(&bethesda_built, &bethesda, &[]), "Data");
 
     let tsushima = tmp.path().join("tsushima");
     touch(&tsushima, "cache_pc/psarc/base.psarc");
     let loose_built = tmp.path().join("tsushima_loose");
     touch(&loose_built, "gapack_bitmaps_z_Colorful_maps.psarc");
     assert_eq!(
-        fomod_target_prefix(&loose_built, &tsushima),
+        fomod_target_prefix(&loose_built, &tsushima, &[]),
         "cache_pc/psarc"
     );
 
     let mirrored_built = tmp.path().join("tsushima_mirrored");
     touch(&mirrored_built, "cache_pc/psarc/mod.psarc");
-    assert_eq!(fomod_target_prefix(&mirrored_built, &tsushima), "");
+    assert_eq!(fomod_target_prefix(&mirrored_built, &tsushima, &[]), "");
+
+    let unity = tmp.path().join("unity");
+    touch(&unity, "Game.exe");
+    let plugin_built = tmp.path().join("unity_plugin");
+    touch(&plugin_built, "plugins/AlwaysCompass.dll");
+    let installed_mods = vec![
+        "BepInEx/core/BepInEx.dll".to_string(),
+        "BepInEx/plugins/Other.dll".to_string(),
+    ];
+    assert_eq!(
+        fomod_target_prefix(&plugin_built, &unity, &installed_mods),
+        "BepInEx"
+    );
 }
 
 #[test]
@@ -146,4 +159,55 @@ fn effective_mod_files_excludes_disabled_paths_case_insensitively() {
         |_| false,
     );
     assert!(conflicts.is_empty());
+}
+
+#[test]
+fn enabled_mod_paths_omits_replaced_disabled_and_excluded_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = ModLibrary::new(tmp.path().join("mods"));
+    let app = irori_core::AppSettings::default();
+    let mut list = ModList::default();
+
+    let add_mod = |lib: &ModLibrary, list: &mut ModList, name: &str, files: &[&str]| -> String {
+        let staging = lib.staging().unwrap();
+        let tree = staging.path().join("tree");
+        for rel in files {
+            let p = tree.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"x").unwrap();
+        }
+        lib.add(
+            list,
+            &tree,
+            new_entry(
+                name.into(),
+                None,
+                ModSource::Archive {
+                    file_name: format!("{name}.zip"),
+                },
+            ),
+            None,
+            &app,
+        )
+        .unwrap()
+    };
+
+    let loader_id = add_mod(
+        &lib,
+        &mut list,
+        "BepInExPack",
+        &["BepInEx/core/BepInEx.dll", "winhttp.dll"],
+    );
+    let old_flat_id = add_mod(&lib, &mut list, "AlwaysCompass", &["AlwaysCompass.dll"]);
+    let disabled_id = add_mod(&lib, &mut list, "DisabledMod", &["Other/mod.dll"]);
+    list.mods
+        .iter_mut()
+        .find(|m| m.id == disabled_id)
+        .unwrap()
+        .enabled = false;
+    list.disabled_files
+        .insert(loader_id, vec!["winhttp.dll".to_string()]);
+
+    let paths = enabled_mod_paths(&lib, &list, Some(&old_flat_id));
+    assert_eq!(paths, vec!["BepInEx/core/BepInEx.dll"]);
 }
