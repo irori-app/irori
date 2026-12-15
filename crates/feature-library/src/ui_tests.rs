@@ -1172,6 +1172,97 @@ fn editing_an_app_keeps_and_changes_its_description(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn editing_sideload_executable_reconciles_install_folder_live_and_on_save(cx: &mut TestAppContext) {
+    struct TempDirGuard(std::path::PathBuf);
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let backend = start(cx);
+    let root =
+        std::env::temp_dir().join(format!("irori-sideload-edit-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let tmp = TempDirGuard(root.clone());
+    let old_dir = tmp.0.join("old-dir");
+    let new_dir = tmp.0.join("new-dir");
+    let custom_dir = tmp.0.join("custom-dir");
+    std::fs::create_dir_all(&old_dir).expect("create old dir");
+    std::fs::create_dir_all(&new_dir).expect("create new dir");
+    std::fs::create_dir_all(&custom_dir).expect("create custom dir");
+    let old_exe = old_dir.join("game.exe");
+    let new_exe = new_dir.join("game.exe");
+    std::fs::write(&old_exe, b"MZ").expect("write old exe");
+    std::fs::write(&new_exe, b"MZ").expect("write new exe");
+
+    let settings = backend.settings.clone();
+    let store = SideloadStore::with_config_dir(
+        backend.bus.clone(),
+        Arc::new(move || settings.app()),
+        tmp.0.join("sideload-config"),
+    );
+    backend.runtime().block_on(store.init()).expect("init");
+    cx.update(|cx| crate::install_sideload_store(store.clone(), cx));
+
+    let id = backend
+        .runtime()
+        .block_on(store.add_app(SideloadApp {
+            title: "Moved App".into(),
+            executable: Some(old_exe.clone()),
+            platform: SideloadPlatform::Windows,
+            install_folder: Some(old_dir.clone()),
+            ..Default::default()
+        }))
+        .expect("app added");
+
+    let app_name = id.app_name.to_string();
+    let (window, dialog) = cx
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| SideloadDialog::with_app(Some(app_name), None, window, cx))
+            })
+        })
+        .expect("window opens");
+    cx.run_until_parked();
+
+    // Moving executable via Browse to a new folder clears stale `install_folder` live in the form.
+    cx.update_window(window, |_, window, cx| {
+        dialog.update(cx, |d, cx| {
+            d.browse_executable_for_test(new_exe.clone(), window, cx);
+        });
+    })
+    .expect("browse executable");
+    cx.run_until_parked();
+
+    let collected = cx.read(|cx| dialog.read(cx).collect(cx));
+    assert_eq!(collected.executable.as_deref(), Some(new_exe.as_path()));
+    assert_eq!(collected.install_folder, None);
+    assert_eq!(collected.install_dir(), Some(new_dir.clone()));
+
+    // Manually choosing an explicit `install_folder` via Browse stops auto-syncing on further exe edits.
+    cx.update_window(window, |_, window, cx| {
+        dialog.update(cx, |d, cx| {
+            d.browse_install_folder_for_test(custom_dir.clone(), window, cx);
+        });
+    })
+    .expect("browse custom install folder");
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        dialog.update(cx, |d, cx| {
+            d.browse_executable_for_test(old_exe.clone(), window, cx);
+        });
+    })
+    .expect("browse executable after custom folder");
+    cx.run_until_parked();
+    let with_custom = cx.read(|cx| dialog.read(cx).collect(cx));
+    assert_eq!(
+        with_custom.install_folder.as_deref(),
+        Some(custom_dir.as_path())
+    );
+}
+
+#[gpui_kit::test]
 fn a_dropped_file_opens_add_game_filled_in(cx: &mut TestAppContext) {
     let _backend = start(cx);
     let prefill = SideloadApp {

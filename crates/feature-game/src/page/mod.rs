@@ -658,7 +658,7 @@ impl GamePage {
             (Some(a), Some(b)) => a.title != b.title,
             _ => false,
         };
-        self.game = next;
+        let previous = std::mem::replace(&mut self.game, next);
         let link = self
             .game
             .as_ref()
@@ -687,11 +687,7 @@ impl GamePage {
                 }
             }
         }
-        let installed = self.game.as_ref().is_some_and(|g| g.is_installed);
-        if installed != self.was_installed {
-            self.was_installed = installed;
-            self.load_install_state(window, cx);
-        }
+        self.sync_install_state(previous.as_deref(), first, window, cx);
         cx.notify();
     }
 

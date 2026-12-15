@@ -532,3 +532,113 @@ async fn renaming_windows_app_preserves_prefix_when_volume_unmounted() {
         Some("Freelancer (2003)")
     );
 }
+
+#[tokio::test]
+async fn editing_executable_directory_reconciles_stale_install_folder() {
+    let f = fixture();
+    f.store.init().await.unwrap();
+
+    // 1. Flat folder game added with explicit `install_folder` (e.g. via folder scan / installer).
+    let old_dir = f.root.join("old-location");
+    let old_exe = old_dir.join("game.exe");
+    touch(&old_exe);
+    let id = f
+        .store
+        .add_app(SideloadApp {
+            title: "Moved Game".into(),
+            executable: Some(old_exe),
+            platform: SideloadPlatform::Windows,
+            install_folder: Some(old_dir.clone()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        f.store.game(&id.app_name).unwrap().install_path(),
+        Some(old_dir.clone())
+    );
+
+    // Changing only `executable` to a new directory must update `install_path` instead of
+    // leaving the stale `old_dir` in `GameInfo` (issue #773).
+    let new_dir = f.root.join("new-location");
+    let new_exe = new_dir.join("game.exe");
+    touch(&new_exe);
+    let mut edited = f.store.app(&id.app_name).unwrap();
+    edited.executable = Some(new_exe.clone());
+    f.store.edit_app(&id.app_name, edited).await.unwrap();
+    let updated_game = f.store.game(&id.app_name).unwrap();
+    assert_eq!(updated_game.install_path(), Some(new_dir.clone()));
+    assert_eq!(
+        updated_game.install.as_ref().unwrap().executable,
+        new_exe.to_string_lossy()
+    );
+    assert_eq!(f.store.app(&id.app_name).unwrap().install_folder, None);
+
+    // 2. Nested executable (`old_root/Binaries/Win64/Game.exe`) with `install_folder = old_root`:
+    // moving to `new_root/Binaries/Win64/Game.exe` re-roots `install_folder` to `new_root`.
+    let old_root = f.root.join("unreal-old");
+    let old_nested = old_root.join("Binaries/Win64/Game.exe");
+    touch(&old_nested);
+    let nested_id = f
+        .store
+        .add_app(SideloadApp {
+            title: "Nested Game".into(),
+            executable: Some(old_nested),
+            platform: SideloadPlatform::Windows,
+            install_folder: Some(old_root.clone()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let new_root = f.root.join("unreal-new");
+    let new_nested = new_root.join("Binaries/Win64/Game.exe");
+    touch(&new_nested);
+    let mut edited_nested = f.store.app(&nested_id.app_name).unwrap();
+    edited_nested.executable = Some(new_nested);
+    f.store
+        .edit_app(&nested_id.app_name, edited_nested)
+        .await
+        .unwrap();
+    assert_eq!(
+        f.store.game(&nested_id.app_name).unwrap().install_path(),
+        Some(new_root.clone())
+    );
+    assert_eq!(
+        f.store.app(&nested_id.app_name).unwrap().install_folder,
+        Some(new_root.clone())
+    );
+
+    // 3. Picking another executable inside the SAME `install_folder` keeps `install_folder`.
+    let alt_nested = new_root.join("Binaries/Win64/GameDX12.exe");
+    touch(&alt_nested);
+    let mut edited_same = f.store.app(&nested_id.app_name).unwrap();
+    edited_same.executable = Some(alt_nested);
+    f.store
+        .edit_app(&nested_id.app_name, edited_same)
+        .await
+        .unwrap();
+    assert_eq!(
+        f.store.app(&nested_id.app_name).unwrap().install_folder,
+        Some(new_root.clone())
+    );
+
+    // 4. Explicitly changing `install_folder` alongside `executable` respects the caller's choice.
+    let custom_root = f.root.join("custom-root");
+    let custom_exe = f.root.join("elsewhere/run.exe");
+    touch(&custom_exe);
+    let mut edited_explicit = f.store.app(&nested_id.app_name).unwrap();
+    edited_explicit.executable = Some(custom_exe);
+    edited_explicit.install_folder = Some(custom_root.clone());
+    f.store
+        .edit_app(&nested_id.app_name, edited_explicit)
+        .await
+        .unwrap();
+    assert_eq!(
+        f.store.app(&nested_id.app_name).unwrap().install_folder,
+        Some(custom_root.clone())
+    );
+    assert_eq!(
+        f.store.game(&nested_id.app_name).unwrap().install_path(),
+        Some(custom_root)
+    );
+}

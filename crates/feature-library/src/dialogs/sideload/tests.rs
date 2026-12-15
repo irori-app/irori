@@ -84,6 +84,34 @@ impl SideloadDialog {
         cx.notify();
     }
 
+    pub(crate) fn browse_executable_for_test(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.finish_browse(
+            |d| &d.executable,
+            std::future::ready(Some(path)),
+            window,
+            cx,
+        );
+    }
+
+    pub(crate) fn browse_install_folder_for_test(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.finish_browse(
+            |d| &d.install_folder,
+            std::future::ready(Some(path)),
+            window,
+            cx,
+        );
+    }
+
     pub(crate) fn save_for_test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.save(window, cx);
     }

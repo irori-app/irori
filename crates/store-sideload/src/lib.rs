@@ -41,7 +41,7 @@ use irori_core::{
 use parking_lot::{Mutex, RwLock};
 
 use app::{AppExtras, LIBRARY_VERSION, LibraryFile, StoredApp, generate_app_name};
-pub use app::{SideloadApp, SideloadPlatform};
+pub use app::{SideloadApp, SideloadPlatform, reconcile_install_folder};
 
 /// How long availability checks wait for a slow or unresponsive filesystem
 /// (e.g. a disconnected network share) before reporting the app unavailable.
@@ -217,7 +217,7 @@ impl SideloadStore {
 
     /// Replace an app's details, keeping its id.
     pub async fn edit_app(&self, app_name: &str, app: SideloadApp) -> Result<()> {
-        let app = app.normalized()?;
+        let mut app = app.normalized()?;
         let _write = self.write_lock.lock().await;
         let mut apps = self.state.read().all_stored();
         let entry = apps
@@ -225,9 +225,26 @@ impl SideloadStore {
             .find(|a| a.app_name == app_name)
             .with_context(|| format!("{app_name} is not in the library"))?;
         if let Some(exe) = &app.executable
-            && entry.app.executable.as_ref() != Some(exe)
+            && !app::paths_equal_opt(entry.app.executable.as_deref(), Some(exe.as_path()))
         {
             ensure_file(exe).await?;
+        }
+        // When the executable moved outside the previously stored install folder
+        // without the caller explicitly changing `install_folder`, keep
+        // `install_folder` consistent with the new executable location.
+        if !app::paths_equal_opt(entry.app.executable.as_deref(), app.executable.as_deref())
+            && app::paths_equal_opt(
+                entry.app.install_folder.as_deref(),
+                app.install_folder.as_deref(),
+            )
+            && entry.app.install_folder.is_some()
+        {
+            app.install_folder = reconcile_install_folder(
+                entry.app.executable.as_deref(),
+                app.executable.as_deref(),
+                entry.app.install_folder.as_deref(),
+                app.launch_link.is_some(),
+            );
         }
         if entry.prefix_name.is_none()
             && entry.app.platform == SideloadPlatform::Windows
@@ -963,8 +980,18 @@ impl Store for SideloadStore {
             .iter_mut()
             .find(|a| a.app_name == app_name)
             .with_context(|| format!("{app_name} is not in the library"))?;
+        let old_exe = entry.app.executable.clone();
+        let old_install = entry.app.install_folder.clone();
         entry.app.executable = Some(resolved.0);
         entry.app.platform = resolved.1;
+        if old_install.is_some() {
+            entry.app.install_folder = reconcile_install_folder(
+                old_exe.as_deref(),
+                entry.app.executable.as_deref(),
+                old_install.as_deref(),
+                entry.app.launch_link.is_some(),
+            );
+        }
         self.commit(apps).await
     }
 

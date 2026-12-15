@@ -112,6 +112,12 @@ pub struct SideloadDialog {
     /// program.
     command: Entity<InputState>,
     install_folder: Entity<InputState>,
+    /// Initial paths when the dialog opened, used to reconcile `install_folder`
+    /// if the user moves `executable` without editing `install_folder` directly.
+    initial_executable: Option<PathBuf>,
+    initial_install_folder: Option<PathBuf>,
+    /// Value last written to `install_folder` by opening or auto-syncing.
+    last_synced_install_folder: String,
     url: Entity<InputState>,
     user_agent: Entity<InputState>,
     cover: Entity<InputState>,
@@ -283,9 +289,12 @@ impl SideloadDialog {
             t("library.sideload.placeholder.command"),
             existing.command.clone().unwrap_or_default(),
         );
+        let initial_executable = existing.executable.clone();
+        let initial_install_folder = existing.install_folder.clone();
+        let initial_install_folder_text = path_text(&existing.install_folder);
         let install_folder = input(
             t("library.sideload.placeholder.install_folder"),
-            path_text(&existing.install_folder),
+            initial_install_folder_text.clone(),
         );
         let url = input(
             "https://example.com/game".into(),
@@ -406,6 +415,7 @@ impl SideloadDialog {
                 |this, _, event, window, cx| match event {
                     InputEvent::Change => {
                         this.error = None;
+                        this.sync_install_folder_for_executable(window, cx);
                         this.schedule_rom_detection(window, cx);
                         cx.notify();
                     }
@@ -452,6 +462,9 @@ impl SideloadDialog {
             had_env_override,
             command,
             install_folder,
+            initial_executable,
+            initial_install_folder,
+            last_synced_install_folder: initial_install_folder_text,
             url,
             user_agent,
             cover,
