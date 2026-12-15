@@ -28,10 +28,12 @@ fn filters_scope_tabs_price_caps_dlc_and_sorts() {
     );
     dlc.is_dlc = true;
     let mut hades = deal("Hades", DealStore::Steam, "-70%", "7.49");
+    hades.steam_app_id = Some("1145360".into());
     hades.is_historical_low = true;
     hades.steam_review_pct = Some(98);
     hades.steam_review_count = Some(240_000);
     let mut humble = deal("Unrelated Game", DealStore::Humble, "-90%", "1.99");
+    humble.steam_app_id = Some("999999".into());
     humble.steam_review_pct = Some(100);
     humble.steam_review_count = Some(3);
     let pricey = deal("Witchery", DealStore::Gog, "-10%", "29.00");
@@ -39,8 +41,12 @@ fn filters_scope_tabs_price_caps_dlc_and_sorts() {
     let products = vec![dlc, hades, humble, pricey];
     let owned: HashSet<String> = ["Hades"].into_iter().map(sort_key).collect();
     let resolved = HashMap::new();
-    let protondb = HashMap::new();
-    let steam_deck = HashMap::new();
+    let protondb: HashMap<String, ProtonDbTier> = [
+        ("1145360".into(), ProtonDbTier::Platinum),
+        ("999999".into(), ProtonDbTier::Silver),
+    ]
+    .into_iter()
+    .collect();
     let hidden: Vec<String> = Vec::new();
     let selected_empty: HashSet<String> = HashSet::new();
     let wishlist: Vec<WishlistEntry> = Vec::new();
@@ -57,14 +63,13 @@ fn filters_scope_tabs_price_caps_dlc_and_sorts() {
         global_search_active: false,
         hide_owned: false,
         base_only: false,
-        deck_only: false,
+        proton_only: false,
         max_price_major: None,
         region: us,
         owned: &owned,
         wishlist: &wishlist,
         resolved_steam_ids: &resolved,
         protondb: &protondb,
-        steam_deck: &steam_deck,
     };
 
     // Discount puts -90% first.
@@ -118,6 +123,11 @@ fn filters_scope_tabs_price_caps_dlc_and_sorts() {
         ),
         vec![2, 0, 1]
     );
+    // HighestPrice puts the $29.00 item first.
+    assert_eq!(
+        filter_and_sort_deals(&products, &base(DealSort::HighestPrice)),
+        vec![3, 1, 0, 2]
+    );
     // TopRated uses Bayesian score: Hades (98%, 240k reviews) beats 100% with 3 reviews.
     assert_eq!(
         filter_and_sort_deals(&products, &base(DealSort::TopRated)),
@@ -134,6 +144,17 @@ fn filters_scope_tabs_price_caps_dlc_and_sorts() {
             },
         ),
         vec![2, 3]
+    );
+    // ProtonDB Gold+ keeps Platinum (Hades) and drops Silver / unknown games.
+    assert_eq!(
+        filter_and_sort_deals(
+            &products,
+            &DealQuery {
+                proton_only: true,
+                ..base(DealSort::Featured)
+            },
+        ),
+        vec![1]
     );
 }
 
@@ -175,4 +196,22 @@ fn detects_historical_low_matches_safely() {
     assert!(!is_at_historical_low(Some(2499), Some(1999)));
     assert!(!is_at_historical_low(Some(289), Some(0)));
     assert!(!is_at_historical_low(None, Some(1999)));
+}
+
+#[test]
+fn price_slider_steps_scale_proportionally_per_currency() {
+    let br = discounts::resolve_region("BR", None);
+    let us = discounts::resolve_region("US", None);
+    let jp = discounts::resolve_region("JP", None);
+
+    assert_eq!(price_step_to_major(0, br), None);
+    assert_eq!(price_step_to_major(5, br), Some(50));
+    assert_eq!(price_step_to_major(PRICE_SLIDER_STEPS, br), Some(300));
+
+    assert_eq!(price_step_to_major(0, us), None);
+    assert_eq!(price_step_to_major(5, us), Some(10));
+    assert_eq!(price_step_to_major(PRICE_SLIDER_STEPS, us), Some(60));
+
+    assert_eq!(price_step_to_major(5, jp), Some(1500));
+    assert_eq!(price_step_to_major(PRICE_SLIDER_STEPS, jp), Some(9000));
 }

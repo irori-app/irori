@@ -8,6 +8,7 @@ mod bundles_view;
 mod catalog_list;
 mod comparison_panel;
 mod controls;
+mod filters_popover;
 mod free_grid;
 mod price_chart;
 mod sections;
@@ -26,6 +27,7 @@ use gpui_kit::component::button::{Button, ButtonCustomVariant};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::{SelectItem, SelectState};
+use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
@@ -41,7 +43,7 @@ use irori_extras::discounts::{
     self, CatalogLocale, CatalogProduct, DEALS_REGIONS, DealBundle, DealStore, DealsRegion,
     FreeGame, FreeStore, PriceHistoryPoint,
 };
-use irori_extras::wiki::{self, ProtonDbLookup, ProtonDbTier, SteamDeckCompat};
+use irori_extras::wiki::{self, ProtonDbLookup, ProtonDbTier};
 use irori_services::deals_wishlist::{
     PriceAlert, WishlistEntry, WishlistSource, wishlist_key_for_product, wishlist_matches_product,
 };
@@ -78,8 +80,20 @@ const CANONICAL_DEAL_STORES: &[(&str, &str)] = &[
 
 /// Deals rendered per "Show more" step.
 const PAGE: usize = 40;
-/// Cap on lazy per-batch ProtonDB / Steam Deck lookups per page.
+/// Cap on lazy per-batch ProtonDB lookups per page.
 const ENRICH_BATCH: usize = 48;
+/// Bundled monochrome ProtonDB atom SVG mark (`currentColor`).
+pub(super) const PROTONDB_SVG: &[u8] = include_bytes!("../../../assets/brand/protondb.svg");
+/// Discrete steps for the regional max-price slider (`0` = Any, `1..=30` = cap).
+pub(super) const PRICE_SLIDER_STEPS: u32 = 30;
+
+pub(super) fn price_step_unit(region: &'static DealsRegion) -> u64 {
+    (region.price_caps[0] / 5).max(1)
+}
+
+pub(super) fn price_step_to_major(step: u32, region: &'static DealsRegion) -> Option<u64> {
+    (step > 0).then(|| u64::from(step) * price_step_unit(region))
+}
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(350);
 /// Minimum viewport width inside Deals for a pinned side-by-side comparison panel.
 const SIDE_PANEL_MIN_PX: f32 = 1040.0;
@@ -109,6 +123,7 @@ pub(crate) enum DealSort {
     Featured,
     Discount,
     LowestPrice,
+    HighestPrice,
     TopRated,
 }
 
@@ -118,6 +133,7 @@ impl DealSort {
             DealSort::Discount => "discount",
             DealSort::Featured => "featured",
             DealSort::LowestPrice => "lowest_price",
+            DealSort::HighestPrice => "highest_price",
             DealSort::TopRated => "top_rated",
         }
     }
@@ -127,6 +143,7 @@ impl DealSort {
             DealSort::Discount => t("manage.deals.sort.discount"),
             DealSort::Featured => t("manage.deals.sort.featured"),
             DealSort::LowestPrice => t("manage.deals.sort.lowest_price"),
+            DealSort::HighestPrice => t("manage.deals.sort.highest_price"),
             DealSort::TopRated => t("manage.deals.sort.top_rated"),
         }
     }
@@ -174,7 +191,7 @@ enum SearchState {
     },
 }
 
-/// Session cache of deals, bundles, 12-month history, ProtonDB, and Steam Deck
+/// Session cache of deals, bundles, 12-month history, and ProtonDB
 /// compatibility. Cleared to 0 MB when hiding to the tray.
 pub(crate) struct DealsCache {
     pub region_code: String,
@@ -183,9 +200,7 @@ pub(crate) struct DealsCache {
     loaded_hidden: Vec<String>,
     resolved_steam_ids: HashMap<String, String>,
     protondb: HashMap<String, ProtonDbTier>,
-    steam_deck: HashMap<String, SteamDeckCompat>,
     enrichment_requested: HashSet<String>,
-    deck_requested: HashSet<String>,
     history: HashMap<String, Vec<PriceHistoryPoint>>,
     history_requested: HashSet<String>,
     itad_key_saved: bool,
@@ -202,9 +217,7 @@ impl Default for DealsCache {
             loaded_hidden: Vec::new(),
             resolved_steam_ids: HashMap::new(),
             protondb: HashMap::new(),
-            steam_deck: HashMap::new(),
             enrichment_requested: HashSet::new(),
-            deck_requested: HashSet::new(),
             history: HashMap::new(),
             history_requested: HashSet::new(),
             itad_key_saved: false,
@@ -245,15 +258,11 @@ pub(crate) fn seed_deals_cache_for_test(
     entity.update(cx, |c, cx| {
         c.region_code = region_code;
         c.enrichment_requested.clear();
-        c.deck_requested.clear();
         for g in &free_games {
             c.enrichment_requested.insert(format!("free:{}", g.id));
         }
         for p in &products {
             c.enrichment_requested.insert(p.id.clone());
-            if let Some(sid) = p.steam_app_id.as_ref() {
-                c.deck_requested.insert(sid.clone());
-            }
         }
         c.wishlist_synced = true;
         c.state = DealsState::Loaded {
@@ -494,30 +503,19 @@ fn run_global_search(
     .detach();
 }
 
-fn enrich_visible(
-    entity: Entity<DealsCache>,
-    lookups: Vec<ProtonDbLookup>,
-    deck_ids: Vec<String>,
-    cx: &mut App,
-) {
-    let (missing_lookups, missing_deck) = entity.update(cx, |c, _| {
+fn enrich_visible(entity: Entity<DealsCache>, lookups: Vec<ProtonDbLookup>, cx: &mut App) {
+    let missing_lookups = entity.update(cx, |c, _| {
         let mut req_lookups = Vec::new();
         for item in lookups {
             if req_lookups.len() < ENRICH_BATCH && c.enrichment_requested.insert(item.key.clone()) {
                 req_lookups.push(item);
             }
         }
-        let mut req_deck = Vec::new();
-        for id in deck_ids {
-            if req_deck.len() < ENRICH_BATCH && c.deck_requested.insert(id.clone()) {
-                req_deck.push(id);
-            }
-        }
-        (req_lookups, req_deck)
+        req_lookups
     });
 
     if !missing_lookups.is_empty() {
-        let target = entity.clone();
+        let target = entity;
         let task = irori_ui::run(cx, async move {
             Ok(wiki::resolve_protondb_batch(missing_lookups).await)
         });
@@ -537,25 +535,6 @@ fn enrich_visible(
                     if changed {
                         cx.notify();
                     }
-                });
-            }
-        })
-        .detach();
-    }
-
-    if !missing_deck.is_empty() {
-        let target = entity;
-        let task = irori_ui::run(
-            cx,
-            async move { Ok(wiki::steam_deck_batch(missing_deck).await) },
-        );
-        cx.spawn(async move |cx| {
-            if let Ok(map) = task.await
-                && !map.is_empty()
-            {
-                target.update(cx, |c, cx| {
-                    c.steam_deck.extend(map);
-                    cx.notify();
                 });
             }
         })
@@ -688,14 +667,13 @@ pub(crate) struct DealQuery<'a> {
     pub global_search_active: bool,
     pub hide_owned: bool,
     pub base_only: bool,
-    pub deck_only: bool,
+    pub proton_only: bool,
     pub max_price_major: Option<u64>,
     pub region: &'static DealsRegion,
     pub owned: &'a HashSet<String>,
     pub wishlist: &'a [WishlistEntry],
     pub resolved_steam_ids: &'a HashMap<String, String>,
     pub protondb: &'a HashMap<String, ProtonDbTier>,
-    pub steam_deck: &'a HashMap<String, SteamDeckCompat>,
 }
 
 pub(crate) fn filter_and_sort_deals(
@@ -737,22 +715,18 @@ pub(crate) fn filter_and_sort_deals(
         .filter(|(_, p)| !filter.hide_owned || !is_owned_base_game(&p.title, filter.owned))
         .filter(|(_, p)| !filter.base_only || !product_is_dlc(p))
         .filter(|(_, p)| {
-            if !filter.deck_only {
+            if !filter.proton_only {
                 return true;
             }
             let Some(sid) = deal_effective_steam_id(p, filter.resolved_steam_ids) else {
                 return false;
             };
-            let deck_ok = filter.steam_deck.get(sid).is_some_and(|d| {
-                matches!(d, SteamDeckCompat::Verified | SteamDeckCompat::Playable)
-            });
-            let proton_ok = filter.protondb.get(sid).is_some_and(|t| {
+            filter.protondb.get(sid).is_some_and(|t| {
                 matches!(
                     t,
                     ProtonDbTier::Native | ProtonDbTier::Platinum | ProtonDbTier::Gold
                 )
-            });
-            deck_ok || proton_ok
+            })
         })
         .filter(|(_, p)| {
             let Some(cap) = filter.max_price_major else {
@@ -775,6 +749,13 @@ pub(crate) fn filter_and_sort_deals(
                     .unwrap_or(std::cmp::Ordering::Equal)
             });
         }
+        DealSort::HighestPrice => {
+            ix.sort_by(|&a, &b| {
+                final_amount(&products[b])
+                    .partial_cmp(&final_amount(&products[a]))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+        }
         DealSort::TopRated => {
             ix.sort_by(|&a, &b| {
                 let sa = bayesian_review_score(
@@ -794,6 +775,123 @@ pub(crate) fn filter_and_sort_deals(
         }
     }
     ix
+}
+
+/// Deduplicate cross-store offers for the same game when viewing all stores,
+/// returning the kept product indices and a map from each kept product ID to
+/// all matching store offers sorted best-first.
+fn dedupe_cross_store(
+    products: &[CatalogProduct],
+    indices: &[usize],
+    resolved_steam_ids: &HashMap<String, String>,
+    region: &'static DealsRegion,
+) -> (Vec<usize>, HashMap<String, Vec<CatalogProduct>>) {
+    let mut order: Vec<String> = Vec::with_capacity(indices.len());
+    let mut groups: HashMap<String, Vec<usize>> = HashMap::with_capacity(indices.len());
+
+    for &idx in indices {
+        let p = &products[idx];
+        let key = deal_effective_steam_id(p, resolved_steam_ids)
+            .map(|id| format!("s:{id}"))
+            .or_else(|| p.itad_id.as_deref().map(|id| format!("i:{id}")))
+            .unwrap_or_else(|| format!("t:{}", sort_key(&p.title)));
+        if !groups.contains_key(&key) {
+            order.push(key.clone());
+        }
+        groups.entry(key).or_default().push(idx);
+    }
+
+    let mut kept = Vec::with_capacity(order.len());
+    let mut offers_by_id: HashMap<String, Vec<CatalogProduct>> = HashMap::new();
+
+    for key in order {
+        let Some(mut group) = groups.remove(&key) else {
+            continue;
+        };
+        if group.len() == 1 {
+            kept.push(group[0]);
+            continue;
+        }
+        group.sort_by(|&a, &b| {
+            let pa = &products[a];
+            let pb = &products[b];
+            let div_a = has_divergent_currency(pa, region).is_some();
+            let div_b = has_divergent_currency(pb, region).is_some();
+            div_a
+                .cmp(&div_b)
+                .then_with(|| {
+                    final_amount(pa)
+                        .partial_cmp(&final_amount(pb))
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+                .then_with(|| discount_percent(pb).cmp(&discount_percent(pa)))
+                .then_with(|| pb.itad_id.is_some().cmp(&pa.itad_id.is_some()))
+                .then_with(|| {
+                    pb.steam_review_pct
+                        .is_some()
+                        .cmp(&pa.steam_review_pct.is_some())
+                })
+        });
+
+        let mut seen_stores: HashSet<String> = HashSet::new();
+        let mut unique_offers: Vec<CatalogProduct> = Vec::new();
+        let mut best_review: Option<u8> = None;
+        let mut best_review_count: Option<u32> = None;
+        let mut best_steam_id: Option<String> = None;
+        let mut best_itad_id: Option<String> = None;
+        let mut any_low = false;
+        for &i in &group {
+            let p = &products[i];
+            if best_review.is_none() {
+                best_review = p.steam_review_pct;
+            }
+            if best_review_count.is_none() {
+                best_review_count = p.steam_review_count;
+            }
+            if best_steam_id.is_none() {
+                best_steam_id = p.steam_app_id.clone();
+            }
+            if best_itad_id.is_none() {
+                best_itad_id = p.itad_id.clone();
+            }
+            if p.is_historical_low {
+                any_low = true;
+            }
+            let sk = deal_store_key(p.store, p.store_name.as_deref());
+            if seen_stores.insert(sk) {
+                unique_offers.push(p.clone());
+            }
+        }
+        let low_amount = unique_offers
+            .iter()
+            .find(|o| o.is_historical_low)
+            .map(final_amount);
+        if let Some(first) = unique_offers.first_mut() {
+            if first.steam_review_pct.is_none() {
+                first.steam_review_pct = best_review;
+            }
+            if first.steam_review_count.is_none() {
+                first.steam_review_count = best_review_count;
+            }
+            if first.steam_app_id.is_none() {
+                first.steam_app_id = best_steam_id;
+            }
+            if first.itad_id.is_none() {
+                first.itad_id = best_itad_id;
+            }
+            if any_low && !first.is_historical_low {
+                first.is_historical_low =
+                    low_amount.is_some_and(|low| final_amount(first) <= low + 0.01);
+            }
+        }
+
+        let primary_idx = group[0];
+        let primary_id = products[primary_idx].id.clone();
+        offers_by_id.insert(primary_id, unique_offers);
+        kept.push(primary_idx);
+    }
+
+    (kept, offers_by_id)
 }
 
 fn store_label(store: DealStore, custom_name: Option<&str>) -> String {
@@ -985,26 +1083,62 @@ pub(super) fn neutral_badge(cx: &App) -> Div {
         .text_color(theme.muted_foreground)
 }
 
+pub(super) fn render_proton_badge(tier: ProtonDbTier, cx: &App) -> Option<AnyElement> {
+    if matches!(tier, ProtonDbTier::Unknown | ProtonDbTier::Pending) {
+        return None;
+    }
+    let theme = cx.theme();
+    let color = match tier {
+        ProtonDbTier::Native => theme.info,
+        ProtonDbTier::Platinum => theme.success,
+        ProtonDbTier::Gold => theme.warning,
+        ProtonDbTier::Silver | ProtonDbTier::Bronze => theme.muted_foreground,
+        ProtonDbTier::Borked => theme.danger,
+        ProtonDbTier::Pending | ProtonDbTier::Unknown => return None,
+    };
+    Some(
+        h_flex()
+            .gap_1()
+            .items_center()
+            .flex_shrink_0()
+            .text_xs()
+            .font_semibold()
+            .text_color(color)
+            .child(Icon::empty().data(PROTONDB_SVG).size(rems(0.75)))
+            .child(tier.label())
+            .into_any_element(),
+    )
+}
+
 pub(super) fn discount_pill(percent: u32, at_low: bool, over_art: bool, cx: &App) -> Div {
-    let success = cx.theme().success;
+    let theme = cx.theme();
+    let tone = if at_low { theme.warning } else { theme.success };
     let label = format!("-{percent}%");
     if over_art {
         h_flex()
+            .gap_1()
+            .items_center()
             .px_2()
             .py_0p5()
             .rounded_full()
-            .bg(black().opacity(0.84))
+            .bg(black().opacity(if at_low { 0.86 } else { 0.84 }))
             .border_1()
-            .border_color(success.opacity(if at_low { 0.78 } else { 0.52 }))
-            .font_family(cx.theme().mono_font_family.clone())
+            .border_color(tone.opacity(if at_low { 0.78 } else { 0.52 }))
+            .font_family(theme.mono_font_family.clone())
             .text_xs()
             .font_bold()
-            .text_color(success)
+            .text_color(tone)
+            .when(at_low, |r| {
+                r.child(Icon::new(IconName::TrendingDown).xsmall())
+            })
             .child(label)
     } else {
-        tonal_badge(success, cx)
-            .font_family(cx.theme().mono_font_family.clone())
+        tonal_badge(tone, cx)
+            .font_family(theme.mono_font_family.clone())
             .font_bold()
+            .when(at_low, |r| {
+                r.child(Icon::new(IconName::TrendingDown).xsmall())
+            })
             .child(label)
     }
 }
@@ -1042,13 +1176,14 @@ pub(crate) struct DealsSection {
     search: Entity<InputState>,
     alert_input: Entity<InputState>,
     region_select: Entity<SelectState<Vec<SelectChoice>>>,
+    price_slider: Entity<SliderState>,
     scope_tab: DealsScopeTab,
     selected_stores: HashSet<String>,
-    price_cap_idx: Option<usize>,
+    max_price_step: u32,
     sort: DealSort,
     hide_owned: bool,
     base_only: bool,
-    deck_only: bool,
+    proton_only: bool,
     hidden_stores: Vec<String>,
     owned: HashSet<String>,
     shown: usize,
@@ -1086,6 +1221,13 @@ impl DealsSection {
         let reg_choices = region_items(irori_ui::age_rating::system_locale());
         let reg_ix = region_selected_index(&reg_setting);
         let region_select = cx.new(|cx| SelectState::new(reg_choices, Some(reg_ix), window, cx));
+        let price_slider = cx.new(|_| {
+            SliderState::new()
+                .min(0.0)
+                .max(PRICE_SLIDER_STEPS as f32)
+                .step(1.0)
+                .default_value(0.0)
+        });
         let library = models(cx).library.clone();
         let settings = models(cx).settings.clone();
         let art = art_store(cx);
@@ -1119,6 +1261,11 @@ impl DealsSection {
                     this.schedule_enrichment(window, cx);
                 }
                 if this.cache.read(cx).region_code != target_region.code {
+                    if this.max_price_step != 0 {
+                        this.max_price_step = 0;
+                        this.price_slider
+                            .update(cx, |s, cx| s.set_value(0.0, window, cx));
+                    }
                     load(this.cache.clone(), target_region, false, cx);
                 }
                 cx.notify();
@@ -1142,6 +1289,20 @@ impl DealsSection {
                     });
                 }
             }),
+            cx.subscribe_in(
+                &price_slider,
+                window,
+                |this, _, event: &SliderEvent, window, cx| {
+                    let raw = match event {
+                        SliderEvent::Change(v) | SliderEvent::Release(v) => v.start(),
+                    };
+                    let step = raw.round().clamp(0.0, PRICE_SLIDER_STEPS as f32) as u32;
+                    if step != this.max_price_step {
+                        this.max_price_step = step;
+                        this.apply_filter_change(window, cx);
+                    }
+                },
+            ),
             cx.subscribe_in(
                 &search,
                 window,
@@ -1186,13 +1347,14 @@ impl DealsSection {
             search,
             alert_input,
             region_select,
+            price_slider,
             scope_tab: DealsScopeTab::Featured,
             selected_stores: HashSet::new(),
-            price_cap_idx: None,
+            max_price_step: 0,
             sort: DealSort::Featured,
             hide_owned: initial_hide_owned,
             base_only: true,
-            deck_only: false,
+            proton_only: false,
             hidden_stores: initial_hidden_stores,
             owned: owned_titles(cx),
             shown: PAGE,
@@ -1419,23 +1581,45 @@ impl DealsSection {
     pub(super) fn render_wishlist_sync_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let cache = self.cache.clone();
+        let (steam_n, gog_n, local_n) = {
+            let list = &self.cache.read(cx).wishlist;
+            (
+                list.iter()
+                    .filter(|w| w.source == WishlistSource::Steam)
+                    .count(),
+                list.iter()
+                    .filter(|w| w.source == WishlistSource::Gog)
+                    .count(),
+                list.iter()
+                    .filter(|w| w.source == WishlistSource::Local)
+                    .count(),
+            )
+        };
+        let summary: SharedString = {
+            let mut parts = Vec::new();
+            if steam_n > 0 {
+                parts.push(format!("Steam · {steam_n}"));
+            }
+            if gog_n > 0 {
+                parts.push(format!("GOG · {gog_n}"));
+            }
+            if local_n > 0 {
+                parts.push(format!("Local · {local_n}"));
+            }
+            if parts.is_empty() {
+                t("manage.deals.wishlist.sources")
+            } else {
+                parts.join("   ").into()
+            }
+        };
         h_flex()
             .w_full()
-            .px_3()
-            .py_2()
-            .rounded(cx.theme().radius)
-            .bg(cx.theme().popover)
-            .border_1()
-            .border_color(hairline_color(cx))
+            .px_1()
+            .py_0p5()
             .items_center()
             .justify_between()
             .gap_2()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(t("manage.deals.wishlist.sources")),
-            )
+            .child(div().text_xs().text_color(muted).child(summary))
             .child(
                 Button::new("deals-wishlist-sync")
                     .outline()
@@ -1489,10 +1673,25 @@ impl DealsSection {
         cx.notify();
     }
 
+    pub(super) fn set_max_price_step(
+        &mut self,
+        step: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let clamped = step.min(PRICE_SLIDER_STEPS);
+        self.max_price_step = clamped;
+        self.price_slider
+            .update(cx, |s, cx| s.set_value(clamped as f32, window, cx));
+        self.apply_filter_change(window, cx);
+    }
+
     fn clear_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.selected_stores.clear();
-        self.price_cap_idx = None;
-        self.deck_only = false;
+        self.max_price_step = 0;
+        self.price_slider
+            .update(cx, |s, cx| s.set_value(0.0, window, cx));
+        self.proton_only = false;
         self.base_only = true;
         self.search.update(cx, |input, cx| {
             input.set_value("", window, cx);
@@ -1546,7 +1745,7 @@ impl DealsSection {
         let query = self.search.read(cx).value();
         let global_search_active = self.is_global_search_active(cx);
         let region = active_region(cx);
-        let max_price_major = self.price_cap_idx.map(|i| region.price_caps[i]);
+        let max_price_major = price_step_to_major(self.max_price_step, region);
         let c = self.cache.read(cx);
         let raw = filter_and_sort_deals(
             products,
@@ -1559,18 +1758,17 @@ impl DealsSection {
                 global_search_active,
                 hide_owned: self.hide_owned,
                 base_only: self.base_only,
-                deck_only: self.deck_only,
+                proton_only: self.proton_only,
                 max_price_major,
                 region,
                 owned: &self.owned,
                 wishlist: &c.wishlist,
                 resolved_steam_ids: &c.resolved_steam_ids,
                 protondb: &c.protondb,
-                steam_deck: &c.steam_deck,
             },
         );
         let (deduped, alt_offers) =
-            controls::dedupe_cross_store(products, &raw, &c.resolved_steam_ids, region);
+            dedupe_cross_store(products, &raw, &c.resolved_steam_ids, region);
         self.visible = deduped;
         self.alt_offers = alt_offers;
         // Keep a valid selected deal for the right-hand comparison panel.
@@ -1602,39 +1800,33 @@ impl DealsSection {
     }
 
     fn schedule_enrichment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (lookups, deck_ids) = {
+        let lookups = {
             let c = self.cache.read(cx);
             let mut lookups = Vec::new();
-            let mut deck_ids = Vec::new();
             if let Some((products, _)) = self.active_products(cx) {
                 for &ix in self.visible.iter().take(self.shown) {
-                    if let Some(p) = products.get(ix) {
-                        if let Some(sid) = deal_effective_steam_id(p, &c.resolved_steam_ids)
-                            && !c.deck_requested.contains(sid)
-                        {
-                            deck_ids.push(sid.to_string());
-                        }
-                        if !c.enrichment_requested.contains(&p.id) {
-                            let gog_id = (p.store == DealStore::Gog
-                                && !p.id.starts_with("cs-")
-                                && !p.id.starts_with("itad-"))
-                            .then(|| p.id.clone());
-                            lookups.push(ProtonDbLookup {
-                                key: p.id.clone(),
-                                title: p.title.clone(),
-                                gog_id,
-                                steam_app_id: p.steam_app_id.clone(),
-                            });
-                        }
+                    if let Some(p) = products.get(ix)
+                        && !c.enrichment_requested.contains(&p.id)
+                    {
+                        let gog_id = (p.store == DealStore::Gog
+                            && !p.id.starts_with("cs-")
+                            && !p.id.starts_with("itad-"))
+                        .then(|| p.id.clone());
+                        lookups.push(ProtonDbLookup {
+                            key: p.id.clone(),
+                            title: p.title.clone(),
+                            gog_id,
+                            steam_app_id: p.steam_app_id.clone(),
+                        });
                     }
                 }
             }
-            (lookups, deck_ids)
+            lookups
         };
-        if !lookups.is_empty() || !deck_ids.is_empty() {
+        if !lookups.is_empty() {
             let target = self.cache.clone();
             window.defer(cx, move |_, cx| {
-                enrich_visible(target, lookups, deck_ids, cx);
+                enrich_visible(target, lookups, cx);
             });
         }
     }
@@ -2013,6 +2205,7 @@ impl Render for DealsSection {
                     let compact_modal = !show_side_panel;
 
                     let full_cols = card_grid_columns(&self.grid_width, 18.5, 4, window).max(1);
+                    let bundle_cols = card_grid_columns(&self.grid_width, 22.0, 3, window).max(1);
                     let main_body: AnyElement = match self.scope_tab {
                         DealsScopeTab::Free => v_flex()
                             .id("deals-free-scroll")
@@ -2031,13 +2224,13 @@ impl Render for DealsSection {
                             .size_full()
                             .min_h_0()
                             .overflow_y_scrollbar()
-                            .child(bundles_view::render_bundles_grid(&bundles, full_cols, cx))
+                            .child(bundles_view::render_bundles_grid(&bundles, bundle_cols, cx))
                             .into_any_element(),
                         _ => {
                             let total = self.visible.len();
                             let has_active_chips = !self.selected_stores.is_empty()
-                                || self.price_cap_idx.is_some()
-                                || self.deck_only
+                                || self.max_price_step > 0
+                                || self.proton_only
                                 || !self.base_only
                                 || !self.hidden_stores.is_empty();
                             let cols = card_grid_columns(
@@ -2052,6 +2245,11 @@ impl Render for DealsSection {
                                 let active_chips = self.render_active_chips(region, cx);
                                 let wishlist_bar = (self.scope_tab == DealsScopeTab::Wishlist)
                                     .then(|| self.render_wishlist_sync_bar(cx));
+                                let empty_icon = if self.scope_tab == DealsScopeTab::Wishlist {
+                                    IconName::Star
+                                } else {
+                                    IconName::Tag
+                                };
                                 v_flex()
                                     .id("deals-empty-scroll")
                                     .size_full()
@@ -2062,20 +2260,29 @@ impl Render for DealsSection {
                                     .children(active_chips)
                                     .child(
                                         v_flex()
+                                            .w_full()
+                                            .py_8()
                                             .gap_2p5()
-                                            .items_start()
-                                            .py_4()
-                                            .child(div().text_sm().text_color(muted).child(
-                                                if self.scope_tab == DealsScopeTab::Wishlist {
-                                                    t("manage.deals.wishlist.empty")
-                                                } else if global_active {
-                                                    t("manage.deals.search_empty")
-                                                } else if empty_products {
-                                                    t("manage.deals.none")
-                                                } else {
-                                                    t("manage.deals.no_match")
-                                                },
-                                            ))
+                                            .items_center()
+                                            .child(icon_halo(empty_icon, muted, rems(2.4), cx))
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .font_semibold()
+                                                    .text_color(muted)
+                                                    .child(
+                                                        if self.scope_tab == DealsScopeTab::Wishlist
+                                                        {
+                                                            t("manage.deals.wishlist.empty")
+                                                        } else if global_active {
+                                                            t("manage.deals.search_empty")
+                                                        } else if empty_products {
+                                                            t("manage.deals.none")
+                                                        } else {
+                                                            t("manage.deals.no_match")
+                                                        },
+                                                    ),
+                                            )
                                             .when(has_active_chips, |col| {
                                                 col.child(
                                                     tonal_pill_surface(
