@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use super::*;
 
 #[test]
@@ -117,7 +115,7 @@ fn parses_steam_featured_and_search() {
 }
 
 #[test]
-fn curates_gmg_and_ranks_humble_featured() {
+fn ranks_fallback_featured_deals() {
     let make = |id: &str, title: &str, store: DealStore, cur: &str, base: &str, disc: &str| {
         CatalogProduct {
             id: id.into(),
@@ -139,40 +137,6 @@ fn curates_gmg_and_ranks_humble_featured() {
             ..Default::default()
         }
     };
-    let mut gmg = vec![
-        make("g1", "Tiny Jigsaws", DealStore::Gmg, "1.00", "2.99", "-67%"),
-        make(
-            "g2",
-            "Disco Elysium - The Final Cut",
-            DealStore::Gmg,
-            "10.00",
-            "39.99",
-            "-75%",
-        ),
-        make("g3", "God of War", DealStore::Gmg, "20.00", "49.99", "-60%"),
-    ];
-    let mut idx = HashMap::new();
-    idx.insert(
-        irori_core::sort_key("Disco Elysium - The Final Cut"),
-        search::CuratedEntry {
-            score: 520.0,
-            steam_app_id: Some("632470".into()),
-        },
-    );
-    idx.insert(
-        irori_core::sort_key("God of War"),
-        search::CuratedEntry {
-            score: 490.0,
-            steam_app_id: Some("1593500".into()),
-        },
-    );
-    curate_gmg_deals(&mut gmg, &idx);
-    assert_eq!(gmg[0].id, "g2");
-    assert_eq!(gmg[0].steam_app_id.as_deref(), Some("632470"));
-    assert_eq!(gmg[1].id, "g3");
-    assert_eq!(gmg[1].steam_app_id.as_deref(), Some("1593500"));
-    assert_eq!(gmg[2].id, "g1");
-
     let mut humble = vec![
         make(
             "h1",
@@ -199,7 +163,7 @@ fn curates_gmg_and_ranks_humble_featured() {
             "-50%",
         ),
     ];
-    rank_humble_featured(&mut humble);
+    rank_featured(&mut humble);
     assert_eq!(humble[0].id, "h2");
     assert_eq!(humble[1].id, "h3");
     assert_eq!(humble[2].id, "h1");
@@ -251,29 +215,38 @@ fn parses_epic_and_gamerpower_freebies() {
 }
 
 #[test]
-fn parses_cheapshark_official_stores() {
-    let mut stores = HashMap::new();
-    stores.insert("15".into(), "Fanatical".into());
-    stores.insert("25".into(), "Epic Games Store".into());
-    stores.insert("27".into(), "Gamesplanet".into());
-    stores.insert("13".into(), "Uplay".into());
-    let cs = r#"[
-        {"title":"Shadow of Mordor","dealID":"abc123","storeID":"15","salePrice":"3.99","normalPrice":"19.99","savings":"80.04","steamAppID":"241930","dealRating":"9.4"},
-        {"title":"Alan Wake 2","dealID":"def456","storeID":"25","salePrice":"24.99","normalPrice":"49.99","savings":"50.00","steamAppID":null,"dealRating":"9.1"},
-        {"title":"Hogwarts Legacy","dealID":"ghi789","storeID":"27","salePrice":"13.99","normalPrice":"59.99","savings":"76.68","steamAppID":"990080","dealRating":"8.8"},
-        {"title":"Anno 1800","dealID":"jkl012","storeID":"13","salePrice":"5.99","normalPrice":"59.99","savings":"90.00","steamAppID":"916440","dealRating":"9.0"}
-    ]"#;
-    let deals = parse_cheapshark_deals(cs.as_bytes(), &stores).unwrap();
-    assert_eq!(deals.len(), 4);
-    assert_eq!(deals[0].store, DealStore::Fanatical);
-    assert_eq!(deals[0].store_name, None);
-    assert_eq!(deals[0].steam_app_id.as_deref(), Some("241930"));
-    assert_eq!(deals[0].price.r#final, "$3.99");
-    assert_eq!(deals[1].store, DealStore::Epic);
-    assert_eq!(deals[2].store, DealStore::Other);
-    assert_eq!(deals[2].store_name.as_deref(), Some("Gamesplanet"));
-    assert_eq!(deals[3].store, DealStore::Other);
-    assert_eq!(deals[3].store_name.as_deref(), Some("Ubisoft Store"));
+fn dedupes_free_games_ignoring_punctuation_and_preserving_art() {
+    let direct = FreeGame {
+        id: "epic-sb".into(),
+        title: "Skull and Bones Deluxe Edition".into(),
+        store: FreeStore::Epic,
+        image_url: Some("https://cdn1.epicgames.com/sb.jpg".into()),
+        claim_url: "https://store.epicgames.com/en-US/p/skull-and-bones--deluxe-edition".into(),
+        original_price: None,
+        ends_at: None,
+        upcoming: false,
+        steam_app_id: None,
+        from_gamerpower: false,
+    };
+    let itad_dup = FreeGame {
+        id: "itad-ga-1".into(),
+        title: "Skull and Bones: Deluxe Edition free on EGS".into(),
+        store: FreeStore::Epic,
+        image_url: None,
+        claim_url: "https://store.epicgames.com/p/skull-and-bones--deluxe-edition".into(),
+        original_price: None,
+        ends_at: Some("2026-12-17T16:00:00Z".into()),
+        upcoming: false,
+        steam_app_id: None,
+        from_gamerpower: false,
+    };
+    let merged = dedupe_free_games(vec![direct, itad_dup]);
+    assert_eq!(merged.len(), 1);
+    assert_eq!(
+        merged[0].image_url.as_deref(),
+        Some("https://cdn1.epicgames.com/sb.jpg")
+    );
+    assert_eq!(merged[0].ends_at.as_deref(), Some("2026-12-17T16:00:00Z"));
 }
 
 #[test]

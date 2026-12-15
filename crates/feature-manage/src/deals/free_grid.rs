@@ -8,8 +8,8 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, SharedString, Styled as _, StyledImage as _, Window, black, div, rems,
-    white,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, Window, black, div, rems, white,
 };
 use irori_core::util::parse_rfc3339;
 use irori_extras::discounts::{FreeGame, FreeStore};
@@ -88,16 +88,12 @@ pub(super) fn render_free_grid(
                 .as_deref()
                 .and_then(|url| art_img(url, physical_width(width, window).min(480), false, cx));
             let ends_info = g.ends_at.as_deref().map(format_free_ends);
+            let card_url = g.claim_url.clone();
             let claim_url = g.claim_url.clone();
             let store = g.store;
+            let card_steam_id = g.steam_app_id.clone();
             let steam_app_id = g.steam_app_id.clone();
             let claim_selector = format!("free-claim-{}", g.id);
-
-            let badge_label = if is_prime {
-                t("manage.deals.free.prime_badge")
-            } else {
-                t("manage.deals.free.badge")
-            };
 
             row =
                 row.child(
@@ -108,8 +104,12 @@ pub(super) fn render_free_grid(
                         .p_0()
                         .gap_0()
                         .overflow_hidden()
+                        .cursor_pointer()
                         .border_color(accent.opacity(0.38))
                         .hover(move |s| s.border_color(accent.opacity(0.72)))
+                        .on_click(move |_, window, cx| {
+                            open_free_url(store, &card_url, card_steam_id.as_deref(), window, cx);
+                        })
                         .child(
                             div()
                                 .relative()
@@ -137,22 +137,24 @@ pub(super) fn render_free_grid(
                                             )),
                                         }),
                                 )
-                                .child(
-                                    h_flex()
-                                        .absolute()
-                                        .top_2()
-                                        .right_2()
-                                        .px_2p5()
-                                        .py_0p5()
-                                        .rounded_full()
-                                        .bg(black().opacity(0.84))
-                                        .border_1()
-                                        .border_color(accent.opacity(0.65))
-                                        .text_xs()
-                                        .font_bold()
-                                        .text_color(accent)
-                                        .child(badge_label),
-                                )
+                                .when(is_prime, |el| {
+                                    el.child(
+                                        h_flex()
+                                            .absolute()
+                                            .top_2()
+                                            .right_2()
+                                            .px_2p5()
+                                            .py_0p5()
+                                            .rounded_full()
+                                            .bg(black().opacity(0.84))
+                                            .border_1()
+                                            .border_color(accent.opacity(0.65))
+                                            .text_xs()
+                                            .font_bold()
+                                            .text_color(accent)
+                                            .child(t("manage.deals.free.prime_badge")),
+                                    )
+                                })
                                 .child(
                                     h_flex()
                                         .absolute()
@@ -237,6 +239,7 @@ pub(super) fn render_free_grid(
                                             .icon(IconName::ExternalLink)
                                             .label(t("manage.deals.free.claim"))
                                             .on_click(move |_, window, cx| {
+                                                cx.stop_propagation();
                                                 open_free_url(
                                                     store,
                                                     &claim_url,

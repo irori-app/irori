@@ -153,6 +153,71 @@ pub async fn gog_free_to_keep(region: &DealsRegion) -> Result<Vec<FreeGame>> {
     Ok(games)
 }
 
+/// Normalize a free-game title for strict cross-source deduplication
+/// (strips trailing `"free on ..."` / `"(itchio)"` noise and punctuation so
+/// `"Skull and Bones Deluxe Edition"` and `"Skull and Bones: Deluxe Edition"`
+/// collapse to the exact same key).
+pub fn free_dedupe_key(title: &str) -> String {
+    let mut s = title.trim().to_ascii_lowercase();
+    for suffix in [
+        "free on egs",
+        "free on epic games store",
+        "free on epic games",
+        "free on epic",
+        "free on steam",
+        "free on gog",
+        "free on itch.io",
+        "free on prime gaming",
+        "(itchio)",
+        "(itch.io)",
+        "(egs)",
+        "(epic)",
+        "(steam)",
+        "(gog)",
+    ] {
+        if let Some(prefix) = s.strip_suffix(suffix) {
+            s = prefix
+                .trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '-' | ':' | '|'))
+                .to_string();
+        }
+    }
+    s.chars().filter(|c| c.is_ascii_alphanumeric()).collect()
+}
+
+/// Deduplicate free games by `(store, free_dedupe_key)`, preserving the entry
+/// with cover art and inheriting `ends_at`/`steam_app_id`/`original_price` from
+/// secondary sources when missing.
+pub fn dedupe_free_games(items: Vec<FreeGame>) -> Vec<FreeGame> {
+    let mut out: Vec<FreeGame> = Vec::with_capacity(items.len());
+    let mut index_by_key: std::collections::HashMap<(FreeStore, String), usize> =
+        std::collections::HashMap::with_capacity(items.len());
+    for g in items {
+        if g.upcoming {
+            continue;
+        }
+        let key = (g.store, free_dedupe_key(&g.title));
+        if let Some(&idx) = index_by_key.get(&key) {
+            let existing = &mut out[idx];
+            if existing.image_url.is_none() && g.image_url.is_some() {
+                existing.image_url = g.image_url;
+            }
+            if existing.ends_at.is_none() && g.ends_at.is_some() {
+                existing.ends_at = g.ends_at;
+            }
+            if existing.steam_app_id.is_none() && g.steam_app_id.is_some() {
+                existing.steam_app_id = g.steam_app_id;
+            }
+            if existing.original_price.is_none() && g.original_price.is_some() {
+                existing.original_price = g.original_price;
+            }
+        } else {
+            index_by_key.insert(key, out.len());
+            out.push(g);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

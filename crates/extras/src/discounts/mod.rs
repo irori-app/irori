@@ -1,10 +1,9 @@
 //! Store deals across Steam, GOG, Epic, GreenManGaming, Humble, Fanatical,
-//! CheapShark and IsThereAnyDeal (100% official storefronts, zero keyshops),
-//! keyless free-to-claim giveaways (Epic + Steam + GOG + itch.io + Prime Gaming),
+//! and IsThereAnyDeal (100% official storefronts, zero keyshops), keyless
+//! free-to-claim giveaways (Epic + Steam + GOG + itch.io + Prime Gaming),
 //! regional currency selection across all 12 regions, 12-month price history
 //! feeds, bundles, and global live search.
 
-mod cheapshark;
 mod free;
 mod free_direct;
 mod itad;
@@ -26,7 +25,8 @@ pub use free::{
     parse_epic_free_games_at, parse_gamerpower_free_games,
 };
 pub use free_direct::{
-    gog_free_to_keep, parse_gog_free_catalog, parse_steam_free_search, steam_free_to_keep,
+    dedupe_free_games, free_dedupe_key, gog_free_to_keep, parse_gog_free_catalog,
+    parse_steam_free_search, steam_free_to_keep,
 };
 pub use itad::{
     DealBundle, ItadDealEntry, ItadDealsFeed, ItadGiveaway, ItadHistoryFeed, ItadOffer,
@@ -38,8 +38,7 @@ pub use regions::{
     DEALS_REGIONS, DealsRegion, find_region, protondb_app_url, protondb_search_url, resolve_region,
 };
 pub use search::{
-    CHEAPSHARK_EXTRA_STORES, cheapshark_official_deals, cheapshark_search, gog_search,
-    parse_cheapshark_deals, parse_steam_featured, parse_steam_query_discounts, parse_steam_search,
+    gog_search, parse_steam_featured, parse_steam_query_discounts, parse_steam_search,
     search_global, steam_discounts, steam_search, steam_user_wishlist,
 };
 
@@ -116,9 +115,9 @@ pub struct CatalogProduct {
     pub store: DealStore,
     /// Display name when `store` is [`DealStore::Other`] (e.g. `Fanatical`).
     pub store_name: Option<String>,
-    /// Steam app ID when known (Steam directly, or CheapShark cross-reference).
+    /// Steam app ID when known (ITAD lookup or Steam directly).
     pub steam_app_id: Option<String>,
-    /// Optional relevance/rating score (e.g. CheapShark deal rating).
+    /// Optional relevance/rating score.
     pub deal_rating: Option<f32>,
     pub cover_horizontal: Option<String>,
     pub cover_vertical: Option<String>,
@@ -137,6 +136,8 @@ pub struct CatalogProduct {
     pub itad_id: Option<String>,
     /// Steam positive review percentage (`0..=100`) when known.
     pub steam_review_pct: Option<u8>,
+    /// Total Steam review count used for Bayesian `Top rated` ranking.
+    pub steam_review_count: Option<u32>,
     /// Whether this entry is a DLC or expansion rather than a base game.
     pub is_dlc: bool,
     /// Compact activation / DRM summary (e.g. `"GOG · DRM-Free"`, `"Steam Key"`).
@@ -652,35 +653,7 @@ fn featured_fallback_score(p: &CatalogProduct) -> f64 {
     tier * 100.0 + base.min(120.0) + discount_bonus
 }
 
-fn curate_gmg_deals(
-    deals: &mut [CatalogProduct],
-    index: &std::collections::HashMap<String, search::CuratedEntry>,
-) {
-    for deal in deals.iter_mut() {
-        let key = irori_core::sort_key(&deal.title);
-        let matched = index.get(&key).or_else(|| {
-            let stripped = crate::wiki::strip_edition_suffix(&deal.title);
-            let skey = irori_core::sort_key(&stripped);
-            (skey != key).then(|| index.get(&skey)).flatten()
-        });
-        if let Some(entry) = matched {
-            if deal.steam_app_id.is_none() {
-                deal.steam_app_id = entry.steam_app_id.clone();
-            }
-            deal.deal_rating = Some(entry.score);
-        }
-    }
-    irori_core::util::sort_by(deals, |a, b| match (a.deal_rating, b.deal_rating) {
-        (Some(sa), Some(sb)) => sb.partial_cmp(&sa).unwrap_or(std::cmp::Ordering::Equal),
-        (Some(_), None) => std::cmp::Ordering::Less,
-        (None, Some(_)) => std::cmp::Ordering::Greater,
-        (None, None) => featured_fallback_score(b)
-            .partial_cmp(&featured_fallback_score(a))
-            .unwrap_or(std::cmp::Ordering::Equal),
-    });
-}
-
-fn rank_humble_featured(deals: &mut [CatalogProduct]) {
+fn rank_featured(deals: &mut [CatalogProduct]) {
     irori_core::util::sort_by(deals, |a, b| {
         featured_fallback_score(b)
             .partial_cmp(&featured_fallback_score(a))
@@ -696,12 +669,8 @@ pub async fn gmg_discounts(currency: Option<&str>) -> Result<Vec<CatalogProduct>
     } else {
         "USD".to_string()
     };
-    let (deals_res, index) = futures::join!(
-        feed_deals(DealStore::Gmg, &cur),
-        search::gmg_curated_index()
-    );
-    let mut deals = deals_res?;
-    curate_gmg_deals(&mut deals, &index);
+    let mut deals = feed_deals(DealStore::Gmg, &cur).await?;
+    rank_featured(&mut deals);
     Ok(deals)
 }
 
@@ -718,7 +687,7 @@ pub async fn clear_cache() {
 /// Humble deals (USD only).
 pub async fn humble_discounts() -> Result<Vec<CatalogProduct>> {
     let mut deals = feed_deals(DealStore::Humble, "USD").await?;
-    rank_humble_featured(&mut deals);
+    rank_featured(&mut deals);
     Ok(deals)
 }
 

@@ -1,7 +1,7 @@
 //! Clean 16:9 deal card rendering and owned-title helpers for [`DealsSection`].
 //! Matches the post-review Less-is-More spec:
-//! - Cover: `-XX%` + compact trophy icon (tooltip) top-right, store pill bottom-left
-//! - Body: 1-line title + single signal row (`XX% Steam · Deck/Proton` + `DLC` only if DLC)
+//! - Cover: `-XX%` (or `↘ -XX%` in amber when at historical low) top-right, store pill bottom-left
+//! - Body: 1-line title + single signal row (`XX% Steam · [ProtonDB icon] Tier` + `DLC` only if DLC)
 //! - Footer: `+N stores` left (omitted when 1 store) + strikethrough base + bold final price
 
 use std::collections::HashSet;
@@ -11,12 +11,11 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, black, div, rems, white,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window,
+    black, div, rems, white,
 };
 use irori_core::sort_key;
 use irori_extras::discounts::{CatalogProduct, DealsRegion};
-use irori_extras::wiki::{ProtonDbTier, SteamDeckCompat};
 use irori_services::deals_wishlist::WishlistSource;
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
@@ -38,28 +37,6 @@ pub(super) fn owned_titles(cx: &App) -> HashSet<String> {
         .collect()
 }
 
-fn card_compat_label(
-    deck: Option<SteamDeckCompat>,
-    proton: Option<ProtonDbTier>,
-) -> Option<(SharedString, bool)> {
-    if let Some(d) = deck {
-        match d {
-            SteamDeckCompat::Verified => return Some((t("manage.deals.deck_short"), true)),
-            SteamDeckCompat::Playable => return Some((t("manage.deals.deck_playable"), true)),
-            _ => {}
-        }
-    }
-    if let Some(tier) = proton
-        && !matches!(tier, ProtonDbTier::Unknown | ProtonDbTier::Pending)
-    {
-        return Some((
-            format!("Proton {}", tier.label()).into(),
-            matches!(tier, ProtonDbTier::Native | ProtonDbTier::Platinum),
-        ));
-    }
-    None
-}
-
 impl DealsSection {
     pub(super) fn render_deal_grid(
         &self,
@@ -75,13 +52,12 @@ impl DealsSection {
             .clone()
             .or_else(|| p.cover_vertical.clone())
             .and_then(|url| art_img(&url, physical_width(width, window).min(480), false, cx));
-        let (secondary, primary, warning, success, muted) = {
+        let (secondary, primary, warning, muted) = {
             let theme = cx.theme();
             (
                 theme.secondary,
                 theme.primary,
                 theme.warning,
-                theme.success,
                 theme.muted_foreground,
             )
         };
@@ -94,10 +70,7 @@ impl DealsSection {
         let proton = eff_steam_id
             .as_deref()
             .and_then(|id| cache.protondb.get(id).copied());
-        let deck = eff_steam_id
-            .as_deref()
-            .and_then(|id| cache.steam_deck.get(id).copied());
-        let compat = card_compat_label(deck, proton);
+        let proton_badge = proton.and_then(|tier| render_proton_badge(tier, cx));
         let wish_source = (self.scope_tab == DealsScopeTab::Wishlist)
             .then(|| {
                 self.wishlist_entry_for(p, eff_steam_id.as_deref(), cx)
@@ -115,7 +88,7 @@ impl DealsSection {
         let p_click = p.clone();
         let low_tip = t("manage.deals.historical_low");
 
-        let has_signals = p.steam_review_pct.is_some() || compat.is_some() || p.is_dlc;
+        let has_signals = p.steam_review_pct.is_some() || proton_badge.is_some() || p.is_dlc;
 
         card(cx)
             .id(ElementId::Name(format!("deal-grid-{}", p.id).into()))
@@ -200,35 +173,36 @@ impl DealsSection {
                             .text_color(white())
                             .child(store_short_label(p.store, p.store_name.as_deref())),
                     )
-                    // Top-right discount pill + compact trophy icon when at historical low
-                    .child(
-                        h_flex()
-                            .absolute()
-                            .top_2()
-                            .right_2()
-                            .gap_1()
-                            .items_center()
-                            .when(is_low, |row| {
-                                row.child(
-                                    h_flex()
-                                        .id(ElementId::Name(format!("deal-low-{}", p.id).into()))
-                                        .px_1p5()
-                                        .py_0p5()
-                                        .rounded_full()
-                                        .bg(black().opacity(0.86))
-                                        .border_1()
-                                        .border_color(warning.opacity(0.70))
-                                        .text_color(warning)
+                    // Top-right unified discount pill (with ↘ amber accent + tooltip when at historical low)
+                    .when(percent > 0 || is_low, |el| {
+                        el.child(h_flex().absolute().top_2().right_2().items_center().child(
+                            if percent > 0 {
+                                let pill = discount_pill(percent, is_low, true, cx);
+                                if is_low {
+                                    pill.id(ElementId::Name(format!("deal-low-{}", p.id).into()))
                                         .tooltip(move |w, cx| {
                                             wrapped_tooltip(low_tip.clone(), w, cx)
                                         })
-                                        .child(Icon::new(IconName::Trophy).xsmall()),
-                                )
-                            })
-                            .when(percent > 0, |row| {
-                                row.child(discount_pill(percent, is_low, true, cx))
-                            }),
-                    ),
+                                        .into_any_element()
+                                } else {
+                                    pill.into_any_element()
+                                }
+                            } else {
+                                h_flex()
+                                    .id(ElementId::Name(format!("deal-low-{}", p.id).into()))
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .rounded_full()
+                                    .bg(black().opacity(0.86))
+                                    .border_1()
+                                    .border_color(warning.opacity(0.75))
+                                    .text_color(warning)
+                                    .tooltip(move |w, cx| wrapped_tooltip(low_tip.clone(), w, cx))
+                                    .child(Icon::new(IconName::TrendingDown).xsmall())
+                                    .into_any_element()
+                            },
+                        ))
+                    }),
             )
             .child(
                 v_flex()
@@ -256,26 +230,9 @@ impl DealsSection {
                                         .text_xs()
                                         .text_color(muted)
                                         .when_some(p.steam_review_pct, |r, pct| {
-                                            r.child(
-                                                div()
-                                                    .font_semibold()
-                                                    .text_color(success)
-                                                    .child(format!("{pct}% Steam")),
-                                            )
+                                            r.child(render_steam_review_badge(pct, cx))
                                         })
-                                        .when_some(compat, |r, (lbl, good)| {
-                                            r.child(
-                                                div()
-                                                    .font_semibold()
-                                                    .text_color(if good {
-                                                        success
-                                                    } else {
-                                                        warning
-                                                    })
-                                                    .truncate()
-                                                    .child(lbl),
-                                            )
-                                        })
+                                        .children(proton_badge)
                                         .when(p.is_dlc, |r| {
                                             r.child(div().text_color(muted).child("DLC"))
                                         }),

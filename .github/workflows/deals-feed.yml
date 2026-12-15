@@ -2,8 +2,9 @@ name: Deals feed
 
 on:
   schedule:
-    # Refresh regional Deals, 12-month History, Bundles, and Giveaways every 2 hours.
-    - cron: '0 */2 * * *'
+    # Refresh regional Deals, 12-month History, Bundles, and Giveaways every 2 hours
+    # at an off-peak minute to avoid top-of-hour GitHub Actions scheduler queues.
+    - cron: '23 */2 * * *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -27,6 +28,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -41,6 +43,7 @@ jobs:
     if: github.event_name != 'pull_request'
     needs: [test]
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
@@ -63,11 +66,14 @@ jobs:
           fi
       - name: Fetch previous deals-feed branch for graceful fallback
         if: steps.key_check.outputs.configured == 'true'
-        continue-on-error: true
         run: |
-          git fetch origin deals-feed:refs/remotes/origin/deals-feed
           mkdir -p prev
-          git archive origin/deals-feed | tar -x -C prev
+          if git ls-remote --exit-code --heads origin deals-feed >/dev/null 2>&1; then
+            git fetch --depth=1 origin deals-feed:refs/remotes/origin/deals-feed
+            git archive origin/deals-feed | tar -x -C prev
+          else
+            echo "No previous deals-feed branch found; starting fresh."
+          fi
       - name: Generate regional ITAD v2 feeds
         if: steps.key_check.outputs.configured == 'true'
         env:
@@ -79,11 +85,15 @@ jobs:
       - name: Publish orphan deals-feed branch
         if: steps.key_check.outputs.configured == 'true'
         run: |
+          if ! compgen -G "dist/deals/*.v1.json" >/dev/null; then
+            echo "No feed snapshots generated; aborting publish to preserve existing deals-feed."
+            exit 1
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout --orphan deals-feed
           git rm -rf . >/dev/null 2>&1 || true
-          cp -r dist/deals/* .
+          cp -r dist/deals/*.v1.json .
           git add *.v1.json
           git commit -m "chore(deals): refresh regional ITAD snapshots"
           git push --force origin deals-feed

@@ -65,6 +65,8 @@ pub struct ItadDealEntry {
     #[serde(default)]
     pub steam_review_pct: Option<u8>,
     #[serde(default)]
+    pub steam_review_count: Option<u32>,
+    #[serde(default)]
     pub image_url: Option<String>,
     #[serde(default)]
     pub offers: Vec<ItadOffer>,
@@ -128,6 +130,8 @@ pub struct ItadGiveaway {
     pub title: String,
     pub store: String,
     pub claim_url: String,
+    #[serde(default)]
+    pub image_url: Option<String>,
     #[serde(default)]
     pub ends_at: Option<String>,
     #[serde(default)]
@@ -230,6 +234,7 @@ pub fn itad_deals_to_catalog(feed: &ItadDealsFeed) -> Vec<CatalogProduct> {
                 store_link: offer.url.clone(),
                 itad_id: Some(entry.id.clone()),
                 steam_review_pct: entry.steam_review_pct,
+                steam_review_count: entry.steam_review_count,
                 is_dlc: entry.is_dlc,
                 drm_label: offer.drm.clone(),
                 voucher: offer.voucher.clone(),
@@ -259,20 +264,43 @@ pub fn itad_giveaways_to_free_games(items: &[ItadGiveaway]) -> Vec<FreeGame> {
         {
             continue;
         }
+        let steam_app_id = extract_steam_id_from_url(&item.claim_url);
+        let image_url = item
+            .image_url
+            .clone()
+            .filter(|u| u.starts_with("https://"))
+            .or_else(|| {
+                steam_app_id.as_deref().map(|id| {
+                    format!(
+                        "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/header.jpg"
+                    )
+                })
+            });
         out.push(FreeGame {
             id: item.id.clone(),
             title: item.title.clone(),
             store,
-            image_url: None,
+            image_url,
             claim_url: item.claim_url.clone(),
             original_price: None,
             ends_at: item.ends_at.clone(),
             upcoming: false,
-            steam_app_id: None,
+            steam_app_id,
             from_gamerpower: false,
         });
     }
     out
+}
+
+fn extract_steam_id_from_url(url: &str) -> Option<String> {
+    let rest = url.split("store.steampowered.com/app/").nth(1)?;
+    let digits: String = rest
+        .split('/')
+        .next()?
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    (!digits.is_empty()).then_some(digits)
 }
 
 async fn fetch_feed_bytes(filename: &str) -> Result<Vec<u8>> {
@@ -543,6 +571,7 @@ mod tests {
                 is_dlc: false,
                 steam_app_id: Some("1091500".into()),
                 steam_review_pct: Some(94),
+                steam_review_count: Some(680_000),
                 image_url: None,
                 offers: vec![
                     ItadOffer {

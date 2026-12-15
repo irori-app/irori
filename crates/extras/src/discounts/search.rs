@@ -1,5 +1,5 @@
-//! Steam Specials, Steam Store Search, GOG Search, CheapShark global deal
-//! search (~30 official stores without an API key), and regional price formatting.
+//! Steam Specials, Steam Store Search, GOG Search, Steam wishlist sync, and
+//! regional price formatting.
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -7,8 +7,6 @@ use std::time::Duration;
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Deserializer};
 
-pub(crate) use super::cheapshark::{CuratedEntry, gmg_curated_index};
-pub use super::cheapshark::{cheapshark_official_deals, cheapshark_search, parse_cheapshark_deals};
 use super::{
     CatalogPrice, CatalogProduct, DealStore, DealsRegion, Money, dedupe, format_money,
     gog_catalog_url, user_agent,
@@ -21,21 +19,6 @@ const STEAM_WISHLIST_URL: &str = "https://api.steampowered.com/IWishlistService/
 const STEAM_ASSETS_BASE: &str = "https://shared.fastly.steamstatic.com/store_item_assets";
 const STEAM_SEARCH_URL: &str = "https://store.steampowered.com/api/storesearch/";
 const STEAM_CACHE_TTL: Duration = Duration::from_secs(3600);
-
-/// Additional official storefronts available from CheapShark's public API
-/// (`(cheapshark_store_id, normalized_key, display_name)`).
-pub const CHEAPSHARK_EXTRA_STORES: &[(&str, &str, &str)] = &[
-    ("25", "epic", "Epic Games"),
-    ("15", "fanatical", "Fanatical"),
-    ("27", "gamesplanet", "Gamesplanet"),
-    ("13", "ubisoft", "Ubisoft Store"),
-    ("2", "gamersgate", "GamersGate"),
-    ("23", "gamebillet", "GameBillet"),
-    ("21", "wingamestore", "WinGameStore"),
-    ("30", "indiegala", "IndieGala"),
-    ("32", "allyouplay", "AllYouPlay"),
-    ("35", "dreamgame", "DreamGame"),
-];
 
 #[derive(Deserialize)]
 struct SteamFeatured {
@@ -284,13 +267,15 @@ pub fn parse_steam_query_discounts(
             .as_ref()
             .map(|p| steam_os_list(p.windows, p.mac, p.steamos_linux))
             .unwrap_or_default();
-        let review_pct = item
+        let summary = item
             .reviews
             .as_ref()
             .and_then(|r| r.summary_filtered.as_ref())
-            .filter(|s| s.review_count > 0)
+            .filter(|s| s.review_count > 0);
+        let review_pct = summary
             .and_then(|s| s.percent_positive)
             .and_then(|p| u8::try_from(p.min(100)).ok());
+        let review_count = summary.and_then(|s| u32::try_from(s.review_count).ok());
         out.push(CatalogProduct {
             id: format!("steam-{app_id}"),
             title: item.name,
@@ -320,6 +305,7 @@ pub fn parse_steam_query_discounts(
             store_link: format!("https://store.steampowered.com/app/{app_id}/"),
             operating_systems: os,
             steam_review_pct: review_pct,
+            steam_review_count: review_count,
             drm_label: Some("Steam · Direct".into()),
             ..Default::default()
         });
@@ -545,8 +531,8 @@ pub async fn gog_search(query: &str, region: &DealsRegion) -> Result<Vec<Catalog
     Ok(dedupe(page.products))
 }
 
-/// Global live search across Steam (regional), GOG (regional), CheapShark (~30
-/// official stores in USD), and cached GMG/Humble feeds.
+/// Global live search across the cached regional ITAD feed, Steam (regional),
+/// and GOG (regional) — 100% regional currency, zero CheapShark USD mixing.
 pub async fn search_global(
     query: &str,
     region: &DealsRegion,
@@ -556,11 +542,7 @@ pub async fn search_global(
     if q.is_empty() {
         return (Vec::new(), Vec::new());
     }
-    let (steam, gog, cheapshark) = futures::join!(
-        steam_search(q, region),
-        gog_search(q, region),
-        cheapshark_search(q),
-    );
+    let (steam, gog) = futures::join!(steam_search(q, region), gog_search(q, region));
     let mut results = Vec::new();
     let mut failed = Vec::new();
     let mut seen_store_title: HashSet<(DealStore, String, String)> = HashSet::new();
@@ -577,6 +559,16 @@ pub async fn search_global(
         }
     };
 
+    // Prioritize cached regional ITAD offers first (preserve historical lows,
+    // Steam review scores, coupons, and multi-store BRL/regional prices).
+    let needle = q.to_lowercase();
+    let local_matches: Vec<CatalogProduct> = cached_feeds
+        .iter()
+        .filter(|p| p.title.to_lowercase().contains(&needle))
+        .cloned()
+        .collect();
+    push_unique(local_matches, &mut results, &mut seen_store_title);
+
     match steam {
         Ok(list) => push_unique(list, &mut results, &mut seen_store_title),
         Err(e) => {
@@ -589,30 +581,6 @@ pub async fn search_global(
         Err(e) => {
             tracing::warn!("GOG search: {e:#}");
             failed.push("GOG");
-        }
-    }
-    let needle = q.to_lowercase();
-    let local_matches: Vec<CatalogProduct> = cached_feeds
-        .iter()
-        .filter(|p| {
-            matches!(
-                p.store,
-                DealStore::Epic
-                    | DealStore::Gmg
-                    | DealStore::Fanatical
-                    | DealStore::Humble
-                    | DealStore::Other
-            ) && p.title.to_lowercase().contains(&needle)
-        })
-        .cloned()
-        .collect();
-    push_unique(local_matches, &mut results, &mut seen_store_title);
-
-    match cheapshark {
-        Ok(list) => push_unique(list, &mut results, &mut seen_store_title),
-        Err(e) => {
-            tracing::warn!("CheapShark search: {e:#}");
-            failed.push("CheapShark");
         }
     }
 
