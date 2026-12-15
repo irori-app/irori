@@ -19,7 +19,6 @@ use irori_ui::surface::{hairline_color, hover_wash};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LayoutPreviewKind {
     Cover,
-    Grid,
     Wide,
     List,
 }
@@ -138,7 +137,7 @@ pub(crate) fn wireframe_layout_card(
             .child(tile(true, 0.60))
             .child(tile(true, 0.78))
             .into_any_element(),
-        LayoutPreviewKind::Grid | LayoutPreviewKind::Wide => v_flex()
+        LayoutPreviewKind::Wide => v_flex()
             .size_full()
             .gap(rems(0.22))
             .child(

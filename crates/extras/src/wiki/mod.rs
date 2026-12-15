@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 pub use hltb::HowLongToBeat;
 pub use pcgamingwiki::{GameScore, PcGamingWikiInfo};
-pub use sources::{ProtonDbTier, SteamDeckCompat, protondb_batch};
+pub use sources::{ProtonDbTier, SteamDeckCompat, protondb_batch, steam_deck_batch};
 
 use crate::util;
 

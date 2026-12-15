@@ -38,25 +38,20 @@ fn resolves_regions_and_builds_urls() {
     assert_eq!(eu.code, "EU");
     assert_eq!(eu.store_country, "NL");
     assert_eq!(eu.currency_code, "EUR");
-    assert_eq!(eu.gg_deals_slug, "eu");
+    assert_eq!(eu.price_caps, [10, 20]);
     assert_eq!(resolve_region("PT", None).code, "EU");
     assert_eq!(resolve_region("fr", None).code, "EU");
     let eu_cat = CatalogLocale::from(eu);
     assert_eq!(eu_cat.country_code, "NL");
     assert_eq!(eu_cat.currency_code, "EUR");
     assert_eq!(eu_cat.locale, "en-US");
-    assert_eq!(gg_deals_browse_url(eu), "https://gg.deals/eu/deals/");
     assert_eq!(resolve_region("unknown", None).code, "US");
     let br = resolve_region("BR", None);
     let br_cat = CatalogLocale::from(br);
     assert_eq!(br_cat.country_code, "BR");
     assert_eq!(br_cat.currency_code, "BRL");
     assert_eq!(br_cat.locale, "en-US");
-    assert_eq!(gg_deals_browse_url(br), "https://gg.deals/br/deals/");
-    assert_eq!(
-        gg_deals_search_url("Shadow of Mordor", br),
-        "https://gg.deals/br/games/?title=Shadow%20of%20Mordor"
-    );
+    assert_eq!(br.price_caps, [50, 100]);
     assert_eq!(
         protondb_app_url("241930"),
         "https://www.protondb.com/app/241930"
@@ -216,33 +211,47 @@ fn parses_epic_and_gamerpower_freebies() {
         {"id":"e1","title":"Free Now","keyImages":[{"type":"OfferImageWide","url":"https://e/1.jpg"}],
          "catalogNs":{"mappings":[{"pageSlug":"free-now"}]},
          "price":{"totalPrice":{"discountPrice":0,"originalPrice":1999,"fmtPrice":{"originalPrice":"$19.99"}}},
-         "promotions":{"promotionalOffers":[{"promotionalOffers":[{"endDate":"2026-12-03T16:00:00Z","discountSetting":{"discountPercentage":0}}]}]}},
-        {"id":"e2","title":"Next Week","keyImages":[],
-         "productSlug":"next-week",
-         "price":{"totalPrice":{"discountPrice":1999,"originalPrice":1999,"fmtPrice":{"originalPrice":"$19.99"}}},
-         "promotions":{"upcomingPromotionalOffers":[{"promotionalOffers":[{"startDate":"2026-12-03T16:00:00Z","discountSetting":{"discountPercentage":0}}]}]}}
+         "promotions":{"promotionalOffers":[{"promotionalOffers":[{"startDate":"2026-12-01T16:00:00Z","endDate":"2026-12-17T16:00:00Z","discountSetting":{"discountPercentage":0}}]}]}},
+        {"id":"e-mystery","title":"Skull and Bones Deluxe Edition","keyImages":[{"type":"OfferImageWide","url":"https://e/sb.jpg"}],
+         "productSlug":"skull-and-bones--deluxe-edition",
+         "price":{"totalPrice":{"discountPrice":0,"originalPrice":0,"fmtPrice":{"originalPrice":"0"}}},
+         "promotions":{"promotionalOffers":[{"promotionalOffers":[{"startDate":"2026-12-10T16:00:00Z","endDate":"2026-12-17T16:00:00Z","discountSetting":{"discountPercentage":0}}]}]}},
+        {"id":"e2","title":"Mystery Game 2 - Holiday Sale 2026","keyImages":[],
+         "productSlug":"[]",
+         "price":{"totalPrice":{"discountPrice":0,"originalPrice":0,"fmtPrice":{"originalPrice":"0"}}},
+         "promotions":{"upcomingPromotionalOffers":[{"promotionalOffers":[{"startDate":"2026-12-17T16:00:00Z","discountSetting":{"discountPercentage":0}}]}]}}
     ]}}}}"#;
-    let epic_list = parse_epic_free_games(epic.as_bytes()).unwrap();
+    let now = time::OffsetDateTime::parse(
+        "2026-12-14T18:00:00Z",
+        &time::format_description::well_known::Rfc3339,
+    )
+    .unwrap();
+    let epic_list = parse_epic_free_games_at(epic.as_bytes(), now).unwrap();
     assert_eq!(epic_list.len(), 2);
     assert!(!epic_list[0].upcoming);
     assert_eq!(
         epic_list[0].claim_url,
         "https://store.epicgames.com/en-US/p/free-now"
     );
-    assert!(epic_list[1].upcoming);
+    assert_eq!(epic_list[1].title, "Skull and Bones Deluxe Edition");
+    assert!(!epic_list[1].upcoming);
+    assert_eq!(
+        epic_list[1].claim_url,
+        "https://store.epicgames.com/en-US/p/skull-and-bones--deluxe-edition"
+    );
 
-    let gp = r#"[{"id": 42, "title": "Some Indie (Steam) Giveaway", "worth": "$9.99",
-        "image": "https://gp/img.jpg", "platforms": "PC, Steam", "end_date": "2026-12-01 23:59:00",
-        "open_giveaway_url": "https://store.steampowered.com/app/12345/Indie/", "status": "Active"}]"#;
+    let gp = r#"[{"id": 42, "title": "Will Glow the Wisp (itchio) Giveaway", "worth": "$2.99",
+        "image": "https://gp/img.jpg", "platforms": "PC, Itch.io", "end_date": "2027-01-05 23:59:00",
+        "open_giveaway_url": "https://dev.itch.io/will-glow", "status": "Active"}]"#;
     let gp_list = parse_gamerpower_free_games(gp.as_bytes()).unwrap();
     assert_eq!(gp_list.len(), 1);
-    assert_eq!(gp_list[0].store, FreeStore::Steam);
-    assert_eq!(gp_list[0].steam_app_id.as_deref(), Some("12345"));
+    assert_eq!(gp_list[0].title, "Will Glow the Wisp");
+    assert_eq!(gp_list[0].store, FreeStore::Itch);
     assert!(gp_list[0].from_gamerpower);
 }
 
 #[test]
-fn parses_cheapshark_and_ggdeals() {
+fn parses_cheapshark_official_stores() {
     let mut stores = HashMap::new();
     stores.insert("15".into(), "Fanatical".into());
     stores.insert("25".into(), "Epic Games Store".into());
@@ -265,25 +274,6 @@ fn parses_cheapshark_and_ggdeals() {
     assert_eq!(deals[2].store_name.as_deref(), Some("Gamesplanet"));
     assert_eq!(deals[3].store, DealStore::Other);
     assert_eq!(deals[3].store_name.as_deref(), Some("Ubisoft Store"));
-
-    let gg = r#"{"success": true, "data": {
-        "241930": {"url": "https://gg.deals/game/shadow/",
-            "prices": {"currentRetail": "17.99", "currentKeyshops": "11.50", "historicalRetail": "8.99", "currency": "BRL"}},
-        "999999": [],
-        "888888": {"url": "https://gg.deals/game/other/", "prices": []},
-        "777777": {"url": "https://gg.deals/game/no-cur/", "prices": {"currentRetail": 10, "currency": null}}
-    }}"#;
-    let map = parse_ggdeals_prices(gg.as_bytes(), "BRL").unwrap();
-    assert_eq!(map.len(), 2);
-    let p = &map["241930"];
-    assert_eq!(p.retail.as_deref(), Some("R$ 17,99"));
-    assert_eq!(p.keyshop.as_deref(), Some("R$ 11,50"));
-    assert_eq!(p.historical_retail.as_deref(), Some("R$ 8,99"));
-    assert_eq!(p.retail_cents, Some(1799));
-    assert_eq!(p.keyshop_cents, Some(1150));
-    assert_eq!(p.historical_retail_cents, Some(899));
-    assert_eq!(map["777777"].retail.as_deref(), Some("R$ 10,00"));
-    assert_eq!(map["777777"].currency, "BRL");
 }
 
 #[test]

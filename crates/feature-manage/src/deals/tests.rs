@@ -19,152 +19,104 @@ fn deal(title: &str, store: DealStore, discount: &str, final_amt: &str) -> Catal
 }
 
 #[test]
-fn filters_related_hides_owned_and_sorts() {
-    let products = vec![
-        deal(
-            "The Witcher 3: Wild Hunt - Hearts of Stone",
-            DealStore::Gog,
-            "-50%",
-            "4.99",
-        ),
-        deal("Hades", DealStore::Steam, "-70%", "7.49"),
-        deal("Unrelated Game", DealStore::Humble, "-90%", "1.99"),
-        deal("Witchery", DealStore::Gog, "-10%", "9.00"),
-    ];
-    let owned: HashSet<String> = ["The Witcher 3: Wild Hunt", "Hades"]
-        .into_iter()
-        .map(sort_key)
-        .collect();
-    let gg = HashMap::new();
+fn filters_scope_tabs_price_caps_dlc_and_sorts() {
+    let mut dlc = deal(
+        "The Witcher 3: Wild Hunt - Hearts of Stone",
+        DealStore::Gog,
+        "-50%",
+        "4.99",
+    );
+    dlc.is_dlc = true;
+    let mut hades = deal("Hades", DealStore::Steam, "-70%", "7.49");
+    hades.is_historical_low = true;
+    hades.steam_review_pct = Some(98);
+    let mut humble = deal("Unrelated Game", DealStore::Humble, "-90%", "1.99");
+    humble.steam_review_pct = Some(75);
+    let pricey = deal("Witchery", DealStore::Gog, "-10%", "29.00");
+
+    let products = vec![dlc, hades, humble, pricey];
+    let owned: HashSet<String> = ["Hades"].into_iter().map(sort_key).collect();
     let resolved = HashMap::new();
+    let protondb = HashMap::new();
+    let steam_deck = HashMap::new();
     let hidden: Vec<String> = Vec::new();
+    let wishlist: Vec<WishlistEntry> = Vec::new();
+    let us = discounts::resolve_region("US", None);
 
     let base = |sort| DealQuery {
+        scope_tab: DealsScopeTab::Featured,
         store: None,
         hidden_stores: &hidden,
-        shop: ShopFilter::All,
         sort,
         query: "",
         global_search_active: false,
-        library_related: false,
         hide_owned: false,
-        historical_low_only: false,
+        base_only: false,
+        deck_only: false,
+        max_price_major: None,
+        region: us,
         owned: &owned,
-        ggdeals_key_saved: false,
-        ggdeals: &gg,
+        wishlist: &wishlist,
         resolved_steam_ids: &resolved,
+        protondb: &protondb,
+        steam_deck: &steam_deck,
     };
 
-    // Featured on All stores curates the Top 5 stores (excludes Humble).
-    assert_eq!(
-        filter_and_sort_deals(&products, &base(DealSort::Featured)),
-        vec![0, 1, 3]
-    );
-    // Explicit Humble filter shows Humble in Featured too.
-    assert_eq!(
-        filter_and_sort_deals(
-            &products,
-            &DealQuery {
-                store: Some("humble"),
-                ..base(DealSort::Featured)
-            },
-        ),
-        vec![2]
-    );
     // Discount puts -90% first.
     assert_eq!(
         filter_and_sort_deals(&products, &base(DealSort::Discount)),
         vec![2, 1, 0, 3]
     );
-    // Related + Hide owned keeps only the Witcher 3 DLC!
+    // Base games only hides the DLC.
     assert_eq!(
         filter_and_sort_deals(
             &products,
             &DealQuery {
-                library_related: true,
+                base_only: true,
+                ..base(DealSort::Discount)
+            },
+        ),
+        vec![2, 1, 3]
+    );
+    // Historical lows tab keeps only Hades.
+    assert_eq!(
+        filter_and_sort_deals(
+            &products,
+            &DealQuery {
+                scope_tab: DealsScopeTab::HistoricalLows,
+                ..base(DealSort::Discount)
+            },
+        ),
+        vec![1]
+    );
+    // Price cap Under $10 drops the $29.00 item.
+    assert_eq!(
+        filter_and_sort_deals(
+            &products,
+            &DealQuery {
+                max_price_major: Some(10),
+                ..base(DealSort::LowestPrice)
+            },
+        ),
+        vec![2, 0, 1]
+    );
+    // TopRated sorts by Steam review percentage descending.
+    assert_eq!(
+        filter_and_sort_deals(&products, &base(DealSort::TopRated)),
+        vec![1, 2, 0, 3]
+    );
+    // Hide owned drops Hades.
+    assert_eq!(
+        filter_and_sort_deals(
+            &products,
+            &DealQuery {
                 hide_owned: true,
+                base_only: true,
                 ..base(DealSort::Discount)
             },
         ),
-        vec![0]
+        vec![2, 3]
     );
-    // LowestPrice puts $1.99 first.
-    assert_eq!(
-        filter_and_sort_deals(&products, &base(DealSort::LowestPrice)),
-        vec![2, 0, 1, 3]
-    );
-    // Steam filter finds Hades only.
-    assert_eq!(
-        filter_and_sort_deals(
-            &products,
-            &DealQuery {
-                store: Some("steam"),
-                ..base(DealSort::Featured)
-            },
-        ),
-        vec![1]
-    );
-    // Hiding stores (case-insensitively across built-in and CheapShark names) filters All stores.
-    let hide_gog = vec!["gog".to_string()];
-    assert_eq!(
-        filter_and_sort_deals(
-            &products,
-            &DealQuery {
-                hidden_stores: &hide_gog,
-                ..base(DealSort::Featured)
-            },
-        ),
-        vec![1]
-    );
-    let fanatical = deal("Hades II", DealStore::Fanatical, "-25%", "22.49");
-    let mut gp = deal("Hogwarts Legacy", DealStore::Other, "-80%", "13.99");
-    gp.store_name = Some("Gamesplanet".into());
-    let epic = deal("Alan Wake 2", DealStore::Epic, "-50%", "34.99");
-    let hide_more = vec!["Fanatical".into(), "gamesplanet".into()];
-    assert_eq!(
-        filter_and_sort_deals(
-            &[fanatical, gp, epic],
-            &DealQuery {
-                hidden_stores: &hide_more,
-                ..base(DealSort::Discount)
-            },
-        ),
-        vec![2]
-    );
-
-    let brl_deal = |title: &str, amount: &str| {
-        let mut p = deal(title, DealStore::Gog, "-50%", amount);
-        p.price.final_money = Some(discounts::Money {
-            amount: amount.into(),
-            currency: "BRL".into(),
-        });
-        p.steam_app_id = Some("1091500".into());
-        p
-    };
-    let mut gg_low = HashMap::new();
-    gg_low.insert(
-        "1091500".into(),
-        GgDealsPrice {
-            retail: Some("R$ 59,95".into()),
-            historical_retail: Some("R$ 59,95".into()),
-            retail_cents: Some(5995),
-            historical_retail_cents: Some(5995),
-            currency: "BRL".into(),
-            ..Default::default()
-        },
-    );
-    assert!(!deal_is_at_historical_low(
-        &brl_deal("Cyberpunk 2077: Ultimate Edition", "105.99"),
-        ShopFilter::Official,
-        &resolved,
-        &gg_low,
-    ));
-    assert!(deal_is_at_historical_low(
-        &brl_deal("Cyberpunk 2077: Phantom Liberty", "59.95"),
-        ShopFilter::Official,
-        &resolved,
-        &gg_low,
-    ));
 }
 
 #[test]

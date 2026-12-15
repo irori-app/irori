@@ -33,6 +33,7 @@ mod redist;
 mod saves;
 mod view;
 mod wine;
+mod wishlist;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -452,6 +453,13 @@ impl Store for GogStore {
                 u.username.clone()
             },
         })
+    }
+
+    async fn wishlist_ids(&self) -> Result<Vec<String>> {
+        if self.user().is_none() {
+            return Ok(Vec::new());
+        }
+        wishlist::fetch_ids(&self.auth).await
     }
 
     fn login_flow(&self) -> LoginFlow {

@@ -22,6 +22,7 @@ pub mod bluetooth;
 pub mod capture;
 pub mod category_file;
 pub mod copies;
+pub mod deals_wishlist;
 mod debrid;
 mod discord;
 pub mod displays;
@@ -40,7 +41,6 @@ mod follow;
 pub mod frame_gen;
 pub mod game_window;
 mod games;
-mod ggdeals;
 mod github;
 pub mod gpu_hide;
 pub mod gpu_preference;
@@ -51,6 +51,7 @@ pub mod how_it_starts;
 mod igdb;
 mod inhibit;
 mod installer_run;
+mod itad;
 pub mod journal;
 mod keyring_unlock;
 mod library;
@@ -358,8 +359,10 @@ pub struct Inner {
     igdb: igdb::IgdbState,
     /// The VNDB client, shared so requests stay spaced.
     vndb: vndb::VndbState,
-    /// Optional personal API keys (`irori_secrets`: GG.deals, GitHub, SteamGridDB).
-    ggdeals: ggdeals::GgDealsState,
+    /// Optional personal API keys (`irori_secrets`: ITAD BYOK, GitHub, SteamGridDB).
+    itad: itad::ItadState,
+    /// Unified Deals wishlist (local + synced Steam/GOG) and local price alerts.
+    deals_wishlist: deals_wishlist::DealsWishlistState,
     /// True while startup `Store::init` tasks are running; suppresses premature
     /// event-loop `rebuild_library` storms until the single initial snapshot is built.
     init_in_progress: AtomicBool,
@@ -520,7 +523,8 @@ impl Backend {
             troubleshoot: Default::default(),
             igdb: Default::default(),
             vndb: Default::default(),
-            ggdeals: Default::default(),
+            itad: Default::default(),
+            deals_wishlist: Default::default(),
             init_in_progress: AtomicBool::new(false),
             refresh_in_progress: std::sync::atomic::AtomicUsize::new(0),
             refresh_dirty: AtomicBool::new(false),

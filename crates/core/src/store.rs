@@ -258,6 +258,12 @@ pub trait Store: Send + Sync + 'static {
         Ok(())
     }
 
+    /// Product IDs on the signed-in account's store wishlist when supported
+    /// (e.g. GOG product IDs). Defaults to empty.
+    async fn wishlist_ids(&self) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+
     /// Every account: the signed-in ones, and signed-out ones that games
     /// installed with them still belong to. Stores with one login list
     /// [`Store::user`].

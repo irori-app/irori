@@ -10,7 +10,9 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use super::DealsRegion;
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
+use super::{DealsRegion, free_direct, itad};
 use crate::util;
 
 const EPIC_FREE_URL: &str =
@@ -35,6 +37,7 @@ pub enum FreeStore {
     Steam,
     Gog,
     Itch,
+    Prime,
 }
 
 impl FreeStore {
@@ -44,6 +47,7 @@ impl FreeStore {
             FreeStore::Steam => "Steam",
             FreeStore::Gog => "GOG",
             FreeStore::Itch => "itch.io",
+            FreeStore::Prime => "Prime Gaming",
         }
     }
 }
@@ -153,8 +157,6 @@ struct EpicFmtPrice {
 struct EpicPromotions {
     #[serde(default)]
     promotional_offers: Vec<EpicOfferGroup>,
-    #[serde(default)]
-    upcoming_promotional_offers: Vec<EpicOfferGroup>,
 }
 
 #[derive(Deserialize)]
@@ -199,24 +201,57 @@ fn pick_epic_image(images: &[EpicImage]) -> Option<String> {
         .map(|i| i.url.clone())
 }
 
+fn is_valid_epic_slug(slug: &str) -> bool {
+    let s = slug.trim_matches('/');
+    !s.is_empty()
+        && s != "[]"
+        && !s.eq_ignore_ascii_case("null")
+        && !s.contains(['[', ']', ' ', '\t', '\r', '\n'])
+}
+
 fn epic_claim_url(el: &EpicElement) -> String {
     let slug = el
         .catalog_ns
         .as_ref()
-        .and_then(|ns| ns.mappings.iter().find_map(|m| m.page_slug.as_deref()))
-        .or(el.product_slug.as_deref())
-        .or(el.url_slug.as_deref())
-        .map(|s| s.trim_matches('/'))
-        .filter(|s| !s.is_empty());
+        .and_then(|ns| {
+            ns.mappings
+                .iter()
+                .filter_map(|m| m.page_slug.as_deref())
+                .find(|s| is_valid_epic_slug(s))
+        })
+        .or_else(|| el.product_slug.as_deref().filter(|s| is_valid_epic_slug(s)))
+        .or_else(|| el.url_slug.as_deref().filter(|s| is_valid_epic_slug(s)))
+        .map(|s| s.trim_matches('/'));
     match slug {
         Some(slug) => format!("https://store.epicgames.com/en-US/p/{slug}"),
         None => "https://store.epicgames.com/en-US/free-games".to_string(),
     }
 }
 
-/// Parse Epic Games' `freeGamesPromotions` JSON payload into active and
-/// upcoming freebies.
+fn is_epic_offer_active_at(offer: &EpicOffer, now: OffsetDateTime) -> bool {
+    if let Some(start) = offer.start_date.as_deref()
+        && let Ok(dt) = OffsetDateTime::parse(start.trim(), &Rfc3339)
+        && dt > now
+    {
+        return false;
+    }
+    if let Some(end) = offer.end_date.as_deref()
+        && let Ok(dt) = OffsetDateTime::parse(end.trim(), &Rfc3339)
+        && dt <= now
+    {
+        return false;
+    }
+    true
+}
+
+/// Parse Epic Games' `freeGamesPromotions` JSON payload into currently
+/// claimable freebies (never returning upcoming / "Coming soon" placeholders).
 pub fn parse_epic_free_games(bytes: &[u8]) -> Result<Vec<FreeGame>> {
+    parse_epic_free_games_at(bytes, OffsetDateTime::now_utc())
+}
+
+/// Deterministic variant of [`parse_epic_free_games`] for unit testing time windows.
+pub fn parse_epic_free_games_at(bytes: &[u8], now: OffsetDateTime) -> Result<Vec<FreeGame>> {
     let parsed: EpicResponse =
         serde_json::from_slice(bytes).context("parsing Epic freeGamesPromotions")?;
     let elements = parsed
@@ -237,28 +272,19 @@ pub fn parse_epic_free_games(bytes: &[u8]) -> Result<Vec<FreeGame>> {
                     .as_ref()
                     .and_then(|d| d.discount_percentage)
                     == Some(0)
-            })
-        });
-        let upcoming_offer = promos.upcoming_promotional_offers.iter().find_map(|g| {
-            g.promotional_offers.iter().find(|o| {
-                o.discount_setting
-                    .as_ref()
-                    .and_then(|d| d.discount_percentage)
-                    == Some(0)
+                    && is_epic_offer_active_at(o, now)
             })
         });
 
-        let total = el.price.as_ref().and_then(|p| p.total_price.as_ref());
-        let is_free_now = active_offer.is_some()
-            && total.is_some_and(|p| p.discount_price == 0 && p.original_price > 0);
-        let (upcoming, date) = if is_free_now {
-            (false, active_offer.and_then(|o| o.end_date.clone()))
-        } else if let Some(up) = upcoming_offer {
-            (true, up.start_date.clone().or_else(|| up.end_date.clone()))
-        } else {
+        let Some(offer) = active_offer else {
             continue;
         };
-        if el.title.trim().is_empty() {
+        let total = el.price.as_ref().and_then(|p| p.total_price.as_ref());
+        // Epic Holiday Sale / Mystery Game vault items often report
+        // `originalPrice: 0` alongside `discountPrice: 0` while active, so we
+        // require `discount_price == 0` plus an active 0%-price promo window.
+        let is_free_now = total.is_none_or(|p| p.discount_price == 0);
+        if !is_free_now || el.title.trim().is_empty() {
             continue;
         }
         let original_price = total
@@ -274,8 +300,8 @@ pub fn parse_epic_free_games(bytes: &[u8]) -> Result<Vec<FreeGame>> {
             image_url: pick_epic_image(&el.key_images),
             claim_url: epic_claim_url(&el),
             original_price,
-            ends_at: date,
-            upcoming,
+            ends_at: offer.end_date.clone(),
+            upcoming: false,
             steam_app_id: None,
             from_gamerpower: false,
         });
@@ -284,7 +310,7 @@ pub fn parse_epic_free_games(bytes: &[u8]) -> Result<Vec<FreeGame>> {
 }
 
 pub async fn epic_free_games(region: &DealsRegion) -> Result<Vec<FreeGame>> {
-    let cache = util::cache_dir("discounts").join(format!("epic-free-{}.json", region.code));
+    let cache = util::cache_dir("discounts").join(format!("epic-free-v2-{}.json", region.code));
     if let Some(hit) = util::cache_read::<Vec<FreeGame>>(&cache, CACHE_TTL).await {
         return Ok(hit);
     }
@@ -361,7 +387,7 @@ fn clean_gamerpower_title(title: &str) -> String {
     if let Some(stripped) = strip_suffix_ci(t, "giveaway") {
         t = stripped;
     }
-    for tag in ["(steam)", "(gog)", "(itch.io)"] {
+    for tag in ["(steam)", "(gog)", "(itch.io)", "(itchio)"] {
         if let Some(stripped) = strip_suffix_ci(t, tag) {
             t = stripped;
             break;
@@ -406,6 +432,11 @@ pub(crate) fn is_allowed_store_url(store: FreeStore, raw: &str) -> bool {
         FreeStore::Steam => host.eq_ignore_ascii_case("store.steampowered.com"),
         FreeStore::Gog => host_matches_domain(host, "gog.com"),
         FreeStore::Itch => host_matches_domain(host, "itch.io"),
+        FreeStore::Prime => {
+            host_matches_domain(host, "gaming.amazon.com")
+                || host_matches_domain(host, "luna.amazon.com")
+                || host_matches_domain(host, "isthereanydeal.com")
+        }
     }
 }
 
@@ -692,11 +723,18 @@ pub async fn gamerpower_free_games() -> Result<Vec<FreeGame>> {
     Ok(games)
 }
 
-/// Fetch Epic official free games + Steam/GOG/itch.io freebies in parallel.
-/// Active giveaways come before upcoming Epic entries; store+title duplicates
-/// are dropped.
+/// Fetch currently claimable free games across Epic, Steam (100% off),
+/// GOG (100% off), ITAD giveaways (incl. Prime Gaming), and GamerPower (itch.io).
+/// Never includes upcoming ("Coming soon") placeholders; store+title duplicates
+/// prefer official direct store entries.
 pub async fn free_games(region: &DealsRegion) -> (Vec<FreeGame>, Vec<&'static str>) {
-    let (epic, gp) = futures::join!(epic_free_games(region), gamerpower_free_games());
+    let (epic, steam_free, gog_free, itad_ga, gp) = futures::join!(
+        epic_free_games(region),
+        free_direct::steam_free_to_keep(region),
+        free_direct::gog_free_to_keep(region),
+        itad::itad_giveaways_feed(),
+        gamerpower_free_games()
+    );
     let mut combined = Vec::new();
     let mut failed = Vec::new();
     match epic {
@@ -706,6 +744,14 @@ pub async fn free_games(region: &DealsRegion) -> (Vec<FreeGame>, Vec<&'static st
             failed.push("Epic Games");
         }
     }
+    match steam_free {
+        Ok(list) => combined.extend(list),
+        Err(e) => tracing::debug!("direct Steam free-to-keep: {e:#}"),
+    }
+    match gog_free {
+        Ok(list) => combined.extend(list),
+        Err(e) => tracing::debug!("direct GOG free-to-keep: {e:#}"),
+    }
     match gp {
         Ok(list) => combined.extend(list),
         Err(e) => {
@@ -713,11 +759,25 @@ pub async fn free_games(region: &DealsRegion) -> (Vec<FreeGame>, Vec<&'static st
             failed.push("GamerPower");
         }
     }
-    irori_core::util::sort_by_key(&mut combined, |g| g.upcoming);
+    match itad_ga {
+        Ok(list) => combined.extend(itad::itad_giveaways_to_free_games(&list)),
+        Err(e) => tracing::debug!("ITAD giveaways feed unavailable: {e:#}"),
+    }
+    combined.retain(|g| !g.upcoming);
     let mut seen = HashSet::new();
     combined.retain(|g| {
         let key = (g.store, irori_core::sort_key(&g.title));
         seen.insert(key)
+    });
+    irori_core::util::sort_by_key(&mut combined, |g| {
+        let store_rank = match g.store {
+            FreeStore::Epic => 0u8,
+            FreeStore::Steam => 1,
+            FreeStore::Gog => 2,
+            FreeStore::Itch => 3,
+            FreeStore::Prime => 4,
+        };
+        (store_rank, g.ends_at.is_none(), g.ends_at.clone())
     });
     (combined, failed)
 }

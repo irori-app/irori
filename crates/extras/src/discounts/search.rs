@@ -17,6 +17,7 @@ use crate::util;
 
 const STEAM_FEATURED_URL: &str = "https://store.steampowered.com/api/featuredcategories";
 const STEAM_QUERY_URL: &str = "https://api.steampowered.com/IStoreQueryService/Query/v1/";
+const STEAM_WISHLIST_URL: &str = "https://api.steampowered.com/IWishlistService/GetWishlist/v1/";
 const STEAM_ASSETS_BASE: &str = "https://shared.fastly.steamstatic.com/store_item_assets";
 const STEAM_SEARCH_URL: &str = "https://store.steampowered.com/api/storesearch/";
 const STEAM_CACHE_TTL: Duration = Duration::from_secs(3600);
@@ -179,6 +180,20 @@ struct SteamQueryItem {
     best_purchase_option: Option<SteamQueryPurchaseOption>,
     assets: Option<SteamQueryAssets>,
     platforms: Option<SteamQueryPlatforms>,
+    reviews: Option<SteamQueryReviews>,
+}
+
+#[derive(Deserialize)]
+struct SteamQueryReviews {
+    summary_filtered: Option<SteamQueryReviewSummary>,
+}
+
+#[derive(Deserialize)]
+struct SteamQueryReviewSummary {
+    #[serde(default)]
+    percent_positive: Option<u32>,
+    #[serde(default)]
+    review_count: u64,
 }
 
 fn opt_u64_or_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
@@ -269,6 +284,13 @@ pub fn parse_steam_query_discounts(
             .as_ref()
             .map(|p| steam_os_list(p.windows, p.mac, p.steamos_linux))
             .unwrap_or_default();
+        let review_pct = item
+            .reviews
+            .as_ref()
+            .and_then(|r| r.summary_filtered.as_ref())
+            .filter(|s| s.review_count > 0)
+            .and_then(|s| s.percent_positive)
+            .and_then(|p| u8::try_from(p.min(100)).ok());
         out.push(CatalogProduct {
             id: format!("steam-{app_id}"),
             title: item.name,
@@ -297,6 +319,8 @@ pub fn parse_steam_query_discounts(
             product_type: "game".into(),
             store_link: format!("https://store.steampowered.com/app/{app_id}/"),
             operating_systems: os,
+            steam_review_pct: review_pct,
+            drm_label: Some("Steam · Direct".into()),
             ..Default::default()
         });
     }
@@ -323,7 +347,8 @@ async fn fetch_steam_query_discounts(region: &DealsRegion) -> Result<Vec<Catalog
         "data_request": {
             "include_basic_info": true,
             "include_assets": true,
-            "include_platforms": true
+            "include_platforms": true,
+            "include_reviews": true
         }
     });
     let url = format!(
@@ -592,4 +617,51 @@ pub async fn search_global(
     }
 
     (results, failed)
+}
+
+#[derive(Deserialize)]
+struct SteamWishlistEnvelope {
+    response: Option<SteamWishlistBody>,
+}
+
+#[derive(Deserialize)]
+struct SteamWishlistBody {
+    #[serde(default)]
+    items: Vec<SteamWishlistItem>,
+}
+
+#[derive(Deserialize)]
+struct SteamWishlistItem {
+    #[serde(default)]
+    appid: u64,
+}
+
+/// Public Steam wishlist AppIDs for a connected Steam64 ID (works when the
+/// user's Steam Game Details are public; returns an empty list otherwise).
+pub async fn steam_user_wishlist(steam_id: u64) -> Result<Vec<String>> {
+    if steam_id == 0 {
+        return Ok(Vec::new());
+    }
+    let url = format!("{STEAM_WISHLIST_URL}?steamid={steam_id}");
+    let resp = irori_core::http::client()
+        .get(&url)
+        .header(reqwest::header::USER_AGENT, user_agent())
+        .timeout(Duration::from_secs(12))
+        .send()
+        .await?
+        .error_for_status()?;
+    let env: SteamWishlistEnvelope = resp.json().await.context("parsing Steam wishlist")?;
+    let mut ids: Vec<String> = env
+        .response
+        .map(|b| {
+            b.items
+                .into_iter()
+                .filter(|i| i.appid > 0)
+                .map(|i| i.appid.to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    ids.sort();
+    ids.dedup();
+    Ok(ids)
 }

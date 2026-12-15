@@ -3739,18 +3739,20 @@ fn deals_free_claim_and_store_deals_open_default_browser(cx: &mut TestAppContext
     });
     vcx.run_until_parked();
 
+    click(&mut vcx, "deal-grid-art-gog-deal");
+    click(&mut vcx, "deals-buy-best");
+    assert_eq!(
+        vcx.opened_url().as_deref(),
+        Some("https://www.gog.com/en/game/hades"),
+        "clicking Buy on a connected GOG deal falls back to default browser without helper"
+    );
+
+    click(&mut vcx, "deals-tab-free");
     click(&mut vcx, "free-claim-epic-free");
     assert_eq!(
         vcx.opened_url().as_deref(),
         Some("https://store.epicgames.com/en-US/p/bread-and-fred"),
-        "clicking Claim on a connected Epic free game opens the default browser"
-    );
-
-    click(&mut vcx, "deal-grid-art-gog-deal");
-    assert_eq!(
-        vcx.opened_url().as_deref(),
-        Some("https://www.gog.com/en/game/hades"),
-        "clicking a connected GOG deal opens the default browser"
+        "clicking Claim on the Free tab falls back to default browser without helper"
     );
 }
 

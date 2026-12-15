@@ -1,10 +1,13 @@
-//! Store deals across Steam, GOG, GreenManGaming, Humble and CheapShark,
-//! keyless free-to-claim giveaways (Epic + GamerPower), regional currency
-//! selection, global live search and optional GG.deals comparison.
+//! Store deals across Steam, GOG, Epic, GreenManGaming, Humble, Fanatical,
+//! CheapShark and IsThereAnyDeal (100% official storefronts, zero keyshops),
+//! keyless free-to-claim giveaways (Epic + Steam + GOG + itch.io + Prime Gaming),
+//! regional currency selection across all 12 regions, 12-month price history
+//! feeds, bundles, and global live search.
 
 mod cheapshark;
 mod free;
-mod ggdeals;
+mod free_direct;
+mod itad;
 mod regions;
 mod search;
 
@@ -20,17 +23,24 @@ use tokio::sync::Mutex;
 
 pub use free::{
     FreeGame, FreeStore, epic_free_games, free_games, gamerpower_free_games, parse_epic_free_games,
-    parse_gamerpower_free_games,
+    parse_epic_free_games_at, parse_gamerpower_free_games,
 };
-pub use ggdeals::{GgDealsPrice, ggdeals_prices, parse_ggdeals_prices};
+pub use free_direct::{
+    gog_free_to_keep, parse_gog_free_catalog, parse_steam_free_search, steam_free_to_keep,
+};
+pub use itad::{
+    DealBundle, ItadDealEntry, ItadDealsFeed, ItadGiveaway, ItadHistoryFeed, ItadOffer,
+    PriceHistoryPoint, itad_browse_url, itad_bundles_feed, itad_byok_history, itad_deals_feed,
+    itad_deals_to_catalog, itad_giveaways_feed, itad_giveaways_to_free_games, itad_history_feed,
+    itad_search_url, parse_itad_history_series,
+};
 pub use regions::{
-    DEALS_REGIONS, DealsRegion, find_region, gg_deals_browse_url, gg_deals_search_url,
-    protondb_app_url, protondb_search_url, resolve_region,
+    DEALS_REGIONS, DealsRegion, find_region, protondb_app_url, protondb_search_url, resolve_region,
 };
 pub use search::{
     CHEAPSHARK_EXTRA_STORES, cheapshark_official_deals, cheapshark_search, gog_search,
     parse_cheapshark_deals, parse_steam_featured, parse_steam_query_discounts, parse_steam_search,
-    search_global, steam_discounts, steam_search,
+    search_global, steam_discounts, steam_search, steam_user_wishlist,
 };
 
 use crate::util;
@@ -123,6 +133,20 @@ pub struct CatalogProduct {
     pub features: Vec<Tag>,
     pub reviews_rating: Option<f64>,
     pub ratings: Vec<CatalogRating>,
+    /// IsThereAnyDeal UUID when sourced from the ITAD feed.
+    pub itad_id: Option<String>,
+    /// Steam positive review percentage (`0..=100`) when known.
+    pub steam_review_pct: Option<u8>,
+    /// Whether this entry is a DLC or expansion rather than a base game.
+    pub is_dlc: bool,
+    /// Compact activation / DRM summary (e.g. `"GOG · DRM-Free"`, `"Steam Key"`).
+    pub drm_label: Option<String>,
+    /// Optional official store voucher / coupon code from ITAD.
+    pub voucher: Option<String>,
+    /// Official historical low price in currency minor units (cents).
+    pub historical_low_cents: Option<u64>,
+    /// Whether the current offer matches or beats the official historical low.
+    pub is_historical_low: bool,
 }
 
 fn string_or_number<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {

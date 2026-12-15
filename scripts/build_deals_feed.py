@@ -1,0 +1,787 @@
+#!/usr/bin/env python3
+"""Generate static regional Deals, History, Bundles, and Giveaways feeds from
+IsThereAnyDeal API v2 for the Irori desktop launcher.
+
+Complies with ITAD API Terms of Service:
+- Never modifies or strips affiliate/tracking parameters from ITAD URLs.
+- Only queries official authorized storefronts (zero grey-market keyshops).
+- Reads ITAD_API_KEY from the environment and never prints or writes it.
+"""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+import time
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+ITAD_BASE = "https://api.isthereanydeal.com"
+STEAM_BROWSE_URL = "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/"
+SCHEMA_VERSION = 1
+USER_AGENT = "IroriDealsFeed/1.0 (+https://github.com/irori-app/irori)"
+
+# Official ITAD shop IDs -> normalized Irori store keys (zero keyshops).
+OFFICIAL_SHOPS: dict[int, tuple[str, str]] = {
+    61: ("steam", "Steam"),
+    35: ("gog", "GOG"),
+    16: ("epic", "Epic Games"),
+    36: ("gmg", "GMG"),
+    6: ("fanatical", "Fanatical"),
+    37: ("humble", "Humble Store"),
+    50: ("nuuvem", "Nuuvem"),
+    62: ("ubisoft", "Ubisoft Store"),
+    24: ("gamersgate", "GamersGate"),
+    20: ("gamebillet", "GameBillet"),
+    66: ("wingamestore", "WinGameStore"),
+    42: ("indiegala", "IndieGala"),
+    27: ("gamesplanet", "Gamesplanet"),
+    15: ("dreamgame", "DreamGame"),
+}
+
+# Mirrors crates/extras/src/discounts/regions.rs DEALS_REGIONS.
+REGIONS: list[tuple[str, str, str]] = [
+    ("BR", "BR", "BRL"),
+    ("US", "US", "USD"),
+    ("GB", "GB", "GBP"),
+    ("EU", "NL", "EUR"),
+    ("CA", "CA", "CAD"),
+    ("AU", "AU", "AUD"),
+    ("PL", "PL", "PLN"),
+    ("JP", "JP", "JPY"),
+    ("KR", "KR", "KRW"),
+    ("TR", "TR", "USD"),
+    ("SE", "SE", "SEK"),
+    ("CN", "CN", "CNY"),
+]
+
+MONTH_LABELS = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+]
+
+
+@dataclass(frozen=True)
+class RegionSpec:
+    code: str
+    country: str
+    currency: str
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def parse_iso_timestamp(raw: str | None) -> datetime | None:
+    if not raw or not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
+def price_to_cents(obj: dict[str, Any] | None) -> int | None:
+    if not isinstance(obj, dict):
+        return None
+    amount_int = obj.get("amountInt")
+    if isinstance(amount_int, int) and amount_int >= 0:
+        return amount_int
+    amount = obj.get("amount")
+    if isinstance(amount, (int, float)) and amount >= 0:
+        return int(round(float(amount) * 100))
+    return None
+
+
+def map_shop(shop: dict[str, Any] | None) -> tuple[int, str, str] | None:
+    if not isinstance(shop, dict):
+        return None
+    shop_id = shop.get("id")
+    if not isinstance(shop_id, int):
+        return None
+    if shop_id in OFFICIAL_SHOPS:
+        key, label = OFFICIAL_SHOPS[shop_id]
+        return shop_id, key, label
+    name = str(shop.get("name") or "").strip()
+    if not name:
+        return None
+    slug = "".join(ch for ch in name.lower() if ch.isalnum())
+    return shop_id, slug or f"shop{shop_id}", name
+
+
+def format_drm_label(store_key: str, drms: list[dict[str, Any]] | None, is_dlc: bool) -> str | None:
+    names: list[str] = []
+    for item in drms or []:
+        if isinstance(item, dict):
+            name = str(item.get("name") or "").strip()
+            if name and name not in names:
+                names.append(name)
+    lower = [n.lower() for n in names]
+    suffix = " · DLC" if is_dlc else ""
+    if any("drm free" in n or "drm-free" in n for n in lower) or store_key == "gog":
+        return f"GOG · DRM-Free{suffix}" if store_key == "gog" else f"DRM-Free{suffix}"
+    if store_key == "steam":
+        return f"Steam · Direct{suffix}"
+    if store_key == "epic":
+        return f"Epic Games{suffix}"
+    if any("steam" in n for n in lower):
+        return f"Steam Key{suffix}"
+    if names:
+        return f"{names[0]}{suffix}"
+    return f"DLC" if is_dlc else None
+
+
+def extract_steam_app_id(item: dict[str, Any]) -> str | None:
+    """Extract numeric Steam AppID from ITAD game assets/urls when available."""
+    assets = item.get("assets")
+    if isinstance(assets, dict):
+        for val in assets.values():
+            if isinstance(val, str) and "/steam/apps/" in val:
+                after = val.split("/steam/apps/", 1)[1]
+                digits = "".join(ch for ch in after.split("/", 1)[0] if ch.isdigit())
+                if digits:
+                    return digits
+    deal = item.get("deal")
+    if isinstance(deal, dict):
+        url = str(deal.get("url") or "")
+        if "store.steampowered.com/app/" in url:
+            after = url.split("store.steampowered.com/app/", 1)[1]
+            digits = "".join(ch for ch in after.split("/", 1)[0] if ch.isdigit())
+            if digits:
+                return digits
+    return None
+
+
+def pick_image_url(assets: dict[str, Any] | None, steam_app_id: str | None) -> str | None:
+    if isinstance(assets, dict):
+        for key in ("banner400", "banner600", "banner300", "boxart", "banner145"):
+            val = assets.get(key)
+            if isinstance(val, str) and val.startswith("https://"):
+                return val
+    if steam_app_id:
+        return f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{steam_app_id}/header.jpg"
+    return None
+
+
+def normalize_offer(
+    deal_obj: dict[str, Any],
+    fallback_currency: str,
+    is_dlc: bool,
+    history_low_cents: int | None = None,
+) -> dict[str, Any] | None:
+    mapped = map_shop(deal_obj.get("shop"))
+    if mapped is None:
+        return None
+    shop_id, store_key, shop_name = mapped
+    price_obj = deal_obj.get("price")
+    regular_obj = deal_obj.get("regular")
+    price_cents = price_to_cents(price_obj)
+    base_cents = price_to_cents(regular_obj)
+    if price_cents is None:
+        return None
+    url = str(deal_obj.get("url") or "").strip()
+    if not url.startswith("https://"):
+        return None
+    currency = (
+        str(price_obj.get("currency") or "").strip().upper()
+        if isinstance(price_obj, dict)
+        else ""
+    ) or fallback_currency
+    cut = deal_obj.get("cut")
+    cut_int = int(cut) if isinstance(cut, (int, float)) and cut >= 0 else 0
+    voucher_raw = deal_obj.get("voucher")
+    voucher = str(voucher_raw).strip() if isinstance(voucher_raw, str) and voucher_raw.strip() else None
+
+    low_cents = history_low_cents
+    if low_cents is None:
+        low_obj = deal_obj.get("historyLow")
+        if isinstance(low_obj, dict):
+            low_cents = price_to_cents(low_obj.get("all") or low_obj.get("y1") or low_obj)
+
+    flag = str(deal_obj.get("flag") or "").strip().upper()
+    is_low = flag == "H" or (
+        low_cents is not None and low_cents > 0 and price_cents <= low_cents + 1
+    )
+
+    return {
+        "shop_id": shop_id,
+        "store_key": store_key,
+        "shop_name": shop_name,
+        "price_cents": price_cents,
+        "base_cents": base_cents if base_cents is not None else price_cents,
+        "cut": cut_int,
+        "currency": currency,
+        "voucher": voucher,
+        "drm": format_drm_label(store_key, deal_obj.get("drm"), is_dlc),
+        "url": url,
+        "is_historical_low": is_low,
+        "historical_low_cents": low_cents,
+    }
+
+
+def aggregate_monthly_history(
+    raw_entries: list[dict[str, Any]],
+    now: datetime,
+    current_price_cents: int | None = None,
+    target_currency: str | None = None,
+) -> list[dict[str, Any]]:
+    """Collapse raw ITAD history events into up to 12 monthly points (oldest -> newest).
+
+    When `target_currency` is set, prefers entries denominated in that currency so
+    USD storefront events (e.g. Humble/IndieGala) never corrupt BRL/JPY/PLN charts.
+    """
+    norm_target = target_currency.strip().upper() if target_currency else None
+    all_parsed: list[tuple[tuple[int, int], int, str | None]] = []
+    for entry in raw_entries:
+        if not isinstance(entry, dict):
+            continue
+        ts = parse_iso_timestamp(entry.get("timestamp"))
+        deal = entry.get("deal")
+        if ts is None or not isinstance(deal, dict):
+            continue
+        price_obj = deal.get("price")
+        cents = price_to_cents(price_obj)
+        if cents is None:
+            continue
+        cur = (
+            str(price_obj.get("currency") or "").strip().upper()
+            if isinstance(price_obj, dict)
+            else ""
+        ) or None
+        all_parsed.append(((ts.year, ts.month), cents, cur))
+
+    matched = (
+        [item for item in all_parsed if item[2] == norm_target]
+        if norm_target
+        else all_parsed
+    )
+    chosen = matched if matched else all_parsed
+
+    buckets: dict[tuple[int, int], int] = {}
+    for key, cents, _ in chosen:
+        prev = buckets.get(key)
+        if prev is None or cents < prev:
+            buckets[key] = cents
+
+    # Walk last 12 calendar months ending at `now`.
+    months: list[tuple[int, int]] = []
+    year, month = now.year, now.month
+    for _ in range(12):
+        months.append((year, month))
+        month -= 1
+        if month == 0:
+            month = 12
+            year -= 1
+    months.reverse()
+
+    points: list[dict[str, Any]] = []
+    last_known: int | None = None
+    for idx, (y, m) in enumerate(months):
+        val = buckets.get((y, m))
+        if val is not None:
+            last_known = val
+        elif idx == len(months) - 1 and current_price_cents is not None:
+            val = current_price_cents
+            last_known = val
+        else:
+            val = last_known
+
+        if val is not None:
+            points.append(
+                {
+                    "month": MONTH_LABELS[m - 1],
+                    "year": y,
+                    "price_cents": val,
+                }
+            )
+
+    if points and current_price_cents is not None:
+        points[-1]["price_cents"] = min(points[-1]["price_cents"], current_price_cents)
+    return points
+
+
+MOBILE_GIVEAWAY_RE = re.compile(r"\b(mobile|android|ios)\b", re.IGNORECASE)
+
+
+def map_giveaway_store(title: str, url: str) -> str | None:
+    low_title = title.lower()
+    low_url = url.lower()
+    if "prime gaming" in low_title or "amazon prime" in low_title or "gaming.amazon." in low_url or "luna.amazon." in low_url:
+        return "prime"
+    if "epicgames.com" in low_url or "epic games" in low_title or "on egs" in low_title:
+        return "epic"
+    if "steampowered.com" in low_url or "on steam" in low_title:
+        return "steam"
+    if "gog.com" in low_url or "on gog" in low_title:
+        return "gog"
+    if "itch.io" in low_url or "itch.io" in low_title:
+        return "itch"
+    return None
+
+
+def filter_active_giveaways(
+    raw_items: list[dict[str, Any]],
+    now: datetime,
+) -> list[dict[str, Any]]:
+    """Keep only PC giveaways claimable right now (zero upcoming/expired/mobile entries)."""
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()
+        url = str(item.get("url") or "").strip()
+        if not title or not url.startswith("https://"):
+            continue
+        if (
+            "coming soon" in title.lower()
+            or "mystery game" in title.lower()
+            or MOBILE_GIVEAWAY_RE.search(title)
+        ):
+            continue
+        expiry = parse_iso_timestamp(item.get("expiry"))
+        if expiry is not None and expiry <= now:
+            continue
+        publish = parse_iso_timestamp(item.get("publish"))
+        if publish is not None and publish > now:
+            continue
+        store = map_giveaway_store(title, url)
+        if store is None:
+            continue
+        dedupe_key = (store, title.lower())
+        if dedupe_key in seen:
+            continue
+        seen.add(dedupe_key)
+        out.append(
+            {
+                "id": f"itad-ga-{item.get('id') or len(out)}",
+                "title": title,
+                "store": store,
+                "claim_url": url,
+                "ends_at": item.get("expiry"),
+                "count": item.get("count") if isinstance(item.get("count"), int) else 1,
+            }
+        )
+    return out
+
+
+def normalize_bundles(raw_items: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()
+        url = str(item.get("url") or "").strip()
+        if not title or not url.startswith("https://"):
+            continue
+        expiry = parse_iso_timestamp(item.get("expiry"))
+        if expiry is not None and expiry <= now:
+            continue
+        page = item.get("page")
+        store_name = str(page.get("name") if isinstance(page, dict) else "").strip() or "Bundle"
+        tiers_raw = item.get("tiers") or []
+        min_cents: int | None = None
+        currency = "USD"
+        games: list[str] = []
+        for tier in tiers_raw:
+            if not isinstance(tier, dict):
+                continue
+            p_obj = tier.get("price")
+            cents = price_to_cents(p_obj)
+            if cents is not None and (min_cents is None or cents < min_cents):
+                min_cents = cents
+                if isinstance(p_obj, dict) and p_obj.get("currency"):
+                    currency = str(p_obj["currency"]).upper()
+            for g in tier.get("games") or []:
+                if isinstance(g, dict):
+                    g_title = str(g.get("title") or "").strip()
+                    if g_title and g_title not in games:
+                        games.append(g_title)
+        out.append(
+            {
+                "id": f"itad-bundle-{item.get('id') or len(out)}",
+                "title": title,
+                "store": store_name,
+                "url": url,
+                "min_price_cents": min_cents,
+                "currency": currency,
+                "ends_at": item.get("expiry"),
+                "games": games[:16],
+                "total_games": len(games),
+            }
+        )
+    return out
+
+
+class ItadClient:
+    def __init__(self, api_key: str, timeout: float = 20.0) -> None:
+        self.api_key = api_key
+        self.timeout = timeout
+
+    def _request_json(
+        self,
+        path: str,
+        params: dict[str, Any] | None = None,
+        body: Any | None = None,
+    ) -> Any:
+        qs = urlencode(params or {}, doseq=True)
+        url = f"{ITAD_BASE}{path}" + (f"?{qs}" if qs else "")
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        headers = {
+            "User-Agent": USER_AGENT,
+            "Accept": "application/json",
+            "ITAD-API-Key": self.api_key,
+        }
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        req = Request(url, data=data, headers=headers, method="POST" if data is not None else "GET")
+        with urlopen(req, timeout=self.timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def fetch_deals(self, country: str, limit: int = 160, sort: str = "-hot") -> list[dict[str, Any]]:
+        shops_csv = ",".join(str(s) for s in OFFICIAL_SHOPS)
+        data = self._request_json(
+            "/deals/v2",
+            params={
+                "country": country,
+                "shops": shops_csv,
+                "limit": min(limit, 200),
+                "sort": sort,
+                "nondeals": "false",
+                "mature": "true",
+            },
+        )
+        return list(data.get("list") or []) if isinstance(data, dict) else []
+
+    def fetch_prices(self, ids: list[str], country: str) -> list[dict[str, Any]]:
+        shops_csv = ",".join(str(s) for s in OFFICIAL_SHOPS)
+        out: list[dict[str, Any]] = []
+        for i in range(0, len(ids), 100):
+            chunk = ids[i : i + 100]
+            data = self._request_json(
+                "/games/prices/v3",
+                params={"country": country, "shops": shops_csv, "vouchers": "true"},
+                body=chunk,
+            )
+            if isinstance(data, list):
+                out.extend(data)
+        return out
+
+    def fetch_history(self, game_id: str, country: str, since_iso: str) -> list[dict[str, Any]]:
+        shops_csv = ",".join(str(s) for s in OFFICIAL_SHOPS)
+        data = self._request_json(
+            "/games/history/v2",
+            params={"id": game_id, "country": country, "shops": shops_csv, "since": since_iso},
+        )
+        return data if isinstance(data, list) else []
+
+    def fetch_steam_app_ids(self, ids: list[str]) -> dict[str, str | None]:
+        """Resolve ITAD game UUIDs -> Steam AppIDs via `/lookup/shop/61/id/v1`."""
+        out: dict[str, str | None] = {}
+        for i in range(0, len(ids), 200):
+            chunk = ids[i : i + 200]
+            try:
+                data = self._request_json("/lookup/shop/61/id/v1", body=chunk)
+            except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
+                print(f"warning: ITAD Steam ID lookup failed: {exc}", file=sys.stderr)
+                continue
+            if not isinstance(data, dict):
+                continue
+            for gid in chunk:
+                entries = data.get(gid)
+                found: str | None = None
+                if isinstance(entries, list):
+                    for shop_id in entries:
+                        if isinstance(shop_id, str) and shop_id.startswith("app/"):
+                            digits = shop_id.split("/", 1)[1].strip()
+                            if digits.isdigit():
+                                found = digits
+                                break
+                out[gid] = found
+        return out
+
+    def fetch_bundles(self, country: str = "US") -> list[dict[str, Any]]:
+        data = self._request_json("/bundles/v1", params={"country": country})
+        return data if isinstance(data, list) else []
+
+    def fetch_giveaways(self) -> list[dict[str, Any]]:
+        data = self._request_json("/giveaways/v1")
+        return data if isinstance(data, list) else []
+
+
+def fetch_steam_review_pcts(app_ids: list[str], timeout: float = 15.0) -> dict[str, int]:
+    """Batch-fetch Steam positive review percentages (up to 100 AppIDs/request)."""
+    unique = sorted({aid for aid in app_ids if aid.isdigit()})
+    out: dict[str, int] = {}
+    for i in range(0, len(unique), 100):
+        chunk = unique[i : i + 100]
+        payload = json.dumps(
+            {
+                "ids": [{"appid": int(aid)} for aid in chunk],
+                "context": {"language": "english", "country_code": "US"},
+                "data_request": {"include_reviews": True},
+            },
+            separators=(",", ":"),
+        )
+        url = f"{STEAM_BROWSE_URL}?{urlencode({'input_json': payload})}"
+        req = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+        try:
+            with urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
+            print(f"warning: Steam batch review lookup failed: {exc}", file=sys.stderr)
+            continue
+        items = (data.get("response") or {}).get("store_items") or []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            aid = item.get("appid")
+            summary = ((item.get("reviews") or {}).get("summary_filtered")) or {}
+            pct = summary.get("percent_positive")
+            cnt = summary.get("review_count") or 0
+            if isinstance(aid, int) and isinstance(pct, int) and cnt > 0:
+                out[str(aid)] = max(0, min(100, pct))
+    return out
+
+
+def build_region_snapshot(
+    client: ItadClient,
+    region: RegionSpec,
+    now: datetime,
+    deal_limit: int,
+    history_limit: int,
+    steam_id_cache: dict[str, str | None],
+    review_cache: dict[str, int],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    hot = client.fetch_deals(region.country, limit=deal_limit, sort="-hot")
+    top_cut = client.fetch_deals(region.country, limit=min(deal_limit, 100), sort="-cut")
+
+    merged: dict[str, dict[str, Any]] = {}
+    ordered_ids: list[str] = []
+    for raw in hot + top_cut:
+        gid = str(raw.get("id") or "").strip()
+        if not gid or gid in merged:
+            continue
+        merged[gid] = raw
+        ordered_ids.append(gid)
+
+    prices_by_id: dict[str, dict[str, Any]] = {}
+    if ordered_ids:
+        for entry in client.fetch_prices(ordered_ids, region.country):
+            eid = str(entry.get("id") or "").strip()
+            if eid:
+                prices_by_id[eid] = entry
+
+    missing_steam_ids = [gid for gid in ordered_ids if gid not in steam_id_cache]
+    if missing_steam_ids:
+        steam_id_cache.update(client.fetch_steam_app_ids(missing_steam_ids))
+
+    missing_reviews = [
+        aid
+        for gid in ordered_ids
+        if (aid := steam_id_cache.get(gid) or extract_steam_app_id(merged[gid]))
+        and aid not in review_cache
+    ]
+    if missing_reviews:
+        review_cache.update(fetch_steam_review_pcts(missing_reviews))
+
+    deals_out: list[dict[str, Any]] = []
+    for gid in ordered_ids:
+        raw = merged[gid]
+        title = str(raw.get("title") or "").strip()
+        if not title:
+            continue
+        kind = str(raw.get("type") or "game").strip().lower()
+        is_dlc = kind in ("dlc", "package")
+        steam_app_id = steam_id_cache.get(gid) or extract_steam_app_id(raw)
+        image_url = pick_image_url(raw.get("assets"), steam_app_id)
+        steam_review_pct = review_cache.get(steam_app_id) if steam_app_id else None
+
+        p_info = prices_by_id.get(gid) or {}
+        h_low = p_info.get("historyLow") if isinstance(p_info.get("historyLow"), dict) else {}
+        h_low_cents = price_to_cents(h_low.get("all") or h_low.get("y1"))
+
+        offers: list[dict[str, Any]] = []
+        raw_deals = p_info.get("deals") if isinstance(p_info.get("deals"), list) else []
+        if not raw_deals and isinstance(raw.get("deal"), dict):
+            raw_deals = [raw["deal"]]
+
+        seen_shops: set[str] = set()
+        for d in raw_deals:
+            norm = normalize_offer(d, region.currency, is_dlc, h_low_cents)
+            if norm is None or norm["store_key"] in seen_shops:
+                continue
+            seen_shops.add(norm["store_key"])
+            offers.append(norm)
+
+        if not offers:
+            continue
+        offers.sort(key=lambda o: (o["price_cents"], -o["cut"]))
+        # Paid deals feed excludes 100%-off freebies and free demos (those live in the Free tab).
+        if offers[0]["price_cents"] == 0:
+            continue
+
+        deals_out.append(
+            {
+                "id": gid,
+                "slug": str(raw.get("slug") or "").strip(),
+                "title": title,
+                "is_dlc": is_dlc,
+                "steam_app_id": steam_app_id,
+                "steam_review_pct": steam_review_pct,
+                "image_url": image_url,
+                "offers": offers,
+            }
+        )
+
+    since_iso = (now - timedelta(days=365)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    history_map: dict[str, list[dict[str, Any]]] = {}
+    for entry in deals_out[:history_limit]:
+        gid = entry["id"]
+        cur_cents = entry["offers"][0]["price_cents"]
+        try:
+            raw_hist = client.fetch_history(gid, region.country, since_iso)
+            pts = aggregate_monthly_history(
+                raw_hist,
+                now,
+                current_price_cents=cur_cents,
+                target_currency=region.currency,
+            )
+            if pts:
+                history_map[gid] = pts
+                if entry.get("steam_app_id"):
+                    history_map[f"steam:{entry['steam_app_id']}"] = pts
+        except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
+            print(f"warning: history fetch failed for {gid} ({region.code}): {exc}", file=sys.stderr)
+        time.sleep(0.05)
+
+    updated = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    deals_doc = {
+        "schema": SCHEMA_VERSION,
+        "region": region.code,
+        "currency": region.currency,
+        "updated_at": updated,
+        "deals": deals_out,
+    }
+    history_doc = {
+        "schema": SCHEMA_VERSION,
+        "region": region.code,
+        "currency": region.currency,
+        "updated_at": updated,
+        "series": history_map,
+    }
+    return deals_doc, history_doc
+
+
+def write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    tmp.replace(path)
+
+
+def copy_fallback(previous_dir: Path | None, output_dir: Path, filename: str) -> bool:
+    if previous_dir is None:
+        return False
+    prev = previous_dir / filename
+    if prev.is_file():
+        output_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(prev, output_dir / filename)
+        return True
+    return False
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Build Irori static Deals feeds from ITAD API v2.")
+    parser.add_argument("--output", type=Path, required=True, help="Output directory for JSON feeds.")
+    parser.add_argument("--previous-dir", type=Path, default=None, help="Previous feed dir for fallback.")
+    parser.add_argument("--regions", type=str, default="", help="Comma-separated region codes (default: all).")
+    parser.add_argument("--deal-limit", type=int, default=160, help="Deals per sort pass per region.")
+    parser.add_argument("--history-limit", type=int, default=50, help="Top games per region with 12m history.")
+    args = parser.parse_args(argv)
+
+    api_key = os.environ.get("ITAD_API_KEY", "").strip()
+    if not api_key:
+        print("ERROR: ITAD_API_KEY environment variable is not set.", file=sys.stderr)
+        return 2
+
+    selected = {c.strip().upper() for c in args.regions.split(",") if c.strip()}
+    targets = [
+        RegionSpec(code, country, currency)
+        for code, country, currency in REGIONS
+        if not selected or code in selected
+    ]
+    if not targets:
+        print("ERROR: no matching region codes.", file=sys.stderr)
+        return 2
+
+    client = ItadClient(api_key)
+    now = utc_now()
+    updated = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    args.output.mkdir(parents=True, exist_ok=True)
+
+    steam_id_cache: dict[str, str | None] = {}
+    review_cache: dict[str, int] = {}
+    for region in targets:
+        deals_name = f"deals-{region.code}.v1.json"
+        hist_name = f"history-{region.code}.v1.json"
+        try:
+            deals_doc, hist_doc = build_region_snapshot(
+                client,
+                region,
+                now,
+                args.deal_limit,
+                args.history_limit,
+                steam_id_cache,
+                review_cache,
+            )
+            write_json_atomic(args.output / deals_name, deals_doc)
+            write_json_atomic(args.output / hist_name, hist_doc)
+            print(f"built {region.code}: {len(deals_doc['deals'])} deals, {len(hist_doc['series'])} history keys")
+        except Exception as exc:  # noqa: BLE001
+            print(f"warning: region {region.code} failed ({exc}); trying fallback", file=sys.stderr)
+            copy_fallback(args.previous_dir, args.output, deals_name)
+            copy_fallback(args.previous_dir, args.output, hist_name)
+
+    try:
+        bundles = normalize_bundles(client.fetch_bundles("US"), now)
+        write_json_atomic(
+            args.output / "bundles.v1.json",
+            {"schema": SCHEMA_VERSION, "updated_at": updated, "bundles": bundles},
+        )
+        print(f"built bundles: {len(bundles)}")
+    except Exception as exc:  # noqa: BLE001
+        print(f"warning: bundles failed ({exc}); trying fallback", file=sys.stderr)
+        copy_fallback(args.previous_dir, args.output, "bundles.v1.json")
+
+    try:
+        giveaways = filter_active_giveaways(client.fetch_giveaways(), now)
+        write_json_atomic(
+            args.output / "giveaways.v1.json",
+            {"schema": SCHEMA_VERSION, "updated_at": updated, "giveaways": giveaways},
+        )
+        print(f"built giveaways: {len(giveaways)}")
+    except Exception as exc:  # noqa: BLE001
+        print(f"warning: giveaways failed ({exc}); trying fallback", file=sys.stderr)
+        copy_fallback(args.previous_dir, args.output, "giveaways.v1.json")
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
