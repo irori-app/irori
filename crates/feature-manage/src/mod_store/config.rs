@@ -9,7 +9,6 @@ use std::path::PathBuf;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -21,7 +20,7 @@ use gpui_kit::{
 };
 use irori_services::{ModConfigDocument, ModConfigValue};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::style::{TEXT_CONTRAST, legible, max_h_scroll};
 use irori_ui::surface::{hairline_color, hover_wash, icon_halo};
 use irori_ui::{backend, run};
 
@@ -392,15 +391,11 @@ impl ModStoreSection {
                             .text_color(theme.muted_foreground)
                             .child(heading),
                     )
-                    .child(
-                        v_flex()
-                            .id("mod-cfg-sidebar-list")
-                            .max_h(rems(((vp_h / 16.0) - 16.0).clamp(20.0, 44.0)))
-                            .overflow_y_scrollbar()
-                            .p_1p5()
-                            .gap_1()
-                            .children(file_items),
-                    )
+                    .child(max_h_scroll(
+                        "mod-cfg-sidebar-list",
+                        rems(((vp_h / 16.0) - 16.0).clamp(20.0, 44.0)),
+                        v_flex().w_full().p_1p5().gap_1().children(file_items),
+                    ))
                     .into_any_element(),
             )
         } else {

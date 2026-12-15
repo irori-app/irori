@@ -5,7 +5,6 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
@@ -21,7 +20,7 @@ use irori_recomp_api::CatalogEntry;
 use irori_ui::art::art_store;
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::style::{TEXT_CONTRAST, legible, max_h_scroll};
 use irori_ui::surface::{hairline_color, icon_halo, surface_inset};
 use irori_ui::{Route, navigate, web_url};
 
@@ -559,134 +558,120 @@ impl Render for RecompDetailDialog {
         v_flex()
             .image_cache(self.images.clone())
             .gap_4()
-            .child(
-                div()
+            .child(max_h_scroll(
+                "recomp-detail-scroll",
+                max_body_h,
+                v_flex()
                     .w_full()
-                    .max_h(max_body_h)
-                    .overflow_y_scrollbar()
+                    .gap_4()
+                    .pb_1()
+                    .pr_2()
                     .child(
-                        v_flex()
-                            .w_full()
+                        h_flex()
                             .gap_4()
-                            .pb_1()
-                            .pr_2()
+                            .items_start()
                             .child(
-                                h_flex()
-                                    .gap_4()
-                                    .items_start()
-                                    .child(
-                                        div()
-                                            .w(art_w)
-                                            .h(rems(10.5))
-                                            .flex_shrink_0()
-                                            .rounded(radius_lg)
-                                            .overflow_hidden()
-                                            .bg(muted_bg)
-                                            .border_1()
-                                            .border_color(hairline)
-                                            .child(match art {
-                                                Some(img) => img
-                                                    .size_full()
-                                                    .object_fit(ObjectFit::Cover)
-                                                    .into_any_element(),
-                                                None => div()
-                                                    .size_full()
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .text_2xl()
-                                                    .font_semibold()
-                                                    .text_color(muted)
-                                                    .child(
-                                                        entry
-                                                            .name
-                                                            .chars()
-                                                            .next()
-                                                            .unwrap_or('R')
-                                                            .to_uppercase()
-                                                            .to_string(),
-                                                    )
-                                                    .into_any_element(),
-                                            }),
-                                    )
-                                    .child(
-                                        v_flex()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .gap_2()
+                                div()
+                                    .w(art_w)
+                                    .h(rems(10.5))
+                                    .flex_shrink_0()
+                                    .rounded(radius_lg)
+                                    .overflow_hidden()
+                                    .bg(muted_bg)
+                                    .border_1()
+                                    .border_color(hairline)
+                                    .child(match art {
+                                        Some(img) => img
+                                            .size_full()
+                                            .object_fit(ObjectFit::Cover)
+                                            .into_any_element(),
+                                        None => div()
+                                            .size_full()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .text_2xl()
+                                            .font_semibold()
+                                            .text_color(muted)
                                             .child(
-                                                h_flex()
-                                                    .flex_wrap()
-                                                    .items_center()
-                                                    .gap_1p5()
-                                                    .children(meta_pills),
+                                                entry
+                                                    .name
+                                                    .chars()
+                                                    .next()
+                                                    .unwrap_or('R')
+                                                    .to_uppercase()
+                                                    .to_string(),
                                             )
-                                            .when_some(facts_line, |col, facts| {
-                                                col.child(
-                                                    div().text_xs().text_color(muted).child(facts),
-                                                )
-                                            })
-                                            .when_some(adds_line, |col, adds| {
-                                                col.child(
-                                                    div()
-                                                        .text_xs()
-                                                        .font_medium()
-                                                        .text_color(fg)
-                                                        .child(adds),
-                                                )
-                                            })
-                                            .when_some(desc, |col, text| {
-                                                col.child(
-                                                    v_flex()
-                                                        .gap_1()
-                                                        .child(
-                                                            div()
-                                                                .text_sm()
-                                                                .text_color(muted)
-                                                                .child(text),
-                                                        )
-                                                        .when(desc_truncated, |inner| {
-                                                            let label = if self.expanded_desc {
-                                                                t("manage.recomps.detail.show_less")
-                                                            } else {
-                                                                t("manage.recomps.detail.show_more")
-                                                            };
-                                                            inner.child(
-                                                                h_flex().child(
-                                                                    Button::new(
-                                                                        "recomp-detail-toggle-desc",
-                                                                    )
-                                                                    .ghost()
-                                                                    .xsmall()
-                                                                    .rounded_full()
-                                                                    .label(label)
-                                                                    .on_click(cx.listener(
-                                                                        |this, _, _, cx| {
-                                                                            this.expanded_desc =
-                                                                                !this.expanded_desc;
-                                                                            cx.notify();
-                                                                        },
-                                                                    )),
-                                                                ),
-                                                            )
-                                                        }),
-                                                )
-                                            })
-                                            .when_some(game_summary, |col, summary| {
-                                                col.child(
-                                                    div()
-                                                        .text_xs()
-                                                        .text_color(muted)
-                                                        .child(summary),
-                                                )
-                                            }),
-                                    ),
+                                            .into_any_element(),
+                                    }),
                             )
-                            .children(variants_section)
-                            .children(features_section)
-                            .child(req_strip),
-                    ),
-            )
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_2()
+                                    .child(
+                                        h_flex()
+                                            .flex_wrap()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .children(meta_pills),
+                                    )
+                                    .when_some(facts_line, |col, facts| {
+                                        col.child(div().text_xs().text_color(muted).child(facts))
+                                    })
+                                    .when_some(adds_line, |col, adds| {
+                                        col.child(
+                                            div()
+                                                .text_xs()
+                                                .font_medium()
+                                                .text_color(fg)
+                                                .child(adds),
+                                        )
+                                    })
+                                    .when_some(desc, |col, text| {
+                                        col.child(
+                                            v_flex()
+                                                .gap_1()
+                                                .child(
+                                                    div().text_sm().text_color(muted).child(text),
+                                                )
+                                                .when(desc_truncated, |inner| {
+                                                    let label = if self.expanded_desc {
+                                                        t("manage.recomps.detail.show_less")
+                                                    } else {
+                                                        t("manage.recomps.detail.show_more")
+                                                    };
+                                                    inner.child(
+                                                        h_flex().child(
+                                                            Button::new(
+                                                                "recomp-detail-toggle-desc",
+                                                            )
+                                                            .ghost()
+                                                            .xsmall()
+                                                            .rounded_full()
+                                                            .label(label)
+                                                            .on_click(cx.listener(
+                                                                |this, _, _, cx| {
+                                                                    this.expanded_desc =
+                                                                        !this.expanded_desc;
+                                                                    cx.notify();
+                                                                },
+                                                            )),
+                                                        ),
+                                                    )
+                                                }),
+                                        )
+                                    })
+                                    .when_some(game_summary, |col, summary| {
+                                        col.child(div().text_xs().text_color(muted).child(summary))
+                                    }),
+                            ),
+                    )
+                    .children(variants_section)
+                    .children(features_section)
+                    .child(req_strip),
+            ))
             .child(
                 DialogFooter::new()
                     .when_some(repo_url, |f, url| {

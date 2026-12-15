@@ -7,7 +7,6 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::radio::Radio;
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
@@ -24,6 +23,7 @@ use irori_services::mod_fomod::{Choices, GroupKind, ModuleConfig, PluginType};
 use irori_ui::art::{LruImageCache, art_store};
 use irori_ui::components::{art_img_path, physical_width};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::max_h_scroll;
 use irori_ui::surface::{hairline_color, hover_wash, icon_halo, surface_inset};
 use irori_ui::{backend, run};
 
@@ -272,11 +272,11 @@ impl Wizard {
                                 .text_color(theme.foreground)
                                 .child(p.name.clone()),
                         )
-                        .child(
+                        .child(max_h_scroll(
+                            "mq-fomod-description",
+                            rems(11.5),
                             div()
-                                .id("mq-fomod-description")
-                                .max_h(rems(11.5))
-                                .overflow_y_scrollbar()
+                                .w_full()
                                 .text_xs()
                                 .line_height(rems(1.3))
                                 .text_color(theme.muted_foreground)
@@ -285,7 +285,7 @@ impl Wizard {
                                 } else {
                                     p.description.clone()
                                 }),
-                        )
+                        ))
                     }),
             )
             .into_any_element()
@@ -463,13 +463,13 @@ impl Render for Wizard {
                     .gap_4()
                     .items_start()
                     .child(
-                        div()
-                            .id("mq-fomod-groups")
-                            .flex_1()
-                            .min_w_0()
-                            .max_h(rems(26.))
-                            .overflow_y_scrollbar()
-                            .child(self.render_groups(cx)),
+                        max_h_scroll(
+                            "mq-fomod-groups",
+                            rems(26.),
+                            div().w_full().child(self.render_groups(cx)),
+                        )
+                        .flex_1()
+                        .min_w_0(),
                     )
                     .child(self.render_preview(window, cx)),
             )

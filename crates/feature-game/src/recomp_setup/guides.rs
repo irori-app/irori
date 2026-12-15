@@ -6,7 +6,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
@@ -22,6 +21,7 @@ use irori_recomp::launch::format_path_for_target;
 use irori_recomp::{RecompStatus, RomCandidate};
 use irori_services::LaunchParams;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::max_h_scroll;
 
 use super::recomp_store;
 use crate::ops::{notify_error, notify_success, play_with_direct};
@@ -363,46 +363,49 @@ impl Render for ExePickerDialog {
                     .text_color(muted)
                     .child(t("game.recomp.exe.none_found"))
                     .into_any_element(),
-                Some(list) => v_flex()
-                    .gap_1p5()
-                    .max_h(rems(12.))
-                    .overflow_y_scrollbar()
-                    .children(list.iter().enumerate().map(|(ix, path)| {
-                        let rel = path
-                            .strip_prefix(&install_dir)
-                            .unwrap_or(path)
-                            .to_string_lossy()
-                            .into_owned();
-                        let rel_click = rel.clone();
-                        h_flex()
-                            .px_3()
-                            .py_2()
-                            .gap_2()
-                            .items_center()
-                            .rounded(radius)
-                            .border_1()
-                            .border_color(border)
-                            .bg(card_bg)
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_xs()
-                                    .truncate()
-                                    .child(SharedString::from(rel)),
-                            )
-                            .child(
-                                Button::new(ElementId::Name(format!("recomp-exe-{ix}").into()))
-                                    .primary()
-                                    .small()
-                                    .disabled(self.saving)
-                                    .label(btn_label.clone())
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.choose(rel_click.clone(), window, cx);
-                                    })),
-                            )
-                    }))
-                    .into_any_element(),
+                Some(list) => max_h_scroll(
+                    "recomp-guide-exes",
+                    rems(12.),
+                    v_flex()
+                        .w_full()
+                        .gap_1p5()
+                        .children(list.iter().enumerate().map(|(ix, path)| {
+                            let rel = path
+                                .strip_prefix(&install_dir)
+                                .unwrap_or(path)
+                                .to_string_lossy()
+                                .into_owned();
+                            let rel_click = rel.clone();
+                            h_flex()
+                                .px_3()
+                                .py_2()
+                                .gap_2()
+                                .items_center()
+                                .rounded(radius)
+                                .border_1()
+                                .border_color(border)
+                                .bg(card_bg)
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_xs()
+                                        .truncate()
+                                        .child(SharedString::from(rel)),
+                                )
+                                .child(
+                                    Button::new(ElementId::Name(format!("recomp-exe-{ix}").into()))
+                                        .primary()
+                                        .small()
+                                        .disabled(self.saving)
+                                        .label(btn_label.clone())
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.choose(rel_click.clone(), window, cx);
+                                        })),
+                                )
+                        })),
+                )
+                .into_any_element(),
             })
             .child(
                 DialogFooter::new()

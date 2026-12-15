@@ -5,7 +5,6 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
@@ -19,6 +18,7 @@ use gpui_kit::{
 use irori_core::util::format_bytes;
 use irori_services::Aria2Status;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::max_h_scroll;
 
 use super::add_dialog::{AddDownloadDialog, PreviewState};
 use crate::common::PILL;
@@ -548,15 +548,15 @@ impl AddDownloadDialog {
                                 }),
                         )
                         .child(
-                            div()
-                                .id("torrent-files-list")
-                                .max_h(rems(10.5))
-                                .overflow_y_scrollbar()
-                                .rounded(radius_lg)
-                                .bg(surface)
-                                .border_1()
-                                .border_color(border)
-                                .child(v_flex().children(rows)),
+                            max_h_scroll(
+                                "torrent-files-list",
+                                rems(10.5),
+                                v_flex().w_full().children(rows),
+                            )
+                            .rounded(radius_lg)
+                            .bg(surface)
+                            .border_1()
+                            .border_color(border),
                         )
                         .into_any_element(),
                 )

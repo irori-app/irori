@@ -10,7 +10,6 @@ use std::path::PathBuf;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
@@ -22,6 +21,7 @@ use gpui_kit::{
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
+use irori_ui::style::max_h_scroll;
 use irori_ui::surface::{icon_halo, surface, surface_inset};
 
 use crate::common::{backend_op, info_tip, notify_success};
@@ -240,12 +240,11 @@ impl Render for RecompFoldersDialog {
                                     )
                                 }),
                         )
-                        .child(
-                            v_flex()
-                                .gap_1p5()
-                                .max_h(rems(7.5))
-                                .overflow_y_scrollbar()
-                                .children(self.discovered.iter().enumerate().map(|(ix, path)| {
+                        .child(max_h_scroll(
+                            "recomp-discovered-folders",
+                            rems(7.5),
+                            v_flex().w_full().gap_1p5().children(
+                                self.discovered.iter().enumerate().map(|(ix, path)| {
                                     let link_path = path.clone();
                                     surface_inset(cx).px_2p5().py_1p5().child(
                                         h_flex()
@@ -288,8 +287,9 @@ impl Render for RecompFoldersDialog {
                                                 }),
                                             ),
                                     )
-                                })),
-                        ),
+                                }),
+                            ),
+                        )),
                 )
             })
             // Card 1: Emulator folders (reused automatically).
@@ -345,29 +345,34 @@ impl Render for RecompFoldersDialog {
                             .child(t("manage.recomps.folders.shared_empty"))
                             .into_any_element()
                     } else {
-                        v_flex()
-                            .gap_1p5()
-                            .max_h(rems(7.5))
-                            .overflow_y_scrollbar()
-                            .children(self.rom_folders.iter().map(|folder| {
-                                surface_inset(cx).px_2p5().py_1p5().child(
-                                    h_flex()
-                                        .gap_2()
-                                        .items_center()
-                                        .child(
-                                            Icon::new(IconName::Folder).xsmall().text_color(muted),
-                                        )
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .text_xs()
-                                                .truncate()
-                                                .child(SharedString::from(folder.clone())),
-                                        ),
-                                )
-                            }))
-                            .into_any_element()
+                        max_h_scroll(
+                            "recomp-rom-folders",
+                            rems(7.5),
+                            v_flex()
+                                .w_full()
+                                .gap_1p5()
+                                .children(self.rom_folders.iter().map(|folder| {
+                                    surface_inset(cx).px_2p5().py_1p5().child(
+                                        h_flex()
+                                            .gap_2()
+                                            .items_center()
+                                            .child(
+                                                Icon::new(IconName::Folder)
+                                                    .xsmall()
+                                                    .text_color(muted),
+                                            )
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .text_xs()
+                                                    .truncate()
+                                                    .child(SharedString::from(folder.clone())),
+                                            ),
+                                    )
+                                })),
+                        )
+                        .into_any_element()
                     }),
             )
             // Card 2: Extra folders searched only by PC ports (`iroriRecompSources`).
@@ -422,46 +427,50 @@ impl Render for RecompFoldersDialog {
                             .child(t("manage.recomps.folders.extra_empty"))
                             .into_any_element()
                     } else {
-                        v_flex()
-                            .gap_1p5()
-                            .max_h(rems(8.5))
-                            .overflow_y_scrollbar()
-                            .children(self.recomp_sources.iter().enumerate().map(|(ix, folder)| {
-                                let to_remove = folder.clone();
-                                let rm_label = t("manage.recomps.folders.remove");
-                                surface_inset(cx).px_2p5().py_1p5().child(
-                                    h_flex()
-                                        .gap_2()
-                                        .items_center()
-                                        .child(
-                                            Icon::new(IconName::Folder).xsmall().text_color(muted),
-                                        )
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .text_xs()
-                                                .truncate()
-                                                .child(SharedString::from(folder.clone())),
-                                        )
-                                        .child(
-                                            Button::new(ElementId::Name(
-                                                format!("recomp-rm-src-{ix}").into(),
-                                            ))
-                                            .ghost()
-                                            .xsmall()
-                                            .compact()
-                                            .rounded_full()
-                                            .icon(Icon::new(IconName::Trash).text_color(danger))
-                                            .tooltip(rm_label.clone())
-                                            .accessibility_label(rm_label)
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.remove_source(to_remove.clone(), cx);
-                                            })),
-                                        ),
-                                )
-                            }))
-                            .into_any_element()
+                        max_h_scroll(
+                            "recomp-extra-sources",
+                            rems(8.5),
+                            v_flex().w_full().gap_1p5().children(
+                                self.recomp_sources.iter().enumerate().map(|(ix, folder)| {
+                                    let to_remove = folder.clone();
+                                    let rm_label = t("manage.recomps.folders.remove");
+                                    surface_inset(cx).px_2p5().py_1p5().child(
+                                        h_flex()
+                                            .gap_2()
+                                            .items_center()
+                                            .child(
+                                                Icon::new(IconName::Folder)
+                                                    .xsmall()
+                                                    .text_color(muted),
+                                            )
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .text_xs()
+                                                    .truncate()
+                                                    .child(SharedString::from(folder.clone())),
+                                            )
+                                            .child(
+                                                Button::new(ElementId::Name(
+                                                    format!("recomp-rm-src-{ix}").into(),
+                                                ))
+                                                .ghost()
+                                                .xsmall()
+                                                .compact()
+                                                .rounded_full()
+                                                .icon(Icon::new(IconName::Trash).text_color(danger))
+                                                .tooltip(rm_label.clone())
+                                                .accessibility_label(rm_label)
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.remove_source(to_remove.clone(), cx);
+                                                })),
+                                            ),
+                                    )
+                                }),
+                            ),
+                        )
+                        .into_any_element()
                     }),
             )
             .child(
