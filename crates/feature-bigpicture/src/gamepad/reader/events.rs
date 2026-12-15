@@ -18,6 +18,21 @@ use super::super::telemetry::{
 use super::probe::{ConnectionProbe, detect_connection_kind, face_fix};
 use super::{HoldEvent, Message, Reader, Source, TRIGGER_PRESS, battery, pad_button};
 
+/// Compute `(play_for, ramp)` in `gilrs` 50ms ticks for `RumblePattern::Pulse`
+/// (`Wave`), guaranteeing `attack_length + fade_length < play_for` as asserted
+/// by `gilrs::ff::Envelope::at`.
+pub(super) fn pulse_envelope_ticks(duration_ms: u32) -> (Ticks, Ticks) {
+    let dur = duration_ms.clamp(400, 1500);
+    let play_for = Ticks::from_ms(dur);
+    let mut ramp_ms = dur.saturating_sub(100) / 2;
+    let mut ramp = Ticks::from_ms(ramp_ms);
+    while ramp + ramp >= play_for && ramp_ms > 0 {
+        ramp_ms = ramp_ms.saturating_sub(50);
+        ramp = Ticks::from_ms(ramp_ms);
+    }
+    (play_for, ramp)
+}
+
 impl Reader {
     pub(super) fn clear_telemetry_peaks(&mut self) {
         self.left_sectors = [0.0; CIRCULARITY_SECTORS];
@@ -237,18 +252,19 @@ impl Reader {
                 485
             }
             RumblePattern::Pulse => {
-                // Smooth swell up and fade down.
+                // Smooth swell up and fade down while staying strictly below
+                // `play_for` in gilrs' 50ms tick quantization (`attack + fade < dur`).
                 let dur = cmd.duration_ms.clamp(400, 1500);
-                let ramp = dur / 2;
+                let (play_for, ramp) = pulse_envelope_ticks(dur);
                 let replay = Replay {
                     after: Ticks::from_ms(0),
-                    play_for: Ticks::from_ms(dur),
+                    play_for,
                     with_delay: Ticks::from_ms(0),
                 };
                 let env = Envelope {
-                    attack_length: Ticks::from_ms(ramp),
+                    attack_length: ramp,
                     attack_level: 0.15,
-                    fade_length: Ticks::from_ms(ramp),
+                    fade_length: ramp,
                     fade_level: 0.10,
                 };
                 push_motors(&mut builder, replay, env, 1.0);
@@ -312,10 +328,17 @@ impl Reader {
             }
         };
         builder.repeat(Repeat::For(Ticks::from_ms(total_ms)));
-        if let Ok(effect) = builder.gamepads(&[id]).finish(gilrs) {
-            let _ = effect.play();
-            let stop_at = Instant::now() + Duration::from_millis(u64::from(total_ms) + 40);
-            self.active_rumble = Some((effect, stop_at));
+        match builder.gamepads(&[id]).finish(gilrs) {
+            Ok(effect) => {
+                if let Err(err) = effect.play() {
+                    tracing::warn!("failed to play rumble effect: {err}");
+                }
+                let stop_at = Instant::now() + Duration::from_millis(u64::from(total_ms) + 40);
+                self.active_rumble = Some((effect, stop_at));
+            }
+            Err(err) => {
+                tracing::warn!("failed to create rumble effect: {err}");
+            }
         }
     }
 

@@ -179,6 +179,16 @@ fn every_live_controller_and_overlay_key_is_translated() {
         "settings.subtab.controller.test",
         "settings.subtab.controller.overlay",
         "settings.controller_map.overview.no_controller_title",
+        "settings.controller_map.overview.icons_short",
+        "settings.controller_map.overview.custom_confirm",
+        "settings.controller_map.overview.fixed_tag",
+        "settings.controller_map.overview.test_rumble",
+        "settings.controller_map.overview.remapping_short",
+        "settings.controller_map.overview.connected_hint",
+        "settings.controller_map.overview.click_to_remap_hint",
+        "settings.controller_map.job.confirm_tip",
+        "settings.controller_map.job.prev_collection",
+        "settings.controller_map.job.next_collection",
         "settings.controller_map.overview.action_screenshot",
         "settings.controller_map.overview.action_replay",
         "settings.controller_map.overview.action_moment",
@@ -208,8 +218,8 @@ fn every_live_controller_and_overlay_key_is_translated() {
         "panel_controllers.tip should not mention outdated manual refresh"
     );
     assert!(
-        !t("settings.controller_map.ctx.hint_big_picture").contains("Hover"),
-        "context hint should not carry hover-instruction prose"
+        !t("settings.controller_map.overview.click_to_remap_hint").contains("Hover"),
+        "overview footer hint should not carry hover-instruction prose"
     );
     assert!(
         !t("settings.controller_map.remapping_prompt").contains("on the right"),
@@ -260,11 +270,62 @@ fn overview_renders_nav_contexts_without_hijacking_prev_next_tab(cx: &mut TestAp
         status_bounds.size.height <= px(72.0),
         "overview status text wrapped vertically: {status_bounds:?}"
     );
-    // Non-rebindable switch chord and Move focus rows stay on the diagram only (not in the table).
-    assert!(vcx.debug_bounds("overview-nav-row-guide").is_none());
-    assert!(vcx.debug_bounds("overview-nav-row-2").is_none());
-    assert!(vcx.debug_bounds("overview-nav-row-0").is_some());
-    assert!(vcx.debug_bounds("overview-nav-row-7").is_some());
+    // Overview renders the single direct-manipulation stage with clickable cards
+    // (including fixed LT/RT collection triggers) and no redundant bottom table.
+    assert!(vcx.debug_bounds("overview-stage-card").is_some());
+    assert!(vcx.debug_bounds("overview-stage-footer").is_some());
+    assert!(
+        vcx.debug_bounds("overview-nav-card-prev-collection")
+            .is_some()
+    );
+    assert!(
+        vcx.debug_bounds("overview-nav-card-next-collection")
+            .is_some()
+    );
+    assert!(vcx.debug_bounds("overview-nav-card-confirm").is_some());
+    assert!(vcx.debug_bounds("overview-nav-card-menu").is_some());
+    assert!(vcx.debug_bounds("overview-nav-row-0").is_none());
+
+    // Entering inline remap mode shows the picker dock; assigning a button saves
+    // the override, closes the dock, and surfaces the conditional Reset button.
+    vcx.update(|window, cx| {
+        panel.update(cx, |p, cx| {
+            p.start_editing_nav(GamepadInput::Alt, window, cx)
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    assert!(vcx.debug_bounds("overview-remap-dock").is_some());
+    assert!(vcx.debug_bounds("overview-nav-pick-west").is_some());
+    assert!(vcx.debug_bounds("overview-nav-reset").is_none());
+    vcx.update(|window, cx| {
+        panel.update(cx, |p, cx| {
+            p.assign_nav_and_stop(
+                GamepadInput::Alt,
+                PadButton::North,
+                ControllerKind::Xbox,
+                window,
+                cx,
+            )
+        });
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    assert!(vcx.debug_bounds("overview-remap-dock").is_none());
+    assert!(vcx.debug_bounds("overview-nav-reset").is_some());
+    vcx.update(|_, cx| {
+        let next = ButtonMap::reset(&ButtonMapPanel::prefs(cx));
+        ButtonMapPanel::save(next, cx);
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    assert!(vcx.debug_bounds("overview-nav-reset").is_none());
 
     // Focus the panel and dispatch PrevTab / NextTab: Overview MUST NOT swallow
     // them (they bubble to the host's sub-tab bar cleanly).
@@ -296,11 +357,15 @@ fn overlay_panel_renders_shortcuts_table_and_updates_chords(cx: &mut TestAppCont
         irori_ui::init(b, cx);
         crate::init(cx);
     });
-    let (handle, _panel) = cx.update(|cx| {
-        gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
-            cx.new(crate::overlay::OverlayPanel::new)
-        })
-        .expect("open overlay window")
+    let (handle, panel) = cx.update(|cx| {
+        let opts = WindowOptions {
+            window_bounds: Some(gpui_kit::WindowBounds::Windowed(
+                gpui_kit::Bounds::centered(None, gpui_kit::size(px(1440.0), px(900.0)), cx),
+            )),
+            ..WindowOptions::default()
+        };
+        gpui_kit::open_window(opts, cx, |_, cx| cx.new(crate::overlay::OverlayPanel::new))
+            .expect("open overlay window")
     });
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.update(|window, cx| {
@@ -334,6 +399,28 @@ fn overlay_panel_renders_shortcuts_table_and_updates_chords(cx: &mut TestAppCont
         );
     } else {
         assert!(vcx.debug_bounds("overlay-row-replay").is_none());
+    }
+
+    // Moving smoothly across adjacent rows and over child chord buttons must
+    // highlight the active shortcut on the controller preview without race-clearing.
+    let chord_vol = vcx
+        .debug_bounds("overlay-chord-volume")
+        .expect("volume chord button");
+    for (pt, expected) in [
+        (row_shot.center(), Some("screenshot")),
+        (row_moment.center(), Some("moment")),
+        (chord_vol.center(), Some("volume")),
+    ] {
+        vcx.update(|window, cx| {
+            window.simulate_mouse_move(pt, cx);
+        });
+        vcx.read(|cx| {
+            assert_eq!(
+                panel.read(cx).hovered_row_id(),
+                expected,
+                "hovering {expected:?} at {pt:?} should highlight that row on the controller preview"
+            );
+        });
     }
 
     vcx.update(|_, cx| {
@@ -489,28 +576,163 @@ fn test_subtab_stacks_controller_strip_full_width_on_wide_viewport(cx: &mut Test
 
 #[test]
 fn arrange_pill_tops_never_overlaps_even_with_seven_pills() {
-    for count in [5usize, 6, 7] {
-        let stage_h = overview::stage_height_for_pills(count);
-        let min_y = overview::TEST_SVG_Y_REM + 0.15;
-        let max_y = stage_h - 0.15;
-        let desired = vec![min_y + 1.0; count];
-        let tops = overview::arrange_pill_tops(&desired, min_y, max_y);
-        assert_eq!(tops.len(), count);
-        for (ix, &top) in tops.iter().enumerate() {
-            assert!(
-                top >= min_y - 1e-4,
-                "pill {ix} escaped top bound ({top} < {min_y})"
-            );
-            assert!(
-                top + overview::TEST_PILL_H_REM <= max_y + 1e-4,
-                "pill {ix} escaped bottom bound ({} > {max_y})",
-                top + overview::TEST_PILL_H_REM
-            );
+    for (avail_w, vis_h) in [(54.0, 48.0), (88.0, 67.5), (120.0, 90.0)] {
+        let metrics = overview::StageMetrics::compute(avail_w, vis_h);
+        for count in [5usize, 6, 7] {
+            let stage_h = overview::stage_height_for_pills(metrics, count);
+            let min_y = metrics.svg_y + 0.15;
+            let max_y = stage_h - 0.15;
+            let desired = vec![min_y + 1.0; count];
+            let tops = overview::arrange_pill_tops(&desired, metrics.pill_h, min_y, max_y);
+            assert_eq!(tops.len(), count);
+            for (ix, &top) in tops.iter().enumerate() {
+                assert!(
+                    top >= min_y - 1e-4,
+                    "pill {ix} escaped top bound ({top} < {min_y})"
+                );
+                assert!(
+                    top + metrics.pill_h <= max_y + 1e-4,
+                    "pill {ix} escaped bottom bound ({} > {max_y})",
+                    top + metrics.pill_h
+                );
+            }
+            for pair in tops.windows(2) {
+                assert!(
+                    pair[1] - pair[0] >= metrics.pill_h - 1e-3,
+                    "pills overlapped for count={count}: {tops:?}"
+                );
+            }
         }
-        for pair in tops.windows(2) {
+    }
+}
+
+#[test]
+fn confirm_picker_syncs_with_custom_diagram_remaps() {
+    use irori_core::controller_prefs::{ConfirmButton, ControllerPrefs};
+
+    let base = ControllerPrefs::default();
+    let base_map = ButtonMap::from_prefs(&base);
+    assert!(!overview::is_custom_confirm(
+        &base,
+        &base_map,
+        ControllerKind::Xbox
+    ));
+
+    // Remapping Confirm to West diverges from the Auto (South/East) preset.
+    let custom = ButtonMap::assigning(
+        &base,
+        GamepadInput::Confirm,
+        PadButton::West,
+        ControllerKind::Xbox,
+    )
+    .expect("rebind Confirm to West");
+    let custom_map = ButtonMap::from_prefs(&custom);
+    assert!(overview::is_custom_confirm(
+        &custom,
+        &custom_map,
+        ControllerKind::Xbox
+    ));
+
+    // Choosing South in the top Confirm picker restores South/East and prunes stale overrides.
+    let restored =
+        overview::apply_confirm_choice(&custom, ConfirmButton::South, ControllerKind::Xbox);
+    let restored_map = ButtonMap::from_prefs(&restored);
+    assert_eq!(restored.confirm_button, ConfirmButton::South);
+    assert_eq!(
+        restored_map.button_for(GamepadInput::Confirm, ControllerKind::Xbox),
+        Some(PadButton::South)
+    );
+    assert_eq!(
+        restored_map.button_for(GamepadInput::Back, ControllerKind::Xbox),
+        Some(PadButton::East)
+    );
+    assert!(restored.buttons.is_empty());
+    assert!(!overview::is_custom_confirm(
+        &restored,
+        &restored_map,
+        ControllerKind::Xbox
+    ));
+
+    // Swapping Confirm to East via diagram while ConfirmButton::Auto is active also
+    // marks the top picker as Custom, and selecting ConfirmButton::East reconciles cleanly.
+    let swapped = ButtonMap::assigning(
+        &base,
+        GamepadInput::Confirm,
+        PadButton::East,
+        ControllerKind::Xbox,
+    )
+    .expect("swap Confirm to East");
+    let swapped_map = ButtonMap::from_prefs(&swapped);
+    assert!(overview::is_custom_confirm(
+        &swapped,
+        &swapped_map,
+        ControllerKind::Xbox
+    ));
+    let east_preset =
+        overview::apply_confirm_choice(&swapped, ConfirmButton::East, ControllerKind::Xbox);
+    let east_map = ButtonMap::from_prefs(&east_preset);
+    assert_eq!(east_preset.confirm_button, ConfirmButton::East);
+    assert_eq!(
+        east_map.button_for(GamepadInput::Confirm, ControllerKind::Xbox),
+        Some(PadButton::East)
+    );
+    assert_eq!(
+        east_map.button_for(GamepadInput::Back, ControllerKind::Xbox),
+        Some(PadButton::South)
+    );
+    assert!(
+        east_preset.buttons.is_empty()
+            && !overview::is_custom_confirm(&east_preset, &east_map, ControllerKind::Xbox)
+    );
+}
+
+#[gpui_kit::test]
+fn overview_stage_fits_within_card_on_small_and_medium_viewports(cx: &mut TestAppContext) {
+    use gpui_kit::{WindowBounds, size};
+
+    cx.executor().allow_parking();
+    for (win_w, win_h) in [(960.0_f32, 680.0_f32), (1280.0_f32, 800.0_f32)] {
+        let b = test_backend();
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            irori_ui::init(b, cx);
+            crate::init(cx);
+        });
+        let (handle, _view) = cx.update(|cx| {
+            let opts = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(gpui_kit::Bounds::centered(
+                    None,
+                    size(px(win_w), px(win_h)),
+                    cx,
+                ))),
+                ..WindowOptions::default()
+            };
+            gpui_kit::open_window(opts, cx, |window, cx| {
+                cx.new(|cx| crate::view::SettingsView::new("gamepad".into(), window, cx))
+            })
+            .expect("open controller window")
+        });
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.update(|window, cx| {
+            window.activate_window();
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        let card = vcx
+            .debug_bounds("overview-stage-card")
+            .expect("overview stage card bounds");
+        for id in [
+            "overview-nav-card-prev-collection",
+            "overview-nav-card-next-collection",
+            "overview-nav-card-confirm",
+            "overview-nav-card-menu",
+        ] {
+            let b = vcx
+                .debug_bounds(id)
+                .unwrap_or_else(|| panic!("{id} missing at {win_w}x{win_h}"));
             assert!(
-                pair[1] - pair[0] >= overview::TEST_PILL_H_REM - 1e-3,
-                "pills overlapped for count={count}: {tops:?}"
+                b.left() >= card.left() - px(1.0) && b.right() <= card.right() + px(1.0),
+                "{id} ({b:?}) clipped outside stage card ({card:?}) at {win_w}x{win_h}"
             );
         }
     }

@@ -97,6 +97,23 @@ pub enum PowerInfo {
     Charged,
 }
 
+/// Cross-thread handle that interrupts [`Gilrs::next_event_blocking`] on Linux
+/// (via an `eventfd` registered in `epoll`); no-op on other platforms.
+#[derive(Clone, Debug, Default)]
+pub struct Waker {
+    #[cfg(target_os = "linux")]
+    wake_fd: Option<std::sync::Arc<nix::sys::eventfd::EventFd>>,
+}
+
+impl Waker {
+    pub fn wake(&self) {
+        #[cfg(target_os = "linux")]
+        if let Some(fd) = &self.wake_fd {
+            let _ = fd.write(1);
+        }
+    }
+}
+
 /// Struct used to manage gamepads and retrieve events.
 #[derive(Debug)]
 pub struct Gilrs {
@@ -111,6 +128,14 @@ impl Gilrs {
         })?;
 
         Ok(Gilrs { inner })
+    }
+
+    /// Returns a cloneable [`Waker`] that wakes [`Self::next_event_blocking`].
+    pub fn waker(&self) -> Waker {
+        Waker {
+            #[cfg(target_os = "linux")]
+            wake_fd: Some(self.inner.wake_fd()),
+        }
     }
 
     /// Returns oldest event or `None` if all events were processed.

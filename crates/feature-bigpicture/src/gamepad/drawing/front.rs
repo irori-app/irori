@@ -23,18 +23,18 @@ fn write_defs(out: &mut String, colours: &Colours) {
         out,
         concat!(
             r##"<defs>"##,
-            // Soft top-down studio light overlay for body shells.
-            r##"<linearGradient id="shell-sheen" x1="50%" y1="0%" x2="50%" y2="100%">"##,
-            r##"<stop offset="0%" stop-color="#ffffff" stop-opacity="0.19"/>"##,
-            r##"<stop offset="28%" stop-color="#ffffff" stop-opacity="0.04"/>"##,
-            r##"<stop offset="68%" stop-color="#000000" stop-opacity="0.10"/>"##,
-            r##"<stop offset="100%" stop-color="#000000" stop-opacity="0.34"/>"##,
+            // Directional top-left studio light overlay for body shells.
+            r##"<linearGradient id="shell-sheen" x1="28%" y1="0%" x2="72%" y2="100%">"##,
+            r##"<stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/>"##,
+            r##"<stop offset="34%" stop-color="#ffffff" stop-opacity="0.06"/>"##,
+            r##"<stop offset="72%" stop-color="#000000" stop-opacity="0.10"/>"##,
+            r##"<stop offset="100%" stop-color="#000000" stop-opacity="0.30"/>"##,
             r##"</linearGradient>"##,
             // Rim light stroke along top silhouette.
             r##"<linearGradient id="shell-rim" x1="50%" y1="0%" x2="50%" y2="100%">"##,
-            r##"<stop offset="0%" stop-color="#ffffff" stop-opacity="0.42"/>"##,
-            r##"<stop offset="42%" stop-color="{outline}" stop-opacity="0.80"/>"##,
-            r##"<stop offset="100%" stop-color="{outline}" stop-opacity="0.38"/>"##,
+            r##"<stop offset="0%" stop-color="#ffffff" stop-opacity="0.56"/>"##,
+            r##"<stop offset="42%" stop-color="{outline}" stop-opacity="0.90"/>"##,
+            r##"<stop offset="100%" stop-color="{outline}" stop-opacity="0.46"/>"##,
             r##"</linearGradient>"##,
             // Recessed rear trigger lighting (bright top lip, deepening shadow behind bumper).
             r##"<linearGradient id="trigger-grad" x1="50%" y1="0%" x2="50%" y2="100%">"##,
@@ -173,7 +173,7 @@ fn write_body_shell(out: &mut String, shape: Shape, colours: &Colours) {
             // Soft layered grounded shadow (two translucent passes, zero blur cost).
             let _ = write!(
                 out,
-                r##"<path d="{shell}" transform="translate(0 20)" fill="#000000" opacity="0.16"/><path d="{shell}" transform="translate(0 11)" fill="#000000" opacity="0.24"/>"##,
+                r##"<path d="{shell}" transform="translate(0 24)" fill="#000000" opacity="0.11"/><path d="{shell}" transform="translate(0 13)" fill="#000000" opacity="0.19"/><path d="{shell}" transform="translate(0 5)" fill="#000000" opacity="0.15"/>"##,
             );
             // Primary two-tone outer shell (slightly brighter titanium sheen over theme body).
             let _ = write!(
@@ -217,7 +217,7 @@ fn write_body_shell(out: &mut String, shape: Shape, colours: &Colours) {
             let shell = "M320 104L680 104C756 104 824 132 856 204C886 270 916 404 912 508C910 572 868 608 822 606C772 604 742 560 710 492C690 448 658 428 604 428L396 428C342 428 310 448 290 492C258 560 228 604 178 606C132 608 90 572 88 508C84 404 114 270 144 204C176 132 244 104 320 104Z";
             let _ = write!(
                 out,
-                r##"<path d="{shell}" transform="translate(0 20)" fill="#000000" opacity="0.16"/><path d="{shell}" transform="translate(0 11)" fill="#000000" opacity="0.24"/>"##,
+                r##"<path d="{shell}" transform="translate(0 24)" fill="#000000" opacity="0.11"/><path d="{shell}" transform="translate(0 13)" fill="#000000" opacity="0.19"/><path d="{shell}" transform="translate(0 5)" fill="#000000" opacity="0.15"/>"##,
             );
             let _ = write!(
                 out,
@@ -254,7 +254,7 @@ fn write_body_shell(out: &mut String, shape: Shape, colours: &Colours) {
             let shell = "M352 104C414 110 586 110 648 104C734 96 816 120 852 198C888 274 914 408 906 518C902 580 862 616 816 614C768 612 740 570 706 506C682 460 648 438 594 438L406 438C352 438 318 460 294 506C260 570 232 612 184 614C138 616 98 580 94 518C86 408 112 274 148 198C184 120 266 96 352 104Z";
             let _ = write!(
                 out,
-                r##"<path d="{shell}" transform="translate(0 20)" fill="#000000" opacity="0.16"/><path d="{shell}" transform="translate(0 11)" fill="#000000" opacity="0.24"/>"##,
+                r##"<path d="{shell}" transform="translate(0 24)" fill="#000000" opacity="0.11"/><path d="{shell}" transform="translate(0 13)" fill="#000000" opacity="0.19"/><path d="{shell}" transform="translate(0 5)" fill="#000000" opacity="0.15"/>"##,
             );
             let _ = write!(
                 out,
@@ -266,10 +266,10 @@ fn write_body_shell(out: &mut String, shape: Shape, colours: &Colours) {
             for grip in [left_grip, right_grip] {
                 let _ = write!(out, r##"<path d="{grip}" fill="url(#grip-shade)"/>"##,);
             }
-            // Ergonomic cheek contour sheen lines & center Share pill.
+            // Ergonomic cheek contour sheen lines, grip separation seams, and center Share pill.
             let _ = write!(
                 out,
-                r##"<path d="M210 168C258 142 324 134 374 142M790 168C742 142 676 134 626 142M392 120C444 126 556 126 608 120" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" opacity="0.16"/><rect x="478" y="294" width="44" height="20" rx="10" fill="{part}" stroke="{outline}" stroke-width="2.5"/>"##,
+                r##"<path d="M128 338C194 382 250 446 278 508M872 338C806 382 750 446 722 508" fill="none" stroke="#000000" stroke-width="2.2" opacity="0.32"/><path d="M210 168C258 142 324 134 374 142M790 168C742 142 676 134 626 142M392 120C444 126 556 126 608 120" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" opacity="0.18"/><rect x="478" y="294" width="44" height="20" rx="10" fill="{part}" stroke="{outline}" stroke-width="2.5"/><path d="M500 307v-5m0 0-3 3m3-3 3 3m-8 3h10" fill="none" stroke="{outline}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity="0.72"/>"##,
                 part = colours.part
             );
         }
@@ -305,8 +305,13 @@ fn write_sticks(out: &mut String, shape: Shape, colours: &Colours, lit: &[Part],
         };
         let _ = write!(
             out,
-            r##"<circle cx="{x}" cy="{y}" r="{well_r}" fill="{body}" stroke="{well_stroke}" stroke-width="{well_w}"/><circle cx="{x}" cy="{y}" r="{well_r}" fill="url(#stick-well)"/><circle cx="{x}" cy="{y}" r="{STICK_R}" fill="{fill}" stroke="{stroke}" stroke-width="4"/><circle cx="{x}" cy="{y}" r="{STICK_R}" fill="url(#dome-hi)" opacity="0.55"/><circle cx="{x}" cy="{y}" r="43" fill="none" stroke="{inner_stroke}" stroke-width="2.5" stroke-dasharray="4 6" opacity="0.5"/><circle cx="{x}" cy="{y}" r="33" fill="url(#stick-dish)" stroke="{inner_stroke}" stroke-width="2.5" opacity="0.72"/>"##,
+            r##"<circle cx="{x}" cy="{y}" r="{well_r}" fill="{body}" stroke="{well_stroke}" stroke-width="{well_w}"/><circle cx="{x}" cy="{y}" r="{well_r}" fill="url(#stick-well)"/><circle cx="{x}" cy="{shadow_y}" r="{STICK_R}" fill="#000000" opacity="0.28"/><circle cx="{x}" cy="{y}" r="{STICK_R}" fill="{fill}" stroke="{stroke}" stroke-width="4"/><circle cx="{x}" cy="{y}" r="{STICK_R}" fill="url(#dome-hi)" opacity="0.55"/><circle cx="{x}" cy="{y}" r="43" fill="none" stroke="{inner_stroke}" stroke-width="2.5" stroke-dasharray="4 6" opacity="0.5"/><circle cx="{x}" cy="{y}" r="33" fill="url(#stick-dish)" stroke="{inner_stroke}" stroke-width="2.5" opacity="0.72"/><path d="M{hx1} {hy1}A29 29 0 0 1 {hx2} {hy2}" fill="none" stroke="#ffffff" stroke-opacity="0.26" stroke-width="2.2" stroke-linecap="round"/>"##,
             body = colours.body,
+            shadow_y = y + 4.0,
+            hx1 = x - 20.0,
+            hy1 = y - 20.0,
+            hx2 = x + 18.0,
+            hy2 = y - 21.0,
             well_w = if metallic { "4" } else { "2.5" }
         );
         if active.contains(&click) {
@@ -345,9 +350,10 @@ fn write_face_buttons<'a>(
         let arc_r = radius * 0.72;
         let _ = write!(
             out,
-            r##"<circle cx="{x}" cy="{sy}" r="{sr}" fill="#000000" opacity="0.32"/><circle cx="{x}" cy="{y}" r="{radius}" fill="{fill}" stroke="{stroke}" stroke-width="3.8"/><circle cx="{x}" cy="{y}" r="{ir}" fill="url(#dome-hi)" opacity="0.65"/><path d="M{hi_x1} {hi_y1}A{arc_r} {arc_r} 0 0 1 {hi_x2} {hi_y2}" fill="none" stroke="#ffffff" stroke-opacity="0.32" stroke-width="2.4" stroke-linecap="round"/>"##,
+            r##"<circle cx="{x}" cy="{y}" r="{bezel_r}" fill="#000000" opacity="0.26"/><circle cx="{x}" cy="{sy}" r="{sr}" fill="#000000" opacity="0.30"/><circle cx="{x}" cy="{y}" r="{radius}" fill="{fill}" stroke="{stroke}" stroke-width="3.8"/><circle cx="{x}" cy="{y}" r="{ir}" fill="url(#dome-hi)" opacity="0.65"/><path d="M{hi_x1} {hi_y1}A{arc_r} {arc_r} 0 0 1 {hi_x2} {hi_y2}" fill="none" stroke="#ffffff" stroke-opacity="0.34" stroke-width="2.4" stroke-linecap="round"/>"##,
+            bezel_r = radius + 4.0,
             sy = y + 3.0,
-            sr = radius + 2.5,
+            sr = radius + 2.0,
             ir = radius - 2.0,
         );
     }

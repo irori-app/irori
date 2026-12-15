@@ -38,12 +38,14 @@ impl ButtonMapPanel {
             .items_center()
             .justify_center()
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                let next = hovered.then_some(part);
-                if this.hovered_part != next {
-                    this.hovered_part = next;
-                    if next.is_some() {
+                if *hovered {
+                    if this.hovered_part != Some(part) {
+                        this.hovered_part = Some(part);
                         this.hovered_shortcut = None;
+                        cx.notify();
                     }
+                } else if this.hovered_part == Some(part) {
+                    this.hovered_part = None;
                     cx.notify();
                 }
             }))
@@ -111,8 +113,10 @@ impl ButtonMapPanel {
 
         let mut overlays: Vec<AnyElement> = Vec::with_capacity(28);
 
-        // Playful rumble grip ripple rings in Test mode.
-        if is_test && let Some(side) = spec.rumble {
+        // Playful rumble grip ripple rings in Test mode and during Overview quick test.
+        if (is_test || is_overview)
+            && let Some(side) = spec.rumble
+        {
             let ripple = |gx: f32, gy: f32, color: Hsla| {
                 let d = w * 0.14;
                 div()
@@ -149,7 +153,7 @@ impl ButtonMapPanel {
                 .part_hover_target(
                     ElementId::Name(format!("ctrl-hit-{}", button.id()).into()),
                     part,
-                    (w * sx - hw * 0.5, h * sy - hh * 0.5, hw, hh),
+                    (w * sx - hw * 0.5, h * (sy + 0.008) - hh * 0.5, hw, hh),
                     is_games,
                     cx,
                 )
@@ -213,7 +217,8 @@ impl ButtonMapPanel {
                             }
                         }))
                     })
-                    .text_xs()
+                    .when(w >= 32.0, |el| el.text_sm())
+                    .when(w < 32.0, |el| el.text_xs())
                     .font_bold()
                     .text_color(if is_lit && !is_act && !is_rem {
                         fg_main
@@ -253,7 +258,7 @@ impl ButtonMapPanel {
                     ElementId::Name(format!("ctrl-hit-{}", button.id()).into()),
                     part,
                     (w * sx - hw * 0.5, h * sy - hh * 0.5, hw, hh),
-                    is_games,
+                    is_games || is_overview,
                     cx,
                 )
                 .rounded_full()
@@ -280,10 +285,18 @@ impl ButtonMapPanel {
                         this.start_editing_game(button, window, cx);
                     }
                 }));
+            } else if is_overview {
+                hit = hit.on_click(cx.listener(move |this, _, window, cx| {
+                    this.on_overview_svg_button_click(button, window, cx);
+                }));
             }
 
             hit = hit.when(!under_capsule, |el| {
-                el.text_xs().font_bold().text_color(text_color).child(label)
+                el.when(w >= 32.0, |el| el.text_sm())
+                    .when(w < 32.0, |el| el.text_xs())
+                    .font_bold()
+                    .text_color(text_color)
+                    .child(label)
             });
             overlays.push(hit.into_any_element());
 
@@ -405,7 +418,8 @@ impl ButtonMapPanel {
                             .border_2()
                             .border_color(primary.opacity(0.82))
                     })
-                    .text_xs()
+                    .when(w >= 32.0, |el| el.text_sm())
+                    .when(w < 32.0, |el| el.text_xs())
                     .font_bold()
                     .text_color(if is_act {
                         fg_primary

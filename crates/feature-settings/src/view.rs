@@ -641,7 +641,10 @@ impl Render for SettingsView {
             } else {
                 match section {
                     SettingsSection::Storage => rems(STORAGE_MAX_WIDTH_REM),
-                    SettingsSection::GameDefaults | SettingsSection::Controller => rems(84.),
+                    SettingsSection::Controller => {
+                        rems(crate::controller_map::CONTROLLER_MAX_WIDTH_REM)
+                    }
+                    SettingsSection::GameDefaults => rems(84.),
                     SettingsSection::About => rems(72.),
                     _ => rems(64.),
                 }

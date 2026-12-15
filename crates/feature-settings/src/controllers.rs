@@ -215,8 +215,11 @@ pub(crate) fn render_connection_badge(
 /// Configuration for the shared compact connected-controller strip.
 pub(crate) struct ControllerStripSpec {
     pub id_prefix: &'static str,
+    /// Optional tab-specific quick action rendered beside `Clear calibration`
+    /// and `Refresh` when a controller is connected (e.g. `Test vibration` on `Overview`).
+    pub extra_action: Option<AnyElement>,
     /// Optional extra controls row rendered inside the same top card below a
-    /// hairline divider (e.g. `Buttons` and `Confirm` pickers on `Overview`).
+    /// hairline divider (e.g. `Icons` and `Confirm` pickers on `Overview`).
     pub footer: Option<AnyElement>,
 }
 
@@ -365,6 +368,7 @@ pub(crate) fn render_controller_strip(
                     .gap_1p5()
                     .flex_wrap()
                     .items_center()
+                    .children(spec.extra_action)
                     .children(clear_btn)
                     .children(refresh_btn),
             )
@@ -545,6 +549,7 @@ impl Render for ControllersPanel {
             &self.controllers,
             ControllerStripSpec {
                 id_prefix: "test-controllers",
+                extra_action: None,
                 footer: None,
             },
             Some(on_refresh),
