@@ -9,6 +9,9 @@
 //! listing API the site itself uses; a package's versions and dependencies
 //! come from the public package API.
 
+mod detail;
+pub use detail::{PackageDetail, PackageVersion, package_detail};
+
 use std::collections::HashSet;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -105,7 +108,7 @@ pub struct LoaderPackage {
 }
 
 /// Parse Thunderstore's ecosystem schema.
-pub fn parse_ecosystem(schema: &Value) -> Ecosystem {
+pub(crate) fn parse_ecosystem(schema: &Value) -> Ecosystem {
     let mut out = Ecosystem::default();
     if let Some(games) = schema.get("games").and_then(Value::as_object) {
         for (label, game) in games {
@@ -225,7 +228,7 @@ pub async fn ecosystem(cache: &Path) -> Result<Ecosystem> {
     }
 }
 
-pub async fn fetch_ecosystem(base: &str) -> Result<Ecosystem> {
+async fn fetch_ecosystem(base: &str) -> Result<Ecosystem> {
     let url = format!("{base}/api/experimental/schema/dev/latest/");
     let schema: Value = get_json(&url)
         .await
@@ -237,7 +240,7 @@ pub async fn fetch_ecosystem(base: &str) -> Result<Ecosystem> {
     Ok(eco)
 }
 
-async fn get_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T> {
+pub(crate) async fn get_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T> {
     let response = irori_core::http::client()
         .get(url)
         .send()
@@ -412,6 +415,8 @@ pub struct PackageSummary {
     pub is_deprecated: bool,
     #[serde(default)]
     pub is_nsfw: bool,
+    #[serde(default)]
+    pub categories: Vec<String>,
 }
 
 impl PackageSummary {
@@ -435,17 +440,42 @@ pub struct SearchPage {
 
 /// Search `community`, most downloaded first. Pages start at 1.
 pub async fn search(base: &str, community: &str, query: &str, page: u32) -> Result<SearchPage> {
+    search_sorted(
+        base,
+        community,
+        query,
+        crate::provider::ModSort::Downloads,
+        page,
+    )
+    .await
+}
+
+/// Search `community` using a normalized [`crate::provider::ModSort`] order.
+pub async fn search_sorted(
+    base: &str,
+    community: &str,
+    query: &str,
+    sort: crate::provider::ModSort,
+    page: u32,
+) -> Result<SearchPage> {
+    let ordering = match sort {
+        crate::provider::ModSort::Popular | crate::provider::ModSort::Downloads => {
+            "most-downloaded"
+        }
+        crate::provider::ModSort::Updated => "last-updated",
+        crate::provider::ModSort::Endorsements => "top-rated",
+    };
     let mut url = url::Url::parse(&format!("{base}/api/cyberstorm/listing/{community}/"))
         .context("bad Thunderstore address")?;
     url.query_pairs_mut()
         .append_pair("q", query.trim())
-        .append_pair("ordering", "most-downloaded")
+        .append_pair("ordering", ordering)
         .append_pair("page", &page.max(1).to_string());
     let body: Value = get_json(url.as_str()).await?;
     Ok(parse_search(&body))
 }
 
-pub fn parse_search(body: &Value) -> SearchPage {
+pub(crate) fn parse_search(body: &Value) -> SearchPage {
     SearchPage {
         total: body.get("count").and_then(Value::as_u64).unwrap_or(0),
         results: body
@@ -453,7 +483,24 @@ pub fn parse_search(body: &Value) -> SearchPage {
             .and_then(Value::as_array)
             .map(|r| {
                 r.iter()
-                    .filter_map(|p| serde_json::from_value::<PackageSummary>(p.clone()).ok())
+                    .filter_map(|p| {
+                        let mut pkg = serde_json::from_value::<PackageSummary>(p.clone()).ok()?;
+                        if pkg.categories.is_empty()
+                            && let Some(cats) = p.get("categories").and_then(Value::as_array)
+                        {
+                            pkg.categories = cats
+                                .iter()
+                                .filter_map(|c| {
+                                    c.as_str()
+                                        .or_else(|| c.get("name").and_then(Value::as_str))
+                                        .map(str::trim)
+                                        .filter(|s| !s.is_empty())
+                                        .map(str::to_string)
+                                })
+                                .collect();
+                        }
+                        Some(pkg)
+                    })
                     .filter(|p| !p.is_nsfw)
                     .collect()
             })
@@ -489,13 +536,22 @@ pub async fn package(base: &str, namespace: &str, name: &str) -> Result<Package>
     parse_package(&body).context("Thunderstore's package details were not understood")
 }
 
-pub fn parse_package(body: &Value) -> Option<Package> {
+pub(crate) fn is_trusted_download_url(download_url: &str) -> bool {
+    let Some(host) = url::Url::parse(download_url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_string))
+    else {
+        return false;
+    };
+    host == "thunderstore.io" || host.ends_with(".thunderstore.io") || host == "127.0.0.1"
+}
+
+pub(crate) fn parse_package(body: &Value) -> Option<Package> {
     let latest = body.get("latest")?;
     let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
     let download_url = s(latest, "download_url")?;
     // Downloads must come from Thunderstore itself.
-    let host = url::Url::parse(&download_url).ok()?.host_str()?.to_string();
-    if host != "thunderstore.io" && !host.ends_with(".thunderstore.io") && host != "127.0.0.1" {
+    if !is_trusted_download_url(&download_url) {
         return None;
     }
     Some(Package {
@@ -539,8 +595,6 @@ pub struct ModManagerLink {
 }
 
 impl ModManagerLink {
-    pub const SCHEME: &'static str = "ror2mm";
-
     /// The link's package, when it is one of Thunderstore's (any
     /// `thunderstore.io` host) and its parts are plain package names, so they
     /// can't reach another address of the API.

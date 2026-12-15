@@ -4,8 +4,10 @@
 
 mod catalog;
 mod config;
+mod detail_page;
 mod fomod;
 mod game_rail;
+mod hero;
 mod installed;
 mod nexus_connect;
 mod nexus_window;
@@ -27,18 +29,17 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Task,
-    UniformListScrollHandle, Window, div,
+    IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString, Styled as _, Subscription,
+    Task, UniformListScrollHandle, Window, div,
 };
 use irori_core::{Event, GameId, GameInfo};
 use irori_services::{
     ModConfigDocument, ModConfigFileSummary, ModProgress, ModStoreAction, ModStoreCard,
-    ModStoreSearchPage, ModsView, RemovedModUndo, StoreInstallOutcome, StoreModProviderKind,
-    StoreModSort, StoreModSource, StoreModUpdateInfo, StoreNexusUser,
+    ModStoreSearchPage, ModsView, StoreInstallOutcome, StoreModProviderKind, StoreModSort,
+    StoreModSource, StoreModUpdateInfo, StoreNexusUser,
 };
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::toast::Toast;
 use irori_ui::{backend, models, run};
 use scope::GameScope;
 
@@ -62,21 +63,32 @@ pub(super) enum CatalogLoad {
     Failed(SharedString),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum CatalogViewMode {
+    #[default]
+    Grid,
+    List,
+}
+
 pub(crate) struct ModStoreSection {
     scope: GameScope,
     games: Vec<Arc<GameInfo>>,
     game_mod_counts: HashMap<GameId, usize>,
+    game_update_counts: HashMap<GameId, usize>,
     sorted_rail_games: Rc<Vec<(Arc<GameInfo>, usize)>>,
     game_filter: String,
     game_filter_input: Entity<InputState>,
     selected_game: Option<GameId>,
     sub_view: ModStoreSubView,
+    view_mode: CatalogViewMode,
     provider: StoreModProviderKind,
     sort: StoreModSort,
+    selected_category: Option<String>,
     page: u32,
     query: String,
     search_input: Entity<InputState>,
     catalog: CatalogLoad,
+    detail_page: Option<detail_page::ModDetailState>,
     loading_more: bool,
     downloading_card_id: Option<String>,
     waiting_nxm: Option<(String, String)>,
@@ -106,6 +118,7 @@ pub(crate) struct ModStoreSection {
     workshop: Entity<workshop::WorkshopTab>,
     mod_counts_gen: u64,
     catalog_gen: u64,
+    detail_gen: u64,
     installed_gen: u64,
     pub(super) configs_gen: u64,
     user_picked_game: bool,
@@ -251,17 +264,21 @@ impl ModStoreSection {
             scope: initial_scope,
             games,
             game_mod_counts: HashMap::new(),
+            game_update_counts: HashMap::new(),
             sorted_rail_games: Rc::new(Vec::new()),
             game_filter: String::new(),
             game_filter_input,
             selected_game,
             sub_view: ModStoreSubView::Catalog,
+            view_mode: CatalogViewMode::Grid,
             provider: StoreModProviderKind::All,
             sort: StoreModSort::Popular,
+            selected_category: None,
             page: 1,
             query: String::new(),
             search_input,
             catalog: CatalogLoad::Idle,
+            detail_page: None,
             loading_more: false,
             downloading_card_id: None,
             waiting_nxm: None,
@@ -290,6 +307,7 @@ impl ModStoreSection {
             workshop,
             mod_counts_gen: 0,
             catalog_gen: 0,
+            detail_gen: 0,
             installed_gen: 0,
             configs_gen: 0,
             user_picked_game,
@@ -340,6 +358,8 @@ impl ModStoreSection {
             return;
         }
         self.selected_game = Some(id.clone());
+        self.detail_page = None;
+        self.selected_category = None;
         let ws_open = self.sub_view == ModStoreSubView::Workshop;
         if ws_open && !backend(cx).supports_steam_workshop(&id, false) {
             self.sub_view = ModStoreSubView::Catalog;
@@ -548,6 +568,7 @@ impl ModStoreSection {
                     }
                     this.mods_view = Some(view);
                     this.sync_catalog_installed_state();
+                    this.sync_detail_installed_state();
                     cx.notify();
                 });
             }
@@ -648,41 +669,6 @@ impl ModStoreSection {
         .detach();
     }
 
-    pub(super) fn push_undo_remove_toast(undo: RemovedModUndo, window: &mut Window, cx: &mut App) {
-        let name = undo.entry.name.clone();
-        let b = backend(cx).clone();
-        let undo_for_click = undo.clone();
-        Toast::info(t_args(
-            "manage.mod_store.removed_notice",
-            &[("name", name.as_str())],
-        ))
-        .action(move |_, _, _| {
-            let b = b.clone();
-            let u = undo_for_click.clone();
-            Button::new("mod-undo-remove")
-                .primary()
-                .xsmall()
-                .rounded_full()
-                .icon(IconName::Undo2)
-                .label(t("manage.mod_store.undo"))
-                .on_click(move |_, window, cx| {
-                    let b = b.clone();
-                    let u = u.clone();
-                    let task = run(cx, async move { b.undo_remove_mod(u).await });
-                    window
-                        .spawn(cx, async move |cx| {
-                            let res = task.await;
-                            let _ = cx.update(|w, cx| match res {
-                                Ok(()) => notify_success(t("manage.mod_store.restored"), w, cx),
-                                Err(e) => ui::push_error_toast(&e, w, cx),
-                            });
-                        })
-                        .detach();
-                })
-        })
-        .push(window, cx);
-    }
-
     pub(super) fn selected_game_title(&self) -> Option<SharedString> {
         let id = self.selected_game.as_ref()?;
         self.games
@@ -695,7 +681,11 @@ impl ModStoreSection {
 impl Render for ModStoreSection {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let running = self.is_selected_running(cx);
-        let rail = self.render_game_rail(window, cx);
+        let rem_px: f32 = window.rem_size().into();
+        let vis_w_px: f32 = irori_ui::style::visible_size(window).width.into();
+        let win_rem = vis_w_px / rem_px.max(1.0);
+        let show_rail = !(self.detail_page.is_some() && win_rem < 68.0);
+        let rail = show_rail.then(|| self.render_game_rail(window, cx));
         let mut right = v_flex().flex_1().min_w_0().h_full().min_h_0().gap_3();
 
         if running {
@@ -749,17 +739,27 @@ impl Render for ModStoreSection {
                 .text_color(cx.theme().muted_foreground)
                 .child(empty_msg)
                 .into_any_element()
+        } else if self.detail_page.is_some() {
+            self.render_detail_page(window, cx)
         } else {
             match self.sub_view {
                 ModStoreSubView::Catalog => self.render_catalog(window, cx),
                 ModStoreSubView::Installed => self.render_installed(window, cx),
-                ModStoreSubView::Config => div()
-                    .id("mod-store-config-scroll")
+                ModStoreSubView::Config => v_flex()
                     .flex_1()
                     .min_h_0()
                     .w_full()
-                    .overflow_y_scrollbar()
-                    .child(self.render_config_editor(window, cx))
+                    .gap_3()
+                    .children(self.render_game_hero(window, cx))
+                    .child(
+                        div()
+                            .id("mod-store-config-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .overflow_y_scrollbar()
+                            .child(self.render_config_editor(window, cx)),
+                    )
                     .into_any_element(),
                 ModStoreSubView::Workshop => div()
                     .flex_1()
@@ -777,13 +777,21 @@ impl Render for ModStoreSection {
             .min_h_0()
             .items_stretch()
             .gap_3p5()
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape"
+                    && this.detail_page.is_some()
+                    && !gpui_kit::component::WindowExt::has_active_dialog(window, cx)
+                {
+                    this.close_detail_page(cx);
+                }
+            }))
             .on_drop(cx.listener(Self::on_paths_dropped))
             .drag_over::<ExternalPaths>(|style, _, _, cx| {
                 style
                     .bg(cx.theme().drop_target)
                     .rounded(cx.theme().radius_lg)
             })
-            .child(rail)
+            .children(rail)
             .child(right.child(body))
             .into_any_element()
     }

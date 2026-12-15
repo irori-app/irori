@@ -2,7 +2,7 @@
 //! dependency-removal confirmation dialog for `mod_store/installed.rs`.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::switch::Switch;
@@ -18,11 +18,12 @@ use gpui_kit::{
 };
 use irori_services::{ModsView, StoreModEntry, StoreModSource};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::{hairline_color, icon_halo, surface_inset};
+use irori_ui::surface::{hairline_color, hairline_strong, icon_halo, surface_inset};
 use irori_ui::{backend, run};
 
-use crate::common::info_tip;
+use irori_ui::tooltip::info_tip;
 
+use super::super::detail_page::ModDetailTab;
 use super::super::{ModStoreSection, ModStoreSubView, ui};
 use super::drag::DraggedInstalledMod;
 
@@ -109,8 +110,10 @@ impl ModStoreSection {
     ) -> AnyElement {
         let theme = cx.theme();
         let hairline = hairline_color(cx);
+        let border_strong = hairline_strong(cx);
         let warning = theme.warning;
         let info = theme.info;
+        let danger = theme.danger;
         let muted = theme.muted_foreground;
         let mod_id = entry.id.clone();
         let mod_name = entry.name.clone();
@@ -126,6 +129,8 @@ impl ModStoreSection {
         let mod_config = self
             .config_file_for_mod(&entry.name)
             .map(|f| (f.path.clone(), f.label.clone()));
+        let is_nexus_premium = self.nexus_user.as_ref().is_some_and(|u| u.is_premium);
+        let detail_card = backend(cx).store_card_from_installed(entry, is_nexus_premium);
 
         let id_toggle = mod_id.clone();
         let id_up = mod_id.clone();
@@ -263,14 +268,15 @@ impl ModStoreSection {
                         h_flex()
                             .flex_shrink_0()
                             .items_center()
-                            .gap_1()
+                            .gap_1p5()
                             .when_some(mod_config, |row, (cfg_path, cfg_label)| {
                                 row.child(
                                     Button::new(ElementId::Name(format!("mod-cfg-{ix}").into()))
                                         .outline()
+                                        .border_1()
+                                        .border_color(border_strong)
                                         .xsmall()
                                         .rounded_full()
-                                        .icon(IconName::SlidersHorizontal)
                                         .label(t("manage.mod_store.config_btn"))
                                         .on_click(cx.listener(move |this, _, w, cx| {
                                             this.sub_view = ModStoreSubView::Config;
@@ -284,10 +290,42 @@ impl ModStoreSection {
                                         })),
                                 )
                             })
+                            .when_some(detail_card, |row, mut card_for_detail| {
+                                if let Some(u) = self.updates.get(&entry.id) {
+                                    card_for_detail.version = Some(u.latest_version.clone());
+                                    card_for_detail.has_update = true;
+                                }
+                                row.child(
+                                    Button::new(ElementId::Name(
+                                        format!("mod-details-{ix}").into(),
+                                    ))
+                                    .outline()
+                                    .border_1()
+                                    .border_color(border_strong)
+                                    .xsmall()
+                                    .rounded_full()
+                                    .label(t("manage.mod_store.details_btn"))
+                                    .on_click(cx.listener(
+                                        move |this, _, w, cx| {
+                                            this.open_detail_page(
+                                                card_for_detail.clone(),
+                                                ModDetailTab::Overview,
+                                                w,
+                                                cx,
+                                            );
+                                        },
+                                    )),
+                                )
+                            })
                             .child(
                                 Button::new(ElementId::Name(format!("mod-files-{ix}").into()))
-                                    .when(files_expanded, |b| b.outline())
-                                    .when(!files_expanded, |b| b.ghost())
+                                    .outline()
+                                    .border_1()
+                                    .border_color(if files_expanded {
+                                        info.opacity(0.55)
+                                    } else {
+                                        border_strong
+                                    })
                                     .xsmall()
                                     .rounded_full()
                                     .icon(IconName::File)
@@ -329,13 +367,18 @@ impl ModStoreSection {
                             )
                             .child(
                                 Button::new(ElementId::Name(format!("mod-rm-{ix}").into()))
-                                    .ghost()
-                                    .danger()
                                     .xsmall()
                                     .rounded_full()
-                                    .icon(IconName::Trash)
-                                    .tooltip(t("manage.mod_store.remove"))
-                                    .accessibility_label(t("manage.mod_store.remove"))
+                                    .custom(
+                                        ButtonCustomVariant::new(cx)
+                                            .color(danger.opacity(0.08))
+                                            .foreground(danger)
+                                            .hover(danger.opacity(0.18))
+                                            .active(danger.opacity(0.26)),
+                                    )
+                                    .border_1()
+                                    .border_color(danger.opacity(0.42))
+                                    .label(t("manage.mod_store.remove"))
                                     .disabled(running)
                                     .on_click(cx.listener(move |this, _, w, cx| {
                                         this.request_remove_mod(

@@ -1,12 +1,12 @@
 //! Unified PC Mod Store backend service (`Stores > Mods` + Big Picture mods).
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::process::CancellationToken;
-use irori_core::{GameId, GameInfo, Runner, fs_guard};
+use irori_core::{GameId, GameInfo, Runner};
 use irori_mods::config_editor::{self, ConfigDocument, ConfigFileSummary, ConfigValue};
 use irori_mods::gamebanana;
 use irori_mods::nexus::{self, NxmLink};
@@ -19,13 +19,12 @@ use irori_mods::{
 
 pub use irori_mods::nexus::NexusUser as StoreNexusUser;
 pub use irori_mods::{
-    ConfigDocument as ModConfigDocument, ConfigEntry as ModConfigEntry,
-    ConfigFileSummary as ModConfigFileSummary, ConfigFormat as ModConfigFormat,
-    ConfigSection as ModConfigSection, ConfigValue as ModConfigValue,
-    DeployMethod as ModDeployMethod, ModEntry as StoreModEntry, ModList as StoreModList,
-    ModProfile as StoreModProfile, ModProviderKind as StoreModProviderKind,
-    ModSort as StoreModSort, ModSource as StoreModSource, ModUpdateInfo as StoreModUpdateInfo,
-    StoreModAction as ModStoreAction, StoreModCard as ModStoreCard,
+    ConfigDocument as ModConfigDocument, ConfigFileSummary as ModConfigFileSummary,
+    ConfigValue as ModConfigValue, DeployMethod as ModDeployMethod, ModDependencyRef,
+    ModEntry as StoreModEntry, ModProviderKind as StoreModProviderKind, ModSort as StoreModSort,
+    ModSource as StoreModSource, ModUpdateInfo as StoreModUpdateInfo, ModVersionEntry,
+    RichBodyFormat as ModRichBodyFormat, StoreModAction as ModStoreAction,
+    StoreModCard as ModStoreCard, StoreModDetail as ModStoreDetail,
     StoreSearchPage as ModStoreSearchPage,
 };
 
@@ -73,10 +72,6 @@ pub struct GameModsSummary {
 }
 
 impl GameModsSummary {
-    pub fn has_controls(&self) -> bool {
-        self.total_mods > 0
-    }
-
     pub fn active_profile_name(&self) -> &str {
         self.profiles
             .iter()
@@ -264,7 +259,10 @@ impl Backend {
             let Some(comm) = community else {
                 return (None, None, None);
             };
-            match self.search_thunderstore(&comm.id, query, page).await {
+            match self
+                .search_thunderstore_sorted(&comm.id, query, sort, page)
+                .await
+            {
                 Ok(res) => (Some(comm.id), Some(res), None),
                 Err(e) => (Some(comm.id), None, Some(format!("Thunderstore: {e:#}"))),
             }
@@ -319,7 +317,7 @@ impl Backend {
             };
             let offset = (page - 1) * nexus::SEARCH_PAGE;
             match self
-                .search_nexus_public_or_authed(&dom, query, offset)
+                .search_nexus_public_or_authed(&dom, query, sort, offset)
                 .await
             {
                 Ok(res) => (Some(dom), user, Some(res), None),
@@ -372,6 +370,7 @@ impl Backend {
                     downloads: pkg.download_count,
                     likes: pkg.rating_count,
                     updated_at: pkg.last_updated,
+                    categories: pkg.categories,
                     dependencies: Vec::new(),
                     installed_mod_id: installed.map(|m| m.id.clone()),
                     installed_version: installed.and_then(|m| m.version.clone()),
@@ -414,6 +413,7 @@ impl Backend {
                     downloads: m.downloads,
                     likes: m.likes,
                     updated_at: m.updated_at,
+                    categories: m.category.into_iter().collect(),
                     dependencies: Vec::new(),
                     installed_mod_id: installed.map(|i| i.id.clone()),
                     installed_version: installed.and_then(|i| i.version.clone()),
@@ -472,7 +472,8 @@ impl Backend {
                     page_url: src.page_url(),
                     downloads: m.downloads,
                     likes: m.endorsements,
-                    updated_at: None,
+                    updated_at: m.updated_at,
+                    categories: m.category.into_iter().collect(),
                     dependencies: Vec::new(),
                     installed_mod_id: installed.map(|i| i.id.clone()),
                     installed_version: installed.and_then(|i| i.version.clone()),
@@ -664,7 +665,7 @@ impl Backend {
     }
 
     /// Download and install a mod directly from GameBanana's public API v11.
-    pub async fn install_gamebanana_mod(
+    pub(crate) async fn install_gamebanana_mod(
         &self,
         id: &GameId,
         game_id: u64,
@@ -864,21 +865,6 @@ impl Backend {
         Ok(())
     }
 
-    /// Permanently clear a soft-removed mod's trash folder (respecting `fs_guard`).
-    pub async fn purge_mod_undo(&self, trash_dir: PathBuf) {
-        if !trash_dir.exists() {
-            return;
-        }
-        let app = self.settings.app();
-        let _ = self
-            .spawn_blocking(move || {
-                if fs_guard::ensure_deletable(&trash_dir, &app).is_ok() {
-                    let _ = std::fs::remove_dir_all(&trash_dir);
-                }
-            })
-            .await;
-    }
-
     // ---- Profiles & Play Vanilla ----
 
     pub async fn create_mod_profile(&self, id: &GameId, name: String) -> Result<ModProfile> {
@@ -1054,9 +1040,4 @@ pub fn format_compact_count(n: u64) -> String {
     } else {
         n.to_string()
     }
-}
-
-/// Ensure a config path is safe and exists before opening.
-pub fn config_exists(path: &Path) -> bool {
-    path.is_file()
 }

@@ -10,6 +10,9 @@
 //! The key is a secret: it travels only in the `apikey` header, never in
 //! addresses, logs or errors.
 
+mod detail;
+pub use detail::{NexusModDetail, NexusRequirement, fetch_detail_graphql};
+
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -43,7 +46,7 @@ fn unix_now_secs() -> u64 {
 /// Inspect a Nexus Mods HTTP response for rate-limit exhaustion (`429` or
 /// `x-rl-hourly-remaining: 0` / `x-rl-daily-remaining: 0`) and return the
 /// cooldown duration in seconds when a cooldown should be entered.
-pub fn parse_rate_limit_delay(status: StatusCode, headers: &HeaderMap) -> Option<u64> {
+fn parse_rate_limit_delay(status: StatusCode, headers: &HeaderMap) -> Option<u64> {
     let exhausted = ["x-rl-hourly-remaining", "x-rl-daily-remaining"]
         .iter()
         .any(|k| headers.get(*k).and_then(|v| v.to_str().ok()).map(str::trim) == Some("0"));
@@ -59,7 +62,7 @@ pub fn parse_rate_limit_delay(status: StatusCode, headers: &HeaderMap) -> Option
     Some(delay)
 }
 
-async fn before_nexus_request(is_live_api: bool) -> Result<()> {
+pub(super) async fn before_nexus_request(is_live_api: bool) -> Result<()> {
     if !is_live_api {
         return Ok(());
     }
@@ -80,7 +83,7 @@ async fn before_nexus_request(is_live_api: bool) -> Result<()> {
     Ok(())
 }
 
-fn observe_nexus_response(is_live_api: bool, status: StatusCode, headers: &HeaderMap) {
+pub(super) fn observe_nexus_response(is_live_api: bool, status: StatusCode, headers: &HeaderMap) {
     if !is_live_api {
         return;
     }
@@ -234,6 +237,8 @@ pub struct ModSummary {
     pub downloads: u64,
     pub endorsements: u64,
     pub thumbnail: Option<String>,
+    pub category: Option<String>,
+    pub updated_at: Option<String>,
 }
 
 /// One page of [`Client::search`].
@@ -248,7 +253,7 @@ pub const SEARCH_PAGE: u32 = 20;
 
 const SEARCH_QUERY: &str = "query IroriSearch($filter: ModsFilter, $sort: [ModsSort!], $offset: Int, $count: Int) { \
      mods(filter: $filter, sort: $sort, offset: $offset, count: $count) { \
-     totalCount nodes { modId name summary author version downloads endorsements thumbnailUrl adultContent } } }";
+     totalCount nodes { modId name summary author version downloads endorsements thumbnailUrl updatedAt modCategory { name } adultContent } } }";
 
 const GAMES_QUERY: &str = "query IroriGames($name: String!) { \
      games(filter: { name: [{ value: $name, op: WILDCARD }] }, count: 10) { \
@@ -273,7 +278,7 @@ fn trailing_digits(s: &str) -> &str {
 }
 
 /// Extract the best matching Nexus `domainName` from a GraphQL `games` answer.
-pub fn parse_game_domain(v: &Value, target_title: &str) -> Option<String> {
+fn parse_game_domain(v: &Value, target_title: &str) -> Option<String> {
     let nodes = v.pointer("/data/games/nodes").and_then(Value::as_array)?;
     let target_folded = fold_alnum(target_title);
     if target_folded.is_empty() {
@@ -398,6 +403,26 @@ pub async fn search_graphql(
     query: &str,
     offset: u32,
 ) -> Result<SearchPage> {
+    search_graphql_sorted(
+        base,
+        key,
+        domain,
+        query,
+        crate::provider::ModSort::Endorsements,
+        offset,
+    )
+    .await
+}
+
+/// Public or authenticated GraphQL API v2 mod search with explicit [`crate::provider::ModSort`].
+pub async fn search_graphql_sorted(
+    base: &str,
+    key: Option<&ApiKey>,
+    domain: &str,
+    query: &str,
+    sort: crate::provider::ModSort,
+    offset: u32,
+) -> Result<SearchPage> {
     check_domain(domain)?;
     let base = base.trim_end_matches('/');
     let live = base == API;
@@ -406,7 +431,7 @@ pub async fn search_graphql(
         .post(format!("{base}/v2/graphql"))
         .header("Application-Name", "Irori")
         .header("Application-Version", env!("CARGO_PKG_VERSION"))
-        .json(&search_request(domain, query, offset));
+        .json(&search_request_sorted(domain, query, sort, offset));
     if let Some(k) = key {
         req = req.header("apikey", &k.0);
     }
@@ -428,19 +453,28 @@ pub async fn search_graphql(
     parse_search(&v)
 }
 
-/// The GraphQL request for a game's mods whose name holds `query` (every
-/// mod of the game, most endorsed first, when it is empty), from `offset`.
-/// The text travels as a variable, never inside the query.
-pub fn search_request(domain: &str, query: &str, offset: u32) -> Value {
+/// The GraphQL request for a game's mods whose name holds `query`, from `offset`.
+#[cfg(test)]
+pub(crate) fn search_request(domain: &str, query: &str, offset: u32) -> Value {
+    search_request_sorted(
+        domain,
+        query,
+        crate::provider::ModSort::Endorsements,
+        offset,
+    )
+}
+
+pub(crate) fn search_request_sorted(
+    domain: &str,
+    query: &str,
+    sort: crate::provider::ModSort,
+    offset: u32,
+) -> Value {
     let words: Vec<&str> = query.split_whitespace().collect();
     let mut filter = serde_json::json!({
         "gameDomainName": [{ "value": domain, "op": "EQUALS" }],
     });
-    let sort = if words.is_empty() {
-        serde_json::json!([{ "endorsements": { "direction": "DESC" } }])
-    } else {
-        // Wildcards are the API's own; strip the user's so a search stays a
-        // search for words.
+    if !words.is_empty() {
         let text: String = words
             .join(" ")
             .chars()
@@ -452,13 +486,23 @@ pub fn search_request(domain: &str, query: &str, offset: u32) -> Value {
             "name": [{ "value": text, "op": "WILDCARD" }],
             "description": [{ "value": text, "op": "MATCHES" }],
         }]);
-        serde_json::json!([{ "endorsements": { "direction": "DESC" } }])
+    }
+    let sort_json = match sort {
+        crate::provider::ModSort::Downloads => {
+            serde_json::json!([{ "downloads": { "direction": "DESC" } }])
+        }
+        crate::provider::ModSort::Updated => {
+            serde_json::json!([{ "updatedAt": { "direction": "DESC" } }])
+        }
+        crate::provider::ModSort::Popular | crate::provider::ModSort::Endorsements => {
+            serde_json::json!([{ "endorsements": { "direction": "DESC" } }])
+        }
     };
     serde_json::json!({
         "query": SEARCH_QUERY,
         "variables": {
             "filter": filter,
-            "sort": sort,
+            "sort": sort_json,
             "offset": offset,
             "count": SEARCH_PAGE,
         },
@@ -466,7 +510,7 @@ pub fn search_request(domain: &str, query: &str, offset: u32) -> Value {
 }
 
 /// A GraphQL answer to [`search_request`]. Mods for adults are left out.
-pub fn parse_search(v: &Value) -> Result<SearchPage> {
+pub(crate) fn parse_search(v: &Value) -> Result<SearchPage> {
     if let Some(message) = v
         .get("errors")
         .and_then(Value::as_array)
@@ -510,6 +554,18 @@ pub fn parse_search(v: &Value) -> Result<SearchPage> {
                             .get("thumbnailUrl")
                             .and_then(Value::as_str)
                             .filter(|u| u.starts_with("https://"))
+                            .map(str::to_string),
+                        category: m
+                            .pointer("/modCategory/name")
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|t| !t.is_empty())
+                            .map(str::to_string),
+                        updated_at: m
+                            .get("updatedAt")
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|t| !t.is_empty())
                             .map(str::to_string),
                     })
                 })
@@ -591,6 +647,16 @@ impl Client {
         search_graphql(&self.base, Some(&self.key), domain, query, offset).await
     }
 
+    pub async fn search_sorted(
+        &self,
+        domain: &str,
+        query: &str,
+        sort: crate::provider::ModSort,
+        offset: u32,
+    ) -> Result<SearchPage> {
+        search_graphql_sorted(&self.base, Some(&self.key), domain, query, sort, offset).await
+    }
+
     pub async fn mod_info(&self, domain: &str, mod_id: u64) -> Result<ModInfo> {
         check_domain(domain)?;
         let v = self
@@ -632,14 +698,14 @@ impl Client {
     }
 }
 
-fn check_domain(domain: &str) -> Result<()> {
+pub(super) fn check_domain(domain: &str) -> Result<()> {
     if !is_domain(domain) {
         bail!("“{domain}” is not a Nexus Mods game");
     }
     Ok(())
 }
 
-pub fn parse_mod_info(v: &Value) -> ModInfo {
+fn parse_mod_info(v: &Value) -> ModInfo {
     let s = |k: &str| {
         v.get(k)
             .and_then(Value::as_str)
@@ -658,7 +724,7 @@ pub fn parse_mod_info(v: &Value) -> ModInfo {
     }
 }
 
-pub fn parse_files(v: &Value) -> Vec<ModFile> {
+fn parse_files(v: &Value) -> Vec<ModFile> {
     let mut files: Vec<ModFile> = v
         .get("files")
         .and_then(Value::as_array)
@@ -700,56 +766,4 @@ pub fn parse_files(v: &Value) -> Vec<ModFile> {
 }
 
 #[cfg(test)]
-mod rate_limit_tests {
-    use super::*;
-    use reqwest::header::HeaderValue;
-
-    #[test]
-    fn rate_limit_triggers_on_429_or_zero_quota_and_respects_retry_after() {
-        let mut h = HeaderMap::new();
-        assert_eq!(parse_rate_limit_delay(StatusCode::OK, &h), None);
-
-        h.insert("x-rl-hourly-remaining", HeaderValue::from_static("100"));
-        assert_eq!(parse_rate_limit_delay(StatusCode::OK, &h), None);
-
-        h.insert("x-rl-hourly-remaining", HeaderValue::from_static("0"));
-        assert_eq!(
-            parse_rate_limit_delay(StatusCode::OK, &h),
-            Some(DEFAULT_COOLDOWN_SECS)
-        );
-
-        let mut h2 = HeaderMap::new();
-        h2.insert("retry-after", HeaderValue::from_static("120"));
-        assert_eq!(
-            parse_rate_limit_delay(StatusCode::TOO_MANY_REQUESTS, &h2),
-            Some(120)
-        );
-
-        let mut h3 = HeaderMap::new();
-        h3.insert("x-rl-daily-remaining", HeaderValue::from_static("0"));
-        h3.insert("retry-after", HeaderValue::from_static("99999"));
-        assert_eq!(
-            parse_rate_limit_delay(StatusCode::OK, &h3),
-            Some(MAX_COOLDOWN_SECS)
-        );
-    }
-
-    #[test]
-    fn parses_nexus_game_domain_and_avoids_sequel_mismatch() {
-        let v = serde_json::json!({
-            "data": {
-                "games": {
-                    "nodes": [
-                        { "name": "Final Fantasy VII Remake", "domainName": "finalfantasy7remake" },
-                        { "name": "Dead Island", "domainName": "deadisland" }
-                    ]
-                }
-            }
-        });
-        assert_eq!(
-            parse_game_domain(&v, "Final Fantasy VII Remake").as_deref(),
-            Some("finalfantasy7remake")
-        );
-        assert_eq!(parse_game_domain(&v, "Dead Island 2"), None);
-    }
-}
+mod tests;

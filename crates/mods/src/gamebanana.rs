@@ -69,6 +69,7 @@ pub struct GameBananaModSummary {
     pub downloads: u64,
     pub likes: u64,
     pub updated_at: Option<String>,
+    pub category: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -78,6 +79,12 @@ pub struct GameBananaPage {
     pub has_more: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameBananaRequirement {
+    pub name: String,
+    pub url: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct GameBananaModDetail {
     pub id: u64,
@@ -85,7 +92,14 @@ pub struct GameBananaModDetail {
     pub version: Option<String>,
     pub author: String,
     pub description: String,
+    pub body_html: String,
     pub page_url: String,
+    pub category: Option<String>,
+    pub license: Option<String>,
+    pub published_at: Option<String>,
+    pub updated_at: Option<String>,
+    pub gallery_urls: Vec<String>,
+    pub requirements: Vec<GameBananaRequirement>,
     pub files: Vec<GameBananaFile>,
 }
 
@@ -334,6 +348,35 @@ pub(crate) fn parse_game_match(json: &Value, target_title: &str) -> Option<GameB
     best.map(|(_, g)| g)
 }
 
+fn extract_preview_images(rec: &Value) -> Vec<String> {
+    let Some(images) = rec
+        .get("_aPreviewMedia")
+        .and_then(|m| m.get("_aImages"))
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for img in images.iter().take(12) {
+        let Some(base) = img.get("_sBaseUrl").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(file) = img
+            .get("_sFile800")
+            .or_else(|| img.get("_sFile530"))
+            .or_else(|| img.get("_sFile"))
+            .or_else(|| img.get("_sFile220"))
+            .and_then(Value::as_str)
+        else {
+            continue;
+        };
+        if base.starts_with("https://") && !file.is_empty() {
+            out.push(format!("{}/{}", base.trim_end_matches('/'), file));
+        }
+    }
+    out
+}
+
 fn extract_preview_image(rec: &Value) -> Option<String> {
     let media = rec.get("_aPreviewMedia")?;
     let images = media.get("_aImages").and_then(Value::as_array)?;
@@ -349,6 +392,24 @@ fn extract_preview_image(rec: &Value) -> Option<String> {
     } else {
         None
     }
+}
+
+pub(crate) fn format_unix_date(ts: i64) -> Option<String> {
+    if ts <= 0 {
+        return None;
+    }
+    // Howard Hinnant civil-from-days conversion (UTC, pure std).
+    let z = ts.div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + i64::from(m <= 2);
+    Some(format!("{year:04}-{m:02}-{d:02}"))
 }
 
 pub(crate) fn parse_subfeed(json: &Value, game_id: u64) -> GameBananaPage {
@@ -388,21 +449,22 @@ pub(crate) fn parse_subfeed(json: &Value, game_id: u64) -> GameBananaPage {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(ToString::to_string);
+        let category = rec
+            .get("_aRootCategory")
+            .and_then(|c| c.get("_sName"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
         let summary = rec
             .get("_sDescription")
             .or_else(|| rec.get("_sText"))
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .or_else(|| {
-                rec.get("_aRootCategory")
-                    .and_then(|c| c.get("_sName"))
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-            })
-            .unwrap_or("")
-            .to_string();
+            .map(ToString::to_string)
+            .or_else(|| category.clone())
+            .unwrap_or_default();
         let page_url = rec
             .get("_sProfileUrl")
             .and_then(Value::as_str)
@@ -434,6 +496,7 @@ pub(crate) fn parse_subfeed(json: &Value, game_id: u64) -> GameBananaPage {
             downloads,
             likes,
             updated_at,
+            category,
         });
     }
 
@@ -464,9 +527,16 @@ pub(crate) fn parse_mod_detail(json: &Value, mod_id: u64) -> Result<GameBananaMo
         .to_string();
     let description = json
         .get("_sDescription")
-        .or_else(|| json.get("_sText"))
         .and_then(Value::as_str)
+        .map(str::trim)
         .unwrap_or("")
+        .to_string();
+    let body_html = json
+        .get("_sText")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&description)
         .to_string();
     let page_url = json
         .get("_sProfileUrl")
@@ -474,6 +544,70 @@ pub(crate) fn parse_mod_detail(json: &Value, mod_id: u64) -> Result<GameBananaMo
         .filter(|s| s.starts_with("https://"))
         .map(ToString::to_string)
         .unwrap_or_else(|| format!("https://gamebanana.com/mods/{mod_id}"));
+    let category = json
+        .get("_aCategory")
+        .or_else(|| json.get("_aRootCategory"))
+        .and_then(|c| c.get("_sName"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    let license = json
+        .get("_sLicense")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    let published_at = json
+        .get("_tsDateAdded")
+        .and_then(Value::as_i64)
+        .and_then(format_unix_date);
+    let updated_at = json
+        .get("_tsDateUpdated")
+        .or_else(|| json.get("_tsDateModified"))
+        .and_then(Value::as_i64)
+        .and_then(format_unix_date);
+    let gallery_urls = extract_preview_images(json);
+    let mut requirements = Vec::new();
+    if let Some(arr) = json.get("_aRequirements").and_then(Value::as_array) {
+        for item in arr {
+            if let Some(pair) = item.as_array() {
+                if let Some(req_name) = pair
+                    .first()
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    let req_url = pair
+                        .get(1)
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|u| u.starts_with("https://"))
+                        .map(ToString::to_string);
+                    requirements.push(GameBananaRequirement {
+                        name: req_name.to_string(),
+                        url: req_url,
+                    });
+                }
+            } else if let Some(req_name) = item
+                .get("_sName")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let req_url = item
+                    .get("_sUrl")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|u| u.starts_with("https://"))
+                    .map(ToString::to_string);
+                requirements.push(GameBananaRequirement {
+                    name: req_name.to_string(),
+                    url: req_url,
+                });
+            }
+        }
+    }
 
     let mut files = Vec::new();
     if let Some(arr) = json.get("_aFiles").and_then(Value::as_array) {
@@ -516,7 +650,14 @@ pub(crate) fn parse_mod_detail(json: &Value, mod_id: u64) -> Result<GameBananaMo
         version,
         author,
         description,
+        body_html,
         page_url,
+        category,
+        license,
+        published_at,
+        updated_at,
+        gallery_urls,
+        requirements,
         files,
     })
 }
@@ -578,7 +719,22 @@ mod tests {
         let detail_json = serde_json::json!({
             "_sName": "Custom Knight Skin",
             "_sVersion": "1.2.0",
+            "_sDescription": "Short blurb",
+            "_sText": "<h2>Details</h2><p>Full HTML description.</p>",
+            "_sLicense": "MIT",
+            "_tsDateAdded": 1700000000,
+            "_tsDateModified": 1705000000,
+            "_aCategory": {"_sName": "Skins"},
             "_aSubmitter": {"_sName": "Modder"},
+            "_aPreviewMedia": {
+                "_aImages": [
+                    {"_sBaseUrl": "https://images.gamebanana.com/img/ss/mods", "_sFile800": "one.jpg"},
+                    {"_sBaseUrl": "https://images.gamebanana.com/img/ss/mods", "_sFile530": "two.jpg"}
+                ]
+            },
+            "_aRequirements": [
+                ["CustomKnight", "https://github.com/example/customknight"]
+            ],
             "_aFiles": [{
                 "_idRow": 9988,
                 "_sFile": "skin.zip",
@@ -589,5 +745,13 @@ mod tests {
         let detail = parse_mod_detail(&detail_json, 42001).unwrap();
         assert_eq!(detail.files.len(), 1);
         assert_eq!(detail.files[0].id, 9988);
+        assert_eq!(detail.category.as_deref(), Some("Skins"));
+        assert_eq!(detail.license.as_deref(), Some("MIT"));
+        assert_eq!(detail.gallery_urls.len(), 2);
+        assert_eq!(detail.requirements.len(), 1);
+        assert_eq!(detail.requirements[0].name, "CustomKnight");
+        assert!(detail.body_html.contains("Full HTML description."));
+        assert_eq!(detail.published_at.as_deref(), Some("2023-11-14"));
+        assert_eq!(page.mods[0].category.as_deref(), Some("Skins"));
     }
 }

@@ -60,6 +60,7 @@ mod ludusavi_actions;
 pub mod mangohud;
 pub mod media;
 pub mod mod_store;
+mod mod_store_detail;
 pub mod mods;
 mod network;
 pub mod news;
@@ -175,11 +176,11 @@ pub use library::{LibraryFilter, LibrarySnapshot, LibrarySort, ScoreProvider, St
 pub use library::{parse_date_time, recent_activity};
 pub use ludusavi::{BackupItem, GameBackups, LudusaviInfo, RestorePlan, SavesDone, SavesKeeper};
 pub use mod_store::{
-    GameModSummaryItem, GameModsSummary, ModConfigDocument, ModConfigEntry, ModConfigFileSummary,
-    ModConfigFormat, ModConfigSection, ModConfigValue, ModDeployMethod, ModStoreAction,
-    ModStoreCard, ModStoreSearchPage, RemovedModUndo, StoreInstallOutcome, StoreModEntry,
-    StoreModList, StoreModProfile, StoreModProviderKind, StoreModSort, StoreModSource,
-    StoreModUpdateInfo, StoreNexusUser, format_compact_count,
+    GameModsSummary, ModConfigDocument, ModConfigFileSummary, ModConfigValue, ModDependencyRef,
+    ModDeployMethod, ModRichBodyFormat, ModStoreAction, ModStoreCard, ModStoreDetail,
+    ModStoreSearchPage, ModVersionEntry, RemovedModUndo, StoreInstallOutcome, StoreModEntry,
+    StoreModProviderKind, StoreModSort, StoreModSource, StoreModUpdateInfo, StoreNexusUser,
+    format_compact_count,
 };
 pub use mods::{FomodPrompt, InstallOutcome, ModProgress, ModsView, ScriptExtender, supports_mods};
 pub use news::{GameNewsEntry, GameNewsResult, NewsFeedSnapshot, NewsScope};

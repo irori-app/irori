@@ -20,6 +20,21 @@ pub use html::{
 pub use news_video::{NewsVideoHost, NewsVideoPlayer, NewsVideoSource};
 pub use news_view::{HeadingAnchorScroll, render_news_blocks, render_news_blocks_with_anchors};
 
+/// Render BBCode (such as Nexus Mods descriptions) into sanitized Markdown via
+/// the bounded `TextView::markdown` + `MarkdownImageCache` pipeline.
+pub fn rich_text_bbcode(
+    key: impl Into<gpui_kit::SharedString>,
+    text: &str,
+) -> gpui_kit::AnyElement {
+    let prepared = prepare_steam_news_cached(text);
+    let body = if prepared.markdown.is_empty() {
+        text
+    } else {
+        prepared.markdown.as_str()
+    };
+    rich_text_keyed(key, body)
+}
+
 /// Install the bounded image cache backing inline Markdown images.
 pub(crate) fn install(cx: &mut gpui_kit::App) {
     html::install_markdown_image_cache(cx);

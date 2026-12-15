@@ -91,7 +91,7 @@ impl ModStoreSection {
     pub(super) fn render_scope_toggle(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let track = theme.secondary;
-        let border = irori_ui::surface::hairline_color(cx);
+        let border = irori_ui::surface::hairline_strong(cx);
         let fg = theme.foreground;
 
         let (scope_label, scope_icon): (SharedString, IconName) = match &self.scope {
@@ -113,6 +113,7 @@ impl ModStoreSection {
             }
         };
 
+        let scope_label = SharedString::from(format!("{scope_label} ({})", self.games.len()));
         let sec = cx.entity().downgrade();
         let active_scope = self.scope.clone();
         let variant = ButtonCustomVariant::new(cx)

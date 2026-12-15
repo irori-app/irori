@@ -1,46 +1,124 @@
-//! Catalog grid, search/provider controls, `Recomp`-grade visual artwork cards
-//! with responsive 1/2/3/4-column layout, inline Remove on installed mods, and
-//! a centered detail dialog.
+//! Catalog toolbar, category chips, skeleton grid, and virtualized Grid/List
+//! views for `Stores > Mods`.
 
-mod detail;
+mod card;
+pub(super) use card::is_loader_card;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _, ObjectFit,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, linear_color_stop, linear_gradient, rems, uniform_list,
+    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems, uniform_list,
 };
-use irori_services::{ModStoreAction, ModStoreCard, StoreModProviderKind, format_compact_count};
-use irori_ui::components::{art_img, physical_width};
-use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::hairline_color;
+use irori_services::{ModStoreCard, StoreModProviderKind, StoreModSort};
+use irori_ui::i18n::t;
+use irori_ui::surface::{hairline_color, hairline_strong};
+use irori_ui::tooltip::info_tip;
 
-use crate::common::{capsule_input, card, info_tip, segmented_pill, segmented_track};
+use crate::common::{
+    capsule_input, card as surface_card, segmented_pill, segmented_track, tonal_pill_surface,
+};
 
 use super::game_rail::GAME_RAIL_WIDTH_REM;
-use super::{CatalogLoad, ModStoreSection, ui};
+use super::{CatalogLoad, CatalogViewMode, ModStoreSection, ui};
 
-/// Fixed height for every catalog card so `uniform_list` measures a stable row
-/// height instead of collapsing cards with `overflow_hidden()`.
-const MOD_CARD_HEIGHT_REM: f32 = 19.5;
+const MAX_CATEGORY_CHIPS: usize = 10;
+
+fn sort_label(sort: StoreModSort) -> SharedString {
+    match sort {
+        StoreModSort::Popular => t("manage.mod_store.sort.popular"),
+        StoreModSort::Downloads => t("manage.mod_store.sort.downloads"),
+        StoreModSort::Updated => t("manage.mod_store.sort.updated"),
+        StoreModSort::Endorsements => t("manage.mod_store.sort.endorsements"),
+    }
+}
 
 impl ModStoreSection {
-    pub(super) fn render_catalog(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn catalog_categories(cards: &[ModStoreCard]) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for c in cards {
+            for cat in &c.categories {
+                let trimmed = cat.trim();
+                if !trimmed.is_empty()
+                    && !out
+                        .iter()
+                        .any(|existing| existing.eq_ignore_ascii_case(trimmed))
+                {
+                    out.push(trimmed.to_string());
+                    if out.len() >= MAX_CATEGORY_CHIPS {
+                        return out;
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn render_sort_dropdown(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let primary = theme.primary;
-        let muted = theme.muted_foreground;
+        let border = hairline_strong(cx);
+        let active_sort = self.sort;
+        let sec = cx.entity().downgrade();
+        let variant = ButtonCustomVariant::new(cx)
+            .color(theme.secondary.opacity(0.75))
+            .foreground(theme.foreground)
+            .hover(theme.secondary_hover)
+            .active(theme.secondary_active);
+
+        Button::new("mod-store-sort")
+            .small()
+            .custom(variant)
+            .border_1()
+            .border_color(border)
+            .rounded_full()
+            .icon(IconName::ArrowDownUp)
+            .label(sort_label(active_sort))
+            .dropdown_caret(true)
+            .dropdown_menu(move |mut menu, _, _| {
+                for sort_opt in StoreModSort::ALL {
+                    let sec_click = sec.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(sort_label(sort_opt))
+                            .checked(active_sort == sort_opt)
+                            .on_click(move |_, w, cx| {
+                                let _ = sec_click.update(cx, |this, cx| {
+                                    if this.sort != sort_opt {
+                                        this.sort = sort_opt;
+                                        this.load_catalog(1, false, w, cx);
+                                    }
+                                });
+                            }),
+                    );
+                }
+                menu
+            })
+            .into_any_element()
+    }
+
+    pub(super) fn render_catalog(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let (primary, muted, muted_bg, radius, radius_lg, secondary, fg, warning) = {
+            let theme = cx.theme();
+            (
+                theme.primary,
+                theme.muted_foreground,
+                theme.muted,
+                theme.radius,
+                theme.radius_lg,
+                theme.secondary,
+                theme.foreground,
+                theme.warning,
+            )
+        };
         let has_query = !self.query.trim().is_empty();
 
         let search_icon = Icon::new(IconName::Search)
             .xsmall()
             .text_color(muted.opacity(0.85))
             .into_any_element();
-        let search_box = div().w(rems(16.0)).flex_shrink_0().child(capsule_input(
+        let search_box = div().w(rems(14.0)).flex_shrink_0().child(capsule_input(
             &self.search_input,
             Some(search_icon),
             true,
@@ -66,25 +144,50 @@ impl ModStoreSection {
                     .on_click(cx.listener(move |this, _, w, cx| {
                         if this.provider != prov {
                             this.provider = prov;
+                            this.selected_category = None;
                             this.load_catalog(1, false, w, cx);
                         }
                     }))
                 }),
         );
 
-        let results_summary = match &self.catalog {
-            CatalogLoad::Ready(page) if !page.cards.is_empty() => {
-                let shown = page.cards.len().to_string();
-                let total = format_compact_count(page.total.max(page.cards.len()) as u64);
-                Some(t_args(
-                    "manage.mod_store.results_summary",
-                    &[("shown", shown.as_str()), ("total", total.as_str())],
-                ))
-            }
-            _ => None,
-        };
+        let grid_label = t("manage.mod_store.view.grid");
+        let list_label = t("manage.mod_store.view.list");
+        let view_toggle = segmented_track(cx)
+            .id("mod-store-view-mode")
+            .child(
+                segmented_pill(
+                    "mod-store-view-grid",
+                    self.view_mode == CatalogViewMode::Grid,
+                    primary,
+                    cx,
+                )
+                .child(Icon::new(IconName::LayoutGrid).xsmall())
+                .child(grid_label)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if this.view_mode != CatalogViewMode::Grid {
+                        this.view_mode = CatalogViewMode::Grid;
+                        cx.notify();
+                    }
+                })),
+            )
+            .child(
+                segmented_pill(
+                    "mod-store-view-list",
+                    self.view_mode == CatalogViewMode::List,
+                    primary,
+                    cx,
+                )
+                .child(Icon::new(IconName::List).xsmall())
+                .child(list_label)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if this.view_mode != CatalogViewMode::List {
+                        this.view_mode = CatalogViewMode::List;
+                        cx.notify();
+                    }
+                })),
+            );
 
-        let game_title = self.selected_game_title();
         let controls_row = h_flex()
             .w_full()
             .flex_shrink_0()
@@ -97,66 +200,77 @@ impl ModStoreSection {
                     .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .when_some(game_title, |row, title| {
-                        row.child(
-                            div()
-                                .text_sm()
-                                .font_semibold()
-                                .max_w(rems(16.0))
-                                .truncate()
-                                .child(title),
-                        )
-                    })
-                    .when_some(results_summary, |row, summary| {
-                        row.child(ui::neutral_badge(summary, None, true, cx))
-                    })
+                    .child(search_box)
                     .child(provider_group),
             )
-            .child(search_box);
+            .child(
+                h_flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_2()
+                    .child(self.render_sort_dropdown(cx))
+                    .child(view_toggle),
+            );
 
         let mut col = v_flex()
             .flex_1()
             .min_h_0()
             .w_full()
-            .gap_3()
+            .gap_2p5()
+            .children(self.render_game_hero(window, cx))
+            .children(self.render_missing_loader_banner(cx))
             .child(controls_row);
 
         let rem_px: f32 = window.rem_size().into();
         let vis_w_px: f32 = irori_ui::style::visible_size(window).width.into();
         let avail_rem = (vis_w_px / rem_px.max(1.0) - GAME_RAIL_WIDTH_REM - 4.5).max(16.0);
-        let cols = ((avail_rem / 16.5).floor() as u16).clamp(1, 6);
+        let cols = ((avail_rem / 19.0).floor() as u16).clamp(1, 4);
 
         match &self.catalog {
             CatalogLoad::Idle | CatalogLoad::Loading => {
                 let skeleton_count = (cols as usize) * 2;
-                let pulse = theme.muted.opacity(0.65);
-                let pulse_soft = theme.muted.opacity(0.4);
-                let sk_radius = theme.radius;
+                let pulse = muted_bg.opacity(0.65);
+                let pulse_soft = muted_bg.opacity(0.4);
+                let sk_radius = radius;
                 let skeletons = (0..skeleton_count).map(|_| {
-                    card(cx)
+                    surface_card(cx)
                         .w_full()
-                        .gap_3()
+                        .h(rems(card::MOD_CARD_HEIGHT_REM))
+                        .gap_2p5()
                         .child(
-                            div()
-                                .w_full()
-                                .h(rems(9.0))
-                                .rounded(sk_radius)
-                                .bg(pulse_soft),
-                        )
-                        .child(
-                            v_flex()
-                                .gap_1p5()
-                                .child(div().w(rems(12.0)).h(rems(0.95)).rounded_sm().bg(pulse))
+                            h_flex()
+                                .gap_2p5()
                                 .child(
-                                    div().w(rems(7.5)).h(rems(0.75)).rounded_sm().bg(pulse_soft),
+                                    div()
+                                        .w(rems(3.0))
+                                        .h(rems(3.0))
+                                        .flex_shrink_0()
+                                        .rounded(sk_radius)
+                                        .bg(pulse_soft),
+                                )
+                                .child(
+                                    v_flex()
+                                        .flex_1()
+                                        .gap_1p5()
+                                        .child(
+                                            div().w(rems(10.0)).h(rems(0.9)).rounded_sm().bg(pulse),
+                                        )
+                                        .child(
+                                            div()
+                                                .w(rems(6.0))
+                                                .h(rems(0.7))
+                                                .rounded_sm()
+                                                .bg(pulse_soft),
+                                        ),
                                 ),
                         )
                         .child(
                             v_flex()
+                                .flex_1()
                                 .gap_1()
                                 .child(div().w_full().h(rems(0.7)).rounded_sm().bg(pulse_soft))
                                 .child(
-                                    div().w(rems(14.0)).h(rems(0.7)).rounded_sm().bg(pulse_soft),
+                                    div().w(rems(12.0)).h(rems(0.7)).rounded_sm().bg(pulse_soft),
                                 ),
                         )
                         .child(
@@ -164,9 +278,8 @@ impl ModStoreSection {
                                 .w_full()
                                 .items_center()
                                 .justify_between()
-                                .pt_1()
-                                .child(div().w(rems(5.5)).h(rems(0.8)).rounded_sm().bg(pulse_soft))
-                                .child(div().w(rems(6.5)).h(rems(1.75)).rounded_full().bg(pulse)),
+                                .child(div().w(rems(5.0)).h(rems(0.8)).rounded_sm().bg(pulse_soft))
+                                .child(div().w(rems(5.5)).h(rems(1.6)).rounded_full().bg(pulse)),
                         )
                 });
                 col = col.child(
@@ -174,7 +287,7 @@ impl ModStoreSection {
                         .w_full()
                         .grid()
                         .grid_cols(cols)
-                        .gap_3p5()
+                        .gap_3()
                         .children(skeletons),
                 );
             }
@@ -182,7 +295,7 @@ impl ModStoreSection {
                 col = col.child(ui::status_banner(
                     "mod-store-err",
                     IconName::TriangleAlert,
-                    theme.warning,
+                    warning,
                     err.clone(),
                     None,
                     cx,
@@ -193,37 +306,95 @@ impl ModStoreSection {
                     col = col.child(ui::status_banner(
                         ElementId::Name(format!("mod-store-warn-{ix}").into()),
                         IconName::TriangleAlert,
-                        theme.warning,
+                        warning,
                         SharedString::from(w.clone()),
                         None,
                         cx,
                     ));
                 }
 
-                if page.cards.is_empty() {
+                let categories = Self::catalog_categories(&page.cards);
+                if categories.len() > 1 {
+                    let selected_cat = self.selected_category.clone();
+                    let mut chips = h_flex().w_full().flex_shrink_0().flex_wrap().gap_1p5();
+                    chips = chips.child(
+                        tonal_pill_surface(
+                            "mod-store-cat-all",
+                            selected_cat.is_none(),
+                            primary,
+                            cx,
+                        )
+                        .child(t("manage.mod_store.category_all"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.selected_category.is_some() {
+                                this.selected_category = None;
+                                cx.notify();
+                            }
+                        })),
+                    );
+                    for (ix, cat) in categories.iter().enumerate() {
+                        let active = selected_cat
+                            .as_deref()
+                            .is_some_and(|s| s.eq_ignore_ascii_case(cat));
+                        let cat_owned = cat.clone();
+                        chips = chips.child(
+                            tonal_pill_surface(
+                                ElementId::Name(format!("mod-store-cat-{ix}").into()),
+                                active,
+                                primary,
+                                cx,
+                            )
+                            .child(SharedString::from(cat.clone()))
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.selected_category = if active {
+                                        None
+                                    } else {
+                                        Some(cat_owned.clone())
+                                    };
+                                    cx.notify();
+                                },
+                            )),
+                        );
+                    }
+                    col = col.child(chips);
+                }
+
+                let filtered: Vec<ModStoreCard> = match self.selected_category.as_deref() {
+                    Some(cat) => page
+                        .cards
+                        .iter()
+                        .filter(|c| c.categories.iter().any(|x| x.eq_ignore_ascii_case(cat)))
+                        .cloned()
+                        .collect(),
+                    None => page.cards.clone(),
+                };
+
+                if filtered.is_empty() {
                     let needs_nexus = self.nexus_user.is_none();
+                    let has_cat = self.selected_category.is_some();
                     col = col.child(
                         v_flex()
                             .w_full()
                             .gap_2p5()
                             .p_6()
-                            .rounded(theme.radius_lg)
-                            .bg(theme.secondary)
+                            .rounded(radius_lg)
+                            .bg(secondary)
                             .border_1()
                             .border_color(hairline_color(cx))
                             .child(
                                 div()
                                     .text_sm()
-                                    .text_color(theme.foreground)
+                                    .text_color(fg)
                                     .child(t("manage.mod_store.empty_catalog")),
                             )
-                            .when(has_query || needs_nexus, |box_el| {
+                            .when(has_query || has_cat || needs_nexus, |box_el| {
                                 box_el.child(
                                     h_flex()
                                         .flex_wrap()
                                         .items_center()
                                         .gap_2()
-                                        .when(has_query, |r| {
+                                        .when(has_query || has_cat, |r| {
                                             r.child(
                                                 Button::new("mod-store-empty-clear")
                                                     .outline()
@@ -232,6 +403,7 @@ impl ModStoreSection {
                                                     .icon(IconName::X)
                                                     .label(t("manage.mod_store.clear_search"))
                                                     .on_click(cx.listener(|this, _, w, cx| {
+                                                        this.selected_category = None;
                                                         this.apply_quick_query("", w, cx);
                                                     })),
                                             )
@@ -259,31 +431,52 @@ impl ModStoreSection {
                                 )
                             }),
                     );
+                } else if self.view_mode == CatalogViewMode::List {
+                    let row_count = filtered.len();
+                    let cards_rc = std::rc::Rc::new(filtered);
+                    let list = uniform_list(
+                        "mod-store-catalog-list",
+                        row_count,
+                        cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
+                            range
+                                .filter_map(|ix| cards_rc.get(ix).map(|c| (ix, c)))
+                                .map(|(ix, item)| {
+                                    div()
+                                        .w_full()
+                                        .pb_2()
+                                        .pr_1()
+                                        .child(this.render_list_row(ix, item, window, cx))
+                                        .into_any_element()
+                                })
+                                .collect()
+                        }),
+                    )
+                    .size_full()
+                    .track_scroll(&self.catalog_scroll);
+                    col = col.child(div().flex_1().min_h_0().w_full().child(list));
                 } else {
                     let cols_usize = (cols as usize).max(1);
-                    let row_count = page.cards.len().div_ceil(cols_usize);
+                    let row_count = filtered.len().div_ceil(cols_usize);
+                    let cards_rc = std::rc::Rc::new(filtered);
                     let list = uniform_list(
                         "mod-store-catalog-rows",
                         row_count,
                         cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
-                            let CatalogLoad::Ready(page) = &this.catalog else {
-                                return Vec::new();
-                            };
-                            let cards = page.cards.clone();
                             range
                                 .map(|row_ix| {
                                     let start = row_ix * cols_usize;
-                                    let end = (start + cols_usize).min(cards.len());
+                                    let end = (start + cols_usize).min(cards_rc.len());
                                     let row_cards: Vec<AnyElement> = (start..end)
-                                        .map(|ix| this.render_card(ix, &cards[ix], window, cx))
+                                        .filter_map(|ix| cards_rc.get(ix).map(|c| (ix, c)))
+                                        .map(|(ix, item)| this.render_card(ix, item, window, cx))
                                         .collect();
                                     div()
                                         .w_full()
-                                        .pb_3p5()
+                                        .pb_3()
                                         .pr_1()
                                         .grid()
                                         .grid_cols(cols)
-                                        .gap_3p5()
+                                        .gap_3()
                                         .children(row_cards)
                                         .into_any_element()
                                 })
@@ -295,7 +488,7 @@ impl ModStoreSection {
                     col = col.child(div().flex_1().min_h_0().w_full().child(list));
                 }
 
-                if page.has_more {
+                if page.has_more && self.selected_category.is_none() {
                     let next_page = self.page + 1;
                     col = col.child(
                         h_flex()
@@ -323,268 +516,4 @@ impl ModStoreSection {
 
         col.into_any_element()
     }
-
-    fn render_card(
-        &self,
-        ix: usize,
-        item: &ModStoreCard,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let banner_w = rems(18.0);
-        let art = item
-            .icon_url
-            .as_deref()
-            .and_then(|u| art_img(u, physical_width(banner_w, window).min(480), false, cx));
-
-        let (bg, fg, muted, muted_bg, radius, primary, success, info) = {
-            let theme = cx.theme();
-            (
-                theme.background,
-                theme.foreground,
-                theme.muted_foreground,
-                theme.muted,
-                theme.radius,
-                theme.primary,
-                theme.success,
-                theme.info,
-            )
-        };
-        let hairline = hairline_color(cx);
-
-        let running = self.is_selected_running(cx);
-        let is_downloading = self.downloading_card_id.as_deref() == Some(item.id.as_str());
-        let any_busy = self.downloading_card_id.is_some();
-        let is_loader = is_loader_card(item);
-        let is_installed = item.installed_mod_id.is_some();
-        let is_free_nexus = matches!(item.action, ModStoreAction::NexusBrowser { .. });
-
-        let card_for_dl = item.clone();
-        let card_for_dialog = item.clone();
-        let action_controls = if let Some(installed_id) = item.installed_mod_id.clone() {
-            let mod_name = item.name.clone();
-            let mut row = h_flex().items_center().gap_1p5();
-            if item.has_update {
-                row = row.child(
-                    Button::new(ElementId::Name(format!("mod-upd-{ix}").into()))
-                        .primary()
-                        .small()
-                        .rounded_full()
-                        .icon(IconName::Download)
-                        .loading(is_downloading)
-                        .disabled(running || any_busy)
-                        .label(t("manage.mod_store.update"))
-                        .on_click(cx.listener(move |this, _, w, cx| {
-                            cx.stop_propagation();
-                            this.download_card(card_for_dl.clone(), w, cx);
-                        })),
-                );
-            }
-            row.child(
-                Button::new(ElementId::Name(format!("mod-rm-{ix}").into()))
-                    .danger()
-                    .outline()
-                    .small()
-                    .rounded_full()
-                    .icon(IconName::Trash)
-                    .disabled(running || any_busy)
-                    .label(t("manage.mod_store.remove"))
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        cx.stop_propagation();
-                        this.request_remove_mod(installed_id.clone(), mod_name.clone(), w, cx);
-                    })),
-            )
-            .into_any_element()
-        } else {
-            let btn = Button::new(ElementId::Name(format!("mod-dl-{ix}").into()))
-                .small()
-                .rounded_full()
-                .icon(IconName::Download)
-                .loading(is_downloading)
-                .disabled(running || any_busy)
-                .label(if is_free_nexus {
-                    t("manage.mod_store.get_on_nexus")
-                } else {
-                    t("manage.mod_store.download")
-                })
-                .on_click(cx.listener(move |this, _, w, cx| {
-                    cx.stop_propagation();
-                    this.download_card(card_for_dl.clone(), w, cx);
-                }));
-            if is_free_nexus {
-                btn.outline().into_any_element()
-            } else {
-                btn.primary().into_any_element()
-            }
-        };
-
-        let by_author = t_args(
-            "manage.mod_store.by_author",
-            &[("author", item.author.as_str())],
-        );
-
-        let banner = div()
-            .relative()
-            .flex_shrink_0()
-            .w_full()
-            .h(rems(9.0))
-            .rounded(radius)
-            .overflow_hidden()
-            .bg(muted_bg)
-            .child(match art {
-                Some(img) => img
-                    .size_full()
-                    .object_fit(ObjectFit::Cover)
-                    .into_any_element(),
-                None => div()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(muted)
-                    .child(Icon::new(IconName::Puzzle).large())
-                    .into_any_element(),
-            })
-            .child(div().absolute().inset_0().bg(linear_gradient(
-                180.,
-                linear_color_stop(bg.opacity(0.0), 0.45),
-                linear_color_stop(bg.opacity(0.75), 1.0),
-            )))
-            .child(
-                h_flex()
-                    .absolute()
-                    .top_2()
-                    .left_2()
-                    .right_2()
-                    .items_center()
-                    .justify_between()
-                    .gap_1()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1()
-                            .when(is_installed, |r| {
-                                r.child(ui::tonal_badge(
-                                    t("manage.mod_store.installed_badge"),
-                                    success,
-                                    Some(IconName::Check),
-                                    cx,
-                                ))
-                            })
-                            .when(is_loader, |r| {
-                                r.child(ui::tonal_badge(
-                                    t("manage.mod_store.loader_badge"),
-                                    info,
-                                    None,
-                                    cx,
-                                ))
-                            }),
-                    )
-                    .child(ui::neutral_badge(item.provider.label(), None, false, cx)),
-            );
-
-        card(cx)
-            .id(ElementId::Name(format!("mod-card-{ix}").into()))
-            .w_full()
-            .h(rems(MOD_CARD_HEIGHT_REM))
-            .min_w_0()
-            .p_3()
-            .gap_2p5()
-            .cursor_pointer()
-            .hover(move |s| s.border_color(primary.opacity(0.55)))
-            .on_click(cx.listener(move |this, _, w, cx| {
-                this.open_detail_dialog(card_for_dialog.clone(), w, cx);
-            }))
-            .child(banner)
-            .child(
-                v_flex()
-                    .w_full()
-                    .flex_shrink_0()
-                    .min_w_0()
-                    .gap_0p5()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_semibold()
-                            .text_color(fg)
-                            .truncate()
-                            .child(item.name.clone()),
-                    )
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1p5()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .truncate()
-                                    .child(by_author),
-                            )
-                            .when_some(item.version.clone(), |r, v| {
-                                r.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted.opacity(0.8))
-                                        .child(format!("· {v}")),
-                                )
-                            }),
-                    ),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .w_full()
-                    .min_h(rems(2.1))
-                    .overflow_hidden()
-                    .text_xs()
-                    .text_color(muted)
-                    .line_clamp(2)
-                    .child(if item.summary.is_empty() {
-                        t("manage.mod_store.no_description")
-                    } else {
-                        SharedString::from(item.summary.clone())
-                    }),
-            )
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_shrink_0()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .pt_2()
-                    .border_t_1()
-                    .border_color(hairline)
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2p5()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .child(Icon::new(IconName::Download).xsmall())
-                                    .child(format_compact_count(item.downloads)),
-                            )
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .child(Icon::new(IconName::Star).xsmall())
-                                    .child(format_compact_count(item.likes)),
-                            ),
-                    )
-                    .child(action_controls),
-            )
-            .into_any_element()
-    }
-}
-
-fn is_loader_card(card: &ModStoreCard) -> bool {
-    let lower = card.name.to_ascii_lowercase();
-    lower.contains("bepinexpack") || lower == "melonloader"
 }

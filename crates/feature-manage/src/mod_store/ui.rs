@@ -1,20 +1,61 @@
 //! Shared capsule badges, hairline banners, and toast helpers for `mod_store`.
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Div, ElementId, Hsla, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, Styled as _, Window, div, rems,
 };
-use irori_ui::i18n::t_args;
+use irori_services::RemovedModUndo;
+use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{TEXT_CONTRAST, legible};
-use irori_ui::surface::{hairline_color, icon_halo};
+use irori_ui::surface::{hairline_strong, icon_halo};
 use irori_ui::toast::Toast;
+use irori_ui::{backend, run};
+
+use crate::common::notify_success;
 
 /// Push an untitled error toast backed by [`irori_ui::toast::Toast`].
 pub(super) fn push_error_toast(error: &anyhow::Error, window: &mut Window, cx: &mut App) {
     Toast::error(format!("{error:#}")).push(window, cx);
+}
+
+/// Push an info toast with an inline `Undo` button that restores a soft-removed mod.
+pub(super) fn push_undo_remove_toast(undo: RemovedModUndo, window: &mut Window, cx: &mut App) {
+    let name = undo.entry.name.clone();
+    let b = backend(cx).clone();
+    let undo_for_click = undo.clone();
+    Toast::info(t_args(
+        "manage.mod_store.removed_notice",
+        &[("name", name.as_str())],
+    ))
+    .action(move |_, _, _| {
+        let b = b.clone();
+        let u = undo_for_click.clone();
+        Button::new("mod-undo-remove")
+            .primary()
+            .xsmall()
+            .rounded_full()
+            .icon(IconName::Undo2)
+            .label(t("manage.mod_store.undo"))
+            .on_click(move |_, window, cx| {
+                let b = b.clone();
+                let u = u.clone();
+                let task = run(cx, async move { b.undo_remove_mod(u).await });
+                window
+                    .spawn(cx, async move |cx| {
+                        let res = task.await;
+                        let _ = cx.update(|w, cx| match res {
+                            Ok(()) => notify_success(t("manage.mod_store.restored"), w, cx),
+                            Err(e) => push_error_toast(&e, w, cx),
+                        });
+                    })
+                    .detach();
+            })
+    })
+    .push(window, cx);
 }
 
 /// Compact `rounded_full()` translucent tonal pill badge (`tone.opacity(0.15)`
@@ -69,9 +110,9 @@ pub(super) fn neutral_badge(
         .px_2()
         .py_0p5()
         .rounded_full()
-        .bg(theme.background.opacity(0.55))
+        .bg(theme.muted.opacity(0.48))
         .border_1()
-        .border_color(hairline_color(cx))
+        .border_color(hairline_strong(cx))
         .text_xs()
         .font_medium()
         .text_color(muted)

@@ -52,7 +52,8 @@ pub use library::{ModLibrary, Staging, WRITTEN_LAYER};
 pub use model::{DeployMethod, ModEntry, ModList, ModProfile, ModSource, is_valid_id};
 pub use net::{DownloadProgress, MAX_MOD_BYTES, download_to};
 pub use provider::{
-    ModProviderKind, ModSort, ModUpdateInfo, StoreModAction, StoreModCard, StoreSearchPage,
+    ModDependencyRef, ModProviderKind, ModSort, ModUpdateInfo, ModVersionEntry, RichBodyFormat,
+    StoreModAction, StoreModCard, StoreModDetail, StoreSearchPage,
 };
 
 #[cfg(test)]

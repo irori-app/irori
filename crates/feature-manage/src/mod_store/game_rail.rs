@@ -23,7 +23,7 @@ use irori_core::GameInfo;
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{TEXT_CONTRAST, legible};
-use irori_ui::surface::{hairline_color, hover_wash};
+use irori_ui::surface::{hairline_color, hairline_strong, hover_wash};
 use irori_ui::{backend, run};
 
 use crate::common::{capsule_input, segmented_pill, segmented_track};
@@ -135,6 +135,8 @@ impl ModStoreSection {
         let nexus_btn = Button::new("mod-store-connect-nexus")
             .small()
             .outline()
+            .border_1()
+            .border_color(hairline_strong(cx))
             .rounded_full()
             .icon(if nexus_connected {
                 Icon::new(IconName::CircleCheck)
@@ -208,7 +210,11 @@ impl ModStoreSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let had_detail = self.detail_page.take().is_some();
         if self.sub_view == target {
+            if had_detail {
+                cx.notify();
+            }
             return;
         }
         let prev = self.sub_view;
@@ -234,7 +240,12 @@ impl ModStoreSection {
                     self.load_catalog(1, false, window, cx);
                 }
             }
-            ModStoreSubView::Installed => self.load_installed(window, cx),
+            ModStoreSubView::Installed => {
+                self.load_installed(window, cx);
+                if self.config_files.is_empty() {
+                    self.load_configs(window, cx);
+                }
+            }
             ModStoreSubView::Config => self.load_configs(window, cx),
             ModStoreSubView::Workshop => {
                 self.workshop
@@ -275,6 +286,7 @@ impl ModStoreSection {
     pub(super) fn render_game_rail(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let primary = theme.primary;
+        let warning = theme.warning;
         let fg = theme.foreground;
         let muted = theme.muted_foreground;
         let rail_bg = theme.secondary.opacity(0.65);
@@ -286,6 +298,12 @@ impl ModStoreSection {
         let hover = hover_wash(cx);
         let active_fg = legible(
             primary,
+            &[theme.secondary, theme.background],
+            TEXT_CONTRAST,
+            cx,
+        );
+        let warning_fg = legible(
+            warning,
             &[theme.secondary, theme.background],
             TEXT_CONTRAST,
             cx,
@@ -331,10 +349,39 @@ impl ModStoreSection {
                             primary.opacity(0.14)
                         };
                         let mod_count = *mod_count;
+                        let update_count = this.game_update_counts.get(&gid).copied().unwrap_or(0);
+                        let sub_mods = if mod_count == 1 {
+                            Some(t("manage.mod_store.rail.mods_one"))
+                        } else if mod_count > 1 {
+                            Some(t_args(
+                                "manage.mod_store.rail.mods_other",
+                                &[("count", &mod_count.to_string())],
+                            ))
+                        } else {
+                            None
+                        };
+                        let sub_updates = if update_count == 1 {
+                            Some(t("manage.mod_store.rail.updates_one"))
+                        } else if update_count > 1 {
+                            Some(t_args(
+                                "manage.mod_store.rail.updates_other",
+                                &[("count", &update_count.to_string())],
+                            ))
+                        } else {
+                            None
+                        };
+                        let version_sub = game
+                            .version
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|v| !v.is_empty())
+                            .map(str::to_string);
+                        let has_sub =
+                            sub_mods.is_some() || sub_updates.is_some() || version_sub.is_some();
 
                         div()
                             .w_full()
-                            .h(rems(3.15))
+                            .h(rems(3.45))
                             .px_2()
                             .py_0p5()
                             .child(
@@ -384,16 +431,55 @@ impl ModStoreSection {
                                             }),
                                     )
                                     .child(
-                                        div()
+                                        v_flex()
                                             .flex_1()
                                             .min_w_0()
-                                            .text_xs()
-                                            .when(selected, |el| {
-                                                el.font_semibold().text_color(active_fg)
-                                            })
-                                            .when(!selected, |el| el.font_medium().text_color(fg))
-                                            .truncate()
-                                            .child(title),
+                                            .gap_0p5()
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .when(selected, |el| {
+                                                        el.font_semibold().text_color(active_fg)
+                                                    })
+                                                    .when(!selected, |el| {
+                                                        el.font_medium().text_color(fg)
+                                                    })
+                                                    .truncate()
+                                                    .child(title),
+                                            )
+                                            .when(has_sub, |col| {
+                                                col.child(
+                                                    h_flex()
+                                                        .items_center()
+                                                        .gap_1()
+                                                        .min_w_0()
+                                                        .text_xs()
+                                                        .text_color(muted)
+                                                        .when_some(sub_mods, |r, s| {
+                                                            r.child(div().truncate().child(s))
+                                                        })
+                                                        .when_some(sub_updates, |r, u| {
+                                                            r.child(
+                                                                div()
+                                                                    .font_semibold()
+                                                                    .text_color(warning_fg)
+                                                                    .truncate()
+                                                                    .child(u),
+                                                            )
+                                                        })
+                                                        .when(
+                                                            update_count == 0
+                                                                && version_sub.is_some(),
+                                                            |r| {
+                                                                r.when_some(version_sub, |r, v| {
+                                                                    r.child(
+                                                                        div().truncate().child(v),
+                                                                    )
+                                                                })
+                                                            },
+                                                        ),
+                                                )
+                                            }),
                                     )
                                     .when(mod_count > 0, |row| {
                                         row.child(
