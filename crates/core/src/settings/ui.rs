@@ -459,8 +459,8 @@ pub enum RecompSortPref {
     Popular,
 }
 
-/// Persisted view and filter defaults for `Stores -> Recomp` (`ui.recomps`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// Persisted view, filter, and favorite defaults for `Stores -> Recomp` (`ui.recomps`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct RecompStorePrefs {
     pub layout: RecompLayout,
@@ -469,6 +469,8 @@ pub struct RecompStorePrefs {
     pub hide_installed: bool,
     pub consoles_only: bool,
     pub steam_deck_only: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub favorites: Vec<String>,
 }
 
 /// Row height in the library's List view (`libraryListRowSize`).

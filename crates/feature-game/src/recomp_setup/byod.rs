@@ -17,11 +17,11 @@ use gpui_kit::{
     Render, SharedString, Styled as _, Window, div, rems,
 };
 use irori_core::GameId;
-use irori_recomp::{RecompStatus, RomCandidate};
+use irori_recomp::{InstalledPcGame, RecompStatus, RomCandidate};
 use irori_services::LaunchParams;
-use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::max_h_scroll;
+use irori_ui::{backend, models};
 
 use super::recomp_store;
 use crate::ops::{notify_error, notify_success, play_with_direct};
@@ -62,7 +62,11 @@ impl ByodSetupDialog {
     ) -> Self {
         if let Some(store) = recomp_store(cx) {
             let app = id.app_name.clone();
-            let task = irori_ui::run(cx, async move { Ok(store.suggest_roms(&app).await) });
+            let installed_pc =
+                InstalledPcGame::collect_from_library(&models(cx).library.read(cx).snapshot.games);
+            let task = irori_ui::run(cx, async move {
+                Ok(store.suggest_copies(&app, installed_pc).await)
+            });
             cx.spawn_in(window, async move |this, cx| {
                 let found = task.await.unwrap_or_default();
                 let _ = this.update(cx, |this, cx| {

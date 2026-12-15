@@ -55,18 +55,13 @@ fn layout_icon(mode: ViewMode) -> IconName {
 impl RecompsSection {
     /// Unified `Platforms & filters` popover replacing sprawling console chips
     /// and the raw `Select` dropdown.
-    pub(super) fn render_filters_popover(
-        &self,
-        ready_count: usize,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn render_filters_popover(&self, cx: &mut Context<Self>) -> AnyElement {
         let non_pc_origin = self
             .selected_origin
             .as_deref()
             .is_some_and(|o| !o.eq_ignore_ascii_case("pc"));
-        let active_count = usize::from(non_pc_origin)
-            + usize::from(!cfg!(windows) && self.native_only)
-            + usize::from(self.ready_only);
+        let active_count =
+            usize::from(non_pc_origin) + usize::from(!cfg!(windows) && self.native_only);
         let label = if active_count > 0 {
             t_args(
                 "manage.recomps.filters.title_count",
@@ -94,9 +89,7 @@ impl RecompsSection {
             .collect();
         let selected_origin = self.selected_origin.clone();
         let native_only = self.native_only;
-        let ready_only = self.ready_only;
         let show_native = !cfg!(windows);
-        let show_ready = ready_count > 0 || ready_only;
 
         Popover::new("recomp-filters-popover")
             .anchor(Anchor::TopRight)
@@ -217,11 +210,9 @@ impl RecompsSection {
                                 })),
                         )
                     })
-                    .when(show_native || show_ready, |col| {
+                    .when(show_native, |col| {
                         let weak_native = weak.clone();
                         let state_native = popover.clone();
-                        let weak_ready = weak.clone();
-                        let state_ready = popover.clone();
                         col.child(
                             v_flex()
                                 .w_full()
@@ -233,45 +224,24 @@ impl RecompsSection {
                                         .text_color(muted)
                                         .child(t("manage.recomps.filters.options")),
                                 )
-                                .when(show_native, |opts| {
-                                    opts.child(popover_switch_row(
-                                        "recomp-native-row",
-                                        "recomp-native-only",
-                                        native_filter_label(),
-                                        native_only,
-                                        move |checked, window, cx| {
-                                            let next = *checked;
-                                            let _ = weak_native.update(cx, |this, cx| {
-                                                this.native_only = next;
-                                                this.visible = PAGE;
-                                                this.persist_prefs(cx);
-                                                cx.notify();
-                                            });
-                                            let _ = state_native
-                                                .update(cx, |s, cx| s.dismiss(window, cx));
-                                        },
-                                        cx,
-                                    ))
-                                })
-                                .when(show_ready, |opts| {
-                                    opts.child(popover_switch_row(
-                                        "recomp-ready-row",
-                                        "recomp-ready-only",
-                                        t("manage.recomps.filters.ready_only"),
-                                        ready_only,
-                                        move |checked, window, cx| {
-                                            let next = *checked;
-                                            let _ = weak_ready.update(cx, |this, cx| {
-                                                this.ready_only = next;
-                                                this.visible = PAGE;
-                                                cx.notify();
-                                            });
-                                            let _ = state_ready
-                                                .update(cx, |s, cx| s.dismiss(window, cx));
-                                        },
-                                        cx,
-                                    ))
-                                }),
+                                .child(popover_switch_row(
+                                    "recomp-native-row",
+                                    "recomp-native-only",
+                                    native_filter_label(),
+                                    native_only,
+                                    move |checked, window, cx| {
+                                        let next = *checked;
+                                        let _ = weak_native.update(cx, |this, cx| {
+                                            this.native_only = next;
+                                            this.visible = PAGE;
+                                            this.persist_prefs(cx);
+                                            cx.notify();
+                                        });
+                                        let _ =
+                                            state_native.update(cx, |s, cx| s.dismiss(window, cx));
+                                    },
+                                    cx,
+                                )),
                         )
                     })
             })

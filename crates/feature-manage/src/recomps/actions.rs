@@ -16,7 +16,7 @@ use gpui_kit::{
 };
 use irori_core::settings::{RecompLayout, RecompSortPref};
 use irori_core::{GameId, HostPlatform, Runner};
-use irori_recomp::RecompStore;
+use irori_recomp::{DetectedCopy, RecompStore};
 use irori_recomp_api::CatalogEntry;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{
@@ -25,7 +25,7 @@ use irori_ui::style::{
 use irori_ui::surface::hairline_color;
 use irori_ui::{Route, backend, models, navigate, web_url};
 
-use crate::common::{notify_error, notify_success};
+use crate::common::{backend_op, notify_error, notify_success};
 
 use super::detail::open_detail_dialog;
 use super::query::GroupState;
@@ -328,6 +328,33 @@ pub(crate) fn runtime_dot_label(entry: &CatalogEntry) -> Option<(bool, SharedStr
     }
 }
 
+/// Toggle whether `app_id` is bookmarked in `ui.recomps.favorites`.
+pub(crate) fn toggle_recomp_favorite(app_id: String, cx: &App) {
+    backend_op(cx, move |b| {
+        b.settings.update_app(|s| {
+            let favs = &mut s.ui.recomps.favorites;
+            if let Some(pos) = favs.iter().position(|id| id == &app_id) {
+                favs.remove(pos);
+            } else {
+                favs.push(app_id);
+            }
+        });
+    });
+}
+
+/// Whether `app_id` is currently saved in `ui.recomps.favorites`.
+pub(crate) fn is_recomp_favorite(app_id: &str, cx: &App) -> bool {
+    models(cx)
+        .settings
+        .read(cx)
+        .app
+        .ui
+        .recomps
+        .favorites
+        .iter()
+        .any(|id| id == app_id)
+}
+
 fn entry_needs_copy(entry: &CatalogEntry) -> bool {
     entry.requirement_text().is_some()
         || !matches!(
@@ -369,11 +396,11 @@ pub(crate) fn status_indicator(
             cx,
         );
     }
-    if state.rom_ready {
+    if let Some(copy) = state.detected_copy {
         return badge_pill(
             success,
-            Some(IconName::HardDrive),
-            t("manage.recomps.badge.rom_ready"),
+            Some(IconName::Check),
+            SharedString::from(copy.source_badge()),
             cx,
         );
     }
@@ -538,6 +565,7 @@ pub(crate) fn trigger_one_click_install(entry: CatalogEntry, window: &mut Window
 }
 
 /// Build the right-click context menu for any storefront card or list row.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn build_card_menu(
     mut menu: PopupMenu,
     group: DisplayGroup,
@@ -545,11 +573,15 @@ pub(crate) fn build_card_menu(
     active_entry: CatalogEntry,
     status: CardStatus,
     pending_setup: bool,
+    detected_copy: Option<DetectedCopy>,
+    is_favorite: bool,
     cx: &App,
 ) -> PopupMenu {
     let id = GameId::new(Runner::Recomp, active_entry.id.clone());
     let detail_group = group.clone();
     let detail_origin = origin_label.clone();
+    let detail_copy = detected_copy.clone();
+    let fav_id = group.primary.id.clone();
     let repo_url = active_entry.repo_url().and_then(|u| web_url(&u));
 
     let theme = cx.theme();
@@ -560,6 +592,16 @@ pub(crate) fn build_card_menu(
     let warning_ic = tint(theme.warning);
     let danger_ic = tint(theme.danger);
     let muted_ic = theme.muted_foreground;
+    let fav_label = if is_favorite {
+        t("manage.recomps.action.unfavorite")
+    } else {
+        t("manage.recomps.action.favorite")
+    };
+    let fav_icon = if is_favorite {
+        Icon::new(IconName::StarFill).text_color(warning_ic)
+    } else {
+        Icon::new(IconName::Star).text_color(muted_ic)
+    };
 
     match status {
         CardStatus::Installed => {
@@ -593,12 +635,20 @@ pub(crate) fn build_card_menu(
                         }),
                 )
                 .item(
+                    PopupMenuItem::new(fav_label)
+                        .icon(fav_icon)
+                        .on_click(move |_, _, cx| {
+                            toggle_recomp_favorite(fav_id.clone(), cx);
+                        }),
+                )
+                .item(
                     PopupMenuItem::new(t("manage.recomps.menu.details"))
                         .icon(Icon::new(IconName::Info).text_color(muted_ic))
                         .on_click(move |_, window, cx| {
                             open_detail_dialog(
                                 detail_group.clone(),
                                 detail_origin.clone(),
+                                detail_copy.clone(),
                                 window,
                                 cx,
                             );
@@ -655,12 +705,20 @@ pub(crate) fn build_card_menu(
                         }),
                 )
                 .item(
+                    PopupMenuItem::new(fav_label)
+                        .icon(fav_icon)
+                        .on_click(move |_, _, cx| {
+                            toggle_recomp_favorite(fav_id.clone(), cx);
+                        }),
+                )
+                .item(
                     PopupMenuItem::new(t("manage.recomps.menu.details"))
                         .icon(Icon::new(IconName::Info).text_color(muted_ic))
                         .on_click(move |_, window, cx| {
                             open_detail_dialog(
                                 detail_group.clone(),
                                 detail_origin.clone(),
+                                detail_copy.clone(),
                                 window,
                                 cx,
                             );
@@ -675,13 +733,25 @@ pub(crate) fn build_card_menu(
             }
         }
         CardStatus::Busy => {
-            menu = menu.item(
-                PopupMenuItem::new(t("manage.recomps.menu.details"))
-                    .icon(Icon::new(IconName::Info).text_color(muted_ic))
-                    .on_click(move |_, window, cx| {
-                        open_detail_dialog(detail_group.clone(), detail_origin.clone(), window, cx);
-                    }),
-            );
+            menu =
+                menu.item(PopupMenuItem::new(fav_label).icon(fav_icon).on_click(
+                    move |_, _, cx| {
+                        toggle_recomp_favorite(fav_id.clone(), cx);
+                    },
+                ))
+                .item(
+                    PopupMenuItem::new(t("manage.recomps.menu.details"))
+                        .icon(Icon::new(IconName::Info).text_color(muted_ic))
+                        .on_click(move |_, window, cx| {
+                            open_detail_dialog(
+                                detail_group.clone(),
+                                detail_origin.clone(),
+                                detail_copy.clone(),
+                                window,
+                                cx,
+                            );
+                        }),
+                );
             if let Some(url) = repo_url {
                 menu = menu.separator().item(
                     PopupMenuItem::new(t("manage.recomps.detail.source_repo"))

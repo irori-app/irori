@@ -1,25 +1,35 @@
-//! Pure filtering, multi-term search, sorting, and per-render status snapshot
-//! helpers for the `Stores -> Recomp` storefront.
+//! Pure filtering, multi-term search, sorting, short console labels, and
+//! per-render status snapshot helpers for the `Stores -> Recomp` storefront.
 
 use std::collections::{HashMap, HashSet};
 
-use gpui_kit::App;
+use gpui_kit::{App, SharedString};
 use irori_core::Runner;
+use irori_recomp::DetectedCopy;
 use irori_recomp_api::CatalogEntry;
+use irori_ui::i18n::t_args;
 use irori_ui::models;
 
 use super::{CardStatus, DisplayGroup, RecompSort, is_native_on_host, recomp_store};
 
+/// Whether the top hero showcase displays library-compatible ports or falls
+/// back to popular console highlights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ShowcaseKind {
+    Compatible,
+    Popular,
+}
+
 /// Per-render in-memory snapshot of installed ports, active downloads,
-/// ports still waiting for BYOD ROM setup, and catalog entries with a
-/// matching ROM already detected on disk. Captured once per render pass so
-/// filtering and cards avoid repeated library/store scans.
+/// ports still waiting for BYOD setup, locally detected copies (ROM/ISO or
+/// installed PC store games), and bookmarked favorites.
 #[derive(Debug, Default)]
 pub(crate) struct StoreSnapshot {
     pub installed: HashSet<String>,
     pub active_downloads: HashSet<String>,
     pub pending_setup: HashSet<String>,
-    pub rom_ready: HashSet<String>,
+    pub detected_copies: HashMap<String, DetectedCopy>,
+    pub favorites: HashSet<String>,
 }
 
 /// Resolved card state for a grouped title (checking primary and alternatives).
@@ -28,11 +38,16 @@ pub(crate) struct GroupState<'a> {
     pub status: CardStatus,
     pub active_entry: &'a CatalogEntry,
     pub pending_setup: bool,
-    pub rom_ready: bool,
+    pub detected_copy: Option<&'a DetectedCopy>,
+    pub is_favorite: bool,
 }
 
 impl StoreSnapshot {
-    pub(crate) fn capture(cx: &App, rom_ready: &HashSet<String>) -> Self {
+    pub(crate) fn capture(
+        cx: &App,
+        detected_copies: &HashMap<String, DetectedCopy>,
+        favorites: &HashSet<String>,
+    ) -> Self {
         let installed: HashSet<String> = models(cx)
             .library
             .read(cx)
@@ -58,7 +73,8 @@ impl StoreSnapshot {
             installed,
             active_downloads,
             pending_setup,
-            rom_ready: rom_ready.clone(),
+            detected_copies: detected_copies.clone(),
+            favorites: favorites.clone(),
         }
     }
 
@@ -70,19 +86,35 @@ impl StoreSnapshot {
                 .any(|alt| self.installed.contains(alt.id.as_str()))
     }
 
-    pub(crate) fn group_has_rom_ready(&self, group: &DisplayGroup) -> bool {
-        self.rom_ready.contains(group.primary.id.as_str())
+    pub(crate) fn group_detected_copy(&self, group: &DisplayGroup) -> Option<&DetectedCopy> {
+        self.detected_copies
+            .get(group.primary.id.as_str())
+            .or_else(|| {
+                group
+                    .alternatives
+                    .iter()
+                    .find_map(|alt| self.detected_copies.get(alt.id.as_str()))
+            })
+    }
+
+    pub(crate) fn group_has_copy(&self, group: &DisplayGroup) -> bool {
+        self.group_detected_copy(group).is_some()
+    }
+
+    pub(crate) fn group_is_favorite(&self, group: &DisplayGroup) -> bool {
+        self.favorites.contains(group.primary.id.as_str())
             || group
                 .alternatives
                 .iter()
-                .any(|alt| self.rom_ready.contains(alt.id.as_str()))
+                .any(|alt| self.favorites.contains(alt.id.as_str()))
     }
 
     /// Resolve the active status and target entry for a grouped title.
     /// Downloading variants take priority, followed by installed variants (even
     /// if the player chose an alternative port), then `group.primary`.
-    pub(crate) fn resolve_group<'a>(&self, group: &'a DisplayGroup) -> GroupState<'a> {
-        let rom_ready = self.group_has_rom_ready(group);
+    pub(crate) fn resolve_group<'a>(&'a self, group: &'a DisplayGroup) -> GroupState<'a> {
+        let detected_copy = self.group_detected_copy(group);
+        let is_favorite = self.group_is_favorite(group);
         let variants = std::iter::once(&group.primary).chain(group.alternatives.iter());
         for entry in variants.clone() {
             if self.active_downloads.contains(entry.id.as_str()) {
@@ -90,7 +122,8 @@ impl StoreSnapshot {
                     status: CardStatus::Busy,
                     active_entry: entry,
                     pending_setup: false,
-                    rom_ready,
+                    detected_copy,
+                    is_favorite,
                 };
             }
         }
@@ -100,7 +133,8 @@ impl StoreSnapshot {
                     status: CardStatus::Installed,
                     active_entry: entry,
                     pending_setup: self.pending_setup.contains(entry.id.as_str()),
-                    rom_ready,
+                    detected_copy,
+                    is_favorite,
                 };
             }
         }
@@ -108,7 +142,8 @@ impl StoreSnapshot {
             status: CardStatus::Available,
             active_entry: &group.primary,
             pending_setup: false,
-            rom_ready,
+            detected_copy,
+            is_favorite,
         }
     }
 }
@@ -137,6 +172,170 @@ pub(crate) fn entry_rating(entry: &CatalogEntry) -> Option<u64> {
         .as_ref()
         .and_then(|a| a.rating)
         .filter(|&r| (1..=100).contains(&r))
+}
+
+/// Compact platform pill label for covers and hero metadata (`"N64"`, `"GC"`,
+/// `"PS4"`, `"X360"`, `"Switch"`, `"PC"`), preventing long console names from
+/// crowding 2:3 poster covers while full names stay in Filters and Detail.
+pub(crate) fn short_origin_label(
+    origin_id: Option<&str>,
+    full_fallback: Option<&str>,
+) -> Option<String> {
+    let raw = origin_id.map(str::trim).filter(|s| !s.is_empty());
+    let short = match raw.map(str::to_ascii_lowercase).as_deref() {
+        Some("pc") => Some("PC"),
+        Some("n64") => Some("N64"),
+        Some("gc") => Some("GC"),
+        Some("wii") => Some("Wii"),
+        Some("wiiu") => Some("Wii U"),
+        Some("switch") => Some("Switch"),
+        Some("switch2") => Some("Switch 2"),
+        Some("snes") => Some("SNES"),
+        Some("nes") => Some("NES"),
+        Some("gba") => Some("GBA"),
+        Some("gb") => Some("GB"),
+        Some("gbc") => Some("GBC"),
+        Some("ds") => Some("DS"),
+        Some("3ds") => Some("3DS"),
+        Some("vb") => Some("VB"),
+        Some("ps1") => Some("PS1"),
+        Some("ps2") => Some("PS2"),
+        Some("ps3") => Some("PS3"),
+        Some("ps4") => Some("PS4"),
+        Some("ps5") => Some("PS5"),
+        Some("psp") => Some("PSP"),
+        Some("vita") => Some("Vita"),
+        Some("xbox") => Some("Xbox"),
+        Some("x360") => Some("X360"),
+        Some("xone") => Some("XOne"),
+        Some("xseries") => Some("XSX"),
+        Some("dc") => Some("DC"),
+        Some("saturn") => Some("Saturn"),
+        Some("genesis") => Some("Genesis"),
+        Some("s32x") => Some("32X"),
+        Some("gg") => Some("GG"),
+        Some("arcade") => Some("Arcade"),
+        Some("amiga") => Some("Amiga"),
+        Some("cdi") => Some("CD-i"),
+        Some("atari2600") => Some("2600"),
+        Some("pce") => Some("PCE"),
+        Some("mobile") => Some("Mobile"),
+        _ => None,
+    };
+    short
+        .map(str::to_owned)
+        .or_else(|| full_fallback.map(str::to_owned))
+        .or_else(|| raw.map(|s| s.to_ascii_uppercase()))
+}
+
+/// Original game title shown as a muted subtitle beneath a port card when it
+/// differs from the port's display title (e.g. `OpenMW` -> `The Elder Scrolls III: Morrowind`).
+pub(crate) fn original_game_subtitle<'a>(
+    display_title: &str,
+    entry: &'a CatalogEntry,
+) -> Option<&'a str> {
+    let game = entry.game.as_deref()?.trim();
+    if game.is_empty() || game.eq_ignore_ascii_case(display_title.trim()) {
+        return None;
+    }
+    Some(game)
+}
+
+pub(crate) fn format_downloads(count: u64) -> String {
+    if count >= 1_000_000 {
+        format!("{:.1}M", count as f64 / 1_000_000.0)
+    } else if count >= 1_000 {
+        format!("{:.1}k", count as f64 / 1_000.0)
+    } else {
+        count.to_string()
+    }
+}
+
+/// Truncate `text` cleanly on a word boundary to at most `max_chars` characters,
+/// appending `…`. Returns `(display_text, was_truncated)`.
+pub(crate) fn truncate_ellipsis(text: &str, max_chars: usize) -> (String, bool) {
+    let trimmed = text.trim();
+    if trimmed.chars().count() <= max_chars {
+        return (trimmed.to_owned(), false);
+    }
+    let byte_limit = trimmed
+        .char_indices()
+        .nth(max_chars)
+        .map(|(i, _)| i)
+        .unwrap_or(trimmed.len());
+    let slice = &trimmed[..byte_limit];
+    let cut = slice
+        .rfind(|c: char| c.is_whitespace())
+        .filter(|&i| i >= byte_limit / 2)
+        .unwrap_or(byte_limit);
+    let clean = slice[..cut]
+        .trim_end_matches(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | ':' | '-'));
+    (format!("{clean}…"), true)
+}
+
+/// Drop upstream-only phrases (like "Settings in the launcher") from `why`.
+pub(crate) fn clean_why(raw: &str) -> Option<String> {
+    let parts: Vec<&str> = raw
+        .split('·')
+        .map(str::trim)
+        .filter(|p| !p.is_empty() && !p.eq_ignore_ascii_case("settings in the launcher"))
+        .collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+/// Deduplicated high-signal port features merged from `tags` and `features`.
+pub(crate) fn collect_feature_chips(entry: &CatalogEntry) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in entry.tags.iter().chain(entry.features.iter()) {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || out.iter().any(|x| x.eq_ignore_ascii_case(trimmed)) {
+            continue;
+        }
+        out.push(trimmed.to_owned());
+    }
+    out
+}
+
+/// Compact one-line summary of original game metadata and port author.
+pub(crate) fn build_facts_line(entry: &CatalogEntry) -> Option<SharedString> {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(about) = entry.about.as_ref() {
+        if let Some(rel) = about
+            .released
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            parts.push(rel.to_owned());
+        }
+        if let Some(dev) = about
+            .developer
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            parts.push(dev.to_owned());
+        }
+        let genres: Vec<&str> = about
+            .genres
+            .iter()
+            .map(|g| g.trim())
+            .filter(|g| !g.is_empty())
+            .take(3)
+            .collect();
+        if !genres.is_empty() {
+            parts.push(genres.join(", "));
+        }
+    }
+    if let Some(author) = entry
+        .author
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        parts.push(t_args("manage.recomps.detail.by_author", &[("author", author)]).to_string());
+    }
+    (!parts.is_empty()).then(|| SharedString::from(parts.join(" · ")))
 }
 
 fn contains_ci(haystack: &str, needle_lower: &str) -> bool {
@@ -297,8 +496,10 @@ pub(crate) fn filter_and_sort<'a>(
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
     use std::sync::Arc;
 
+    use irori_recomp::DetectedSource;
     use irori_recomp_api::{AboutInfo, CatalogEntry, HandheldInfo};
 
     use super::*;
@@ -457,20 +658,26 @@ mod tests {
     }
 
     #[test]
-    fn alternative_installed_port_and_rom_ready_are_resolved() {
+    fn alternative_installed_port_detected_copy_and_favorite_are_resolved() {
         let (groups, _origins) = sample_groups();
+        let copy = DetectedCopy {
+            source: DetectedSource::RomFile("Z64".into()),
+            path: PathBuf::from("/roms/n64/oot.z64"),
+        };
         let snap = StoreSnapshot {
             installed: HashSet::from(["oot-recomp".into()]),
             active_downloads: HashSet::new(),
             pending_setup: HashSet::from(["oot-recomp".into()]),
-            rom_ready: HashSet::from(["shipwright".into()]),
+            detected_copies: HashMap::from([("shipwright".into(), copy.clone())]),
+            favorites: HashSet::from(["shipwright".into()]),
         };
 
         let resolved = snap.resolve_group(&groups[0]);
         assert_eq!(resolved.status, CardStatus::Installed);
         assert_eq!(resolved.active_entry.id, "oot-recomp");
         assert!(resolved.pending_setup);
-        assert!(resolved.rom_ready);
+        assert_eq!(resolved.detected_copy, Some(&copy));
+        assert!(resolved.is_favorite);
         assert!(snap.group_has_installed(&groups[0]));
         assert!(!snap.group_has_installed(&groups[1]));
     }

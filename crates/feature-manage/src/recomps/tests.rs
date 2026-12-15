@@ -209,14 +209,14 @@ fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppCo
     click(&mut vcx, "recomp-layout-wide");
     for _ in 0..20 {
         vcx.run_until_parked();
-        let prefs = vcx.update(|_, cx| backend(cx).settings.app().ui.recomps);
+        let prefs = vcx.update(|_, cx| backend(cx).settings.app().ui.recomps.clone());
         let native_ok = cfg!(windows) || prefs.native_only;
         if native_ok && prefs.layout == irori_core::settings::RecompLayout::Wide {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(15));
     }
-    let persisted = vcx.update(|_, cx| backend(cx).settings.app().ui.recomps);
+    let persisted = vcx.update(|_, cx| backend(cx).settings.app().ui.recomps.clone());
     if !cfg!(windows) {
         assert!(persisted.native_only);
     }
@@ -234,6 +234,116 @@ fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppCo
     assert!(vcx.debug_bounds("stores-tab-recomp").is_none());
 
     // Restore shared test settings before releasing the settings lock.
+    vcx.update(|_, cx| {
+        backend(cx).settings.update_app(|s| {
+            s.recomps = true;
+            s.ui.recomps = Default::default();
+        });
+    });
+}
+
+#[gpui_kit::test]
+fn stores_recomp_detects_local_copy_showcase_and_favorites_filter(cx: &mut TestAppContext) {
+    crate::ui_tests::setup(cx);
+    let _settings_guard = crate::ui_tests::write_settings_lock();
+
+    let rom_tmp = tempfile::tempdir().expect("rom tempdir");
+    let gc_dir = rom_tmp.path().join("gc");
+    std::fs::create_dir_all(&gc_dir).expect("gc dir");
+    std::fs::write(gc_dir.join("Twilight Princess (USA).iso"), b"ISO").expect("write iso");
+    let rom_root = rom_tmp.path().display().to_string();
+
+    let (_tmp, store) = {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let root = tmp.path().join("recomp-ui-copy");
+        let layout = Layout {
+            config: root.join("config"),
+            cache: root.join("cache"),
+            data: root.join("data"),
+            catalog_url: Some("http://127.0.0.1:9/pc-catalog.json".into()),
+            github_api_base: Some("http://127.0.0.1:9".into()),
+        };
+        std::fs::create_dir_all(&layout.cache).expect("cache dir");
+        let sample = serde_json::json!({
+            "catalogVersion": 1,
+            "origins": [
+                {"id": "gc", "name": "GameCube"},
+                {"id": "pc", "name": "PC"}
+            ],
+            "apps": [
+                {
+                    "id": "twilight-gc",
+                    "name": "Twilight Princess",
+                    "origin": "gc",
+                    "repo": "example/twilight-gc",
+                    "stars": 6600,
+                    "systems": ["linux", "windows", "macos"],
+                    "needs": "Your Twilight Princess ISO"
+                },
+                {
+                    "id": "openra",
+                    "name": "OpenRA",
+                    "origin": "pc",
+                    "repo": "OpenRA/OpenRA",
+                    "stars": 15000,
+                    "systems": ["linux", "windows", "macos"],
+                    "needs": "Your copy of Red Alert"
+                }
+            ]
+        });
+        std::fs::write(layout.catalog_file(), serde_json::to_vec(&sample).unwrap())
+            .expect("write catalog");
+        let rom_root_c = rom_root.clone();
+        let settings = Arc::new(move || {
+            Arc::new(AppSettings {
+                recomp_sources: vec![rom_root_c.clone()],
+                ..AppSettings::default()
+            })
+        });
+        let store = RecompStore::with_layout(EventBus::new(), settings, layout);
+        let rt = tokio::runtime::Runtime::new().expect("rt");
+        rt.block_on(store.init()).expect("disk-only init");
+        (tmp, store)
+    };
+
+    cx.update(|cx| {
+        install_recomp_store(store, cx);
+        backend(cx).settings.update_app(|s| {
+            s.recomps = true;
+            s.ui.recomps.favorites = vec!["openra".into()];
+        });
+    });
+
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| StoresView::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.simulate_resize(size(px(1280.), px(900.)));
+    vcx.run_until_parked();
+
+    click(&mut vcx, "stores-tab-recomp");
+    wait_for_selector(&mut vcx, "recomp-filter-library");
+
+    // Local ISO match puts Twilight Princess into the compatible hero showcase
+    // and exposes the In library quick chip.
+    assert!(vcx.debug_bounds("recomp-feat-twilight-gc").is_some());
+    assert!(vcx.debug_bounds("recomp-filter-library").is_some());
+
+    // Clicking In library filters the catalog down to matching copies.
+    click(&mut vcx, "recomp-filter-library");
+    assert!(vcx.debug_bounds("recomp-card-twilight-gc").is_some());
+    assert!(vcx.debug_bounds("recomp-card-openra").is_none());
+
+    // Clear filters, then filter by Favorites (`openra`).
+    click(&mut vcx, "recomp-clear-filters-bar");
+    click(&mut vcx, "recomp-filter-favorites");
+    assert!(vcx.debug_bounds("recomp-card-openra").is_some());
+    assert!(vcx.debug_bounds("recomp-card-twilight-gc").is_none());
+
+    // Restore shared test settings.
     vcx.update(|_, cx| {
         backend(cx).settings.update_app(|s| {
             s.recomps = true;

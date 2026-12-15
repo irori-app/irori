@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use irori_core::{AppSettings, paths};
 
 use crate::byod::{has_game_dump_marker, match_tokens, origin_extensions, origin_hints};
+use crate::copy_match::{DetectedCopy, DetectedSource};
 
 const MAX_MOUNTS: usize = 32;
 const MAX_PROBE_ENTRIES: usize = 512;
@@ -189,6 +190,7 @@ pub fn unlinked_discovered_roots(app: &AppSettings) -> Vec<PathBuf> {
 
 #[derive(Debug, Clone)]
 struct IndexedEntry {
+    path: PathBuf,
     tokens: Vec<String>,
     ext: String,
     dir_lower: String,
@@ -223,30 +225,58 @@ impl RomIndex {
 
     /// True if at least one indexed ROM, ISO, or dump directory matches `(origin, title)`.
     pub fn has_match(&self, origin: Option<&str>, title: &str) -> bool {
+        self.find_match(origin, title).is_some()
+    }
+
+    /// Find the best matching local ROM, ISO, or dump directory for `(origin, title)`.
+    pub fn find_match(&self, origin: Option<&str>, title: &str) -> Option<DetectedCopy> {
         if self.entries.is_empty() {
-            return false;
+            return None;
         }
         let target = match_tokens(title);
         if target.is_empty() {
-            return false;
+            return None;
         }
         let hints = origin.map(origin_hints).unwrap_or(&[]);
         let exts = origin.map(origin_extensions).unwrap_or(&[]);
 
-        self.entries.iter().any(|item| {
+        let mut best: Option<(bool, &IndexedEntry)> = None;
+        for item in &self.entries {
             let in_console_dir =
                 hints.is_empty() || hints.iter().any(|h| item.dir_lower.contains(h));
             let overlap = target.iter().filter(|t| item.tokens.contains(t)).count();
             if overlap == 0 {
-                return false;
+                continue;
             }
             let all_match = overlap == target.len();
-            if item.is_dump_dir {
+            let matched = if item.is_dump_dir {
                 all_match && in_console_dir
             } else {
                 let ext_ok = exts.is_empty() || exts.contains(&item.ext.as_str());
                 ext_ok && (all_match || (overlap * 2 >= target.len() && in_console_dir))
+            };
+            if !matched {
+                continue;
             }
+            let exact = all_match && in_console_dir;
+            if exact {
+                best = Some((true, item));
+                break;
+            }
+            if best.is_none() {
+                best = Some((false, item));
+            }
+        }
+
+        let (_, item) = best?;
+        let source = if item.is_dump_dir {
+            DetectedSource::RomDump
+        } else {
+            DetectedSource::RomFile(item.ext.to_ascii_uppercase())
+        };
+        Some(DetectedCopy {
+            source,
+            path: item.path.clone(),
         })
     }
 }
@@ -289,6 +319,7 @@ fn walk_index(dir: &Path, depth: usize, visited: &mut usize, out: &mut Vec<Index
             let tokens = match_tokens(&stem);
             if !tokens.is_empty() {
                 out.push(IndexedEntry {
+                    path,
                     tokens,
                     ext,
                     dir_lower: dir_lower.clone(),
@@ -300,6 +331,7 @@ fn walk_index(dir: &Path, depth: usize, visited: &mut usize, out: &mut Vec<Index
                 let tokens = match_tokens(&fname);
                 if !tokens.is_empty() {
                     out.push(IndexedEntry {
+                        path: path.clone(),
                         tokens,
                         ext: String::new(),
                         dir_lower: dir_lower.clone(),
