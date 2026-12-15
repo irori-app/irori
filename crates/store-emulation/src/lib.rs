@@ -1168,8 +1168,10 @@ impl Store for EmulationStore {
                 .into_iter()
                 .map(Path::to_path_buf)
                 .collect();
-            if !bios_roots.is_empty() && current_roots != bios_roots {
+            let mut rescanned = false;
+            if !bios_roots.is_empty() && (current_roots != bios_roots || index.is_stale()) {
                 index = bios::scan_roots(&bios_roots, &index)?;
+                rescanned = true;
             }
             // Prefer files inside the system's own BIOS folder when both a
             // per-system folder and the shared folder contain matching files.
@@ -1177,7 +1179,19 @@ impl Store for EmulationStore {
                 irori_core::util::sort_by_key(&mut index.files, |f| !f.path.starts_with(pref));
             }
             let system = systems::get(&sys_id).context("unknown system")?;
-            BiosMissing::check_for_engine(system, &manifest_for_bios, &index)?;
+            if let Err(err) = BiosMissing::check_for_engine(system, &manifest_for_bios, &index) {
+                if !rescanned && !bios_roots.is_empty() {
+                    index = bios::scan_roots(&bios_roots, &index)?;
+                    if let Some(pref) = &preferred_root {
+                        irori_core::util::sort_by_key(&mut index.files, |f| {
+                            !f.path.starts_with(pref)
+                        });
+                    }
+                    BiosMissing::check_for_engine(system, &manifest_for_bios, &index)?;
+                } else {
+                    return Err(err.into());
+                }
+            }
             Ok(index)
         })
         .await

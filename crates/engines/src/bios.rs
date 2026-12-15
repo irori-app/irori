@@ -18,6 +18,12 @@ use serde::{Deserialize, Serialize};
 use crate::manifest::{BiosLayout, EngineManifest};
 use crate::systems::{self, BiosRule, BiosSpec, System};
 
+mod ps2;
+
+/// Schema version for [`BiosIndex`]. Bumping forces a rescan of cached indexes
+/// written by older Irori releases so newly supported formats are indexed.
+pub const BIOS_INDEX_VERSION: u32 = 2;
+
 /// Files larger than this are not BIOS images (the largest are a few MiB).
 const MAX_BIOS_SIZE: u64 = 32 << 20;
 /// Folder levels searched below the BIOS folder.
@@ -31,10 +37,18 @@ pub struct IndexedFile {
     pub mtime: u64,
     /// Lower-case MD5.
     pub md5: String,
+    /// System id verified from the file's internal header (e.g. `"ps2"` for a
+    /// 4–8 MiB PlayStation 2 `ROMDIR` image), allowing detection independent
+    /// of filename or extension.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detected_system: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BiosIndex {
+    /// Schema version of this index (`0` for caches saved before versioning).
+    #[serde(default)]
+    pub version: u32,
     /// The primary shared BIOS folder (empty when none is set).
     pub root: PathBuf,
     /// Every indexed BIOS folder (shared folder and per-system folders).
@@ -44,6 +58,12 @@ pub struct BiosIndex {
 }
 
 impl BiosIndex {
+    /// Whether this cached index predates the current scanner schema and
+    /// should be rescanned.
+    pub fn is_stale(&self) -> bool {
+        self.version != BIOS_INDEX_VERSION
+    }
+
     /// Every non-empty root directory represented in this index.
     pub fn all_roots(&self) -> Vec<&Path> {
         let mut out = Vec::new();
@@ -109,8 +129,9 @@ fn known_patterns() -> Vec<regex::Regex> {
 }
 
 /// Index `root`, reusing digests from `previous` for unchanged files, and
-/// save the result. Only plausible BIOS files are hashed: known names, or
-/// `.bin`/`.rom`/`.img` files of BIOS size. Blocking.
+/// save the result. Only plausible BIOS files are hashed: known names,
+/// known patterns, `.bin`/`.rom`/`.rom0`/`.img` files, or verified PS2
+/// `ROMDIR` images of BIOS size. Blocking.
 pub fn scan(root: &Path, previous: &BiosIndex) -> Result<BiosIndex> {
     scan_roots(&[root.to_path_buf()], previous)
 }
@@ -157,20 +178,35 @@ fn scan_roots_in_memory(roots: &[PathBuf], previous: &BiosIndex) -> BiosIndex {
                     continue;
                 }
                 let name = entry.file_name().to_string_lossy().to_lowercase();
-                let plausible = names.contains(&name)
-                    || patterns.iter().any(|p| p.is_match(&name))
-                    || [".bin", ".rom", ".img"].iter().any(|e| name.ends_with(e));
-                if !plausible {
-                    continue;
-                }
                 let mtime = meta
                     .modified()
                     .ok()
                     .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                     .map_or(0, |d| d.as_secs());
-                let md5 = match reuse.get(path.as_path()) {
-                    Some(f) if f.size == size && f.mtime == mtime => f.md5.clone(),
-                    _ => match md5_file(&path) {
+                let cached = reuse
+                    .get(path.as_path())
+                    .filter(|f| f.size == size && f.mtime == mtime);
+                let plausible_by_name = names.contains(&name)
+                    || patterns.iter().any(|p| p.is_match(&name))
+                    || [".bin", ".rom", ".rom0", ".img"]
+                        .iter()
+                        .any(|e| name.ends_with(e));
+                let detected_system = match cached {
+                    Some(f) if previous.version == BIOS_INDEX_VERSION => f.detected_system.clone(),
+                    _ if (ps2::MIN_PS2_BIOS_SIZE..=ps2::MAX_PS2_BIOS_SIZE).contains(&size)
+                        && !ps2::is_non_bios_extension(&name)
+                        && ps2::is_ps2_bios_image(&path, size) =>
+                    {
+                        Some("ps2".to_string())
+                    }
+                    _ => None,
+                };
+                if !plausible_by_name && detected_system.is_none() {
+                    continue;
+                }
+                let md5 = match cached {
+                    Some(f) => f.md5.clone(),
+                    None => match md5_file(&path) {
                         Ok(d) => d,
                         Err(e) => {
                             tracing::debug!("hashing {}: {e:#}", path.display());
@@ -183,12 +219,14 @@ fn scan_roots_in_memory(roots: &[PathBuf], previous: &BiosIndex) -> BiosIndex {
                     size,
                     mtime,
                     md5,
+                    detected_system,
                 });
             }
         }
     }
     let files: Vec<IndexedFile> = files_by_path.into_values().collect();
     BiosIndex {
+        version: BIOS_INDEX_VERSION,
         root: unique_roots.first().cloned().unwrap_or_default(),
         roots: unique_roots,
         files,
@@ -318,6 +356,10 @@ pub fn status_for_spec(
         .iter()
         .map(|want| {
             let by_digest = find_matching(&|f| want.md5.contains(&f.md5));
+            let by_detected = want
+                .pattern
+                .as_ref()
+                .and_then(|_| find_matching(&|f| f.detected_system.as_deref() == Some(system_id)));
             let pattern = want
                 .pattern
                 .as_deref()
@@ -333,7 +375,7 @@ pub fn status_for_spec(
                     })
                 })
             };
-            let (state, found) = match (by_digest, by_name()) {
+            let (state, found) = match (by_digest.or(by_detected), by_name()) {
                 (Some(f), _) => (FileState::Ready, Some(f.path.clone())),
                 (None, Some(f)) if want.md5.is_empty() => (FileState::Ready, Some(f.path.clone())),
                 (None, Some(f)) => (FileState::Unrecognized, Some(f.path.clone())),
@@ -652,6 +694,9 @@ pub fn link_with_layout(
                 if cfg!(not(unix)) && std::fs::metadata(&found).is_ok_and(|f| f.len() == meta.len())
                 {
                     report.linked += 1;
+                    if system.id == "ps2" {
+                        ps2::stage_companions(&found, &dest_dir, link, &mut report)?;
+                    }
                 }
                 continue;
             }
@@ -660,6 +705,9 @@ pub fn link_with_layout(
         link(&found, &dest).with_context(|| format!("linking {}", dest.display()))?;
         report.linked += 1;
         record_source_dir(&found, &mut report.source_dirs);
+        if system.id == "ps2" {
+            ps2::stage_companions(&found, &dest_dir, link, &mut report)?;
+        }
     }
     Ok(report)
 }

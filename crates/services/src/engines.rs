@@ -417,6 +417,7 @@ impl Backend {
     /// BIOS status of every system from the saved index.
     pub async fn bios_statuses(&self) -> Vec<SystemBios> {
         let app = self.settings.app();
+        let roots = self.configured_bios_roots();
         let per_system: std::collections::BTreeMap<String, PathBuf> = app
             .system_bios_folders
             .iter()
@@ -424,7 +425,13 @@ impl Backend {
             .map(|(k, v)| (k.clone(), irori_core::paths::expand_home(v)))
             .collect();
         self.spawn_blocking(move || {
-            let index = bios::cached_index();
+            let mut index = bios::cached_index();
+            if index.is_stale() && !roots.is_empty() {
+                match bios::scan_roots(&roots, &index) {
+                    Ok(fresh) => index = fresh,
+                    Err(e) => tracing::warn!("refreshing stale BIOS index: {e:#}"),
+                }
+            }
             irori_engines::systems::all()
                 .iter()
                 .map(|s| {

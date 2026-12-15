@@ -489,6 +489,7 @@ fn flatpak_launch_links_bios_with_layout_and_grants_only_used_source_dir_ro() {
     let naomi_bios = bios_used.join("naomi.zip");
     std::fs::write(&naomi_bios, b"PKnaomi").unwrap();
     let index = BiosIndex {
+        version: crate::bios::BIOS_INDEX_VERSION,
         root: bios_used.clone(),
         roots: vec![bios_used.clone(), bios_unused.clone()],
         files: vec![crate::bios::IndexedFile {
@@ -496,6 +497,7 @@ fn flatpak_launch_links_bios_with_layout_and_grants_only_used_source_dir_ro() {
             size: 7,
             mtime: 0,
             md5: "00".into(),
+            detected_system: None,
         }],
     };
     let manifest = EngineManifest::parse(

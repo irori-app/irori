@@ -12,6 +12,10 @@ static ROOT: Lazy<tempfile::TempDir> = Lazy::new(|| {
     dir
 });
 
+/// Serializes tests in this binary that mutate process-global `irori_engines`
+/// state (`bios-index.json`, `engines.json`, or `overrides/` + `reload()`).
+static ENGINE_STATE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// A fresh folder under the test root, with Paths pointing there.
 pub(crate) fn test_dir(name: &str) -> PathBuf {
     let root = ROOT.path();
@@ -134,6 +138,7 @@ async fn scans_folders_and_remembers_removals() {
 
 #[tokio::test]
 async fn launches_with_the_chosen_emulator_and_checks_bios() {
+    let _guard = ENGINE_STATE_LOCK.lock().await;
     let dir = test_dir("launch");
     let roms = dir.join("roms");
     touch(&roms.join("DOS/Keen/KEEN1.EXE"), b"MZ");
@@ -713,6 +718,7 @@ fn classifies_rom_cover_slots_by_aspect_ratio() {
 
 #[tokio::test]
 async fn launch_bios_check_respects_engine_system_bios_override() {
+    let _guard = ENGINE_STATE_LOCK.lock().await;
     let dir = test_dir("launch-bios-override");
     let roms = dir.join("roms");
     let saturn_rom = roms.join("Saturn/Nights.chd");
@@ -793,6 +799,103 @@ async fn launch_bios_check_respects_engine_system_bios_override() {
     let missing = BiosMissing::of(&err).expect("typed BIOS error from engine override");
     assert_eq!(missing.system, "atari2600");
     assert_eq!(missing.files, vec!["test_2600_bios.rom".to_string()]);
+
+    let _ = std::fs::remove_file(&override_path);
+    irori_engines::reload();
+}
+
+#[tokio::test]
+async fn launch_rescans_stale_bios_index_and_recognizes_ps2_rom0() {
+    let _guard = ENGINE_STATE_LOCK.lock().await;
+    let dir = test_dir("launch-ps2-rom0-stale-cache");
+    let rom = dir.join("roms/ps2/TestGame.iso");
+    touch(&rom, b"ps2-iso");
+
+    let custom_id = "test-pcsx2-rom0";
+    let override_path = irori_engines::dirs::overrides().join(format!("{custom_id}.json"));
+    let bios_target = dir.join("engine-bios");
+    let manifest_json = serde_json::json!({
+        "id": custom_id,
+        "name": "Test PCSX2",
+        "license": "MIT",
+        "systems": ["ps2"],
+        "sources": [],
+        "launch": { "args": ["{rom}"] },
+        "biosDir": {
+            "linux": bios_target.display().to_string(),
+            "macos": bios_target.display().to_string(),
+            "windows": bios_target.display().to_string(),
+        }
+    })
+    .to_string();
+    touch(&override_path, manifest_json.as_bytes());
+    irori_engines::reload();
+
+    let bin = dir.join("bin/test-pcsx2");
+    touch(&bin, b"#!/bin/sh");
+    irori_engines::install::set_custom(custom_id, Some(&bin)).unwrap();
+
+    // Build a 4 MiB PS2 `.rom0` image with a valid ROMDIR (RESET + ROMVER) plus `.rom1`.
+    let bios_dir = dir.join("bios-ps2");
+    std::fs::create_dir_all(&bios_dir).unwrap();
+    let rom0 = bios_dir.join("SCPH-90001_BIOS_V18_USA_230.rom0");
+    let mut data = vec![0u8; 4 << 20];
+    data[0x20000..0x2000A].copy_from_slice(b"RESET\0\0\0\0\0");
+    data[0x2000C..0x20010].copy_from_slice(&0x20000u32.to_le_bytes());
+    data[0x20010..0x2001A].copy_from_slice(b"ROMVER\0\0\0\0");
+    data[0x2001C..0x20020].copy_from_slice(&14u32.to_le_bytes());
+    std::fs::write(&rom0, data).unwrap();
+    touch(&bios_dir.join("SCPH-90001_BIOS_V18_USA_230.rom1"), b"rom1");
+
+    // Seed a legacy v0 cache (same root, zero indexed files) mimicking an upgrade from 1.2.2.
+    let stale_cache = irori_engines::dirs::cache().join("bios-index.json");
+    let legacy_json = serde_json::json!({
+        "root": bios_dir,
+        "roots": [bios_dir],
+        "files": []
+    });
+    irori_core::json_store::write(&stale_cache, &legacy_json).unwrap();
+
+    let mut per_system = std::collections::BTreeMap::new();
+    per_system.insert("ps2".to_string(), bios_dir.display().to_string());
+    let s = store(
+        &dir,
+        AppSettings {
+            system_bios_folders: per_system,
+            ..Default::default()
+        },
+    );
+    s.init().await.unwrap();
+    let id = s
+        .add_game(&rom, Some("ps2"), Some("Test PS2".into()))
+        .await
+        .unwrap();
+
+    let plan = s
+        .launch(
+            &id.app_name,
+            &request(
+                GameSettings {
+                    engine: custom_id.into(),
+                    ..Default::default()
+                },
+                &dir,
+            ),
+            OpContext::detached(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(plan.command.program, bin);
+    assert!(
+        bios_target
+            .join("SCPH-90001_BIOS_V18_USA_230.rom0")
+            .exists()
+    );
+    assert!(
+        bios_target
+            .join("SCPH-90001_BIOS_V18_USA_230.rom1")
+            .exists()
+    );
 
     let _ = std::fs::remove_file(&override_path);
     irori_engines::reload();
