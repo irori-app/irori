@@ -212,9 +212,7 @@ impl ElevatedChild {
         if let Some(status) = self.cached_exit {
             return status;
         }
-        let Some(rx) = self.exit_rx.as_mut() else {
-            return None;
-        };
+        let rx = self.exit_rx.as_mut()?;
         let status = rx.await.ok().flatten();
         self.exit_rx = None;
         self.cached_exit = Some(status);
