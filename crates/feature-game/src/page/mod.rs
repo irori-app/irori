@@ -1020,12 +1020,12 @@ impl Render for GamePage {
         };
         // Not the banner's art, so the banner stands out from the blur.
         if self.panel == Some(GamePanel::Drawer) {
-            let art = game.backdrop_art().map(str::to_owned);
-            let reduce_t = irori_ui::theme::reduce_transparency(cx);
-            self.ink =
-                BackdropInk::of_panel_backed((!reduce_t).then_some(art.as_deref()).flatten(), cx);
-            let backdrop = (!reduce_t).then(|| {
-                ArtBackdrop::new(art)
+            let hide = irori_ui::theme::reduce_transparency(cx)
+                || models(cx).settings.read(cx).app.ui.library_info_panel_solid;
+            let art = (!hide).then(|| game.backdrop_art()).flatten();
+            self.ink = BackdropInk::of_panel_backed(art, cx);
+            let backdrop = art.map(|a| {
+                ArtBackdrop::new(Some(a.to_owned()))
                     .panel_backed()
                     .strength(0.85)
                     .image_cache(&self.image_cache)
@@ -1041,7 +1041,8 @@ impl Render for GamePage {
             Some(GamePanel::Focus) => {
                 use irori_core::settings::LibraryBackground as Bg;
                 let ui = &models(cx).settings.read(cx).app.ui;
-                match (ui.library_background_strength > 0, ui.library_background) {
+                let on = !ui.library_info_panel_solid && ui.library_background_strength > 0;
+                match (on, ui.library_background) {
                     (true, Bg::GameArt) => game.backdrop_art().map(str::to_owned),
                     (true, Bg::Picture) => Some(ui.library_background_picture.trim())
                         .filter(|p| !p.is_empty())

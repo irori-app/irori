@@ -1584,5 +1584,8 @@
   "library.smart.ra_supported_hint": "Giochi emulati su sistemi supportati da RetroAchievements",
   "library.smart.rule.achievement_status": "Stato obiettivi",
   "library.smart.rule.has_achievements": "Ha obiettivi",
-  "library.smart.rule.ra_supported": "Supportato da RetroAchievements"
+  "library.smart.rule.ra_supported": "Supportato da RetroAchievements",
+  "library.look.info_panel": "Pannello info",
+  "library.look.info_panel_translucent": "Traslucido",
+  "library.look.info_panel_solid": "Solido"
 }

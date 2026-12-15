@@ -1584,5 +1584,8 @@
   "library.smart.ra_supported_hint": "Geëmuleerde games op door RetroAchievements ondersteunde systemen",
   "library.smart.rule.achievement_status": "Prestatiestatus",
   "library.smart.rule.has_achievements": "Heeft prestaties",
-  "library.smart.rule.ra_supported": "RetroAchievements ondersteund"
+  "library.smart.rule.ra_supported": "RetroAchievements ondersteund",
+  "library.look.info_panel": "Infopaneel",
+  "library.look.info_panel_translucent": "Doorschijnend",
+  "library.look.info_panel_solid": "Effen"
 }

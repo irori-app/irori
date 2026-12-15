@@ -1584,5 +1584,8 @@
   "library.smart.ra_supported_hint": "RetroAchievements destekli sistemlerdeki öykünülmüş oyunlar",
   "library.smart.rule.achievement_status": "Başarım durumu",
   "library.smart.rule.has_achievements": "Başarımları var",
-  "library.smart.rule.ra_supported": "RetroAchievements destekli"
+  "library.smart.rule.ra_supported": "RetroAchievements destekli",
+  "library.look.info_panel": "Bilgi paneli",
+  "library.look.info_panel_translucent": "Yarı saydam",
+  "library.look.info_panel_solid": "Opak"
 }

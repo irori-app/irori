@@ -6,18 +6,19 @@ use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
 };
-use irori_core::settings::{LibraryBackground, Translucency, UiPrefs};
+use irori_core::settings::{LibraryBackground, LibraryLayout, Translucency, UiPrefs};
 use irori_ui::i18n::t;
 
-use super::card_preview::glass_swatch;
+use super::card_preview::{glass_swatch, panel_surface_swatch};
 use super::previews::{backdrop_glyph, visual_tile};
 use super::{
     Segment, control_label, control_label_with_icon, offers_background, segmented_bar, surface_card,
 };
 use crate::view::persist_ui;
 
-/// Tab 3 (`Backdrop`): ambient library art, intensity, darkening, and window glass.
-pub(super) fn build_backdrop_tab(ui: &UiPrefs, cx: &App) -> Vec<AnyElement> {
+/// Tab 3 (`Backdrop`): ambient library art, intensity, darkening, info panel
+/// surface (in Grid and Focus), and window glass.
+pub(super) fn build_backdrop_tab(layout: LibraryLayout, ui: &UiPrefs, cx: &App) -> Vec<AnyElement> {
     let theme = cx.theme();
     let bg_items: [(LibraryBackground, &'static str, &'static str); 3] = [
         (
@@ -121,8 +122,46 @@ pub(super) fn build_backdrop_tab(ui: &UiPrefs, cx: &App) -> Vec<AnyElement> {
                 .into_any_element(),
         );
     }
-    vec![
-        surface_card(bg_card, cx),
+    let mut sections = vec![surface_card(bg_card, cx)];
+    if layout != LibraryLayout::List {
+        sections.push(
+            v_flex()
+                .debug_selector(|| "look-section-info-panel".into())
+                .w_full()
+                .gap_1()
+                .child(control_label_with_icon(
+                    IconName::PanelRightOpen,
+                    theme.chart_2,
+                    t("library.look.info_panel"),
+                    cx,
+                ))
+                .child(segmented_bar(
+                    [
+                        (
+                            false,
+                            "look-info-panel-translucent",
+                            "library.look.info_panel_translucent",
+                        ),
+                        (
+                            true,
+                            "look-info-panel-solid",
+                            "library.look.info_panel_solid",
+                        ),
+                    ]
+                    .into_iter()
+                    .map(|(solid, id, key)| {
+                        let selected = ui.library_info_panel_solid == solid;
+                        Segment::new(id, t(key), selected, move |cx| {
+                            persist_ui(cx, move |u| u.library_info_panel_solid = solid);
+                        })
+                        .with_leading(panel_surface_swatch(solid, selected, cx))
+                    }),
+                    cx,
+                ))
+                .into_any_element(),
+        );
+    }
+    sections.push(
         v_flex()
             .w_full()
             .gap_1()
@@ -166,5 +205,6 @@ pub(super) fn build_backdrop_tab(ui: &UiPrefs, cx: &App) -> Vec<AnyElement> {
                 cx,
             ))
             .into_any_element(),
-    ]
+    );
+    sections
 }

@@ -1665,5 +1665,8 @@
   "library.smart.ra_supported_hint": "Emulated games on RetroAchievements-supported systems",
   "library.smart.rule.achievement_status": "Achievement status",
   "library.smart.rule.has_achievements": "Has achievements",
-  "library.smart.rule.ra_supported": "RetroAchievements supported"
+  "library.smart.rule.ra_supported": "RetroAchievements supported",
+  "library.look.info_panel": "Info panel",
+  "library.look.info_panel_translucent": "Translucent",
+  "library.look.info_panel_solid": "Solid"
 }

@@ -1584,5 +1584,8 @@
   "library.smart.ra_supported_hint": "Emulerade spel på system som stöds av RetroAchievements",
   "library.smart.rule.achievement_status": "Prestationsstatus",
   "library.smart.rule.has_achievements": "Har prestationer",
-  "library.smart.rule.ra_supported": "Stöds av RetroAchievements"
+  "library.smart.rule.ra_supported": "Stöds av RetroAchievements",
+  "library.look.info_panel": "Infopanel",
+  "library.look.info_panel_translucent": "Genomskinlig",
+  "library.look.info_panel_solid": "Solid"
 }

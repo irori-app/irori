@@ -1584,5 +1584,8 @@
   "library.smart.ra_supported_hint": "RetroAchievements 支援平台上的模擬遊戲",
   "library.smart.rule.achievement_status": "成就狀態",
   "library.smart.rule.has_achievements": "包含成就",
-  "library.smart.rule.ra_supported": "支援 RetroAchievements"
+  "library.smart.rule.ra_supported": "支援 RetroAchievements",
+  "library.look.info_panel": "資訊面板",
+  "library.look.info_panel_translucent": "半透明",
+  "library.look.info_panel_solid": "純色"
 }

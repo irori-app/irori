@@ -358,6 +358,9 @@ pub struct UiPrefs {
     pub library_background_strength: u32,
     /// How much of the theme's background is laid over it, in percent.
     pub library_background_dim: u32,
+    /// Render the library's Focus game pane and Grid details drawer over a solid
+    /// theme background instead of translucent art/glass (`libraryInfoPanelSolid`).
+    pub library_info_panel_solid: bool,
     /// Big Picture fills the screen (`bigPictureFullscreen`, on unless
     /// turned off); off, it shows in the window as it is.
     pub big_picture_fullscreen: bool,
@@ -670,6 +673,7 @@ impl Default for UiPrefs {
             library_background_picture: String::new(),
             library_background_strength: 70,
             library_background_dim: 20,
+            library_info_panel_solid: false,
             big_picture_fullscreen: true,
             cover_corners: CoverCorners::Rounded,
             cover_caption: CoverCaption::Full,
@@ -759,5 +763,28 @@ mod tests {
 
         let back: UiPrefs = serde_json::from_value(json).unwrap();
         assert!(back.highlight_changed_settings);
+    }
+
+    #[test]
+    fn library_info_panel_solid_defaults_off_and_round_trips() {
+        let ui: UiPrefs = serde_json::from_str("{}").unwrap();
+        assert!(
+            !ui.library_info_panel_solid,
+            "libraryInfoPanelSolid defaults to false"
+        );
+
+        let solid = UiPrefs {
+            library_info_panel_solid: true,
+            ..UiPrefs::default()
+        };
+        let json = serde_json::to_value(&solid).unwrap();
+        assert_eq!(json["libraryInfoPanelSolid"], Value::Bool(true));
+
+        let back: UiPrefs = serde_json::from_value(json).unwrap();
+        assert!(back.library_info_panel_solid);
+
+        let app: AppSettings =
+            serde_json::from_str(r#"{"iroriUi":{"libraryInfoPanelSolid":true}}"#).unwrap();
+        assert!(app.ui.library_info_panel_solid);
     }
 }

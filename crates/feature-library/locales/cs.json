@@ -1584,5 +1584,8 @@
   "library.smart.ra_supported_hint": "Emulované hry pro systémy podporované RetroAchievements",
   "library.smart.rule.achievement_status": "Stav úspěchů",
   "library.smart.rule.has_achievements": "Má úspěchy",
-  "library.smart.rule.ra_supported": "Podpora RetroAchievements"
+  "library.smart.rule.ra_supported": "Podpora RetroAchievements",
+  "library.look.info_panel": "Informační panel",
+  "library.look.info_panel_translucent": "Průsvitný",
+  "library.look.info_panel_solid": "Plný"
 }

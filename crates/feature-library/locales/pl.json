@@ -1584,5 +1584,8 @@
   "library.smart.ra_supported_hint": "Emulowane gry na systemach obsługiwanych przez RetroAchievements",
   "library.smart.rule.achievement_status": "Status osiągnięć",
   "library.smart.rule.has_achievements": "Ma osiągnięcia",
-  "library.smart.rule.ra_supported": "Obsługa RetroAchievements"
+  "library.smart.rule.ra_supported": "Obsługa RetroAchievements",
+  "library.look.info_panel": "Panel informacji",
+  "library.look.info_panel_translucent": "Półprzezroczysty",
+  "library.look.info_panel_solid": "Jednolity"
 }

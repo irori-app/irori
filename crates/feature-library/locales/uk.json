@@ -1584,5 +1584,8 @@
   "library.smart.ra_supported_hint": "Емульовані ігри на системах із підтримкою RetroAchievements",
   "library.smart.rule.achievement_status": "Статус досягнень",
   "library.smart.rule.has_achievements": "Є досягнення",
-  "library.smart.rule.ra_supported": "Підтримка RetroAchievements"
+  "library.smart.rule.ra_supported": "Підтримка RetroAchievements",
+  "library.look.info_panel": "Панель інформації",
+  "library.look.info_panel_translucent": "Напівпрозорий",
+  "library.look.info_panel_solid": "Суцільний"
 }
