@@ -107,6 +107,7 @@ pub mod troubleshoot;
 pub mod updates;
 pub mod user_actions;
 pub mod userdata;
+pub mod userdata_collections;
 pub mod vkbasalt;
 mod vndb;
 pub mod web_downloads;
@@ -210,6 +211,7 @@ pub use updates::{
     PreviousBuild,
 };
 pub use userdata::{BulkSnapshot, UserData, UserDataService};
+pub use userdata_collections::CollectionMergeSummary;
 pub use web_downloads::{
     Aria2Status, DebridAccountInfo, DownloadSource, PostAction, SideloadBridge, SideloadCandidate,
     TorrentFileEntry, TorrentPreview, WebDownload, WebDownloadId, WebDownloadKind,

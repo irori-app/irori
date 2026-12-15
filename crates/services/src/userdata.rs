@@ -901,7 +901,7 @@ impl UserDataService {
     }
 
     /// The keys of `ids` and of every other copy of their entries.
-    fn keys_with_copies(&self, ids: &[GameId]) -> Vec<String> {
+    pub(crate) fn keys_with_copies(&self, ids: &[GameId]) -> Vec<String> {
         with_copies(&self.copies.read(), ids.iter().map(GameId::key))
     }
 

@@ -384,5 +384,9 @@
   "shell.palette.footer.close": "Закрыть",
   "shell.palette.footer.count": "{count}",
   "shell.palette.preview.open_settings": "Открыть в Настройках",
-  "shell.palette.preview.games_count": "{count} игр"
+  "shell.palette.preview.games_count": "{count} игр",
+  "shell.notice.steam_collections_message": "Добавлено в избранное: {favourites}, обновлено коллекций: {collections}.",
+  "shell.notice.steam_collections_title": "Импортировано из Steam",
+  "shell.palette.import_steam_collections": "Импортировать избранное и коллекции Steam",
+  "shell.palette.import_steam_collections_keywords": "steam избранное favorites коллекции категории импорт синхронизация"
 }

@@ -384,5 +384,9 @@
   "shell.palette.footer.close": "Închide",
   "shell.palette.footer.count": "{count}",
   "shell.palette.preview.open_settings": "Deschide în Setări",
-  "shell.palette.preview.games_count": "{count} jocuri"
+  "shell.palette.preview.games_count": "{count} jocuri",
+  "shell.notice.steam_collections_message": "Au fost adăugate {favourites} favorite și actualizate {collections} colecții.",
+  "shell.notice.steam_collections_title": "Importat din Steam",
+  "shell.palette.import_steam_collections": "Importă favorite și colecții din Steam",
+  "shell.palette.import_steam_collections_keywords": "steam favorite favorites colecții categorii importă sincronizare"
 }

@@ -384,5 +384,9 @@
   "shell.palette.footer.close": "Kapat",
   "shell.palette.footer.count": "{count}",
   "shell.palette.preview.open_settings": "Ayarlarda aç",
-  "shell.palette.preview.games_count": "{count} oyun"
+  "shell.palette.preview.games_count": "{count} oyun",
+  "shell.notice.steam_collections_message": "{favourites} favori eklendi ve {collections} koleksiyon güncellendi.",
+  "shell.notice.steam_collections_title": "Steam’den içe aktarıldı",
+  "shell.palette.import_steam_collections": "Steam favorilerini ve koleksiyonlarını içe aktar",
+  "shell.palette.import_steam_collections_keywords": "steam favoriler favorites koleksiyonlar kategoriler içe aktar eşitle"
 }

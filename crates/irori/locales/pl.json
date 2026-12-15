@@ -384,5 +384,9 @@
   "shell.palette.footer.close": "Zamknij",
   "shell.palette.footer.count": "{count}",
   "shell.palette.preview.open_settings": "Otwórz w Ustawieniach",
-  "shell.palette.preview.games_count": "{count} gier"
+  "shell.palette.preview.games_count": "{count} gier",
+  "shell.notice.steam_collections_message": "Dodano ulubionych: {favourites}, zaktualizowano kolekcji: {collections}.",
+  "shell.notice.steam_collections_title": "Zaimportowano ze Steam",
+  "shell.palette.import_steam_collections": "Importuj ulubione i kolekcje Steam",
+  "shell.palette.import_steam_collections_keywords": "steam ulubione favorites kolekcje kategorie importuj synchronizuj"
 }

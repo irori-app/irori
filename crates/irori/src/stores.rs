@@ -345,6 +345,14 @@ pub fn hooks() -> Hooks {
                 })
             },
         )),
+        import_steam_collections: Some(Arc::new(|cx| {
+            let backend = irori_ui::backend(cx);
+            let steam = STEAM.get().cloned();
+            irori_ui::run(cx, async move {
+                let steam = steam.ok_or_else(|| anyhow::anyhow!("Steam is not available"))?;
+                crate::steam_collections::import(&backend, &steam, false).await
+            })
+        })),
     }
 }
 

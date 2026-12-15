@@ -67,6 +67,7 @@ pub use compat::{
     with_variable as with_launch_variable, without_dll_overrides,
 };
 pub use friends::{FriendLink, FriendState, Friends, SteamFriend};
+pub use hidden::{SteamCollections, SteamCollectionsInfo};
 use scan::{InstalledApp, LocalArt};
 
 const NOT_MANAGED: &str =
@@ -102,6 +103,8 @@ struct Library {
     missing_art: Vec<String>,
     /// Irori could read which games are hidden in Steam.
     hidden_known: bool,
+    /// Favourites and manual collections read from Steam's local files or client.
+    collections: SteamCollections,
 }
 
 /// What Irori knows about the games hidden in Steam, for the Steam card.
@@ -590,7 +593,7 @@ impl SteamStore {
             .map(|g| g.app_id.clone())
             .chain(client.games.iter().map(|g| g.app_id.clone()))
             .collect();
-        let (found, apps, art, hidden, local_users, local_config) = self
+        let (found, apps, art, local_collections, local_users, local_config) = self
             .scan_local_blocking(dir, installs, bottle_prefix, extra_ids)
             .await?;
         *self.local_users.write() = local_users;
@@ -598,20 +601,21 @@ impl SteamStore {
             found,
             &apps,
             &art,
-            hidden.as_ref(),
+            local_collections.as_ref(),
             &local_config.last_activity,
         ))
     }
 
-    /// Build and keep the library. `hidden` is what Steam's files say the
-    /// user hid, `None` when they couldn't say; `local_activity` is each
-    /// app's latest activity on this computer (Unix time).
+    /// Build and keep the library. `local_collections` is what Steam's local
+    /// cloudstorage files hold (`None` when they couldn't be read);
+    /// `local_activity` is each app's latest activity on this computer (Unix
+    /// time).
     fn publish(
         &self,
         found: bool,
         apps: &[InstalledApp],
         art: &HashMap<String, LocalArt>,
-        hidden: Option<&HashSet<String>>,
+        local_collections: Option<&hidden::LocalCollections>,
         local_activity: &HashMap<String, u64>,
     ) -> bool {
         let account_games = self.merged_account_games();
@@ -625,9 +629,11 @@ impl SteamStore {
             .filter(|g| g.hidden)
             .map(|g| g.app_id.as_str())
             .collect();
+        let hidden = local_collections.map(|c| &c.hidden);
         let is_hidden =
             |id: &str| hidden.is_some_and(|h| h.contains(id)) || client_hidden.contains(id);
         let hidden_known = hidden.is_some() || (client.hidden_known && !client.games.is_empty());
+        let collections = hidden::merge_with_client(local_collections, &client);
         let workshop_apps: HashSet<&str> = account_games
             .iter()
             .filter(|g| g.has_workshop)
@@ -670,6 +676,7 @@ impl SteamStore {
             let old = self.library.read();
             old.found != found
                 || old.hidden_known != hidden_known
+                || old.collections != collections
                 || old.games.len() != games.len()
                 || old
                     .games
@@ -704,6 +711,7 @@ impl SteamStore {
             bottle_apps,
             missing_art,
             hidden_known,
+            collections,
         });
         changed
     }

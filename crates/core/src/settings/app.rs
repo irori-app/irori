@@ -166,6 +166,15 @@ serde_flat::define_app_settings! {
     /// Defaults to `true`. Irori-only.
     #[serde(rename = "iroriSteamSilentLaunch")]
     pub steam_silent_launch: bool,
+    /// Keep new Steam favourites and manual collections synced into Irori
+    /// automatically when Steam's local data changes (off by default).
+    /// Irori-only.
+    #[serde(
+        default,
+        rename = "iroriSteamSyncCollections",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub steam_sync_collections: bool,
     /// Optional external Aurelia backend for Steam installs, updates, cloud
     /// saves, and Steam Workshop (off by default). Irori-only.
     #[serde(rename = "iroriSteamUseAurelia")]
@@ -593,6 +602,7 @@ impl Default for AppSettings {
             xbox_market: String::new(),
             steam_local: true,
             steam_silent_launch: true,
+            steam_sync_collections: false,
             steam_use_aurelia: false,
             steam_aurelia_launch: false,
             aurelia_path: None,

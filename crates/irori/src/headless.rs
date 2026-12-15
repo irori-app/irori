@@ -19,6 +19,7 @@ pub const COMMANDS: &[&str] = &[
     "import-bottles",
     "import-faugus",
     "import-playnite",
+    "import-steam-collections",
     "list",
     "refresh",
     "info",
@@ -38,6 +39,7 @@ pub const HELP: &str = "Commands (run without opening a window):
   irori import-bottles                Import the programs of every Bottles bottle
   irori import-faugus                 Import the games of Faugus Launcher
   irori import-playnite               Import the games and playtime of Playnite (Windows)
+  irori import-steam-collections      Import favourites and manual collections from Steam
   irori refresh                       Refresh every store's library
   irori list [--installed]            List the library
   irori list --json [--include-clients]
@@ -145,6 +147,39 @@ pub fn run(args: &[String]) -> Result<i32> {
                 let s = crate::playnite::import(&backend, crate::stores::SIDELOAD.get().cloned())
                     .await?;
                 print_launcher_summary("Playnite", &s);
+                Ok(0)
+            }
+            "import-steam-collections" => {
+                let steam = crate::stores::STEAM
+                    .get()
+                    .cloned()
+                    .context("Steam store is not available")?;
+                let s = crate::steam_collections::import(&backend, &steam, false).await?;
+                if !s.known {
+                    println!("No readable Steam collections were found on this computer.");
+                } else if s.favourites_added == 0
+                    && s.collections_added == 0
+                    && s.collections_extended == 0
+                {
+                    println!("Already up to date.");
+                } else {
+                    println!(
+                        "Imported {} favourites, {} new collections, {} updated collections",
+                        s.favourites_added, s.collections_added, s.collections_extended
+                    );
+                }
+                if s.collections_skipped > 0 {
+                    println!(
+                        "Skipped {} collections whose names are used by smart categories",
+                        s.collections_skipped
+                    );
+                }
+                if s.unlisted_favourites > 0 {
+                    println!(
+                        "{} Steam favourites are not currently in Irori's library",
+                        s.unlisted_favourites
+                    );
+                }
                 Ok(0)
             }
             "refresh" => {

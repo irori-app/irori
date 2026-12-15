@@ -125,6 +125,8 @@ pub(crate) enum PaletteTarget {
     LutrisScript,
     /// Read the Steam library from the Steam client.
     SteamClientLibrary,
+    /// Import favourites and manual collections from Steam's local data.
+    ImportSteamCollections,
     /// Start Steam silently in the tray (`true`) or show its window (`false`)
     /// when launching Steam games.
     SteamSilentLaunch(bool),
@@ -1030,6 +1032,16 @@ fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
             PaletteTarget::SteamClientLibrary,
         );
     }
+    if irori_manage::steam_collections_available(cx) {
+        push_extra(
+            Entry::new()
+                .label(t("shell.palette.import_steam_collections"))
+                .english_label(english("shell.palette.import_steam_collections"))
+                .keywords(kw("shell.palette.import_steam_collections_keywords"))
+                .icon(IconName::Star),
+            PaletteTarget::ImportSteamCollections,
+        );
+    }
     if irori_library::offers_launchbox(cx) {
         push_extra(
             Entry::new()
@@ -1167,6 +1179,7 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         }
         PaletteTarget::LutrisScript => irori_library::open_lutris_installer(None, window, cx),
         PaletteTarget::SteamClientLibrary => irori_manage::open_steam_library_dialog(window, cx),
+        PaletteTarget::ImportSteamCollections => irori_manage::import_steam_collections(window, cx),
         PaletteTarget::SteamSilentLaunch(on) => {
             let b = irori_ui::backend(cx);
             let setter = b.clone();

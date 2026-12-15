@@ -384,5 +384,9 @@
   "shell.palette.footer.close": "Sluiten",
   "shell.palette.footer.count": "{count}",
   "shell.palette.preview.open_settings": "Openen in Instellingen",
-  "shell.palette.preview.games_count": "{count} spellen"
+  "shell.palette.preview.games_count": "{count} spellen",
+  "shell.notice.steam_collections_message": "{favourites} favorieten toegevoegd en {collections} collecties bijgewerkt.",
+  "shell.notice.steam_collections_title": "Geïmporteerd uit Steam",
+  "shell.palette.import_steam_collections": "Steam-favorieten en -collecties importeren",
+  "shell.palette.import_steam_collections_keywords": "steam favorieten favorites collecties categorieën importeren synchroniseren"
 }

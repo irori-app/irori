@@ -384,5 +384,9 @@
   "shell.palette.footer.close": "Fechar",
   "shell.palette.footer.count": "{count}",
   "shell.palette.preview.open_settings": "Abrir nas Definições",
-  "shell.palette.preview.games_count": "{count} jogos"
+  "shell.palette.preview.games_count": "{count} jogos",
+  "shell.notice.steam_collections_message": "Adicionados {favourites} favoritos e atualizadas {collections} coleções.",
+  "shell.notice.steam_collections_title": "Importado da Steam",
+  "shell.palette.import_steam_collections": "Importar favoritos e coleções da Steam",
+  "shell.palette.import_steam_collections_keywords": "steam favoritos favorites coleções categorias importar sincronizar"
 }

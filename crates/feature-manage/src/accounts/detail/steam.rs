@@ -406,6 +406,133 @@ impl AccountsView {
             .map(|s| crate::steam_library::render_section(s, reading, cx));
         let bottle_card = super::steam_bottle::bottle_card_visible(cfg!(target_os = "macos"))
             .then(|| self.render_steam_bottle_card(app, cx));
+        let importing_collections = self.steam_ops.read(cx).importing_collections;
+        let collections_info = crate::steam_library::steam_collections_info(cx).unwrap_or_default();
+        let collections_summary = crate::steam_library::collections_summary_text(&collections_info);
+        let collections_card = card(cx)
+            .id("steam-collections-card")
+            .debug_selector(|| "steam-collections-card".into())
+            .h_full()
+            .p_4()
+            .gap_3()
+            .child(
+                h_flex()
+                    .w_full()
+                    .min_h(rems(1.6))
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(muted)
+                                    .child(t("manage.steam_collections.title")),
+                            )
+                            .child(info_tip(
+                                "steam-collections-tip",
+                                t("manage.steam_collections.tip"),
+                                cx,
+                            )),
+                    )
+                    .child(
+                        Button::new("steam-collections-import")
+                            .debug_selector(|| "steam-collections-import".into())
+                            .xsmall()
+                            .outline()
+                            .rounded_full()
+                            .icon(IconName::Download)
+                            .label(t("manage.steam_collections.import_now"))
+                            .loading(importing_collections)
+                            .disabled(importing_collections || !collections_info.steam_found)
+                            .on_click(|_, window, cx| {
+                                crate::steam_library::import_steam_collections(window, cx);
+                            }),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_1()
+                    .items_center()
+                    .gap_2p5()
+                    .px_3p5()
+                    .py_3()
+                    .rounded(radius)
+                    .bg(bg)
+                    .border_1()
+                    .border_color(border)
+                    .child(icon_halo(
+                        IconName::Star,
+                        if collections_info.known {
+                            info_color
+                        } else {
+                            muted
+                        },
+                        rems(1.85),
+                        cx,
+                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(collections_summary),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .px_3p5()
+                    .py_3()
+                    .rounded(radius)
+                    .bg(bg)
+                    .border_1()
+                    .border_color(border)
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_medium()
+                                    .child(t("manage.steam_collections.auto_sync.title")),
+                            )
+                            .child(info_tip(
+                                "steam-collections-auto-sync-tip",
+                                t("manage.steam_collections.auto_sync.tip"),
+                                cx,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "steam-collections-auto-sync-switch".into())
+                            .flex_shrink_0()
+                            .child(
+                                Switch::new("steam-collections-auto-sync-switch")
+                                    .checked(app.steam_sync_collections)
+                                    .on_click(|checked, _, cx| {
+                                        let on = *checked;
+                                        backend_op(cx, move |b| {
+                                            b.settings
+                                                .update_app(|s| s.steam_sync_collections = on);
+                                        });
+                                    }),
+                            ),
+                    ),
+            );
 
         let local_card = card(cx)
             .h_full()
@@ -474,6 +601,7 @@ impl AccountsView {
                     .flex_wrap()
                     .items_stretch()
                     .gap_4()
+                    .child(div().flex_1().min_w(rems(20.)).child(collections_card))
                     .when_some(bottle_card, |row, bc| {
                         row.child(div().flex_1().min_w(rems(22.)).child(bc))
                     })

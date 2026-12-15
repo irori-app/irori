@@ -87,3 +87,63 @@ fn says_what_it_knows_of_the_games_hidden_in_steam() {
         Some(t("manage.steam_hidden.unknown_local"))
     );
 }
+
+#[test]
+fn formats_steam_collections_summary_and_import_results() {
+    crate::i18n::register();
+    let missing = SteamCollectionsInfo::default();
+    assert_eq!(
+        collections_summary_text(&missing),
+        t("manage.steam_collections.no_steam")
+    );
+    let unknown_account = SteamCollectionsInfo {
+        steam_found: true,
+        signed_in: true,
+        known: false,
+        ..Default::default()
+    };
+    assert_eq!(
+        collections_summary_text(&unknown_account),
+        t("manage.steam_collections.unknown_account")
+    );
+    let empty = SteamCollectionsInfo {
+        steam_found: true,
+        known: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        collections_summary_text(&empty),
+        t("manage.steam_collections.none_found")
+    );
+    let found = SteamCollectionsInfo {
+        steam_found: true,
+        known: true,
+        favourites: 5,
+        collections: 2,
+        signed_in: true,
+    };
+    let line = collections_summary_text(&found);
+    assert!(line.contains("5") && line.contains("2"));
+
+    let (ok, msg) = import_result_text(&SteamCollectionsImportSummary::default());
+    assert!(!ok);
+    assert_eq!(msg, t("manage.steam_collections.import_unavailable"));
+
+    let (ok, msg) = import_result_text(&SteamCollectionsImportSummary {
+        known: true,
+        ..Default::default()
+    });
+    assert!(!ok);
+    assert_eq!(msg, t("manage.steam_collections.import_up_to_date"));
+
+    let (ok, msg) = import_result_text(&SteamCollectionsImportSummary {
+        known: true,
+        favourites_added: 3,
+        collections_added: 1,
+        collections_extended: 1,
+        collections_skipped: 1,
+        unlisted_favourites: 0,
+    });
+    assert!(ok);
+    assert!(msg.contains("3") && msg.contains("2") && msg.contains("1"));
+}

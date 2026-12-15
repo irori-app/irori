@@ -80,8 +80,9 @@ pub use onboarding::{
 };
 pub use recomps::install_recomp_store;
 pub use steam_library::{
-    dismiss_steam_client_library_hint, install_steam_library_store, open_steam_library_dialog,
-    steam_client_library_state, suggest_steam_client_library,
+    dismiss_steam_client_library_hint, import_steam_collections, install_steam_library_store,
+    open_steam_library_dialog, steam_client_library_state, steam_collections_available,
+    suggest_steam_client_library,
 };
 pub use store_window::{open_store_window, store_window_stores};
 pub use stores::{
