@@ -98,7 +98,7 @@ pub(super) struct Frame {
     /// The toolbar sits in the list under the top row, not in the header.
     pub(super) toolbar_in_list: bool,
     /// Cached counts for the preset tabs and narrowing saved views.
-    pub(super) chip_counts: crate::chips::ChipCountMap,
+    pub(super) chip_counts: Arc<crate::chips::ChipCountMap>,
     /// Lifted secondary text colour when a Grid/List game-art backdrop is shown.
     pub(super) muted_ink: Option<gpui_kit::Hsla>,
 }
@@ -169,17 +169,28 @@ impl LibraryView {
         }
 
         if self.ui_prefs.library_quick_controls {
-            let smart_ids = crate::views::smart_collection_ids(&user);
-            let inputs = crate::chips::ChipCountInputs {
-                smart_ids: &smart_ids,
-                stores: &stores,
-                library: &snapshot,
-                user: &user,
-                categories: &categories,
-                updates: &updates,
-                missing: &missing,
-            };
-            self.frame.chip_counts = self.chip_counts.get(&inputs).clone();
+            if let Some(cached) = self.chip_counts.get_if_fresh(
+                snapshot.revision,
+                &user,
+                &categories,
+                &stores,
+                &updates,
+                &missing,
+            ) {
+                self.frame.chip_counts = cached;
+            } else {
+                let smart_ids = crate::views::smart_collection_ids(&user);
+                let inputs = crate::chips::ChipCountInputs {
+                    smart_ids: &smart_ids,
+                    stores: &stores,
+                    library: &snapshot,
+                    user: &user,
+                    categories: &categories,
+                    updates: &updates,
+                    missing: &missing,
+                };
+                self.frame.chip_counts = self.chip_counts.get_arc(&inputs);
+            }
         }
 
         let achievements = backend(cx).cached_achievement_index();
