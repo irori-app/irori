@@ -826,7 +826,7 @@ fn write_ambient(
     // buffer without allocating an intermediate `src_width * dst_height` image.
     let small = img
         .thumbnail(AMBIENT_WIDTH, max_thumb_height(AMBIENT_WIDTH))
-        .to_rgb8();
+        .into_rgb8();
     drop(img);
     let rgb = dominant_color(&image::imageops::thumbnail(&small, 64, 64));
     let blurred = image::imageops::fast_blur(&small, blur.sigma());
@@ -944,7 +944,7 @@ fn resize(source: &Path, width: u32, keep_alpha: bool, out: &Path) -> Result<()>
     if keep_alpha {
         img.save_with_format(&tmp, image::ImageFormat::Png)?;
     } else {
-        let rgb = img.to_rgb8();
+        let rgb = img.into_rgb8();
         let file = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
         let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(file, 86);
         enc.encode_image(&rgb)?;

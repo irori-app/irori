@@ -69,12 +69,20 @@ fn resolve_markdown_image_source(uri: &SharedUri) -> ImageSource {
     }))
 }
 
+/// Cached result of parsing an HTML news article for native GPUI rendering.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PreparedHtmlNews {
+    pub blocks: Vec<NewsBlock>,
+    pub headings: Vec<super::headings::NewsHeading>,
+    pub read_minutes: u32,
+}
+
 type PreparedHtmlBlocksKey = (String, Option<String>);
 
 thread_local! {
     static PREPARED_CACHE: RefCell<VecDeque<(String, SharedString)>> =
         RefCell::new(VecDeque::with_capacity(PREPARED_CACHE_CAPACITY));
-    static PREPARED_HTML_BLOCKS_CACHE: RefCell<VecDeque<(PreparedHtmlBlocksKey, Arc<Vec<NewsBlock>>)>> =
+    static PREPARED_HTML_BLOCKS_CACHE: RefCell<VecDeque<(PreparedHtmlBlocksKey, Arc<PreparedHtmlNews>)>> =
         RefCell::new(VecDeque::with_capacity(PREPARED_CACHE_CAPACITY));
 }
 
@@ -132,27 +140,35 @@ pub fn prepare_markdown(text: &str) -> String {
 }
 
 /// Cached variant of [`prepare_html_news`] for GPUI render paths so redraws
-/// while inline images or videos load do not re-parse article HTML every frame.
-pub fn prepare_html_news_cached(text: &str, hero_image_url: Option<&str>) -> Arc<Vec<NewsBlock>> {
+/// while inline images or videos load do not re-parse article HTML, headings,
+/// or reading-time estimates every frame.
+pub fn prepare_html_news_cached(text: &str, hero_image_url: Option<&str>) -> Arc<PreparedHtmlNews> {
     PREPARED_HTML_BLOCKS_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         if let Some(pos) = cache.iter().position(|((src, hero), _)| {
             src.len() == text.len() && src == text && hero.as_deref() == hero_image_url
         }) && let Some(entry) = cache.remove(pos)
         {
-            let blocks = Arc::clone(&entry.1);
+            let prepared = Arc::clone(&entry.1);
             cache.push_front(entry);
-            return blocks;
+            return prepared;
         }
-        let blocks = Arc::new(prepare_html_news(text, hero_image_url));
+        let blocks = prepare_html_news(text, hero_image_url);
+        let headings = super::headings::extract_headings(&blocks);
+        let read_minutes = super::headings::estimate_read_minutes(text);
+        let prepared = Arc::new(PreparedHtmlNews {
+            blocks,
+            headings,
+            read_minutes,
+        });
         if cache.len() >= PREPARED_CACHE_CAPACITY {
             cache.pop_back();
         }
         cache.push_front((
             (text.to_owned(), hero_image_url.map(str::to_owned)),
-            Arc::clone(&blocks),
+            Arc::clone(&prepared),
         ));
-        blocks
+        prepared
     })
 }
 
@@ -2114,3 +2130,21 @@ fn format_inline_code(content: &str) -> String {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+
+    #[test]
+    fn prepare_html_news_cached_populates_headings_and_read_minutes() {
+        clear_html_caches();
+        let html = "<h2>Release Notes</h2><p>Fast cached reader path.</p><h3>Details</h3><p>More text here.</p>";
+        let first = prepare_html_news_cached(html, None);
+        let second = prepare_html_news_cached(html, None);
+        assert!(Arc::ptr_eq(&first, &second));
+        assert_eq!(first.headings.len(), 2);
+        assert_eq!(first.headings[0].text, "Release Notes");
+        assert_eq!(first.headings[1].text, "Details");
+        assert!(first.read_minutes >= 1);
+    }
+}

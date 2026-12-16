@@ -77,6 +77,10 @@ pub enum NewsBlock {
 pub struct PreparedNews {
     /// Ordered text and inline media blocks in their original document flow.
     pub blocks: Vec<NewsBlock>,
+    /// Pre-extracted section headings for Table of Contents scroll anchors.
+    pub headings: Vec<super::headings::NewsHeading>,
+    /// Precomputed estimated read time in whole minutes.
+    pub read_minutes: u32,
     /// Flattened sanitized Markdown text (used for excerpts and plain fallback).
     pub markdown: String,
     /// Single-line plain excerpt for feed cards.
@@ -560,8 +564,12 @@ pub fn prepare_steam_news(raw: &str) -> PreparedNews {
     let markdown = md_parts.join("\n\n");
     let excerpt = plain_excerpt(&markdown, 180);
     let blocks = super::headings::split_heading_blocks(blocks);
+    let headings = super::headings::extract_headings(&blocks);
+    let read_minutes = super::headings::estimate_read_minutes(raw);
     PreparedNews {
         blocks,
+        headings,
+        read_minutes,
         markdown,
         excerpt,
     }
@@ -594,4 +602,21 @@ pub fn plain_excerpt(markdown: &str, max_chars: usize) -> String {
         out.push_str(word);
     }
     out
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+
+    #[test]
+    fn prepare_steam_news_caches_headings_and_read_minutes() {
+        let raw = "[h1]Patch Highlights[/h1]\n\nAdded offline support and faster startup.\n\n[h2]Bug Fixes[/h2]\n\nFixed minor layout glitch.";
+        let first = prepare_steam_news_cached(raw);
+        let second = prepare_steam_news_cached(raw);
+        assert!(Arc::ptr_eq(&first, &second));
+        assert_eq!(first.headings.len(), 2);
+        assert_eq!(first.headings[0].text, "Patch Highlights");
+        assert_eq!(first.headings[1].text, "Bug Fixes");
+        assert!(first.read_minutes >= 1);
+    }
 }
