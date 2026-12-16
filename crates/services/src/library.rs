@@ -36,10 +36,9 @@ pub struct LibrarySnapshot {
     /// Account ids owning each game, for stores with several signed-in
     /// accounts (see [`irori_core::Store::game_owners`]).
     pub owners: HashMap<GameId, Vec<String>>,
-    /// Per-game metadata overlays (Steam tags, GamesDB facts, store-page facts,
-    /// and game-mode overrides) kept out-of-line so store `Arc<GameInfo>`
-    /// allocations stay shared without deep-cloning on library rebuilds.
-    enrichment: HashMap<GameId, GameEnrichment>,
+    /// Per-game metadata overlays partitioned by runner so lookups borrow
+    /// `app_name: &str` without allocating a `GameId`.
+    enrichment: Vec<(Runner, HashMap<Arc<str>, GameEnrichment>)>,
     /// Folded search fields, built on the first search of this revision and
     /// cleared on minimize, game launch, or tray hide.
     search: parking_lot::RwLock<Option<Arc<SearchIndex>>>,
@@ -92,7 +91,7 @@ impl LibrarySnapshot {
             copy_index,
             copies,
             owners,
-            enrichment,
+            enrichment: enrichment::partition_enrichment(enrichment),
             search: Default::default(),
             hidden_locked: false,
         }
@@ -107,6 +106,11 @@ impl LibrarySnapshot {
     /// empty when it is the only one.
     pub fn copies_of(&self, id: &GameId) -> &[GameId] {
         self.copies.get(id).map_or(&[], |c| c)
+    }
+
+    /// Whether any entry in this snapshot has grouped copies.
+    pub(crate) fn has_copy_groups(&self) -> bool {
+        !self.copies.is_empty()
     }
 
     /// The game `id`'s entry shows: its default copy.
@@ -406,11 +410,18 @@ impl LibraryFilter {
                 .release_date(g)
                 .map(|d| d.chars().take(10).collect::<String>())
         };
+        if matches!(self.sort, LibrarySort::LastPlayed | LibrarySort::Playtime) {
+            for (k, g) in &mut out {
+                *k = match self.sort {
+                    LibrarySort::LastPlayed => played(g),
+                    _ => i64::try_from(minutes(g)).unwrap_or(i64::MAX),
+                };
+            }
+            irori_core::util::sort_by(&mut out, |a, b| b.0.cmp(&a.0));
+        }
         let mut games: Vec<Arc<GameInfo>> = out.into_iter().map(|(_, g)| g).collect();
         match self.sort {
-            LibrarySort::Title => {}
-            LibrarySort::LastPlayed => games.sort_by_key(|g| std::cmp::Reverse(played(g))),
-            LibrarySort::Playtime => games.sort_by_key(|g| std::cmp::Reverse(minutes(g))),
+            LibrarySort::Title | LibrarySort::LastPlayed | LibrarySort::Playtime => {}
             LibrarySort::InstallSize => games.sort_by_key(|g| std::cmp::Reverse(size(g))),
             LibrarySort::InstalledFirst => games.sort_by_key(|g| !g.is_installed),
             LibrarySort::ReleaseDate => return known_first(games, self.descending, released),
@@ -556,121 +567,125 @@ impl Backend {
         let tag_limit = self.settings.app().steam_tag_limit;
         let has_field_rules = !user.field_rules.is_empty();
         let mut enrichment: HashMap<GameId, GameEnrichment> = HashMap::new();
-        let games: Vec<Arc<GameInfo>> = self
-            .stores
-            .values()
-            .flat_map(|s| s.games())
-            .filter(|g| !g.is_dlc)
-            .map(|g| {
-                let id = g.id();
-                let key = id.key();
-                let override_entry = user.overrides.get(&key);
-                let mut owned: Option<GameInfo> = override_entry
-                    .filter(|o| o.would_change_display(g.as_ref()))
-                    .map(|o| {
-                        let mut cloned = (*g).clone();
-                        if let Some(t) = &o.title
-                            && *t != cloned.title
-                        {
+        let games: Vec<Arc<GameInfo>> = {
+            // Fixed lock acquisition order for sync enrichment reads; dropped before any `.await`.
+            let facts = self.facts.read();
+            let store_facts = self.store_facts.read();
+            let steam_links = self.steam_links.read();
+            let steam_tags = self.steam_tags.read();
+            self.stores
+                .values()
+                .flat_map(|s| s.games())
+                .filter(|g| !g.is_dlc)
+                .map(|g| {
+                    let id = g.id();
+                    let key = id.key();
+                    let override_entry = user.overrides.get(&key);
+                    let mut owned: Option<GameInfo> = override_entry
+                        .filter(|o| o.would_change_display(g.as_ref()))
+                        .map(|o| {
+                            let mut cloned = (*g).clone();
+                            if let Some(t) = &o.title
+                                && *t != cloned.title
+                            {
+                                cloned
+                                    .alt_titles
+                                    .push(std::mem::replace(&mut cloned.title, t.clone()));
+                            }
+                            if let Some(c) = &o.art_cover {
+                                cloned.art_cover = Some(c.clone());
+                            }
+                            if let Some(s) = &o.art_square {
+                                cloned.art_square = Some(s.clone());
+                            }
+                            if let Some(w) = &o.art_wide {
+                                cloned.art_wide = Some(w.clone());
+                            }
+                            if let Some(b) = &o.art_background {
+                                cloned.art_background = Some(b.clone());
+                            }
+                            if let Some(l) = &o.art_logo {
+                                cloned.art_logo = Some(l.clone());
+                            }
+                            if let Some(i) = &o.art_icon {
+                                cloned.art_icon = Some(i.clone());
+                                cloned.custom_art_icon = true;
+                            }
                             cloned
-                                .alt_titles
-                                .push(std::mem::replace(&mut cloned.title, t.clone()));
-                        }
-                        if let Some(c) = &o.art_cover {
-                            cloned.art_cover = Some(c.clone());
-                        }
-                        if let Some(s) = &o.art_square {
-                            cloned.art_square = Some(s.clone());
-                        }
-                        if let Some(w) = &o.art_wide {
-                            cloned.art_wide = Some(w.clone());
-                        }
-                        if let Some(b) = &o.art_background {
-                            cloned.art_background = Some(b.clone());
-                        }
-                        if let Some(l) = &o.art_logo {
-                            cloned.art_logo = Some(l.clone());
-                        }
-                        if let Some(i) = &o.art_icon {
-                            cloned.art_icon = Some(i.clone());
-                            cloned.custom_art_icon = true;
-                        }
-                        cloned
-                    });
+                        });
 
-                let current = owned.as_ref().unwrap_or(g.as_ref());
-                if has_field_rules && user.field_rules.would_apply(current) {
-                    user.field_rules
-                        .apply(owned.get_or_insert_with(|| (*g).clone()));
-                }
-                if let Some(o) = override_entry
-                    && o.would_change_metadata(owned.as_ref().unwrap_or(g.as_ref()))
-                {
-                    // After what was learned elsewhere: the user's details win.
-                    o.apply_metadata(owned.get_or_insert_with(|| (*g).clone()));
-                }
-                if program_icons {
                     let current = owned.as_ref().unwrap_or(g.as_ref());
-                    if self.program_icons.would_complete(&key, current) {
-                        self.program_icons
-                            .complete(owned.get_or_insert_with(|| (*g).clone()));
+                    if has_field_rules && user.field_rules.would_apply(current) {
+                        user.field_rules
+                            .apply(owned.get_or_insert_with(|| (*g).clone()));
                     }
-                }
-
-                let final_game = match owned {
-                    Some(mut modified) => {
-                        let expected = irori_core::sort_key(&modified.title);
-                        if modified.sort_title != expected {
-                            modified.sort_title = expected;
+                    if let Some(o) = override_entry
+                        && o.would_change_metadata(owned.as_ref().unwrap_or(g.as_ref()))
+                    {
+                        // After what was learned elsewhere: the user's details win.
+                        o.apply_metadata(owned.get_or_insert_with(|| (*g).clone()));
+                    }
+                    if program_icons {
+                        let current = owned.as_ref().unwrap_or(g.as_ref());
+                        if self.program_icons.would_complete(&key, current) {
+                            self.program_icons
+                                .complete(owned.get_or_insert_with(|| (*g).clone()));
                         }
-                        Arc::new(modified)
                     }
-                    None => {
-                        // Reuse the store's `Arc<GameInfo>` without cloning when nothing
-                        // changed and its sort key is already current.
-                        let expected = irori_core::sort_key(&g.title);
-                        if g.sort_title == expected {
-                            g
-                        } else {
-                            let mut modified = (*g).clone();
-                            modified.sort_title = expected;
+
+                    let final_game = match owned {
+                        Some(mut modified) => {
+                            let expected = irori_core::sort_key(&modified.title);
+                            if modified.sort_title != expected {
+                                modified.sort_title = expected;
+                            }
                             Arc::new(modified)
                         }
-                    }
-                };
+                        None => {
+                            // Reuse the store's `Arc<GameInfo>` without cloning when nothing
+                            // changed and its sort key is already current.
+                            let expected = irori_core::sort_key(&g.title);
+                            if g.sort_title == expected {
+                                g
+                            } else {
+                                let mut modified = (*g).clone();
+                                modified.sort_title = expected;
+                                Arc::new(modified)
+                            }
+                        }
+                    };
 
-                // Attach enrichment (GamesDB facts, store-page facts, Steam tags,
-                // and game-mode overrides) out-of-line so store `Arc<GameInfo>`
-                // allocations remain shared across the snapshot.
-                let mut overlay = GameEnrichment::default();
-                self.facts.apply_enrichment(&key, &final_game, &mut overlay);
-                self.store_facts
-                    .apply_enrichment(&key, &final_game, &mut overlay);
-                let app = self.steam_links.linked(&final_game).app_id();
-                overlay.store_tags =
-                    self.steam_tags
-                        .resolve(&final_game, tag_language, app, tag_limit);
-                if let Some(modes) = override_entry.and_then(|o| o.game_modes.as_ref()) {
-                    let normalized = irori_core::game_mode::normalized(modes.clone());
-                    let current_modes = overlay
-                        .game_modes
-                        .as_deref()
-                        .unwrap_or(&final_game.game_modes);
-                    if normalized.as_slice() != current_modes {
-                        overlay.game_modes = if normalized == final_game.game_modes {
-                            None
-                        } else {
-                            Some(Arc::from(normalized))
-                        };
+                    // Attach enrichment (GamesDB facts, store-page facts, Steam tags,
+                    // and game-mode overrides) out-of-line so store `Arc<GameInfo>`
+                    // allocations remain shared across the snapshot.
+                    let mut overlay = GameEnrichment::default();
+                    facts.apply_enrichment(&key, &final_game, &mut overlay);
+                    store_facts.apply_enrichment(&key, &final_game, &mut overlay);
+                    let app = steam_links.linked_with_key(&key, &final_game).app_id();
+                    overlay.store_tags =
+                        steam_tags.resolve(&final_game, tag_language, app, tag_limit);
+                    if let Some(modes) = override_entry.and_then(|o| o.game_modes.as_ref()) {
+                        let normalized = irori_core::game_mode::normalized(modes.clone());
+                        let current_modes = overlay
+                            .game_modes
+                            .as_deref()
+                            .unwrap_or(&final_game.game_modes);
+                        if normalized.as_slice() != current_modes {
+                            overlay.game_modes = if normalized == final_game.game_modes {
+                                None
+                            } else {
+                                Some(Arc::from(normalized))
+                            };
+                        }
                     }
-                }
-                if !overlay.is_empty() {
-                    enrichment.insert(id, overlay);
-                }
+                    if !overlay.is_empty() {
+                        enrichment.insert(id, overlay);
+                    }
 
-                final_game
-            })
-            .collect();
+                    final_game
+                })
+                .collect()
+        };
         self.userdata.sync_library(&games);
         // Learn missing release dates and scores in the background; the
         // library is rebuilt once they arrive.

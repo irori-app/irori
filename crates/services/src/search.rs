@@ -44,12 +44,13 @@ pub enum MatchTier {
 pub struct FoldedField {
     /// Folded text, words separated by one space.
     text: String,
-    /// The text without a leading English article.
-    bare: String,
-    /// The text with Roman numerals read as digits.
-    digits: String,
-    /// Each word, with its other spelling (Roman numeral ↔ digits).
-    words: Vec<(String, Option<String>)>,
+    /// Byte offset into `text` past a leading English article, or 0.
+    bare_offset: usize,
+    /// The text with Roman numerals read as digits, when different from `text`.
+    digits: Option<String>,
+    /// Each word's `(start, end)` byte range in `text`, with its other spelling
+    /// (Roman numeral ↔ digits).
+    words: Vec<(u32, u32, Option<&'static str>)>,
     /// First letter of each word, numbers kept whole ("rdr2").
     initials: String,
 }
@@ -61,40 +62,44 @@ impl FoldedField {
         if text.is_empty() {
             return None;
         }
-        let bare = ["the ", "a ", "an "]
+        let bare_offset = ["the ", "a ", "an "]
             .iter()
-            .find_map(|a| text.strip_prefix(a))
-            .unwrap_or(&text)
-            .to_string();
-        let words: Vec<(String, Option<String>)> = text
-            .split(' ')
-            .enumerate()
-            .map(|(ix, w)| (w.to_string(), other_spelling(w, ix)))
-            .collect();
-        let initials = words
-            .iter()
-            .filter(|(w, _)| !matches!(w.as_str(), "the" | "a" | "an" | "of" | "and"))
-            .map(|(w, alt)| {
-                if w.chars().all(|c| c.is_ascii_digit()) {
-                    w.clone()
-                } else if let Some(digits) = alt.as_ref() {
-                    digits.clone()
-                } else {
-                    w.chars().next().map(String::from).unwrap_or_default()
+            .find_map(|a| text.starts_with(a).then_some(a.len()))
+            .unwrap_or(0);
+        let mut words = Vec::new();
+        let mut initials = String::with_capacity(16);
+        let mut digits: Option<String> = None;
+        let mut offset = 0usize;
+        for (ix, w) in text.split(' ').enumerate() {
+            let end = offset + w.len();
+            let alt = other_spelling(w, ix);
+            let roman_digit = alt.filter(|a| a.bytes().all(|b| b.is_ascii_digit()));
+            if let Some(out) = digits.as_mut() {
+                out.push(' ');
+                out.push_str(roman_digit.unwrap_or(w));
+            } else if let Some(d) = roman_digit {
+                let mut s = String::with_capacity(text.len());
+                s.push_str(text.get(..offset).unwrap_or(""));
+                s.push_str(d);
+                digits = Some(s);
+            }
+            if !matches!(w, "the" | "a" | "an" | "of" | "and") {
+                if w.bytes().all(|b| b.is_ascii_digit()) {
+                    initials.push_str(w);
+                } else if let Some(d) = alt {
+                    initials.push_str(d);
+                } else if let Some(c) = w.chars().next() {
+                    initials.push(c);
                 }
-            })
-            .collect();
-        let digits = words
-            .iter()
-            .map(|(w, alt)| match alt {
-                Some(a) if a.chars().all(|c| c.is_ascii_digit()) => a.as_str(),
-                _ => w.as_str(),
-            })
-            .collect::<Vec<_>>()
-            .join(" ");
+            }
+            if let (Ok(s), Ok(e)) = (u32::try_from(offset), u32::try_from(end)) {
+                words.push((s, e, alt));
+            }
+            offset = end + 1;
+        }
         Some(Self {
             text,
-            bare,
+            bare_offset,
             digits,
             words,
             initials,
@@ -106,21 +111,35 @@ impl FoldedField {
         &self.text
     }
 
+    fn word_str(&self, start: u32, end: u32) -> &str {
+        self.text.get(start as usize..end as usize).unwrap_or("")
+    }
+
     /// The best tier `query` reaches here, with the typos it took.
     pub fn matches(&self, query: &Query) -> Option<(MatchTier, u32)> {
-        if self.text == query.text || self.bare == query.text || self.digits == query.digits {
+        self.matches_with(query, true)
+    }
+
+    fn matches_with(&self, query: &Query, allow_fuzzy: bool) -> Option<(MatchTier, u32)> {
+        let bare = self.text.get(self.bare_offset..).unwrap_or(&self.text);
+        let digits = self.digits.as_deref().unwrap_or(&self.text);
+        let check_digits = self.digits.is_some() || query.has_digits;
+        if self.text == query.text
+            || (self.bare_offset != 0 && bare == query.text)
+            || (check_digits && digits == query.digits)
+        {
             return Some((MatchTier::Exact, 0));
         }
         if self.text.starts_with(&query.text)
-            || self.bare.starts_with(&query.text)
-            || self.digits.starts_with(&query.digits)
+            || (self.bare_offset != 0 && bare.starts_with(&query.text))
+            || (check_digits && digits.starts_with(&query.digits))
         {
             return Some((MatchTier::Prefix, 0));
         }
         let word_start = |q: &str| {
             self.words
                 .iter()
-                .any(|(w, alt)| w.starts_with(q) || alt.as_ref().is_some_and(|a| a == q))
+                .any(|&(s, e, alt)| self.word_str(s, e).starts_with(q) || alt == Some(q))
         };
         if query.words.iter().all(|q| word_start(q))
             || (query.words.len() == 1
@@ -130,18 +149,20 @@ impl FoldedField {
         {
             return Some((MatchTier::Word, 0));
         }
+        if !allow_fuzzy {
+            return None;
+        }
         let mut typos = 0;
         for q in &query.words {
             let allowed = allowed_typos(q);
             if allowed == 0 {
                 return None;
             }
-            let best = self
+            typos += self
                 .words
                 .iter()
-                .filter_map(|(w, _)| word_distance(q, w, allowed))
+                .filter_map(|&(s, e, _)| word_distance(q, self.word_str(s, e), allowed))
                 .min()?;
-            typos += best;
         }
         Some((MatchTier::Fuzzy, typos))
     }
@@ -150,10 +171,13 @@ impl FoldedField {
     /// (catches mid-word matches like "hud" in "mangohud" or "sync" in "fsync").
     pub fn contains_all_words(&self, query: &Query) -> bool {
         !query.words.is_empty()
-            && query
-                .words
-                .iter()
-                .all(|q| self.text.contains(q.as_str()) || self.digits.contains(q.as_str()))
+            && query.words.iter().all(|q| {
+                self.text.contains(q.as_str())
+                    || self
+                        .digits
+                        .as_deref()
+                        .is_some_and(|d| d.contains(q.as_str()))
+            })
     }
 }
 
@@ -173,6 +197,7 @@ pub struct Query {
     text: String,
     /// The text with Roman numerals read as digits.
     digits: String,
+    has_digits: bool,
     words: Vec<String>,
 }
 
@@ -184,18 +209,23 @@ impl Query {
             return None;
         }
         let words: Vec<String> = text.split(' ').map(str::to_string).collect();
+        let mut has_digits = false;
         let digits = words
             .iter()
             .enumerate()
             .map(|(ix, w)| match other_spelling(w, ix) {
-                Some(d) if d.chars().all(|c| c.is_ascii_digit()) => d,
-                _ => w.clone(),
+                Some(d) if d.bytes().all(|b| b.is_ascii_digit()) => {
+                    has_digits = true;
+                    d
+                }
+                _ => w.as_str(),
             })
             .collect::<Vec<_>>()
             .join(" ");
         Some(Self {
             text,
             digits,
+            has_digits,
             words,
         })
     }
@@ -261,19 +291,8 @@ fn term_keys(rest: &str) -> Option<Vec<String>> {
 /// typing or right after clicking an operator in the search help popover so the
 /// library does not run a bogus text search for `"tag"`.
 fn is_bare_operator(word: &str) -> bool {
-    [
-        "tag:",
-        "-tag:",
-        "mode:",
-        "collection:",
-        "-collection:",
-        "category:",
-        "smart:",
-        "exo:",
-        "-exo:",
-    ]
-    .iter()
-    .any(|op| word.eq_ignore_ascii_case(op))
+    const OPS: &str = "tag:|-tag:|mode:|collection:|-collection:|category:|smart:|exo:|-exo:";
+    OPS.split('|').any(|op| word.eq_ignore_ascii_case(op))
 }
 
 /// The rest of `word` after `prefix` (any case), if it starts with it.
@@ -317,49 +336,28 @@ impl ParsedQuery {
     /// commas; a term naming something that isn't a mode stays text.
     pub fn new(raw: &str) -> Self {
         let mut text: Vec<&str> = Vec::new();
-        let mut modes = Vec::new();
-        let mut tags = Vec::new();
-        let mut excluded_tags = Vec::new();
-        let mut exo = Vec::new();
-        let mut excluded_exo = Vec::new();
-        let mut categories = Vec::new();
-        let mut smart = Vec::new();
-        let mut collections = Vec::new();
-        let mut excluded_collections = Vec::new();
+        let mut q = Self::default();
         for word in raw.split_whitespace() {
             if is_bare_operator(word) {
                 continue;
             }
-            if let Some(keys) = after(word, "-collection:").and_then(term_keys) {
-                excluded_collections.push(keys);
-                continue;
-            }
-            if let Some(keys) = after(word, "collection:").and_then(term_keys) {
-                collections.push(keys);
-                continue;
-            }
-            if let Some(keys) = after(word, "category:").and_then(term_keys) {
-                categories.push(keys);
-                continue;
-            }
-            if let Some(keys) = after(word, "smart:").and_then(term_keys) {
-                smart.push(keys);
-                continue;
-            }
-            if let Some(keys) = after(word, "-tag:").and_then(term_keys) {
-                excluded_tags.push(keys);
-                continue;
-            }
-            if let Some(keys) = after(word, "tag:").and_then(term_keys) {
-                tags.push(keys);
-                continue;
-            }
-            if let Some(keys) = after(word, "-exo:").and_then(term_keys) {
-                excluded_exo.push(keys);
-                continue;
-            }
-            if let Some(keys) = after(word, "exo:").and_then(term_keys) {
-                exo.push(keys);
+            let ops = [
+                ("-collection:", &mut q.excluded_collections),
+                ("collection:", &mut q.collections),
+                ("category:", &mut q.categories),
+                ("smart:", &mut q.smart),
+                ("-tag:", &mut q.excluded_tags),
+                ("tag:", &mut q.tags),
+                ("-exo:", &mut q.excluded_exo),
+                ("exo:", &mut q.exo),
+            ];
+            if ops.into_iter().any(|(prefix, dst)| {
+                let Some(keys) = after(word, prefix).and_then(term_keys) else {
+                    return false;
+                };
+                dst.push(keys);
+                true
+            }) {
                 continue;
             }
             let named = after(word, "mode:").and_then(|rest| {
@@ -370,22 +368,12 @@ impl ParsedQuery {
                 (!any.is_empty()).then(|| irori_core::game_mode::normalized(any))
             });
             match named {
-                Some(any) => modes.push(any),
+                Some(any) => q.modes.push(any),
                 None => text.push(word),
             }
         }
-        Self {
-            text: text.join(" "),
-            modes,
-            tags,
-            excluded_tags,
-            exo,
-            excluded_exo,
-            categories,
-            smart,
-            collections,
-            excluded_collections,
-        }
+        q.text = text.join(" ");
+        q
     }
 
     /// Whether a game whose copies have `keys` passes every `category:`
@@ -409,20 +397,11 @@ impl ParsedQuery {
         self.smart
             .iter()
             .map(|any| {
-                let mut ids: Vec<String> = any
-                    .iter()
-                    .flat_map(|part| {
-                        named(
-                            part,
-                            user.smart_categories
-                                .iter()
-                                .map(|(id, c)| (c.name.as_str(), id.clone())),
-                        )
-                    })
-                    .collect();
-                ids.sort();
-                ids.dedup();
-                ids
+                named_dedup(any, || {
+                    user.smart_categories
+                        .iter()
+                        .map(|(id, c)| (c.name.as_str(), id.clone()))
+                })
             })
             .collect()
     }
@@ -498,6 +477,16 @@ impl ParsedQuery {
     }
 }
 
+fn named_dedup<'a, I>(any: &[String], names: impl Fn() -> I) -> Vec<String>
+where
+    I: Iterator<Item = (&'a str, String)>,
+{
+    let mut ids: Vec<String> = any.iter().flat_map(|p| named(p, names())).collect();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
 fn resolve_collection_targets(
     terms: &[Vec<String>],
     user: &crate::UserData,
@@ -505,31 +494,16 @@ fn resolve_collection_targets(
     terms
         .iter()
         .map(|any| {
-            let mut smart_ids: Vec<String> = any
-                .iter()
-                .flat_map(|part| {
-                    named(
-                        part,
-                        user.smart_categories
-                            .iter()
-                            .map(|(id, c)| (c.name.as_str(), id.clone())),
-                    )
-                })
-                .collect();
-            smart_ids.sort();
-            smart_ids.dedup();
-            let mut manual: Vec<String> = any
-                .iter()
-                .flat_map(|part| {
-                    named(
-                        part,
-                        user.categories.keys().map(|n| (n.as_str(), n.clone())),
-                    )
-                })
-                .collect();
-            manual.sort();
-            manual.dedup();
-            (smart_ids, manual)
+            (
+                named_dedup(any, || {
+                    user.smart_categories
+                        .iter()
+                        .map(|(id, c)| (c.name.as_str(), id.clone()))
+                }),
+                named_dedup(any, || {
+                    user.categories.keys().map(|n| (n.as_str(), n.clone()))
+                }),
+            )
         })
         .collect()
 }
@@ -587,14 +561,22 @@ impl SearchIndex {
         if let Some((tier, typos)) = entry.title.as_ref().and_then(|f| f.matches(query)) {
             take(&mut best, tier_score(tier, typos, false));
         }
-        for f in &entry.alt {
-            if let Some((tier, typos)) = f.matches(query) {
-                take(&mut best, tier_score(tier, typos, false) - 200);
+        for (fields, ceiling, fuzzy_cap, person, penalty) in [
+            (&entry.alt, 5800, 1800, false, 200),
+            (&entry.people, 3000, 1000, true, 0),
+        ] {
+            if best.is_some_and(|b| b >= ceiling) {
+                continue;
             }
-        }
-        for f in &entry.people {
-            if let Some((tier, typos)) = f.matches(query) {
-                take(&mut best, tier_score(tier, typos, true));
+            for f in fields {
+                if let Some((tier, typos)) =
+                    f.matches_with(query, best.is_none_or(|b| b < fuzzy_cap))
+                {
+                    take(&mut best, tier_score(tier, typos, person) - penalty);
+                    if best.is_some_and(|b| b >= ceiling) {
+                        break;
+                    }
+                }
             }
         }
         // Letters in order ("wtchr"), for the title only and below every
@@ -641,45 +623,101 @@ fn allowed_typos(word: &str) -> u32 {
 /// whole word and against its start (a word still being typed), when within
 /// `allowed`.
 fn word_distance(q: &str, w: &str, allowed: u32) -> Option<u32> {
-    let q: Vec<char> = q.chars().collect();
-    let w: Vec<char> = w.chars().collect();
-    let mut best = None;
-    for len in [w.len(), q.len(), q.len() + 1, q.len().saturating_sub(1)] {
-        if len == 0 || len > w.len() || (len != w.len() && len < 4) {
+    if q.is_ascii() && w.is_ascii() {
+        return word_distance_slice(q.as_bytes(), w.as_bytes(), allowed);
+    }
+    let fill = |s: &str, buf: &mut [char; 64]| -> Option<usize> {
+        let mut n = 0;
+        for c in s.chars() {
+            *buf.get_mut(n)? = c;
+            n += 1;
+        }
+        Some(n)
+    };
+    let (mut qb, mut wb) = (['\0'; 64], ['\0'; 64]);
+    if let (Some(ql), Some(wl)) = (fill(q, &mut qb), fill(w, &mut wb)) {
+        return word_distance_slice(qb.get(..ql)?, wb.get(..wl)?, allowed);
+    }
+    let (qv, wv): (Vec<char>, Vec<char>) = (q.chars().collect(), w.chars().collect());
+    word_distance_slice(&qv, &wv, allowed)
+}
+
+fn word_distance_slice<T: PartialEq>(q: &[T], w: &[T], allowed: u32) -> Option<u32> {
+    let mut best: Option<u32> = None;
+    let lens = [w.len(), q.len(), q.len() + 1, q.len().saturating_sub(1)];
+    for (idx, &len) in lens.iter().enumerate() {
+        let cap = best.map_or(allowed, |b| b.saturating_sub(1));
+        if lens.get(..idx).is_some_and(|p| p.contains(&len))
+            || len == 0
+            || len > w.len()
+            || (len != w.len() && len < 4)
+            || q.len().abs_diff(len) as u32 > cap
+        {
             continue;
         }
-        if q.len().abs_diff(len) as u32 > allowed {
-            continue;
-        }
-        let d = osa_distance(&q, &w[..len]);
-        if d <= allowed && best.is_none_or(|b| d < b) {
+        if let Some(d) = w.get(..len).and_then(|p| osa_bounded(q, p, cap)) {
             best = Some(d);
+            if d == 0 {
+                break;
+            }
         }
     }
     best
 }
 
-/// Edit distance counting a swap of two neighbouring letters as one edit
-/// (optimal string alignment).
-fn osa_distance(a: &[char], b: &[char]) -> u32 {
-    let (n, m) = (a.len(), b.len());
-    let mut prev2 = vec![0u32; m + 1];
-    let mut prev: Vec<u32> = (0..=m as u32).collect();
-    let mut cur = vec![0u32; m + 1];
-    for i in 1..=n {
-        cur[0] = i as u32;
-        for j in 1..=m {
-            let cost = u32::from(a[i - 1] != b[j - 1]);
-            let mut v = (prev[j] + 1).min(cur[j - 1] + 1).min(prev[j - 1] + cost);
-            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
-                v = v.min(prev2[j - 2] + 1);
+/// Optimal string alignment distance capped at `allowed` (`None` if exceeded).
+fn osa_bounded<T: PartialEq>(a: &[T], b: &[T], allowed: u32) -> Option<u32> {
+    let m = b.len();
+    if a.len().abs_diff(m) as u32 > allowed {
+        return None;
+    }
+    let (mut s0, mut s1, mut s2) = ([0u32; 64], [0u32; 64], [0u32; 64]);
+    let mut heap = (m >= 64).then(|| vec![0u32; (m + 1) * 3]);
+    let (mut prev2, mut prev, mut cur): (&mut [u32], &mut [u32], &mut [u32]) = match heap.as_mut() {
+        Some(v) => {
+            let mut chunks = v.chunks_exact_mut(m + 1);
+            (chunks.next()?, chunks.next()?, chunks.next()?)
+        }
+        None => (&mut s0, &mut s1, &mut s2),
+    };
+    prev.iter_mut()
+        .take(m + 1)
+        .enumerate()
+        .for_each(|(j, s)| *s = j as u32);
+    for (i0, ai) in a.iter().enumerate() {
+        let i = (i0 + 1) as u32;
+        if let Some(c0) = cur.first_mut() {
+            *c0 = i;
+        }
+        let (mut row_min, mut prev_cur, mut prev_diag) = (i, i, i0 as u32);
+        let a_prev = i0.checked_sub(1).and_then(|k| a.get(k));
+        let mut b_prev: Option<(usize, &T)> = None;
+        for (j0, bj) in b.iter().enumerate() {
+            let j = j0 + 1;
+            let prev_j = prev.get(j).copied().unwrap_or(u32::MAX / 2);
+            let mut v = (prev_j + 1)
+                .min(prev_cur + 1)
+                .min(prev_diag + u32::from(ai != bj));
+            if let (Some(ap), Some((pj, bp))) = (a_prev, b_prev)
+                && ai == bp
+                && ap == bj
+                && let Some(&p2) = prev2.get(pj)
+            {
+                v = v.min(p2 + 1);
             }
-            cur[j] = v;
+            if let Some(slot) = cur.get_mut(j) {
+                *slot = v;
+            }
+            row_min = row_min.min(v);
+            (prev_cur, prev_diag, b_prev) = (v, prev_j, Some((j0, bj)));
+        }
+        if row_min > allowed {
+            return None;
         }
         std::mem::swap(&mut prev2, &mut prev);
         std::mem::swap(&mut prev, &mut cur);
     }
-    prev[m]
+    prev.get(m).copied().filter(|&d| d <= allowed)
 }
 
 /// Lower case, accents dropped, `&` read as "and", everything else that is
@@ -700,19 +738,12 @@ pub fn fold(s: &str) -> String {
     };
     for c in s.chars() {
         if c == '&' {
-            for c in " and ".chars() {
-                push(c, &mut out);
-            }
-            continue;
+            " and ".chars().for_each(|c| push(c, &mut out));
+        } else if !matches!(c, '\'' | '’' | '`') {
+            irori_core::text::fold_char(c, |f| {
+                push(if f.is_alphanumeric() { f } else { ' ' }, &mut out)
+            });
         }
-        // Apostrophes join a word ("Assassin's" is "assassins").
-        if matches!(c, '\'' | '’' | '`') {
-            continue;
-        }
-        // Accents and trademark signs as every metadata matcher folds them.
-        irori_core::text::fold_char(c, |f| {
-            push(if f.is_alphanumeric() { f } else { ' ' }, &mut out)
-        });
     }
     if out.ends_with(' ') {
         out.pop();
@@ -723,19 +754,23 @@ pub fn fold(s: &str) -> String {
 /// The other spelling of a sequel number: digits for a Roman numeral and
 /// the numeral for digits, from 2 to 20. "I", and a lone "V" or "X" as the
 /// first word, are words rather than numbers.
-fn other_spelling(word: &str, position: usize) -> Option<String> {
+fn other_spelling(word: &str, position: usize) -> Option<&'static str> {
     const ROMAN: [&str; 21] = [
         "", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii",
         "xiv", "xv", "xvi", "xvii", "xviii", "xix", "xx",
     ];
+    const DIGITS: [&str; 21] = [
+        "", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16",
+        "17", "18", "19", "20",
+    ];
     if let Ok(n) = word.parse::<usize>() {
-        return (2..ROMAN.len()).contains(&n).then(|| ROMAN[n].to_string());
+        return ROMAN.get(n).copied().filter(|_| n >= 2);
     }
     let n = ROMAN.iter().position(|r| *r == word)?;
     if n < 2 || (word.len() == 1 && position == 0) {
         return None;
     }
-    Some(n.to_string())
+    DIGITS.get(n).copied()
 }
 
 /// "TheWitcher3" → "The Witcher 3", for folder names.
@@ -743,11 +778,11 @@ fn split_camel(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 4);
     let mut prev: Option<char> = None;
     for c in s.chars() {
-        if let Some(p) = prev
-            && ((p.is_lowercase() && c.is_uppercase())
+        if prev.is_some_and(|p| {
+            (p.is_lowercase() && c.is_uppercase())
                 || (p.is_alphabetic() && c.is_ascii_digit())
-                || (p.is_ascii_digit() && c.is_alphabetic()))
-        {
+                || (p.is_ascii_digit() && c.is_alphabetic())
+        }) {
             out.push(' ');
         }
         out.push(c);

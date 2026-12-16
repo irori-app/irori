@@ -64,16 +64,11 @@ fn lookup_target(game: &GameInfo, steam_app: Option<u32>) -> Option<(&'static st
     }
 }
 
-impl FactsService {
-    pub fn load() -> Self {
-        Self {
-            known: RwLock::new(json_store::read_or_default(&file())),
-            busy: AtomicBool::new(false),
-        }
-    }
+/// Shared read guard over known GamesDB facts for batch library rebuilds.
+pub(crate) struct FactsGuard<'a>(parking_lot::RwLockReadGuard<'a, HashMap<String, Facts>>);
 
-    /// Populate missing release date and score into `overlay` without cloning `game`.
-    pub fn apply_enrichment(
+impl FactsGuard<'_> {
+    pub(crate) fn apply_enrichment(
         &self,
         key: &str,
         game: &GameInfo,
@@ -82,8 +77,7 @@ impl FactsService {
         if game.release_date.is_some() && game.rating.is_some() {
             return;
         }
-        let known = self.known.read();
-        let Some(facts) = known.get(key) else {
+        let Some(facts) = self.0.get(key) else {
             return;
         };
         if game.release_date.is_none()
@@ -95,6 +89,19 @@ impl FactsService {
         if game.rating.is_none() && overlay.rating.is_none() {
             overlay.rating = facts.rating;
         }
+    }
+}
+
+impl FactsService {
+    pub fn load() -> Self {
+        Self {
+            known: RwLock::new(json_store::read_or_default(&file())),
+            busy: AtomicBool::new(false),
+        }
+    }
+
+    pub(crate) fn read(&self) -> FactsGuard<'_> {
+        FactsGuard(self.known.read())
     }
 
     #[cfg(test)]
