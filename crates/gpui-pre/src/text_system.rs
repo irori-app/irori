@@ -226,6 +226,40 @@ impl Drop for MissingGlyphReceiver {
     }
 }
 
+enum MissingGlyphChannelState {
+    Uninitialized,
+    Active {
+        reporter: Arc<MissingGlyphReporter>,
+        receiver: Option<MissingGlyphReceiver>,
+    },
+}
+
+impl MissingGlyphChannelState {
+    fn ensure_initialized(
+        &mut self,
+    ) -> (&Arc<MissingGlyphReporter>, &mut Option<MissingGlyphReceiver>) {
+        if matches!(self, Self::Uninitialized) {
+            let (sender, receiver) = async_channel::bounded(MAX_REPORTED_MISSING_GLYPHS);
+            let generation = Arc::<AtomicUsize>::default();
+            *self = Self::Active {
+                reporter: Arc::new(MissingGlyphReporter {
+                    generation: generation.clone(),
+                    sender,
+                }),
+                receiver: Some(MissingGlyphReceiver {
+                    state: MissingGlyphState::default(),
+                    generation,
+                    receiver,
+                }),
+            };
+        }
+        match self {
+            Self::Active { reporter, receiver } => (reporter, receiver),
+            Self::Uninitialized => unreachable!(),
+        }
+    }
+}
+
 /// The GPUI text rendering sub system.
 pub struct TextSystem {
     platform_text_system: Arc<dyn PlatformTextSystem>,
@@ -236,15 +270,12 @@ pub struct TextSystem {
     font_runs_pool: Mutex<Vec<Vec<FontRun>>>,
     fallback_font_stack: SmallVec<[Font; 2]>,
     font_generation: Arc<AtomicUsize>,
-    missing_glyph_reporter: Arc<MissingGlyphReporter>,
-    missing_glyph_receiver: Mutex<Option<MissingGlyphReceiver>>,
+    missing_glyph_channel: Mutex<MissingGlyphChannelState>,
 }
 
 impl TextSystem {
     /// Create a new TextSystem with the given platform text system.
     pub fn new(platform_text_system: Arc<dyn PlatformTextSystem>) -> Self {
-        let (sender, receiver) = async_channel::bounded(MAX_REPORTED_MISSING_GLYPHS);
-        let missing_glyph_generation = Arc::<AtomicUsize>::default();
         TextSystem {
             platform_text_system,
             font_metrics: RwLock::default(),
@@ -266,16 +297,29 @@ impl TextSystem {
                 font("Arial"), // macOS, Windows
             ],
             font_generation: Arc::default(),
-            missing_glyph_reporter: Arc::new(MissingGlyphReporter {
-                generation: missing_glyph_generation.clone(),
-                sender,
-            }),
-            missing_glyph_receiver: Mutex::new(Some(MissingGlyphReceiver {
-                state: MissingGlyphState::default(),
-                generation: missing_glyph_generation,
-                receiver,
-            })),
+            missing_glyph_channel: Mutex::new(MissingGlyphChannelState::Uninitialized),
         }
+    }
+
+    /// Clears discardable glyph bounds, line-wrapper/font-run pools, and
+    /// platform text rasterization caches so idle or hidden apps return memory.
+    pub fn clear_caches(&self) {
+        {
+            let mut raster_bounds = self.raster_bounds.write();
+            raster_bounds.clear();
+            raster_bounds.shrink_to_fit();
+        }
+        {
+            let mut wrapper_pool = self.wrapper_pool.lock();
+            wrapper_pool.clear();
+            wrapper_pool.shrink_to_fit();
+        }
+        {
+            let mut font_runs_pool = self.font_runs_pool.lock();
+            font_runs_pool.clear();
+            font_runs_pool.shrink_to_fit();
+        }
+        self.platform_text_system.clear_caches();
     }
 
     /// Get sorted, unique font family names available to the platform text system.
@@ -295,7 +339,11 @@ impl TextSystem {
     pub fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
         self.platform_text_system.add_fonts(fonts)?;
         self.font_ids_by_font.write().clear();
-        self.missing_glyph_reporter.reset();
+        if let MissingGlyphChannelState::Active { reporter, .. } =
+            &*self.missing_glyph_channel.lock()
+        {
+            reporter.reset();
+        }
         self.font_generation.fetch_add(1, Ordering::Release);
         Ok(())
     }
@@ -305,24 +353,38 @@ impl TextSystem {
     /// Only one receiver is available for each text system. Returns `None` when
     /// the receiver was already taken or another caller is taking it.
     pub(crate) fn take_missing_glyph_receiver(&self) -> Option<MissingGlyphReceiver> {
-        self.missing_glyph_receiver
+        self.missing_glyph_channel
             .try_lock()
-            .and_then(|mut receiver| receiver.take())
+            .and_then(|mut state| state.ensure_initialized().1.take())
     }
 
     pub(crate) fn enable_missing_glyph_reporting(&self) {
+        let reporter = self
+            .missing_glyph_channel
+            .lock()
+            .ensure_initialized()
+            .0
+            .clone();
         self.platform_text_system
-            .set_missing_glyph_sink(Some(self.missing_glyph_reporter.clone()));
+            .set_missing_glyph_sink(Some(reporter));
     }
 
     pub(crate) fn disable_missing_glyph_reporting(&self) {
         self.platform_text_system.set_missing_glyph_sink(None);
-        self.missing_glyph_reporter.reset();
+        if let MissingGlyphChannelState::Active { reporter, .. } =
+            &*self.missing_glyph_channel.lock()
+        {
+            reporter.reset();
+        }
     }
 
     #[cfg(test)]
     pub(crate) fn report_missing_glyphs_in_test(&self, missing_glyphs: Vec<MissingGlyph>) {
-        self.missing_glyph_reporter.report(missing_glyphs);
+        if let MissingGlyphChannelState::Active { reporter, .. } =
+            &*self.missing_glyph_channel.lock()
+        {
+            reporter.report(missing_glyphs);
+        }
     }
 
     /// Get the FontId for the configure font family and style.
@@ -1501,6 +1563,22 @@ mod missing_glyph_tests {
             receiver,
         };
         (reporter, receiver)
+    }
+
+    #[test]
+    fn missing_glyph_channel_is_lazy_until_requested() {
+        let text_system = TextSystem::new(Arc::new(crate::NoopTextSystem::new()));
+        assert!(matches!(
+            *text_system.missing_glyph_channel.lock(),
+            MissingGlyphChannelState::Uninitialized
+        ));
+        text_system.disable_missing_glyph_reporting();
+        assert!(matches!(
+            *text_system.missing_glyph_channel.lock(),
+            MissingGlyphChannelState::Uninitialized
+        ));
+        assert!(text_system.take_missing_glyph_receiver().is_some());
+        assert!(text_system.take_missing_glyph_receiver().is_none());
     }
 
     fn missing_glyph(grapheme: &'static str) -> MissingGlyph {

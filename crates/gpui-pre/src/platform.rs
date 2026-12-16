@@ -1568,6 +1568,8 @@ pub trait PlatformTextSystem: Send + Sync {
     fn glyph_dilation_for_color(&self, _color: Hsla) -> u8 {
         0
     }
+    /// Clears discardable glyph rasterization caches and scratch buffers.
+    fn clear_caches(&self) {}
 }
 
 #[expect(missing_docs)]
@@ -3293,7 +3295,7 @@ pub(crate) fn decode_static_image_from_decoder(
         pixel.swap(0, 2);
     }
 
-    Ok(SmallVec::from_elem(Frame::new(data), 1))
+    Ok(SmallVec::from_const([Frame::new(data)]))
 }
 
 impl Hash for Image {
