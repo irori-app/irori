@@ -829,7 +829,7 @@
   "manage.mod_store.no_description": "Описание отсутствует.",
   "manage.mod_store.no_games": "Установленные ПК-игры с поддержкой модов пока не найдены. Установите игру, чтобы искать и настраивать моды.",
   "manage.mod_store.no_games_in_collection": "В этой коллекции нет ПК-игр с поддержкой модов.",
-  "manage.mod_store.no_installed_mods": "Для этой игры ещё не установлены моды. Откройте вкладку «Каталог», чтобы скачать моды в 1 клик.",
+  "manage.mod_store.no_installed_mods": "Для этой игры ещё не установлены моды. Откройте вкладку «Обзор», чтобы скачать моды в 1 клик.",
   "manage.mod_store.not_installed": "Не установлено",
   "manage.mod_store.pick_archive": "Выберите архив с модом (.zip, .7z, .rar)",
   "manage.mod_store.play_modded": "Играть с модами",

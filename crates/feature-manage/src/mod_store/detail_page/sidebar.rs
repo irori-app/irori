@@ -10,7 +10,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, IntoElement as _, ParentElement as _, SharedString,
-    Styled as _, Window, div,
+    Styled as _, div,
 };
 use irori_services::{ModDependencyRef, ModStoreCard, StoreModProviderKind};
 use irori_ui::i18n::{t, t_args};
@@ -24,7 +24,6 @@ impl ModStoreSection {
     pub(super) fn render_detail_sidebar(
         &self,
         detail: &ModDetailState,
-        _window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (fg, muted, radius_lg, secondary, mono) = {
@@ -95,15 +94,22 @@ impl ModStoreSection {
                                         let b = backend(cx).clone();
                                         let mid = id_toggle.clone();
                                         let on = *checked;
+                                        let gid_check = gid.clone();
                                         let task = run(cx, async move {
                                             b.set_mod_enabled(&gid, &mid, on).await
                                         });
                                         cx.spawn_in(w, async move |this, cx| {
-                                            if task.await.is_ok() {
-                                                let _ = this.update_in(cx, |this, w, cx| {
-                                                    this.load_installed(w, cx);
-                                                });
-                                            }
+                                            let res = task.await;
+                                            let _ = this.update_in(cx, |this, w, cx| match res {
+                                                Ok(()) => {
+                                                    if this.selected_game.as_ref()
+                                                        == Some(&gid_check)
+                                                    {
+                                                        this.load_installed(w, cx);
+                                                    }
+                                                }
+                                                Err(e) => ui::push_error_toast(&e, w, cx),
+                                            });
                                         })
                                         .detach();
                                     })),
@@ -144,11 +150,15 @@ impl ModStoreSection {
                         "manage.mod_store.detail.dependencies",
                         &[("count", &count.to_string())],
                     )))
-                    .child(self.render_dependency_rows(
-                        &d.dependencies[..d.dependencies.len().min(6)],
-                        "side",
-                        cx,
-                    )),
+                    .child(
+                        self.render_dependency_rows(
+                            d.dependencies
+                                .get(..d.dependencies.len().min(6))
+                                .unwrap_or_default(),
+                            "side",
+                            cx,
+                        ),
+                    ),
             );
             has_prev_section = true;
         }
@@ -286,15 +296,17 @@ impl ModStoreSection {
         let fg = theme.foreground;
         let muted = theme.muted_foreground;
         let running = self.is_selected_running(cx);
+        let game_installed = self.selected_game_info().is_some_and(|g| g.is_installed);
         let any_busy = self.downloading_card_id.is_some();
 
         let mut col = v_flex().w_full().gap_2();
         for (ix, dep) in deps.iter().enumerate() {
             let status_el: AnyElement = if let Some(ver) = &dep.installed_version {
-                let label = if ver.is_empty() {
+                let clean_ver = ver.trim_start_matches(['v', 'V']);
+                let label = if clean_ver.is_empty() {
                     t("manage.mod_store.installed_badge")
                 } else {
-                    SharedString::from(format!("v{ver}"))
+                    SharedString::from(format!("v{clean_ver}"))
                 };
                 ui::tonal_badge(label, theme.success, Some(IconName::Check), cx).into_any_element()
             } else if let Some(action) = dep.action.clone() {
@@ -321,7 +333,7 @@ impl ModStoreSection {
                     .outline()
                     .xsmall()
                     .rounded_full()
-                    .disabled(running || any_busy)
+                    .disabled(!game_installed || running || any_busy)
                     .label(t("manage.mod_store.install"))
                     .on_click(cx.listener(move |this, _, w, cx| {
                         this.download_card(dep_card.clone(), w, cx);

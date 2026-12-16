@@ -376,7 +376,9 @@ pub async fn resolve_game_domain(base: &str, title: &str) -> Result<Option<Strin
         if !status.is_success() {
             continue;
         }
-        if let Ok(v) = resp.json::<Value>().await
+        if let Ok(v) =
+            crate::net::read_json_bounded::<Value>(resp, crate::net::MAX_API_BYTES, "Nexus Mods")
+                .await
             && let Some(dom) = parse_game_domain(&v, cand)
         {
             resolved = Some(dom);
@@ -447,9 +449,8 @@ pub async fn search_graphql_sorted(
         429 => bail!("Nexus Mods' hourly limit is reached; try again later"),
         _ => bail!("Nexus Mods answered {status}"),
     }
-    let v: Value = response.json().await.map_err(|e| {
-        anyhow::anyhow!("Nexus Mods' answer was not understood: {}", e.without_url())
-    })?;
+    let v: Value =
+        crate::net::read_json_bounded(response, crate::net::MAX_API_BYTES, "Nexus Mods").await?;
     parse_search(&v)
 }
 
@@ -624,9 +625,7 @@ impl Client {
             429 => bail!("Nexus Mods' hourly limit is reached; try again later"),
             _ => bail!("Nexus Mods answered {status}"),
         }
-        response.json().await.map_err(|e| {
-            anyhow::anyhow!("Nexus Mods' answer was not understood: {}", e.without_url())
-        })
+        crate::net::read_json_bounded(response, crate::net::MAX_API_BYTES, "Nexus Mods").await
     }
 
     pub async fn validate(&self) -> Result<NexusUser> {

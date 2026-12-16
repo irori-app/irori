@@ -829,7 +829,7 @@
   "manage.mod_store.no_description": "未提供說明。",
   "manage.mod_store.no_games": "尚未找到支援模組的已安裝 PC 遊戲。請先安裝遊戲以瀏覽並管理模組。",
   "manage.mod_store.no_games_in_collection": "此收藏集中沒有支援模組的 PC 遊戲。",
-  "manage.mod_store.no_installed_mods": "此遊戲尚未安裝模組。前往「模組目錄」分頁即可一鍵下載模組。",
+  "manage.mod_store.no_installed_mods": "此遊戲尚未安裝模組。前往「探索」分頁即可一鍵下載模組。",
   "manage.mod_store.not_installed": "未安裝",
   "manage.mod_store.pick_archive": "選擇模組壓縮檔（.zip、.7z、.rar）",
   "manage.mod_store.play_modded": "模組啟動",

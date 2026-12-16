@@ -60,14 +60,13 @@ pub(super) struct ModDetailState {
     pub tab: ModDetailTab,
     pub gallery_idx: usize,
     pub generation: u64,
-    pub installing_version: Option<String>,
+    pub installing_version: Option<usize>,
 }
 
 impl ModStoreSection {
     pub(super) fn open_detail_page(
         &mut self,
         card: ModStoreCard,
-        initial_tab: ModDetailTab,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -77,26 +76,67 @@ impl ModStoreSection {
         self.detail_gen = self.detail_gen.wrapping_add(1);
         let generation = self.detail_gen;
         let is_installed = card.installed_mod_id.is_some();
-        let mod_name = card.name.clone();
         self.detail_page = Some(ModDetailState {
             card: card.clone(),
             load: DetailLoad::Loading,
-            tab: initial_tab,
+            tab: ModDetailTab::Overview,
             gallery_idx: 0,
             generation,
             installing_version: None,
         });
-        if is_installed {
-            if self.config_files.is_empty() {
-                self.load_configs(window, cx);
-            } else if initial_tab == ModDetailTab::Configuration
-                && let Some(cfg) = self.config_file_for_mod(&mod_name).cloned()
-            {
-                self.open_config_file(cfg.path, cfg.label, window, cx);
-            }
+        if is_installed && self.config_files.is_empty() {
+            self.load_configs(window, cx);
         }
+        self.focus_handle.focus(window, cx);
         cx.notify();
+        self.fetch_detail_page(game_id, card, generation, window, cx);
+    }
 
+    pub(super) fn reload_detail_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(game_id) = self.selected_game.clone() else {
+            return;
+        };
+        let is_nexus_premium = self.nexus_user.as_ref().is_some_and(|u| u.is_premium);
+        self.detail_gen = self.detail_gen.wrapping_add(1);
+        let generation = self.detail_gen;
+        let Some(detail) = &mut self.detail_page else {
+            return;
+        };
+        match &detail.card.action {
+            ModStoreAction::DirectNexus { domain, mod_id, .. } if !is_nexus_premium => {
+                detail.card.action = ModStoreAction::NexusBrowser {
+                    files_url: format!(
+                        "https://www.nexusmods.com/{domain}/mods/{mod_id}?tab=files"
+                    ),
+                    domain: domain.clone(),
+                    mod_id: *mod_id,
+                };
+            }
+            ModStoreAction::NexusBrowser { domain, mod_id, .. } if is_nexus_premium => {
+                detail.card.action = ModStoreAction::DirectNexus {
+                    domain: domain.clone(),
+                    mod_id: *mod_id,
+                    file_id: None,
+                };
+            }
+            _ => {}
+        }
+        detail.generation = generation;
+        detail.load = DetailLoad::Loading;
+        detail.installing_version = None;
+        let card = detail.card.clone();
+        cx.notify();
+        self.fetch_detail_page(game_id, card, generation, window, cx);
+    }
+
+    fn fetch_detail_page(
+        &mut self,
+        game_id: irori_core::GameId,
+        card: ModStoreCard,
+        generation: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let b = backend(cx).clone();
         let task = run(cx, async move { b.mod_store_detail(&game_id, &card).await });
         cx.spawn_in(window, async move |this, cx| {
@@ -109,7 +149,10 @@ impl ModStoreSection {
                     return;
                 }
                 match res {
-                    Ok(loaded) => detail.load = DetailLoad::Ready(Box::new(loaded)),
+                    Ok(loaded) => {
+                        detail.load = DetailLoad::Ready(Box::new(loaded));
+                        this.sync_detail_installed_state();
+                    }
                     Err(e) => {
                         tracing::warn!("loading mod details: {e:#}");
                         detail.load = DetailLoad::Failed;
@@ -129,43 +172,21 @@ impl ModStoreSection {
     }
 
     pub(super) fn sync_detail_installed_state(&mut self) {
-        let (Some(view), Some(detail)) = (&self.mods_view, &mut self.detail_page) else {
+        let Some(detail) = &mut self.detail_page else {
             return;
         };
-        let src = match &detail.card.action {
-            ModStoreAction::DirectThunderstore {
-                community,
-                namespace,
-                name,
-                ..
-            } => irori_services::StoreModSource::Thunderstore {
-                community: community.clone(),
-                namespace: namespace.clone(),
-                name: name.clone(),
-            },
-            ModStoreAction::DirectGameBanana {
-                game_id, mod_id, ..
-            } => irori_services::StoreModSource::GameBanana {
-                game_id: *game_id,
-                mod_id: *mod_id,
-                file_id: 0,
-            },
-            ModStoreAction::DirectNexus { domain, mod_id, .. }
-            | ModStoreAction::NexusBrowser { domain, mod_id, .. } => {
-                irori_services::StoreModSource::Nexus {
-                    domain: domain.clone(),
-                    mod_id: *mod_id,
-                    file_id: 0,
+        let Some(view) = &self.mods_view else {
+            detail.card.installed_mod_id = None;
+            detail.card.installed_version = None;
+            detail.card.has_update = false;
+            if let DetailLoad::Ready(loaded) = &mut detail.load {
+                for dep in &mut loaded.dependencies {
+                    dep.installed_version = None;
                 }
             }
-            ModStoreAction::SteamWorkshopSubscribe {
-                app_id,
-                published_file_id,
-            } => irori_services::StoreModSource::SteamWorkshop {
-                app_id: *app_id,
-                published_file_id: *published_file_id,
-            },
+            return;
         };
+        let src = super::catalog::store_mod_source(&detail.card.action);
         let found = view.list.find_source(&src);
         detail.card.installed_mod_id = found.map(|m| m.id.clone());
         detail.card.installed_version = found.and_then(|m| m.version.clone());
@@ -177,7 +198,8 @@ impl ModStoreSection {
         ) {
             detail.card.has_update = !latest.is_empty() && ins_ver != latest;
         }
-        // Keep dependency installed states in sync too.
+        // Keep dependency installed states in sync while preserving dep.action
+        // so uninstalling a dependency restores its Install button.
         if let DetailLoad::Ready(loaded) = &mut detail.load {
             for dep in &mut loaded.dependencies {
                 if let Some(ModStoreAction::DirectThunderstore {
@@ -185,15 +207,12 @@ impl ModStoreSection {
                 }) = &dep.action
                 {
                     let key = format!("ts:{namespace}-{name}").to_ascii_lowercase();
-                    if let Some(installed) = view
+                    dep.installed_version = view
                         .list
                         .mods
                         .iter()
                         .find(|m| m.source.key().as_deref() == Some(key.as_str()))
-                    {
-                        dep.installed_version = Some(installed.version.clone().unwrap_or_default());
-                        dep.action = None;
-                    }
+                        .map(|installed| installed.version.clone().unwrap_or_default());
                 }
             }
         }
@@ -201,6 +220,7 @@ impl ModStoreSection {
 
     pub(super) fn install_detail_version(
         &mut self,
+        row_idx: usize,
         entry: ModVersionEntry,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -214,7 +234,7 @@ impl ModStoreSection {
         };
         let card = detail.card.clone();
         self.downloading_card_id = Some(card.id.clone());
-        detail.installing_version = Some(entry.version.clone());
+        detail.installing_version = Some(row_idx);
         cx.notify();
 
         let b = backend(cx).clone();
@@ -233,18 +253,30 @@ impl ModStoreSection {
                 if let Some(d) = &mut this.detail_page {
                     d.installing_version = None;
                 }
+                let same_game = this.selected_game.as_ref() == Some(&game_id);
                 match res {
                     Ok(StoreInstallOutcome::Installed { names }) => {
-                        let label = names
-                            .first()
-                            .map(String::as_str)
-                            .unwrap_or(card.name.as_str());
-                        notify_success(
-                            t_args("manage.mod_store.installed_one", &[("name", label)]),
-                            window,
-                            cx,
-                        );
-                        this.load_installed(window, cx);
+                        let summary = if names.len() <= 1 {
+                            t_args(
+                                "manage.mod_store.installed_one",
+                                &[(
+                                    "name",
+                                    names.first().map(String::as_str).unwrap_or(&card.name),
+                                )],
+                            )
+                        } else {
+                            t_args(
+                                "manage.mod_store.installed_many",
+                                &[
+                                    ("name", card.name.as_str()),
+                                    ("count", &(names.len() - 1).to_string()),
+                                ],
+                            )
+                        };
+                        notify_success(summary, window, cx);
+                        if same_game {
+                            this.load_installed(window, cx);
+                        }
                     }
                     Ok(StoreInstallOutcome::WaitingForNxm { url, mod_name }) => {
                         let opened =
@@ -274,7 +306,9 @@ impl ModStoreSection {
                         if !opened && let Some(valid) = irori_ui::web_url(&url) {
                             cx.open_url(&valid);
                         }
-                        this.waiting_nxm = Some((mod_name, url));
+                        if same_game {
+                            this.waiting_nxm = Some((mod_name, url));
+                        }
                         cx.notify();
                     }
                     Ok(StoreInstallOutcome::NeedsFomod(prompt)) => {
@@ -326,6 +360,7 @@ impl ModStoreSection {
         };
         let hairline = hairline_color(cx);
         let running = self.is_selected_running(cx);
+        let game_installed = self.selected_game_info().is_some_and(|g| g.is_installed);
         let any_busy = self.downloading_card_id.is_some();
         let is_downloading = self.downloading_card_id.as_deref() == Some(card.id.as_str());
         let is_free_nexus = matches!(card.action, ModStoreAction::NexusBrowser { .. });
@@ -353,6 +388,7 @@ impl ModStoreSection {
             .child(div().text_xs().text_color(muted).child("/"))
             .child(
                 div()
+                    .min_w_0()
                     .text_xs()
                     .font_semibold()
                     .text_color(fg)
@@ -380,7 +416,7 @@ impl ModStoreSection {
                     .rounded_full()
                     .icon(IconName::RefreshCw)
                     .loading(is_downloading)
-                    .disabled(running || any_busy)
+                    .disabled(!game_installed || running || any_busy)
                     .label(t_args(
                         "manage.mod_store.detail.update_range",
                         &[("from", ins_ver), ("to", latest)],
@@ -416,7 +452,7 @@ impl ModStoreSection {
                 .rounded_full()
                 .icon(IconName::Download)
                 .loading(is_downloading)
-                .disabled(running || any_busy)
+                .disabled(!game_installed || running || any_busy)
                 .label(if is_free_nexus {
                     t("manage.mod_store.get_on_nexus")
                 } else {
@@ -533,7 +569,11 @@ impl ModStoreSection {
                                             h_flex()
                                                 .items_center()
                                                 .gap_1()
-                                                .child(Icon::new(IconName::Download).xsmall())
+                                                .child(
+                                                    Icon::new(IconName::Download)
+                                                        .xsmall()
+                                                        .flex_shrink_0(),
+                                                )
                                                 .child(format_compact_count(card.downloads)),
                                         )
                                     })
@@ -542,7 +582,11 @@ impl ModStoreSection {
                                             h_flex()
                                                 .items_center()
                                                 .gap_1()
-                                                .child(Icon::new(IconName::Heart).xsmall())
+                                                .child(
+                                                    Icon::new(IconName::Heart)
+                                                        .xsmall()
+                                                        .flex_shrink_0(),
+                                                )
                                                 .child(format_compact_count(card.likes)),
                                         )
                                     })
@@ -682,11 +726,17 @@ impl ModStoreSection {
         }
 
         let main_pane = self.render_detail_tab_body(detail, active_tab, window, cx);
-        let side_pane = self.render_detail_sidebar(detail, window, cx);
+        let side_pane = self.render_detail_sidebar(detail, cx);
 
         let rem_px: f32 = window.rem_size().into();
         let vis_w_px: f32 = irori_ui::style::visible_size(window).width.into();
-        let avail_rem = (vis_w_px / rem_px.max(1.0) - GAME_RAIL_WIDTH_REM - 4.5).max(16.0);
+        let win_rem = vis_w_px / rem_px.max(1.0);
+        let chrome_rem = if win_rem >= 68.0 {
+            4.25 + GAME_RAIL_WIDTH_REM + 4.5
+        } else {
+            4.5
+        };
+        let avail_rem = (win_rem - chrome_rem).max(16.0);
         let stack_columns = avail_rem < DETAIL_STACK_BELOW_REM;
 
         let body_grid: AnyElement = if stack_columns {

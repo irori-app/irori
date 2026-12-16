@@ -13,7 +13,9 @@ use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems, uniform_list,
 };
-use irori_services::{ModStoreCard, StoreModProviderKind, StoreModSort};
+use irori_services::{
+    ModStoreAction, ModStoreCard, StoreModProviderKind, StoreModSort, StoreModSource,
+};
 use irori_ui::i18n::t;
 use irori_ui::surface::{hairline_color, hairline_strong};
 use irori_ui::tooltip::info_tip;
@@ -36,7 +38,69 @@ fn sort_label(sort: StoreModSort) -> SharedString {
     }
 }
 
+pub(super) fn store_mod_source(action: &ModStoreAction) -> StoreModSource {
+    match action {
+        ModStoreAction::DirectThunderstore {
+            community,
+            namespace,
+            name,
+            ..
+        } => StoreModSource::Thunderstore {
+            community: community.clone(),
+            namespace: namespace.clone(),
+            name: name.clone(),
+        },
+        ModStoreAction::DirectGameBanana {
+            game_id, mod_id, ..
+        } => StoreModSource::GameBanana {
+            game_id: *game_id,
+            mod_id: *mod_id,
+            file_id: 0,
+        },
+        ModStoreAction::DirectNexus { domain, mod_id, .. }
+        | ModStoreAction::NexusBrowser { domain, mod_id, .. } => StoreModSource::Nexus {
+            domain: domain.clone(),
+            mod_id: *mod_id,
+            file_id: 0,
+        },
+        ModStoreAction::SteamWorkshopSubscribe {
+            app_id,
+            published_file_id,
+        } => StoreModSource::SteamWorkshop {
+            app_id: *app_id,
+            published_file_id: *published_file_id,
+        },
+    }
+}
+
 impl ModStoreSection {
+    pub(super) fn sync_catalog_installed_state(&mut self) {
+        let CatalogLoad::Ready(page) = &mut self.catalog else {
+            return;
+        };
+        let Some(view) = &self.mods_view else {
+            for card in &mut page.cards {
+                card.installed_mod_id = None;
+                card.installed_version = None;
+                card.has_update = false;
+            }
+            return;
+        };
+        for card in &mut page.cards {
+            let src = store_mod_source(&card.action);
+            let found = view.list.find_source(&src);
+            card.installed_mod_id = found.map(|m| m.id.clone());
+            card.installed_version = found.and_then(|m| m.version.clone());
+            if found.is_none() {
+                card.has_update = false;
+            } else if let (Some(ins_ver), Some(latest)) =
+                (card.installed_version.as_deref(), card.version.as_deref())
+            {
+                card.has_update = !latest.is_empty() && ins_ver != latest;
+            }
+        }
+    }
+
     fn catalog_categories(cards: &[ModStoreCard]) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         for c in cards {
@@ -87,6 +151,7 @@ impl ModStoreSection {
                                 let _ = sec_click.update(cx, |this, cx| {
                                     if this.sort != sort_opt {
                                         this.sort = sort_opt;
+                                        this.selected_category = None;
                                         this.load_catalog(1, false, w, cx);
                                     }
                                 });
@@ -134,13 +199,18 @@ impl ModStoreSection {
                 .enumerate()
                 .map(|(ix, prov)| {
                     let active = self.provider == prov;
+                    let prov_label = if prov == StoreModProviderKind::All {
+                        t("manage.mod_store.category_all")
+                    } else {
+                        SharedString::from(prov.label())
+                    };
                     segmented_pill(
                         ElementId::Name(format!("mod-store-prov-{ix}").into()),
                         active,
                         primary,
                         cx,
                     )
-                    .child(prov.label())
+                    .child(prov_label)
                     .on_click(cx.listener(move |this, _, w, cx| {
                         if this.provider != prov {
                             this.provider = prov;
@@ -403,8 +473,12 @@ impl ModStoreSection {
                                                     .icon(IconName::X)
                                                     .label(t("manage.mod_store.clear_search"))
                                                     .on_click(cx.listener(|this, _, w, cx| {
-                                                        this.selected_category = None;
+                                                        let had_cat =
+                                                            this.selected_category.take().is_some();
                                                         this.apply_quick_query("", w, cx);
+                                                        if had_cat {
+                                                            cx.notify();
+                                                        }
                                                     })),
                                             )
                                         })

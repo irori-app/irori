@@ -253,12 +253,7 @@ pub(crate) async fn get_json<T: serde::de::DeserializeOwned>(url: &str) -> Resul
     if !status.is_success() {
         bail!("Thunderstore answered {status}");
     }
-    response.json().await.map_err(|e| {
-        anyhow::anyhow!(
-            "Thunderstore's answer was not understood: {}",
-            e.without_url()
-        )
-    })
+    crate::net::read_json_bounded(response, crate::net::MAX_API_BYTES, "Thunderstore").await
 }
 
 /// Letters and digits only, lower case: titles compare without punctuation.
@@ -415,7 +410,7 @@ pub struct PackageSummary {
     pub is_deprecated: bool,
     #[serde(default)]
     pub is_nsfw: bool,
-    #[serde(default)]
+    #[serde(skip)]
     pub categories: Vec<String>,
 }
 
@@ -438,18 +433,6 @@ pub struct SearchPage {
     pub has_more: bool,
 }
 
-/// Search `community`, most downloaded first. Pages start at 1.
-pub async fn search(base: &str, community: &str, query: &str, page: u32) -> Result<SearchPage> {
-    search_sorted(
-        base,
-        community,
-        query,
-        crate::provider::ModSort::Downloads,
-        page,
-    )
-    .await
-}
-
 /// Search `community` using a normalized [`crate::provider::ModSort`] order.
 pub async fn search_sorted(
     base: &str,
@@ -458,6 +441,7 @@ pub async fn search_sorted(
     sort: crate::provider::ModSort,
     page: u32,
 ) -> Result<SearchPage> {
+    validate_segment(community, "community")?;
     let ordering = match sort {
         crate::provider::ModSort::Popular | crate::provider::ModSort::Downloads => {
             "most-downloaded"
@@ -530,20 +514,101 @@ impl Package {
     }
 }
 
+/// Reject path-traversal or URL-delimiter characters in Thunderstore path segments.
+pub fn validate_segment(value: &str, field: &str) -> Result<()> {
+    let ok = !value.is_empty()
+        && value != "."
+        && value.len() <= 128
+        && !value.contains("..")
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
+    if !ok {
+        bail!("invalid Thunderstore {field}");
+    }
+    Ok(())
+}
+
+/// Reject unsafe characters in Thunderstore version path segments.
+pub fn validate_version(value: &str) -> Result<()> {
+    let ok = !value.is_empty()
+        && value != "."
+        && value.len() <= 64
+        && !value.contains("..")
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+' | b'_'));
+    if !ok {
+        bail!("invalid Thunderstore version");
+    }
+    Ok(())
+}
+
 pub async fn package(base: &str, namespace: &str, name: &str) -> Result<Package> {
+    validate_segment(namespace, "namespace")?;
+    validate_segment(name, "name")?;
     let url = format!("{base}/api/experimental/package/{namespace}/{name}/");
     let body: Value = get_json(&url).await?;
     parse_package(&body).context("Thunderstore's package details were not understood")
 }
 
-pub(crate) fn is_trusted_download_url(download_url: &str) -> bool {
-    let Some(host) = url::Url::parse(download_url)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_string))
-    else {
+/// Fetch one specific version of a Thunderstore package (including its own
+/// version-specific dependencies and download URL).
+pub async fn package_version(
+    base: &str,
+    namespace: &str,
+    name: &str,
+    version: &str,
+) -> Result<Package> {
+    validate_segment(namespace, "namespace")?;
+    validate_segment(name, "name")?;
+    validate_version(version)?;
+    let url = format!("{base}/api/experimental/package/{namespace}/{name}/{version}/");
+    let body: Value = get_json(&url).await?;
+    parse_package_version(&body, namespace, name)
+        .context("Thunderstore's package version details were not understood")
+}
+
+pub fn is_trusted_download_url(download_url: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(download_url) else {
         return false;
     };
-    host == "thunderstore.io" || host.ends_with(".thunderstore.io") || host == "127.0.0.1"
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    if parsed.scheme() == "https"
+        && (host == "thunderstore.io" || host.ends_with(".thunderstore.io"))
+    {
+        return true;
+    }
+    cfg!(test) && (parsed.scheme() == "http" || parsed.scheme() == "https") && host == "127.0.0.1"
+}
+
+fn parse_package_version(body: &Value, namespace: &str, name: &str) -> Option<Package> {
+    let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+    let download_url = s(body, "download_url")?;
+    if !is_trusted_download_url(&download_url) {
+        return None;
+    }
+    Some(Package {
+        namespace: s(body, "namespace").unwrap_or_else(|| namespace.to_string()),
+        name: s(body, "name").unwrap_or_else(|| name.to_string()),
+        version: s(body, "version_number").unwrap_or_default(),
+        description: s(body, "description").unwrap_or_default(),
+        icon: s(body, "icon"),
+        dependencies: body
+            .get("dependencies")
+            .and_then(Value::as_array)
+            .map(|d| {
+                d.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default(),
+        download_url,
+        communities: Vec::new(),
+    })
 }
 
 pub(crate) fn parse_package(body: &Value) -> Option<Package> {
@@ -651,7 +716,20 @@ pub async fn resolve(
     name: &str,
     installed: &HashSet<String>,
 ) -> Result<Vec<Package>> {
+    resolve_with_version(base, namespace, name, None, installed).await
+}
+
+/// Like [`resolve`], optionally pinning the root package to `target_version` so
+/// its version-specific dependencies and download URL are fetched.
+pub async fn resolve_with_version(
+    base: &str,
+    namespace: &str,
+    name: &str,
+    target_version: Option<&str>,
+    installed: &HashSet<String>,
+) -> Result<Vec<Package>> {
     const MAX_PACKAGES: usize = 200;
+    let root_key = format!("{namespace}-{name}").to_lowercase();
     let mut order: Vec<Package> = Vec::new();
     let mut seen: HashSet<String> = installed.iter().map(|s| s.to_lowercase()).collect();
     // Depth-first, so each package follows what it needs.
@@ -671,9 +749,20 @@ pub async fn resolve(
         if seen.len() > MAX_PACKAGES + installed.len() {
             bail!("the mod needs more than {MAX_PACKAGES} packages");
         }
-        let package = package(base, &ns, &n)
-            .await
-            .with_context(|| format!("loading {ns}-{n}"))?;
+        let package = if key == root_key
+            && let Some(ver) = target_version
+        {
+            match package_version(base, &ns, &n, ver).await {
+                Ok(p) => p,
+                Err(_) => package(base, &ns, &n)
+                    .await
+                    .with_context(|| format!("loading {ns}-{n}"))?,
+            }
+        } else {
+            package(base, &ns, &n)
+                .await
+                .with_context(|| format!("loading {ns}-{n}"))?
+        };
         stack.push((ns, n, true));
         for dep in package.dependencies.iter().rev() {
             if let Some((dns, dn)) = split_dependency(dep) {

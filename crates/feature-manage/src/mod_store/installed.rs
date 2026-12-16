@@ -197,7 +197,10 @@ impl ModStoreSection {
                         } else {
                             this.game_update_counts.remove(&id_for_cache);
                         }
-                        this.updates = list.into_iter().map(|u| (u.mod_id.clone(), u)).collect();
+                        if this.selected_game.as_ref() == Some(&id_for_cache) {
+                            this.updates =
+                                list.into_iter().map(|u| (u.mod_id.clone(), u)).collect();
+                        }
                         let msg = if count == 0 {
                             t("manage.mod_store.up_to_date")
                         } else {

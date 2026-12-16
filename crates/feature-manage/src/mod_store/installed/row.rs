@@ -23,7 +23,6 @@ use irori_ui::{backend, run};
 
 use irori_ui::tooltip::info_tip;
 
-use super::super::detail_page::ModDetailTab;
 use super::super::{ModStoreSection, ModStoreSubView, ui};
 use super::drag::DraggedInstalledMod;
 
@@ -307,12 +306,7 @@ impl ModStoreSection {
                                     .label(t("manage.mod_store.details_btn"))
                                     .on_click(cx.listener(
                                         move |this, _, w, cx| {
-                                            this.open_detail_page(
-                                                card_for_detail.clone(),
-                                                ModDetailTab::Overview,
-                                                w,
-                                                cx,
-                                            );
+                                            this.open_detail_page(card_for_detail.clone(), w, cx);
                                         },
                                     )),
                                 )

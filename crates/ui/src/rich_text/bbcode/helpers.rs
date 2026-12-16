@@ -63,6 +63,7 @@ pub(super) fn unescape_known_bbcode_tags(input: &str) -> String {
         "b",
         "i",
         "u",
+        "s",
         "strike",
         "h1",
         "h2",
@@ -70,15 +71,19 @@ pub(super) fn unescape_known_bbcode_tags(input: &str) -> String {
         "h4",
         "h5",
         "h6",
+        "heading",
         "list",
         "olist",
         "*",
         "hr",
+        "line",
+        "br",
         "quote",
         "url",
         "img",
         "video",
         "previewyoutube",
+        "youtube",
         "dynamiclink",
         "expand",
         "spoiler",
@@ -349,7 +354,9 @@ pub(super) fn format_inline_style(body: &str, marker: &str) -> String {
         || lower.contains("[h4")
         || lower.contains("[h5")
         || lower.contains("[h6")
+        || lower.contains("[heading")
         || lower.contains("[hr")
+        || lower.contains("[line")
         || lower.contains("[quote")
         || body.lines().any(|l| {
             let t = l.trim_start();
@@ -371,6 +378,25 @@ pub(super) fn format_inline_style(body: &str, marker: &str) -> String {
 enum ListKind {
     Unordered,
     Ordered(usize),
+}
+
+/// Maximum byte length inspected inside `[...]` when matching structural tags,
+/// preventing `O(N^2)` scanning on pathological inputs like `"[".repeat(N)`.
+const MAX_STRUCTURAL_TAG_BYTES: usize = 64;
+
+fn find_closing_tag_bracket(bytes: &[u8], start: usize) -> Option<usize> {
+    let limit = bytes
+        .len()
+        .min(start.saturating_add(MAX_STRUCTURAL_TAG_BYTES + 2));
+    let mut j = start + 1;
+    while j < limit {
+        match *bytes.get(j)? {
+            b']' => return Some(j - start),
+            b'[' | b'\n' | b'\r' => return None,
+            _ => j += 1,
+        }
+    }
+    None
 }
 
 /// Convert `[list]` / `[olist]` / `[*]` / `[/*]` and `[p ...]` / `[/p]` in a
@@ -437,8 +463,8 @@ pub(super) fn convert_lists_and_paragraphs(input: &str) -> String {
         };
 
     while i < len {
-        if bytes[i] == b'['
-            && let Some(rel_end) = input[i..].find(']')
+        if bytes.get(i) == Some(&b'[')
+            && let Some(rel_end) = find_closing_tag_bracket(bytes, i)
         {
             let tag = &input[i + 1..i + rel_end];
             let lower = tag.trim().to_ascii_lowercase();
@@ -469,7 +495,13 @@ pub(super) fn convert_lists_and_paragraphs(input: &str) -> String {
                     } else if !out.ends_with('\n') {
                         out.push('\n');
                     }
-                    let kind = if head == "olist" {
+                    let has_ordered_arg = head == "list"
+                        && lower
+                            .strip_prefix("list")
+                            .map(str::trim_start)
+                            .and_then(|s| s.strip_prefix('='))
+                            .is_some_and(|arg| !arg.trim().is_empty());
+                    let kind = if head == "olist" || has_ordered_arg {
                         ListKind::Ordered(1)
                     } else {
                         ListKind::Unordered

@@ -829,7 +829,7 @@
   "manage.mod_store.no_description": "Açıklama girilmemiş.",
   "manage.mod_store.no_games": "Henüz mod destekli kurulu PC oyunu bulunamadı. Modlarına göz atmak ve yönetmek için bir oyun kurun.",
   "manage.mod_store.no_games_in_collection": "Bu koleksiyonda mod destekli PC oyunu yok.",
-  "manage.mod_store.no_installed_mods": "Bu oyun için henüz kurulu mod yok. Tek tıkla mod indirmek için Katalog sekmesine göz atın.",
+  "manage.mod_store.no_installed_mods": "Bu oyun için henüz kurulu mod yok. Tek tıkla mod indirmek için Keşfet sekmesine göz atın.",
   "manage.mod_store.not_installed": "Kurulu değil",
   "manage.mod_store.pick_archive": "Bir mod arşivi seçin (.zip, .7z, .rar)",
   "manage.mod_store.play_modded": "Modlu oyna",

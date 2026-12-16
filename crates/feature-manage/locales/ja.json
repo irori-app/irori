@@ -829,7 +829,7 @@
   "manage.mod_store.no_description": "説明はありません。",
   "manage.mod_store.no_games": "MOD対応のインストール済みPCゲームが見つかりません。ゲームをインストールしてMODを閲覧・管理してください。",
   "manage.mod_store.no_games_in_collection": "このコレクションにはMOD対応のPCゲームがありません。",
-  "manage.mod_store.no_installed_mods": "このゲームにはまだMODがインストールされていません。「カタログ」タブからワンクリックでダウンロードできます。",
+  "manage.mod_store.no_installed_mods": "このゲームにはまだMODがインストールされていません。「探す」タブからワンクリックでダウンロードできます。",
   "manage.mod_store.not_installed": "未インストール",
   "manage.mod_store.pick_archive": "MODアーカイブを選択 (.zip, .7z, .rar)",
   "manage.mod_store.play_modded": "Mod 付きで起動",

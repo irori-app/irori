@@ -829,7 +829,7 @@
   "manage.mod_store.no_description": "Ingen beskrivning angiven.",
   "manage.mod_store.no_games": "Inga installerade moddbara PC-spel hittades ännu. Installera ett spel för att bläddra bland och hantera dess mods.",
   "manage.mod_store.no_games_in_collection": "Inga moddbara PC-spel i den här samlingen.",
-  "manage.mod_store.no_installed_mods": "Inga mods har installerats för det här spelet ännu. Bläddra i fliken Katalog för att ladda ner mods med 1 klick.",
+  "manage.mod_store.no_installed_mods": "Inga mods har installerats för det här spelet ännu. Bläddra i fliken Utforska för att ladda ner mods med 1 klick.",
   "manage.mod_store.not_installed": "Inte installerad",
   "manage.mod_store.pick_archive": "Välj ett mod-arkiv (.zip, .7z, .rar)",
   "manage.mod_store.play_modded": "Spela med moddar",

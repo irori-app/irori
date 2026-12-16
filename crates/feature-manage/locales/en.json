@@ -971,7 +971,7 @@
   "manage.mod_store.no_description": "No description provided.",
   "manage.mod_store.no_games": "No installed moddable PC games found yet. Install a game to browse and manage its mods.",
   "manage.mod_store.no_games_in_collection": "No moddable PC games in this collection.",
-  "manage.mod_store.no_installed_mods": "No mods installed for this game yet. Browse the Catalog tab to download mods in 1 click.",
+  "manage.mod_store.no_installed_mods": "No mods installed for this game yet. Browse the Explore tab to download mods in 1 click.",
   "manage.mod_store.not_installed": "Not installed",
   "manage.mod_store.pick_archive": "Choose a mod archive (.zip, .7z, .rar)",
   "manage.mod_store.play_modded": "Play modded",

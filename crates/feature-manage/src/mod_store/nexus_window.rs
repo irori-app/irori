@@ -273,6 +273,7 @@ fn open_window_inner(
                                     let _ = sec.update(cx, |s, cx| {
                                         s.nexus_user = Some(user);
                                         s.load_catalog(1, false, window, cx);
+                                        s.reload_detail_page(window, cx);
                                         cx.notify();
                                     });
                                 }

@@ -12,9 +12,10 @@ use gpui_kit::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, Window, div, rems,
 };
-use irori_services::{ModRichBodyFormat, StoreModProviderKind};
+use irori_services::ModRichBodyFormat;
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::surface::hairline_color;
 
 use super::super::{ModStoreSection, ui};
@@ -76,6 +77,7 @@ impl ModStoreSection {
                     .child(
                         div()
                             .w(rems(28.0))
+                            .max_w_full()
                             .h(rems(0.75))
                             .rounded_sm()
                             .bg(pulse_soft),
@@ -127,9 +129,12 @@ impl ModStoreSection {
                     } else {
                         let key = format!("mod-detail-body:{}", detail.card.id);
                         let rich = match loaded.body_format {
-                            ModRichBodyFormat::BbCode => {
-                                irori_ui::rich_text::rich_text_bbcode(key, body_text)
-                            }
+                            ModRichBodyFormat::BbCode => irori_ui::rich_text::rich_text_bbcode(
+                                key,
+                                body_text,
+                                Some(&self.images),
+                                cx,
+                            ),
                             ModRichBodyFormat::Markdown | ModRichBodyFormat::Html => {
                                 irori_ui::rich_text::rich_text_keyed(key, body_text)
                             }
@@ -140,6 +145,7 @@ impl ModStoreSection {
                 }
                 ModDetailTab::Versions => {
                     let running = self.is_selected_running(cx);
+                    let game_installed = self.selected_game_info().is_some_and(|g| g.is_installed);
                     let any_busy = self.downloading_card_id.is_some();
                     let mut box_el = card_shell();
                     if loaded.nexus_auth_required_for_files && loaded.versions.is_empty() {
@@ -178,12 +184,9 @@ impl ModStoreSection {
                     } else {
                         let mut rows = v_flex().w_full();
                         for (ix, v) in loaded.versions.iter().enumerate() {
-                            let is_installing =
-                                detail.installing_version.as_deref() == Some(v.version.as_str());
+                            let is_installing = detail.installing_version == Some(ix);
                             let entry_clone = v.clone();
-                            let can_install = v.download_url.is_some()
-                                || v.file_id.is_some()
-                                || detail.card.provider == StoreModProviderKind::Thunderstore;
+                            let can_install = v.download_url.is_some() || v.file_id.is_some();
                             let mut meta_parts = Vec::new();
                             if let Some(d) = &v.published_at {
                                 meta_parts.push(d.clone());
@@ -268,13 +271,14 @@ impl ModStoreSection {
                                             .rounded_full()
                                             .icon(IconName::Download)
                                             .loading(is_installing)
-                                            .disabled(running || any_busy)
+                                            .disabled(!game_installed || running || any_busy)
                                             .label(t_args(
                                                 "manage.mod_store.detail.install_version",
                                                 &[("version", v.version.as_str())],
                                             ))
                                             .on_click(cx.listener(move |this, _, w, cx| {
                                                 this.install_detail_version(
+                                                    ix,
                                                     entry_clone.clone(),
                                                     w,
                                                     cx,
@@ -317,6 +321,7 @@ impl ModStoreSection {
                         let active = ix == detail.gallery_idx;
                         div()
                             .id(ElementId::Name(format!("mod-gal-thumb-{ix}").into()))
+                            .keyboard_focusable(cx)
                             .w_full()
                             .h(rems(9.5))
                             .rounded(radius)
@@ -358,7 +363,7 @@ impl ModStoreSection {
                         )
                         .into_any_element()
                 }
-                ModDetailTab::Configuration => self.render_config_editor(window, cx),
+                ModDetailTab::Configuration => unreachable!("handled before detail.load match"),
             },
         }
     }

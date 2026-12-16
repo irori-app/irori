@@ -829,7 +829,7 @@
   "manage.mod_store.no_description": "Brak opisu.",
   "manage.mod_store.no_games": "Nie znaleziono jeszcze zainstalowanych gier PC obsługujących mody. Zainstaluj grę, aby przeglądać i zarządzać jej modami.",
   "manage.mod_store.no_games_in_collection": "Brak gier PC obsługujących mody w tej kolekcji.",
-  "manage.mod_store.no_installed_mods": "Dla tej gry nie zainstalowano jeszcze żadnych modów. Przejrzyj kartę Katalog, aby pobrać mody jednym kliknięciem.",
+  "manage.mod_store.no_installed_mods": "Dla tej gry nie zainstalowano jeszcze żadnych modów. Przejrzyj kartę Odkrywaj, aby pobrać mody jednym kliknięciem.",
   "manage.mod_store.not_installed": "Nie zainstalowano",
   "manage.mod_store.pick_archive": "Wybierz archiwum moda (.zip, .7z, .rar)",
   "manage.mod_store.play_modded": "Graj z modami",

@@ -48,21 +48,36 @@ fn find_installed_nexus_version(list: &ModList, domain: &str, mod_id: u64) -> Op
     })
 }
 
-fn format_unix_date(ts: i64) -> Option<String> {
-    if ts <= 0 {
-        return None;
+fn natural_version_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    let mut ai = a.as_bytes();
+    let mut bi = b.as_bytes();
+    while let (Some(&ab), Some(&bb)) = (ai.first(), bi.first()) {
+        if ab.is_ascii_digit() && bb.is_ascii_digit() {
+            let alen = ai.iter().take_while(|c| c.is_ascii_digit()).count();
+            let blen = bi.iter().take_while(|c| c.is_ascii_digit()).count();
+            let anum = a
+                .get(a.len() - ai.len()..a.len() - ai.len() + alen)
+                .and_then(|s| s.parse::<u128>().ok());
+            let bnum = b
+                .get(b.len() - bi.len()..b.len() - bi.len() + blen)
+                .and_then(|s| s.parse::<u128>().ok());
+            match (anum, bnum) {
+                (Some(x), Some(y)) if x != y => return x.cmp(&y),
+                _ => {}
+            }
+            ai = ai.get(alen..).unwrap_or_default();
+            bi = bi.get(blen..).unwrap_or_default();
+        } else {
+            let ac = ab.to_ascii_lowercase();
+            let bc = bb.to_ascii_lowercase();
+            if ac != bc {
+                return ac.cmp(&bc);
+            }
+            ai = ai.get(1..).unwrap_or_default();
+            bi = bi.get(1..).unwrap_or_default();
+        }
     }
-    let z = ts.div_euclid(86_400) + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = y + i64::from(m <= 2);
-    Some(format!("{year:04}-{m:02}-{d:02}"))
+    ai.len().cmp(&bi.len()).then_with(|| a.cmp(b))
 }
 
 impl Backend {
@@ -100,10 +115,17 @@ impl Backend {
                 community.loader
             );
         }
+        if let Some((ver, url)) = &version_override {
+            thunderstore::validate_version(ver)?;
+            if !thunderstore::is_trusted_download_url(url) {
+                bail!("refusing untrusted Thunderstore download URL");
+            }
+        }
         let (_, game_dir) = self.mod_game_idle(id)?;
         let eco = self.thunderstore_ecosystem().await?;
         let lib = ModLibrary::for_game(id);
-        let list = lib.load()?;
+        let lib_load = lib.clone();
+        let list = self.spawn_blocking(move || lib_load.load()).await??;
         let wanted = format!("{namespace}-{name}").to_lowercase();
         let installed: HashSet<String> = list
             .mods
@@ -116,8 +138,15 @@ impl Backend {
             })
             .filter(|key| *key != wanted)
             .collect();
-        let mut packages =
-            thunderstore::resolve(thunderstore::BASE, namespace, name, &installed).await?;
+        let target_ver = version_override.as_ref().map(|(v, _)| v.as_str());
+        let mut packages = thunderstore::resolve_with_version(
+            thunderstore::BASE,
+            namespace,
+            name,
+            target_ver,
+            &installed,
+        )
+        .await?;
         if let Some((ver, url)) = version_override
             && let Some(target) = packages
                 .iter_mut()
@@ -129,11 +158,12 @@ impl Backend {
         let mut done = Vec::new();
         for package in packages {
             let full = package.full_name();
-            let staging = lib.staging()?;
+            let lib_stage = lib.clone();
+            let staging = self.spawn_blocking(move || lib_stage.staging()).await??;
             let archive = staging.path().join("package.zip");
             progress.done.store(0, Ordering::Relaxed);
             progress.total.store(0, Ordering::Relaxed);
-            irori_mods::download_to(
+            let dl_res = irori_mods::download_to(
                 &package.download_url,
                 &archive,
                 irori_mods::MAX_MOD_BYTES,
@@ -141,9 +171,18 @@ impl Backend {
                 &CancellationToken::new(),
             )
             .await
-            .with_context(|| format!("downloading {full}"))?;
+            .with_context(|| format!("downloading {full}"));
+            if let Err(e) = dl_res {
+                let _ = self.spawn_blocking(move || drop(staging)).await;
+                return Err(e);
+            }
             let unpacked = staging.path().join("unpacked");
-            irori_mods::archive::extract(&archive, &unpacked, &CancellationToken::new()).await?;
+            if let Err(e) =
+                irori_mods::archive::extract(&archive, &unpacked, &CancellationToken::new()).await
+            {
+                let _ = self.spawn_blocking(move || drop(staging)).await;
+                return Err(e);
+            }
             let lock = lock_for(id);
             let _guard = lock.lock().await;
             let (lib2, community, eco, game_dir) = (
@@ -175,6 +214,7 @@ impl Backend {
                 ..entry
             };
             self.spawn_blocking(move || -> Result<()> {
+                let _keep_staging_for_cleanup = staging;
                 let loader = eco.loader_package(&community, &full);
                 let icon = unpacked.join("icon.png");
                 layout::import(&unpacked, &tree, &game_dir, |rel| {
@@ -183,8 +223,10 @@ impl Backend {
                 let mut list = lib2.load()?;
                 let replaces = list.find_source(&entry.source).map(|m| m.id.clone());
                 let new = lib2.add(&mut list, &tree, entry, replaces.as_deref(), &app)?;
-                if icon.is_file() {
-                    let _ = std::fs::copy(&icon, lib2.mod_dir(&new)?.join("icon.png"));
+                if icon.is_file()
+                    && let Err(e) = std::fs::copy(&icon, lib2.mod_dir(&new)?.join("icon.png"))
+                {
+                    tracing::warn!("copying Thunderstore mod icon: {e:#}");
                 }
                 Ok(())
             })
@@ -207,7 +249,11 @@ impl Backend {
         id: &GameId,
         card: &StoreModCard,
     ) -> Result<StoreModDetail> {
-        let list = ModLibrary::for_game(id).load().unwrap_or_default();
+        let lib = ModLibrary::for_game(id);
+        let list = self
+            .spawn_blocking(move || lib.load().unwrap_or_default())
+            .await
+            .unwrap_or_default();
         match &card.action {
             StoreModAction::DirectThunderstore {
                 community,
@@ -369,12 +415,47 @@ impl Backend {
                     }
                     None => (gql_fut.await, None, None),
                 };
-                let gql = gql_res.unwrap_or_default();
-                let changelogs = changelogs_res.and_then(Result::ok).unwrap_or_default();
+                let files_ok = match files_res {
+                    Some(Ok(files)) => Some(files),
+                    Some(Err(e)) => {
+                        tracing::warn!("loading Nexus mod files for {domain}/{mod_id}: {e:#}");
+                        None
+                    }
+                    None => None,
+                };
+                let gql = match gql_res {
+                    Ok(g) => g,
+                    Err(e) => {
+                        if files_ok.is_none() {
+                            return Err(e);
+                        }
+                        tracing::warn!(
+                            "loading Nexus GraphQL details for {domain}/{mod_id}: {e:#}"
+                        );
+                        nexus::NexusModDetail::default()
+                    }
+                };
+                let changelogs = match changelogs_res {
+                    Some(Ok(cl)) => cl,
+                    Some(Err(e)) => {
+                        tracing::warn!("loading Nexus changelogs for {domain}/{mod_id}: {e:#}");
+                        Default::default()
+                    }
+                    None => Default::default(),
+                };
                 let mut versions = Vec::new();
                 let mut primary_size = None;
-                if let Some(Ok(files)) = files_res {
-                    for f in files.into_iter().filter(|f| f.is_current()).take(25) {
+                if let Some(files) = files_ok {
+                    let mut current: Vec<_> =
+                        files.into_iter().filter(|f| f.is_current()).collect();
+                    irori_core::util::sort_by(&mut current, |a, b| {
+                        let a_main = a.category.eq_ignore_ascii_case("MAIN");
+                        let b_main = b.category.eq_ignore_ascii_case("MAIN");
+                        b_main
+                            .cmp(&a_main)
+                            .then_with(|| b.uploaded.cmp(&a.uploaded))
+                    });
+                    for f in current.into_iter().take(25) {
                         if primary_size.is_none() && f.size_bytes > 0 {
                             primary_size = Some(f.size_bytes);
                         }
@@ -388,7 +469,7 @@ impl Backend {
                             file_name: Some(f.file_name),
                             file_id: Some(f.file_id),
                             size_bytes: (f.size_bytes > 0).then_some(f.size_bytes),
-                            published_at: format_unix_date(f.uploaded),
+                            published_at: gamebanana::format_unix_date(f.uploaded),
                             notes,
                             download_url: None,
                             category: (!f.category.is_empty()).then_some(f.category),
@@ -396,8 +477,12 @@ impl Backend {
                     }
                 }
                 let changelog_text = (!changelogs.is_empty()).then(|| {
+                    let mut entries: Vec<(&String, &Vec<String>)> = changelogs.iter().collect();
+                    irori_core::util::sort_by(&mut entries, |(a, _), (b, _)| {
+                        natural_version_cmp(b, a)
+                    });
                     let mut out = String::new();
-                    for (ver, lines) in changelogs.iter().rev().take(12) {
+                    for (ver, lines) in entries.into_iter().take(12) {
                         out.push_str(&format!("### {ver}\n"));
                         for line in lines {
                             out.push_str(&format!("- {line}\n"));
@@ -439,7 +524,7 @@ impl Backend {
                 Ok(StoreModDetail {
                     body,
                     body_format: RichBodyFormat::BbCode,
-                    gallery_urls: Vec::new(),
+                    gallery_urls: gql.picture_url.into_iter().collect(),
                     categories,
                     dependencies,
                     versions,
@@ -499,10 +584,11 @@ impl Backend {
                     .find(|c| c.id.eq_ignore_ascii_case(community))
                     .cloned()
                     .with_context(|| format!("unknown Thunderstore community '{community}'"))?;
-                let version_override = entry
+                let url = entry
                     .download_url
                     .as_ref()
-                    .map(|url| (entry.version.clone(), url.clone()));
+                    .context("this Thunderstore version has no downloadable package URL")?;
+                let version_override = Some((entry.version.clone(), url.clone()));
                 let names = self
                     .install_thunderstore_with_override(
                         id,
@@ -552,7 +638,9 @@ impl Backend {
                 mod_id,
                 files_url,
             } => {
-                let _ = self.handle_nxm_links().await;
+                if let Err(e) = self.handle_nxm_links().await {
+                    tracing::warn!("registering nxm:// link handler: {e:#}");
+                }
                 self.watch_nexus_browser_download(id, domain, *mod_id, &card.name)
                     .await;
                 let url = match entry.file_id {
@@ -606,31 +694,25 @@ fn build_store_card_from_installed(
             },
         ),
         ModSource::GameBanana {
-            game_id,
-            mod_id,
-            file_id,
+            game_id, mod_id, ..
         } => (
             format!("gb:{mod_id}"),
             irori_mods::ModProviderKind::GameBanana,
             StoreModAction::DirectGameBanana {
                 game_id: *game_id,
                 mod_id: *mod_id,
-                file_id: (*file_id > 0).then_some(*file_id),
+                file_id: None,
                 file_name: None,
                 download_url: None,
             },
         ),
-        ModSource::Nexus {
-            domain,
-            mod_id,
-            file_id,
-        } => {
+        ModSource::Nexus { domain, mod_id, .. } => {
             let files_url = format!("https://www.nexusmods.com/{domain}/mods/{mod_id}?tab=files");
             let action = if is_nexus_premium {
                 StoreModAction::DirectNexus {
                     domain: domain.clone(),
                     mod_id: *mod_id,
-                    file_id: (*file_id > 0).then_some(*file_id),
+                    file_id: None,
                 }
             } else {
                 StoreModAction::NexusBrowser {
@@ -680,96 +762,4 @@ fn build_store_card_from_installed(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn installed_entries_map_to_detail_cards_by_provider_and_skip_archives() {
-        let ts = new_entry(
-            "BepInExPack".into(),
-            Some("5.4.2100".into()),
-            ModSource::Thunderstore {
-                community: "20-minutes-till-dawn".into(),
-                namespace: "BepInEx".into(),
-                name: "BepInExPack".into(),
-            },
-        );
-        let ts_card = build_store_card_from_installed(&ts, false).unwrap();
-        assert_eq!(ts_card.provider, irori_mods::ModProviderKind::Thunderstore);
-        assert_eq!(ts_card.installed_mod_id.as_deref(), Some(ts.id.as_str()));
-        assert!(matches!(
-            ts_card.action,
-            StoreModAction::DirectThunderstore { ref community, .. }
-                if community == "20-minutes-till-dawn"
-        ));
-
-        let nexus = new_entry(
-            "SkyUI".into(),
-            Some("5.2".into()),
-            ModSource::Nexus {
-                domain: "skyrimspecialedition".into(),
-                mod_id: 12604,
-                file_id: 35407,
-            },
-        );
-        let free_card = build_store_card_from_installed(&nexus, false).unwrap();
-        assert!(matches!(
-            free_card.action,
-            StoreModAction::NexusBrowser { mod_id: 12604, .. }
-        ));
-        let prem_card = build_store_card_from_installed(&nexus, true).unwrap();
-        assert!(matches!(
-            prem_card.action,
-            StoreModAction::DirectNexus {
-                mod_id: 12604,
-                file_id: Some(35407),
-                ..
-            }
-        ));
-
-        let local = new_entry(
-            "ManualZip".into(),
-            None,
-            ModSource::Archive {
-                file_name: "manual.zip".into(),
-            },
-        );
-        assert!(build_store_card_from_installed(&local, true).is_none());
-    }
-
-    #[test]
-    fn installed_dependency_version_lookups_and_dates() {
-        let mut list = ModList::default();
-        list.mods.push(new_entry(
-            "BepInExPack".into(),
-            Some("5.4.2100".into()),
-            ModSource::Thunderstore {
-                community: "20-minutes-till-dawn".into(),
-                namespace: "BepInEx".into(),
-                name: "BepInExPack".into(),
-            },
-        ));
-        list.mods.push(new_entry(
-            "Address Library".into(),
-            Some("11.0".into()),
-            ModSource::Nexus {
-                domain: "skyrimspecialedition".into(),
-                mod_id: 32444,
-                file_id: 1,
-            },
-        ));
-        assert_eq!(
-            find_installed_ts_version(&list, "bepinex", "bepinexpack").as_deref(),
-            Some("5.4.2100")
-        );
-        assert_eq!(
-            find_installed_nexus_version(&list, "skyrimspecialedition", 32444).as_deref(),
-            Some("11.0")
-        );
-        assert_eq!(format_unix_date(0), None);
-        assert_eq!(
-            format_unix_date(1_700_000_000).as_deref(),
-            Some("2023-11-14")
-        );
-    }
-}
+mod tests;

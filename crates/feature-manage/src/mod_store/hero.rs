@@ -1,11 +1,9 @@
 //! Selected-game Hero Banner and Missing Loader Banner for `Stores > Mods`.
 //!
-//! - Full Hero (`Explore` tab): `game.hero_art()` / `wide_cover_art()` backdrop
-//!   with directional scrim, `art_cover`, version, active/available mod counts,
-//!   integrated ready-loader badge, `Play modded`, `Play vanilla`, and quick
-//!   `Profile` switcher.
-//! - Compact bar (`Installed` / `Config` tabs): slim 1-row contextual header so
-//!   installed lists and config forms keep maximum vertical space.
+//! Renders the selected game's `hero_art()` / `wide_cover_art()` backdrop with
+//! directional scrims, cover art, version, active/available mod counts,
+//! ready-loader badge, `Play modded`, `Play vanilla`, and quick `Profile`
+//! switcher across the Explore, Installed, and Config tabs.
 
 use std::sync::Arc;
 
@@ -185,10 +183,8 @@ impl ModStoreSection {
                         .icon(Icon::new(IconName::Plus))
                         .on_click(move |_, w, cx| {
                             let _ = sec_new.update(cx, |this, cx| {
-                                this.sub_view = super::ModStoreSubView::Installed;
-                                this.detail_page = None;
+                                this.select_sub_view(super::ModStoreSubView::Installed, w, cx);
                                 this.show_new_profile = true;
-                                this.load_installed(w, cx);
                                 cx.notify();
                             });
                         }),
@@ -439,6 +435,9 @@ impl ModStoreSection {
         &self,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        if !self.selected_game_info().is_some_and(|g| g.is_installed) {
+            return None;
+        }
         let loader_card = self.missing_loader_card()?;
         let running = self.is_selected_running(cx);
         let busy = self.downloading_card_id.is_some();

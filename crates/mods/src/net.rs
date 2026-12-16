@@ -78,3 +78,35 @@ pub async fn download_to(
 
 /// Largest mod archive Irori downloads (some texture packs pass 10 GB).
 pub const MAX_MOD_BYTES: u64 = 64 * 1024 * 1024 * 1024;
+
+/// Largest API JSON payload read into memory (4 MiB).
+pub(crate) const MAX_API_BYTES: usize = 4 << 20;
+
+/// Read and deserialize a bounded JSON response body, aborting as soon as the
+/// advertised `Content-Length` or streamed bytes exceed `max_bytes`.
+pub(crate) async fn read_json_bounded<T: serde::de::DeserializeOwned>(
+    response: reqwest::Response,
+    max_bytes: usize,
+    label: &str,
+) -> Result<T> {
+    if let Some(len) = response.content_length()
+        && len > max_bytes as u64
+    {
+        bail!("{label} response exceeded size limit");
+    }
+    let cap = response
+        .content_length()
+        .and_then(|l| usize::try_from(l).ok())
+        .map_or(0, |l| l.min(max_bytes));
+    let mut buf = Vec::with_capacity(cap);
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk
+            .map_err(|e| anyhow::anyhow!("reading {label} response failed: {}", e.without_url()))?;
+        if buf.len().saturating_add(chunk.len()) > max_bytes {
+            bail!("{label} response exceeded size limit");
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&buf).with_context(|| format!("{label}'s answer was not understood"))
+}

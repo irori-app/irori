@@ -28,17 +28,18 @@ use gpui_kit::component::input::{EditorState, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString, Styled as _, Subscription,
-    Task, UniformListScrollHandle, Window, div,
+    AnyElement, App, AppContext as _, Context, Entity, ExternalPaths, FocusHandle,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
+    Styled as _, Subscription, Task, UniformListScrollHandle, Window, div,
 };
 use irori_core::{Event, GameId, GameInfo};
 use irori_services::{
     ModConfigDocument, ModConfigFileSummary, ModProgress, ModStoreAction, ModStoreCard,
     ModStoreSearchPage, ModsView, StoreInstallOutcome, StoreModProviderKind, StoreModSort,
-    StoreModSource, StoreModUpdateInfo, StoreNexusUser,
+    StoreModUpdateInfo, StoreNexusUser,
 };
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
+use irori_ui::focus_zones::{ZoneSlot, register_zone};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models, run};
 use scope::GameScope;
@@ -122,6 +123,7 @@ pub(crate) struct ModStoreSection {
     installed_gen: u64,
     pub(super) configs_gen: u64,
     user_picked_game: bool,
+    focus_handle: FocusHandle,
     _search_debounce: Option<Task<()>>,
     _events: Task<()>,
     _subs: Vec<Subscription>,
@@ -191,11 +193,13 @@ impl ModStoreSection {
                         let q = state.read(cx).value().to_string();
                         if q != this.query {
                             this.query = q;
+                            this.selected_category = None;
                             this.schedule_search(w, cx);
                         }
                     }
                     InputEvent::PressEnter { .. } => {
                         this.query = state.read(cx).value().to_string();
+                        this.selected_category = None;
                         this.load_catalog(1, false, w, cx);
                     }
                     _ => {}
@@ -238,12 +242,17 @@ impl ModStoreSection {
                 match rx.recv().await {
                     Ok(Event::ModsChanged(changed)) => {
                         let _ = this.update_in(cx, |this, w, cx| {
+                            this.game_update_counts.remove(&changed);
                             this.sync_game_mod_counts(w, cx);
                             if this.selected_game.as_ref() == Some(&changed) {
                                 this.waiting_nxm = None;
                                 this.nexus_download_progress = None;
                                 this.load_installed(w, cx);
-                                if this.sub_view == ModStoreSubView::Config {
+                                if matches!(
+                                    this.sub_view,
+                                    ModStoreSubView::Config | ModStoreSubView::Installed
+                                ) || this.detail_page.is_some()
+                                {
                                     this.load_configs(w, cx);
                                 } else {
                                     this.clear_config_state();
@@ -311,6 +320,7 @@ impl ModStoreSection {
             installed_gen: 0,
             configs_gen: 0,
             user_picked_game,
+            focus_handle: cx.focus_handle(),
             _search_debounce: None,
             _events: events,
             _subs: subs,
@@ -355,11 +365,16 @@ impl ModStoreSection {
             self.sync_game_mod_counts(window, cx);
         }
         if self.selected_game.as_ref() == Some(&id) && !matches!(self.catalog, CatalogLoad::Idle) {
+            if self.detail_page.take().is_some() {
+                cx.notify();
+            }
             return;
         }
         self.selected_game = Some(id.clone());
         self.detail_page = None;
         self.selected_category = None;
+        self.mods_view = None;
+        self._search_debounce = None;
         let ws_open = self.sub_view == ModStoreSubView::Workshop;
         if ws_open && !backend(cx).supports_steam_workshop(&id, false) {
             self.sub_view = ModStoreSubView::Catalog;
@@ -379,7 +394,10 @@ impl ModStoreSection {
         self.expanded_mod_files.clear();
         self.clear_config_state();
         self.load_installed(window, cx);
-        if self.sub_view == ModStoreSubView::Config {
+        if matches!(
+            self.sub_view,
+            ModStoreSubView::Config | ModStoreSubView::Installed
+        ) {
             self.load_configs(window, cx);
         }
         if self.sub_view == ModStoreSubView::Catalog {
@@ -502,76 +520,34 @@ impl ModStoreSection {
         .detach();
     }
 
-    fn sync_catalog_installed_state(&mut self) {
-        let Some(view) = &self.mods_view else {
-            return;
-        };
-        let CatalogLoad::Ready(page) = &mut self.catalog else {
-            return;
-        };
-        for card in &mut page.cards {
-            let src = match &card.action {
-                ModStoreAction::DirectThunderstore {
-                    community,
-                    namespace,
-                    name,
-                    ..
-                } => StoreModSource::Thunderstore {
-                    community: community.clone(),
-                    namespace: namespace.clone(),
-                    name: name.clone(),
-                },
-                ModStoreAction::DirectGameBanana {
-                    game_id, mod_id, ..
-                } => StoreModSource::GameBanana {
-                    game_id: *game_id,
-                    mod_id: *mod_id,
-                    file_id: 0,
-                },
-                ModStoreAction::DirectNexus { domain, mod_id, .. }
-                | ModStoreAction::NexusBrowser { domain, mod_id, .. } => StoreModSource::Nexus {
-                    domain: domain.clone(),
-                    mod_id: *mod_id,
-                    file_id: 0,
-                },
-                ModStoreAction::SteamWorkshopSubscribe {
-                    app_id,
-                    published_file_id,
-                } => StoreModSource::SteamWorkshop {
-                    app_id: *app_id,
-                    published_file_id: *published_file_id,
-                },
-            };
-            let found = view.list.find_source(&src);
-            card.installed_mod_id = found.map(|m| m.id.clone());
-            card.installed_version = found.and_then(|m| m.version.clone());
-            if found.is_none() {
-                card.has_update = false;
-            }
-        }
-    }
-
     pub(super) fn load_installed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.installed_gen = self.installed_gen.wrapping_add(1);
         let generation = self.installed_gen;
         let Some(id) = self.selected_game.clone() else {
             self.mods_view = None;
+            self.sync_catalog_installed_state();
+            self.sync_detail_installed_state();
             return;
         };
         let b = backend(cx).clone();
         let task = run(cx, async move { b.mods(&id).await });
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(view) = task.await {
-                let _ = this.update_in(cx, |this, _, cx| {
-                    if this.installed_gen != generation {
-                        return;
+            let res = task.await;
+            let _ = this.update_in(cx, |this, _, cx| {
+                if this.installed_gen != generation {
+                    return;
+                }
+                match res {
+                    Ok(view) => this.mods_view = Some(view),
+                    Err(e) => {
+                        tracing::warn!("loading installed mods: {e:#}");
+                        this.mods_view = None;
                     }
-                    this.mods_view = Some(view);
-                    this.sync_catalog_installed_state();
-                    this.sync_detail_installed_state();
-                    cx.notify();
-                });
-            }
+                }
+                this.sync_catalog_installed_state();
+                this.sync_detail_installed_state();
+                cx.notify();
+            });
         })
         .detach();
     }
@@ -680,6 +656,7 @@ impl ModStoreSection {
 
 impl Render for ModStoreSection {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        register_zone(ZoneSlot::Content, &self.focus_handle, window, cx);
         let running = self.is_selected_running(cx);
         let rem_px: f32 = window.rem_size().into();
         let vis_w_px: f32 = irori_ui::style::visible_size(window).width.into();
@@ -773,6 +750,7 @@ impl Render for ModStoreSection {
         h_flex()
             .image_cache(self.images.clone())
             .id("mod-store-root")
+            .track_focus(&self.focus_handle)
             .size_full()
             .min_h_0()
             .items_stretch()

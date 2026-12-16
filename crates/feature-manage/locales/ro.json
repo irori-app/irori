@@ -829,7 +829,7 @@
   "manage.mod_store.no_description": "Nicio descriere furnizată.",
   "manage.mod_store.no_games": "Nu au fost găsite încă jocuri PC instalate care suportă moduri. Instalează un joc pentru a răsfoi și gestiona modurile sale.",
   "manage.mod_store.no_games_in_collection": "Nu există jocuri PC compatibile cu moduri în această colecție.",
-  "manage.mod_store.no_installed_mods": "Nu există încă moduri instalate pentru acest joc. Răsfoiește fila Catalog pentru a descărca moduri cu 1 clic.",
+  "manage.mod_store.no_installed_mods": "Nu există încă moduri instalate pentru acest joc. Răsfoiește fila Explorează pentru a descărca moduri cu 1 clic.",
   "manage.mod_store.not_installed": "Neinstalat",
   "manage.mod_store.pick_archive": "Alege o arhivă de mod (.zip, .7z, .rar)",
   "manage.mod_store.play_modded": "Joacă cu moduri",

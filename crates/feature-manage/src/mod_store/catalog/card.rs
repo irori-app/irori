@@ -15,11 +15,11 @@ use gpui_kit::{
 use irori_services::{ModStoreAction, ModStoreCard, format_compact_count};
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::surface::hairline_color;
 
 use crate::common::card;
 
-use super::super::detail_page::ModDetailTab;
 use super::super::{ModStoreSection, ui};
 
 /// Uniform height for every compact catalog grid card (`uniform_list`).
@@ -127,6 +127,7 @@ impl ModStoreSection {
 
         card(cx)
             .id(ElementId::Name(format!("mod-card-{ix}").into()))
+            .keyboard_focusable(cx)
             .w_full()
             .h(rems(MOD_CARD_HEIGHT_REM))
             .min_w_0()
@@ -135,7 +136,7 @@ impl ModStoreSection {
             .cursor_pointer()
             .hover(move |s| s.border_color(primary.opacity(0.55)))
             .on_click(cx.listener(move |this, _, w, cx| {
-                this.open_detail_page(card_for_detail.clone(), ModDetailTab::Overview, w, cx);
+                this.open_detail_page(card_for_detail.clone(), w, cx);
             }))
             .child(
                 h_flex()
@@ -322,6 +323,7 @@ impl ModStoreSection {
 
         h_flex()
             .id(ElementId::Name(format!("mod-list-row-{ix}").into()))
+            .keyboard_focusable(cx)
             .w_full()
             .h(rems(MOD_LIST_ROW_HEIGHT_REM))
             .min_w_0()
@@ -337,7 +339,7 @@ impl ModStoreSection {
             .cursor_pointer()
             .hover(move |s| s.border_color(primary.opacity(0.55)))
             .on_click(cx.listener(move |this, _, w, cx| {
-                this.open_detail_page(card_for_detail.clone(), ModDetailTab::Overview, w, cx);
+                this.open_detail_page(card_for_detail.clone(), w, cx);
             }))
             .child(
                 h_flex()
@@ -382,6 +384,7 @@ impl ModStoreSection {
                                     .min_w_0()
                                     .child(
                                         div()
+                                            .min_w_0()
                                             .text_sm()
                                             .font_semibold()
                                             .text_color(fg)
@@ -438,7 +441,7 @@ impl ModStoreSection {
     }
 }
 
-pub(crate) fn is_loader_card(card: &ModStoreCard) -> bool {
+pub(in super::super) fn is_loader_card(card: &ModStoreCard) -> bool {
     let lower = card.name.to_ascii_lowercase();
     lower.contains("bepinexpack") || lower == "melonloader"
 }

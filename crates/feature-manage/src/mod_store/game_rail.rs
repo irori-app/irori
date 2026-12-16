@@ -22,7 +22,7 @@ use gpui_kit::{
 use irori_core::GameInfo;
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::surface::{hairline_color, hairline_strong, hover_wash};
 use irori_ui::{backend, run};
 
@@ -332,8 +332,8 @@ impl ModStoreSection {
             row_count,
             cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
                 range
-                    .map(|ix| {
-                        let (game, mod_count) = &rows[ix];
+                    .filter_map(|ix| {
+                        let (game, mod_count) = rows.get(ix)?;
                         let gid = game.id();
                         let selected = this.selected_game.as_ref() == Some(&gid);
                         let cover = game
@@ -379,125 +379,142 @@ impl ModStoreSection {
                         let has_sub =
                             sub_mods.is_some() || sub_updates.is_some() || version_sub.is_some();
 
-                        div()
-                            .w_full()
-                            .h(rems(3.45))
-                            .px_2()
-                            .py_0p5()
-                            .child(
-                                h_flex()
-                                    .id(ElementId::Name(format!("mod-rail-game-{ix}").into()))
-                                    .size_full()
-                                    .items_center()
-                                    .gap_2()
-                                    .px_2()
-                                    .rounded(radius)
-                                    .border_1()
-                                    .cursor_pointer()
-                                    .when(selected, |el| {
-                                        el.bg(primary.opacity(0.14))
-                                            .border_color(primary.opacity(0.55))
-                                    })
-                                    .when(!selected, |el| {
-                                        el.border_color(gpui_kit::transparent_black())
-                                            .hover(move |s| s.bg(hover))
-                                    })
-                                    .on_click(cx.listener(move |this, _, w, cx| {
-                                        this.select_game(gid.clone(), w, cx);
-                                    }))
-                                    .child(
-                                        div()
-                                            .w(rems(1.8))
-                                            .h(rems(2.35))
-                                            .flex_shrink_0()
-                                            .rounded(rems(0.28))
-                                            .overflow_hidden()
-                                            .bg(muted_bg)
-                                            .border_1()
-                                            .border_color(hairline)
-                                            .child(match cover {
-                                                Some(img) => img
-                                                    .size_full()
-                                                    .object_fit(ObjectFit::Cover)
-                                                    .into_any_element(),
-                                                None => div()
-                                                    .size_full()
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .text_color(muted)
-                                                    .child(Icon::new(IconName::Gamepad2).xsmall())
-                                                    .into_any_element(),
-                                            }),
-                                    )
-                                    .child(
-                                        v_flex()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .gap_0p5()
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .when(selected, |el| {
-                                                        el.font_semibold().text_color(active_fg)
-                                                    })
-                                                    .when(!selected, |el| {
-                                                        el.font_medium().text_color(fg)
-                                                    })
-                                                    .truncate()
-                                                    .child(title),
-                                            )
-                                            .when(has_sub, |col| {
-                                                col.child(
-                                                    h_flex()
-                                                        .items_center()
-                                                        .gap_1()
-                                                        .min_w_0()
-                                                        .text_xs()
-                                                        .text_color(muted)
-                                                        .when_some(sub_mods, |r, s| {
-                                                            r.child(div().truncate().child(s))
-                                                        })
-                                                        .when_some(sub_updates, |r, u| {
-                                                            r.child(
-                                                                div()
-                                                                    .font_semibold()
-                                                                    .text_color(warning_fg)
-                                                                    .truncate()
-                                                                    .child(u),
-                                                            )
-                                                        })
-                                                        .when(
-                                                            update_count == 0
-                                                                && version_sub.is_some(),
-                                                            |r| {
-                                                                r.when_some(version_sub, |r, v| {
-                                                                    r.child(
-                                                                        div().truncate().child(v),
-                                                                    )
-                                                                })
-                                                            },
-                                                        ),
-                                                )
-                                            }),
-                                    )
-                                    .when(mod_count > 0, |row| {
-                                        row.child(
+                        Some(
+                            div()
+                                .w_full()
+                                .h(rems(3.45))
+                                .px_2()
+                                .py_0p5()
+                                .child(
+                                    h_flex()
+                                        .id(ElementId::Name(format!("mod-rail-game-{ix}").into()))
+                                        .keyboard_focusable(cx)
+                                        .size_full()
+                                        .items_center()
+                                        .gap_2()
+                                        .px_2()
+                                        .rounded(radius)
+                                        .border_1()
+                                        .cursor_pointer()
+                                        .when(selected, |el| {
+                                            el.bg(primary.opacity(0.14))
+                                                .border_color(primary.opacity(0.55))
+                                        })
+                                        .when(!selected, |el| {
+                                            el.border_color(gpui_kit::transparent_black())
+                                                .hover(move |s| s.bg(hover))
+                                        })
+                                        .on_click(cx.listener(move |this, _, w, cx| {
+                                            this.select_game(gid.clone(), w, cx);
+                                        }))
+                                        .child(
                                             div()
+                                                .w(rems(1.8))
+                                                .h(rems(2.35))
                                                 .flex_shrink_0()
-                                                .px_1p5()
-                                                .py_0p5()
-                                                .rounded_full()
-                                                .bg(badge_bg)
-                                                .font_family(mono.clone())
-                                                .text_xs()
-                                                .font_semibold()
-                                                .text_color(active_fg)
-                                                .child(mod_count.to_string()),
+                                                .rounded(rems(0.28))
+                                                .overflow_hidden()
+                                                .bg(muted_bg)
+                                                .border_1()
+                                                .border_color(hairline)
+                                                .child(match cover {
+                                                    Some(img) => img
+                                                        .size_full()
+                                                        .object_fit(ObjectFit::Cover)
+                                                        .into_any_element(),
+                                                    None => div()
+                                                        .size_full()
+                                                        .flex()
+                                                        .items_center()
+                                                        .justify_center()
+                                                        .text_color(muted)
+                                                        .child(
+                                                            Icon::new(IconName::Gamepad2).xsmall(),
+                                                        )
+                                                        .into_any_element(),
+                                                }),
                                         )
-                                    }),
-                            )
-                            .into_any_element()
+                                        .child(
+                                            v_flex()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .gap_0p5()
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .when(selected, |el| {
+                                                            el.font_semibold().text_color(active_fg)
+                                                        })
+                                                        .when(!selected, |el| {
+                                                            el.font_medium().text_color(fg)
+                                                        })
+                                                        .truncate()
+                                                        .child(title),
+                                                )
+                                                .when(has_sub, |col| {
+                                                    col.child(
+                                                        h_flex()
+                                                            .items_center()
+                                                            .gap_1()
+                                                            .min_w_0()
+                                                            .text_xs()
+                                                            .text_color(muted)
+                                                            .when_some(sub_mods, |r, s| {
+                                                                r.child(
+                                                                    div()
+                                                                        .min_w_0()
+                                                                        .truncate()
+                                                                        .child(s),
+                                                                )
+                                                            })
+                                                            .when_some(sub_updates, |r, u| {
+                                                                r.child(
+                                                                    div()
+                                                                        .min_w_0()
+                                                                        .font_semibold()
+                                                                        .text_color(warning_fg)
+                                                                        .truncate()
+                                                                        .child(u),
+                                                                )
+                                                            })
+                                                            .when(
+                                                                update_count == 0
+                                                                    && version_sub.is_some(),
+                                                                |r| {
+                                                                    r.when_some(
+                                                                        version_sub,
+                                                                        |r, v| {
+                                                                            r.child(
+                                                                                div()
+                                                                                    .min_w_0()
+                                                                                    .truncate()
+                                                                                    .child(v),
+                                                                            )
+                                                                        },
+                                                                    )
+                                                                },
+                                                            ),
+                                                    )
+                                                }),
+                                        )
+                                        .when(mod_count > 0, |row| {
+                                            row.child(
+                                                div()
+                                                    .flex_shrink_0()
+                                                    .px_1p5()
+                                                    .py_0p5()
+                                                    .rounded_full()
+                                                    .bg(badge_bg)
+                                                    .font_family(mono.clone())
+                                                    .text_xs()
+                                                    .font_semibold()
+                                                    .text_color(active_fg)
+                                                    .child(mod_count.to_string()),
+                                            )
+                                        }),
+                                )
+                                .into_any_element(),
+                        )
                     })
                     .collect()
             }),

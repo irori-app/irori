@@ -4,7 +4,7 @@
 use anyhow::{Context as _, Result};
 use serde_json::Value;
 
-use super::{get_json, is_trusted_download_url};
+use super::{get_json, is_trusted_download_url, validate_segment, validate_version};
 
 /// One version of a Thunderstore package.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -153,12 +153,13 @@ pub(crate) fn parse_package_detail(body: &Value, community: Option<&str>) -> Opt
 }
 
 fn parse_markdown_doc(v: &Value) -> Option<String> {
-    v.get("markdown")
-        .or_else(|| v.get("html"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
+    ["markdown", "html"].into_iter().find_map(|k| {
+        v.get(k)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    })
 }
 
 fn parse_cyberstorm_versions(
@@ -179,21 +180,26 @@ fn parse_cyberstorm_versions(
             .get("version_number")
             .and_then(Value::as_str)
             .map(str::trim)
-            .filter(|s| !s.is_empty())
+            .filter(|s| validate_version(s).is_ok())
         else {
             continue;
         };
-        let dl = item
-            .get("download_url")
-            .and_then(Value::as_str)
-            .filter(|u| is_trusted_download_url(u))
-            .map(str::to_string)
-            .unwrap_or_else(|| {
-                format!(
+        let dl = match item.get("download_url").and_then(Value::as_str) {
+            Some(explicit) if !explicit.trim().is_empty() => {
+                let u = explicit.trim();
+                is_trusted_download_url(u).then(|| u.to_string())
+            }
+            _ => {
+                let candidate = format!(
                     "{}/package/download/{namespace}/{name}/{ver}/",
                     base.trim_end_matches('/')
-                )
-            });
+                );
+                is_trusted_download_url(&candidate).then_some(candidate)
+            }
+        };
+        let Some(dl) = dl else {
+            continue;
+        };
         out.push(PackageVersion {
             version: ver.to_string(),
             download_url: dl,
@@ -215,13 +221,15 @@ pub async fn package_detail(
     namespace: &str,
     name: &str,
 ) -> Result<PackageDetail> {
+    validate_segment(namespace, "namespace")?;
+    validate_segment(name, "name")?;
     let base = base.trim_end_matches('/');
     let pkg_url = format!("{base}/api/experimental/package/{namespace}/{name}/");
     let body: Value = get_json(&pkg_url).await?;
     let mut detail = parse_package_detail(&body, community)
         .context("Thunderstore's package details were not understood")?;
 
-    if !detail.version.is_empty() {
+    if validate_version(&detail.version).is_ok() {
         let readme_url = format!(
             "{base}/api/cyberstorm/package/{namespace}/{name}/v/{}/readme/",
             detail.version
@@ -326,5 +334,44 @@ mod tests {
             detail.website_url.as_deref(),
             Some("https://github.com/example/betterui")
         );
+    }
+
+    #[test]
+    fn parse_markdown_doc_falls_back_to_html_when_markdown_null_or_empty() {
+        let null_md = serde_json::json!({ "markdown": null, "html": "<p>Fallback</p>" });
+        assert_eq!(
+            parse_markdown_doc(&null_md).as_deref(),
+            Some("<p>Fallback</p>")
+        );
+
+        let empty_md = serde_json::json!({ "markdown": "   ", "html": "<p>HTML body</p>" });
+        assert_eq!(
+            parse_markdown_doc(&empty_md).as_deref(),
+            Some("<p>HTML body</p>")
+        );
+
+        let present = serde_json::json!({ "markdown": "# Real", "html": "<p>Ignored</p>" });
+        assert_eq!(parse_markdown_doc(&present).as_deref(), Some("# Real"));
+    }
+
+    #[test]
+    fn parse_cyberstorm_versions_rejects_traversal_and_untrusted_urls() {
+        let body = serde_json::json!([
+            {
+                "version_number": "../1.0.0",
+                "download_url": "https://thunderstore.io/package/download/a/b/1.0.0/"
+            },
+            {
+                "version_number": "1.0.0",
+                "download_url": "https://evil.example/payload.zip"
+            },
+            {
+                "version_number": "1.1.0",
+                "download_url": "https://thunderstore.io/package/download/a/b/1.1.0/"
+            }
+        ]);
+        let versions = parse_cyberstorm_versions(&body, "a", "b", "https://thunderstore.io");
+        assert_eq!(versions.len(), 1);
+        assert_eq!(versions[0].version, "1.1.0");
     }
 }

@@ -183,9 +183,8 @@ pub async fn fetch_detail_graphql(
         429 => bail!("Nexus Mods' hourly limit is reached; try again later"),
         _ => bail!("Nexus Mods answered {status}"),
     }
-    let v: Value = response.json().await.map_err(|e| {
-        anyhow::anyhow!("Nexus Mods' answer was not understood: {}", e.without_url())
-    })?;
+    let v: Value =
+        crate::net::read_json_bounded(response, crate::net::MAX_API_BYTES, "Nexus Mods").await?;
     parse_detail_graphql(&v)
 }
 
