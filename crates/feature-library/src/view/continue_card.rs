@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 use irori_core::GameInfo;
 use irori_ui::components::{
-    ArtImage, art_image, art_img, art_loading, art_missing, physical_width,
+    ArtImage, art_image_cover, art_img, art_loading, art_missing, physical_width,
 };
 use irori_ui::i18n::t_args;
 use irori_ui::style::{KeyboardFocusable as _, art_tint};
@@ -26,6 +26,16 @@ use crate::commands::{self, GameCommand};
 
 /// Height of the logo art on a "Continue playing" card, in rem.
 const CARD_LOGO_REM: f32 = 2.75;
+/// Maximum layout width of a "Continue playing" card logo, in rem.
+const CARD_LOGO_MAX_REM: f32 = 16.0;
+
+/// Physical decode target width (in rem) for a card logo whose layout max width
+/// is `logo_max_rem`. Requests 1.5x supersampling on narrow cards (clamped to
+/// [`CARD_LOGO_MAX_REM`]) so fine lettering avoids collapsing into the `160 px`
+/// bucket while staying within 2x bilinear minification.
+fn logo_decode_width_rem(logo_max_rem: f32) -> f32 {
+    (logo_max_rem * 1.5).min(CARD_LOGO_MAX_REM)
+}
 
 impl LibraryView {
     /// A landscape "Continue playing" card with one-click Play, sized
@@ -53,19 +63,26 @@ impl LibraryView {
         let width = rems(width_rem);
         let height = rems(height_rem);
         let image = match game.hero_art() {
-            Some(url) => art_image(url, physical_width(width, window), false, cx),
+            Some(url) => art_image_cover(
+                url,
+                physical_width(width, window),
+                physical_width(height, window),
+                false,
+                cx,
+            ),
             None => ArtImage::Missing,
         };
         // Store logos are drawn for dark backgrounds (often white lettering);
         // the card's fade is the theme's background, so light themes show
         // the title as text, as the game page does.
-        let logo_max_rem = (width_rem * 0.55).min(16.0);
+        let logo_max_rem = (width_rem * 0.55).min(CARD_LOGO_MAX_REM);
+        let logo_decode_rem = logo_decode_width_rem(logo_max_rem);
         let logo = game
             .art_logo
             .clone()
             .filter(|l| !l.is_empty() && cx.theme().mode.is_dark())
             .and_then(|url| {
-                let px = physical_width(rems(logo_max_rem), window);
+                let px = physical_width(rems(logo_decode_rem), window);
                 art_img(&url, px, true, cx)
             });
         // Hovered cards glow softly in their art's colour.
@@ -345,5 +362,24 @@ impl LibraryView {
             )
             .child(irori_ui::style::caption(title, cx))
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn narrow_card_logo_decode_width_supersamples_without_exceeding_max() {
+        // Default 1440px window secondary card (~13.11 rem): layout max is 7.21 rem
+        // (~130 px), decode target lifts to 10.8 rem (~195 px -> 240 bucket).
+        let narrow_max = (13.11_f32 * 0.55).min(CARD_LOGO_MAX_REM);
+        let narrow_decode = logo_decode_width_rem(narrow_max);
+        assert!(narrow_decode > 10.5 && narrow_decode < 11.0);
+        assert!(narrow_decode / narrow_max <= 1.5 + f32::EPSILON);
+
+        // Wide cards cap cleanly at CARD_LOGO_MAX_REM (16.0 rem).
+        assert_eq!(logo_decode_width_rem(14.0), CARD_LOGO_MAX_REM);
+        assert_eq!(logo_decode_width_rem(CARD_LOGO_MAX_REM), CARD_LOGO_MAX_REM);
     }
 }

@@ -10,7 +10,7 @@ use gpui_kit::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, Window, div, point, px, rems,
 };
-use irori_ui::components::{art_img, physical_width};
+use irori_ui::components::{art_img_cover, physical_width};
 use irori_ui::motion::rise_in;
 
 use super::home::InfoStyle;
@@ -41,9 +41,15 @@ impl BigPictureView {
         let hero_h = (s.hero - osk_h).max(0.0);
 
         let feature = game.as_ref().map(|game| {
-            let art = shape
-                .art(game)
-                .and_then(|url| art_img(url, physical_width(rems(s.feature_w), window), false, cx));
+            let art = shape.art(game).and_then(|url| {
+                art_img_cover(
+                    url,
+                    physical_width(rems(s.feature_w), window),
+                    physical_width(rems(s.feature_h), window),
+                    false,
+                    cx,
+                )
+            });
             let id = game.id();
             div()
                 .id("bp-spotlight-cover")

@@ -35,6 +35,7 @@ use irori_core::Paths;
 use tokio::sync::Semaphore;
 
 mod cache;
+mod cover;
 mod notify;
 use cache::BurstGuard;
 pub use cache::{
@@ -142,6 +143,9 @@ pub struct ArtStore {
     /// Pending thumbnails shown meanwhile at another width (see
     /// [`ArtStore::stand_in`]); they replace it without a fade.
     stood_in: HashSet<ArtKey>,
+    cover_pending: HashSet<(SharedString, bool)>,
+    cover_failed: HashSet<(SharedString, bool)>,
+    cover_stood_in: HashSet<(SharedString, bool)>,
     /// When thumbnails produced in this session became ready (art already on
     /// disk is not listed: it shows at once and needs no fade).
     arrived: HashMap<ArtKey, Instant>,
@@ -209,6 +213,9 @@ pub(crate) fn install(cx: &mut App) {
         pending: HashSet::new(),
         failed: HashSet::new(),
         stood_in: HashSet::new(),
+        cover_pending: HashSet::new(),
+        cover_failed: HashSet::new(),
+        cover_stood_in: HashSet::new(),
         arrived: HashMap::new(),
         ambient: HashMap::new(),
         aspects: HashMap::new(),
@@ -336,6 +343,10 @@ impl ArtStore {
         self.failed.shrink_to_fit();
         self.stood_in.clear();
         self.stood_in.shrink_to_fit();
+        self.cover_failed.clear();
+        self.cover_failed.shrink_to_fit();
+        self.cover_stood_in.clear();
+        self.cover_stood_in.shrink_to_fit();
         self.arrived.clear();
         self.arrived.shrink_to_fit();
         self.ambient.clear();
@@ -390,7 +401,7 @@ impl ArtStore {
             let result = job.await.map_err(anyhow::Error::from).and_then(|r| r);
             let _ = this.update(cx, |store, cx| {
                 store.pending.remove(&key);
-                let flush_now = store.pending.is_empty();
+                let flush_now = store.pending.is_empty() && store.cover_pending.is_empty();
                 let stood_in = store.stood_in.remove(&key);
                 match result {
                     Ok(path) => {
@@ -588,6 +599,8 @@ impl ArtStore {
                 let known = |url: &SharedString| urls.contains(url.as_ref());
                 store.ready.retain(|k, _| !known(&k.url));
                 store.failed.retain(|k| !known(&k.url));
+                store.cover_failed.retain(|k| !known(&k.0));
+                store.cover_stood_in.retain(|k| !known(&k.0));
                 store.ambient.retain(|k, _| !known(&k.url));
                 store.aspects.retain(|k, _| !known(k));
                 store.shown.retain(|k, _| !known(k));
@@ -601,8 +614,10 @@ impl ArtStore {
     pub fn retry_failed(&mut self, cx: &mut Context<Self>) {
         let before = self.ambient.len();
         self.ambient.retain(|_, a| a.is_some());
-        if !self.failed.is_empty() || self.ambient.len() != before {
+        if !self.failed.is_empty() || !self.cover_failed.is_empty() || self.ambient.len() != before
+        {
             self.failed.clear();
+            self.cover_failed.clear();
             cx.notify();
         }
     }
@@ -613,6 +628,8 @@ impl ArtStore {
         self.ready.clear();
         self.failed.clear();
         self.stood_in.clear();
+        self.cover_failed.clear();
+        self.cover_stood_in.clear();
         self.arrived.clear();
         self.ambient.clear();
         self.aspects.clear();
@@ -744,6 +761,15 @@ async fn produce(
         }
     }
     let source = original(url, &downloads).await?;
+    produce_from_source(source, width, keep_alpha, thumb).await
+}
+
+async fn produce_from_source(
+    source: PathBuf,
+    width: u32,
+    keep_alpha: bool,
+    thumb: PathBuf,
+) -> Result<PathBuf> {
     let passthrough_src = source.clone();
     let passthrough_out = thumb.clone();
     let reused = irori_core::task::spawn_blocking(move || {
@@ -933,7 +959,7 @@ fn resize(source: &Path, width: u32, keep_alpha: bool, out: &Path) -> Result<()>
         .with_context(|| format!("decoding {}", source.display()))?;
     let max_height = max_thumb_height(width);
     let img = if img.width() > width || img.height() > max_height {
-        img.resize(width, max_height, image::imageops::FilterType::Triangle)
+        img.resize(width, max_height, image::imageops::FilterType::CatmullRom)
     } else {
         img
     };
