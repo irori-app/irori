@@ -420,7 +420,11 @@ impl RenderOnce for GameCover {
                         .inset_0()
                         .child(
                             img(amb.backdrop)
-                                .size_full()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .w(self.width)
+                                .h(box_height)
                                 .rounded(radius)
                                 .object_fit(ObjectFit::Cover),
                         )
@@ -444,7 +448,8 @@ impl RenderOnce for GameCover {
                 SharedString::from(format!("cover-in:{}", self.game.id().key())),
                 fresh,
                 image
-                    .size_full()
+                    .w(self.width)
+                    .h(box_height)
                     .rounded(radius)
                     .object_fit(if self.height.is_some() {
                         ObjectFit::Contain

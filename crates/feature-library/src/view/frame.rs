@@ -14,7 +14,7 @@ use irori_services::StoreFilter;
 use irori_ui::i18n::t;
 use irori_ui::{backend, models};
 
-use super::{FAVOURITE_REM, LibraryView, toolbar};
+use super::{LibraryView, toolbar};
 use crate::availability;
 use crate::commands::GameState;
 use crate::filter::{self, GroupKind, HiddenMode, StatusGroup};
@@ -64,6 +64,8 @@ struct FrameKey {
     top_card_h: u32,
     /// Whether the top section is collapsed down to its heading row.
     top_collapsed: bool,
+    /// Whether the view tabs strip is shown (controls redundant `Item::Heading`).
+    quick_controls: bool,
 }
 
 /// Everything derived for the current frame. Rebuilt only when its inputs
@@ -298,10 +300,10 @@ impl LibraryView {
         metrics.list_row_rem = grid::list_row_rem(self.list_row_size, self.density);
         metrics.focus_list_row_rem = grid::focus_list_row_rem(self.density);
         let (top_card_widths, top_card_height_rem) = match &top {
-            Some((TopKind::ContinuePlaying, games)) => {
-                grid::top_card_widths(games.len(), available)
+            Some((kind, games)) => {
+                grid::top_card_widths_for(games.len(), available, *kind == TopKind::ContinuePlaying)
             }
-            _ => (Vec::new(), grid::TOP_CARD_MIN_HEIGHT_REM),
+            None => (Vec::new(), grid::TOP_CARD_MIN_HEIGHT_REM),
         };
         let installed_count = *self.installed_count.get(&snapshot, |lib| {
             lib.games.iter().filter(|g| g.is_installed).count()
@@ -312,6 +314,7 @@ impl LibraryView {
         let toolbar_height = self.toolbar_height(rem);
 
         let top_collapsed = self.ui_prefs.library_top_collapsed;
+        let quick_controls = self.ui_prefs.library_quick_controls;
         let key = FrameKey {
             count: games.len(),
             top: top.as_ref().map(|(k, g)| (*k, g.len())),
@@ -332,6 +335,7 @@ impl LibraryView {
             },
             top_card_h: (top_card_height_rem * 16.0).round() as u32,
             top_collapsed,
+            quick_controls,
         };
         let had_frame = self.frame.key.is_some();
         if self.frame.key.as_ref() != Some(&key) {
@@ -341,8 +345,9 @@ impl LibraryView {
                 if toolbar_in_list {
                     items.push(Item::Toolbar);
                 }
-                // Grouped lists head each section instead.
-                if groups.is_empty() {
+                // Grouped lists head each section instead; with view tabs visible
+                // the active tab already names the shown list.
+                if groups.is_empty() && !quick_controls {
                     items.push(Item::Heading);
                 }
             }
@@ -410,9 +415,6 @@ impl LibraryView {
             // instead of teleporting it out from under the cursor.
             self.look_open = false;
         }
-        if !toolbar_in_list {
-            self.toolbar.sticky_actions = false;
-        }
         self.frame.stores = stores;
         self.frame.one_store = match filter.store {
             StoreFilter::Store(Runner::Emulation) => filter.systems.len() == 1,
@@ -449,11 +451,10 @@ impl LibraryView {
             }
         }
 
-        // Continue-playing cards show art and a logo each; only the cards that
-        // fit the row are rendered.
+        // Top-row banners show art and a logo each; only the cards that fit
+        // the row are rendered.
         let top_images = match &self.frame.top {
-            Some((TopKind::ContinuePlaying, _)) => 2 * self.frame.top_card_widths.len(),
-            Some((TopKind::Favourites, games)) => games.len(),
+            Some(_) => 2 * self.frame.top_card_widths.len(),
             None => 0,
         };
         let (per_row, row_rem) = match self.layout {
@@ -690,22 +691,14 @@ fn section_ranges(groups: &[StatusGroup], len: usize) -> Vec<Range<usize>> {
 /// Height of a virtual-list item, in rem.
 pub(super) fn item_rem(
     item: Item,
-    top: Option<TopKind>,
+    _top: Option<TopKind>,
     top_card_height_rem: f32,
     top_collapsed: bool,
     metrics: &GridMetrics,
 ) -> f32 {
     match item {
-        Item::Top if top_collapsed => grid::HEADING_REM,
-        Item::Top => {
-            // Favourites carry their title below the cover; continue-playing
-            // cards carry it on the art.
-            let (art, caption) = match top {
-                Some(TopKind::Favourites) => (FAVOURITE_REM * grid::COVER_RATIO, grid::CAPTION_REM),
-                _ => (top_card_height_rem, 0.0),
-            };
-            grid::HEADING_REM + grid::ROW_INSET_REM + art + caption + grid::GAP_REM
-        }
+        Item::Top if top_collapsed => grid::TOP_EYEBROW_REM + 0.35,
+        Item::Top => grid::TOP_EYEBROW_REM + grid::ROW_INSET_REM + top_card_height_rem + 0.65,
         Item::Heading | Item::GroupHeading(_) => grid::HEADING_REM,
         Item::Toolbar => toolbar::TOOLBAR_REM,
         Item::ListHeader => 2.25,

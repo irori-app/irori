@@ -18,7 +18,7 @@ use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, Context, Focusable as _, InteractiveElement as _,
     IntoElement, KeyDownEvent, ParentElement as _, Pixels, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, canvas, div, ease_out_quint, point, px,
-    rems,
+    rems, transparent_black,
 };
 use irori_core::Runner;
 use irori_services::StoreFilter;
@@ -69,8 +69,8 @@ impl LibraryView {
 
     /// Unified single-line top bar shared identically across `Browse` and
     /// `Focus` modes:
-    /// - Left: collection tabs + unified `Edit tabs` (`✎`) + icon-only Filters
-    /// - Right: compact search + Shuffle (`🎲`) + unified `View ▾` trigger
+    /// - Left: borderless draggable tabs + hairline divider + icon-only Filters
+    /// - Right: compact search + Shuffle + `View ▾` + Refresh + `+ Add ▾`
     ///
     /// Active filter chips appear below only when filters are active.
     pub(super) fn render_toolbar_block(
@@ -83,15 +83,6 @@ impl LibraryView {
         let parts = self.build_narrowing_parts(filter, window, cx);
         let display = self.render_display_controls(cx);
         let divider = irori_ui::surface::hairline_color(cx);
-
-        let left_extras = h_flex()
-            .flex_shrink_0()
-            .items_center()
-            .gap_1p5()
-            .child(div().w(px(1.)).h(rems(0.95)).mx_0p5().bg(divider))
-            .child(parts.filters_trigger)
-            .children(parts.account_switcher)
-            .into_any_element();
 
         let right_controls = h_flex()
             .flex_shrink_0()
@@ -106,38 +97,34 @@ impl LibraryView {
             .children(trailing)
             .into_any_element();
 
-        let top_bar =
-            match self.render_view_tabs(filter, Some(left_extras), Some(right_controls), cx) {
-                Some(tabs_row) => tabs_row,
-                None => {
-                    let fallback_parts = self.build_narrowing_parts(filter, window, cx);
+        let top_bar = if self.ui_prefs.library_quick_controls {
+            let left_extras = h_flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap_1p5()
+                .child(div().w(px(1.)).h(rems(0.95)).mx_0p5().bg(divider))
+                .child(parts.filters_trigger)
+                .children(parts.account_switcher)
+                .into_any_element();
+            self.render_view_tabs(filter, Some(left_extras), Some(right_controls), cx)
+                .unwrap_or_else(|| div().into_any_element())
+        } else {
+            h_flex()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .flex_wrap()
+                .child(
                     h_flex()
-                        .w_full()
                         .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .flex_wrap()
-                        .track_focus(self.nav_focus.band(super::gamepad_nav::Band::Toolbar))
-                        .on_key_down(cx.listener(|this, e, window, cx| {
-                            this.on_band_key_down(super::gamepad_nav::Band::Toolbar, e, window, cx);
-                        }))
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap_1p5()
-                                .child(fallback_parts.filters_trigger)
-                                .children(fallback_parts.account_switcher),
-                        )
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap_1p5()
-                                .child(fallback_parts.search_box)
-                                .child(self.render_display_controls(cx)),
-                        )
-                        .into_any_element()
-                }
-            };
+                        .gap_1p5()
+                        .child(parts.filters_trigger)
+                        .children(parts.account_switcher),
+                )
+                .child(right_controls)
+                .into_any_element()
+        };
 
         let emulated_bar = self.render_emulated_systems_bar(filter, cx);
         let score_banner = self.render_score_fetch_banner(filter, cx);
@@ -391,12 +378,15 @@ impl LibraryView {
         let hairline = irori_ui::surface::hairline_color(cx);
         let muted = theme.muted_foreground;
         let secondary = theme.secondary;
-        let search_expand_delta =
-            if irori_ui::style::visible_size(window).width >= window.rem_size() * 68. {
-                16.3
-            } else {
-                12.8
-            };
+        let rem_px = f32::from(window.rem_size()).max(1.);
+        let width_rem = f32::from(irori_ui::style::visible_size(window).width) / rem_px;
+        let search_expand_delta = if width_rem >= 68. {
+            14.0
+        } else if width_rem >= 52. {
+            10.3
+        } else {
+            7.3
+        };
         let search_box = if search_expanded {
             let help_popover = self.render_search_help_popover(has_exo, cx);
             h_flex()
@@ -474,8 +464,9 @@ impl LibraryView {
                     Button::new("library-search-trigger")
                         .debug_selector(|| "library-search-trigger".into())
                         .small()
-                        .outline()
+                        .ghost()
                         .rounded_full()
+                        .text_color(muted)
                         .icon(IconName::Search)
                         .accessibility_label(search_tooltip.clone())
                         .tooltip(search_tooltip)
@@ -502,7 +493,7 @@ impl LibraryView {
                     .trigger(
                         Button::new("library-filters")
                             .small()
-                            .outline()
+                            .ghost()
                             .rounded_full()
                             .icon(IconName::ListFilter)
                             .selected(active > 0)
@@ -515,7 +506,15 @@ impl LibraryView {
                                 t("library.toolbar.filters")
                             })
                             .tooltip(filters_tooltip)
-                            .when(active > 0, |b| b.label(active.to_string())),
+                            .when(active > 0, |b| {
+                                b.bg(primary.opacity(0.16))
+                                    .border_1()
+                                    .border_color(primary.opacity(0.65))
+                                    .text_color(chip_fg)
+                                    .font_semibold()
+                                    .label(active.to_string())
+                            })
+                            .when(active == 0, |b| b.text_color(muted)),
                     )
                     .content(move |_, _, _| panel.clone()),
             )
@@ -569,10 +568,9 @@ impl LibraryView {
                 &self.frame.metrics,
             );
         let (y, stuck) = toolbar_placement(row, offset);
-        let sticky_actions = stuck && self.ui_prefs.library_quick_controls;
         self.toolbar.offset = offset;
-        self.toolbar.sticky_actions = sticky_actions;
-        let trailing = sticky_actions.then(|| self.render_header_actions(cx));
+        let compact = self.is_compact_toolbar(window);
+        let trailing = Some(self.render_header_actions(compact, cx));
         let toolbar = self.render_toolbar_block(filter, trailing, window, cx);
         let view = cx.entity().downgrade();
         // Its height sizes the list's empty item, and a scroll the list
@@ -615,14 +613,14 @@ impl LibraryView {
         .left_0()
         .size_full();
         let theme = cx.theme();
-        let surface = if stuck {
-            irori_ui::glass::page(theme.background, cx)
+        let (surface, border) = if stuck {
+            (
+                irori_ui::glass::page(theme.background, cx),
+                irori_ui::surface::hairline_color(cx),
+            )
         } else {
-            theme
-                .background
-                .opacity(if theme.mode.is_dark() { 0.56 } else { 0.72 })
+            (transparent_black(), transparent_black())
         };
-        let border = irori_ui::surface::hairline_color(cx);
         div()
             .id("library-list-toolbar")
             .debug_selector(|| "library-list-toolbar".into())
@@ -635,11 +633,23 @@ impl LibraryView {
             // Covers scroll under it: a click between its controls is not a
             // click on them, while the wheel still scrolls the list.
             .block_mouse_except_scroll()
+            .when(stuck, |el| {
+                el.when_some(irori_ui::surface::content_top_left_radius(cx), |el, r| {
+                    el.rounded_tl(r)
+                })
+            })
             .bg(surface)
-            .border_b_1()
-            .border_color(border)
             .child(follow)
             .child(toolbar)
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .h(px(1.))
+                    .bg(border),
+            )
             .child(irori_ui::tour::mark(
                 irori_ui::tour::anchors::LIBRARY_HEADER,
             ))
@@ -692,9 +702,6 @@ pub(super) struct ListToolbar {
     pub height: Pixels,
     /// The list's scroll offset it was placed for.
     pub offset: Pixels,
-    /// Whether the pinned tabs row currently carries the library header
-    /// actions (mutually exclusive with the top section heading row).
-    pub sticky_actions: bool,
 }
 
 pub(super) use super::helpers::{clamped_scroll_offset, nearest_offset, toolbar_placement};

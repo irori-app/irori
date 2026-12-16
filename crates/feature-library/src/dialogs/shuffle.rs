@@ -1311,6 +1311,7 @@ impl Render for ShuffleDialog {
             .rounded(radius)
             .child(
                 ArtBackdrop::new(hero_art)
+                    .radius(radius)
                     .strength(0.75)
                     .image_cache(&self.images),
             )
@@ -1318,8 +1319,8 @@ impl Render for ShuffleDialog {
                 div()
                     .absolute()
                     .top_0()
-                    .left_0()
-                    .right_0()
+                    .left(radius)
+                    .right(radius)
                     .h(px(1.))
                     .bg(top_sheen),
             )

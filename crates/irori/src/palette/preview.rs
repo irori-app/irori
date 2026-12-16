@@ -176,6 +176,7 @@ impl PreviewPane {
                 )
         };
 
+        let radius_lg = cx.theme().radius_lg;
         div()
             .relative()
             .flex_1()
@@ -183,9 +184,11 @@ impl PreviewPane {
             .flex()
             .flex_col()
             .overflow_hidden()
+            .rounded_r(radius_lg)
             .when(hero_art.is_some(), |box_el| {
                 box_el.child(
                     ArtBackdrop::new(hero_art)
+                        .radius_right(radius_lg)
                         .soft_blur()
                         .strength(0.55)
                         .dim(0.32)

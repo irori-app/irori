@@ -1022,6 +1022,7 @@ impl Render for GamePage {
             self.ink = BackdropInk::of_panel_backed(art, cx);
             let backdrop = art.map(|a| {
                 ArtBackdrop::new(Some(a.to_owned()))
+                    .radius(px(0.))
                     .panel_backed()
                     .strength(0.85)
                     .image_cache(&self.image_cache)

@@ -1,7 +1,6 @@
 //! The library's unified tab strip: built-in presets (`All`, `Installed`,
-//! `Favorites`, `Recently added`), dynamic tag collections (smart categories),
-//! a 1-click `+ New collection` button, and the right-aligned `Edit tabs`
-//! popover.
+//! `Favorites`, `Recently added`) and dynamic/manual collections with direct
+//! drag-and-drop reordering and context-menu tab management.
 //!
 //! Each tab automatically remembers its own layout, cover shape, size, sort,
 //! and grouping in [`crate::views::TabViewPrefs`]. Turning
@@ -15,9 +14,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, rems,
-    transparent_black,
+    AnyElement, App, AppContext as _, Context, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas,
+    div, point, px, rems, transparent_black,
 };
 use irori_services::CategoryRef;
 use irori_ui::i18n::t;
@@ -25,10 +24,9 @@ use irori_ui::models;
 use irori_ui::style::KeyboardFocusable as _;
 
 use super::LibraryView;
+use super::tabs_manager::{DraggedTab, collection_tab_menu, simple_tab_menu};
 use crate::chips::{self, PresetChip};
-use crate::dialogs::collection::{
-    delete_collection_with_undo, is_simple_tag_collection, open_collection_dialog,
-};
+use crate::dialogs::collection::{is_simple_tag_collection, open_collection_dialog};
 use crate::filter::ViewFilter;
 use crate::views::{self, TabKey};
 
@@ -72,106 +70,6 @@ pub fn pinned_category_menu(mut menu: PopupMenu, category: &CategoryRef, cx: &Ap
     )
 }
 
-/// Context and "⋯" menu for a dynamic collection tab.
-fn collection_tab_menu(
-    mut menu: PopupMenu,
-    id: String,
-    is_simple: bool,
-    smart_ids: Vec<String>,
-    can_hide: bool,
-    view: WeakEntity<LibraryView>,
-    cx: &App,
-) -> PopupMenu {
-    let pinned = models(cx)
-        .library
-        .read(cx)
-        .user
-        .smart_categories
-        .get(&id)
-        .is_some_and(|cat| cat.look.pinned);
-    let tab_key = TabKey::Collection(id.clone());
-    let edit_id = id.clone();
-    let rules_id = id.clone();
-    let pin_cat = CategoryRef::Smart(id.clone());
-    let del_id = id;
-    let left_key = tab_key.clone();
-    let left_smart = smart_ids.clone();
-    let right_key = tab_key.clone();
-    let right_smart = smart_ids;
-    let hide_key = tab_key;
-
-    if is_simple {
-        menu = menu.item(
-            PopupMenuItem::new(t("library.collection.edit"))
-                .icon(Icon::new(IconName::Pencil))
-                .on_click(move |_, window, cx| {
-                    open_collection_dialog(Some(edit_id.clone()), window, cx)
-                }),
-        );
-    }
-    menu = menu
-        .item(
-            PopupMenuItem::new(t("library.categories.edit_rules"))
-                .icon(Icon::new(IconName::Settings2))
-                .on_click(move |_, window, cx| {
-                    crate::dialogs::smart::open_smart_category_editor(
-                        Some(rules_id.clone()),
-                        None,
-                        window,
-                        cx,
-                    )
-                }),
-        )
-        .item(
-            PopupMenuItem::new(if pinned {
-                t("library.categories.unpin")
-            } else {
-                t("library.categories.pin")
-            })
-            .icon(Icon::new(if pinned {
-                IconName::PinOff
-            } else {
-                IconName::Pin
-            }))
-            .on_click(move |_, _, cx| crate::set_category_pinned(&pin_cat, !pinned, cx)),
-        )
-        .separator()
-        .item(
-            PopupMenuItem::new(t("library.views.move_left"))
-                .icon(Icon::new(IconName::ChevronLeft))
-                .on_click(move |_, _, cx| {
-                    views::saved_views(cx).update(cx, |m, cx| {
-                        m.update(|v| v.shift_visible_tab(&left_key, -1, &left_smart), cx)
-                    });
-                }),
-        )
-        .item(
-            PopupMenuItem::new(t("library.views.move_right"))
-                .icon(Icon::new(IconName::ChevronRight))
-                .on_click(move |_, _, cx| {
-                    views::saved_views(cx).update(cx, |m, cx| {
-                        m.update(|v| v.shift_visible_tab(&right_key, 1, &right_smart), cx)
-                    });
-                }),
-        );
-    if can_hide {
-        menu = menu.item(
-            PopupMenuItem::new(t("library.tabs.hide"))
-                .icon(Icon::new(IconName::EyeOff))
-                .on_click(move |_, window, cx| {
-                    let _ = view.update(cx, |this, cx| {
-                        this.set_tab_hidden_and_sync(&hide_key, true, Some(window), cx);
-                    });
-                }),
-        );
-    }
-    menu.separator().item(
-        PopupMenuItem::new(t("library.views.delete"))
-            .icon(Icon::new(IconName::Trash))
-            .on_click(move |_, window, cx| delete_collection_with_undo(del_id.clone(), window, cx)),
-    )
-}
-
 impl LibraryView {
     /// Hide or show `key` in the top tab strip (respecting the minimum-one
     /// visible tab guard) and switch away if the currently active tab was hidden.
@@ -208,10 +106,10 @@ impl LibraryView {
         self.apply_tab(TabKey::Collection(id), None, cx);
     }
 
-    /// The horizontal capsule strip of collection tabs (presets and dynamic
-    /// collections), unified `Edit tabs` (+ New collection) button, optional
-    /// inline filter controls next to tabs, and right-aligned search/display
-    /// utilities. Returns `None` while `libraryQuickControls` is off.
+    /// The borderless horizontal strip of draggable tabs (presets and dynamic
+    /// or manual collections), optional inline filter controls next to tabs,
+    /// and right-aligned search/display/header utilities. Returns `None` while
+    /// `libraryQuickControls` is off.
     pub(super) fn render_view_tabs(
         &mut self,
         filter: &ViewFilter,
@@ -224,7 +122,6 @@ impl LibraryView {
         }
         let saved = views::saved_views(cx).read(cx).views().clone();
         let user = models(cx).library.read(cx).user.clone();
-        let smart_ids = views::smart_collection_ids(&user);
         let col_tabs = views::all_collection_tabs(&user);
         let counts = self.frame.chip_counts.clone();
         let mut visible = saved.visible_tabs_all(&col_tabs);
@@ -249,33 +146,21 @@ impl LibraryView {
         let mono = theme.mono_font_family.clone();
         let active_primary_fg =
             irori_ui::style::legible(primary, &[bg], irori_ui::style::TEXT_CONTRAST, cx);
-        let track_bg = if theme.mode.is_dark() {
-            theme.secondary.opacity(0.45)
-        } else {
-            theme.secondary.opacity(0.75)
-        };
         let hover_bg = irori_ui::surface::hover_wash(cx);
-        let tab_count_pill = move |count: usize, selected: bool, tone: Hsla, tone_fg: Hsla| {
+        let tab_count_text = move |count: usize, selected: bool, tone_fg: Hsla| {
             let mono = mono.clone();
             (count > 0).then(move || {
-                h_flex()
+                div()
                     .flex_shrink_0()
-                    .h(rems(1.05))
-                    .min_w(rems(1.15))
-                    .px_1p5()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .bg(if selected {
-                        tone.opacity(0.18)
-                    } else {
-                        fg.opacity(0.08)
-                    })
                     .font_family(mono)
                     .text_size(rems(0.6875))
                     .line_height(rems(1.))
                     .font_medium()
-                    .text_color(if selected { tone_fg } else { muted })
+                    .text_color(if selected {
+                        tone_fg.opacity(0.85)
+                    } else {
+                        muted.opacity(0.75)
+                    })
                     .child(count.to_string())
             })
         };
@@ -300,66 +185,80 @@ impl LibraryView {
                     };
                     let selected = active.as_ref() == Some(&tab_key);
                     let count = counts.preset(preset);
+                    let label = preset.label();
+                    let icon = preset.icon();
+                    let dragged = DraggedTab {
+                        key: tab_key.clone(),
+                        icon,
+                        tint: None,
+                        label: label.clone(),
+                    };
+                    let drop_target = tab_key.clone();
+                    let drop_cols = col_tabs.clone();
                     let click_key = tab_key.clone();
-                    let hide_key = tab_key;
-                    let hide_view = view_weak.clone();
-                    let tab = h_flex()
-                        .id(preset.id())
-                        .debug_selector(move || preset.id().to_string())
-                        .keyboard_focusable(cx)
-                        .flex_shrink_0()
-                        .h(rems(1.75))
-                        .px_2p5()
-                        .gap_1p5()
-                        .items_center()
-                        .rounded_full()
-                        .border_1()
-                        .cursor_pointer()
-                        .text_xs()
-                        .map(|el| {
-                            if selected {
-                                el.bg(primary.opacity(0.16))
-                                    .border_color(primary.opacity(0.65))
-                                    .text_color(active_primary_fg)
-                                    .font_semibold()
-                            } else {
-                                el.border_color(transparent_black())
-                                    .text_color(muted)
-                                    .font_medium()
-                                    .hover(move |s| s.bg(hover_bg).text_color(fg))
-                            }
-                        })
-                        .child(Icon::new(preset.icon()).xsmall())
-                        .child(preset.label())
-                        .when_some(count, |el, n| {
-                            el.children(tab_count_pill(n, selected, primary, active_primary_fg))
-                        })
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.apply_tab(click_key.clone(), Some(window), cx)
-                        }));
-                    Some(if can_hide_tab {
-                        tab.context_menu(move |menu, _, _| {
-                            let key = hide_key.clone();
-                            let view = hide_view.clone();
-                            menu.item(
-                                PopupMenuItem::new(t("library.tabs.hide"))
-                                    .icon(Icon::new(IconName::EyeOff))
-                                    .on_click(move |_, window, cx| {
-                                        let _ = view.update(cx, |this, cx| {
-                                            this.set_tab_hidden_and_sync(
-                                                &key,
-                                                true,
-                                                Some(window),
-                                                cx,
-                                            );
-                                        });
-                                    }),
-                            )
-                        })
-                        .into_any_element()
-                    } else {
-                        tab.into_any_element()
-                    })
+                    let ctx_key = tab_key;
+                    let ctx_view = view_weak.clone();
+                    Some(
+                        h_flex()
+                            .id(preset.id())
+                            .debug_selector(move || preset.id().to_string())
+                            .keyboard_focusable(cx)
+                            .flex_shrink_0()
+                            .h(rems(1.75))
+                            .px_2p5()
+                            .gap_1p5()
+                            .items_center()
+                            .rounded_full()
+                            .border_1()
+                            .cursor_pointer()
+                            .text_xs()
+                            .map(|el| {
+                                if selected {
+                                    el.bg(primary.opacity(0.16))
+                                        .border_color(primary.opacity(0.65))
+                                        .text_color(active_primary_fg)
+                                        .font_semibold()
+                                } else {
+                                    el.border_color(transparent_black())
+                                        .text_color(muted)
+                                        .font_medium()
+                                        .hover(move |s| s.bg(hover_bg).text_color(fg))
+                                }
+                            })
+                            .on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
+                            .drag_over::<DraggedTab>(|style, _, _, cx| {
+                                style
+                                    .bg(cx.theme().drop_target)
+                                    .border_color(cx.theme().primary.opacity(0.65))
+                            })
+                            .on_drop(move |d: &DraggedTab, _, cx| {
+                                let from = d.key.clone();
+                                let to = drop_target.clone();
+                                let cols = drop_cols.clone();
+                                views::saved_views(cx).update(cx, |m, cx| {
+                                    m.update(|v| v.move_tab_all(&from, &to, &cols), cx)
+                                });
+                            })
+                            .child(Icon::new(icon).xsmall())
+                            .child(label)
+                            .when_some(count, |el, n| {
+                                el.children(tab_count_text(n, selected, active_primary_fg))
+                            })
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.apply_tab(click_key.clone(), Some(window), cx)
+                            }))
+                            .context_menu(move |menu, window, cx| {
+                                simple_tab_menu(
+                                    menu,
+                                    ctx_key.clone(),
+                                    can_hide_tab,
+                                    ctx_view.clone(),
+                                    window,
+                                    cx,
+                                )
+                            })
+                            .into_any_element(),
+                    )
                 }
                 TabKey::Collection(id) => {
                     let cat = user.smart_categories.get(&id)?;
@@ -370,16 +269,23 @@ impl LibraryView {
                     let tone_fg =
                         irori_ui::style::legible(tone, &[bg], irori_ui::style::TEXT_CONTRAST, cx);
                     let icon = irori_ui::categories::icon_for(
-                        &irori_services::CategoryRef::Smart(id.clone()),
+                        &CategoryRef::Smart(id.clone()),
                         cat.look.icon.as_deref(),
                     );
-                    let selected = active == Some(TabKey::Collection(id.clone()));
+                    let tab_key = TabKey::Collection(id.clone());
+                    let selected = active.as_ref() == Some(&tab_key);
                     let count = counts.collection(&id);
-                    let click_key = TabKey::Collection(id.clone());
+                    let dragged = DraggedTab {
+                        key: tab_key.clone(),
+                        icon,
+                        tint,
+                        label: label.clone(),
+                    };
+                    let drop_target = tab_key.clone();
+                    let drop_cols = col_tabs.clone();
+                    let click_key = tab_key;
                     let menu_id = id.clone();
                     let ctx_id = id.clone();
-                    let menu_smart = smart_ids.clone();
-                    let ctx_smart = smart_ids.clone();
                     let menu_view = view_weak.clone();
                     let ctx_view = view_weak.clone();
                     let icon_color = if selected {
@@ -388,7 +294,7 @@ impl LibraryView {
                         tint.map(|colour| {
                             irori_ui::style::legible(
                                 colour,
-                                &[track_bg],
+                                &[bg],
                                 irori_ui::style::ICON_CONTRAST,
                                 cx,
                             )
@@ -431,13 +337,27 @@ impl LibraryView {
                                         .hover(move |s| s.bg(hover_bg).text_color(fg))
                                 }
                             })
+                            .on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
+                            .drag_over::<DraggedTab>(|style, _, _, cx| {
+                                style
+                                    .bg(cx.theme().drop_target)
+                                    .border_color(cx.theme().primary.opacity(0.65))
+                            })
+                            .on_drop(move |d: &DraggedTab, _, cx| {
+                                let from = d.key.clone();
+                                let to = drop_target.clone();
+                                let cols = drop_cols.clone();
+                                views::saved_views(cx).update(cx, |m, cx| {
+                                    m.update(|v| v.move_tab_all(&from, &to, &cols), cx)
+                                });
+                            })
                             .child(
                                 Icon::new(icon)
                                     .xsmall()
                                     .when_some(icon_color, |el, colour| el.text_color(colour)),
                             )
                             .child(label)
-                            .children(tab_count_pill(count, selected, tone, tone_fg))
+                            .children(tab_count_text(count, selected, tone_fg))
                             .when(selected, |el| {
                                 el.child(
                                     div()
@@ -450,20 +370,24 @@ impl LibraryView {
                                             Button::new(SharedString::from(format!(
                                                 "collection-tab-more:{id}"
                                             )))
+                                            .debug_selector({
+                                                let id = id.clone();
+                                                move || format!("collection-tab-more:{id}")
+                                            })
                                             .xsmall()
                                             .ghost()
                                             .rounded_full()
                                             .text_color(tone_fg)
                                             .icon(IconName::Ellipsis)
                                             .tooltip(t("library.views.tab_menu"))
-                                            .dropdown_menu(move |menu, _, cx| {
+                                            .dropdown_menu(move |menu, window, cx| {
                                                 collection_tab_menu(
                                                     menu,
                                                     menu_id.clone(),
                                                     is_simple,
-                                                    menu_smart.clone(),
                                                     can_hide_tab,
                                                     menu_view.clone(),
+                                                    window,
                                                     cx,
                                                 )
                                             }),
@@ -473,14 +397,14 @@ impl LibraryView {
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.apply_tab(click_key.clone(), Some(window), cx)
                             }))
-                            .context_menu(move |menu, _, cx| {
+                            .context_menu(move |menu, window, cx| {
                                 collection_tab_menu(
                                     menu,
                                     ctx_id.clone(),
                                     is_simple,
-                                    ctx_smart.clone(),
                                     can_hide_tab,
                                     ctx_view.clone(),
+                                    window,
                                     cx,
                                 )
                             })
@@ -491,114 +415,192 @@ impl LibraryView {
                     if !user.categories.contains_key(&name) {
                         return None;
                     }
-                    let cat_ref = irori_services::CategoryRef::Manual(name.clone());
+                    let cat_ref = CategoryRef::Manual(name.clone());
                     let look = user.category_look(&cat_ref);
                     let tint = irori_ui::categories::colour(look.colour.as_deref(), cx);
                     let tone = tint.unwrap_or(primary);
                     let tone_fg =
                         irori_ui::style::legible(tone, &[bg], irori_ui::style::TEXT_CONTRAST, cx);
                     let icon = irori_ui::categories::icon_for(&cat_ref, look.icon.as_deref());
-                    let selected = active == Some(TabKey::ManualCollection(name.clone()));
+                    let label = SharedString::from(name.clone());
+                    let tab_key = TabKey::ManualCollection(name.clone());
+                    let selected = active.as_ref() == Some(&tab_key);
                     let count = counts.manual_collection(&name);
-                    let click_key = TabKey::ManualCollection(name.clone());
-                    let hide_key = click_key.clone();
-                    let hide_view = view_weak.clone();
+                    let dragged = DraggedTab {
+                        key: tab_key.clone(),
+                        icon,
+                        tint,
+                        label: label.clone(),
+                    };
+                    let drop_target = tab_key.clone();
+                    let drop_cols = col_tabs.clone();
+                    let click_key = tab_key.clone();
+                    let ctx_key = tab_key;
+                    let ctx_view = view_weak.clone();
                     let icon_color = if selected {
                         Some(tone_fg)
                     } else {
                         tint.map(|colour| {
                             irori_ui::style::legible(
                                 colour,
-                                &[track_bg],
+                                &[bg],
                                 irori_ui::style::ICON_CONTRAST,
                                 cx,
                             )
                         })
                     };
-                    let tab = h_flex()
-                        .id(SharedString::from(format!("manual-collection-tab:{name}")))
-                        .keyboard_focusable(cx)
-                        .flex_shrink_0()
-                        .h(rems(1.75))
-                        .px_2p5()
-                        .gap_1p5()
-                        .items_center()
-                        .rounded_full()
-                        .border_1()
-                        .cursor_pointer()
-                        .text_xs()
-                        .map(|el| {
-                            if selected {
-                                el.bg(tone.opacity(0.18))
-                                    .border_color(tone.opacity(0.68))
-                                    .text_color(tone_fg)
-                                    .font_semibold()
-                            } else {
-                                el.border_color(transparent_black())
-                                    .text_color(muted)
-                                    .font_medium()
-                                    .hover(move |s| s.bg(hover_bg).text_color(fg))
-                            }
-                        })
-                        .child(
-                            Icon::new(icon)
-                                .xsmall()
-                                .when_some(icon_color, |el, colour| el.text_color(colour)),
-                        )
-                        .child(SharedString::from(name))
-                        .children(tab_count_pill(count, selected, tone, tone_fg))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.apply_tab(click_key.clone(), Some(window), cx)
-                        }));
-                    Some(if can_hide_tab {
-                        tab.context_menu(move |menu, _, _| {
-                            let key = hide_key.clone();
-                            let view = hide_view.clone();
-                            menu.item(
-                                PopupMenuItem::new(t("library.tabs.hide"))
-                                    .icon(Icon::new(IconName::EyeOff))
-                                    .on_click(move |_, window, cx| {
-                                        let _ = view.update(cx, |this, cx| {
-                                            this.set_tab_hidden_and_sync(
-                                                &key,
-                                                true,
-                                                Some(window),
-                                                cx,
-                                            );
-                                        });
-                                    }),
+                    Some(
+                        h_flex()
+                            .id(SharedString::from(format!("manual-collection-tab:{name}")))
+                            .keyboard_focusable(cx)
+                            .flex_shrink_0()
+                            .h(rems(1.75))
+                            .px_2p5()
+                            .gap_1p5()
+                            .items_center()
+                            .rounded_full()
+                            .border_1()
+                            .cursor_pointer()
+                            .text_xs()
+                            .map(|el| {
+                                if selected {
+                                    el.bg(tone.opacity(0.18))
+                                        .border_color(tone.opacity(0.68))
+                                        .text_color(tone_fg)
+                                        .font_semibold()
+                                } else {
+                                    el.border_color(transparent_black())
+                                        .text_color(muted)
+                                        .font_medium()
+                                        .hover(move |s| s.bg(hover_bg).text_color(fg))
+                                }
+                            })
+                            .on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
+                            .drag_over::<DraggedTab>(|style, _, _, cx| {
+                                style
+                                    .bg(cx.theme().drop_target)
+                                    .border_color(cx.theme().primary.opacity(0.65))
+                            })
+                            .on_drop(move |d: &DraggedTab, _, cx| {
+                                let from = d.key.clone();
+                                let to = drop_target.clone();
+                                let cols = drop_cols.clone();
+                                views::saved_views(cx).update(cx, |m, cx| {
+                                    m.update(|v| v.move_tab_all(&from, &to, &cols), cx)
+                                });
+                            })
+                            .child(
+                                Icon::new(icon)
+                                    .xsmall()
+                                    .when_some(icon_color, |el, colour| el.text_color(colour)),
                             )
-                        })
-                        .into_any_element()
-                    } else {
-                        tab.into_any_element()
-                    })
+                            .child(label)
+                            .children(tab_count_text(count, selected, tone_fg))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.apply_tab(click_key.clone(), Some(window), cx)
+                            }))
+                            .context_menu(move |menu, window, cx| {
+                                simple_tab_menu(
+                                    menu,
+                                    ctx_key.clone(),
+                                    can_hide_tab,
+                                    ctx_view.clone(),
+                                    window,
+                                    cx,
+                                )
+                            })
+                            .into_any_element(),
+                    )
                 }
                 TabKey::View(_) => None,
             })
             .collect();
 
-        let edit_tabs = self.render_tabs_manager_popover(cx);
+        let max_x = self.tabs_scroll.max_offset().x;
+        let scroll_x = (-self.tabs_scroll.offset().x).clamp(px(0.), max_x.max(px(0.)));
+        let can_scroll_left = scroll_x > px(1.);
+        let can_scroll_right = max_x > px(1.) && (max_x - scroll_x) > px(1.);
+        self.tabs_overflow = (can_scroll_left, can_scroll_right);
 
-        let capsule = h_flex()
+        let watch_scroll = self.tabs_scroll.clone();
+        let watch_view = view_weak;
+        let overflow_watch = canvas(
+            move |_, window, cx| {
+                let mx = watch_scroll.max_offset().x;
+                let sx = (-watch_scroll.offset().x).clamp(px(0.), mx.max(px(0.)));
+                let next = (sx > px(1.), mx > px(1.) && (mx - sx) > px(1.));
+                let changed = watch_view
+                    .update(cx, |this, _| this.tabs_overflow != next)
+                    .unwrap_or(false);
+                if changed {
+                    window.defer(cx, move |_, cx| {
+                        watch_view.update(cx, |_, cx| cx.notify()).ok();
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0();
+
+        let scroll_left_btn = can_scroll_left.then(|| {
+            Button::new("library-tabs-scroll-left")
+                .debug_selector(|| "library-tabs-scroll-left".into())
+                .xsmall()
+                .ghost()
+                .rounded_full()
+                .text_color(muted)
+                .icon(IconName::ChevronLeft)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    let step = window.rem_size() * 12.;
+                    let mx = this.tabs_scroll.max_offset().x.max(px(0.));
+                    let cur = (-this.tabs_scroll.offset().x).clamp(px(0.), mx);
+                    let next = (cur - step).max(px(0.));
+                    this.tabs_scroll.set_offset(point(-next, px(0.)));
+                    cx.notify();
+                }))
+        });
+
+        let scroll_right_btn = can_scroll_right.then(|| {
+            Button::new("library-tabs-scroll-right")
+                .debug_selector(|| "library-tabs-scroll-right".into())
+                .xsmall()
+                .ghost()
+                .rounded_full()
+                .text_color(muted)
+                .icon(IconName::ChevronRight)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    let step = window.rem_size() * 12.;
+                    let mx = this.tabs_scroll.max_offset().x.max(px(0.));
+                    let cur = (-this.tabs_scroll.offset().x).clamp(px(0.), mx);
+                    let next = (cur + step).min(mx);
+                    this.tabs_scroll.set_offset(point(-next, px(0.)));
+                    cx.notify();
+                }))
+        });
+
+        let tabs_strip = h_flex()
+            .relative()
             .min_w_0()
             .flex_shrink(1.)
-            .p_1()
-            .rounded_full()
-            .bg(track_bg)
-            .border_1()
-            .border_color(irori_ui::surface::hairline_color(cx))
+            .items_center()
+            .gap_0p5()
             .overflow_hidden()
+            .children(scroll_left_btn)
             .child(
                 h_flex()
                     .id("library-view-tabs")
                     .min_w_0()
+                    .flex_shrink(1.)
                     .overflow_x_scroll()
+                    .track_scroll(&self.tabs_scroll)
+                    .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
                     .items_center()
                     .gap_0p5()
-                    .rounded_full()
                     .children(tabs),
-            );
+            )
+            .children(scroll_right_btn)
+            .child(overflow_watch);
 
         Some(
             h_flex()
@@ -616,8 +618,7 @@ impl LibraryView {
                         .min_w_0()
                         .items_center()
                         .gap_1p5()
-                        .child(capsule)
-                        .child(div().relative().flex_shrink_0().child(edit_tabs))
+                        .child(tabs_strip)
                         .children(left_extras),
                 )
                 .children(trailing)

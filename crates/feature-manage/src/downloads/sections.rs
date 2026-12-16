@@ -235,6 +235,7 @@ impl DownloadsView {
                 .when_some(backdrop_url.filter(|_| has_backdrop), |card, url| {
                     card.child(
                         ArtBackdrop::new(Some(url))
+                            .radius(radius_lg)
                             .strength(0.55)
                             .dim(0.25)
                             .image_cache(&self.images),
@@ -244,8 +245,8 @@ impl DownloadsView {
                     div()
                         .absolute()
                         .top_0()
-                        .left_0()
-                        .right_0()
+                        .left(radius_lg)
+                        .right(radius_lg)
                         .h(gpui_kit::px(1.))
                         .bg(top_sheen),
                 )

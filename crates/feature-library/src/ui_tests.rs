@@ -2692,7 +2692,7 @@ fn saved_views_stay_in_palette_and_tabs_auto_save_visualization_per_tab(cx: &mut
     settle(cx);
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        assert!(vcx.debug_bounds("library-edit-tabs-trigger").is_some());
+        assert!(vcx.debug_bounds("library-edit-tabs-trigger").is_none());
         assert!(vcx.debug_bounds("chip-recently-added").is_some());
         assert!(vcx.debug_bounds("view-tab:2").is_none());
         assert!(vcx.debug_bounds("view-tab:3").is_none());
@@ -3538,22 +3538,14 @@ fn edit_tabs_popover_reorders_hides_and_protects_locked_tabs(cx: &mut TestAppCon
     };
     settle(cx);
 
+    // Tabs render directly in the borderless strip without an Edit tabs button.
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        let trigger = vcx
-            .debug_bounds("library-edit-tabs-trigger")
-            .expect("Edit tabs trigger rendered");
-        vcx.simulate_click(trigger.center(), Default::default());
-    }
-    settle(cx);
-
-    {
-        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        assert!(vcx.debug_bounds("library-edit-tabs-panel").is_some());
-        assert!(vcx.debug_bounds("tab-mgr-row-all").is_some());
-        assert!(vcx.debug_bounds("tab-mgr-row-installed").is_some());
-        assert!(vcx.debug_bounds("tab-mgr-row-favorites").is_some());
-        assert!(vcx.debug_bounds("tab-mgr-row-recently-added").is_some());
+        assert!(vcx.debug_bounds("library-edit-tabs-trigger").is_none());
+        assert!(vcx.debug_bounds("chip-all").is_some());
+        assert!(vcx.debug_bounds("chip-installed").is_some());
+        assert!(vcx.debug_bounds("chip-favourites").is_some());
+        assert!(vcx.debug_bounds("chip-recently-added").is_some());
     }
 
     // Any tab (including All and Installed) can be hidden, while the last
@@ -4356,30 +4348,26 @@ fn collection_pin_to_sidebar_toggles_and_preserves_look(cx: &mut TestAppContext)
         .save_smart_category(Some("s-zombies"), zombies);
     settle(cx);
 
-    // 1. Verify the collection row exposes its overflow menu (`…`) inside Edit tabs
+    // 1. Activate the collection tab to expose its inline overflow menu (`…`)
     //    and toggle pinning while keeping look fields intact.
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        let trigger = vcx
-            .debug_bounds("library-edit-tabs-trigger")
-            .expect("Edit tabs trigger rendered");
-        vcx.simulate_click(trigger.center(), Default::default());
+        assert!(
+            vcx.debug_bounds("library-edit-tabs-trigger").is_none(),
+            "Edit tabs trigger must no longer be rendered"
+        );
+        let tab = vcx
+            .debug_bounds("collection-tab:s-zombies")
+            .expect("Zombies collection tab rendered");
+        vcx.simulate_click(tab.center(), Default::default());
     }
     settle(cx);
 
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         assert!(
-            vcx.debug_bounds("tab-more-col-s-zombies").is_some(),
-            "overflow actions button rendered for collection row"
-        );
-        assert!(
-            vcx.debug_bounds("tab-vis-all").is_some(),
-            "All tab exposes a visibility switch"
-        );
-        assert!(
-            vcx.debug_bounds("tab-vis-installed").is_some(),
-            "Installed tab exposes a visibility switch"
+            vcx.debug_bounds("collection-tab-more:s-zombies").is_some(),
+            "inline overflow actions button rendered on active collection tab"
         );
     }
     let wait_pinned = |cx: &mut TestAppContext, expected: bool| {
@@ -5106,7 +5094,7 @@ fn scrolling_up_at_top_in_list_view_keeps_toolbar_above_column_headers(cx: &mut 
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                         Default::default(),
-                        size(px(1280.), px(640.)),
+                        size(px(1280.), px(580.)),
                     ))),
                     ..Default::default()
                 },
@@ -5309,10 +5297,12 @@ fn top_section_heading_aligns_with_header_actions_without_empty_gap(cx: &mut Tes
             .unwrap_or_else(|| panic!("expected {selector} to be rendered"))
     };
 
-    // 1. Continue playing at scroll 0: heading flush at top, actions aligned
-    //    inside heading row, banners immediately underneath.
+    // 1. Continue playing at scroll 0: eyebrow flush at top, banners
+    //    immediately underneath, and actions always anchored inside the unified
+    //    toolbar (zero teleporting on scroll).
     settle(cx);
     let heading = bounds_of(cx, "library-top-heading");
+    let collapse = bounds_of(cx, "library-top-collapse");
     let actions = bounds_of(cx, "library-header-actions");
     let first_card = bounds_of(cx, "top-card:gog:1");
     let resting_toolbar = bounds_of(cx, "library-list-toolbar");
@@ -5321,8 +5311,14 @@ fn top_section_heading_aligns_with_header_actions_without_empty_gap(cx: &mut Tes
         "expected no empty header band above Continue playing heading, got {heading:?}"
     );
     assert!(
-        actions.top() >= heading.top() - px(0.5) && actions.bottom() <= heading.bottom() + px(0.5),
-        "expected actions inside Continue playing heading row: heading={heading:?} actions={actions:?}"
+        collapse.top() >= heading.top() - px(0.5)
+            && collapse.bottom() <= heading.bottom() + px(0.5),
+        "expected collapse trigger inside Continue playing eyebrow: heading={heading:?} collapse={collapse:?}"
+    );
+    assert!(
+        actions.top() >= resting_toolbar.top() - px(0.5)
+            && actions.bottom() <= resting_toolbar.bottom() + px(0.5),
+        "expected actions inside unified toolbar at scroll 0: toolbar={resting_toolbar:?} actions={actions:?}"
     );
     assert!(
         first_card.top() >= heading.bottom() - px(0.5)
@@ -5331,7 +5327,7 @@ fn top_section_heading_aligns_with_header_actions_without_empty_gap(cx: &mut Tes
     );
 
     // 2. Scroll past the Continue playing row: the sticky toolbar pins at the
-    //    very top and carries Refresh / Add game without changing height.
+    //    very top and keeps Refresh / Add at the exact same height.
     let wheel_pos = resting_toolbar.center();
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
@@ -5351,7 +5347,7 @@ fn top_section_heading_aligns_with_header_actions_without_empty_gap(cx: &mut Tes
     );
     assert!(
         (stuck_toolbar.size.height - resting_toolbar.size.height).abs() <= px(1.),
-        "pinning actions changed toolbar height: resting={resting_toolbar:?} stuck={stuck_toolbar:?}"
+        "pinning toolbar must not change height: resting={resting_toolbar:?} stuck={stuck_toolbar:?}"
     );
     assert!(
         stuck_actions.top() >= stuck_toolbar.top() - px(0.5)
@@ -5359,7 +5355,7 @@ fn top_section_heading_aligns_with_header_actions_without_empty_gap(cx: &mut Tes
         "expected actions inside pinned toolbar when scrolled: toolbar={stuck_toolbar:?} actions={stuck_actions:?}"
     );
 
-    // 3. Scroll back to top: actions return to the Continue playing heading.
+    // 3. Scroll back to top: actions remain anchored inside the unified toolbar.
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         vcx.simulate_event(ScrollWheelEvent {
@@ -5370,15 +5366,16 @@ fn top_section_heading_aligns_with_header_actions_without_empty_gap(cx: &mut Tes
         });
     }
     settle(cx);
-    let returned_heading = bounds_of(cx, "library-top-heading");
+    let returned_toolbar = bounds_of(cx, "library-list-toolbar");
     let returned_actions = bounds_of(cx, "library-header-actions");
     assert!(
-        returned_actions.top() >= returned_heading.top() - px(0.5)
-            && returned_actions.bottom() <= returned_heading.bottom() + px(0.5),
-        "expected actions back inside top heading after scrolling up: heading={returned_heading:?} actions={returned_actions:?}"
+        returned_actions.top() >= returned_toolbar.top() - px(0.5)
+            && returned_actions.bottom() <= returned_toolbar.bottom() + px(0.5),
+        "expected actions to stay inside unified toolbar after scrolling up: toolbar={returned_toolbar:?} actions={returned_actions:?}"
     );
 
-    // 4. Favorites top section aligns identically without an empty header band.
+    // 4. Favorites top section uses the same unified eyebrow, wide banners,
+    //    and toolbar actions without an empty header band.
     cx.update(|cx| {
         let settings = models(cx).settings.clone();
         settings.update(cx, |s, cx| {
@@ -5388,23 +5385,29 @@ fn top_section_heading_aligns_with_header_actions_without_empty_gap(cx: &mut Tes
     });
     settle(cx);
     let fav_heading = bounds_of(cx, "library-top-heading");
+    let fav_toolbar = bounds_of(cx, "library-list-toolbar");
     let fav_actions = bounds_of(cx, "library-header-actions");
+    let fav_card = bounds_of(cx, "top-card:gog:1");
     assert!(
         fav_heading.top() <= px(1.),
         "expected no empty header band above Favorites heading, got {fav_heading:?}"
     );
     assert!(
-        fav_actions.top() >= fav_heading.top() - px(0.5)
-            && fav_actions.bottom() <= fav_heading.bottom() + px(0.5),
-        "expected actions inside Favorites heading row: heading={fav_heading:?} actions={fav_actions:?}"
+        fav_card.top() >= fav_heading.bottom() - px(0.5),
+        "expected Favorites wide banner below eyebrow: heading={fav_heading:?} card={fav_card:?}"
+    );
+    assert!(
+        fav_actions.top() >= fav_toolbar.top() - px(0.5)
+            && fav_actions.bottom() <= fav_toolbar.bottom() + px(0.5),
+        "expected actions inside unified toolbar for Favorites: toolbar={fav_toolbar:?} actions={fav_actions:?}"
     );
     assert!(
         (fav_actions.right() - actions.right()).abs() <= px(1.),
-        "expected Favorites header actions pinned to right edge even with few cards: continue={actions:?} fav={fav_actions:?}"
+        "expected Favorites toolbar actions pinned to right edge: continue={actions:?} fav={fav_actions:?}"
     );
 
-    // 5. Continue playing with view tabs disabled still aligns actions with the
-    //    top section heading without an extra header band.
+    // 5. Continue playing with view tabs disabled still keeps actions inside
+    //    the unified toolbar without an extra header band.
     cx.update(|cx| {
         let settings = models(cx).settings.clone();
         settings.update(cx, |s, cx| {
@@ -5416,15 +5419,16 @@ fn top_section_heading_aligns_with_header_actions_without_empty_gap(cx: &mut Tes
     });
     settle(cx);
     let no_tabs_heading = bounds_of(cx, "library-top-heading");
+    let no_tabs_toolbar = bounds_of(cx, "library-list-toolbar");
     let no_tabs_actions = bounds_of(cx, "library-header-actions");
     assert!(
         no_tabs_heading.top() <= px(1.),
         "expected no empty header band when tabs are off, got {no_tabs_heading:?}"
     );
     assert!(
-        no_tabs_actions.top() >= no_tabs_heading.top() - px(0.5)
-            && no_tabs_actions.bottom() <= no_tabs_heading.bottom() + px(0.5),
-        "expected actions inside top heading when tabs are off: heading={no_tabs_heading:?} actions={no_tabs_actions:?}"
+        no_tabs_actions.top() >= no_tabs_toolbar.top() - px(0.5)
+            && no_tabs_actions.bottom() <= no_tabs_toolbar.bottom() + px(0.5),
+        "expected actions inside unified toolbar when tabs are off: toolbar={no_tabs_toolbar:?} actions={no_tabs_actions:?}"
     );
 
     // 6. Top section disabled keeps the standard compact header layout.
@@ -6375,22 +6379,22 @@ fn edit_tabs_overflow_delete_removes_collection(cx: &mut TestAppContext) {
     let col_id = backend.userdata.save_smart_category(Some("s-story"), col);
     settle(cx);
 
-    // 1. Open Edit tabs popover.
+    // 1. Activate the collection tab so its inline overflow menu (`…`) renders.
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        let trigger = vcx
-            .debug_bounds("library-edit-tabs-trigger")
-            .expect("Edit tabs trigger rendered");
-        vcx.simulate_click(trigger.center(), Default::default());
+        let tab = vcx
+            .debug_bounds("collection-tab:s-story")
+            .expect("collection tab rendered");
+        vcx.simulate_click(tab.center(), Default::default());
     }
     settle(cx);
 
-    // 2. Open the collection's overflow menu (`…`).
+    // 2. Open the collection's inline overflow menu (`…`).
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         let more = vcx
-            .debug_bounds("tab-more-col-s-story")
-            .expect("overflow menu button rendered");
+            .debug_bounds("collection-tab-more:s-story")
+            .expect("inline overflow menu button rendered");
         vcx.simulate_click(more.center(), Default::default());
     }
     settle(cx);
@@ -6399,7 +6403,7 @@ fn edit_tabs_overflow_delete_removes_collection(cx: &mut TestAppContext) {
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         let delete = vcx
-            .debug_bounds("tab-more-delete-col-s-story")
+            .debug_bounds("collection-tab-delete:s-story")
             .expect("Delete item rendered inside overflow menu");
         vcx.simulate_click(delete.center(), Default::default());
     }
