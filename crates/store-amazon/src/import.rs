@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use aes::cipher::{BlockDecrypt as _, BlockDecryptMut as _, KeyInit as _, KeyIvInit as _};
+use aes::cipher::{BlockCipherDecrypt as _, BlockModeDecrypt as _, KeyInit as _, KeyIvInit as _};
 use anyhow::{Context as _, Result, bail};
 use irori_amazon_api::{Credentials, Entitlement};
 use md5::{Digest as _, Md5};
@@ -51,11 +51,14 @@ fn decrypt(bytes: &[u8], user_id: &str) -> Result<Vec<u8>> {
     if bytes.len() < 32 || !bytes.len().is_multiple_of(16) {
         bail!("the encrypted login is truncated");
     }
-    let key = Sha256::digest(user_id.as_bytes());
-    let mut iv = aes::Block::clone_from_slice(&bytes[..16]);
-    aes::Aes256::new(&key).decrypt_block(&mut iv);
-    cbc::Decryptor::<aes::Aes256>::new(&key, &iv)
-        .decrypt_padded_vec_mut::<aes::cipher::block_padding::Pkcs7>(&bytes[16..])
+    let key: [u8; 32] = Sha256::digest(user_id.as_bytes()).into();
+    let iv_slice: [u8; 16] = bytes[..16]
+        .try_into()
+        .map_err(|_| anyhow::anyhow!("the encrypted login is truncated"))?;
+    let mut iv = aes::Block::from(iv_slice);
+    aes::Aes256::new(&key.into()).decrypt_block(&mut iv);
+    cbc::Decryptor::<aes::Aes256>::new(&key.into(), &iv)
+        .decrypt_padded_vec::<aes::cipher::block_padding::Pkcs7>(&bytes[16..])
         .map_err(|_| anyhow::anyhow!("the encrypted login does not belong to this account"))
 }
 
@@ -267,19 +270,35 @@ impl crate::AmazonStore {
 
 #[cfg(test)]
 mod tests {
-    use aes::cipher::{BlockEncrypt as _, BlockEncryptMut as _};
+    use aes::cipher::{BlockCipherEncrypt as _, BlockModeEncrypt as _};
 
     use super::*;
 
     /// Encrypt like nile's `Config.write(..., JSONENC)`.
     fn encrypt(plain: &[u8], user_id: &str) -> Vec<u8> {
-        let key = Sha256::digest(user_id.as_bytes());
+        let key: [u8; 32] = Sha256::digest(user_id.as_bytes()).into();
         let iv = aes::Block::from([9u8; 16]);
-        let body = cbc::Encryptor::<aes::Aes256>::new(&key, &iv)
-            .encrypt_padded_vec_mut::<aes::cipher::block_padding::Pkcs7>(plain);
+        let body = cbc::Encryptor::<aes::Aes256>::new(&key.into(), &iv)
+            .encrypt_padded_vec::<aes::cipher::block_padding::Pkcs7>(plain);
         let mut enc_iv = iv;
-        aes::Aes256::new(&key).encrypt_block(&mut enc_iv);
+        aes::Aes256::new(&key.into()).encrypt_block(&mut enc_iv);
         [enc_iv.as_slice(), &body].concat()
+    }
+
+    #[test]
+    fn decrypts_frozen_pre_migration_nile_enc_vector() {
+        // Generated independently with OpenSSL AES-256-ECB + AES-256-CBC-PKCS7
+        // matching nile's format (and pre-0.2 cbc / pre-0.9 aes).
+        let enc = hex::decode(
+            "c42b259d1d855f6a0ebc477fb1827705e86b8b8808a343f129d6022bb5b056a36617921329bfa4fa0b81b33af2862c09",
+        )
+        .unwrap();
+        let plain = decrypt(&enc, "amzn1.account.FROZEN").unwrap();
+        assert_eq!(plain, br#"{"token":"frozen-nile-v01"}"#);
+        assert_eq!(
+            encrypt(br#"{"token":"frozen-nile-v01"}"#, "amzn1.account.FROZEN"),
+            enc
+        );
     }
 
     fn record() -> Value {
