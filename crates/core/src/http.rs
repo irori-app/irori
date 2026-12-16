@@ -66,6 +66,8 @@ fn platform_tls_config() -> Option<rustls::ClientConfig> {
     static CONFIG: std::sync::OnceLock<Option<rustls::ClientConfig>> = std::sync::OnceLock::new();
     CONFIG
         .get_or_init(|| {
+            // Keep ring until an intentional migration to aws-lc-rs is planned.
+            #[allow(deprecated)]
             let provider = Arc::new(rustls::crypto::ring::default_provider());
             match rustls::ClientConfig::builder_with_provider(provider)
                 .with_safe_default_protocol_versions()

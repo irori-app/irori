@@ -121,10 +121,13 @@ pub struct PinVerifier {
 
 impl PinVerifier {
     pub fn new(pin: Option<String>) -> Arc<Self> {
+        // Keep ring until an intentional migration to aws-lc-rs is planned.
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
         Arc::new(Self {
             pin,
             seen: parking_lot::Mutex::new(Seen::default()),
-            provider: Arc::new(rustls::crypto::ring::default_provider()),
+            provider,
         })
     }
 

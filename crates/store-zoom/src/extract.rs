@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::archive_guard;
+use irori_core::archive_guard::{self, zip_entry_path};
 use irori_core::process::CancellationToken;
 use once_cell::sync::Lazy;
 use regex::bytes::Regex;
@@ -414,7 +414,7 @@ fn extract_zip(
         }
         let mut entry = zip.by_index(i)?;
         done += entry.compressed_size();
-        let Some(name) = entry.enclosed_name() else {
+        let Some(name) = zip_entry_path(entry.enclosed_name(), entry.name().ok().as_deref()) else {
             tracing::warn!("skipped unsafe archive entry {:?}", entry.name().ok());
             continue;
         };
