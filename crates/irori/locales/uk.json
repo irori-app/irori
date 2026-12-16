@@ -388,5 +388,8 @@
   "shell.notice.steam_collections_message": "Додано до обраного: {favourites}, оновлено колекцій: {collections}.",
   "shell.notice.steam_collections_title": "Імпортовано зі Steam",
   "shell.palette.import_steam_collections": "Імпортувати обране та колекції Steam",
-  "shell.palette.import_steam_collections_keywords": "steam обране favorites колекції категорії імпорт синхронізація"
+  "shell.palette.import_steam_collections_keywords": "steam обране favorites колекції категорії імпорт синхронізація",
+  "shell.notice.deals_price_alert_low": "Досягнуто нового історичного мінімуму у вашому списку бажаного знижок.",
+  "shell.notice.deals_price_alert_target": "Ціна знизилася до вашої цільової позначки.",
+  "shell.notice.deals_price_alert_title": "{title} ({price})"
 }

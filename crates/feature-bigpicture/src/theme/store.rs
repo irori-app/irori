@@ -24,10 +24,13 @@ pub(crate) enum ThemeRef {
 }
 
 impl ThemeRef {
-    /// Read the setting; anything unknown is Irori's own theme.
+    /// Read the setting; anything unknown or legacy auto-cloned `*-mine*` falls
+    /// back to Irori's own colour scheme.
     pub(crate) fn parse(setting: &str) -> ThemeRef {
         match setting.split_once(':') {
-            Some(("user", id)) if is_valid_id(id) => ThemeRef::User(id.into()),
+            Some(("user", id)) if is_valid_id(id) && !is_legacy_mine_id(id) => {
+                ThemeRef::User(id.into())
+            }
             Some(("builtin", id)) if gallery::get(id).is_some() => ThemeRef::BuiltIn(id.into()),
             _ => ThemeRef::BuiltIn(gallery::DEFAULT_ID.into()),
         }
@@ -62,7 +65,17 @@ pub(crate) fn is_valid_id(id: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
+/// Whether `id` is a legacy auto-cloned `<scheme>-mine` / `<scheme>-mine-<n>`
+/// theme id created before Big Picture appearance settings moved to `UiPrefs`.
+pub(crate) fn is_legacy_mine_id(id: &str) -> bool {
+    id.ends_with("-mine")
+        || id.rsplit_once("-mine-").is_some_and(|(_, suffix)| {
+            !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit())
+        })
+}
+
 /// An id for a theme called `name` that none of `taken` has.
+#[cfg(test)]
 pub(crate) fn new_id<'a>(name: &str, taken: impl IntoIterator<Item = &'a str> + Clone) -> String {
     let mut base = String::new();
     for c in name.chars().flat_map(char::to_lowercase) {
@@ -126,7 +139,7 @@ pub(crate) fn load(dir: &Path) -> Vec<UserTheme> {
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
             let id = name.strip_suffix(EXTENSION)?;
-            if !is_valid_id(id) || !entry.file_type().ok()?.is_file() {
+            if !is_valid_id(id) || is_legacy_mine_id(id) || !entry.file_type().ok()?.is_file() {
                 return None;
             }
             match read_file(&entry.path()) {
@@ -152,6 +165,7 @@ pub(crate) fn load(dir: &Path) -> Vec<UserTheme> {
 }
 
 /// Write `theme` as the user's theme `id`.
+#[cfg(test)]
 pub(crate) fn save(dir: &Path, id: &str, theme: &Theme) -> Result<()> {
     let path = file_of(dir, id).context("invalid theme id")?;
     irori_core::json_store::write_bytes(&path, theme.to_json().as_bytes())

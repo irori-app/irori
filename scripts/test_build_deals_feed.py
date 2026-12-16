@@ -232,6 +232,55 @@ class BuildDealsFeedTests(unittest.TestCase):
         assert reused_stale is not None
         self.assertEqual(reused_stale[-1]["price_cents"], 14990)
 
+    def test_bundles_keep_all_games_beyond_sixteen(self) -> None:
+        raw = [
+            {
+                "id": "b-big",
+                "title": "Mega Charity Bundle",
+                "url": "https://www.humblebundle.com/games/mega",
+                "page": {"name": "Humble Bundle"},
+                "expiry": "2026-12-30T00:00:00Z",
+                "tiers": [
+                    {
+                        "price": {"amountInt": 1500, "currency": "USD"},
+                        "games": [{"title": f"Game {i}"} for i in range(24)],
+                    }
+                ],
+            }
+        ]
+        bundles = bdf.normalize_bundles(raw, self.now)
+        self.assertEqual(len(bundles), 1)
+        self.assertEqual(len(bundles[0]["games"]), 24)
+        self.assertEqual(bundles[0]["games"][-1], "Game 23")
+
+    def test_drops_dlc_giveaways_by_title_and_steam_item_type(self) -> None:
+        raw = [
+            {
+                "id": "d1",
+                "title": "Hero Costume Pack DLC - FREE on Steam",
+                "url": "https://store.steampowered.com/app/1001",
+                "expiry": "2026-12-20T00:00:00Z",
+            },
+            {
+                "id": "d2",
+                "title": "Silent Addon Without Keyword - FREE on Steam",
+                "url": "https://store.steampowered.com/app/1002",
+                "expiry": "2026-12-20T00:00:00Z",
+            },
+            {
+                "id": "d3",
+                "title": "Full Base Game - FREE on Steam",
+                "url": "https://store.steampowered.com/app/1003",
+                "expiry": "2026-12-20T00:00:00Z",
+            },
+        ]
+        active = bdf.filter_active_giveaways(
+            raw,
+            self.now,
+            steam_types={"1002": 4, "1003": 0},
+        )
+        self.assertEqual([g["title"] for g in active], ["Full Base Game"])
+
 
 if __name__ == "__main__":
     unittest.main()

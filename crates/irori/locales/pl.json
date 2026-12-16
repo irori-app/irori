@@ -388,5 +388,8 @@
   "shell.notice.steam_collections_message": "Dodano ulubionych: {favourites}, zaktualizowano kolekcji: {collections}.",
   "shell.notice.steam_collections_title": "Zaimportowano ze Steam",
   "shell.palette.import_steam_collections": "Importuj ulubione i kolekcje Steam",
-  "shell.palette.import_steam_collections_keywords": "steam ulubione favorites kolekcje kategorie importuj synchronizuj"
+  "shell.palette.import_steam_collections_keywords": "steam ulubione favorites kolekcje kategorie importuj synchronizuj",
+  "shell.notice.deals_price_alert_low": "Osiągnięto nowe historyczne minimum na liście życzeń okazji.",
+  "shell.notice.deals_price_alert_target": "Cena spadła do ustawionego progu.",
+  "shell.notice.deals_price_alert_title": "{title} ({price})"
 }

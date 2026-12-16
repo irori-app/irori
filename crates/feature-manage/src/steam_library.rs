@@ -37,12 +37,37 @@ pub use dialog::open_steam_library_dialog;
 struct SteamHandle(Arc<SteamStore>);
 impl Global for SteamHandle {}
 
-/// Whether a read of the Steam client or a Steam collections import runs;
-/// views observe it.
+/// Whether a read of the Steam client or a Steam collections import/removal
+/// runs, plus selection state for the Steam collections popovers; views observe it.
 #[derive(Default)]
 pub(crate) struct SteamLibraryOps {
     pub reading: bool,
     pub importing_collections: bool,
+    pub removing_collections: bool,
+    pub sync_snapshot_loaded: bool,
+    pub sync_snapshot_loading: bool,
+    pub sync_snapshot: irori_ui::deals_steam_hooks::SteamCollectionsSyncSnapshot,
+    pub import_initialized: bool,
+    pub import_favs: bool,
+    pub import_cols: std::collections::BTreeSet<String>,
+    pub remove_favs: bool,
+    pub remove_cols: std::collections::BTreeSet<String>,
+}
+
+impl SteamLibraryOps {
+    pub(crate) fn apply_sync_snapshot(
+        &mut self,
+        snap: irori_ui::deals_steam_hooks::SteamCollectionsSyncSnapshot,
+    ) {
+        self.remove_cols = snap
+            .imported_collections
+            .iter()
+            .map(|(n, _)| n.clone())
+            .collect();
+        self.remove_favs = false;
+        self.sync_snapshot = snap;
+        self.import_initialized = false;
+    }
 }
 
 struct OpsHandle(Entity<SteamLibraryOps>);

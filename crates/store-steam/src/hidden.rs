@@ -47,9 +47,16 @@ pub struct SteamCollections {
     pub collections: BTreeMap<String, BTreeSet<String>>,
 }
 
+/// One manual Steam collection detected in Irori's Steam library.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SteamCollectionPreview {
+    pub name: String,
+    pub game_count: usize,
+}
+
 /// Summary of Steam's favourites and manual collections cached in memory for
 /// the Stores > Steam card (no disk I/O on the UI thread).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SteamCollectionsInfo {
     /// True when Steam's local cloudstorage or client library collections were
     /// readable.
@@ -58,6 +65,8 @@ pub struct SteamCollectionsInfo {
     pub favourites: usize,
     /// Manual Steam collections with at least one game in Irori's Steam library.
     pub collections: usize,
+    /// Ordered list of manual Steam collections with matching games in Irori.
+    pub collection_items: Vec<SteamCollectionPreview>,
     /// A Steam account is signed in to Irori.
     pub signed_in: bool,
     /// Steam's folder exists on this computer.
@@ -291,16 +300,28 @@ impl crate::SteamStore {
             .iter()
             .filter(|id| library.by_app.contains_key(*id))
             .count();
-        let collections = library
+        let mut collection_items: Vec<SteamCollectionPreview> = library
             .collections
             .collections
-            .values()
-            .filter(|ids| ids.iter().any(|id| library.by_app.contains_key(id)))
-            .count();
+            .iter()
+            .filter_map(|(name, ids)| {
+                let count = ids
+                    .iter()
+                    .filter(|id| library.by_app.contains_key(*id))
+                    .count();
+                (count > 0).then(|| SteamCollectionPreview {
+                    name: name.clone(),
+                    game_count: count,
+                })
+            })
+            .collect();
+        collection_items.sort_by_key(|a| a.name.to_lowercase());
+        let collections = collection_items.len();
         SteamCollectionsInfo {
             known: library.collections.known,
             favourites,
             collections,
+            collection_items,
             signed_in: self.has_account(),
             steam_found: library.found,
         }

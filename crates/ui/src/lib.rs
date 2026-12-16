@@ -15,6 +15,7 @@ pub mod controller_hint;
 pub mod copies;
 mod cosmic;
 pub mod dates;
+pub mod deals_steam_hooks;
 mod desktop_accent;
 mod desktop_theme;
 mod engine_problem;

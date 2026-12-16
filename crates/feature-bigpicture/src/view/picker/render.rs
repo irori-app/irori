@@ -111,7 +111,10 @@ impl BigPictureView {
             | PickerKind::SwitchRunningGame { .. } => (SharedString::new_static(""), None),
             PickerKind::PerfChoice { row } => (row.title(), None),
             PickerKind::QuickChoice { row } => (Self::quick_choice_title(*row), None),
-            PickerKind::EditorChoice { row } => (row.label(), None),
+            PickerKind::EditorChoice { row } => (
+                row.label(),
+                (*row == EditorRow::HomeShelves).then(|| t("bigpicture.editor.home_shelves_desc")),
+            ),
             PickerKind::InstallChoice { row } => (Self::install_choice_title(*row), None),
             PickerKind::ShaderPackAction { pack } => (
                 SharedString::from(pack.spec().name),

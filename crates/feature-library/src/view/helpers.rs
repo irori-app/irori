@@ -35,6 +35,7 @@ pub(super) fn search_placeholder_for(
             .smart_categories
             .get(id)
             .map(|c| SharedString::from(c.name.clone())),
+        Some(TabKey::ManualCollection(name)) => Some(SharedString::from(name.clone())),
         Some(TabKey::All) | Some(TabKey::View(_)) | None => None,
     };
     match tab_name {

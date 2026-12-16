@@ -396,5 +396,8 @@
   "shell.notice.steam_collections_message": "Added {favourites} favourites and updated {collections} collections.",
   "shell.notice.steam_collections_title": "Imported from Steam",
   "shell.palette.import_steam_collections": "Import Steam favourites & collections",
-  "shell.palette.import_steam_collections_keywords": "steam favourites favorites collections categories import sync"
+  "shell.palette.import_steam_collections_keywords": "steam favourites favorites collections categories import sync",
+  "shell.notice.deals_price_alert_low": "Reached a new historical low on your Deals wishlist.",
+  "shell.notice.deals_price_alert_target": "Dropped to your target price alert.",
+  "shell.notice.deals_price_alert_title": "{title} ({price})"
 }

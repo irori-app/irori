@@ -121,6 +121,7 @@ fn formats_steam_collections_summary_and_import_results() {
         favourites: 5,
         collections: 2,
         signed_in: true,
+        collection_items: Vec::new(),
     };
     let line = collections_summary_text(&found);
     assert!(line.contains("5") && line.contains("2"));

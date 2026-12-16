@@ -3,7 +3,6 @@
   "version": 1,
   "name": "Hearth",
   "author": "Irori",
-  "layout": "shelves",
   "colors": {
     "background": "#16100d",
     "foreground": "#f6e9df",
@@ -12,6 +11,5 @@
   },
   "font": "irori",
   "background": { "kind": "art" },
-  "covers": { "shape": "portrait", "size": "medium", "corners": "rounded" },
-  "shelves": ["installed", "continue_playing", "favourites", "plan_to_play"]
+  "covers": { "shape": "portrait", "size": "medium", "corners": "rounded" }
 }

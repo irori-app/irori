@@ -388,5 +388,8 @@
   "shell.notice.steam_collections_message": "已添加 {favourites} 个收藏，并更新了 {collections} 个合集。",
   "shell.notice.steam_collections_title": "已从 Steam 导入",
   "shell.palette.import_steam_collections": "导入 Steam 收藏与合集",
-  "shell.palette.import_steam_collections_keywords": "steam 收藏 favorites 合集 分类 导入 同步"
+  "shell.palette.import_steam_collections_keywords": "steam 收藏 favorites 合集 分类 导入 同步",
+  "shell.notice.deals_price_alert_low": "您特惠愿望单中的游戏达到了新的历史最低价。",
+  "shell.notice.deals_price_alert_target": "已降至您设定的目标价格。",
+  "shell.notice.deals_price_alert_title": "{title} ({price})"
 }

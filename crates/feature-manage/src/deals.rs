@@ -99,56 +99,7 @@ const SEARCH_DEBOUNCE: Duration = Duration::from_millis(350);
 /// Minimum viewport width inside Deals for a pinned side-by-side comparison panel.
 const SIDE_PANEL_MIN_PX: f32 = 1040.0;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum DealsScopeTab {
-    #[default]
-    Featured,
-    HistoricalLows,
-    Free,
-    Wishlist,
-    Bundles,
-}
-
-impl DealsScopeTab {
-    pub(crate) fn is_deal_tab(self) -> bool {
-        matches!(
-            self,
-            DealsScopeTab::Featured | DealsScopeTab::HistoricalLows | DealsScopeTab::Wishlist
-        )
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum DealSort {
-    #[default]
-    Featured,
-    Discount,
-    LowestPrice,
-    HighestPrice,
-    TopRated,
-}
-
-impl DealSort {
-    fn id(self) -> &'static str {
-        match self {
-            DealSort::Discount => "discount",
-            DealSort::Featured => "featured",
-            DealSort::LowestPrice => "lowest_price",
-            DealSort::HighestPrice => "highest_price",
-            DealSort::TopRated => "top_rated",
-        }
-    }
-
-    fn label(self) -> SharedString {
-        match self {
-            DealSort::Discount => t("manage.deals.sort.discount"),
-            DealSort::Featured => t("manage.deals.sort.featured"),
-            DealSort::LowestPrice => t("manage.deals.sort.lowest_price"),
-            DealSort::HighestPrice => t("manage.deals.sort.highest_price"),
-            DealSort::TopRated => t("manage.deals.sort.top_rated"),
-        }
-    }
-}
+pub(crate) use controls::{DealSort, DealsScopeTab};
 
 #[derive(Debug, Clone, PartialEq)]
 struct SelectChoice {
@@ -174,6 +125,7 @@ pub(crate) enum DealsState {
     Loaded {
         free_games: Arc<Vec<FreeGame>>,
         products: Arc<Vec<CatalogProduct>>,
+        wishlist_extra: Arc<Vec<CatalogProduct>>,
         bundles: Arc<Vec<DealBundle>>,
         failed: Vec<&'static str>,
     },
@@ -269,6 +221,7 @@ pub(crate) fn seed_deals_cache_for_test(
         c.state = DealsState::Loaded {
             free_games: Arc::new(free_games),
             products: Arc::new(products),
+            wishlist_extra: Arc::new(Vec::new()),
             bundles: Arc::new(Vec::new()),
             failed: Vec::new(),
         };
@@ -395,7 +348,27 @@ fn load(
             }
             interleave_featured(groups)
         };
-        let _ = b.evaluate_deals_alerts(&products, region);
+        let missing_wishlist_steam: Vec<String> = wishlist
+            .iter()
+            .filter(|w| {
+                !products
+                    .iter()
+                    .any(|p| wishlist_matches_product(w, p, None))
+            })
+            .filter_map(|w| w.steam_app_id.clone())
+            .collect();
+        let hydrated_wishlist = if missing_wishlist_steam.is_empty() {
+            Vec::new()
+        } else {
+            discounts::hydrate_steam_wishlist_apps(&missing_wishlist_steam, region).await
+        };
+        if !hydrated_wishlist.is_empty() {
+            b.fill_wishlist_metadata(&hydrated_wishlist);
+        }
+        b.fill_wishlist_metadata(&products);
+        let mut alert_pool = products.clone();
+        alert_pool.extend(hydrated_wishlist.iter().cloned());
+        let _ = b.evaluate_deals_alerts(&alert_pool, region);
         let refreshed_wishlist = b.deals_wishlist();
         let history = itad_hist.map(|h| h.series).unwrap_or_default();
         let bundles = itad_bundles.unwrap_or_default();
@@ -403,6 +376,7 @@ fn load(
         Ok((
             free_res.0,
             products,
+            hydrated_wishlist,
             bundles,
             history,
             failed,
@@ -422,7 +396,16 @@ fn load(
             }
             match result {
                 Err(e) => c.state = DealsState::Failed(format!("{e:#}").into()),
-                Ok((free_list, products, bundles, history, failed, itad_key_saved, wishlist)) => {
+                Ok((
+                    free_list,
+                    products,
+                    wishlist_extra,
+                    bundles,
+                    history,
+                    failed,
+                    itad_key_saved,
+                    wishlist,
+                )) => {
                     c.itad_key_saved = itad_key_saved;
                     c.history = history;
                     c.wishlist = wishlist;
@@ -433,6 +416,7 @@ fn load(
                         DealsState::Loaded {
                             free_games: Arc::new(free_list),
                             products: Arc::new(products),
+                            wishlist_extra: Arc::new(wishlist_extra),
                             bundles: Arc::new(bundles),
                             failed,
                         }
@@ -668,6 +652,7 @@ pub(crate) struct DealQuery<'a> {
     pub global_search_active: bool,
     pub hide_owned: bool,
     pub base_only: bool,
+    pub historical_lows_only: bool,
     pub proton_only: bool,
     pub max_price_major: Option<u64>,
     pub region: &'static DealsRegion,
@@ -695,7 +680,6 @@ pub(crate) fn filter_and_sort_deals(
                     .contains(&deal_store_key(p.store, p.store_name.as_deref()))
         })
         .filter(|(_, p)| match filter.scope_tab {
-            DealsScopeTab::HistoricalLows => p.is_historical_low,
             DealsScopeTab::Wishlist => {
                 let eff = deal_effective_steam_id(p, filter.resolved_steam_ids);
                 filter
@@ -705,6 +689,7 @@ pub(crate) fn filter_and_sort_deals(
             }
             _ => true,
         })
+        .filter(|(_, p)| !filter.historical_lows_only || p.is_historical_low)
         .filter(|(_, p)| {
             filter.global_search_active
                 || q.is_empty()
@@ -1205,7 +1190,9 @@ pub(crate) struct DealsSection {
     sort: DealSort,
     hide_owned: bool,
     base_only: bool,
+    historical_lows_only: bool,
     proton_only: bool,
+    expanded_bundles: HashSet<String>,
     hidden_stores: Vec<String>,
     owned: HashSet<String>,
     shown: usize,
@@ -1376,13 +1363,15 @@ impl DealsSection {
             alert_input,
             region_select,
             price_slider,
-            scope_tab: DealsScopeTab::Featured,
+            scope_tab: DealsScopeTab::Sales,
             selected_stores: HashSet::new(),
             max_price_step: 0,
             sort: DealSort::Featured,
             hide_owned: initial_hide_owned,
             base_only: true,
+            historical_lows_only: false,
             proton_only: false,
+            expanded_bundles: HashSet::new(),
             hidden_stores: initial_hidden_stores,
             owned: owned_titles(cx),
             shown: PAGE,
@@ -1393,7 +1382,7 @@ impl DealsSection {
             alert_on_low: true,
             grid_width: Rc::new(Cell::new(px(0.))),
             list_state: ListState::new(0, ListAlignment::Top, px(240.)),
-            list_key: (DealsScopeTab::Featured, 0, false, false, false, 0),
+            list_key: (DealsScopeTab::Sales, 0, false, false, false, 0),
             list_count: 0,
             placeholder_language: irori_ui::i18n::language(),
             images: LruImageCache::with_budget(48, STORES_IMAGE_BUDGET_BYTES, cx),
@@ -1408,6 +1397,14 @@ impl DealsSection {
     pub(crate) fn clear_image_cache(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.images
             .update(cx, |images, cx| images.clear(Some(window), cx));
+    }
+
+    pub(crate) fn open_wishlist(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.scope_tab != DealsScopeTab::Wishlist {
+            self.scope_tab = DealsScopeTab::Wishlist;
+            self.editing_alert = false;
+            self.apply_filter_change(window, cx);
+        }
     }
 
     pub(super) fn wishlist_entry_for(
@@ -1719,8 +1716,16 @@ impl DealsSection {
         self.max_price_step = 0;
         self.price_slider
             .update(cx, |s, cx| s.set_value(0.0, window, cx));
+        self.sort = DealSort::Featured;
+        self.historical_lows_only = false;
         self.proton_only = false;
         self.base_only = true;
+        if !self.hide_owned {
+            self.hide_owned = true;
+            backend_op(cx, |b| {
+                b.settings.update_app(|s| s.deals_hide_owned = true);
+            });
+        }
         self.search.update(cx, |input, cx| {
             input.set_value("", window, cx);
         });
@@ -1743,29 +1748,33 @@ impl DealsSection {
         self.search.read(cx).value().trim().len() >= 2
     }
 
-    fn active_products<'a>(
-        &self,
-        cx: &'a App,
-    ) -> Option<(&'a [CatalogProduct], Vec<&'static str>)> {
+    fn active_products_owned(&self, cx: &App) -> Option<(Vec<CatalogProduct>, Vec<&'static str>)> {
         let c = self.cache.read(cx);
         if self.is_global_search_active(cx)
             && let SearchState::Loaded {
                 results, failed, ..
             } = &c.search_state
         {
-            return Some((results.as_slice(), failed.clone()));
+            return Some((results.as_ref().clone(), failed.clone()));
         }
         if let DealsState::Loaded {
-            products, failed, ..
+            products,
+            wishlist_extra,
+            failed,
+            ..
         } = &c.state
         {
-            return Some((products.as_slice(), failed.clone()));
+            let mut combined = products.as_ref().clone();
+            if self.scope_tab == DealsScopeTab::Wishlist && !wishlist_extra.is_empty() {
+                combined.extend(wishlist_extra.iter().cloned());
+            }
+            return Some((combined, failed.clone()));
         }
         None
     }
 
     fn refilter(&mut self, cx: &mut Context<Self>) {
-        let Some((products, _)) = self.active_products(cx) else {
+        let Some((products, _)) = self.active_products_owned(cx) else {
             self.visible.clear();
             self.alt_offers.clear();
             return;
@@ -1775,8 +1784,8 @@ impl DealsSection {
         let region = active_region(cx);
         let max_price_major = price_step_to_major(self.max_price_step, region);
         let c = self.cache.read(cx);
-        let raw = filter_and_sort_deals(
-            products,
+        let mut raw = filter_and_sort_deals(
+            &products,
             &DealQuery {
                 scope_tab: self.scope_tab,
                 selected_stores: &self.selected_stores,
@@ -1786,6 +1795,7 @@ impl DealsSection {
                 global_search_active,
                 hide_owned: self.hide_owned,
                 base_only: self.base_only,
+                historical_lows_only: self.historical_lows_only,
                 proton_only: self.proton_only,
                 max_price_major,
                 region,
@@ -1795,8 +1805,22 @@ impl DealsSection {
                 protondb: &c.protondb,
             },
         );
+        // On Wishlist, always present active sales first, followed by regular-price
+        // and upcoming items.
+        if self.scope_tab == DealsScopeTab::Wishlist {
+            raw.sort_by_key(|&i| {
+                let pt = products[i].product_type.as_str();
+                if pt == "wishlist_upcoming" {
+                    2u8
+                } else if pt == "wishlist_regular" || discount_percent(&products[i]) == 0 {
+                    1u8
+                } else {
+                    0u8
+                }
+            });
+        }
         let (deduped, alt_offers) =
-            dedupe_cross_store(products, &raw, &c.resolved_steam_ids, region);
+            dedupe_cross_store(&products, &raw, &c.resolved_steam_ids, region);
         self.visible = deduped;
         self.alt_offers = alt_offers;
         // Keep a valid selected deal for the right-hand comparison panel.
@@ -1810,28 +1834,15 @@ impl DealsSection {
     }
 
     /// Trailing actions rendered in Row 1 of the Stores hub bar when Deals is active.
-    pub(crate) fn render_hub_actions(&self, _window: &Window, cx: &App) -> Vec<AnyElement> {
-        let region = active_region(cx);
-        let muted = cx.theme().muted_foreground;
-        let count_text = t_args(
-            "manage.deals.hub_region_badge",
-            &[("code", region.code), ("currency", region.currency_code)],
-        );
-        vec![
-            div()
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_xs()
-                .text_color(muted)
-                .child(count_text)
-                .into_any_element(),
-        ]
+    pub(crate) fn render_hub_actions(&self, _window: &Window, _cx: &App) -> Vec<AnyElement> {
+        Vec::new()
     }
 
     fn schedule_enrichment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let lookups = {
             let c = self.cache.read(cx);
             let mut lookups = Vec::new();
-            if let Some((products, _)) = self.active_products(cx) {
+            if let Some((products, _)) = self.active_products_owned(cx) {
                 for &ix in self.visible.iter().take(self.shown) {
                     if let Some(p) = products.get(ix)
                         && !c.enrichment_requested.contains(&p.id)
@@ -2000,32 +2011,14 @@ impl Render for DealsSection {
             (theme.muted_foreground, theme.primary, theme.danger)
         };
 
-        let (free_games, bundles, lows_count): (Arc<Vec<FreeGame>>, Arc<Vec<DealBundle>>, usize) =
-            match &state {
-                DealsState::Loaded {
-                    free_games,
-                    products,
-                    bundles,
-                    ..
-                } => {
-                    let unique_lows: HashSet<String> = products
-                        .iter()
-                        .filter(|p| p.is_historical_low && (!self.base_only || !product_is_dlc(p)))
-                        .map(|p| {
-                            p.itad_id
-                                .clone()
-                                .or_else(|| p.steam_app_id.clone())
-                                .unwrap_or_else(|| sort_key(&p.title))
-                        })
-                        .collect();
-                    (
-                        Arc::clone(free_games),
-                        Arc::clone(bundles),
-                        unique_lows.len(),
-                    )
-                }
-                _ => (Arc::new(Vec::new()), Arc::new(Vec::new()), 0),
-            };
+        let (free_games, bundles): (Arc<Vec<FreeGame>>, Arc<Vec<DealBundle>>) = match &state {
+            DealsState::Loaded {
+                free_games,
+                bundles,
+                ..
+            } => (Arc::clone(free_games), Arc::clone(bundles)),
+            _ => (Arc::new(Vec::new()), Arc::new(Vec::new())),
+        };
 
         let standalone_header = (!self.embedded).then(|| {
             let actions = self.render_hub_actions(window, cx);
@@ -2050,10 +2043,10 @@ impl Render for DealsSection {
             empty_products: bool,
             available_stores: Vec<(String, String)>,
         }
-        let active_snapshot = self.active_products(cx).map(|(products, failed)| {
+        let active_snapshot = self.active_products_owned(cx).map(|(products, failed)| {
             let empty_products = products.is_empty();
             let mut present_stores: HashMap<String, String> = HashMap::new();
-            for p in products {
+            for p in &products {
                 let key = deal_store_key(p.store, p.store_name.as_deref());
                 present_stores
                     .entry(key)
@@ -2080,8 +2073,8 @@ impl Render for DealsSection {
                 .visible
                 .iter()
                 .take(self.shown)
-                .map(|&i| {
-                    let raw = &products[i];
+                .filter_map(|&i| products.get(i))
+                .map(|raw| {
                     self.alt_offers
                         .get(&raw.id)
                         .and_then(|v| v.first())
@@ -2161,13 +2154,8 @@ impl Render for DealsSection {
                     }),
                 ) => {
                     let is_deal_tab = self.scope_tab.is_deal_tab();
-                    let scope_tabs = self.render_scope_tabs(
-                        lows_count,
-                        free_games.len(),
-                        wishlist_count,
-                        bundles.len(),
-                        cx,
-                    );
+                    let scope_tabs =
+                        self.render_scope_tabs(free_games.len(), wishlist_count, bundles.len(), cx);
                     let filters_pop = is_deal_tab
                         .then(|| self.render_filters_popover(region, available_stores, window, cx));
                     let sort_pop = is_deal_tab.then(|| self.render_sort_popover(cx));
@@ -2283,6 +2271,7 @@ impl Render for DealsSection {
                                     .cloned()
                                     .collect()
                             };
+                            let view_for_bundles = cx.entity().downgrade();
                             v_flex()
                                 .id("deals-bundles-scroll")
                                 .size_full()
@@ -2291,6 +2280,8 @@ impl Render for DealsSection {
                                 .child(bundles_view::render_bundles_grid(
                                     &filtered_bundles,
                                     bundle_cols,
+                                    &self.expanded_bundles,
+                                    view_for_bundles,
                                     cx,
                                 ))
                                 .into_any_element()
@@ -2299,6 +2290,7 @@ impl Render for DealsSection {
                             let total = self.visible.len();
                             let has_active_chips = !self.selected_stores.is_empty()
                                 || self.max_price_step > 0
+                                || self.historical_lows_only
                                 || self.proton_only
                                 || !self.base_only
                                 || !self.hidden_stores.is_empty();

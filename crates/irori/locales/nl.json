@@ -388,5 +388,8 @@
   "shell.notice.steam_collections_message": "{favourites} favorieten toegevoegd en {collections} collecties bijgewerkt.",
   "shell.notice.steam_collections_title": "Geïmporteerd uit Steam",
   "shell.palette.import_steam_collections": "Steam-favorieten en -collecties importeren",
-  "shell.palette.import_steam_collections_keywords": "steam favorieten favorites collecties categorieën importeren synchroniseren"
+  "shell.palette.import_steam_collections_keywords": "steam favorieten favorites collecties categorieën importeren synchroniseren",
+  "shell.notice.deals_price_alert_low": "Heeft een nieuw historisch laagtepunt bereikt op je verlanglijst.",
+  "shell.notice.deals_price_alert_target": "Gedaald naar je doelprijs.",
+  "shell.notice.deals_price_alert_title": "{title} ({price})"
 }

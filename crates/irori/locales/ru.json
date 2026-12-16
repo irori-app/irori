@@ -388,5 +388,8 @@
   "shell.notice.steam_collections_message": "Добавлено в избранное: {favourites}, обновлено коллекций: {collections}.",
   "shell.notice.steam_collections_title": "Импортировано из Steam",
   "shell.palette.import_steam_collections": "Импортировать избранное и коллекции Steam",
-  "shell.palette.import_steam_collections_keywords": "steam избранное favorites коллекции категории импорт синхронизация"
+  "shell.palette.import_steam_collections_keywords": "steam избранное favorites коллекции категории импорт синхронизация",
+  "shell.notice.deals_price_alert_low": "Достигнут новый исторический минимум в вашем списке желаемого скидок.",
+  "shell.notice.deals_price_alert_target": "Цена снизилась до указанного порога.",
+  "shell.notice.deals_price_alert_title": "{title} ({price})"
 }

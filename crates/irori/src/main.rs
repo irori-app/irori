@@ -15,6 +15,7 @@ mod crash;
 mod crash_toast;
 #[cfg(all(test, target_os = "linux"))]
 mod dbus_tests;
+mod deals_alerts;
 mod export;
 mod external_launch;
 mod headless;
@@ -251,6 +252,7 @@ fn main() -> Result<()> {
         irori_ui::init(backend.clone(), cx);
         irori_ui::i18n::register(strings::CATALOGS);
         irori_ui::hooks::install(stores::hooks(), cx);
+        irori_ui::deals_steam_hooks::install(stores::deals_steam_hooks(), cx);
         irori_ui::art_picker::install(irori_library::open_art_picker_dialog, cx);
         irori_ui::art::set_burst_drain_hook(|cx| {
             cx.defer(|cx| crate::tray_hide::sweep_executors(cx, "art_burst_done"));
@@ -312,6 +314,7 @@ fn main() -> Result<()> {
         irori_ui::theme::apply(&prefs, None, cx);
 
         launcher_sync::start(backend.clone());
+        deals_alerts::start(backend.clone());
         if let Some(steam) = stores::STEAM.get() {
             steam_collections::start_auto_sync(backend.clone(), steam.clone());
         }

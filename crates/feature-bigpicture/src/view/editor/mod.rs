@@ -1,7 +1,8 @@
-//! Curated 10-foot Theme Editor sheet over Home: 4 visual selectors (`Theme`,
-//! `Layout`, `Accent`, `Backdrop`) that open the centered `Overlay::Picker`
-//! modal on `Confirm` / click, plus `Home shelves` toggles. `Left` / `Right`
-//! never mutate values inline.
+//! Curated 10-foot Appearance sheet over Home: 5 focused controls (`Layout`,
+//! `Colour scheme`, `Accent colour`, `Background`, `Home shelves`) plus `Reset
+//! to defaults` (and `Delete theme` only for genuine external user theme
+//! files). Every setting saves directly to `UiPrefs` without cloning theme
+//! files on disk.
 
 use anyhow::Result;
 use gpui_kit::assets::IconName;
@@ -21,7 +22,7 @@ use super::{BigPictureView, Colors, Overlay, Tab};
 use crate::gamepad::GamepadInput;
 use crate::layout::{HomeLayout, Metrics, list_scroll};
 use crate::theme::store::{self, ThemeRef};
-use crate::theme::{MAX_NAME, Rgb, ShelfKind, Theme, ThemeError, gallery};
+use crate::theme::{Rgb, ShelfKind, Theme, ThemeError, gallery};
 
 /// Width of the editor sheet, in rem.
 const SHEET_W: f32 = 30.0;
@@ -33,58 +34,85 @@ const TITLE_H: f32 = 4.5;
 mod draft;
 
 pub(crate) use draft::EditorRow;
-pub(in crate::view) use draft::{BACKDROP_KINDS, accent_options};
-use draft::{set_draft_accent, set_draft_backdrop, toggle_draft_shelf};
+use draft::toggle_shelf_in_list;
+pub(in crate::view) use draft::{BACKDROP_KINDS, accent_options, apply_appearance_overrides};
 
-/// The editor's state: the draft, where it came from, and the focused row.
+#[derive(Clone, PartialEq)]
+pub(crate) struct EditorSnapshot {
+    source: ThemeRef,
+    base: Theme,
+    layout: HomeLayout,
+    accent: Option<Rgb>,
+    backdrop: Option<String>,
+    shelves: Option<Vec<ShelfKind>>,
+}
+
+/// The Appearance editor's live state while open over Home.
 pub(super) struct Editor {
+    pub(crate) base: Theme,
     pub(crate) draft: Theme,
     pub(crate) layout: HomeLayout,
-    /// The theme the draft started from, and that theme as it was.
     pub(crate) source: ThemeRef,
-    pub(crate) original: Theme,
+    pub(crate) accent_override: Option<Rgb>,
+    pub(crate) backdrop_override: Option<String>,
+    pub(crate) shelves_override: Option<Vec<ShelfKind>>,
     pub(crate) ix: usize,
-    /// The draft before each change, newest last, and the changes undone.
-    pub(crate) history: Vec<(Theme, HomeLayout)>,
-    pub(crate) undone: Vec<(Theme, HomeLayout)>,
+    pub(crate) history: Vec<EditorSnapshot>,
+    pub(crate) undone: Vec<EditorSnapshot>,
 }
 
 /// Changes the editor can undo.
 const UNDO_STEPS: usize = 100;
 
 impl Editor {
-    /// Curated rows: 4 visual selectors + Home shelves toggles (+ Delete for
-    /// pre-existing user theme files).
+    /// Focused rows: 5 settings + Reset to defaults (+ Delete for external
+    /// user theme files).
     pub(crate) fn rows(&self) -> Vec<EditorRow> {
         let mut rows = vec![
-            EditorRow::Theme,
             EditorRow::Layout,
+            EditorRow::Theme,
             EditorRow::Accent,
             EditorRow::Backdrop,
+            EditorRow::HomeShelves,
+            EditorRow::Reset,
         ];
-        rows.extend(ShelfKind::ALL.map(EditorRow::Shelf));
         if matches!(self.source, ThemeRef::User(_)) {
             rows.push(EditorRow::Delete);
         }
         rows
     }
 
-    /// Start over from `theme`, `source` of it.
-    pub(in crate::view) fn load(&mut self, source: ThemeRef, theme: Theme) {
-        if let Some(layout) = theme.layout {
-            self.layout = match layout {
-                HomeLayout::Spotlight | HomeLayout::Carousel => HomeLayout::Cinema,
-                other => other,
-            };
+    fn snapshot(&self) -> EditorSnapshot {
+        EditorSnapshot {
+            source: self.source.clone(),
+            base: self.base.clone(),
+            layout: self.layout,
+            accent: self.accent_override,
+            backdrop: self.backdrop_override.clone(),
+            shelves: self.shelves_override.clone(),
         }
-        self.source = source;
-        self.original = theme.clone();
-        self.draft = theme;
-        self.history.clear();
-        self.undone.clear();
     }
 
-    fn push_undo(&mut self, before: (Theme, HomeLayout)) {
+    fn apply_snapshot(&mut self, snap: EditorSnapshot) {
+        self.source = snap.source;
+        self.base = snap.base;
+        self.layout = snap.layout;
+        self.accent_override = snap.accent;
+        self.backdrop_override = snap.backdrop;
+        self.shelves_override = snap.shelves;
+        self.rebuild_draft();
+    }
+
+    fn rebuild_draft(&mut self) {
+        self.draft = apply_appearance_overrides(
+            self.base.clone(),
+            self.accent_override,
+            self.backdrop_override.as_deref(),
+            self.shelves_override.as_deref(),
+        );
+    }
+
+    fn push_undo(&mut self, before: EditorSnapshot) {
         self.history.push(before);
         if self.history.len() > UNDO_STEPS {
             self.history.remove(0);
@@ -92,47 +120,91 @@ impl Editor {
         self.undone.clear();
     }
 
+    /// Switch colour scheme without altering layout, background override, or
+    /// Home shelves. Resets any custom accent override so the chosen scheme's
+    /// signature accent shows immediately.
+    pub(in crate::view) fn set_scheme(&mut self, source: ThemeRef, base: Theme) -> bool {
+        if self.source == source && self.accent_override.is_none() {
+            return false;
+        }
+        let before = self.snapshot();
+        self.source = source;
+        self.base = base;
+        self.accent_override = None;
+        self.rebuild_draft();
+        self.push_undo(before);
+        true
+    }
+
     pub(in crate::view) fn set_layout(&mut self, layout: HomeLayout) -> bool {
         if self.layout == layout {
             return false;
         }
-        let before = (self.draft.clone(), self.layout);
+        let before = self.snapshot();
         self.layout = layout;
         self.push_undo(before);
         true
     }
 
     pub(in crate::view) fn set_accent(&mut self, accent: Option<Rgb>) -> bool {
-        let before = (self.draft.clone(), self.layout);
-        set_draft_accent(&mut self.draft, accent);
-        if (self.draft.clone(), self.layout) != before {
-            self.push_undo(before);
-            true
-        } else {
-            false
+        if self.accent_override == accent {
+            return false;
         }
+        let before = self.snapshot();
+        self.accent_override = accent;
+        self.rebuild_draft();
+        self.push_undo(before);
+        true
     }
 
     pub(in crate::view) fn set_backdrop(&mut self, kind: &str) -> bool {
-        let before = (self.draft.clone(), self.layout);
-        set_draft_backdrop(&mut self.draft, kind);
-        if (self.draft.clone(), self.layout) != before {
-            self.push_undo(before);
-            true
-        } else {
-            false
+        let next = Some(kind.to_owned());
+        if self.backdrop_override == next && self.draft.background.kind() == kind {
+            return false;
         }
+        let before = self.snapshot();
+        self.backdrop_override = next;
+        self.rebuild_draft();
+        self.push_undo(before);
+        true
     }
 
     pub(in crate::view) fn toggle_shelf(&mut self, kind: ShelfKind) -> bool {
-        let before = (self.draft.clone(), self.layout);
-        toggle_draft_shelf(&mut self.draft, kind);
-        if (self.draft.clone(), self.layout) != before {
-            self.push_undo(before);
-            true
-        } else {
-            false
+        let before = self.snapshot();
+        let mut shelves = self
+            .shelves_override
+            .clone()
+            .unwrap_or_else(|| self.draft.shelves.clone());
+        toggle_shelf_in_list(&mut shelves, kind);
+        self.shelves_override = Some(shelves);
+        self.rebuild_draft();
+        self.push_undo(before);
+        true
+    }
+
+    /// Reset layout, colour scheme, accent, background, and Home shelves to
+    /// Irori's defaults.
+    pub(in crate::view) fn reset_to_defaults(&mut self) -> bool {
+        let default_ref = ThemeRef::BuiltIn(gallery::DEFAULT_ID.into());
+        let default_base = gallery::all()[0].theme.clone();
+        if self.layout == HomeLayout::default()
+            && self.source == default_ref
+            && self.accent_override.is_none()
+            && self.backdrop_override.is_none()
+            && self.shelves_override.is_none()
+        {
+            return false;
         }
+        let before = self.snapshot();
+        self.layout = HomeLayout::default();
+        self.source = default_ref;
+        self.base = default_base;
+        self.accent_override = None;
+        self.backdrop_override = None;
+        self.shelves_override = None;
+        self.rebuild_draft();
+        self.push_undo(before);
+        true
     }
 
     /// Take back the last change. Returns whether there was one.
@@ -140,9 +212,9 @@ impl Editor {
         let Some(previous) = self.history.pop() else {
             return false;
         };
-        let current = std::mem::replace(&mut self.draft, previous.0);
-        self.undone.push((current, self.layout));
-        self.layout = previous.1;
+        let current = self.snapshot();
+        self.undone.push(current);
+        self.apply_snapshot(previous);
         true
     }
 
@@ -151,9 +223,9 @@ impl Editor {
         let Some(next) = self.undone.pop() else {
             return false;
         };
-        let current = std::mem::replace(&mut self.draft, next.0);
-        self.history.push((current, self.layout));
-        self.layout = next.1;
+        let current = self.snapshot();
+        self.history.push(current);
+        self.apply_snapshot(next);
         true
     }
 
@@ -161,28 +233,41 @@ impl Editor {
     fn value(&self, row: EditorRow) -> Option<SharedString> {
         let theme = &self.draft;
         Some(match row {
-            EditorRow::Theme => theme.name.clone().into(),
             EditorRow::Layout => self.layout.label(),
-            EditorRow::Accent => match theme.palette.accent {
+            EditorRow::Theme => match &self.source {
+                ThemeRef::BuiltIn(id) if id == gallery::DEFAULT_ID => {
+                    t("bigpicture.editor.scheme_follow_app")
+                }
+                _ => self.base.name.clone().into(),
+            },
+            EditorRow::Accent => match self.accent_override {
                 Some(c) => SharedString::from(c.hex()),
                 None => t("bigpicture.editor.color_default"),
             },
             EditorRow::Backdrop => theme.background.label(),
-            EditorRow::Shelf(kind) => {
-                if theme.shelves.contains(&kind) {
-                    t("bigpicture.toggle.on")
+            EditorRow::HomeShelves => {
+                let count = ShelfKind::PRIMARY
+                    .iter()
+                    .filter(|k| theme.shelves.contains(k))
+                    .count();
+                if count == 0 {
+                    t("bigpicture.editor.shelves_none")
                 } else {
-                    t("bigpicture.toggle.off")
+                    t_args(
+                        "bigpicture.editor.shelves_count",
+                        &[("count", count.to_string().as_str())],
+                    )
                 }
             }
-            EditorRow::Delete => return None,
+            EditorRow::Reset | EditorRow::Delete => return None,
         })
     }
 
     /// The colour a row shows as a swatch.
     fn swatch(&self, row: EditorRow) -> Option<Rgb> {
         match row {
-            EditorRow::Accent => self.draft.palette.accent,
+            EditorRow::Accent => self.accent_override,
+            EditorRow::Theme => self.base.palette.accent,
             _ => None,
         }
     }
@@ -210,7 +295,7 @@ fn notify_error(window: &mut Window, title: SharedString, e: &anyhow::Error, cx:
 }
 
 impl BigPictureView {
-    /// Read the user's themes from disk, then use the one the settings name.
+    /// Read genuine external user themes from disk, then apply overrides.
     pub(super) fn load_user_themes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let task = blocking(cx, || Ok(store::load(&store::themes_dir())));
         cx.spawn_in(window, async move |this, cx| {
@@ -226,14 +311,26 @@ impl BigPictureView {
         .detach();
     }
 
-    /// Open the editor over Home, starting from the theme in use.
+    /// Open the Appearance editor over Home, starting from the current settings.
     pub(super) fn open_editor(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        let theme = self.look.theme.clone();
+        let base = self
+            .look
+            .find(&self.look.active)
+            .unwrap_or_else(|| gallery::all()[0].theme.clone());
+        let draft = apply_appearance_overrides(
+            base.clone(),
+            self.look.accent,
+            self.look.backdrop.as_deref(),
+            self.look.shelves.as_deref(),
+        );
         self.look.editor = Some(Editor {
+            base,
+            draft,
             layout: self.look.layout,
             source: self.look.active.clone(),
-            original: theme.clone(),
-            draft: theme,
+            accent_override: self.look.accent,
+            backdrop_override: self.look.backdrop.clone(),
+            shelves_override: self.look.shelves.clone(),
             ix: 0,
             history: Vec::new(),
             undone: Vec::new(),
@@ -288,6 +385,13 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) {
         match row {
+            EditorRow::Layout => {
+                if let Some(&layout) = HomeLayout::VISIBLE.get(ix)
+                    && let Some(editor) = &mut self.look.editor
+                {
+                    editor.set_layout(layout);
+                }
+            }
             EditorRow::Theme => {
                 let choices = self.look.choices();
                 let Some(source) = choices.get(ix).cloned() else {
@@ -296,14 +400,7 @@ impl BigPictureView {
                 if let Some(theme) = self.look.find(&source)
                     && let Some(editor) = &mut self.look.editor
                 {
-                    editor.load(source, theme);
-                }
-            }
-            EditorRow::Layout => {
-                if let Some(&layout) = HomeLayout::VISIBLE.get(ix)
-                    && let Some(editor) = &mut self.look.editor
-                {
-                    editor.set_layout(layout);
+                    editor.set_scheme(source, theme);
                 }
             }
             EditorRow::Accent => {
@@ -321,7 +418,14 @@ impl BigPictureView {
                     editor.set_backdrop(kind);
                 }
             }
-            EditorRow::Shelf(_) | EditorRow::Delete => return,
+            EditorRow::HomeShelves => {
+                if let Some(&kind) = ShelfKind::PRIMARY.get(ix)
+                    && let Some(editor) = &mut self.look.editor
+                {
+                    editor.toggle_shelf(kind);
+                }
+            }
+            EditorRow::Reset | EditorRow::Delete => return,
         }
         self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
         self.refresh(cx);
@@ -330,15 +434,20 @@ impl BigPictureView {
 
     fn activate_editor_row(&mut self, row: EditorRow, cx: &mut Context<Self>) {
         match row {
-            EditorRow::Theme | EditorRow::Layout | EditorRow::Accent | EditorRow::Backdrop => {
+            EditorRow::Layout
+            | EditorRow::Theme
+            | EditorRow::Accent
+            | EditorRow::Backdrop
+            | EditorRow::HomeShelves => {
                 self.open_picker(PickerKind::EditorChoice { row }, cx);
             }
-            EditorRow::Shelf(kind) => {
-                if let Some(editor) = &mut self.look.editor {
-                    editor.toggle_shelf(kind);
+            EditorRow::Reset => {
+                if let Some(editor) = &mut self.look.editor
+                    && editor.reset_to_defaults()
+                {
+                    self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
+                    self.refresh(cx);
                 }
-                self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
-                self.refresh(cx);
             }
             EditorRow::Delete => {
                 if let Some(Editor {
@@ -356,64 +465,33 @@ impl BigPictureView {
         cx.notify();
     }
 
-    /// Close the editor and keep what changed.
+    /// Close the Appearance editor and save all settings directly to `UiPrefs`.
     pub(super) fn close_editor(&mut self, cx: &mut Context<Self>) {
         let Some(editor) = self.look.editor.take() else {
             return;
         };
-        let mut draft = editor.draft;
-        let theme_changed = draft != editor.original;
-        let mut active = editor.source.clone();
-        if theme_changed {
-            draft.layout = Some(editor.layout);
-            let id = match &editor.source {
-                ThemeRef::User(id) => id.clone(),
-                ThemeRef::BuiltIn(_) => {
-                    if draft.name == editor.original.name {
-                        let name = t_args(
-                            "bigpicture.theme.copy_name",
-                            &[("name", draft.name.as_str())],
-                        );
-                        draft.name = name.chars().take(MAX_NAME).collect();
-                    }
-                    store::new_id(&draft.name, self.look.user.iter().map(|u| u.id.as_str()))
-                }
-            };
-            match self.look.user.iter_mut().find(|u| u.id == id) {
-                Some(user) => user.theme = draft.clone(),
-                None => self.look.user.push(store::UserTheme {
-                    id: id.clone(),
-                    theme: draft.clone(),
-                }),
-            }
-            let (save_id, save_theme) = (id.clone(), draft.clone());
-            let task = blocking(cx, move || {
-                store::save(&store::themes_dir(), &save_id, &save_theme)
-            });
-            cx.spawn(async move |_, cx| {
-                if let Err(e) = task.await {
-                    cx.update(|cx| {
-                        if let Some(window) = cx.active_window() {
-                            let _ = window.update(cx, |_, window, cx| {
-                                notify_error(window, t("bigpicture.theme.error.save"), &e, cx)
-                            });
-                        }
-                    });
-                }
-            })
-            .detach();
-            active = ThemeRef::User(id);
-        }
-        self.look.active = active.clone();
+        self.look.active = editor.source.clone();
         self.look.layout = editor.layout;
+        self.look.accent = editor.accent_override;
+        self.look.backdrop = editor.backdrop_override.clone();
+        self.look.shelves = editor.shelves_override.clone();
         self.look.resolve();
+
         let layout = editor.layout.id().to_owned();
-        let setting = active.setting();
+        let theme_setting = editor.source.setting();
+        let accent = editor.accent_override.map(Rgb::hex).unwrap_or_default();
+        let backdrop = editor.backdrop_override.unwrap_or_default();
+        let shelves = editor
+            .shelves_override
+            .map(|list| list.into_iter().map(|k| k.id().to_owned()).collect());
         let b = irori_ui::backend(cx);
         irori_ui::state::run_infallible(cx, async move {
             b.settings.update_app(|app| {
                 app.ui.big_picture_layout = layout;
-                app.ui.big_picture_theme = setting;
+                app.ui.big_picture_theme = theme_setting;
+                app.ui.big_picture_accent = accent;
+                app.ui.big_picture_backdrop = backdrop;
+                app.ui.big_picture_shelves = shelves;
             })
         })
         .detach();
@@ -434,13 +512,13 @@ impl BigPictureView {
         cx.notify();
     }
 
-    /// Delete the user's theme `id` (asked first, see `Overlay::DeleteTheme`)
-    /// and go back to Irori's own.
+    /// Delete an external user theme `id` (asked first, see
+    /// `Overlay::DeleteTheme`) and fall back to Irori's own colour scheme.
     pub(super) fn delete_theme(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.look.user.retain(|u| u.id != id);
         let default = ThemeRef::BuiltIn(gallery::DEFAULT_ID.into());
         if let Some(editor) = &mut self.look.editor {
-            editor.load(default.clone(), gallery::all()[0].theme.clone());
+            editor.set_scheme(default.clone(), gallery::all()[0].theme.clone());
             editor.ix = 0;
         }
         if self.look.active == ThemeRef::User(id.clone()) {
@@ -576,6 +654,11 @@ impl BigPictureView {
             Some(v) => SharedString::from(format!("{label}: {v}")),
             None => label.clone(),
         };
+        let chevron = if row == EditorRow::HomeShelves {
+            IconName::ChevronRight
+        } else {
+            IconName::ChevronDown
+        };
         h_flex()
             .id(row.id())
             .role(Role::MenuItem)
@@ -617,9 +700,7 @@ impl BigPictureView {
                             )
                         })
                         .child(div().min_w_0().truncate().child(value))
-                        .when(row.is_picker(), |d| {
-                            d.child(Icon::new(IconName::ChevronDown).xsmall())
-                        }),
+                        .when(row.is_picker(), |d| d.child(Icon::new(chevron).xsmall())),
                 )
             })
             .on_click(cx.listener(move |this, _, window, cx| {

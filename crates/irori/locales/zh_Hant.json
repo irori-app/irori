@@ -388,5 +388,8 @@
   "shell.notice.steam_collections_message": "已新增 {favourites} 個最愛，並更新了 {collections} 個收藏。",
   "shell.notice.steam_collections_title": "已從 Steam 匯入",
   "shell.palette.import_steam_collections": "匯入 Steam 我的最愛與收藏",
-  "shell.palette.import_steam_collections_keywords": "steam 最愛 favorites 收藏 分類 匯入 同步"
+  "shell.palette.import_steam_collections_keywords": "steam 最愛 favorites 收藏 分類 匯入 同步",
+  "shell.notice.deals_price_alert_low": "您特惠願望清單中的遊戲達到了新的歷史最低價。",
+  "shell.notice.deals_price_alert_target": "已降至您設定的目標價格。",
+  "shell.notice.deals_price_alert_title": "{title} ({price})"
 }

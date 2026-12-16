@@ -6,9 +6,11 @@
 
 mod free;
 mod free_direct;
+mod free_filter;
 mod itad;
 mod regions;
 mod search;
+mod wishlist_hydrate;
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -40,6 +42,9 @@ pub use regions::{
 pub use search::{
     gog_search, parse_steam_featured, parse_steam_query_discounts, parse_steam_search,
     search_global, steam_discounts, steam_search, steam_user_wishlist,
+};
+pub use wishlist_hydrate::{
+    HydratedSteamApp, hydrate_steam_wishlist_apps, hydrated_steam_to_catalog,
 };
 
 use crate::util;

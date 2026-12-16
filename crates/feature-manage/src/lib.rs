@@ -26,6 +26,7 @@ mod news;
 mod onboarding;
 mod popovers;
 mod recomps;
+mod steam_collections_popover;
 mod steam_library;
 mod store_window;
 mod stores;

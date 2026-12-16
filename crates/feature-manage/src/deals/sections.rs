@@ -253,15 +253,25 @@ impl DealsSection {
                                     .text_xs()
                                     .font_semibold()
                                     .text_color(if selected { warning } else { muted })
-                                    .when(extra_stores > 0, |el| {
-                                        let n = extra_stores.to_string();
-                                        el.child(t_args(
-                                            "manage.deals.more_stores",
-                                            &[("count", &n)],
-                                        ))
+                                    .map(|el| {
+                                        if extra_stores > 0 {
+                                            let n = extra_stores.to_string();
+                                            el.child(t_args(
+                                                "manage.deals.more_stores",
+                                                &[("count", &n)],
+                                            ))
+                                        } else if p.product_type == "wishlist_upcoming" {
+                                            el.child(t("manage.deals.wishlist.coming_soon"))
+                                        } else if p.product_type == "wishlist_regular" {
+                                            el.child(t("manage.deals.wishlist.regular_price"))
+                                        } else {
+                                            el
+                                        }
                                     }),
                             )
-                            .child(render_price_group(p, divergent_cur, false, cx)),
+                            .when(!p.price.r#final.trim().is_empty(), |row| {
+                                row.child(render_price_group(p, divergent_cur, false, cx))
+                            }),
                     ),
             )
             .into_any_element()

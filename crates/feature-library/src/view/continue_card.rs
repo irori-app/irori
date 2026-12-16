@@ -200,22 +200,31 @@ impl LibraryView {
                 ArtImage::Loading => art_loading(),
                 ArtImage::Missing => art_missing(cx),
             })
-            .child(div().absolute().top_0().left_0().size_full().bg(fade_side))
             .child(
                 div()
                     .absolute()
                     .top_0()
                     .left_0()
                     .size_full()
-                    .bg(fade_bottom),
+                    .rounded(radius)
+                    .bg(fade_side),
             )
-            // Subtle 1px specular sheen along the top edge.
             .child(
                 div()
                     .absolute()
                     .top_0()
                     .left_0()
-                    .right_0()
+                    .size_full()
+                    .rounded(radius)
+                    .bg(fade_bottom),
+            )
+            // Subtle 1px specular sheen inset from the rounded top corners.
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(radius)
+                    .right(radius)
                     .h(px(1.))
                     .bg(top_sheen),
             )

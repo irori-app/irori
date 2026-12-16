@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-use super::{DealsRegion, free_direct, itad};
+use super::{DealsRegion, free_direct, free_filter, itad};
 use crate::util;
 
 const EPIC_FREE_URL: &str =
@@ -95,6 +95,8 @@ struct EpicElement {
     id: String,
     #[serde(default)]
     title: String,
+    #[serde(default)]
+    offer_type: Option<String>,
     #[serde(default)]
     product_slug: Option<String>,
     #[serde(default)]
@@ -262,6 +264,11 @@ pub fn parse_epic_free_games_at(bytes: &[u8], now: OffsetDateTime) -> Result<Vec
 
     let mut out = Vec::new();
     for el in elements {
+        if free_filter::is_epic_addon_offer(el.offer_type.as_deref())
+            || free_filter::is_dlc_freebie(&el.title, "")
+        {
+            continue;
+        }
         let Some(promos) = &el.promotions else {
             continue;
         };
@@ -496,9 +503,12 @@ const GATED_BODY_MARKERS: &[&str] = &[
     "subscription required",
 ];
 
-/// Layer-1 metadata pre-filter that drops third-party key giveaways and
-/// points/task/subscription-gated promotions before any redirect lookup.
+/// Layer-1 metadata pre-filter that drops third-party key giveaways, DLC/packs,
+/// and points/task/subscription-gated promotions before any redirect lookup.
 fn is_direct_claim_metadata(item: &GamerPowerItem) -> bool {
+    if free_filter::is_dlc_freebie(&item.title, &item.description) {
+        return false;
+    }
     let title_lower = item.title.trim().to_ascii_lowercase();
     if KEY_TITLE_MARKERS.iter().any(|m| title_lower.contains(m))
         || title_lower.ends_with(" key")
@@ -763,6 +773,7 @@ pub async fn free_games(region: &DealsRegion) -> (Vec<FreeGame>, Vec<&'static st
         Err(e) => tracing::debug!("ITAD giveaways feed unavailable: {e:#}"),
     }
     let mut combined = free_direct::dedupe_free_games(combined);
+    combined.retain(|g| !free_filter::is_dlc_freebie(&g.title, ""));
     irori_core::util::sort_by_key(&mut combined, |g| {
         let store_rank = match g.store {
             FreeStore::Epic => 0u8,

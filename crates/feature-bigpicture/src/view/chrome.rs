@@ -8,11 +8,11 @@ mod hints;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, px, rems,
 };
 use irori_ui::components::BrandMark;
 use irori_ui::i18n::{t, t_args};
@@ -118,8 +118,7 @@ impl BigPictureView {
 
     fn render_tab(&self, tab: Tab, c: Colors, cx: &mut Context<Self>) -> AnyElement {
         let current = self.tab == tab;
-        let is_dark = c.background.l < 0.5;
-        h_flex()
+        v_flex()
             .id(match tab {
                 Tab::Home => "bp-tab-home",
                 Tab::Library => "bp-tab-library",
@@ -127,28 +126,29 @@ impl BigPictureView {
             .role(Role::Tab)
             .aria_selected(current)
             .flex_shrink_0()
-            .h(rems(2.0))
-            .px_4()
+            .px_2p5()
+            .py_1()
+            .gap_1()
             .items_center()
             .justify_center()
-            .rounded_full()
-            .border_1()
+            .rounded_md()
             .cursor_pointer()
-            .text_base()
+            .text_lg()
             .map(|d| {
                 if current {
-                    d.bg(c.primary.opacity(if is_dark { 0.20 } else { 0.16 }))
-                        .border_color(c.primary.opacity(0.55))
-                        .font_bold()
-                        .text_color(c.foreground)
+                    d.font_bold().text_color(c.foreground)
                 } else {
-                    d.border_color(gpui_kit::transparent_black())
-                        .font_semibold()
-                        .text_color(c.foreground.opacity(0.68))
-                        .hover(|s| s.bg(c.foreground.opacity(0.08)).text_color(c.foreground))
+                    d.font_semibold()
+                        .text_color(c.foreground.opacity(0.66))
+                        .hover(|s| s.text_color(c.foreground))
                 }
             })
             .child(tab.label())
+            .child(div().w(rems(1.5)).h(px(3.)).rounded_full().bg(if current {
+                c.primary
+            } else {
+                gpui_kit::transparent_black()
+            }))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.page = None;
                 this.set_tab(tab, cx);
@@ -234,18 +234,15 @@ impl BigPictureView {
             .role(Role::Button)
             .aria_label(t("bigpicture.menu.title"))
             .flex_shrink_0()
-            .h(rems(2.4))
-            .px_3()
-            .gap_2()
+            .h(rems(2.6))
+            .px_1p5()
+            .gap_2p5()
             .items_center()
-            .rounded_full()
-            .bg(capsule_bg)
-            .border_1()
-            .border_color(capsule_border)
+            .rounded_lg()
             .cursor_pointer()
-            .hover(|s| s.bg(c.foreground.opacity(0.10)))
-            .child(BrandMark::new(rems(1.4)))
-            .child(div().text_sm().font_bold().child("Irori"))
+            .hover(|s| s.bg(c.foreground.opacity(0.08)))
+            .child(BrandMark::new(rems(1.85)))
+            .child(div().text_lg().font_bold().child("Irori"))
             .on_click(cx.listener(|this, _, window, cx| {
                 this.open_menu(cx);
                 this.focus.focus(window, cx);
@@ -364,14 +361,10 @@ impl BigPictureView {
                                 .id("bp-tabs")
                                 .role(Role::TabList)
                                 .flex_shrink_0()
-                                .h(rems(2.5))
-                                .px_2()
-                                .gap_1p5()
+                                .h(rems(2.6))
+                                .px_1()
+                                .gap_2()
                                 .items_center()
-                                .rounded_full()
-                                .bg(capsule_bg)
-                                .border_1()
-                                .border_color(capsule_border)
                                 .child(div().px_1().child(glyph(
                                     GamepadInput::PrevPage,
                                     kind,

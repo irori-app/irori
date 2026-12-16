@@ -11,6 +11,8 @@ use super::super::sound::Outputs;
 use crate::layout::HomeLayout;
 use crate::model::scale_slots;
 use crate::quick_access::startup_intro_value_key;
+use crate::theme::store::ThemeRef;
+use crate::theme::{ShelfKind, gallery};
 
 use super::*;
 
@@ -291,31 +293,54 @@ impl BigPictureView {
             return 0;
         };
         match row {
+            EditorRow::Layout => HomeLayout::VISIBLE
+                .iter()
+                .position(|l| *l == editor.layout)
+                .unwrap_or(0),
             EditorRow::Theme => self
                 .look
                 .choices()
                 .iter()
                 .position(|c| *c == editor.source)
                 .unwrap_or(0),
-            EditorRow::Layout => HomeLayout::VISIBLE
-                .iter()
-                .position(|l| *l == editor.layout)
-                .unwrap_or(0),
             EditorRow::Accent => accent_options()
                 .iter()
-                .position(|a| *a == editor.draft.palette.accent)
+                .position(|a| *a == editor.accent_override)
                 .unwrap_or(0),
             EditorRow::Backdrop => BACKDROP_KINDS
                 .iter()
                 .position(|k| *k == editor.draft.background.kind())
                 .unwrap_or(0),
-            EditorRow::Shelf(_) | EditorRow::Delete => 0,
+            EditorRow::HomeShelves | EditorRow::Reset | EditorRow::Delete => 0,
         }
     }
 
     pub(super) fn editor_choice_options(&self, row: EditorRow) -> Vec<PickerOption> {
         let cur_ix = self.editor_choice_initial_index(row);
         match row {
+            EditorRow::Layout => HomeLayout::VISIBLE
+                .into_iter()
+                .enumerate()
+                .map(|(ix, layout)| {
+                    let subtitle = Some(t(match layout {
+                        HomeLayout::Cinema => "bigpicture.editor.layout_cinema_desc",
+                        HomeLayout::Shelves => "bigpicture.editor.layout_shelves_desc",
+                        HomeLayout::Wall => "bigpicture.editor.layout_wall_desc",
+                        HomeLayout::Compact => "bigpicture.editor.layout_compact_desc",
+                        HomeLayout::Spotlight | HomeLayout::Carousel => {
+                            "bigpicture.editor.layout_cinema_desc"
+                        }
+                    }));
+                    PickerOption {
+                        label: layout.label(),
+                        subtitle,
+                        badge: None,
+                        dot: None,
+                        selected: ix == cur_ix,
+                        locked: false,
+                    }
+                })
+                .collect(),
             EditorRow::Theme => self
                 .look
                 .choices()
@@ -323,34 +348,44 @@ impl BigPictureView {
                 .enumerate()
                 .map(|(ix, choice)| {
                     let theme = self.look.find(&choice);
-                    let label = theme
-                        .as_ref()
-                        .map(|th| SharedString::from(th.name.clone()))
-                        .unwrap_or_else(|| SharedString::from(choice.setting()));
+                    let (label, subtitle) = match &choice {
+                        ThemeRef::BuiltIn(id) if id == gallery::DEFAULT_ID => (
+                            t("bigpicture.editor.scheme_follow_app"),
+                            Some(t("bigpicture.editor.scheme_follow_app_desc")),
+                        ),
+                        ThemeRef::BuiltIn(id) => {
+                            let label = theme
+                                .as_ref()
+                                .map(|th| SharedString::from(th.name.clone()))
+                                .unwrap_or_else(|| SharedString::from(id.clone()));
+                            let sub = match id.as_str() {
+                                "noir" => Some(t("bigpicture.editor.scheme_noir_desc")),
+                                "hearth" => Some(t("bigpicture.editor.scheme_hearth_desc")),
+                                "glacier" => Some(t("bigpicture.editor.scheme_glacier_desc")),
+                                _ => None,
+                            };
+                            (label, sub)
+                        }
+                        ThemeRef::User(_) => (
+                            theme
+                                .as_ref()
+                                .map(|th| SharedString::from(th.name.clone()))
+                                .unwrap_or_else(|| SharedString::from(choice.setting())),
+                            None,
+                        ),
+                    };
                     let dot = theme
                         .as_ref()
-                        .and_then(|th| th.palette.accent)
+                        .and_then(|th| th.palette.accent.or(th.palette.background))
                         .map(|a| a.hsla());
                     PickerOption {
                         label,
-                        subtitle: None,
+                        subtitle,
                         badge: None,
                         dot,
                         selected: ix == cur_ix,
                         locked: false,
                     }
-                })
-                .collect(),
-            EditorRow::Layout => HomeLayout::VISIBLE
-                .into_iter()
-                .enumerate()
-                .map(|(ix, layout)| PickerOption {
-                    label: layout.label(),
-                    subtitle: None,
-                    badge: None,
-                    dot: None,
-                    selected: ix == cur_ix,
-                    locked: false,
                 })
                 .collect(),
             EditorRow::Accent => accent_options()
@@ -387,7 +422,26 @@ impl BigPictureView {
                     }
                 })
                 .collect(),
-            EditorRow::Shelf(_) | EditorRow::Delete => Vec::new(),
+            EditorRow::HomeShelves => {
+                let enabled = self
+                    .look
+                    .editor
+                    .as_ref()
+                    .map(|e| e.draft.shelves.as_slice())
+                    .unwrap_or(&[]);
+                ShelfKind::PRIMARY
+                    .into_iter()
+                    .map(|kind| PickerOption {
+                        label: kind.label(),
+                        subtitle: None,
+                        badge: None,
+                        dot: None,
+                        selected: enabled.contains(&kind),
+                        locked: false,
+                    })
+                    .collect()
+            }
+            EditorRow::Reset | EditorRow::Delete => Vec::new(),
         }
     }
 

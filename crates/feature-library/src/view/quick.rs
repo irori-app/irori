@@ -183,17 +183,17 @@ impl LibraryView {
         cx: &mut Context<Self>,
     ) {
         let user = models(cx).library.read(cx).user.clone();
-        let smart_ids = views::smart_collection_ids(&user);
+        let col_tabs = views::all_collection_tabs(&user);
         let changed = views::saved_views(cx).update(cx, |m, cx| {
             let mut ok = false;
-            m.update(|v| ok = v.set_tab_hidden(key, hidden, &smart_ids), cx);
+            m.update(|v| ok = v.set_tab_hidden_all(key, hidden, &col_tabs), cx);
             ok
         });
         if changed && hidden && self.active_tab.as_ref() == Some(key) {
             let next = views::saved_views(cx)
                 .read(cx)
                 .views()
-                .visible_tabs(&smart_ids)
+                .visible_tabs_all(&col_tabs)
                 .into_iter()
                 .next();
             if let Some(next_tab) = next {
@@ -225,8 +225,9 @@ impl LibraryView {
         let saved = views::saved_views(cx).read(cx).views().clone();
         let user = models(cx).library.read(cx).user.clone();
         let smart_ids = views::smart_collection_ids(&user);
+        let col_tabs = views::all_collection_tabs(&user);
         let counts = self.frame.chip_counts.clone();
-        let mut visible = saved.visible_tabs(&smart_ids);
+        let mut visible = saved.visible_tabs_all(&col_tabs);
         let emulated_count = counts.preset(PresetChip::Emulated).unwrap_or(0);
         if (emulated_count > 0
             || filter.store == irori_services::StoreFilter::Store(irori_core::Runner::Emulation))
@@ -239,7 +240,7 @@ impl LibraryView {
                 visible.push(TabKey::Emulated);
             }
         }
-        let active = chips::active_tab_for(filter, self.active_tab.as_ref(), &smart_ids);
+        let active = chips::active_tab_for_collections(filter, self.active_tab.as_ref(), &col_tabs);
         let theme = cx.theme();
         let fg = theme.foreground;
         let bg = theme.background;
@@ -485,6 +486,93 @@ impl LibraryView {
                             })
                             .into_any_element(),
                     )
+                }
+                TabKey::ManualCollection(name) => {
+                    if !user.categories.contains_key(&name) {
+                        return None;
+                    }
+                    let cat_ref = irori_services::CategoryRef::Manual(name.clone());
+                    let look = user.category_look(&cat_ref);
+                    let tint = irori_ui::categories::colour(look.colour.as_deref(), cx);
+                    let tone = tint.unwrap_or(primary);
+                    let tone_fg =
+                        irori_ui::style::legible(tone, &[bg], irori_ui::style::TEXT_CONTRAST, cx);
+                    let icon = irori_ui::categories::icon_for(&cat_ref, look.icon.as_deref());
+                    let selected = active == Some(TabKey::ManualCollection(name.clone()));
+                    let count = counts.manual_collection(&name);
+                    let click_key = TabKey::ManualCollection(name.clone());
+                    let hide_key = click_key.clone();
+                    let hide_view = view_weak.clone();
+                    let icon_color = if selected {
+                        Some(tone_fg)
+                    } else {
+                        tint.map(|colour| {
+                            irori_ui::style::legible(
+                                colour,
+                                &[track_bg],
+                                irori_ui::style::ICON_CONTRAST,
+                                cx,
+                            )
+                        })
+                    };
+                    let tab = h_flex()
+                        .id(SharedString::from(format!("manual-collection-tab:{name}")))
+                        .keyboard_focusable(cx)
+                        .flex_shrink_0()
+                        .h(rems(1.75))
+                        .px_2p5()
+                        .gap_1p5()
+                        .items_center()
+                        .rounded_full()
+                        .border_1()
+                        .cursor_pointer()
+                        .text_xs()
+                        .map(|el| {
+                            if selected {
+                                el.bg(tone.opacity(0.18))
+                                    .border_color(tone.opacity(0.68))
+                                    .text_color(tone_fg)
+                                    .font_semibold()
+                            } else {
+                                el.border_color(transparent_black())
+                                    .text_color(muted)
+                                    .font_medium()
+                                    .hover(move |s| s.bg(hover_bg).text_color(fg))
+                            }
+                        })
+                        .child(
+                            Icon::new(icon)
+                                .xsmall()
+                                .when_some(icon_color, |el, colour| el.text_color(colour)),
+                        )
+                        .child(SharedString::from(name))
+                        .children(tab_count_pill(count, selected, tone, tone_fg))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.apply_tab(click_key.clone(), Some(window), cx)
+                        }));
+                    Some(if can_hide_tab {
+                        tab.context_menu(move |menu, _, _| {
+                            let key = hide_key.clone();
+                            let view = hide_view.clone();
+                            menu.item(
+                                PopupMenuItem::new(t("library.tabs.hide"))
+                                    .icon(Icon::new(IconName::EyeOff))
+                                    .on_click(move |_, window, cx| {
+                                        let _ = view.update(cx, |this, cx| {
+                                            this.set_tab_hidden_and_sync(
+                                                &key,
+                                                true,
+                                                Some(window),
+                                                cx,
+                                            );
+                                        });
+                                    }),
+                            )
+                        })
+                        .into_any_element()
+                    } else {
+                        tab.into_any_element()
+                    })
                 }
                 TabKey::View(_) => None,
             })

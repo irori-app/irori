@@ -158,8 +158,9 @@ impl LibraryView {
         cx: &mut Context<Self>,
     ) -> NarrowingParts {
         let user = models(cx).library.read(cx).user.clone();
-        let smart_ids = views::smart_collection_ids(&user);
-        let active_tab = chips::active_tab_for(filter, self.active_tab.as_ref(), &smart_ids);
+        let col_tabs = views::all_collection_tabs(&user);
+        let active_tab =
+            chips::active_tab_for_collections(filter, self.active_tab.as_ref(), &col_tabs);
         let filter_chips = chips::active_filter_chips(filter, active_tab.as_ref(), &user);
         let active = filter_chips.len();
         let sort = filter.sort;

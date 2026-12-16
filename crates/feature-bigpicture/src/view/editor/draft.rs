@@ -1,5 +1,5 @@
-//! Curated Theme Editor draft logic: 4 visual controls (`Theme`, `Layout`,
-//! `Accent`, `Backdrop`) plus `Home shelves` toggles.
+//! Curated Appearance editor draft logic: `Layout`, `Colour scheme`, `Accent`,
+//! `Background`, `Home shelves` (5 primary shelves), and `Reset to defaults`.
 
 use gpui_kit::SharedString;
 use gpui_kit::assets::IconName;
@@ -7,15 +7,16 @@ use irori_ui::i18n::t;
 
 use crate::theme::{Background, Rgb, ShelfKind, Theme};
 
-/// Default dark background used when synthesizing a gradient for a theme whose
+/// Default dark background used when synthesizing a gradient for a scheme whose
 /// palette leaves the background unset.
 const DEFAULT_BG: Rgb = Rgb([0x0b, 0x0d, 0x12]);
 
-/// Curated backdrop kinds offered in the Theme Editor picker.
+/// Curated backdrop kinds offered in the Appearance picker.
 pub(in crate::view) const BACKDROP_KINDS: [&str; 3] = ["art", "gradient", "solid"];
 
-/// Accent colour choices offered in the Theme Editor picker: theme default
-/// (`None`) followed by twelve evenly spaced hues around the colour wheel.
+/// Accent colour choices offered in the Appearance picker: colour scheme
+/// default (`None`) followed by twelve evenly spaced hues around the colour
+/// wheel.
 pub(in crate::view) fn accent_options() -> Vec<Option<Rgb>> {
     let mut out = Vec::with_capacity(13);
     out.push(None);
@@ -42,32 +43,56 @@ pub(super) fn gradient_for(theme: &Theme) -> Background {
     }
 }
 
-/// A row in the curated Theme Editor sheet.
+/// Apply direct Big Picture appearance overrides (`UiPrefs`) on top of a base
+/// colour scheme or external `.irori-theme.json` theme.
+pub(in crate::view) fn apply_appearance_overrides(
+    mut base: Theme,
+    accent: Option<Rgb>,
+    backdrop: Option<&str>,
+    shelves: Option<&[ShelfKind]>,
+) -> Theme {
+    if let Some(rgb) = accent {
+        base.palette.accent = Some(rgb);
+    }
+    if let Some(kind) = backdrop {
+        set_draft_backdrop(&mut base, kind);
+    } else if matches!(base.background, Background::Gradient { .. }) {
+        base.background = gradient_for(&base);
+    }
+    if let Some(list) = shelves {
+        base.shelves = list.to_vec();
+    }
+    base
+}
+
+/// A row in the Appearance editor sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EditorRow {
-    Theme,
     Layout,
+    Theme,
     Accent,
     Backdrop,
-    Shelf(ShelfKind),
+    HomeShelves,
+    Reset,
     Delete,
 }
 
 impl EditorRow {
     pub(super) fn id(self) -> SharedString {
         match self {
-            EditorRow::Shelf(kind) => format!("bp-editor-shelf-{}", kind.id()).into(),
+            EditorRow::HomeShelves => "bp-editor-home-shelves".into(),
             other => format!("bp-editor-{other:?}").to_lowercase().into(),
         }
     }
 
     pub(in crate::view) fn label(self) -> SharedString {
         match self {
-            EditorRow::Shelf(kind) => kind.label(),
-            EditorRow::Theme => t("bigpicture.editor.theme"),
             EditorRow::Layout => t("bigpicture.editor.layout"),
+            EditorRow::Theme => t("bigpicture.editor.colour_scheme"),
             EditorRow::Accent => t("bigpicture.editor.accent"),
             EditorRow::Backdrop => t("bigpicture.editor.backdrop"),
+            EditorRow::HomeShelves => t("bigpicture.editor.home_shelves"),
+            EditorRow::Reset => t("bigpicture.editor.reset_defaults"),
             EditorRow::Delete => t("bigpicture.editor.delete"),
         }
     }
@@ -76,23 +101,20 @@ impl EditorRow {
     pub(super) fn is_picker(self) -> bool {
         matches!(
             self,
-            EditorRow::Theme | EditorRow::Layout | EditorRow::Accent | EditorRow::Backdrop
+            EditorRow::Layout
+                | EditorRow::Theme
+                | EditorRow::Accent
+                | EditorRow::Backdrop
+                | EditorRow::HomeShelves
         )
     }
 
     pub(super) fn icon(self) -> Option<IconName> {
         match self {
+            EditorRow::Reset => Some(IconName::RotateCcw),
             EditorRow::Delete => Some(IconName::Trash),
             _ => None,
         }
-    }
-}
-
-/// Apply an accent override to `theme`, keeping gradient backdrops in sync.
-pub(super) fn set_draft_accent(theme: &mut Theme, accent: Option<Rgb>) {
-    theme.palette.accent = accent;
-    if matches!(theme.background, Background::Gradient { .. }) {
-        theme.background = gradient_for(theme);
     }
 }
 
@@ -105,20 +127,19 @@ pub(super) fn set_draft_backdrop(theme: &mut Theme, kind: &str) {
     };
 }
 
-/// Toggle a built-in shelf on or off, preserving canonical editor order.
-pub(super) fn toggle_draft_shelf(theme: &mut Theme, kind: ShelfKind) {
-    match theme.shelves.iter().position(|s| *s == kind) {
+/// Toggle a shelf on or off inside `shelves`, preserving canonical order.
+pub(super) fn toggle_shelf_in_list(shelves: &mut Vec<ShelfKind>, kind: ShelfKind) {
+    match shelves.iter().position(|s| *s == kind) {
         Some(ix) => {
-            theme.shelves.remove(ix);
+            shelves.remove(ix);
         }
         None => {
             let order = |k: &ShelfKind| ShelfKind::ALL.iter().position(|a| a == k);
-            let at = theme
-                .shelves
+            let at = shelves
                 .iter()
                 .position(|s| order(s) > order(&kind))
-                .unwrap_or(theme.shelves.len());
-            theme.shelves.insert(at, kind);
+                .unwrap_or(shelves.len());
+            shelves.insert(at, kind);
         }
     }
 }
@@ -136,33 +157,33 @@ mod tests {
     }
 
     #[test]
-    fn draft_helpers_apply_accent_backdrop_and_ordered_shelves() {
-        let mut theme = Theme::default();
-        assert_eq!(theme.shelves, vec![ShelfKind::Installed]);
+    fn overrides_apply_accent_backdrop_and_ordered_shelves() {
+        let base = Theme::default();
+        let mut shelves = base.shelves.clone();
+        assert_eq!(shelves, vec![ShelfKind::Installed]);
 
-        toggle_draft_shelf(&mut theme, ShelfKind::PlanToPlay);
-        toggle_draft_shelf(&mut theme, ShelfKind::Favourites);
+        toggle_shelf_in_list(&mut shelves, ShelfKind::Systems);
+        toggle_shelf_in_list(&mut shelves, ShelfKind::Favourites);
         assert_eq!(
-            theme.shelves,
+            shelves,
             vec![
                 ShelfKind::Favourites,
                 ShelfKind::Installed,
-                ShelfKind::PlanToPlay,
+                ShelfKind::Systems,
             ]
         );
-        toggle_draft_shelf(&mut theme, ShelfKind::Favourites);
-        assert!(!theme.shelves.contains(&ShelfKind::Favourites));
+        toggle_shelf_in_list(&mut shelves, ShelfKind::Favourites);
+        assert!(!shelves.contains(&ShelfKind::Favourites));
 
-        set_draft_backdrop(&mut theme, "gradient");
-        assert!(matches!(theme.background, Background::Gradient { .. }));
-        set_draft_accent(&mut theme, Some(Rgb([0xff, 0x8a, 0x3d])));
-        assert_eq!(theme.palette.accent, Some(Rgb([0xff, 0x8a, 0x3d])));
-        assert!(matches!(theme.background, Background::Gradient { .. }));
+        let accent = Some(Rgb([0xff, 0x8a, 0x3d]));
+        let applied =
+            apply_appearance_overrides(base.clone(), accent, Some("gradient"), Some(&shelves));
+        assert_eq!(applied.palette.accent, accent);
+        assert!(matches!(applied.background, Background::Gradient { .. }));
+        assert_eq!(applied.shelves, shelves);
 
-        set_draft_backdrop(&mut theme, "solid");
-        assert_eq!(theme.background, Background::Solid);
-        set_draft_backdrop(&mut theme, "art");
-        assert_eq!(theme.background, Background::Art);
+        let solid = apply_appearance_overrides(base, None, Some("solid"), None);
+        assert_eq!(solid.background, Background::Solid);
     }
 
     #[test]

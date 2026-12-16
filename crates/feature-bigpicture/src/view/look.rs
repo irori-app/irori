@@ -8,10 +8,10 @@ use gpui_kit::{App, Hsla, Pixels, Rgba, px};
 use irori_core::UiPrefs;
 use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, contrast, legible_towards};
 
-use super::editor::Editor;
+use super::editor::{Editor, apply_appearance_overrides};
 use crate::layout::HomeLayout;
 use crate::theme::store::{ThemeRef, UserTheme};
-use crate::theme::{Corners, Palette, Theme, gallery};
+use crate::theme::{Corners, Palette, Rgb, ShelfKind, Theme, gallery};
 
 /// Theme colours Big Picture paints with, read once per frame: the
 /// interface theme's, with the Big Picture theme's laid over them.
@@ -162,14 +162,40 @@ impl Colors {
 pub(crate) struct Look {
     /// The layout setting.
     pub layout: HomeLayout,
-    /// The theme setting.
+    /// The colour scheme setting.
     pub active: ThemeRef,
-    /// The active theme, resolved.
+    /// Optional accent colour override saved directly in `UiPrefs`.
+    pub accent: Option<Rgb>,
+    /// Optional background kind override (`"art"`, `"gradient"`, `"solid"`).
+    pub backdrop: Option<String>,
+    /// Optional enabled Home shelves saved directly in `UiPrefs`.
+    pub shelves: Option<Vec<ShelfKind>>,
+    /// The active theme, resolved with overrides applied.
     pub theme: Theme,
-    /// The user's themes, once read from disk.
+    /// Genuine external `.irori-theme.json` themes read from disk.
     pub user: Vec<UserTheme>,
     pub loaded: bool,
     pub(super) editor: Option<Editor>,
+}
+
+fn parse_backdrop_setting(raw: &str) -> Option<String> {
+    match raw.trim() {
+        "art" | "gradient" | "solid" => Some(raw.trim().to_owned()),
+        _ => None,
+    }
+}
+
+fn parse_shelves_setting(raw: Option<&[String]>) -> Option<Vec<ShelfKind>> {
+    let ids = raw?;
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        if let Some(kind) = ShelfKind::from_id(id)
+            && !out.contains(&kind)
+        {
+            out.push(kind);
+        }
+    }
+    Some(out)
 }
 
 impl Look {
@@ -177,6 +203,9 @@ impl Look {
         let mut look = Self {
             layout: HomeLayout::default(),
             active: ThemeRef::BuiltIn(gallery::DEFAULT_ID.into()),
+            accent: None,
+            backdrop: None,
+            shelves: None,
             theme: Theme::default(),
             user: Vec::new(),
             loaded: false,
@@ -206,21 +235,38 @@ impl Look {
     pub fn follow_settings(&mut self, ui: &UiPrefs) -> bool {
         let layout = HomeLayout::from_setting(&ui.big_picture_layout);
         let active = ThemeRef::parse(&ui.big_picture_theme);
-        if layout == self.layout && active == self.active {
+        let accent = Rgb::parse(&ui.big_picture_accent);
+        let backdrop = parse_backdrop_setting(&ui.big_picture_backdrop);
+        let shelves = parse_shelves_setting(ui.big_picture_shelves.as_deref());
+        if layout == self.layout
+            && active == self.active
+            && accent == self.accent
+            && backdrop == self.backdrop
+            && shelves == self.shelves
+        {
             return false;
         }
         self.layout = layout;
         self.active = active;
+        self.accent = accent;
+        self.backdrop = backdrop;
+        self.shelves = shelves;
         self.resolve();
         true
     }
 
-    /// Find the active theme; Irori's own while the user's themes load or
-    /// when the one named is gone.
+    /// Find the active colour scheme and layer direct `UiPrefs` overrides on
+    /// top; falls back to Irori's own while user themes load or if missing.
     pub fn resolve(&mut self) {
-        self.theme = self
+        let base = self
             .find(&self.active)
             .unwrap_or_else(|| gallery::all()[0].theme.clone());
+        self.theme = apply_appearance_overrides(
+            base,
+            self.accent,
+            self.backdrop.as_deref(),
+            self.shelves.as_deref(),
+        );
     }
 
     pub fn find(&self, r: &ThemeRef) -> Option<Theme> {

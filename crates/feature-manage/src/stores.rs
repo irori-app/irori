@@ -174,6 +174,7 @@ struct StoresTabRequest {
     game: Option<GameId>,
     runner: Option<Runner>,
     launcher: Option<irori_launchers::LauncherKind>,
+    deals_wishlist: bool,
 }
 
 struct StoresTabSignal(Entity<Option<StoresTabRequest>>);
@@ -192,7 +193,12 @@ fn tab_signal(cx: &mut gpui_kit::App) -> Entity<Option<StoresTabRequest>> {
 /// `"news"`, `"recomp"`, or `"mods"`), used by `irori://stores/<tab>`,
 /// `irori://accounts`, and shortcuts.
 pub fn request_stores_tab(tab: &str, cx: &mut gpui_kit::App) {
-    let Some(parsed) = StoresTab::parse(tab) else {
+    let (tab_key, deals_wishlist) = if tab.eq_ignore_ascii_case("deals/wishlist") {
+        ("deals", true)
+    } else {
+        (tab, false)
+    };
+    let Some(parsed) = StoresTab::parse(tab_key) else {
         return;
     };
     let sig = tab_signal(cx);
@@ -202,6 +208,7 @@ pub fn request_stores_tab(tab: &str, cx: &mut gpui_kit::App) {
             game: None,
             runner: None,
             launcher: None,
+            deals_wishlist,
         });
         cx.notify();
     });
@@ -217,6 +224,7 @@ pub fn request_store_runner(runner: Runner, cx: &mut gpui_kit::App) {
             game: None,
             runner: Some(runner),
             launcher: None,
+            deals_wishlist: false,
         });
         cx.notify();
     });
@@ -235,6 +243,7 @@ pub(crate) fn request_store_launcher(
             game: None,
             runner: None,
             launcher: Some(launcher),
+            deals_wishlist: false,
         });
         cx.notify();
     });
@@ -249,6 +258,7 @@ pub fn request_mod_store(game: Option<GameId>, cx: &mut gpui_kit::App) {
             game,
             runner: None,
             launcher: None,
+            deals_wishlist: false,
         });
         cx.notify();
     });
@@ -319,6 +329,7 @@ impl StoresView {
                         req.game,
                         req.runner,
                         req.launcher,
+                        req.deals_wishlist,
                         window,
                         cx,
                     );
@@ -335,7 +346,15 @@ impl StoresView {
             _subscriptions: subscriptions,
         };
         if let Some(req) = sig.update(cx, |p, _| p.take()) {
-            this.select_tab_with_target(req.tab, req.game, req.runner, req.launcher, window, cx);
+            this.select_tab_with_target(
+                req.tab,
+                req.game,
+                req.runner,
+                req.launcher,
+                req.deals_wishlist,
+                window,
+                cx,
+            );
         } else if let Some(mem) = memory
             && mem.tab != StoresTab::Stores
         {
@@ -350,15 +369,17 @@ impl StoresView {
     }
 
     fn select_tab(&mut self, tab: StoresTab, window: &mut Window, cx: &mut Context<Self>) {
-        self.select_tab_with_target(tab, None, None, None, window, cx);
+        self.select_tab_with_target(tab, None, None, None, false, window, cx);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn select_tab_with_target(
         &mut self,
         tab: StoresTab,
         game: Option<GameId>,
         runner: Option<Runner>,
         launcher: Option<irori_launchers::LauncherKind>,
+        deals_wishlist: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -387,7 +408,12 @@ impl StoresView {
                         .update(cx, |a, cx| a.select_wine_launcher(launcher, cx));
                 }
             }
-            StoresTab::Deals => self.ensure_deals(window, cx),
+            StoresTab::Deals => {
+                self.ensure_deals(window, cx);
+                if deals_wishlist && let Some(deals) = &self.deals {
+                    deals.update(cx, |d, cx| d.open_wishlist(window, cx));
+                }
+            }
             StoresTab::News => self.ensure_news(window, cx),
             StoresTab::Recomp => self.ensure_recomps(window, cx),
             StoresTab::Mods => self.ensure_mod_store(game, window, cx),
