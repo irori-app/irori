@@ -96,6 +96,9 @@ struct State {
     /// retained in RAM so update checks and EGL sync stay O(1) without per-game
     /// `BTreeMap` nodes or holding full [`GameRecord`] trees permanently in memory.
     versions: metadata::Assets,
+    /// Lightweight digest of the persisted `library.json` records used to skip
+    /// reloading `library.json` on unchanged incremental refreshes.
+    sync_fingerprint: Option<refresh::SyncFingerprint>,
     installed: InstalledMap,
     games: HashMap<String, Arc<GameInfo>>,
 }
@@ -117,6 +120,7 @@ impl State {
             .map(|r| r.app_name.clone())
             .collect();
         let assets = metadata::assets_of(records.clone());
+        let sync_fingerprint = refresh::SyncFingerprint::from_records(records.clone());
         let mut games: HashMap<String, Arc<GameInfo>> = HashMap::with_capacity(owned.len());
         for rec in records {
             if let Some(g) = metadata::compose_record(rec, &self.installed, &owned, &assets) {
@@ -124,11 +128,13 @@ impl State {
             }
         }
         self.versions = assets;
+        self.sync_fingerprint = sync_fingerprint;
         self.games = games;
     }
 
     fn clear_library(&mut self) {
         self.versions.clear();
+        self.sync_fingerprint = None;
         self.games.clear();
     }
 }
