@@ -460,8 +460,8 @@ mod tests {
     fn recursive_and_non_recursive_coexist_and_downgrade_cleanly() {
         let hub = WatchHub::new();
         let root = tempfile::tempdir().unwrap();
-        let nested = root.path().join("nested");
-        std::fs::create_dir(&nested).unwrap();
+        let deep_dir = root.path().join("nested").join("leaf");
+        std::fs::create_dir_all(&deep_dir).unwrap();
 
         let (tx_rec, rx_rec) = mpsc::channel();
         let (tx_non, rx_non) = mpsc::channel();
@@ -471,7 +471,7 @@ mod tests {
         let mut g_rec = hub
             .subscribe(move |ev| {
                 if !ev.kind.is_access() {
-                    let _ = tx_rec.lock().send(());
+                    let _ = tx_rec.lock().send(ev.paths.clone());
                 }
             })
             .unwrap();
@@ -480,7 +480,7 @@ mod tests {
         let mut g_non = hub
             .subscribe(move |ev| {
                 if !ev.kind.is_access() {
-                    let _ = tx_non.lock().send(());
+                    let _ = tx_non.lock().send(ev.paths.clone());
                 }
             })
             .unwrap();
@@ -488,16 +488,68 @@ mod tests {
             .watch(root.path(), RecursiveMode::NonRecursive)
             .unwrap();
 
-        // Nested file write hits only the recursive subscriber.
-        std::fs::write(nested.join("deep.txt"), b"deep").unwrap();
-        assert!(rx_rec.recv_timeout(WAIT).is_ok());
-        assert!(rx_non.recv_timeout(Duration::from_millis(150)).is_err());
+        // Deep file write two levels down hits only the recursive subscriber
+        // (macOS fseventsd may still flush delayed setup metadata on `root` or
+        // `root/nested`, so inspect delivered file paths explicitly).
+        std::fs::write(deep_dir.join("deep.txt"), b"deep").unwrap();
+        let deadline = std::time::Instant::now() + WAIT;
+        let mut rec_saw_deep = false;
+        while std::time::Instant::now() < deadline {
+            match rx_rec.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+            {
+                Ok(paths) if paths.iter().any(|p| p.ends_with("deep.txt")) => {
+                    rec_saw_deep = true;
+                    break;
+                }
+                Ok(_) => continue,
+                Err(_) => break,
+            }
+        }
+        assert!(rec_saw_deep, "recursive subscriber must observe deep.txt");
+
+        let quiet_until = std::time::Instant::now() + Duration::from_millis(150);
+        while let Ok(paths) =
+            rx_non.recv_timeout(quiet_until.saturating_duration_since(std::time::Instant::now()))
+        {
+            assert!(
+                !paths
+                    .iter()
+                    .any(|p| p.ends_with("deep.txt") || p.ends_with("leaf")),
+                "non-recursive subscriber must never receive deep paths: {paths:?}"
+            );
+        }
 
         // Dropping recursive guard downgrades the OS watch to NonRecursive.
         drop(g_rec);
         assert_eq!(hub.watched_path_count(), 1);
+        while rx_non.try_recv().is_ok() {}
+        std::fs::write(deep_dir.join("deep_after_downgrade.txt"), b"deep2").unwrap();
         std::fs::write(root.path().join("top.txt"), b"top").unwrap();
-        assert!(rx_non.recv_timeout(WAIT).is_ok());
+
+        let deadline = std::time::Instant::now() + WAIT;
+        let mut non_saw_top = false;
+        while std::time::Instant::now() < deadline {
+            match rx_non.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+            {
+                Ok(paths) => {
+                    assert!(
+                        !paths
+                            .iter()
+                            .any(|p| p.ends_with("deep_after_downgrade.txt")),
+                        "downgraded watcher leaked recursive file event: {paths:?}"
+                    );
+                    if paths.iter().any(|p| p.ends_with("top.txt")) {
+                        non_saw_top = true;
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        assert!(
+            non_saw_top,
+            "downgraded non-recursive subscriber must observe top.txt"
+        );
 
         drop(g_non);
         assert_eq!(hub.watched_path_count(), 0);

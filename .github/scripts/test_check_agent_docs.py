@@ -362,6 +362,9 @@ class CheckAgentDocsTests(unittest.TestCase):
 
             _write(root / "fuzz/README.md", "# Fuzz\n\nTarget `fuzz/missing_manifest.toml`.\n")
             _write(root / ".github/pull_request_template.md", "## Plain-language summary\n")
+            if "pull_request_template.md" not in os.listdir(root / ".github"):
+                (root / ".github/PULL_REQUEST_TEMPLATE.md").unlink()
+                _write(root / ".github/pull_request_template.md", "## Plain-language summary\n")
             _write(
                 root / "CONTRIBUTING.md",
                 "# Contributing\n\nFollow [AGENTS.md](AGENTS.md) \u2014 always.\n- **Rule:** no bold headers\n",

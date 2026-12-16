@@ -61,7 +61,7 @@ Irori uses Rust edition `2024` with the toolchain version pinned in `rust-toolch
 | 🐧 Linux | Rust toolchain (`rust-toolchain.toml`) plus GPUI system libraries (Vulkan, Wayland, X11/xcb, `xkbcommon`, `fontconfig`, `freetype`). Add GTK 3 and WebKitGTK 4.1 if you also build `irori-sign-in`. |
 | 🍎 macOS | Xcode Command Line Tools and the pinned Rust toolchain (`rust-toolchain.toml`). |
 | 🪟 Windows | Visual Studio Build Tools (C++ workload) and the pinned Rust toolchain (`rust-toolchain.toml`). |
-| ❄️ Nix | Run `nix develop` for a ready-to-go shell with Rust, system libraries, `cargo-nextest`, `cargo-deny`, `xvfb-run`, and `python3`. |
+| ❄️ Nix | Run `nix develop` for a ready-to-go shell with Rust, system libraries, `cargo-nextest`, `cargo-deny`, `cargo-machete`, `xvfb-run`, and `python3`. |
 
 Build and launch fast during local development with the `quick` profile:
 
@@ -89,7 +89,7 @@ A few lightweight conventions keep the git history readable and automated checks
 1. Name your branch `<type>/<short-kebab>` (for example `fix/epic-login` or `docs/update-setup`) and match your PR title to `<type>(<scope>): <summary>` or `<type>: <summary>` (72 characters max, lowercase summary, no trailing period).
 2. Fill out both sections in [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md): start with `## Plain-language summary` written for players (plain prose, no code blocks) followed by `## Technical details`.
 3. Attach light and dark screenshots for UI changes across affected aspect ratios (`website/scripts/screenshots/pr_shot.sh` captures them in an isolated `IRORI_HOME`), or add the `no-visual-change` label if nothing changed visually.
-4. Keep pull requests focused when practical. Pull requests adding more than 1,500 lines of Rust automatically get the advisory `large-pr` label to help reviewers plan their time.
+4. Keep pull requests focused when practical. Pull requests adding more than 1,000 lines of Rust automatically get the advisory `large-pr` label to help reviewers plan their time.
 
 Valid branch and PR types:
 
@@ -124,7 +124,7 @@ On headless Linux, prefix `cargo test` with `xvfb-run -a`. See [AGENTS.md](AGENT
 
 ## Maintainers and Review Process
 
-All changes land on `main` via squash-merged pull requests that pass CI, `.github/scripts/pr_rules.py`, and review from an active maintainer other than the author.
+All changes land on `main` via linear squash-merged pull requests that pass all required CI and Nix checks plus `.github/scripts/pr_rules.py`. Community pull requests are reviewed by an active maintainer via `.github/CODEOWNERS`.
 
 | Maintainer | Role | Focus areas |
 | --- | --- | --- |

@@ -1,4 +1,17 @@
-# GitHub CODEOWNERS uses OR semantics on one line. With 1 required approval
-# and Code Owners enforcement on main, each maintainer reviews the other's
-# pull requests automatically.
+# Code owners automatically requested for review on pull requests.
+# Linear squash merges on main are gated by required CI and Nix status checks
+# plus .github/scripts/pr_rules.py without blocking maintainers on each other.
 * @countradooku @EdwardTheBanker
+/.github/ @EdwardTheBanker @countradooku
+/docs/ @EdwardTheBanker @countradooku
+/crates/ui/ @EdwardTheBanker @countradooku
+/crates/feature-bigpicture/ @EdwardTheBanker @countradooku
+/crates/feature-game/ @EdwardTheBanker @countradooku
+/crates/feature-library/ @EdwardTheBanker @countradooku
+/crates/feature-manage/ @EdwardTheBanker @countradooku
+/crates/feature-settings/ @EdwardTheBanker @countradooku
+/packaging/ @countradooku @EdwardTheBanker
+/nix/ @countradooku @EdwardTheBanker
+/crates/core/ @countradooku @EdwardTheBanker
+/crates/secrets/ @countradooku @EdwardTheBanker
+/crates/runtime/ @countradooku @EdwardTheBanker

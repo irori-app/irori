@@ -9,7 +9,7 @@ This isolated Cargo workspace (excluded from the root workspace in `Cargo.toml`)
 | `pe_parse` | `irori_troubleshoot::pe::parse` | Malformed Windows PE/COFF headers never panic or allocate unboundedly |
 | `torrent_meta` | `irori_web_downloads::torrent_meta::{parse_torrent, classify_source}` | Arbitrary bencoded `.torrent` payloads and magnet URIs never panic or escape path guards |
 | `scripts_parse` | `irori_scripts::Script::parse` | Arbitrary YAML/JSON community install scripts never panic |
-| `rich_text_html` | `irori_ui::rich_text::html::{prepare_markdown, prepare_html_news}` | Arbitrary store HTML/BBCode/Markdown announcements never panic |
+| `rich_text_html` | `irori_ui::rich_text::{prepare_markdown, prepare_html_news}` | Arbitrary store HTML/BBCode/Markdown announcements never panic |
 | `archive_guard` | `irori_core::archive_guard::relative_entry_path` | Arbitrary archive entry paths never panic and never return absolute or `..` segments |
 | `playnite_litedb` | `irori_extras::playnite::litedb::LiteDb::from_bytes` | Corrupted or cyclic LiteDB 4 files never panic or loop infinitely |
 

@@ -10,7 +10,7 @@ The rules are documented in AGENTS.md ("Deterministic offline testing and PR met
 - The base is ``main``, or another convention-named branch for stacked work.
 - Body: must begin with ``## Plain-language summary`` (plain prose for end
   users, no fenced code blocks) followed by ``## Technical details``.
-- Pull requests adding more than 1500 lines across ``*.rs`` files emit a
+- Pull requests adding more than 1000 lines across ``*.rs`` files emit a
   non-blocking advisory warning and are tagged ``large-pr`` automatically.
 - Added or modified ``*.rs`` files over 800 lines emit a non-blocking warning
   pointing to ``AGENTS.md``.
@@ -65,10 +65,10 @@ TYPES = {
 MAIN = "main"
 TITLE_MAX = 72
 BOT_PREFIXES = ("dependabot/", "renovate/")
-RS_ADDED_MAX = 1500
+RS_ADDED_MAX = 1000
 LARGE_PR_LABEL = "large-pr"
 LARGE_PR_LABEL_COLOR = "fbca04"
-LARGE_PR_LABEL_DESCRIPTION = "Pull request adds more than 1,500 lines across *.rs files"
+LARGE_PR_LABEL_DESCRIPTION = "Pull request adds more than 1,000 lines across *.rs files"
 LARGE_RS_WARN_LINES = 800
 NO_VISUAL_CHANGE_LABEL = "no-visual-change"
 LOCALE_CODES = (
@@ -248,6 +248,51 @@ def _github_api_get_all(url: str, *, token: str, max_pages: int = 30) -> list[di
         items.extend(entry for entry in body if isinstance(entry, dict))
         next_url = _next_link(link_header)
     return items
+
+
+def resolve_open_pr_for_sha(
+    *,
+    repo: str,
+    head_sha: str,
+    token: str,
+    head_owner: str | None = None,
+    head_branch: str | None = None,
+    api_url: str = "https://api.github.com",
+) -> tuple[int, str] | None:
+    """Resolve ``(pr_number, head_ref)`` for an open PR currently at ``head_sha``.
+
+    Supports both internal and fork pull requests triggered via ``workflow_run``
+    (where ``github.event.workflow_run.pull_requests`` is empty for forks).
+    Returns ``None`` when the PR was already closed or superseded by a newer push.
+    """
+    if not GITHUB_REPO_RE.match(repo):
+        raise ValueError(f"Invalid GitHub repository '{repo}'")
+    sha = head_sha.strip()
+    if not sha:
+        raise ValueError("Missing head_sha for pull request resolution")
+
+    base_api = api_url.rstrip("/")
+    urls: list[str] = []
+    if head_owner and head_owner.strip() and head_branch and head_branch.strip():
+        head_filter = urllib.parse.quote(f"{head_owner.strip()}:{head_branch.strip()}", safe=":")
+        urls.append(f"{base_api}/repos/{repo}/pulls?state=open&head={head_filter}&per_page=100")
+    urls.append(f"{base_api}/repos/{repo}/pulls?state=open&per_page=100")
+
+    for url in urls:
+        pulls = _github_api_get_all(url, token=token)
+        for pr in pulls:
+            number = pr.get("number")
+            head_obj = pr.get("head")
+            if (
+                isinstance(number, int)
+                and not isinstance(number, bool)
+                and number > 0
+                and isinstance(head_obj, dict)
+                and head_obj.get("sha") == sha
+                and isinstance(head_obj.get("ref"), str)
+            ):
+                return number, head_obj["ref"]
+    return None
 
 
 def sync_large_pr_label(
@@ -1235,8 +1280,14 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--draft", action="store_true", default=_parse_bool(os.environ.get("PR_DRAFT")))
     parser.add_argument("--check-i18n", action="store_true", help="Verify 19-locale i18n parity in the working tree.")
     parser.add_argument("--sync-large-pr-label", action="store_true")
+    parser.add_argument(
+        "--resolve-pr-by-sha",
+        action="store_true",
+        help="Resolve open PR number and branch from --head-sha (PR_HEAD_SHA) for workflow_run triggers.",
+    )
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY"))
     parser.add_argument("--pr-number", type=int, default=default_pr_number)
+    parser.add_argument("--head-owner", default=os.environ.get("PR_HEAD_OWNER"))
     parser.add_argument("--api-url", default=os.environ.get("GITHUB_API_URL", "https://api.github.com"))
     args = parser.parse_args(argv)
 
@@ -1253,20 +1304,50 @@ def main(argv: list[str]) -> int:
 
     if args.sync_large_pr_label:
         token = os.environ.get("GITHUB_TOKEN", "").strip()
-        if not args.repo or not args.pr_number or not args.head or not token:
+        pr_number = args.pr_number
+        head_ref = args.head
+        if head_ref and head_ref.startswith(BOT_PREFIXES):
+            print(
+                f"OK: large-pr label skipped-bot for '{head_ref}' "
+                f"(0 added *.rs lines; threshold {RS_ADDED_MAX})"
+            )
+            return 0
+        if args.resolve_pr_by_sha and not pr_number:
+            if not args.repo or not args.head_sha or not token:
+                parser.error(
+                    "--resolve-pr-by-sha requires --repo (GITHUB_REPOSITORY), "
+                    "--head-sha (PR_HEAD_SHA), and GITHUB_TOKEN"
+                )
+            resolved = resolve_open_pr_for_sha(
+                repo=args.repo,
+                head_sha=args.head_sha,
+                token=token,
+                head_owner=args.head_owner,
+                head_branch=head_ref,
+                api_url=args.api_url,
+            )
+            if resolved is None:
+                print(
+                    f"OK: no open pull request at head SHA {args.head_sha}; "
+                    "skipping large-pr sync"
+                )
+                return 0
+            pr_number, head_ref = resolved
+
+        if not args.repo or not pr_number or not head_ref or not token:
             parser.error(
                 "--sync-large-pr-label requires --repo (GITHUB_REPOSITORY), "
                 "--pr-number (PR_NUMBER), --head (PR_HEAD), and GITHUB_TOKEN"
             )
         action, rs_added = sync_large_pr_label(
             repo=args.repo,
-            pr_number=args.pr_number,
-            head=args.head,
+            pr_number=pr_number,
+            head=head_ref,
             token=token,
             api_url=args.api_url,
         )
         print(
-            f"OK: large-pr label {action} for #{args.pr_number} "
+            f"OK: large-pr label {action} for #{pr_number} "
             f"({rs_added} added *.rs lines; threshold {RS_ADDED_MAX})"
         )
         return 0
