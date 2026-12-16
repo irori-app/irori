@@ -239,7 +239,7 @@ fn parse_message(body: &str) -> Message {
     if body.len() > MAX_MESSAGE {
         return Message::Other;
     }
-    let Ok(Value::Object(value)) = serde_json::from_slice::<Value>(body.as_bytes()) else {
+    let Ok(Value::Object(value)) = serde_json::from_str::<Value>(body) else {
         return Message::Other;
     };
     if let Some(token) = da_property(&value) {
@@ -369,8 +369,7 @@ fn run(args: Args) -> Result<()> {
             Event::UserEvent(PageEvent::Loaded(address)) if is_post_srf(&address) => {
                 let proxy = proxy.clone();
                 let result = webview.evaluate_script_with_callback(SERVER_DATA, move |json| {
-                    let data =
-                        serde_json::from_slice::<String>(json.as_bytes()).unwrap_or_default();
+                    let data = serde_json::from_str::<String>(&json).unwrap_or_default();
                     if let Message::Token(token) = parse_message(&data) {
                         let _ = proxy.send_event(PageEvent::Token(token));
                     }

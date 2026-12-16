@@ -417,7 +417,7 @@ fn run(args: Args) -> Result<()> {
 /// Read the loaded page's text and report it when it matches.
 fn read_page_text(webview: &wry::WebView, re: Regex, proxy: EventLoopProxy<PageEvent>) {
     let result = webview.evaluate_script_with_callback(PAGE_TEXT, move |json| {
-        let text = serde_json::from_slice::<String>(json.as_bytes()).unwrap_or_default();
+        let text = serde_json::from_str::<String>(&json).unwrap_or_default();
         if matches(&re, &text) {
             let _ = proxy.send_event(PageEvent::Matched(text));
         }
