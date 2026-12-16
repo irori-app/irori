@@ -84,6 +84,8 @@ pub fn normalize_fingerprint(raw: &str) -> Option<String> {
 /// `rustls-platform-verifier` + `ring`) without RomM TOFU pinning or
 /// observation state, used for third-party cover hosts.
 pub(crate) fn system_tls_config() -> Option<rustls::ClientConfig> {
+    // Keep ring until an intentional migration to aws-lc-rs is planned.
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     match rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
@@ -174,6 +176,8 @@ pub(crate) struct RommCertVerifier {
 
 impl RommCertVerifier {
     pub(crate) fn new(mode: &TlsMode) -> Result<Arc<Self>, RommError> {
+        // Keep ring until an intentional migration to aws-lc-rs is planned.
+        #[allow(deprecated)]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let expected_pin = match mode {
             TlsMode::System => None,
