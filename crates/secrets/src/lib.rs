@@ -122,8 +122,8 @@ pub fn retry_unlock() -> bool {
 
 /// Generate 32 cryptographically random bytes from the operating system CSPRNG.
 pub fn random_bytes_32() -> [u8; 32] {
-    use aes_gcm::aead::{KeyInit as _, OsRng};
-    let key = aes_gcm::Aes256Gcm::generate_key(OsRng);
+    use aes_gcm::aead::Generate as _;
+    let key = aes_gcm::Key::<aes_gcm::Aes256Gcm>::generate();
     let mut out = [0u8; 32];
     out.copy_from_slice(&key);
     out
