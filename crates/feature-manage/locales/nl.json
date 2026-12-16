@@ -1189,6 +1189,8 @@
   "manage.romm.kpi.platforms": "Platforms",
   "manage.romm.name": "RomM",
   "manage.romm.never_synced": "Nooit",
+  "manage.romm.platforms.auto_extract": ".zip uitpakken",
+  "manage.romm.platforms.auto_extract_tip": "Pakt losse .zip-downloads uit in een map met de naam van de game. Laat uit voor emulators die .zip-bestanden direct openen.",
   "manage.romm.platforms.empty": "Geen platforms gevonden op deze RomM-server.",
   "manage.romm.platforms.enabled_count": "{enabled} van {total} ingeschakeld",
   "manage.romm.platforms.folder": "Map",

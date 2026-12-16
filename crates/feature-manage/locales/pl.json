@@ -1189,6 +1189,8 @@
   "manage.romm.kpi.platforms": "Platformy",
   "manage.romm.name": "RomM",
   "manage.romm.never_synced": "Nigdy",
+  "manage.romm.platforms.auto_extract": "Rozpakuj .zip",
+  "manage.romm.platforms.auto_extract_tip": "Rozpakowuje pobrane pliki .zip do folderu nazwanego jak gra. Zostaw wyłączone dla emulatorów, które otwierają pliki .zip bezpośrednio.",
   "manage.romm.platforms.empty": "Nie znaleziono żadnych platform na tym serwerze RomM.",
   "manage.romm.platforms.enabled_count": "Włączono {enabled} z {total}",
   "manage.romm.platforms.folder": "Folder",

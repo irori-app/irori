@@ -1189,6 +1189,8 @@
   "manage.romm.kpi.platforms": "Platformlar",
   "manage.romm.name": "RomM",
   "manage.romm.never_synced": "Hiçbir zaman",
+  "manage.romm.platforms.auto_extract": ".zip'i çıkar",
+  "manage.romm.platforms.auto_extract_tip": "Tek .zip indirmelerini oyunun adını taşıyan bir klasöre çıkarır. .zip dosyalarını doğrudan açan emülatörler için kapalı bırakın.",
   "manage.romm.platforms.empty": "Bu RomM sunucusunda platform bulunamadı.",
   "manage.romm.platforms.enabled_count": "{total} platformdan {enabled} etkin",
   "manage.romm.platforms.folder": "Klasör",

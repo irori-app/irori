@@ -1,5 +1,5 @@
 //! Expandable per-platform options under each RomM platform row: the
-//! platform's own download folder.
+//! platform's own download folder and unpacking of single `.zip` downloads.
 //!
 //! A platform folder is used as-is by `irori-emulation` (no `<system>/`
 //! subfolder), while platforms without one keep downloading into
@@ -7,6 +7,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -15,6 +16,8 @@ use gpui_kit::{
 };
 use irori_emulation::RommPlatformConfig;
 use irori_ui::i18n::{t, t_args};
+
+use crate::common::info_tip;
 
 use super::super::model::shorten_home_path;
 use super::RommDetailPanel;
@@ -86,18 +89,11 @@ impl RommDetailPanel {
         let background = cx.theme().secondary;
         let reveal_target = effective.clone();
 
-        h_flex()
-            .id(ElementId::Name(format!("romm-platform-panel-{pid}").into()))
-            .debug_selector(move || format!("romm-platform-panel-{pid}"))
+        let folder_row = h_flex()
             .w_full()
             .flex_wrap()
             .items_center()
             .gap_3()
-            // Lines the panel up with the platform name, past the switch.
-            .pl(rems(3.6))
-            .pr_3p5()
-            .py_2p5()
-            .bg(background)
             .child(
                 div()
                     .w(rems(5.0))
@@ -179,7 +175,49 @@ impl RommDetailPanel {
                             )),
                         )
                     }),
+            );
+
+        let auto_extract = platform.auto_extract;
+        let extract_row = h_flex()
+            .w_full()
+            .items_center()
+            .gap_2p5()
+            .min_h(rems(2.0))
+            .child(
+                Switch::new(ElementId::Name(
+                    format!("romm-platform-extract-{pid}").into(),
+                ))
+                .checked(auto_extract)
+                .on_click(cx.listener(move |this, checked: &bool, window, cx| {
+                    let next = *checked;
+                    this.update_platform(pid, |p| p.auto_extract = next, window, cx);
+                })),
             )
+            .child(
+                div()
+                    .min_w_0()
+                    .text_sm()
+                    .truncate()
+                    .child(t("manage.romm.platforms.auto_extract")),
+            )
+            .child(info_tip(
+                format!("romm-platform-extract-tip-{pid}"),
+                t("manage.romm.platforms.auto_extract_tip"),
+                cx,
+            ));
+
+        v_flex()
+            .id(ElementId::Name(format!("romm-platform-panel-{pid}").into()))
+            .debug_selector(move || format!("romm-platform-panel-{pid}"))
+            .w_full()
+            .gap_2()
+            // Lines the panel up with the platform name, past the switch.
+            .pl(rems(3.6))
+            .pr_3p5()
+            .py_2p5()
+            .bg(background)
+            .child(folder_row)
+            .child(extract_row)
             .into_any_element()
     }
 

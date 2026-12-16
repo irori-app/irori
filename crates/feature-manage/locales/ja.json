@@ -1189,6 +1189,8 @@
   "manage.romm.kpi.platforms": "プラットフォーム",
   "manage.romm.name": "RomM",
   "manage.romm.never_synced": "なし",
+  "manage.romm.platforms.auto_extract": ".zip を展開",
+  "manage.romm.platforms.auto_extract_tip": "単体の .zip ダウンロードをゲーム名のフォルダーに展開します。.zip を直接開けるエミュレーターではオフのままにしてください。",
   "manage.romm.platforms.empty": "この RomM サーバーにプラットフォームが見つかりません。",
   "manage.romm.platforms.enabled_count": "{total} 件中 {enabled} 件が有効",
   "manage.romm.platforms.folder": "フォルダー",

@@ -1189,6 +1189,8 @@
   "manage.romm.kpi.platforms": "Платформи",
   "manage.romm.name": "RomM",
   "manage.romm.never_synced": "Ніколи",
+  "manage.romm.platforms.auto_extract": "Розпаковувати .zip",
+  "manage.romm.platforms.auto_extract_tip": "Розпаковує завантажені .zip у теку з назвою гри. Не вмикайте для емуляторів, які відкривають .zip напряму.",
   "manage.romm.platforms.empty": "На цьому сервері RomM платформ не знайдено.",
   "manage.romm.platforms.enabled_count": "Увімкнено {enabled} із {total}",
   "manage.romm.platforms.folder": "Тека",

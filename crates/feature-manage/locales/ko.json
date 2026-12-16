@@ -1189,6 +1189,8 @@
   "manage.romm.kpi.platforms": "플랫폼",
   "manage.romm.name": "RomM",
   "manage.romm.never_synced": "없음",
+  "manage.romm.platforms.auto_extract": ".zip 압축 해제",
+  "manage.romm.platforms.auto_extract_tip": "단일 .zip 다운로드를 게임 이름의 폴더에 압축 해제합니다. .zip 파일을 직접 여는 에뮬레이터에서는 끄세요.",
   "manage.romm.platforms.empty": "이 RomM 서버에서 플랫폼을 찾지 못했습니다.",
   "manage.romm.platforms.enabled_count": "{total}개 중 {enabled}개 활성화됨",
   "manage.romm.platforms.folder": "폴더",

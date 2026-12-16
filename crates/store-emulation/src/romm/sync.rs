@@ -342,6 +342,7 @@ fn merge_platforms(
                     enabled: prev.enabled,
                     system_id,
                     download_folder: prev.download_folder.clone(),
+                    auto_extract: prev.auto_extract,
                 }
             } else {
                 let system_id = map_platform(p);
@@ -357,6 +358,7 @@ fn merge_platforms(
                     enabled,
                     system_id,
                     download_folder: None,
+                    auto_extract: false,
                 }
             }
         })

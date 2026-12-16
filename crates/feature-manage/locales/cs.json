@@ -1189,6 +1189,8 @@
   "manage.romm.kpi.platforms": "Platformy",
   "manage.romm.name": "RomM",
   "manage.romm.never_synced": "Nikdy",
+  "manage.romm.platforms.auto_extract": "Rozbalit .zip",
+  "manage.romm.platforms.auto_extract_tip": "Rozbalí stažené soubory .zip do složky pojmenované podle hry. Nechte vypnuté u emulátorů, které soubory .zip otevírají přímo.",
   "manage.romm.platforms.empty": "Na tomto serveru RomM nebyly nalezeny žádné platformy.",
   "manage.romm.platforms.enabled_count": "Povoleno {enabled} z {total}",
   "manage.romm.platforms.folder": "Složka",

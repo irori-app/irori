@@ -21,6 +21,7 @@ fn platforms(count: u64) -> Vec<RommPlatformConfig> {
             system_id: None,
             // Platform 1 has its own folder; the rest use the global one.
             download_folder: (ix == 1).then(|| "/games/platform-1".to_string()),
+            auto_extract: false,
         })
         .collect()
 }

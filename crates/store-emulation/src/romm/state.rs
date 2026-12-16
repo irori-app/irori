@@ -84,6 +84,10 @@ pub struct RommPlatformConfig {
     /// subfolder appended), or `None` to use the global RomM download folder.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub download_folder: Option<String>,
+    /// Unpack single `.zip` downloads into a folder named after the game.
+    /// Off by default: many emulators read `.zip` ROMs directly.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto_extract: bool,
 }
 
 /// Non-secret RomM catalog and sync state persisted in `<config_dir>/romm.json`.
@@ -188,6 +192,15 @@ impl RommState {
             .as_deref()?
             .trim();
         (!folder.is_empty()).then(|| irori_core::paths::expand_home(folder))
+    }
+
+    /// Whether RomM platform `platform_id` unpacks single `.zip` downloads.
+    pub(crate) fn platform_auto_extract(&self, platform_id: u64) -> bool {
+        self.catalog
+            .read()
+            .platforms
+            .iter()
+            .any(|p| p.platform_id == platform_id && p.auto_extract)
     }
 
     /// Whether RomM credentials are currently loaded in memory.

@@ -1,5 +1,6 @@
-//! RomM ROM installation (single-file streaming with resume, multi-file, and
-//! ZIP fallback) and uninstall lifecycle.
+//! RomM ROM installation (single-file streaming with resume, multi-file, ZIP
+//! fallback, and optional per-platform unpacking of single `.zip` ROMs) and
+//! uninstall lifecycle.
 
 use std::path::{Path, PathBuf};
 
@@ -69,7 +70,7 @@ fn same_dir(a: &Path, b: &Path) -> bool {
     a.components().eq(b.components())
 }
 
-/// Download and install a RomM entry into `<dest>/<system_id>/`.
+/// Download and install a RomM entry into the folder picked by [`download_dirs`].
 pub(crate) async fn install(
     store: &EmulationStore,
     entry: &RomEntry,
@@ -95,8 +96,31 @@ pub(crate) async fn install(
         .await
         .with_context(|| format!("creating {}", dest_dir.display()))?;
 
+    let unpack_zip = !romm.multi
+        && romm.fs_extension.trim().eq_ignore_ascii_case("zip")
+        && store.romm.platform_auto_extract(romm.platform_id);
     let installed = if romm.multi {
-        install_multi_file(store, &client, entry, romm, &dest_dir, &ctx).await?
+        install_into_own_folder(
+            store,
+            &client,
+            entry,
+            romm,
+            &dest_dir,
+            &ctx,
+            FolderSource::RommFiles,
+        )
+        .await?
+    } else if unpack_zip {
+        install_into_own_folder(
+            store,
+            &client,
+            entry,
+            romm,
+            &dest_dir,
+            &ctx,
+            FolderSource::SingleZip,
+        )
+        .await?
     } else {
         install_single_file(&client, entry, romm, &dest_dir, &ctx).await?
     };
@@ -248,20 +272,39 @@ async fn install_single_file(
     }))
 }
 
-async fn install_multi_file(
+/// Where the files of a game installed into its own folder come from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FolderSource {
+    /// A multi-file ROM: its file list from RomM, or RomM's ZIP of it when
+    /// the server lists no files.
+    RommFiles,
+    /// A single `.zip` ROM unpacked because its platform has auto-extract on.
+    SingleZip,
+}
+
+/// Install a game into `<dest_dir>/<game folder>/`, either from its RomM
+/// file list or by downloading one ZIP and extracting it, then detect the
+/// file to launch inside the folder.
+async fn install_into_own_folder(
     store: &EmulationStore,
     client: &Client,
     entry: &RomEntry,
     romm: &RommMeta,
     dest_dir: &Path,
     ctx: &OpContext,
+    source: FolderSource,
 ) -> Result<Option<InstalledLayout>> {
-    (ctx.step)("Fetching ROM file list from RomM");
-    let detail = client
-        .rom_detail(romm.rom_id)
-        .await
-        .map_err(map_authenticated_error)
-        .context("Fetching multi-file ROM details from RomM")?;
+    // A single ZIP needs no file list: its own content URL is the archive.
+    let detail = if source == FolderSource::SingleZip {
+        Rom::default()
+    } else {
+        (ctx.step)("Fetching ROM file list from RomM");
+        client
+            .rom_detail(romm.rom_id)
+            .await
+            .map_err(map_authenticated_error)
+            .context("Fetching multi-file ROM details from RomM")?
+    };
 
     let folder_seed = if !entry.stem.trim().is_empty() {
         entry.stem.as_str()

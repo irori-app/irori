@@ -1189,6 +1189,8 @@
   "manage.romm.kpi.platforms": "Plateformes",
   "manage.romm.name": "RomM",
   "manage.romm.never_synced": "Jamais",
+  "manage.romm.platforms.auto_extract": "Extraire les .zip",
+  "manage.romm.platforms.auto_extract_tip": "Décompresse les téléchargements .zip dans un dossier au nom du jeu. Laissez désactivé pour les émulateurs qui ouvrent directement les .zip.",
   "manage.romm.platforms.empty": "Aucune plateforme trouvée sur ce serveur RomM.",
   "manage.romm.platforms.enabled_count": "{enabled} sur {total} activées",
   "manage.romm.platforms.folder": "Dossier",

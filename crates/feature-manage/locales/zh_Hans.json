@@ -1189,6 +1189,8 @@
   "manage.romm.kpi.platforms": "平台",
   "manage.romm.name": "RomM",
   "manage.romm.never_synced": "从未",
+  "manage.romm.platforms.auto_extract": "解压 .zip",
+  "manage.romm.platforms.auto_extract_tip": "将单个 .zip 下载解压到以游戏命名的文件夹。若模拟器可直接打开 .zip 文件，请保持关闭。",
   "manage.romm.platforms.empty": "在此 RomM 服务器上未找到任何平台。",
   "manage.romm.platforms.enabled_count": "已启用 {enabled}/{total}",
   "manage.romm.platforms.folder": "文件夹",

@@ -1189,6 +1189,8 @@
   "manage.romm.kpi.platforms": "Plattformar",
   "manage.romm.name": "RomM",
   "manage.romm.never_synced": "Aldrig",
+  "manage.romm.platforms.auto_extract": "Packa upp .zip",
+  "manage.romm.platforms.auto_extract_tip": "Packar upp enskilda .zip-nedladdningar i en mapp med spelets namn. Låt vara av för emulatorer som öppnar .zip-filer direkt.",
   "manage.romm.platforms.empty": "Inga plattformar hittades på den här RomM-servern.",
   "manage.romm.platforms.enabled_count": "{enabled} av {total} aktiverade",
   "manage.romm.platforms.folder": "Mapp",

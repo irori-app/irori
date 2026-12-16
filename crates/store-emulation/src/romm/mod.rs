@@ -13,7 +13,7 @@ pub mod state;
 pub mod sync;
 
 #[cfg(test)]
-mod platform_folder_tests;
+mod platform_options_tests;
 #[cfg(test)]
 mod tests;
 
