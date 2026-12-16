@@ -30,11 +30,19 @@
   #error Arch is x64 or arm64
 #endif
 
+#if Pos("-", Version) > 0
+  #define NumericVersion Copy(Version, 1, Pos("-", Version) - 1)
+#else
+  #define NumericVersion Version
+#endif
+
 [Setup]
 AppId={{6E2B7C1A-0D4F-4C8E-9A35-2F1B8D7E4C60}
 AppName=Irori
 AppVersion={#Version}
 AppVerName=Irori {#Version}
+VersionInfoVersion={#NumericVersion}
+VersionInfoProductName=Irori
 AppPublisher=Irori developers
 AppPublisherURL=https://irori.app
 AppSupportURL=https://github.com/irori-app/irori/issues

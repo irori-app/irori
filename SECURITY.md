@@ -108,7 +108,7 @@ Key handling and boundaries:
 
 ## Memory Safety Guarantees
 
-Every first-party crate that does not call OS FFI directly prohibits `unsafe` Rust at compile time via `[workspace.lints.rust] unsafe_code = "forbid"` in `Cargo.toml`. Across the active workspace crates (first-party crates plus vendored `crates/comet`), only the six audited OS FFI crates (`core`, `feature-bigpicture`, `irori`, `services`, `sign-in`, and `ui`) opt out for OS calls.
+Every first-party crate that does not call OS FFI directly prohibits `unsafe` Rust at compile time via `[workspace.lints.rust] unsafe_code = "forbid"` in `Cargo.toml`. Across all active workspace crates, only the six audited OS FFI crates (`core`, `feature-bigpicture`, `irori`, `services`, `sign-in`, and `ui`) opt out for OS calls (vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`).
 
 | Scope | Compile-time guarantees |
 | --- | --- |
@@ -315,7 +315,23 @@ Every official GitHub release ships with layered integrity checks and build prov
 gh attestation verify <downloaded-artifact> --repo irori-app/irori
 ```
 
-See the public [Code Signing Policy](https://irori.app/code-signing/) for current signing status, key fingerprints, approvers, and step-by-step platform verification commands. Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+See the public [Code Signing Policy](https://irori.app/code-signing/) or the repository policy below for current signing status, key fingerprints, approvers, and verification details.
+
+### Code Signing Policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+| Policy item | Details |
+| --- | --- |
+| Signed artifacts | Windows release binaries (`irori.exe`, `irori-sign-in.exe`) and Inno Setup installers (`Irori-*-windows-setup.exe`, `Irori-*-windows-arm64-setup.exe`) published at `github.com/irori-app/irori`. |
+| Build provenance | Every signed Windows artifact is compiled directly from public source in `irori-app/irori` by GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml)) from a version tag (`v*`) on `main`. No binaries built on personal workstations are submitted for signing, and every Windows signing request requires manual approval. |
+| Current status | Irori has been accepted into SignPath Foundation's open-source code signing program with release artifact configurations in [`.signpath/artifact-configurations/executables.xml`](.signpath/artifact-configurations/executables.xml) and [`.signpath/artifact-configurations/installer.xml`](.signpath/artifact-configurations/installer.xml); Windows builds remain unsigned until the production certificate is enabled. |
+| Privacy | Irori collects no telemetry, analytics, or crash reports. All automatic and user-triggered network connections are documented in [Network and Privacy Policy](#network-and-privacy-policy) above. |
+
+| Role | GitHub accounts |
+| --- | --- |
+| Committers and reviewers | `@EdwardTheBanker`, `@countradooku` |
+| Approvers (repository administrators of `irori-app/irori`, 2FA required) | `@EdwardTheBanker`, `@countradooku` |
 
 ## Fuzzing Untrusted Parsers
 

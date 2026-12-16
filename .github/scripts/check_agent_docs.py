@@ -58,11 +58,6 @@ LARGE_RS_CEILING = 800
 LARGE_RS_BASELINE_REL = ".github/scripts/large_rs_baseline.json"
 MIN_ARCH_MERMAID_BLOCKS = 2
 
-# Active workspace crates that track upstream third-party code rather than first-party Irori modules.
-VENDORED_ACTIVE_CRATES = frozenset({
-    "crates/comet",
-})
-
 THIN_POINTER_DOCS = (
     "CLAUDE.md",
     ".github/copilot-instructions.md",
@@ -1416,8 +1411,6 @@ def check_crate_entrypoint_docs(
 ) -> None:
     """Require a `//!` crate overview in every first-party active crate entrypoint."""
     for rel_dir, _ in workspace.active_members:
-        if rel_dir in VENDORED_ACTIVE_CRATES:
-            continue
         src_dir = root / rel_dir / "src"
         candidates = [
             path for path in (src_dir / "lib.rs", src_dir / "main.rs") if path.is_file()

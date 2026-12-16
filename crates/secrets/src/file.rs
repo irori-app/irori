@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Once;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use aes_gcm::aead::{Aead as _, AeadCore as _, OsRng};
+use aes_gcm::aead::{Aead as _, Generate as _};
 use aes_gcm::{Aes256Gcm, Nonce};
 use anyhow::{Context as _, Result, anyhow, bail};
 use base64::Engine as _;
@@ -30,7 +30,7 @@ struct Sealed {
 
 impl Sealed {
     fn seal(cipher: &Aes256Gcm, plain: &[u8]) -> Result<Self> {
-        let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+        let nonce = Nonce::generate();
         let data = cipher
             .encrypt(&nonce, plain)
             .map_err(|_| anyhow!("Could not encrypt the saved login"))?;
@@ -50,11 +50,12 @@ impl Sealed {
         let (Some(nonce), Some(data)) = (nonce, data) else {
             bail!("The saved login is damaged");
         };
-        if nonce.len() != 12 {
-            bail!("The saved login is damaged");
-        }
+        let nonce: [u8; 12] = nonce
+            .try_into()
+            .map_err(|_| anyhow!("The saved login is damaged"))?;
+        let nonce = Nonce::from(nonce);
         cipher
-            .decrypt(Nonce::from_slice(&nonce), data.as_slice())
+            .decrypt(&nonce, data.as_slice())
             .map_err(|_| anyhow!("The saved login does not match the key in the system keyring"))
     }
 }

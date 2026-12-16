@@ -9,8 +9,9 @@ publish.workspace = true
 
 [dependencies]
 # comet is Apache-2.0 and not published; a small fork of a reviewed upstream
-# commit (46c91529a07ab4d4ab0397429dc07d4f2f66431a) lives in crates/comet.
-comet.workspace = true
+# commit (46c91529a07ab4d4ab0397429dc07d4f2f66431a) lives in crates/comet
+# (excluded from `[workspace]` so upstream vendored code stays isolated).
+comet = { path = "../comet" }
 anyhow.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
