@@ -9,12 +9,13 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, div, px,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use irori_core::GameInfo;
 use irori_ui::i18n::t;
 use irori_ui::models;
+use irori_ui::style::KeyboardFocusable as _;
 
 use super::GamePage;
 
@@ -49,8 +50,49 @@ impl GamePage {
             }
         };
         let Some(note) = note else {
-            return div()
-                .child(edit(Some(t("game.left_off.write"))))
+            let (id, title) = (self.id.clone(), game.title.clone());
+            let hairline = irori_ui::surface::hairline_color(cx);
+            let hover = irori_ui::surface::hover_wash(cx);
+            let label = t("game.left_off.write");
+            return h_flex()
+                .id("left-off-write-card")
+                .role(Role::Button)
+                .aria_label(label.clone())
+                .keyboard_focusable(cx)
+                .cursor_pointer()
+                .w_full()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .py_2()
+                .rounded(cx.theme().radius_lg)
+                .bg(self.ink.panel)
+                .border_1()
+                .border_color(hairline)
+                .hover(move |s| s.bg(hover))
+                .child(
+                    Icon::new(IconName::Bookmark)
+                        .xsmall()
+                        .text_color(self.ink.panel_muted),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(self.ink.panel_muted)
+                        .child(label),
+                )
+                .child(
+                    Icon::new(IconName::Pencil)
+                        .xsmall()
+                        .text_color(self.ink.panel_muted),
+                )
+                .on_click(move |_, window, cx| {
+                    irori_ui::journal::open_left_off_editor(id.clone(), &title, window, cx)
+                })
                 .into_any_element();
         };
         let clear_id = self.id.clone();

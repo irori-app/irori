@@ -9,9 +9,9 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Context, Hsla, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, rems,
+    AnyElement, App, ClickEvent, Context, ElementId, Hsla, InteractiveElement as _, IntoElement,
+    ObjectFit, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, StyledImage as _, Window, div, rems,
 };
 use irori_core::{ControllerSupport, ExtraInfo, GameInfo};
 use irori_services::PlayStatus;
@@ -101,10 +101,64 @@ pub(crate) fn compat_pill(
     c: Colors,
     cx: &App,
 ) -> AnyElement {
+    let lead = if dot {
+        Some(
+            div()
+                .flex_shrink_0()
+                .size_1p5()
+                .rounded_full()
+                .bg(legible(accent, &[c.background], ICON_CONTRAST, cx))
+                .into_any_element(),
+        )
+    } else {
+        icon.map(|ic| {
+            Icon::new(ic)
+                .xsmall()
+                .text_color(legible(accent, &[c.background], ICON_CONTRAST, cx))
+                .into_any_element()
+        })
+    };
+    compat_pill_with_lead(lead, label, None, accent, c, cx)
+}
+
+/// Semantic ProtonDB tier pill rendered with the monochrome atom SVG mark and
+/// tier label (`Gold`, `Platinum`, etc.).
+pub(crate) fn protondb_pill(
+    tier: &str,
+    aria_label: Option<SharedString>,
+    c: Colors,
+    cx: &App,
+) -> AnyElement {
+    let accent = protondb_color(tier, c);
+    let icon_color = legible(accent, &[c.background], ICON_CONTRAST, cx);
+    let lead = Some(
+        irori_ui::components::protondb_icon()
+            .size(rems(0.75))
+            .flex_shrink_0()
+            .text_color(icon_color)
+            .into_any_element(),
+    );
+    compat_pill_with_lead(
+        lead,
+        SharedString::from(tier.to_owned()),
+        aria_label,
+        accent,
+        c,
+        cx,
+    )
+}
+
+fn compat_pill_with_lead(
+    lead: Option<AnyElement>,
+    label: SharedString,
+    aria_label: Option<SharedString>,
+    accent: Hsla,
+    c: Colors,
+    cx: &App,
+) -> AnyElement {
     let dark = c.background.l < 0.5;
     let text_color = legible(accent, &[c.background], TEXT_CONTRAST, cx);
-    let icon_color = legible(accent, &[c.background], ICON_CONTRAST, cx);
-    h_flex()
+    let base = h_flex()
         .flex_shrink_0()
         .items_center()
         .gap_1p5()
@@ -117,20 +171,15 @@ pub(crate) fn compat_pill(
         .text_xs()
         .font_semibold()
         .text_color(text_color)
-        .when(dot, |d| {
-            d.child(
-                div()
-                    .flex_shrink_0()
-                    .size_1p5()
-                    .rounded_full()
-                    .bg(icon_color),
-            )
-        })
-        .when_some(icon, |d, icon| {
-            d.child(Icon::new(icon).xsmall().text_color(icon_color))
-        })
-        .child(label)
-        .into_any_element()
+        .children(lead)
+        .child(label);
+    match aria_label {
+        Some(a) => base
+            .id(ElementId::Name(a.clone()))
+            .aria_label(a)
+            .into_any_element(),
+        None => base.into_any_element(),
+    }
 }
 
 fn stat_item(label: SharedString, value: AnyElement, c: Colors) -> AnyElement {
@@ -216,11 +265,9 @@ impl BigPictureView {
             .into_iter()
             .collect();
         if let Some(tier) = compat.and_then(|cc| cc.protondb) {
-            pills.push(compat_pill(
-                None,
-                true,
-                t_args("bigpicture.page.protondb_badge", &[("tier", tier)]),
-                protondb_color(tier, c),
+            pills.push(protondb_pill(
+                tier,
+                Some(t_args("bigpicture.page.protondb_badge", &[("tier", tier)])),
                 c,
                 cx,
             ));

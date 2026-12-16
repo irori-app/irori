@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use chrono::{Datelike as _, Local, NaiveDate, NaiveDateTime, NaiveTime, Timelike as _};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, StyledExt as _, VirtualListScrollHandle, h_flex, v_flex,
@@ -466,6 +466,7 @@ impl GamePage {
     /// then the list.
     pub(super) fn render_timeline(
         &mut self,
+        game: &Arc<irori_core::GameInfo>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -500,8 +501,29 @@ impl GamePage {
             .unwrap_or(0);
         let has_rows = !timeline.rows.is_empty();
         let show_list = list_shown(self.timeline.mode, has_rows);
+        let has_left_off = models(cx)
+            .library
+            .read(cx)
+            .user
+            .left_off
+            .contains_key(&self.id.key());
+        let left_off_btn = (!has_left_off).then(|| {
+            let (id, title) = (self.id.clone(), game.title.clone());
+            let tip = t("game.left_off.write");
+            Button::new("timeline-left-off")
+                .ghost()
+                .xsmall()
+                .rounded_full()
+                .icon(IconName::Bookmark)
+                .accessibility_label(tip.clone())
+                .tooltip(tip)
+                .on_click(move |_, w, cx| {
+                    irori_ui::journal::open_left_off_editor(id.clone(), &title, w, cx);
+                })
+        });
         let header = h_flex()
             .w_full()
+            .items_center()
             .gap_3()
             .flex_wrap()
             .child(
@@ -520,6 +542,7 @@ impl GamePage {
                         .child(s),
                 )
             })
+            .children(left_off_btn)
             // Every game has a journal, played or not.
             .when(!self.timeline.data.is_loading(), |row| {
                 row.child(

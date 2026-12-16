@@ -29,14 +29,14 @@ use crate::style::{TEXT_CONTRAST, contrast, legible};
 /// The most the art shows at the top of the page, in dark and light themes.
 /// Light themes take less: dark art over a light page reads as dirt sooner
 /// than light art over a dark one reads as glare.
-const MAX_WEIGHT: [f32; 2] = [0.74, 0.46];
+const MAX_WEIGHT: [f32; 2] = [0.72, 0.42];
 /// Step between the weights tried, from the most down to none.
 const WEIGHT_STEP: f32 = 0.02;
 /// How much of the top weight remains at the bottom of the page.
-const BOTTOM_SHARE: f32 = 0.78;
-/// Opacity of [`BackdropInk::panel`]: enough body for dense text, little
-/// enough that the art still shows through.
-const PANEL_ALPHA: f32 = 0.54;
+const BOTTOM_SHARE: f32 = 0.76;
+/// Opacity of [`BackdropInk::panel`] in dark and light themes: enough body for
+/// dense text while keeping subtle translucent depth over the recognizable art.
+const PANEL_ALPHA: [f32; 2] = [0.60, 0.72];
 
 /// Text colours for content drawn over an [`ArtBackdrop`] of the same art.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -73,7 +73,8 @@ impl BackdropInk {
     fn for_ambient(art: Option<&Ambient>, panel_backed: bool, cx: &App) -> Self {
         let theme = cx.theme();
         let (bg, fg, muted) = (theme.background, theme.foreground, theme.muted_foreground);
-        let panel = bg.opacity(PANEL_ALPHA);
+        let panel_alpha = PANEL_ALPHA[usize::from(!theme.mode.is_dark())];
+        let panel = bg.opacity(panel_alpha);
         let surfaces = match art {
             Some(a) => {
                 let weight = weight_for(a, 1., panel_backed, cx);
@@ -176,8 +177,8 @@ pub fn library_backdrop_url(prefs: &UiPrefs, game: Option<&GameInfo>, cx: &App) 
 }
 
 /// The library's [`ArtBackdrop`] of `url`, at the strength and dim in `prefs`.
-/// Uses panel-backed legibility weight so bright game art stays visible on dark
-/// themes while callers pair it with [`BackdropInk::of_panel_backed`] for
+/// Uses panel-backed legibility weight so bright game art stays recognizable on
+/// dark themes while callers pair it with [`BackdropInk::of_panel_backed`] for
 /// legible secondary text.
 pub fn library_backdrop(prefs: &UiPrefs, url: Option<String>) -> ArtBackdrop {
     ArtBackdrop::new(url)

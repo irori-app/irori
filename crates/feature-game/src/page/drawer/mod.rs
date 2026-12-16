@@ -1,8 +1,11 @@
-//! The page as a summary in the library grid's drawer: the hero art with the
-//! title or logo, the primary action, the game's tools and rating, three
-//! tiles (played, last played, sessions), a few screenshots and the overview,
-//! then the way to the full page. Every piece is the page's own, so the
-//! drawer and the page never disagree.
+//! The page as a summary in the library grid's drawer: a single clean scroll
+//! stream with the hero art (store logo SVG, ProtonDB badge, score pill, and
+//! star-only rating), the primary action, tools, three tiles, compact
+//! achievements and HowLongToBeat cards, where-I-left-off note, screenshots,
+//! about, latest news, related games, centered circular SVG links, and a
+//! sticky bottom footer with install size and the full-page link.
+
+mod chrome;
 
 use std::sync::Arc;
 
@@ -14,19 +17,18 @@ use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ObjectFit, ParentElement, Role,
-    SharedString, StatefulInteractiveElement as _, Styled, StyledImage as _, Window, div,
-    linear_color_stop, linear_gradient, rems,
+    SharedString, StatefulInteractiveElement as _, Styled, StyledImage as _, Window, div, rems,
 };
 use irori_core::GameInfo;
 use irori_core::util::unix_now;
-use irori_ui::components::{ArtImage, GameCover, StoreLogo, art_image, art_loading, art_missing};
+use irori_ui::components::{ArtImage, art_image, art_loading, art_missing};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::{Route, models, navigate};
 
-use super::GamePage;
 use super::focus_body::header_pill;
 use super::kpi::{hltb_kpi_body, hltb_status_text};
+use super::{GamePage, InfoTab};
 use crate::i18n::playtime_label;
 use crate::load::{Load, format_day};
 use crate::state::{PrimaryAction, completion_percent};
@@ -35,13 +37,10 @@ use crate::state::{PrimaryAction, completion_percent};
 const SHOTS: usize = 4;
 /// Pixel width screenshots are decoded at in the drawer.
 const SHOT_WIDTH: u32 = 480;
-/// Pixel width the hero art is decoded at: drawers stay narrow.
-const HERO_WIDTH: u32 = 720;
-/// Width of the overlapping vertical cover in the drawer header, in rem.
-const DRAWER_COVER_REM: f32 = 4.5;
 
 impl GamePage {
-    /// The whole drawer, scrolling as one column.
+    /// The whole drawer: a single vertical scroll stream above a sticky footer
+    /// showing install size and the Open game page button.
     pub(super) fn render_drawer(
         &mut self,
         game: &Arc<GameInfo>,
@@ -54,220 +53,78 @@ impl GamePage {
         let status = self.render_status_line(game, cx);
         let tools = self.render_tools(game, cx);
         let tiles = self.render_drawer_tiles(cx);
-        let rating = self.render_drawer_rating(cx);
         let achievements = self.render_drawer_achievements(cx);
         let hltb = self.render_drawer_hltb(cx);
         let left_off = self.render_left_off(game, cx);
         let shots = self.render_drawer_shots(cx);
         let overview = self.render_drawer_overview(game);
+        let news = self.render_focus_news_card(window, cx);
+        let related = self.render_drawer_related(game, cx);
+        let links = self.render_drawer_links(game, cx);
+        let footer = self.render_drawer_footer(game, cx);
         let viewer = self.render_viewer(window, cx);
-        div()
+
+        v_flex()
             .size_full()
             .relative()
             .child(
-                v_flex()
-                    .id("game-drawer-scroll")
-                    .size_full()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .child(hero)
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .relative()
                     .child(
                         v_flex()
-                            .w_full()
-                            .px_4()
-                            .pt_3()
-                            .pb_6()
-                            .gap_3p5()
-                            .when(action != PrimaryAction::ReadOnly, |col| col.child(primary))
-                            .children(status)
-                            .child(tools)
-                            .child(tiles)
-                            .child(rating)
-                            .children(achievements)
-                            .children(hltb)
-                            .child(left_off)
-                            .children(shots)
-                            .children(overview)
+                            .id("game-drawer-scroll")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .child(hero)
                             .child(
-                                h_flex()
-                                    .pt_1()
+                                v_flex()
                                     .w_full()
-                                    .child(super::hero::open_page_button(&self.id).w_full()),
+                                    .px_4()
+                                    .pt_3()
+                                    .pb_5()
+                                    .gap_3p5()
+                                    .when(action != PrimaryAction::ReadOnly, |col| {
+                                        col.child(primary)
+                                    })
+                                    .children(status)
+                                    .child(h_flex().w_full().justify_center().child(tools))
+                                    .child(tiles)
+                                    .children(achievements)
+                                    .children(hltb)
+                                    .child(left_off)
+                                    .children(shots)
+                                    .children(overview)
+                                    .children(news)
+                                    .children(related)
+                                    .children(links),
                             ),
-                    ),
+                    )
+                    .vertical_scrollbar(&self.scroll),
             )
-            .vertical_scrollbar(&self.scroll)
+            .child(footer)
             .children(viewer)
             .into_any_element()
     }
 
-    /// The hero art across the drawer fading seamlessly into the background,
-    /// with the store pill on top and the overlapping vertical cover beside
-    /// the title and metadata line at the foot.
-    fn render_drawer_hero(&self, game: &Arc<GameInfo>, cx: &mut Context<Self>) -> AnyElement {
-        let image = match game.hero_art() {
-            Some(url) => art_image(url, HERO_WIDTH, false, cx),
-            None => ArtImage::Missing,
-        };
-        let store = game
-            .system
-            .as_deref()
-            .and_then(irori_engines::systems::get)
-            .map_or(game.runner().store_name(), |s| s.name.as_str());
-        let theme = cx.theme();
-        let bg = theme.background;
-        let is_dark = theme.mode.is_dark();
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let mark = StoreLogo::of_runner(game.runner()).map(|logo| logo.icon().xsmall());
-        let store_pill = h_flex()
-            .items_center()
-            .gap_1p5()
-            .px_2p5()
-            .py_0p5()
-            .rounded_full()
-            .bg(self.ink.panel)
-            .border_1()
-            .border_color(hairline)
-            .text_xs()
-            .font_bold()
-            .text_color(self.ink.text)
-            .children(mark)
-            .child(SharedString::from(store.to_uppercase()));
-        let cover_edge = if is_dark {
-            gpui_kit::white().opacity(0.18)
-        } else {
-            gpui_kit::black().opacity(0.1)
-        };
-        let cover = div()
-            .w(rems(DRAWER_COVER_REM))
-            .flex_shrink_0()
-            .rounded(theme.radius_lg)
-            .overflow_hidden()
-            .shadow_lg()
-            .border_1()
-            .border_color(cover_edge)
-            .child(GameCover::new(game.clone()).width(rems(DRAWER_COVER_REM)));
-        let meta = self.render_meta_line(game, cx);
-        let identity = h_flex().w_full().items_end().gap_3().child(cover).child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_0p5()
-                .pb_0p5()
-                .child(
-                    div()
-                        .text_lg()
-                        .font_extrabold()
-                        .text_color(self.ink.text)
-                        .line_clamp(2)
-                        .child(game.title.clone()),
-                )
-                .children(meta.map(|m| {
-                    div()
-                        .text_xs()
-                        .text_color(self.ink.muted)
-                        .line_clamp(1)
-                        .child(m)
-                })),
-        );
-        div()
-            .relative()
-            .w_full()
-            .flex_shrink_0()
-            .min_h(rems(11.5))
-            .overflow_hidden()
-            .bg(theme.muted)
-            .child(match image {
-                ArtImage::Ready(img) => img
-                    .image_cache(&self.image_cache)
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .object_fit(ObjectFit::Cover)
-                    .into_any_element(),
-                ArtImage::Loading => div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .child(art_loading())
-                    .into_any_element(),
-                ArtImage::Missing => div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .child(art_missing(cx))
-                    .into_any_element(),
-            })
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .bg(linear_gradient(
-                        180.,
-                        linear_color_stop(bg.opacity(0.16), 0.),
-                        linear_color_stop(bg, 1.),
-                    )),
-            )
-            .child(
-                v_flex()
-                    .relative()
-                    .w_full()
-                    .px_4()
-                    .pt_3()
-                    .pb_2()
-                    .gap_6()
-                    .child(h_flex().w_full().items_center().child(store_pill))
-                    .child(identity),
-            )
-            .into_any_element()
-    }
-
-    /// Inline rating row styled as a hairline rounded capsule container.
-    fn render_drawer_rating(&self, cx: &mut Context<Self>) -> AnyElement {
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let (_, stars) = self.rating_stars("game-rating", &[self.ink.panel], cx);
-        h_flex()
-            .w_full()
-            .px_3()
-            .py_2()
-            .gap_2()
-            .items_center()
-            .justify_between()
-            .rounded(cx.theme().radius_lg)
-            .bg(self.ink.panel)
-            .border_1()
-            .border_color(hairline)
-            .child(
-                div()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(self.ink.panel_muted)
-                    .child(t("game.rating.label")),
-            )
-            .child(stars)
-            .into_any_element()
-    }
-
     /// Conditional compact Achievements card for the Grid Drawer: hidden when
-    /// the game has no achievements; clicking opens the full Game Page.
+    /// the game has no achievements; clicking opens the Game Page directly on
+    /// the Achievements tab.
     fn render_drawer_achievements(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let items = self.achievements.ready().filter(|a| !a.is_empty())?;
         let done = items.iter().filter(|a| a.is_unlocked()).count();
         let pct = completion_percent(done, items.len());
         let complete = pct >= 100;
-        let (radius_lg, success, primary, warning, sec_bg, mono) = {
+        let (radius_lg, success, primary, warning, mono) = {
             let theme = cx.theme();
             (
                 theme.radius_lg,
                 theme.success,
                 theme.primary,
                 theme.warning,
-                theme.secondary,
                 theme.mono_font_family.clone(),
             )
         };
@@ -289,45 +146,7 @@ impl GamePage {
             if complete { success } else { tx },
             cx,
         );
-        let icons: Vec<AnyElement> = items
-            .iter()
-            .filter(|a| a.is_unlocked())
-            .take(4)
-            .enumerate()
-            .map(|(i, ach)| {
-                let icon_el: AnyElement = (!ach.image_unlocked.is_empty())
-                    .then(|| match art_image(&ach.image_unlocked, 64, true, cx) {
-                        ArtImage::Ready(img) => Some(
-                            img.image_cache(&self.image_cache)
-                                .size_full()
-                                .object_fit(ObjectFit::Cover)
-                                .into_any_element(),
-                        ),
-                        _ => None,
-                    })
-                    .flatten()
-                    .unwrap_or_else(|| {
-                        Icon::new(IconName::Trophy)
-                            .xsmall()
-                            .text_color(primary)
-                            .into_any_element()
-                    });
-                div()
-                    .id(("drawer-ach-icon", i))
-                    .size(rems(1.4))
-                    .rounded(rems(0.38))
-                    .overflow_hidden()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(sec_bg)
-                    .border_1()
-                    .border_color(hairline)
-                    .child(icon_el)
-                    .into_any_element()
-            })
-            .collect();
-        let extra = done.saturating_sub(icons.len());
+        let highlight = self.render_achievement_highlight_row(items, done, "drawer-ach", cx);
         let id = self.id.clone();
 
         Some(
@@ -354,11 +173,13 @@ impl GamePage {
                         .gap_2()
                         .child(
                             h_flex()
+                                .min_w_0()
                                 .items_center()
                                 .gap_1p5()
                                 .child(
                                     div()
                                         .size(rems(1.3))
+                                        .flex_shrink_0()
                                         .rounded_full()
                                         .bg(warning.opacity(0.15))
                                         .flex()
@@ -372,44 +193,39 @@ impl GamePage {
                                 )
                                 .child(
                                     div()
+                                        .min_w_0()
+                                        .truncate()
                                         .text_xs()
                                         .font_semibold()
                                         .text_color(pm)
                                         .child(t("game.header.achievements")),
+                                )
+                                .child(div().text_xs().text_color(pm).child("·"))
+                                .child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .text_xs()
+                                        .font_bold()
+                                        .font_family(mono)
+                                        .text_color(tx)
+                                        .child(format!("{done} / {}", items.len())),
                                 ),
                         )
-                        .child(pct_pill),
-                )
-                .child(
-                    h_flex()
-                        .w_full()
-                        .items_baseline()
-                        .justify_between()
-                        .gap_2()
                         .child(
-                            div()
-                                .text_sm()
-                                .font_extrabold()
-                                .font_family(mono)
-                                .text_color(tx)
-                                .child(format!("{done} / {}", items.len())),
-                        )
-                        .child(Icon::new(IconName::ChevronRight).xsmall().text_color(pm)),
+                            h_flex()
+                                .flex_shrink_0()
+                                .items_center()
+                                .gap_1()
+                                .child(pct_pill)
+                                .child(Icon::new(IconName::ChevronRight).xsmall().text_color(pm)),
+                        ),
                 )
                 .child(Progress::new("drawer-ach-bar").value(pct as f32))
-                .when(!icons.is_empty(), |col| {
-                    col.child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .gap_1p5()
-                            .children(icons)
-                            .when(extra > 0, |r| {
-                                r.child(header_pill(format!("+{extra}").into(), None, pm, cx))
-                            }),
-                    )
+                .children(highlight)
+                .on_click(move |_, _, cx| {
+                    super::info::set_pending_tab(id.clone(), InfoTab::Achievements, cx);
+                    navigate(Route::Game(id.clone()), cx);
                 })
-                .on_click(move |_, _, cx| navigate(Route::Game(id.clone()), cx))
                 .into_any_element(),
         )
     }

@@ -13,7 +13,7 @@ use irori_core::{ControllerSupport, GameInfo, InstallPlatform};
 use irori_ui::i18n::t;
 
 use super::{col, shorten_path, trunc};
-use crate::view::page::header::{compat_pill, deck_badge, protondb_color};
+use crate::view::page::header::{compat_pill, deck_badge, protondb_pill};
 use crate::view::{BigPictureView, Colors};
 
 /// Formatted install size when store metadata or byte count provides one.
@@ -111,7 +111,7 @@ impl BigPictureView {
         push_text(&mut rows, "bigpicture.details.publisher", publisher);
 
         if let Some(tier) = compat.and_then(|cc| cc.protondb) {
-            let pill = compat_pill(None, true, tier.into(), protondb_color(tier, c), c, cx);
+            let pill = protondb_pill(tier, None, c, cx);
             rows.push(("ProtonDB".into(), pill));
         }
         if let Some((icon, label, color)) = compat

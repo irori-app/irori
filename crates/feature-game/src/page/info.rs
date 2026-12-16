@@ -8,11 +8,13 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, IntoElement, ParentElement, SharedString, Styled,
-    Window, div, rems,
+    AnyElement, App, AppContext as _, Context, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement, SharedString, Styled, Window, div, rems,
 };
 use irori_core::{GameId, GameInfo};
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
@@ -32,6 +34,29 @@ pub(super) const TWO_COLUMN_REM: f32 = 58.;
 
 /// Characters of a changelog shown before "Show full changelog".
 const CHANGELOG_EXCERPT_CHARS: usize = 12_000;
+
+/// One-shot tab override consumed when opening [`irori_ui::Route::Game`] (e.g.
+/// clicking the Drawer's Achievements card to land directly on Achievements).
+#[derive(Default)]
+struct PendingGameTab(Option<(GameId, InfoTab)>);
+
+impl gpui_kit::Global for PendingGameTab {}
+
+pub(super) fn set_pending_tab(id: GameId, tab: InfoTab, cx: &mut App) {
+    cx.set_global(PendingGameTab(Some((id, tab))));
+}
+
+pub(super) fn take_pending_tab(id: &GameId, cx: &mut App) -> Option<InfoTab> {
+    if !cx.has_global::<PendingGameTab>() {
+        return None;
+    }
+    let pending = cx.global_mut::<PendingGameTab>();
+    if pending.0.as_ref().is_some_and(|(gid, _)| gid == id) {
+        pending.0.take().map(|(_, tab)| tab)
+    } else {
+        None
+    }
+}
 
 /// The tab to show among `tabs`: the user's pick while it exists, else the
 /// leftmost tab (`About`, meaning none, when there are no tabs).
@@ -76,8 +101,7 @@ pub(super) fn changelog_excerpt(text: &str, budget: usize) -> (&str, bool) {
 
 impl GamePage {
     pub(crate) fn tabs(&self, cx: &App) -> Vec<(InfoTab, SharedString)> {
-        // About has its own card atop the body rather than a tab.
-        let mut tabs = Vec::new();
+        let mut tabs = vec![(InfoTab::About, t("game.info.tab_overview"))];
         if let Some(list) = self.achievements.ready().filter(|a| !a.is_empty()) {
             let unlocked = list.iter().filter(|a| a.is_unlocked()).count();
             tabs.push((
@@ -91,6 +115,16 @@ impl GamePage {
                 ),
             ));
         }
+        if self.has_news_tab(cx) {
+            tabs.push((InfoTab::News, t("game.info.tab_news")));
+        }
+        if self.game.as_ref().is_some_and(|g| crate::mods::applies(g)) {
+            tabs.push((InfoTab::Mods, t("game.info.tab_mods")));
+        }
+        let extra = self.extra.ready();
+        if extra.is_some_and(|e| !e.requirements.is_empty()) {
+            tabs.push((InfoTab::Requirements, t("game.info.tab_requirements")));
+        }
         if let Some(game) = self.game.as_ref().filter(|g| !g.dlcs.is_empty()) {
             tabs.push((
                 InfoTab::Dlc,
@@ -100,15 +134,8 @@ impl GamePage {
                 ),
             ));
         }
-        let extra = self.extra.ready();
         if self.has_compat() {
             tabs.push((InfoTab::Compatibility, t("game.compat.title")));
-        }
-        if extra.is_some_and(|e| !e.requirements.is_empty()) {
-            tabs.push((InfoTab::Requirements, t("game.info.tab_requirements")));
-        }
-        if self.has_news_tab(cx) {
-            tabs.push((InfoTab::News, t("game.info.tab_news")));
         }
         if extra.is_some_and(|e| e.changelog.as_ref().is_some_and(|c| !c.trim().is_empty())) {
             tabs.push((InfoTab::Changelog, t("game.info.tab_changelog")));
@@ -116,9 +143,6 @@ impl GamePage {
         // GOG offers offline installers and goodies for every game it sells.
         if self.id.runner == irori_core::Runner::Gog {
             tabs.push((InfoTab::Extras, t("game.info.tab_extras")));
-        }
-        if self.game.as_ref().is_some_and(|g| crate::mods::applies(g)) {
-            tabs.push((InfoTab::Mods, t("game.info.tab_mods")));
         }
         tabs
     }
@@ -130,10 +154,17 @@ impl GamePage {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tabs = self.tabs(cx);
-        // Until the user picks a tab, show the leftmost one: tabs appear as
-        // their data loads, so the first one seen may not stay leftmost.
-        // `About` stands for "no tab": the About card shows that content.
         let kinds: Vec<InfoTab> = tabs.iter().map(|(t, _)| *t).collect();
+        if let Some(pending) = self.pending_tab
+            && kinds.contains(&pending)
+        {
+            self.tab = pending;
+            self.tab_chosen = true;
+            self.pending_tab = None;
+            cx.defer_in(window, move |this, window, cx| {
+                this.load_tab_data(pending, window, cx)
+            });
+        }
         let shown = shown_tab(&kinds, self.tab, self.tab_chosen);
         if shown != self.tab {
             self.tab = shown;
@@ -141,47 +172,85 @@ impl GamePage {
                 this.load_tab_data(shown, window, cx)
             });
         }
-        let has_tabs = !tabs.is_empty();
+        let page = self
+            .page_rem(window)
+            .unwrap_or(super::PAGE_DEFAULT_WIDTH_REM);
+        let pad_x = super::page_pad_x_rem(page);
+        let show_bar = tabs.len() > 1;
         let selected = tabs.iter().position(|(t, _)| *t == self.tab).unwrap_or(0);
-        let bar = CapsuleTabs::new("game-tabs")
-            .selected_index(selected)
-            .children(tabs.into_iter().map(|(tab, label)| {
-                let icon = match tab {
-                    InfoTab::About => IconName::Info,
-                    InfoTab::Achievements => IconName::Trophy,
-                    InfoTab::Dlc => IconName::Layers,
-                    InfoTab::Compatibility => IconName::ShieldCheck,
-                    InfoTab::Requirements => IconName::Cpu,
-                    InfoTab::News => IconName::Megaphone,
-                    InfoTab::Changelog => IconName::ScrollText,
-                    InfoTab::Extras => IconName::Package,
-                    InfoTab::Mods => IconName::Puzzle,
-                };
-                CapsuleTab::new(label).icon(icon)
-            }))
-            .on_click(cx.listener(move |this, ix: &usize, window, cx| {
-                if let Some(t) = kinds.get(*ix) {
-                    this.select_tab(*t, window, cx);
-                }
-            }));
+        let bar = show_bar.then(|| {
+            let capsule = CapsuleTabs::new("game-tabs")
+                .selected_index(selected)
+                .children(tabs.into_iter().map(|(tab, label)| {
+                    let icon = match tab {
+                        InfoTab::About => IconName::LayoutDashboard,
+                        InfoTab::Achievements => IconName::Trophy,
+                        InfoTab::Dlc => IconName::Layers,
+                        InfoTab::Compatibility => IconName::ShieldCheck,
+                        InfoTab::Requirements => IconName::Cpu,
+                        InfoTab::News => IconName::Megaphone,
+                        InfoTab::Changelog => IconName::ScrollText,
+                        InfoTab::Extras => IconName::Package,
+                        InfoTab::Mods => IconName::Puzzle,
+                    };
+                    CapsuleTab::new(label).icon(icon)
+                }))
+                .on_click(cx.listener(move |this, ix: &usize, window, cx| {
+                    if let Some(t) = kinds.get(*ix) {
+                        this.select_tab(*t, window, cx);
+                    }
+                }));
+            h_flex()
+                .id("game-tabs-bar")
+                .debug_selector(|| "game-tabs-bar".into())
+                .w_full()
+                .px(rems(pad_x))
+                .pt_3()
+                .pb_1()
+                .child(capsule)
+        });
+        let has_hints = irori_ui::controller_hint::current(cx).active && self.panel.is_none();
         let content = match self.tab {
-            InfoTab::About => div().into_any_element(),
-            InfoTab::Achievements => self.render_achievements(window, cx),
-            InfoTab::Compatibility => self
-                .render_compat(cx)
-                .unwrap_or_else(|| div().into_any_element()),
-            InfoTab::Requirements => self.render_requirements(cx),
-            InfoTab::News => self.render_news(game, window, cx),
-            InfoTab::Changelog => self.render_changelog(cx),
-            InfoTab::Extras => self.render_extras(game, window, cx),
-            InfoTab::Mods => self.render_mods(game, window, cx),
-            InfoTab::Dlc => self
-                .render_dlcs(game, window, cx)
-                .unwrap_or_else(|| div().into_any_element()),
+            InfoTab::About => self.render_focus_body(game, window, cx),
+            other => {
+                let inner = match other {
+                    InfoTab::About => div().into_any_element(),
+                    InfoTab::Achievements => self.render_achievements(window, cx),
+                    InfoTab::Compatibility => self
+                        .render_compat(cx)
+                        .unwrap_or_else(|| div().into_any_element()),
+                    InfoTab::Requirements => self.render_requirements(cx),
+                    InfoTab::News => self.render_news(game, window, cx),
+                    InfoTab::Changelog => self.render_changelog(cx),
+                    InfoTab::Extras => self.render_extras(game, window, cx),
+                    InfoTab::Mods => self.render_mods(game, window, cx),
+                    InfoTab::Dlc => self
+                        .render_dlcs(game, window, cx)
+                        .unwrap_or_else(|| div().into_any_element()),
+                };
+                v_flex()
+                    .id("game-body")
+                    .debug_selector(|| "game-tab-body".into())
+                    .w_full()
+                    .flex_shrink_0()
+                    .px(rems(pad_x))
+                    .pt_3()
+                    .when_else(has_hints, |d| d.pb_16(), |d| d.pb_8())
+                    .child(
+                        super::panel(self.ink.panel, cx)
+                            .id("game-tab-panel")
+                            .p_5()
+                            .child(inner),
+                    )
+                    .into_any_element()
+            }
         };
-        // The page and the library's Focus view share one body.
-        let tabs = has_tabs.then(|| (bar.into_any_element(), content));
-        self.render_focus_body(game, tabs, window, cx)
+        v_flex()
+            .w_full()
+            .flex_shrink_0()
+            .children(bar)
+            .child(content)
+            .into_any_element()
     }
 
     pub(super) fn render_about(
@@ -525,6 +594,39 @@ impl GamePage {
                 )
             })
             .into_any_element()
+    }
+
+    pub(super) fn render_controller_hint_bar(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let st = irori_ui::controller_hint::current(cx);
+        if !st.active || self.panel.is_some() {
+            return None;
+        }
+        let ([ok, back, x, y, lb, rb], th) = (st.family.glyphs(), cx.theme());
+        let fav = models(cx).library.read(cx).is_favourite(&self.id);
+        let (a, b) = ("game.hero.favourite", "game.hero.add_favourite");
+        let tabs: SharedString = format!("{lb} / {rb}").into();
+        let items: [(SharedString, SharedString, Hsla); 5] = [
+            (ok.into(), t("game.controller.activate"), th.success),
+            (back.into(), t("game.page.back"), th.danger),
+            (x.into(), t("game.hero.settings"), th.info),
+            (y.into(), t(if fav { a } else { b }), th.warning),
+            (tabs, t("game.controller.switch_tabs"), th.muted_foreground),
+        ];
+        let mut bar = h_flex().id("game-controller-hints").absolute().bottom_0();
+        bar = bar.debug_selector(|| "game-controller-hints".into());
+        bar = bar.left_0().right_0().px_8().py_2().gap_4().flex_wrap();
+        bar = bar
+            .bg(th.sidebar)
+            .border_t_1()
+            .border_color(irori_ui::surface::hairline_color(cx));
+        for (key, lbl, acc) in items {
+            let mut k = div().px_1p5().py_0p5().rounded(th.radius).bg(th.secondary);
+            k = k.border_1().border_color(acc).text_xs().font_bold();
+            let l = div().text_xs().font_medium().text_color(th.foreground);
+            let row = h_flex().items_center().gap_1p5();
+            bar = bar.child(row.child(k.text_color(acc).child(key)).child(l.child(lbl)));
+        }
+        Some(bar.into_any_element())
     }
 }
 

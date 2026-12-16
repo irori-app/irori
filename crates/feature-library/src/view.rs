@@ -1187,8 +1187,14 @@ impl Render for LibraryView {
             .as_deref()
             .map(|url| irori_ui::components::BackdropInk::of_panel_backed(Some(url), cx).muted);
         let backdrop = backdrop_url.map(|url| {
-            irori_ui::components::library_backdrop(&self.ui_prefs, Some(url))
-                .image_cache(&self.images)
+            let mut bd = irori_ui::components::library_backdrop(&self.ui_prefs, Some(url))
+                .image_cache(&self.images);
+            if self.layout == LibraryLayout::List {
+                let list_dim =
+                    (self.ui_prefs.library_background_dim.min(100) as f32 / 100.).max(0.18);
+                bd = bd.dim(list_dim);
+            }
+            bd
         });
         if backdrop.is_none() && focus_backdrop.is_none() {
             irori_ui::surface::set_backdrop_path(None, cx);

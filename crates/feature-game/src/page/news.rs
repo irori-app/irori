@@ -563,10 +563,11 @@ impl GamePage {
         let item_bg = theme.secondary.opacity(0.55);
         let hover_bg = irori_ui::surface::hover_wash(cx);
 
-        let in_focus = self.panel == Some(super::GamePanel::Focus);
+        let is_drawer = self.panel == Some(super::GamePanel::Drawer);
         let game_id = self.id.clone();
 
         let body: AnyElement = match &self.news {
+            Load::Idle | Load::Loading if is_drawer => return None,
             Load::Idle | Load::Loading => v_flex()
                 .w_full()
                 .gap_2()
@@ -625,7 +626,8 @@ impl GamePage {
                             .child(item.title.clone()),
                     )
                     .on_click(cx.listener(move |this, _, w, cx| {
-                        if in_focus {
+                        if is_drawer {
+                            super::info::set_pending_tab(open_id.clone(), InfoTab::News, cx);
                             navigate(Route::Game(open_id.clone()), cx);
                         } else {
                             this.news_expanded.clear();
@@ -644,7 +646,8 @@ impl GamePage {
             .rounded_full()
             .label(t("game.news.filter_all"))
             .on_click(cx.listener(move |this, _, w, cx| {
-                if in_focus {
+                if is_drawer {
+                    super::info::set_pending_tab(game_id.clone(), InfoTab::News, cx);
                     navigate(Route::Game(game_id.clone()), cx);
                 } else {
                     this.jump_to_tab(InfoTab::News, w, cx);

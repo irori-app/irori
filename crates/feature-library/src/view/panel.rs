@@ -433,8 +433,8 @@ impl LibraryView {
                         div()
                             .absolute()
                             .top_0()
-                            .left_0()
-                            .right_0()
+                            .left(rems(0.85))
+                            .right(rems(0.85))
                             .h(px(1.))
                             .bg(specular),
                     )

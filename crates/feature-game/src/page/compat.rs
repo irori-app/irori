@@ -14,7 +14,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     AnyElement, App, ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement,
-    Role, SharedString, Styled, Window, div, px, rems,
+    Role, SharedString, Styled, Window, div, rems,
 };
 use irori_core::GameInfo;
 use irori_ui::backend;
@@ -72,6 +72,27 @@ pub(crate) fn tier_label(tier: &str) -> String {
             .collect(),
         None => String::new(),
     }
+}
+
+/// Accent colour for a ProtonDB tier string.
+pub(super) fn protondb_tier_accent(tier: &str, cx: &App) -> gpui_kit::Hsla {
+    let th = cx.theme();
+    match tier.to_ascii_lowercase().as_str() {
+        "platinum" | "gold" | "native" => th.success,
+        "silver" | "bronze" => th.warning,
+        "borked" => th.danger,
+        _ => th.muted_foreground,
+    }
+}
+
+/// Legible foreground colour for a ProtonDB tier over `surface`.
+pub(super) fn protondb_tier_fg(tier: &str, surface: gpui_kit::Hsla, cx: &App) -> gpui_kit::Hsla {
+    legible(
+        protondb_tier_accent(tier, cx),
+        &[surface],
+        TEXT_CONTRAST,
+        cx,
+    )
 }
 
 /// Hero-facing compatibility fields merged from full `compat` (preferred) and
@@ -218,22 +239,21 @@ impl GamePage {
         };
         let mut specs = Vec::new();
         if let Some(tier) = hc.protondb_tier {
-            let dot = match tier.to_ascii_lowercase().as_str() {
-                "platinum" | "gold" | "native" => ok,
-                "silver" | "bronze" => warn,
-                "borked" => bad,
-                _ => mfg,
-            };
+            let accent = protondb_tier_accent(tier, cx);
             let t_s = tier_label(tier);
-            let lbl = t_args("game.header.protondb", &[("tier", &t_s)]);
-            let fg = legible(dot, &[ink.panel], TEXT_CONTRAST, cx);
-            let d = div().size(px(7.)).rounded_full().bg(dot).into_any_element();
+            let aria = t_args("game.header.protondb", &[("tier", &t_s)]);
+            let fg = legible(accent, &[ink.panel], TEXT_CONTRAST, cx);
+            let icon = irori_ui::components::protondb_icon()
+                .size(rems(0.75))
+                .text_color(fg)
+                .into_any_element();
             specs.push((
                 "hero-badge-protondb",
-                lbl,
-                dot.opacity(0.45),
+                SharedString::from(t_s),
+                Some(aria),
+                accent.opacity(0.45),
                 fg,
-                Some(d),
+                Some(icon),
                 link(hc.protondb_url),
             ));
         }
@@ -249,6 +269,7 @@ impl GamePage {
             specs.push((
                 "hero-badge-deck",
                 lbl,
+                None,
                 bdr,
                 ink.text,
                 Some(ic),
@@ -263,6 +284,7 @@ impl GamePage {
             specs.push((
                 "hero-badge-anticheat",
                 lbl,
+                None,
                 bad.opacity(0.45),
                 fg,
                 None,
@@ -285,6 +307,7 @@ impl GamePage {
             specs.push((
                 "hero-badge-score",
                 s.to_string().into(),
+                None,
                 acc.opacity(0.45),
                 fg,
                 None,
@@ -292,14 +315,23 @@ impl GamePage {
             ));
         }
         let mut out = Vec::new();
-        for (id, lbl, b, fg, lead, action) in specs {
+        for (id, lbl, tip, b, fg, lead, action) in specs {
+            let accessible = tip.clone().unwrap_or_else(|| lbl.clone());
             let mut el = h_flex().id(id).items_center().gap_1p5();
             el = el.debug_selector(move || id.into());
             el = el.px_2p5().py_0p5().rounded_full().bg(ink.panel);
             el = el.border_1().border_color(b).text_xs().font_semibold();
-            el = el.text_color(fg).children(lead).child(lbl.clone());
+            el = el.text_color(fg).children(lead).child(lbl);
+            if let Some(tip) = tip {
+                el = el.tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                });
+            }
             if let Some(url) = action {
-                el = el.role(Role::Button).aria_label(lbl).keyboard_focusable(cx);
+                el = el
+                    .role(Role::Button)
+                    .aria_label(accessible)
+                    .keyboard_focusable(cx);
                 el = el.cursor_pointer().hover(move |s| s.bg(hov));
                 el = match url {
                     Some(u) => el.on_click(move |_, _, cx| cx.open_url(&u)),
