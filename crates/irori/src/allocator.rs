@@ -331,10 +331,18 @@ pub fn init() {
             unsafe {
                 libmimalloc_sys::mi_collect(true);
             }
-            #[cfg(target_os = "linux")]
-            advise_nohugepage_mimalloc_vmas();
         });
     }
+}
+
+/// Re-apply `MADV_NOHUGEPAGE` to any newly reserved `mimalloc` VMAs on Linux.
+///
+/// Called once per memory sweep on the main thread rather than inside the
+/// per-worker `mi_collect` callback so `/proc/self/maps` is scanned once instead
+/// of concurrently across every swept worker thread.
+pub fn advise_nohugepage() {
+    #[cfg(all(feature = "mimalloc", target_os = "linux"))]
+    advise_nohugepage_mimalloc_vmas();
 }
 
 /// Read mimalloc's process statistics JSON directly from `libmimalloc-sys`,

@@ -267,6 +267,20 @@ impl Pages {
                 irori_extras::anticheat::clear_cache();
             }
         }
+        if matches!(prev, Route::BigPicture) {
+            if let Some((_, view)) = &self.current
+                && let Ok(bp) = view.clone().downcast::<irori_bigpicture::BigPictureView>()
+            {
+                bp.update(cx, |v, cx| v.clear_image_cache(window, cx));
+            }
+            irori_ui::rich_text::clear_caches();
+            irori_ui::rich_text::clear_image_caches_in(window, cx);
+            irori_ui::surface::clear_backdrop_cache_in(window, cx);
+            if let Some(steam) = crate::stores::STEAM.get() {
+                steam.clear_details_cache();
+            }
+            irori_extras::anticheat::clear_cache();
+        }
     }
 
     fn build<V: 'static>(

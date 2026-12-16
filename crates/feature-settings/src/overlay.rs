@@ -98,6 +98,17 @@ impl OverlayPanel {
         let selected = selected_controller_model(cx);
         subscriptions.push(cx.observe(&selected, |_, _, cx| cx.notify()));
         let images = LruImageCache::new(16, cx);
+        cx.on_release(|this: &mut Self, cx| {
+            let window_handle = this.window_handle;
+            for (_, img) in this.base_svgs.drain() {
+                if let Some(wh) = window_handle {
+                    irori_ui::art::drop_image_asset_in(img, wh, cx);
+                } else {
+                    irori_ui::art::drop_image_asset(img, None, cx);
+                }
+            }
+        })
+        .detach();
         Self {
             shortcut: if Os::current() == Os::Linux {
                 backend(cx).clip_shortcut()

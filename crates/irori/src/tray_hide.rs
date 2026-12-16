@@ -192,6 +192,9 @@ fn clear_caches_for_tray(cx: &mut App) {
     if let Some(recomp) = crate::stores::RECOMP.get() {
         recomp.clear_catalog_cache();
     }
+    irori_extras::anticheat::clear_cache();
+    cx.text_system().clear_caches();
+    cx.shrink_arenas();
 }
 
 /// Delay before running the deferred tray-hide memory reclaim pass.
@@ -377,6 +380,7 @@ pub fn sweep_executors(cx: &mut App, label: &'static str) {
             irori_core::util::release_freed_memory,
         );
         let (gpui_swept, tokio_swept) = futures::join!(gpui_fut, tokio_fut);
+        crate::allocator::advise_nohugepage();
         tracing::debug!(
             label,
             gpui_workers_swept = gpui_swept,
@@ -404,7 +408,13 @@ fn reclaim_after_tray_hide(cx: &mut App) {
     let bg = cx.background_executor().clone();
     let backend = irori_ui::backend(cx).clone();
     let task = cx.spawn(async move |cx| {
+        cx.update(|cx| {
+            if cx.windows().is_empty() {
+                cx.shrink_arenas();
+            }
+        });
         irori_core::util::release_freed_memory();
+        crate::allocator::advise_nohugepage();
         crate::allocator::log_stats("tray_hide_main");
 
         bg.timer(TRAY_RECLAIM_DELAY).await;
@@ -426,6 +436,7 @@ fn reclaim_after_tray_hide(cx: &mut App) {
             irori_core::util::release_freed_memory,
         );
         let (gpui_swept, tokio_swept) = futures::join!(gpui_fut, tokio_fut);
+        crate::allocator::advise_nohugepage();
         tracing::debug!(
             workers_swept = gpui_swept,
             tokio_workers_swept = tokio_swept,
@@ -666,5 +677,23 @@ mod tests {
         assert_eq!(arrived, count);
         assert_eq!(seen.lock().len(), count);
         assert_eq!(total_calls.load(Ordering::SeqCst), count + 1);
+    }
+
+    #[gpui_kit::test]
+    fn shrink_arenas_and_clear_text_caches_allow_subsequent_window_draw(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        cx.update(|cx| {
+            cx.text_system().clear_caches();
+            cx.shrink_arenas();
+        });
+        // Opening and drawing a window after shrinking arenas must recreate
+        // arena chunks cleanly without panicking on empty chunks.
+        let vcx = cx.add_empty_window();
+        vcx.update(|window, cx| {
+            cx.text_system().clear_caches();
+            window.refresh();
+        });
+        vcx.run_until_parked();
     }
 }
