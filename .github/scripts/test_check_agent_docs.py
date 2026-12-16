@@ -778,6 +778,46 @@ class CheckAgentDocsTests(unittest.TestCase):
             _write(root / "crates/alpha/src/lib.rs", "//! Alpha crate.\n")
             self.assertEqual(check_repo(root), [])
 
+    def test_enforces_fuzz_manifest_parity_with_root_workspace(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_minimal_valid_repo(root)
+            _write(
+                root / "Cargo.toml",
+                '[workspace]\nresolver = "2"\nmembers = ["crates/*"]\nexclude = ["crates/vendored", "fuzz"]\n\n'
+                '[workspace.package]\nedition = "2024"\n\n'
+                '[workspace.dependencies]\ngpui-kit = "0.8.0"\n\n'
+                '[patch.crates-io]\ngpui-pre = { path = "crates/vendored" }\n',
+            )
+            _write(root / "fuzz/fuzz_targets/parse_pe.rs", "#![no_main]\n")
+            _write(
+                root / "fuzz/Cargo.toml",
+                '[workspace]\n\n[package]\nname = "irori-fuzz"\nversion = "0.0.0"\nedition = "2024"\npublish = false\n\n'
+                '[dependencies]\ngpui-kit = "=0.8.0"\nirori-ui = { path = "../crates/alpha" }\n\n'
+                '[[bin]]\nname = "parse_pe"\npath = "fuzz_targets/parse_pe.rs"\n\n'
+                '[patch.crates-io]\ngpui-pre = { path = "../crates/vendored" }\n',
+            )
+            self.assertEqual(check_repo(root), [])
+
+            # Drift in edition, unpinned/stale gpui-kit, missing/stale gpui-* patches, and bin mismatches must fail.
+            _write(root / "fuzz/fuzz_targets/unlisted.rs", "#![no_main]\n")
+            _write(
+                root / "fuzz/Cargo.toml",
+                '[workspace]\n\n[package]\nname = "irori-fuzz"\nversion = "0.0.0"\nedition = "2021"\npublish = false\n\n'
+                '[dependencies]\ngpui-kit = "0.8.0"\nirori-ui = { path = "../crates/alpha" }\n\n'
+                '[[bin]]\nname = "parse_pe"\npath = "fuzz_targets/parse_pe.rs"\n\n'
+                '[[bin]]\nname = "ghost"\npath = "fuzz_targets/ghost.rs"\n\n'
+                '[patch.crates-io]\ngpui-extra = { path = "../crates/vendored" }\n',
+            )
+            problems = check_repo(root)
+            joined = "\n".join(problems)
+            self.assertIn("fuzz/Cargo.toml: [package].edition is '2021', expected '2024'", joined)
+            self.assertIn("fuzz/Cargo.toml: [dependencies].gpui-kit is '0.8.0', expected exact pin '=0.8.0'", joined)
+            self.assertIn("fuzz/Cargo.toml: [patch.crates-io].gpui-pre path is None, expected '../crates/vendored'", joined)
+            self.assertIn("fuzz/Cargo.toml: [patch.crates-io].gpui-extra is not present in root Cargo.toml", joined)
+            self.assertIn("fuzz/Cargo.toml: [[bin]] 'ghost' references missing file 'fuzz/fuzz_targets/ghost.rs'", joined)
+            self.assertIn("fuzz/Cargo.toml: fuzz target 'fuzz/fuzz_targets/unlisted.rs' is not registered as a [[bin]] entry", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

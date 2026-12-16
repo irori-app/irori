@@ -31,6 +31,9 @@ Checks performed:
 6. The 800-line ceiling on new production ``*.rs`` modules and legacy ratchet
    in ``.github/scripts/large_rs_baseline.json``, plus ``//!`` module docs on
    every first-party active crate entrypoint (``crates/*/src/{lib,main}.rs``).
+7. Manifest parity between root ``Cargo.toml`` and isolated ``fuzz/Cargo.toml``
+   (edition, exact ``gpui-kit = "=<ver>"`` pin, ``[patch.crates-io]`` ``gpui-*``
+   paths, and ``[[bin]]`` coverage of ``fuzz/fuzz_targets/*.rs``).
 """
 
 from __future__ import annotations
@@ -1507,6 +1510,118 @@ def check_issue_template_prose(
                     in_fence = False
 
 
+def _extract_dep_version(spec: object) -> str | None:
+    if isinstance(spec, str):
+        return spec.strip()
+    if isinstance(spec, dict) and isinstance(spec.get("version"), str):
+        return spec["version"].strip()
+    return None
+
+
+def check_fuzz_manifest_parity(root: Path, problems: list[str]) -> None:
+    """Keep isolated ``fuzz/Cargo.toml`` synchronized with root ``Cargo.toml`` and ``fuzz/fuzz_targets/*.rs``."""
+    fuzz_cargo = root / "fuzz" / "Cargo.toml"
+    if not fuzz_cargo.is_file():
+        return
+    root_cargo = root / "Cargo.toml"
+    if not root_cargo.is_file():
+        return
+
+    try:
+        root_manifest = tomllib.loads(root_cargo.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return
+    try:
+        fuzz_manifest = tomllib.loads(fuzz_cargo.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        problems.append(f"fuzz/Cargo.toml: failed to parse TOML ({exc})")
+        return
+
+    ws_edition = root_manifest.get("workspace", {}).get("package", {}).get("edition")
+    fuzz_edition = fuzz_manifest.get("package", {}).get("edition")
+    if isinstance(ws_edition, str) and fuzz_edition != ws_edition:
+        problems.append(
+            f"fuzz/Cargo.toml: [package].edition is {fuzz_edition!r}, expected {ws_edition!r} matching Cargo.toml"
+        )
+
+    ws_deps = root_manifest.get("workspace", {}).get("dependencies", {})
+    fuzz_deps = fuzz_manifest.get("dependencies", {})
+    root_gpui_kit = _extract_dep_version(ws_deps.get("gpui-kit")) if isinstance(ws_deps, dict) else None
+    if (
+        root_gpui_kit
+        and isinstance(fuzz_deps, dict)
+        and ("irori-ui" in fuzz_deps or "gpui-kit" in fuzz_deps)
+    ):
+        bare_ver = root_gpui_kit.lstrip("=").strip()
+        expected_pin = f"={bare_ver}"
+        actual_pin = _extract_dep_version(fuzz_deps.get("gpui-kit"))
+        if actual_pin != expected_pin:
+            problems.append(
+                f"fuzz/Cargo.toml: [dependencies].gpui-kit is {actual_pin!r}, expected exact pin {expected_pin!r} matching Cargo.toml"
+            )
+
+    root_patches = root_manifest.get("patch", {}).get("crates-io", {})
+    fuzz_patches = fuzz_manifest.get("patch", {}).get("crates-io", {})
+    expected_gpui_patches: dict[str, str] = {}
+    if isinstance(root_patches, dict):
+        for name, cfg in root_patches.items():
+            if (
+                isinstance(name, str)
+                and name.startswith("gpui-")
+                and isinstance(cfg, dict)
+                and isinstance(cfg.get("path"), str)
+            ):
+                clean_rel = cfg["path"].strip().replace("\\", "/").lstrip("./")
+                expected_gpui_patches[name] = f"../{clean_rel}"
+
+    actual_gpui_patches: dict[str, str | None] = {}
+    if isinstance(fuzz_patches, dict):
+        for name, cfg in fuzz_patches.items():
+            if isinstance(name, str) and name.startswith("gpui-"):
+                raw_p = cfg.get("path") if isinstance(cfg, dict) else None
+                actual_gpui_patches[name] = (
+                    raw_p.strip().replace("\\", "/") if isinstance(raw_p, str) else None
+                )
+
+    for name, exp_path in sorted(expected_gpui_patches.items()):
+        if actual_gpui_patches.get(name) != exp_path:
+            problems.append(
+                f"fuzz/Cargo.toml: [patch.crates-io].{name} path is {actual_gpui_patches.get(name)!r}, expected {exp_path!r} mirroring Cargo.toml"
+            )
+    for extra_name in sorted(set(actual_gpui_patches) - set(expected_gpui_patches)):
+        problems.append(
+            f"fuzz/Cargo.toml: [patch.crates-io].{extra_name} is not present in root Cargo.toml [patch.crates-io]"
+        )
+
+    fuzz_dir = root / "fuzz"
+    declared_bin_paths: set[str] = set()
+    bins = fuzz_manifest.get("bin", [])
+    if isinstance(bins, list):
+        for entry in bins:
+            if not isinstance(entry, dict):
+                continue
+            raw_bin_path = entry.get("path")
+            bin_name = entry.get("name", "<unnamed>")
+            if not isinstance(raw_bin_path, str) or not raw_bin_path.strip():
+                problems.append(f"fuzz/Cargo.toml: [[bin]] {bin_name!r} is missing a 'path'")
+                continue
+            norm_bin = raw_bin_path.strip().replace("\\", "/").lstrip("./")
+            declared_bin_paths.add(norm_bin)
+            if not (fuzz_dir / norm_bin).is_file():
+                problems.append(
+                    f"fuzz/Cargo.toml: [[bin]] {bin_name!r} references missing file 'fuzz/{norm_bin}'"
+                )
+
+    targets_dir = fuzz_dir / "fuzz_targets"
+    if targets_dir.is_dir():
+        for rs_file in sorted(targets_dir.glob("*.rs")):
+            rel_target = rs_file.relative_to(fuzz_dir).as_posix()
+            if rel_target not in declared_bin_paths:
+                problems.append(
+                    f"fuzz/Cargo.toml: fuzz target 'fuzz/{rel_target}' is not registered as a [[bin]] entry"
+                )
+
+
 def check_repo(root: Path) -> list[str]:
     """Validate ``root`` and return every problem found (empty when clean)."""
     problems: list[str] = []
@@ -1576,6 +1691,7 @@ def check_repo(root: Path) -> list[str]:
     check_security_forbid_unsafe_coverage(root, workspace, problems)
     check_large_rs_ratchet(root, workspace, problems)
     check_crate_entrypoint_docs(root, workspace, problems)
+    check_fuzz_manifest_parity(root, problems)
 
     skills_dir = root / ".agents" / "skills"
     if skills_dir.exists():
