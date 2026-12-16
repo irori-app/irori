@@ -776,3 +776,90 @@ fn platform_dialog_offers_choose_program_for_downloadable_emulators_and_recogniz
         "installed custom executable keeps overflow menu for changing/removing program"
     );
 }
+
+#[gpui_kit::test]
+fn platform_dialog_offers_choose_program_on_retroarch_core_rows_only_while_retroarch_is_missing(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::component::WindowExt as _;
+    use irori_engines::{Installation, Origin};
+    use std::sync::Arc;
+
+    crate::ui_tests::setup(cx);
+    let (handle, _) = cx.update(|cx| {
+        let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
+        let opts = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            ..Default::default()
+        };
+        gpui_kit::open_window(opts, cx, |w, cx| cx.new(|cx| EmulatorsView::new(w, cx)))
+            .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    let retroarch = Arc::new(built_in_manifest("retroarch"));
+
+    let dialog = vcx.update(|w, cx| {
+        let dlg = cx.new(|cx| platform_dialog::PlatformDialog::new("psx".into(), w, cx));
+        let d_clone = dlg.clone();
+        w.open_dialog(cx, move |d, _, _| d.child(d_clone.clone()));
+        dlg
+    });
+    vcx.run_until_parked();
+
+    let show = |installations: Vec<Installation>, vcx: &mut VisualTestContext| {
+        vcx.update(|w, cx| {
+            dialog.update(cx, |d, cx| {
+                d._load = None;
+                d._releases_load = None;
+                d.statuses = Some(vec![EngineStatus {
+                    installations,
+                    default: None,
+                    cores: Vec::new(),
+                    managed_flatpak: None,
+                    manifest: retroarch.clone(),
+                }]);
+                cx.notify();
+            });
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.run_until_parked();
+    };
+
+    // 1. Without RetroArch, a core row lets you point at your own RetroArch.
+    show(Vec::new(), &mut vcx);
+    assert!(
+        vcx.debug_bounds("platform-pick-retroarch-swanstation")
+            .is_some(),
+        "core row offers Choose program… while RetroArch is missing"
+    );
+    assert!(
+        vcx.debug_bounds("platform-install-retroarch-swanstation")
+            .is_some(),
+        "core row keeps Install while RetroArch is missing"
+    );
+
+    // 2. With RetroArch present but not the core, Install only fetches the core.
+    show(
+        vec![Installation {
+            engine: "retroarch".into(),
+            origin: Origin::Custom,
+            version: None,
+            program: "/tmp/portable/retroarch.exe".into(),
+            flatpak: None,
+            dir: None,
+            size: 0,
+        }],
+        &mut vcx,
+    );
+    assert!(
+        vcx.debug_bounds("platform-pick-retroarch-swanstation")
+            .is_none(),
+        "core row stops offering Choose program… once RetroArch is there"
+    );
+    assert!(
+        vcx.debug_bounds("platform-install-retroarch-swanstation")
+            .is_some(),
+        "core row offers installing the missing core"
+    );
+}

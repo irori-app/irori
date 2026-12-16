@@ -179,11 +179,17 @@ pub(super) fn build_more_menu(
             ));
         }
     }
-    if core_rm.is_none() && !m.custom {
-        let (v, id) = (view.clone(), m.id.clone());
+    if !m.custom {
+        let (v, picked) = (
+            view.clone(),
+            EngineRef {
+                engine: m.id.clone(),
+                core: core_rm.map(str::to_string),
+            },
+        );
         menu = menu.item(
             PopupMenuItem::new(t("manage.emulators.use_program")).on_click(move |_, w, cx| {
-                let _ = v.update(cx, |this, cx| this.pick_path(Some(id.clone()), w, cx));
+                let _ = v.update(cx, |this, cx| this.pick_path(Some(picked.clone()), w, cx));
             }),
         );
         if st.installations.iter().any(|i| i.origin == Origin::Custom) {
@@ -238,8 +244,8 @@ impl PlatformDialog {
     ) -> AnyElement {
         let m = &st.manifest;
         let pick_button = || {
-            let id = m.id.clone();
-            let pick_sel = format!("platform-pick-{}", m.id);
+            let picked = choice.clone();
+            let pick_sel = format!("platform-pick-{}", choice.to_string().replace(':', "-"));
             Button::new(eid("platform-pick", ix))
                 .debug_selector(move || pick_sel.clone())
                 .outline()
@@ -248,7 +254,7 @@ impl PlatformDialog {
                 .icon(IconName::FolderOpen)
                 .label(t("manage.emulators.use_program"))
                 .on_click(
-                    cx.listener(move |this, _, w, cx| this.pick_path(Some(id.clone()), w, cx)),
+                    cx.listener(move |this, _, w, cx| this.pick_path(Some(picked.clone()), w, cx)),
                 )
         };
         if flags.can_dl {
@@ -275,7 +281,9 @@ impl PlatformDialog {
                     }
                     this.ensure_ticker(w, cx);
                 }));
-            if choice.core.is_none() {
+            // A RetroArch core row offers the program only while RetroArch itself
+            // is missing: once it is there, Install only fetches the core.
+            if choice.core.is_none() || !st.is_installed() {
                 h_flex()
                     .gap_1p5()
                     .flex_shrink_0()

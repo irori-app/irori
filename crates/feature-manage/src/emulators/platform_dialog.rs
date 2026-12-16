@@ -278,13 +278,16 @@ impl PlatformDialog {
         .detach();
     }
 
+    /// Ask for the program of `choice`'s emulator, or for a BIOS folder when
+    /// `choice` is `None`. A RetroArch choice keeps its core, so the system
+    /// still plays with that core once RetroArch is set.
     pub(super) fn pick_path(
         &mut self,
-        engine: Option<String>,
+        choice: Option<EngineRef>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let is_bios = engine.is_none();
+        let is_bios = choice.is_none();
         let prompt = if is_bios {
             "manage.emulators.bios.choose"
         } else {
@@ -305,8 +308,8 @@ impl PlatformDialog {
             };
             let _ = this.update_in(cx, |this, window, cx| {
                 let b = backend(cx);
-                match engine.clone() {
-                    Some(id) => {
+                match choice.clone() {
+                    Some(choice) => {
                         let sys_id = this.system_id.clone();
                         let had_ready = this.statuses.as_deref().is_some_and(|statuses| {
                             irori_engines::choices_for(&sys_id)
@@ -318,13 +321,9 @@ impl PlatformDialog {
                             window,
                             cx,
                             async move {
-                                b.set_engine_program(&id, Some(path)).await?;
-                                b.set_engine_default(&id, "custom").await?;
+                                b.set_engine_program(&choice.engine, Some(path)).await?;
+                                b.set_engine_default(&choice.engine, "custom").await?;
                                 if !had_ready {
-                                    let choice = EngineRef {
-                                        engine: id,
-                                        core: None,
-                                    };
                                     b.set_system_engine(&sys_id, Some(&choice));
                                 }
                                 Ok(())
