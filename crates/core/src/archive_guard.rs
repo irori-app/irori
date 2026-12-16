@@ -21,6 +21,28 @@ pub fn relative_entry_path(path: &Path) -> Option<PathBuf> {
     (!out.as_os_str().is_empty()).then_some(out)
 }
 
+/// Safe relative path for a zip entry.
+///
+/// `zip >= 9.9` applies Windows drive-prefix parsing on every host, rejecting
+/// valid Unix filenames such as Wine's `dosdevices/c:` symlink. On Unix, fall
+/// back to [`relative_entry_path`] for NUL-free, backslash-free paths while
+/// keeping strict `enclosed_name` on Windows.
+pub fn zip_entry_path(enclosed: Option<PathBuf>, raw_name: Option<&str>) -> Option<PathBuf> {
+    if enclosed.is_some() {
+        return enclosed;
+    }
+    #[cfg(unix)]
+    if let Some(raw) = raw_name
+        && !raw.contains('\0')
+        && !raw.contains('\\')
+    {
+        return relative_entry_path(Path::new(raw));
+    }
+    #[cfg(not(unix))]
+    let _ = raw_name;
+    None
+}
+
 /// Fail when any existing component of `rel` under `dest` is a symbolic
 /// link, so nothing is created or written through one. Components that do
 /// not exist yet are created by the caller as real folders.
@@ -161,5 +183,24 @@ mod tests {
         assert!(check_symlink(dest, Path::new("self"), Path::new("lib")).is_err());
         assert!(ensure_no_symlinks(dest, Path::new("self/x")).is_err());
         assert!(ensure_no_symlinks(dest, Path::new("new/x")).is_ok());
+    }
+
+    #[test]
+    fn zip_entry_path_allows_unix_wine_drive_links_and_rejects_traversal() {
+        assert_eq!(
+            zip_entry_path(Some(PathBuf::from("a/b")), Some("a/b")),
+            Some(PathBuf::from("a/b"))
+        );
+        assert_eq!(zip_entry_path(None, Some("../escape.txt")), None);
+        assert_eq!(zip_entry_path(None, Some(r"a\..\escape.txt")), None);
+        assert_eq!(zip_entry_path(None, Some("/etc/passwd")), None);
+        assert_eq!(zip_entry_path(None, Some("a\0b")), None);
+        #[cfg(unix)]
+        assert_eq!(
+            zip_entry_path(None, Some("Game/pfx/dosdevices/c:")),
+            Some(PathBuf::from("Game/pfx/dosdevices/c:"))
+        );
+        #[cfg(not(unix))]
+        assert_eq!(zip_entry_path(None, Some("Game/pfx/dosdevices/c:")), None);
     }
 }
