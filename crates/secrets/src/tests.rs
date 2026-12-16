@@ -563,3 +563,25 @@ fn random_bytes_32_produces_distinct_nonzero_entropy() {
     assert_ne!(b, [0u8; 32]);
     assert_ne!(a, b);
 }
+
+#[test]
+fn opens_frozen_pre_migration_sealed_v1_envelope() {
+    let (_dir, path) = temp();
+    let stored = Memory::default();
+    stored
+        .set("QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI=")
+        .unwrap();
+    let sealed_json = json!({
+        "irori_sealed": 1,
+        "nonce": "JCQkJCQkJCQkJCQk",
+        "data": "bpvkYcuyqVVDhgCQnRD11AOBVh6b3WFAw8GvKDOxxT8IK3GnHCfJc6AoxJVojoDz1NBkNbL34OHYOrmRdP21VqltVPjaCPo="
+    });
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, serde_json::to_vec_pretty(&sealed_json).unwrap()).unwrap();
+
+    let got: Option<Value> = read(Some(&vault(stored)), &path).unwrap();
+    assert_eq!(
+        got,
+        Some(json!({"token": "frozen-v1-secret", "account": "alice"}))
+    );
+}
