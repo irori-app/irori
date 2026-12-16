@@ -1,0 +1,14 @@
+# Cargo nextest configuration for local development and CI.
+# Enforces per-test slow timeouts without masking flaky tests via retries.
+
+[profile.default]
+retries = 0
+fail-fast = false
+slow-timeout = { period = "30s", terminate-after = 4 }
+
+[profile.ci]
+retries = 0
+fail-fast = false
+slow-timeout = { period = "30s", terminate-after = 4 }
+status-level = "pass"
+final-status-level = "flaky"

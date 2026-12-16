@@ -694,7 +694,14 @@ fn platform_dialog_offers_choose_program_for_downloadable_emulators_and_recogniz
             .expect("window opens")
     });
     let mut vcx = VisualTestContext::from_window(handle, cx);
-    let pcsx2 = Arc::new(built_in_manifest("pcsx2"));
+    let mut pcsx2 = built_in_manifest("pcsx2");
+    if let Some(irori_engines::manifest::Source::Github { assets, .. }) = pcsx2.sources.first_mut()
+    {
+        assets
+            .entry(Host::current().key())
+            .or_insert_with(|| "^pcsx2-test\\.zip$".into());
+    }
+    let pcsx2 = Arc::new(pcsx2);
 
     let dialog = vcx.update(|w, cx| {
         let dlg = cx.new(|cx| platform_dialog::PlatformDialog::new("ps2".into(), w, cx));
@@ -707,6 +714,8 @@ fn platform_dialog_offers_choose_program_for_downloadable_emulators_and_recogniz
     // 1. Uninstalled downloadable emulator (PCSX2) must expose BOTH Choose program… and Install.
     vcx.update(|w, cx| {
         dialog.update(cx, |d, cx| {
+            d._load = None;
+            d._releases_load = None;
             d.statuses = Some(vec![EngineStatus {
                 installations: Vec::new(),
                 default: None,

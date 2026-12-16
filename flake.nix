@@ -73,6 +73,7 @@
             packages = with pkgs; [
               devRust
               cargo-deny
+              cargo-machete
               cargo-nextest
               perl
               pkg-config

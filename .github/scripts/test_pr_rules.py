@@ -26,6 +26,7 @@ from pr_rules import (
     git_i18n_parity_problems,
     is_ui_path,
     main,
+    resolve_open_pr_for_sha,
     rs_added_from_numstat,
     rs_added_from_pr_files,
     sync_large_pr_label,
@@ -94,6 +95,7 @@ class PullRequestRules(unittest.TestCase):
         )
 
     def test_rust_diff_size_is_non_blocking_advisory(self):
+        self.assertEqual(RS_ADDED_MAX, 1000)
         self.ok("feat: add feature", "feat/small-feature", rs_added=RS_ADDED_MAX)
         self.ok("feat: add feature", "feat/large-feature", rs_added=RS_ADDED_MAX + 1)
         self.assertEqual(check_large_pr(RS_ADDED_MAX), [])
@@ -221,6 +223,48 @@ class PullRequestRules(unittest.TestCase):
         self.assertEqual((action, rs_added), ("removed", RS_ADDED_MAX))
         mocked_del.assert_called_once()
         self.assertEqual(mocked_del.call_args.kwargs["method"], "DELETE")
+
+    def test_resolve_open_pr_for_sha_handles_fork_prs_and_superseded_shas(self):
+        # Fork PR via workflow_run: PR_NUMBER is empty, resolved by head_owner:head_branch + sha.
+        with mock.patch.object(
+            pr_rules,
+            "_github_api_get_all",
+            return_value=[
+                {
+                    "number": 799,
+                    "head": {"sha": "deadbeef1234", "ref": "feat/fork-ui"},
+                }
+            ],
+        ) as mocked_get:
+            resolved = resolve_open_pr_for_sha(
+                repo="irori-app/irori",
+                head_sha="deadbeef1234",
+                token="test-token",
+                head_owner="contributor",
+                head_branch="feat/fork-ui",
+            )
+        self.assertEqual(resolved, (799, "feat/fork-ui"))
+        mocked_get.assert_called_once_with(
+            "https://api.github.com/repos/irori-app/irori/pulls?state=open&head=contributor:feat%2Ffork-ui&per_page=100",
+            token="test-token",
+        )
+
+        # Superseded or closed PR returns None and CLI exits 0 cleanly without error.
+        with (
+            mock.patch.dict("os.environ", {"GITHUB_TOKEN": "test-token", "PR_NUMBER": ""}),
+            mock.patch.object(pr_rules, "_github_api_get_all", return_value=[]),
+            redirect_stdout(io.StringIO()) as buf,
+        ):
+            rc = main([
+                "--sync-large-pr-label",
+                "--resolve-pr-by-sha",
+                "--repo", "irori-app/irori",
+                "--head", "feat/fork-ui",
+                "--head-owner", "contributor",
+                "--head-sha", "stale0000",
+            ])
+        self.assertEqual(rc, 0)
+        self.assertIn("no open pull request at head SHA stale0000", buf.getvalue())
 
     def test_rs_added_from_numstat_ignores_binary_entries(self):
         sample = "120\t5\tcrates/core/src/lib.rs\n-\t-\tassets/icon.bin\n30\t10\tcrates/ui/src/lib.rs\n"
