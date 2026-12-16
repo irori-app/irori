@@ -167,7 +167,7 @@ jobs:
           - os: windows-2022
             platform: windows
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Skip native Rust build on docs-only change
         if: needs.changes.outputs.code_changed != 'true'
