@@ -391,6 +391,7 @@ impl LibraryView {
         h_flex()
             .id("library-top-collapse")
             .debug_selector(|| "library-top-collapse".into())
+            .keyboard_focusable(cx)
             .items_center()
             .gap_1p5()
             .h(rems(1.45))

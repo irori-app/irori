@@ -91,6 +91,20 @@ fn tab_icon_and_label(
     }
 }
 
+/// Hidden tabs eligible to restore from the `Hidden tabs` submenu, including
+/// `TabKey::Emulated` if the user hid it while emulated games were present.
+fn hidden_tab_keys(saved: &views::SavedViews, col_tabs: &[TabKey]) -> Vec<TabKey> {
+    let mut keys: Vec<TabKey> = saved
+        .resolved_tabs_all(col_tabs)
+        .into_iter()
+        .filter(|k| saved.is_tab_hidden(k))
+        .collect();
+    if saved.is_tab_hidden(&TabKey::Emulated) && !keys.contains(&TabKey::Emulated) {
+        keys.push(TabKey::Emulated);
+    }
+    keys
+}
+
 /// Append a collapsible `Hidden tabs ›` submenu (when any tabs are hidden) and a
 /// direct `New collection` action to a tab's context or overflow menu.
 pub(super) fn append_tab_management_items(
@@ -103,10 +117,8 @@ pub(super) fn append_tab_management_items(
     let saved = views::saved_views(cx).read(cx).views().clone();
     let user = models(cx).library.read(cx).user.clone();
     let col_tabs = views::all_collection_tabs(&user);
-    let hidden: Vec<(TabKey, IconName, SharedString)> = saved
-        .resolved_tabs_all(&col_tabs)
+    let hidden: Vec<(TabKey, IconName, SharedString)> = hidden_tab_keys(&saved, &col_tabs)
         .into_iter()
-        .filter(|k| saved.is_tab_hidden(k))
         .filter_map(|k| tab_icon_and_label(&k, &user).map(|(icon, label)| (k, icon, label)))
         .collect();
 
@@ -295,5 +307,22 @@ pub(super) fn tab_default_filter(tab: &TabKey) -> crate::ViewFilter {
         TabKey::RecentlyAdded => PresetChip::RecentlyAdded.filter(),
         TabKey::Collection(id) => crate::chips::collection_filter(id),
         TabKey::ManualCollection(name) => crate::chips::manual_collection_filter(name),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hidden_tab_keys_includes_hidden_emulated_tab() {
+        let mut saved = views::SavedViews::default();
+        assert!(hidden_tab_keys(&saved, &[]).is_empty());
+
+        assert!(saved.set_tab_hidden_all(&TabKey::Emulated, true, &[]));
+        assert_eq!(hidden_tab_keys(&saved, &[]), vec![TabKey::Emulated]);
+
+        assert!(saved.set_tab_hidden_all(&TabKey::Emulated, false, &[]));
+        assert!(hidden_tab_keys(&saved, &[]).is_empty());
     }
 }

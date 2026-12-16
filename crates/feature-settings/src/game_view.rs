@@ -710,6 +710,7 @@ impl Render for GameSettingsView {
                     .and_then(|g| g.hero_art().map(str::to_owned))?;
                 Some(
                     ArtBackdrop::new(Some(art))
+                        .radius(gpui_kit::px(0.))
                         .panel_backed()
                         .soft_blur()
                         .strength(0.50)

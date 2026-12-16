@@ -586,7 +586,6 @@ impl LibraryView {
             .items_center()
             .gap_0p5()
             .overflow_hidden()
-            .child(overflow_watch)
             .children(scroll_left_btn)
             .child(
                 h_flex()
@@ -600,7 +599,8 @@ impl LibraryView {
                     .gap_0p5()
                     .children(tabs),
             )
-            .children(scroll_right_btn);
+            .children(scroll_right_btn)
+            .child(overflow_watch);
 
         Some(
             h_flex()

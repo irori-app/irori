@@ -1144,11 +1144,11 @@ impl LibraryView {
             .items_start()
             .on_drag_move(cx.listener(Self::on_drawer_drag))
             .on_drag_move(cx.listener(Self::on_focus_drag))
-            .child(measure)
             .child(grid_column)
             .children(focus_handle)
             .children(focus_page)
-            .children(drawer);
+            .children(drawer)
+            .child(measure);
         div()
             .flex_1()
             .min_h_0()
