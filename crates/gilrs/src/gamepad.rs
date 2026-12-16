@@ -1044,7 +1044,7 @@ impl GamepadData {
         let mapping = db
             .get(uuid)
             .map(
-                |s| match Mapping::parse_sdl_mapping(s, gamepad.buttons(), gamepad.axes()) {
+                |s| match Mapping::parse_sdl_mapping(&s, gamepad.buttons(), gamepad.axes()) {
                     Ok(result) => result,
                     Err(e) => {
                         warn!(

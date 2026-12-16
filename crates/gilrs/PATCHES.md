@@ -52,3 +52,22 @@ Now:
 
 - Exposed `Gilrs::waker(&self) -> Waker` (re-exporting `gilrs_core::Waker`) so
   callers can interrupt `next_event_blocking` on Linux without idle polling.
+
+### Zstd-compressed `gamecontrollerdb.txt` and lazy scan without permanent `HashMap` (`Cargo.toml`, `build.rs`, `src/mapping/mod.rs`, `src/mapping/parser.rs`, `src/gamepad.rs`)
+
+Upstream embedded the filtered `SDL_GameControllerDB` text uncompressed in
+`.rodata` (~192 KiB on Linux) and eagerly allocated a `HashMap<Uuid, String>`
+with every line on startup (`~700-860` heap allocations, `~100-280 KiB` RAM)
+even when no controller connected.
+
+Now:
+
+- `build.rs` compresses the platform-filtered `gamecontrollerdb.txt` with `zstd`
+  (level 19 in release, level 3 otherwise) into `OUT_DIR/gamecontrollerdb.txt.zst`
+  (~11.4 KiB on Linux).
+- `MappingDb::add_included_mappings` sets a flag instead of populating
+  `self.mappings`, keeping `self.mappings` solely for explicit `insert()` and
+  `SDL_GAMECONTROLLERCONFIG` overrides.
+- `MappingDb::get(uuid)` checks explicit overrides first, then transiently
+  decompresses `INCLUDED_MAPPINGS_ZST` and scans lines in reverse by UUID
+  prefix (preserving last-line-wins precedence) before dropping the buffer.

@@ -6,13 +6,18 @@
 //! Especially Wasm since it doesn't use SDL mappings and binary size is important.
 
 use std::env;
-use std::fs::File;
-use std::io::{BufRead, BufReader, Write};
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 fn main() {
     let out_dir = env::var("OUT_DIR").unwrap();
     let cargo_manifest_dir = env::var("CARGO_MANIFEST_DIR").unwrap();
+    let level = if env::var("PROFILE").as_deref() == Ok("release") {
+        19
+    } else {
+        3
+    };
 
     let sdl_platform = "platform:".to_string()
         + match env::var("CARGO_CFG_TARGET_FAMILY").unwrap().as_str() {
@@ -35,9 +40,6 @@ fn main() {
         sdl_game_controller_db_path.to_string_lossy()
     );
 
-    let mut new_file = File::create(Path::new(&out_dir).join("gamecontrollerdb.txt"))
-        .expect("failed to create gamecontrollerdb.txt for target");
-
     let path = Path::new(&cargo_manifest_dir).join(sdl_game_controller_db_path);
 
     let original_file = File::open(&path).unwrap_or_else(|_| {
@@ -49,22 +51,27 @@ fn main() {
     });
     let original_reader = BufReader::new(original_file);
 
-    original_reader
-        .lines()
-        .map(|x| match x {
+    let mut filtered = Vec::new();
+    for line in original_reader.lines() {
+        let line = match line {
             Ok(x) => x,
             Err(e) => panic!("Failed to read line from gamecontrollerdb.txt: {e}"),
-        })
-        .filter(|line| {
-            line.trim_end()
-                .trim_end_matches(',')
-                .ends_with(&sdl_platform)
-        })
-        .for_each(|line| {
-            let mut line = line;
-            line.push('\n');
-            new_file
-                .write_all(line.as_bytes())
-                .expect("Failed to write line to gamecontrollerdb.txt in OUT_DIR");
-        });
+        };
+        if line
+            .trim_end()
+            .trim_end_matches(',')
+            .ends_with(&sdl_platform)
+        {
+            filtered.extend_from_slice(line.as_bytes());
+            filtered.push(b'\n');
+        }
+    }
+
+    let compressed = zstd::bulk::compress(&filtered, level)
+        .expect("Failed to zstd-compress gamecontrollerdb.txt");
+    let dst = Path::new(&out_dir).join("gamecontrollerdb.txt.zst");
+    if fs::read(&dst).ok().as_deref() != Some(compressed.as_slice()) {
+        fs::write(&dst, &compressed)
+            .expect("Failed to write gamecontrollerdb.txt.zst in OUT_DIR");
+    }
 }

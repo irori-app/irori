@@ -94,6 +94,12 @@ version = "1.0.0"
 [dependencies.vec_map]
 version = "0.8"
 
+[dependencies.zstd]
+version = "0.14"
+
+[build-dependencies.zstd]
+version = "0.14"
+
 [dev-dependencies.console_log]
 version = "1.0.0"
 
