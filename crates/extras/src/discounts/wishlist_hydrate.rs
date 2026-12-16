@@ -142,14 +142,22 @@ pub fn hydrated_steam_to_catalog(app: &HydratedSteamApp, region: &DealsRegion) -
         .as_deref()
         .unwrap_or(region.currency_code)
         .to_string();
+    let has_discount = app.discount_percent > 0
+        && match (app.initial_cents, app.final_cents) {
+            (Some(init), Some(fin)) => init > fin,
+            _ => false,
+        };
     let final_money = app.final_cents.map(|c| Money {
         amount: format!("{:.2}", c as f64 / 100.0),
         currency: cur.clone(),
     });
-    let base_money = app.initial_cents.map(|c| Money {
-        amount: format!("{:.2}", c as f64 / 100.0),
-        currency: cur.clone(),
-    });
+    let base_money = has_discount
+        .then_some(app.initial_cents)
+        .flatten()
+        .map(|c| Money {
+            amount: format!("{:.2}", c as f64 / 100.0),
+            currency: cur.clone(),
+        });
     let final_str = if let Some(f) = &app.final_formatted {
         f.clone()
     } else if let Some(c) = app.final_cents {
@@ -157,7 +165,9 @@ pub fn hydrated_steam_to_catalog(app: &HydratedSteamApp, region: &DealsRegion) -
     } else {
         String::new()
     };
-    let base_str = if let Some(b) = &app.initial_formatted {
+    let base_str = if !has_discount {
+        String::new()
+    } else if let Some(b) = &app.initial_formatted {
         b.clone()
     } else if let Some(c) = app.initial_cents {
         format_money(c as f64 / 100.0, &cur)
@@ -275,8 +285,15 @@ pub async fn hydrate_steam_wishlist_apps(
     unique
         .iter()
         .filter_map(|id| cached.get(id))
+        .filter(|app| has_displayable_price(app))
         .map(|app| hydrated_steam_to_catalog(app, region))
         .collect()
+}
+
+/// Only emit hydrated Steam wishlist entries that already carry a price;
+/// unreleased "coming soon" games without a store price are hidden from Deals.
+pub fn has_displayable_price(app: &HydratedSteamApp) -> bool {
+    app.final_cents.is_some()
 }
 
 #[cfg(test)]
@@ -307,10 +324,13 @@ mod tests {
             }
         }"#;
         let parsed = parse_single_appdetails("2358720", regular).expect("parsed");
+        assert!(has_displayable_price(&parsed));
         let prod = hydrated_steam_to_catalog(&parsed, br);
         assert_eq!(prod.title, "Black Myth: Wukong");
         assert_eq!(prod.product_type, "wishlist_regular");
         assert_eq!(prod.price.r#final, "R$ 229,99");
+        assert!(prod.price.base.is_empty());
+        assert!(prod.price.base_money.is_none());
         assert_eq!(
             prod.price.final_money.as_ref().map(|m| m.amount.as_str()),
             Some("229.99")
@@ -327,6 +347,7 @@ mod tests {
             }
         }"#;
         let up = parse_single_appdetails("4115450", upcoming).expect("parsed upcoming");
+        assert!(!has_displayable_price(&up));
         let up_prod = hydrated_steam_to_catalog(&up, br);
         assert_eq!(up_prod.product_type, "wishlist_upcoming");
         assert!(up_prod.price.final_money.is_none());

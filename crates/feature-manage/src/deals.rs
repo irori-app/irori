@@ -180,6 +180,30 @@ impl Default for DealsCache {
     }
 }
 
+impl DealsCache {
+    /// Wishlist entries backed by a priced card once the catalog has loaded
+    /// (hides unreleased "coming soon" entries that have no store price yet).
+    fn displayable_wishlist(&self) -> Vec<&WishlistEntry> {
+        let DealsState::Loaded {
+            products,
+            wishlist_extra,
+            ..
+        } = &self.state
+        else {
+            return self.wishlist.iter().collect();
+        };
+        self.wishlist
+            .iter()
+            .filter(|w| {
+                products
+                    .iter()
+                    .chain(wishlist_extra.iter())
+                    .any(|p| wishlist_matches_product(w, p, None))
+            })
+            .collect()
+    }
+}
+
 struct DealsCacheHandle(Entity<DealsCache>);
 impl Global for DealsCacheHandle {}
 
@@ -1607,7 +1631,7 @@ impl DealsSection {
         let muted = cx.theme().muted_foreground;
         let cache = self.cache.clone();
         let (steam_n, gog_n, local_n) = {
-            let list = &self.cache.read(cx).wishlist;
+            let list = self.cache.read(cx).displayable_wishlist();
             (
                 list.iter()
                     .filter(|w| w.source == WishlistSource::Steam)
@@ -2005,7 +2029,7 @@ impl Render for DealsSection {
         let cache = self.cache.read(cx);
         let state = cache.state.clone();
         let search_state = cache.search_state.clone();
-        let wishlist_count = cache.wishlist.len();
+        let wishlist_count = cache.displayable_wishlist().len();
         let (muted, primary, danger) = {
             let theme = cx.theme();
             (theme.muted_foreground, theme.primary, theme.danger)
