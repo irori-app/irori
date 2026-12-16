@@ -84,7 +84,7 @@ fn users(drive: &Path) -> io::Result<Vec<PathBuf>> {
 fn battlenet_config(existing: Option<&str>) -> Option<String> {
     use serde_json::{Map, Value};
     let mut root = match existing.map(str::trim).filter(|t| !t.is_empty()) {
-        Some(text) => serde_json::from_str::<Value>(text).ok()?,
+        Some(text) => serde_json::from_slice::<Value>(text.as_bytes()).ok()?,
         None => Value::Object(Map::new()),
     };
     let client = root

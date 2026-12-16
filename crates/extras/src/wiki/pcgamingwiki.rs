@@ -396,35 +396,22 @@ pub fn parse_wikitext(page_id: u64, text: &str) -> PcGamingWikiInfo {
     }
 }
 
-#[derive(Deserialize)]
-struct SearchResponse {
-    query: Option<SearchQuery>,
-}
-
-#[derive(Deserialize)]
-struct SearchQuery {
-    #[serde(default)]
-    search: Vec<SearchHit>,
-}
-
-#[derive(Deserialize)]
-struct SearchHit {
-    pageid: u64,
-    #[serde(default)]
-    title: String,
-}
-
 /// Page ID from a search response: the hit whose title folds to the same
 /// key (case, punctuation, accents and trademark signs aside), else the
 /// first hit.
 pub fn pick_search_result(json: &serde_json::Value, title: &str) -> Option<u64> {
-    let resp: SearchResponse = serde_json::from_value(json.clone()).ok()?;
-    let hits = resp.query?.search;
+    let hits = json.pointer("/query/search")?.as_array()?;
     let wanted = irori_core::text::title_key(title);
-    hits.iter()
-        .find(|h| !wanted.is_empty() && irori_core::text::title_key(&h.title) == wanted)
-        .or(hits.first())
-        .map(|h| h.pageid)
+    let mut first_id = None;
+    for hit in hits {
+        let pageid = hit.get("pageid")?.as_u64()?;
+        first_id.get_or_insert(pageid);
+        let hit_title = hit.get("title").and_then(|v| v.as_str()).unwrap_or("");
+        if !wanted.is_empty() && irori_core::text::title_key(hit_title) == wanted {
+            return Some(pageid);
+        }
+    }
+    first_id
 }
 
 /// Whether a page's wikitext names `gog_id` among its GOG.com ids
@@ -513,10 +500,13 @@ const SEARCH_HITS: usize = 5;
 
 /// Page ids of a search response, in rank order.
 fn search_hits(json: &serde_json::Value) -> Vec<u64> {
-    serde_json::from_value::<SearchResponse>(json.clone())
-        .ok()
-        .and_then(|r| r.query)
-        .map(|q| q.search.iter().map(|h| h.pageid).collect())
+    json.pointer("/query/search")
+        .and_then(|v| v.as_array())
+        .map(|hits| {
+            hits.iter()
+                .filter_map(|h| h.get("pageid").and_then(|v| v.as_u64()))
+                .collect()
+        })
         .unwrap_or_default()
 }
 

@@ -46,7 +46,7 @@ pub fn extract_frontend_cookie(input: &str) -> Option<String> {
         return None;
     }
     if trimmed.starts_with('{')
-        && let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed)
+        && let Ok(val) = serde_json::from_slice::<serde_json::Value>(trimmed.as_bytes())
         && let Some(raw) = val.get("frontend").and_then(serde_json::Value::as_str)
     {
         let token = raw.trim();

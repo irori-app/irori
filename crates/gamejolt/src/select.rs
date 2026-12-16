@@ -171,7 +171,7 @@ pub fn prosemirror_to_text(raw: &str) -> Option<String> {
     if trimmed.is_empty() {
         return None;
     }
-    let doc: Value = serde_json::from_str(trimmed).ok()?;
+    let doc: Value = serde_json::from_slice(trimmed.as_bytes()).ok()?;
     let nodes = doc.get("content").and_then(Value::as_array)?;
     let mut out = String::new();
     for node in nodes {

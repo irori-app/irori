@@ -17,13 +17,14 @@
 //! account. An account that logs out while games installed with it remain
 //! stays listed, signed out, so logging in to it again brings them back.
 
+use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::{
-    Achievement, Event, EventBus, ExtraFile, ExtraInfo, GameId, GameInfo, InstallInfo,
+    Achievement, DynStore, Event, EventBus, ExtraFile, ExtraInfo, GameId, GameInfo, InstallInfo,
     InstallInfoQuery, InstallPlatform, InstallRequest, LaunchOption, LaunchPlan, LaunchRequest,
     LoginFlow, MAIN_ACCOUNT, OpContext, Outcome, Paths, RemoveArgs, Runner, SessionExpired,
     SettingsFn, Store, StoreAccount, SyncDirection, UpdateRequest, UserInfo, async_trait,
@@ -42,9 +43,12 @@ pub struct SlotDirs {
 /// Builds the store instance of an extra account.
 pub type MakeSlot<S> = Arc<dyn Fn(&SlotDirs) -> Arc<S> + Send + Sync>;
 
-struct Slot<S> {
+type MakeDynSlot = Arc<dyn Fn(&SlotDirs) -> (DynStore, Arc<dyn Any + Send + Sync>) + Send + Sync>;
+
+struct Slot {
     id: String,
-    store: Arc<S>,
+    store: DynStore,
+    typed: Arc<dyn Any + Send + Sync>,
 }
 
 /// What `accounts.json` remembers of a slot's account.
@@ -63,20 +67,24 @@ struct Index {
     accounts: BTreeMap<String, Remembered>,
 }
 
-/// A store with one instance per account. See the module docs.
-pub struct MultiAccountStore<S: Store> {
+/// Non-generic core backing [`MultiAccountStore`] so the [`Store`] trait
+/// implementation and its async state machines are compiled once rather than
+/// once per concrete store type.
+struct MultiAccountInner {
     runner: Runner,
     bus: EventBus,
     /// The main slot's config dir: `accounts.json` and `accounts/<slot>`.
     config_root: PathBuf,
     /// Directories of an extra slot.
     dirs_of: Arc<dyn Fn(&str) -> SlotDirs + Send + Sync>,
-    make: MakeSlot<S>,
+    make: MakeDynSlot,
+    /// Main slot, always retained as the first entry of `slots`.
+    main: Arc<Slot>,
     /// Main slot first, then the others by number. Replaced, never mutated.
-    slots: RwLock<Arc<Vec<Arc<Slot<S>>>>>,
+    slots: RwLock<Arc<Vec<Arc<Slot>>>>,
     /// The instance a new account is signing in with, between
     /// [`Store::account_login_flow`] and [`Store::account_login`].
-    pending: Mutex<Option<Arc<Slot<S>>>>,
+    pending: Mutex<Option<Arc<Slot>>>,
     index: Mutex<Index>,
     /// Slots whose saved login the store refused, with its reason.
     expired: RwLock<BTreeMap<String, String>>,
@@ -84,6 +92,12 @@ pub struct MultiAccountStore<S: Store> {
     settings: RwLock<Option<SettingsFn>>,
     /// Serialises adding, removing and rediscovering slots.
     ops: tokio::sync::Mutex<()>,
+}
+
+/// A store with one instance per account. See the module docs.
+pub struct MultiAccountStore<S: Store> {
+    inner: MultiAccountInner,
+    main: Arc<S>,
 }
 
 impl<S: Store> MultiAccountStore<S> {
@@ -134,46 +148,105 @@ impl<S: Store> MultiAccountStore<S> {
         dirs_of: Arc<dyn Fn(&str) -> SlotDirs + Send + Sync>,
     ) -> Arc<Self> {
         let runner = main.runner();
+        let main_slot = Arc::new(Slot {
+            id: MAIN_ACCOUNT.to_string(),
+            store: main.clone(),
+            typed: main.clone(),
+        });
+        let make_dyn: MakeDynSlot = Arc::new(move |dirs| {
+            let store = make(dirs);
+            let dyn_store: DynStore = store.clone();
+            let typed: Arc<dyn Any + Send + Sync> = store;
+            (dyn_store, typed)
+        });
         Arc::new(Self {
-            runner,
-            bus,
-            config_root,
-            dirs_of,
-            make,
-            slots: RwLock::new(Arc::new(vec![Arc::new(Slot {
-                id: MAIN_ACCOUNT.to_string(),
-                store: main,
-            })])),
-            pending: Mutex::new(None),
-            index: Mutex::new(Index::default()),
-            expired: RwLock::new(BTreeMap::new()),
-            settings: RwLock::new(None),
-            ops: tokio::sync::Mutex::new(()),
+            inner: MultiAccountInner::new(runner, bus, config_root, dirs_of, make_dyn, main_slot),
+            main,
         })
     }
 
     /// Attach an app settings reader so default and per-game account
     /// choices influence account resolution.
     pub fn with_settings(self: Arc<Self>, settings: SettingsFn) -> Arc<Self> {
-        *self.settings.write() = Some(settings);
+        *self.inner.settings.write() = Some(settings);
         self
     }
 
     /// The instance on the store's usual directories (EOS overlay, EGL
     /// sync and other store-wide tools).
     pub fn main(&self) -> Arc<S> {
-        self.slots.read()[0].store.clone()
+        self.main.clone()
     }
 
     /// The instance a game belongs to: the account it was installed with,
     /// else any per-game override or store default owning it, else the first
     /// account owning it, else the main one.
     pub fn store_for(&self, app_name: &str) -> Arc<S> {
+        self.inner
+            .slot_for(app_name)
+            .typed
+            .clone()
+            .downcast::<S>()
+            .unwrap_or_else(|_| self.main.clone())
+    }
+
+    #[cfg(test)]
+    fn slot(&self, id: &str) -> Result<TestSlot<S>> {
+        let slot = self.inner.slot(id)?;
+        let store = slot
+            .typed
+            .clone()
+            .downcast::<S>()
+            .map_err(|_| anyhow::anyhow!("slot type mismatch"))?;
+        Ok(TestSlot { store })
+    }
+}
+
+#[cfg(test)]
+struct TestSlot<S> {
+    store: Arc<S>,
+}
+
+impl MultiAccountInner {
+    fn new(
+        runner: Runner,
+        bus: EventBus,
+        config_root: PathBuf,
+        dirs_of: Arc<dyn Fn(&str) -> SlotDirs + Send + Sync>,
+        make: MakeDynSlot,
+        main: Arc<Slot>,
+    ) -> Self {
+        let slots = Arc::new(vec![main.clone()]);
+        Self {
+            runner,
+            bus,
+            config_root,
+            dirs_of,
+            make,
+            main,
+            slots: RwLock::new(slots),
+            pending: Mutex::new(None),
+            index: Mutex::new(Index::default()),
+            expired: RwLock::new(BTreeMap::new()),
+            settings: RwLock::new(None),
+            ops: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    fn make_slot(&self, id: String) -> Arc<Slot> {
+        let (store, typed) = (self.make)(&self.dirs(&id));
+        Arc::new(Slot { id, store, typed })
+    }
+
+    fn slot_for(&self, app_name: &str) -> Arc<Slot> {
         let slots = self.slots();
         self.owner_for(&slots, app_name)
-            .unwrap_or(&slots[0])
-            .store
-            .clone()
+            .cloned()
+            .unwrap_or_else(|| self.main.clone())
+    }
+
+    fn store_for(&self, app_name: &str) -> DynStore {
+        self.slot_for(app_name).store.clone()
     }
 
     fn preferred_account_id(&self, app_name: &str) -> (Option<String>, Option<String>) {
@@ -187,7 +260,7 @@ impl<S: Store> MultiAccountStore<S> {
         (game_override, store_default)
     }
 
-    fn slot_matches_account(&self, slot: &Slot<S>, account_id: &str) -> bool {
+    fn slot_matches_account(&self, slot: &Slot, account_id: &str) -> bool {
         if let Some(u) = slot.store.user() {
             return u.account_id == account_id;
         }
@@ -198,7 +271,7 @@ impl<S: Store> MultiAccountStore<S> {
             .is_some_and(|r| r.account_id == account_id)
     }
 
-    fn owner_for<'a>(&self, slots: &'a [Arc<Slot<S>>], app_name: &str) -> Option<&'a Arc<Slot<S>>> {
+    fn owner_for<'a>(&self, slots: &'a [Arc<Slot>], app_name: &str) -> Option<&'a Arc<Slot>> {
         if slots.len() == 1 {
             return slots.first();
         }
@@ -238,11 +311,11 @@ impl<S: Store> MultiAccountStore<S> {
             .or(first)
     }
 
-    fn slots(&self) -> Arc<Vec<Arc<Slot<S>>>> {
+    fn slots(&self) -> Arc<Vec<Arc<Slot>>> {
         self.slots.read().clone()
     }
 
-    fn slot(&self, id: &str) -> Result<Arc<Slot<S>>> {
+    fn slot(&self, id: &str) -> Result<Arc<Slot>> {
         self.slots()
             .iter()
             .find(|s| s.id == id)
@@ -262,7 +335,7 @@ impl<S: Store> MultiAccountStore<S> {
         (self.dirs_of)(id)
     }
 
-    fn signed_in(&self) -> Vec<Arc<Slot<S>>> {
+    fn signed_in(&self) -> Vec<Arc<Slot>> {
         self.slots()
             .iter()
             .filter(|s| s.store.user().is_some())
@@ -281,7 +354,7 @@ impl<S: Store> MultiAccountStore<S> {
             > 1
     }
 
-    fn name_of(&self, slot: &Slot<S>) -> Option<String> {
+    fn name_of(&self, slot: &Slot) -> Option<String> {
         slot.store
             .user()
             .map(|u| u.display_name)
@@ -376,7 +449,7 @@ impl<S: Store> MultiAccountStore<S> {
 
     /// Record how a call to the account in `slot` ended: a refused login is
     /// remembered for its row and named after the account, success clears it.
-    fn track<T>(&self, slot: &Slot<S>, result: Result<T>) -> Result<T> {
+    fn track<T>(&self, slot: &Slot, result: Result<T>) -> Result<T> {
         match &result {
             Ok(_) => {
                 self.expired.write().remove(&slot.id);
@@ -408,19 +481,15 @@ impl<S: Store> MultiAccountStore<S> {
 
     /// The instance a new account signs in with: the main one while it
     /// holds no account, else a new slot.
-    fn new_account_slot(&self) -> Arc<Slot<S>> {
+    fn new_account_slot(&self) -> Arc<Slot> {
         if let Some(pending) = self.pending.lock().clone() {
             return pending;
         }
-        let main = self.slots()[0].clone();
+        let main = self.main.clone();
         if main.store.user().is_none() && !self.index.lock().accounts.contains_key(MAIN_ACCOUNT) {
             return main;
         }
-        let id = self.next_slot_id();
-        let slot = Arc::new(Slot {
-            store: (self.make)(&self.dirs(&id)),
-            id,
-        });
+        let slot = self.make_slot(self.next_slot_id());
         *self.pending.lock() = Some(slot.clone());
         slot
     }

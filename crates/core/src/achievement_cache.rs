@@ -221,7 +221,7 @@ impl AchievementCache {
                     return Ok(None);
                 };
                 let list: Vec<Achievement> =
-                    serde_json::from_str(&payload).context("parsing cached achievements")?;
+                    crate::json_store::from_str(&payload).context("parsing cached achievements")?;
                 let at = u64::try_from(fetched_at).unwrap_or(0);
                 Ok(Some(Cached {
                     fresh: util::unix_now().saturating_sub(at) < max_age_secs,

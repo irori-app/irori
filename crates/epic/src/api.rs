@@ -988,7 +988,7 @@ fn parse_manifest_info(v: &Value) -> Result<ManifestInfo> {
         let config = sc
             .get("config")
             .and_then(Value::as_str)
-            .and_then(|c| serde_json::from_str(c).ok())
+            .and_then(|c| serde_json::from_slice(c.as_bytes()).ok())
             .unwrap_or(Value::Null);
         info.sidecar = Some(Sidecar {
             config,

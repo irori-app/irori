@@ -55,7 +55,7 @@ pub fn extract_npsso(input: &str) -> Result<String, PsnError> {
     }
 
     if trimmed.starts_with('{') {
-        if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(trimmed)
+        if let Ok(parsed) = serde_json::from_slice::<serde_json::Value>(trimmed.as_bytes())
             && let Some(token) = parsed.get("npsso").and_then(serde_json::Value::as_str)
         {
             return validate_raw_npsso(token);

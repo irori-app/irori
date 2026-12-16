@@ -70,11 +70,16 @@ pub fn categories_file(user: &UserData) -> CategoriesFile {
 
 /// Read a categories file, or the categories of an Irori backup.
 pub fn parse(text: &str) -> Result<CategoriesFile> {
-    let value: serde_json::Value = irori_core::json_store::from_str(text)
+    #[derive(Deserialize)]
+    struct FormatProbe {
+        #[serde(default)]
+        format: Option<String>,
+    }
+    let probe: FormatProbe = irori_core::json_store::from_str(text)
         .context("This file is not an Irori categories file")?;
-    match value.get("format").and_then(|f| f.as_str()) {
+    match probe.format.as_deref() {
         Some(FORMAT) => {
-            let file: CategoriesFile = serde_json::from_value(value)
+            let file: CategoriesFile = irori_core::json_store::from_str(text)
                 .context("This file is not an Irori categories file")?;
             if file.version > VERSION {
                 bail!("This file was made by a newer Irori; update Irori to import it");
@@ -82,8 +87,8 @@ pub fn parse(text: &str) -> Result<CategoriesFile> {
             Ok(file)
         }
         Some("irori-backup") => {
-            let backup: crate::Backup =
-                serde_json::from_value(value).context("This Irori backup could not be read")?;
+            let backup: crate::Backup = irori_core::json_store::from_str(text)
+                .context("This Irori backup could not be read")?;
             let Some(library) = backup.library else {
                 bail!("This backup holds no categories");
             };

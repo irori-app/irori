@@ -116,7 +116,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
             "--title" => title = Some(value(&mut it)?),
             "--profile" => profile = Some(PathBuf::from(value(&mut it)?)),
             "--labels" => {
-                labels = serde_json::from_str(&value(&mut it)?)
+                labels = serde_json::from_slice(value(&mut it)?.as_bytes())
                     .context("--labels must be a JSON object")?;
             }
             "--download-dir" => download_dir = Some(PathBuf::from(value(&mut it)?)),
@@ -254,7 +254,7 @@ enum Command {
 }
 
 fn parse_command(line: &str) -> Option<Command> {
-    let value: Value = serde_json::from_str(line).ok()?;
+    let value: Value = serde_json::from_slice(line.as_bytes()).ok()?;
     if value.get("close").and_then(Value::as_bool) == Some(true) {
         return Some(Command::Close);
     }
