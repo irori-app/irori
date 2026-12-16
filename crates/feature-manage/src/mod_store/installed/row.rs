@@ -7,12 +7,13 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, IntoElement as _, ParentElement as _, SharedString,
+    AnyElement, App, AppContext as _, Context, ElementId, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
     Styled as _, WeakEntity, Window, div, rems,
 };
 use irori_services::{ModsView, StoreModEntry, StoreModSource};
@@ -23,6 +24,7 @@ use irori_ui::{backend, run};
 use crate::common::info_tip;
 
 use super::super::{ModStoreSection, ModStoreSubView, ui};
+use super::drag::DraggedInstalledMod;
 
 pub(super) fn open_dep_remove_dialog(
     sec: WeakEntity<ModStoreSection>,
@@ -100,7 +102,7 @@ impl ModStoreSection {
         &self,
         ix: usize,
         total: usize,
-        all_ids: &[String],
+        running: bool,
         entry: &StoreModEntry,
         view: &ModsView,
         cx: &mut Context<Self>,
@@ -110,7 +112,6 @@ impl ModStoreSection {
         let warning = theme.warning;
         let info = theme.info;
         let muted = theme.muted_foreground;
-        let running = self.is_selected_running(cx);
         let mod_id = entry.id.clone();
         let mod_name = entry.name.clone();
         let mod_conflicts = view.conflicts.by_mod.get(&entry.id);
@@ -131,28 +132,51 @@ impl ModStoreSection {
         let id_down = mod_id.clone();
         let id_files = mod_id.clone();
         let id_remove = mod_id.clone();
-        let ids_up = all_ids.to_vec();
-        let ids_down = all_ids.to_vec();
+        let can_drag = !running && total > 1;
         let files_expanded = self.expanded_conflict_mod.as_deref() == Some(entry.id.as_str());
 
         let mut card = v_flex()
+            .id(ElementId::Name(format!("mod-row-{mod_id}").into()))
             .w_full()
             .px_4()
             .py_3()
             .gap_2p5()
             .when(ix > 0, |r| r.border_t_1().border_color(hairline))
+            .when(can_drag, |r| {
+                r.drag_over::<DraggedInstalledMod>(|style, _, _, cx| {
+                    style.bg(cx.theme().drop_target)
+                })
+                .on_drop(cx.listener(
+                    move |this, d: &DraggedInstalledMod, w, cx| {
+                        this.move_installed_mod(&d.id, ix, w, cx);
+                    },
+                ))
+            })
             .child(
                 h_flex()
+                    .id(ElementId::Name(format!("mod-row-hdr-{mod_id}").into()))
                     .w_full()
                     .items_center()
                     .justify_between()
                     .gap_4()
+                    .when(can_drag, |r| {
+                        let dragged = DraggedInstalledMod::new(mod_id.clone(), mod_name.clone());
+                        r.on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
+                    })
                     .child(
                         h_flex()
                             .flex_1()
                             .min_w_0()
                             .items_center()
                             .gap_3()
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .when(!can_drag, |d| d.opacity(0.4))
+                                    .child(
+                                        Icon::new(IconName::GripVertical).small().text_color(muted),
+                                    ),
+                            )
                             .child(
                                 Switch::new(ElementId::Name(format!("mod-en-{ix}").into()))
                                     .checked(entry.enabled)
@@ -282,27 +306,12 @@ impl ModStoreSection {
                                     .accessibility_label(t("manage.mod_store.move_up"))
                                     .disabled(running || ix == 0)
                                     .on_click(cx.listener(move |this, _, w, cx| {
-                                        let Some(gid) = this.selected_game.clone() else {
-                                            return;
-                                        };
-                                        let mut order = ids_up.clone();
-                                        if let Some(pos) = order.iter().position(|x| x == &id_up)
-                                            && pos > 0
-                                        {
-                                            order.swap(pos, pos - 1);
-                                            let b = backend(cx).clone();
-                                            let task = run(cx, async move {
-                                                b.reorder_mods(&gid, order).await
-                                            });
-                                            cx.spawn_in(w, async move |this, cx| {
-                                                if task.await.is_ok() {
-                                                    let _ = this.update_in(cx, |this, w, cx| {
-                                                        this.load_installed(w, cx);
-                                                    });
-                                                }
-                                            })
-                                            .detach();
-                                        }
+                                        this.move_installed_mod(
+                                            &id_up,
+                                            ix.saturating_sub(1),
+                                            w,
+                                            cx,
+                                        );
                                     })),
                             )
                             .child(
@@ -315,27 +324,7 @@ impl ModStoreSection {
                                     .accessibility_label(t("manage.mod_store.move_down"))
                                     .disabled(running || ix + 1 >= total)
                                     .on_click(cx.listener(move |this, _, w, cx| {
-                                        let Some(gid) = this.selected_game.clone() else {
-                                            return;
-                                        };
-                                        let mut order = ids_down.clone();
-                                        if let Some(pos) = order.iter().position(|x| x == &id_down)
-                                            && pos + 1 < order.len()
-                                        {
-                                            order.swap(pos, pos + 1);
-                                            let b = backend(cx).clone();
-                                            let task = run(cx, async move {
-                                                b.reorder_mods(&gid, order).await
-                                            });
-                                            cx.spawn_in(w, async move |this, cx| {
-                                                if task.await.is_ok() {
-                                                    let _ = this.update_in(cx, |this, w, cx| {
-                                                        this.load_installed(w, cx);
-                                                    });
-                                                }
-                                            })
-                                            .detach();
-                                        }
+                                        this.move_installed_mod(&id_down, ix + 1, w, cx);
                                     })),
                             )
                             .child(

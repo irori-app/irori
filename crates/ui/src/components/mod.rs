@@ -6,6 +6,7 @@ mod capsule_tabs;
 mod clip;
 pub mod color_wheel;
 mod cover;
+mod drag;
 mod empty;
 mod page;
 mod status;
@@ -28,6 +29,7 @@ pub use cover::{
     art_missing, cover_art_for, cover_radius, missing_art_fill, physical_width, program_icon_cover,
     program_icon_img,
 };
+pub use drag::DraggedItem;
 pub use empty::EmptyState;
 pub use page::{PageHeader, SectionTitle};
 pub use status::{ProgressSummary, progress_text};
