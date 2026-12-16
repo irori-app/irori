@@ -11,8 +11,9 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px, rems,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ListAlignment, ListState,
+    ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    canvas, div, px, rems,
 };
 use irori_core::Runner;
 use irori_services::{GameNewsEntry, NewsFeedSnapshot, NewsKind, NewsScope, NewsState};
@@ -191,8 +192,32 @@ pub(super) fn store_chip_label(store: Runner, via_steam: bool) -> SharedString {
     }
 }
 
+/// Flattened virtual-list row for `My games` feed: either a time-bucket header
+/// or a feed group card referencing `MyGamesState::cached_rows[idx]`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum FeedListItem {
+    BucketHeader(TimeBucket),
+    Group(usize),
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) struct MyGamesCacheKey {
+    entries_ptr: usize,
+    entries_len: usize,
+    first_gid: Option<String>,
+    kind_filter: Option<NewsKind>,
+    hide_promos: bool,
+    unread_only: bool,
+    store_filter: Option<Runner>,
+    query: String,
+    day_bucket: i64,
+    last_visited_at: u64,
+    read_gids: Vec<String>,
+    unread_override_gids: Vec<String>,
+    expanded_groups: HashSet<String>,
+}
+
 /// UI state for the `My games` sub-view.
-#[derive(Default)]
 pub(crate) struct MyGamesState {
     pub scope: NewsScope,
     pub kind_filter: Option<NewsKind>,
@@ -210,9 +235,154 @@ pub(crate) struct MyGamesState {
     pub initial_loading: bool,
     pub refreshing: bool,
     pub error: Option<SharedString>,
+    pub(super) list_state: ListState,
+    pub(super) cached_filtered: Rc<Vec<usize>>,
+    pub(super) cached_rows: Rc<Vec<FeedRow>>,
+    pub(super) cached_list_items: Rc<Vec<FeedListItem>>,
+    pub(super) cached_unread_count: usize,
+    pub(super) cache_key: Option<MyGamesCacheKey>,
+}
+
+impl Default for MyGamesState {
+    fn default() -> Self {
+        Self {
+            scope: NewsScope::default(),
+            kind_filter: None,
+            hide_promos: false,
+            unread_only: false,
+            store_filter: None,
+            query: String::new(),
+            snapshot: NewsFeedSnapshot::default(),
+            session_last_visited_at: 0,
+            selected_gid: None,
+            expanded_groups: HashSet::new(),
+            heading_offsets: Rc::new(RefCell::new(HashMap::new())),
+            active_heading: None,
+            loaded: false,
+            initial_loading: false,
+            refreshing: false,
+            error: None,
+            list_state: ListState::new(0, ListAlignment::Top, px(240.)),
+            cached_filtered: Rc::default(),
+            cached_rows: Rc::default(),
+            cached_list_items: Rc::default(),
+            cached_unread_count: 0,
+            cache_key: None,
+        }
+    }
 }
 
 impl MyGamesState {
+    fn ensure_derived(&mut self, now_ts: u64, news_state: &NewsState) {
+        let entries_ptr = self.snapshot.entries.as_ptr() as usize;
+        let entries_len = self.snapshot.entries.len();
+        let first_gid = self.snapshot.entries.first().map(|e| e.item.gid.as_str());
+        let day_bucket = i64::try_from(now_ts).unwrap_or(0).div_euclid(86_400);
+
+        let hit = self.cache_key.as_ref().is_some_and(|k| {
+            k.entries_ptr == entries_ptr
+                && k.entries_len == entries_len
+                && k.first_gid.as_deref() == first_gid
+                && k.kind_filter == self.kind_filter
+                && k.hide_promos == self.hide_promos
+                && k.unread_only == self.unread_only
+                && k.store_filter == self.store_filter
+                && k.query == self.query
+                && k.day_bucket == day_bucket
+                && k.last_visited_at == news_state.last_visited_at
+                && k.read_gids == news_state.read_gids
+                && k.unread_override_gids == news_state.unread_override_gids
+                && k.expanded_groups == self.expanded_groups
+        });
+        if hit {
+            return;
+        }
+
+        let only_expand_changed = self.cache_key.as_ref().is_some_and(|k| {
+            k.entries_ptr == entries_ptr
+                && k.entries_len == entries_len
+                && k.first_gid.as_deref() == first_gid
+                && k.kind_filter == self.kind_filter
+                && k.hide_promos == self.hide_promos
+                && k.unread_only == self.unread_only
+                && k.store_filter == self.store_filter
+                && k.query == self.query
+                && k.day_bucket == day_bucket
+                && k.last_visited_at == news_state.last_visited_at
+                && k.read_gids == news_state.read_gids
+                && k.unread_override_gids == news_state.unread_override_gids
+        });
+
+        let filtered = filter_entries_full(
+            &self.snapshot.entries,
+            self.kind_filter,
+            self.hide_promos,
+            self.unread_only,
+            self.store_filter,
+            Some(news_state),
+            &self.query,
+        );
+        let rows = group_rows(
+            &self.snapshot.entries,
+            &filtered,
+            now_ts,
+            &self.expanded_groups,
+        );
+        let mut items = Vec::with_capacity(rows.len() + 4);
+        let mut last_bucket: Option<TimeBucket> = None;
+        for (row_idx, row) in rows.iter().enumerate() {
+            if last_bucket != Some(row.bucket) {
+                last_bucket = Some(row.bucket);
+                items.push(FeedListItem::BucketHeader(row.bucket));
+            }
+            if self.snapshot.entries.get(row.entry_idx).is_some() {
+                items.push(FeedListItem::Group(row_idx));
+            }
+        }
+        let prev_len = self.cached_list_items.len();
+        let next_len = items.len();
+        if only_expand_changed && prev_len == next_len {
+            for (item_idx, item) in items.iter().enumerate() {
+                if let FeedListItem::Group(row_idx) = *item {
+                    let prev_exp = self.cached_rows.get(row_idx).is_some_and(|r| r.expanded);
+                    let next_exp = rows.get(row_idx).is_some_and(|r| r.expanded);
+                    if prev_exp != next_exp {
+                        self.list_state.splice(item_idx..item_idx + 1, 1);
+                    }
+                }
+            }
+        } else {
+            self.list_state.reset(next_len);
+        }
+
+        let unread_count = self
+            .snapshot
+            .entries
+            .iter()
+            .filter(|e| !self.hide_promos || !e.item.kind.is_promo())
+            .filter(|e| news_state.is_update_unread(e.item.date, &e.item.gid))
+            .count();
+
+        self.cached_filtered = Rc::new(filtered);
+        self.cached_rows = Rc::new(rows);
+        self.cached_list_items = Rc::new(items);
+        self.cached_unread_count = unread_count;
+        self.cache_key = Some(MyGamesCacheKey {
+            entries_ptr,
+            entries_len,
+            first_gid: first_gid.map(str::to_owned),
+            kind_filter: self.kind_filter,
+            hide_promos: self.hide_promos,
+            unread_only: self.unread_only,
+            store_filter: self.store_filter,
+            query: self.query.clone(),
+            day_bucket,
+            last_visited_at: news_state.last_visited_at,
+            read_gids: news_state.read_gids.clone(),
+            unread_override_gids: news_state.unread_override_gids.clone(),
+            expanded_groups: self.expanded_groups.clone(),
+        });
+    }
     /// Ensure `selected_gid` points to a currently visible post when possible.
     pub(crate) fn sync_selection(&mut self, news_state: &NewsState) {
         let filtered = filter_entries_full(
@@ -250,21 +420,10 @@ impl NewsSection {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let now_ts = now_unix();
-        let filtered = filter_entries_full(
-            &self.my_games.snapshot.entries,
-            self.my_games.kind_filter,
-            self.my_games.hide_promos,
-            self.my_games.unread_only,
-            self.my_games.store_filter,
-            Some(&self.news_state),
-            &self.my_games.query,
-        );
-        let rows = group_rows(
-            &self.my_games.snapshot.entries,
-            &filtered,
-            now_ts,
-            &self.my_games.expanded_groups,
-        );
+        self.my_games.ensure_derived(now_ts, &self.news_state);
+        let filtered = Rc::clone(&self.my_games.cached_filtered);
+        let rows = Rc::clone(&self.my_games.cached_rows);
+        let list_items = Rc::clone(&self.my_games.cached_list_items);
 
         let selected_idx = self
             .my_games
@@ -281,14 +440,7 @@ impl NewsSection {
             })
             .or_else(|| filtered.first().copied());
 
-        let unread_count = self
-            .my_games
-            .snapshot
-            .entries
-            .iter()
-            .filter(|e| !self.my_games.hide_promos || !e.item.kind.is_promo())
-            .filter(|e| self.news_state.is_update_unread(e.item.date, &e.item.gid))
-            .count();
+        let unread_count = self.my_games.cached_unread_count;
 
         let toolbar = self.render_my_games_toolbar(unread_count, window, cx);
         let notice = self.render_my_games_notice(cx);
@@ -315,10 +467,11 @@ impl NewsSection {
         } else {
             let measured = self.body_width.get();
             let wide = measured <= px(0.) || (measured / window.rem_size()) >= SPLIT_MIN_REM;
-            let list_el = self.render_feed_list(&rows, selected_idx, now_ts, cx);
             let reader_el = self.render_reader_pane(selected_idx, now_ts, window, cx);
             let width_tracker = self.body_width.clone();
             let layout: AnyElement = if wide {
+                let virtual_list =
+                    self.render_feed_virtual_list(list_items, rows, selected_idx, now_ts, cx);
                 h_flex()
                     .size_full()
                     .min_h_0()
@@ -331,9 +484,8 @@ impl NewsSection {
                             .h_full()
                             .min_h_0()
                             .flex_shrink_0()
-                            .overflow_y_scrollbar()
                             .pr_1()
-                            .child(list_el),
+                            .child(virtual_list),
                     )
                     .child(
                         div()
@@ -355,6 +507,7 @@ impl NewsSection {
                     )
                     .into_any_element()
             } else {
+                let list_el = self.render_feed_list(&rows, selected_idx, now_ts, cx);
                 div()
                     .relative()
                     .size_full()
@@ -427,5 +580,65 @@ impl NewsSection {
             return None;
         };
         Some(notice_strip(icon, tone, msg, cx))
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+    use irori_core::GameId;
+    use irori_services::{NewsKind, SteamNewsItem};
+
+    fn entry(gid: &str, title: &str, date: u64) -> GameNewsEntry {
+        GameNewsEntry {
+            game_id: GameId::new(Runner::Steam, "400"),
+            app_id: 400,
+            title: title.to_owned(),
+            store: Runner::Steam,
+            via_steam: false,
+            is_installed: true,
+            item: SteamNewsItem {
+                gid: gid.to_owned(),
+                title: format!("{title} update {gid}"),
+                url: String::new(),
+                author: String::new(),
+                contents: String::new(),
+                feedlabel: String::new(),
+                feedname: String::new(),
+                appid: 400,
+                is_external_url: false,
+                date,
+                kind: NewsKind::PatchNotes,
+                tags: Vec::new(),
+            },
+        }
+    }
+
+    #[test]
+    fn ensure_derived_caches_across_frames_and_invalidates_on_change() {
+        let mut state = MyGamesState::default();
+        state.snapshot.entries = vec![
+            entry("1", "Portal", 1_700_000_000),
+            entry("2", "Portal", 1_699_999_900),
+        ];
+        let news_state = NewsState::default();
+        state.ensure_derived(1_700_000_100, &news_state);
+        let first_rows = Rc::clone(&state.cached_rows);
+        let first_items = Rc::clone(&state.cached_list_items);
+        assert_eq!(first_rows.len(), 1);
+        assert_eq!(first_rows[0].collapsed_siblings.len(), 1);
+        assert_eq!(first_items.len(), 2); // BucketHeader + Group
+
+        // Repeat with unchanged inputs reuses cached Rc allocations.
+        state.ensure_derived(1_700_000_150, &news_state);
+        assert!(Rc::ptr_eq(&first_rows, &state.cached_rows));
+        assert!(Rc::ptr_eq(&first_items, &state.cached_list_items));
+
+        // Toggling group expansion invalidates and preserves item count.
+        let key = first_rows[0].group_key.clone();
+        state.expanded_groups.insert(key);
+        state.ensure_derived(1_700_000_150, &news_state);
+        assert!(!Rc::ptr_eq(&first_rows, &state.cached_rows));
+        assert!(state.cached_rows[0].expanded);
     }
 }

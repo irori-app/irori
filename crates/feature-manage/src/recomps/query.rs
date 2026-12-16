@@ -2,6 +2,7 @@
 //! per-render status snapshot helpers for the `Stores -> Recomp` storefront.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use gpui_kit::{App, SharedString};
 use irori_core::Runner;
@@ -23,13 +24,13 @@ pub(crate) enum ShowcaseKind {
 /// Per-render in-memory snapshot of installed ports, active downloads,
 /// ports still waiting for BYOD setup, locally detected copies (ROM/ISO or
 /// installed PC store games), and bookmarked favorites.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct StoreSnapshot {
-    pub installed: HashSet<String>,
-    pub active_downloads: HashSet<String>,
-    pub pending_setup: HashSet<String>,
-    pub detected_copies: HashMap<String, DetectedCopy>,
-    pub favorites: HashSet<String>,
+    pub installed: Arc<HashSet<String>>,
+    pub active_downloads: Arc<HashSet<String>>,
+    pub pending_setup: Arc<HashSet<String>>,
+    pub detected_copies: Arc<HashMap<String, DetectedCopy>>,
+    pub favorites: Arc<HashSet<String>>,
 }
 
 /// Resolved card state for a grouped title (checking primary and alternatives).
@@ -45,8 +46,8 @@ pub(crate) struct GroupState<'a> {
 impl StoreSnapshot {
     pub(crate) fn capture(
         cx: &App,
-        detected_copies: &HashMap<String, DetectedCopy>,
-        favorites: &HashSet<String>,
+        detected_copies: &Arc<HashMap<String, DetectedCopy>>,
+        favorites: &Arc<HashSet<String>>,
     ) -> Self {
         let installed: HashSet<String> = models(cx)
             .library
@@ -70,11 +71,11 @@ impl StoreSnapshot {
             .map(|store| store.pending_setup_apps())
             .unwrap_or_default();
         Self {
-            installed,
-            active_downloads,
-            pending_setup,
-            detected_copies: detected_copies.clone(),
-            favorites: favorites.clone(),
+            installed: Arc::new(installed),
+            active_downloads: Arc::new(active_downloads),
+            pending_setup: Arc::new(pending_setup),
+            detected_copies: Arc::clone(detected_copies),
+            favorites: Arc::clone(favorites),
         }
     }
 
@@ -665,11 +666,11 @@ mod tests {
             path: PathBuf::from("/roms/n64/oot.z64"),
         };
         let snap = StoreSnapshot {
-            installed: HashSet::from(["oot-recomp".into()]),
-            active_downloads: HashSet::new(),
-            pending_setup: HashSet::from(["oot-recomp".into()]),
-            detected_copies: HashMap::from([("shipwright".into(), copy.clone())]),
-            favorites: HashSet::from(["shipwright".into()]),
+            installed: Arc::new(HashSet::from(["oot-recomp".into()])),
+            active_downloads: Arc::new(HashSet::new()),
+            pending_setup: Arc::new(HashSet::from(["oot-recomp".into()])),
+            detected_copies: Arc::new(HashMap::from([("shipwright".into(), copy.clone())])),
+            favorites: Arc::new(HashSet::from(["shipwright".into()])),
         };
 
         let resolved = snap.resolve_group(&groups[0]);

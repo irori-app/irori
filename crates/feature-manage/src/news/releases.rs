@@ -9,6 +9,8 @@ mod day_strip;
 mod highlights;
 mod model;
 
+use std::cell::RefCell;
+
 use chrono::{Duration, NaiveDate};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -47,6 +49,32 @@ const RELEASES_MEDIUM_REM: f32 = 34.;
 const MIN_WEEK_OFFSET: i32 = -1;
 /// Latest week offset (covers up to 30 days ahead).
 const MAX_WEEK_OFFSET: i32 = 4;
+
+type HighlightsCacheKey = (u64, NaiveDate, i32, self::model::PlatformFilter);
+type HighlightsCacheEntry = (HighlightsCacheKey, Vec<(NaiveDate, usize)>);
+
+thread_local! {
+    static HIGHLIGHTS_CACHE: RefCell<Option<HighlightsCacheEntry>> =
+        const { RefCell::new(None) };
+}
+
+fn cached_week_highlights(
+    key: HighlightsCacheKey,
+    days: &[self::model::CachedCalendarDay],
+    combined: &[irori_services::StoreReleaseItem],
+) -> Vec<(NaiveDate, usize)> {
+    HIGHLIGHTS_CACHE.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        if let Some((cached_key, picks)) = cache.as_ref()
+            && *cached_key == key
+        {
+            return picks.clone();
+        }
+        let picks = self::model::pick_week_highlights(days, combined);
+        *cache = Some((key, picks.clone()));
+        picks
+    })
+}
 
 impl NewsSection {
     /// Compute the owned Steam app ID lookup off the UI thread so `render_releases`
@@ -166,8 +194,7 @@ impl NewsSection {
         let show_day_strip =
             !searching && !self.releases.combined.is_empty() && !derived.filtered_empty;
         let day_strip = show_day_strip.then(|| {
-            let days = self.releases.derived().days.clone();
-            self.render_releases_day_strip(&days, visible_total, cx)
+            self.render_releases_day_strip(&self.releases.derived().days, visible_total, cx)
         });
 
         let body: AnyElement = if self.releases.initial_loading && self.releases.combined.is_empty()
@@ -275,8 +302,8 @@ impl NewsSection {
                 1
             };
             let width_tracker = self.releases_width.clone();
-            let days = self.releases.derived().days.clone();
-            let owned = self.releases.owned_steam.clone();
+            let days = &self.releases.derived().days;
+            let owned = &self.releases.owned_steam;
 
             let content: AnyElement = if visible_total == 0 {
                 panel(cx)
@@ -300,8 +327,17 @@ impl NewsSection {
                     && self.releases.selected_day.is_none()
                     && self.releases.genre.is_none();
                 if show_highlights {
-                    let picks = self::model::pick_week_highlights(&days, &self.releases.combined);
-                    if let Some(hl) = self.render_releases_highlights(&picks, &owned, wide, cx) {
+                    let picks = cached_week_highlights(
+                        (
+                            self.releases.snapshot_gen,
+                            today,
+                            self.releases.week_offset,
+                            self.releases.platform,
+                        ),
+                        days,
+                        &self.releases.combined,
+                    );
+                    if let Some(hl) = self.render_releases_highlights(&picks, owned, wide, cx) {
                         sections = sections.child(hl);
                     }
                 }
@@ -314,7 +350,7 @@ impl NewsSection {
                     0.06
                 });
 
-                for day in &days {
+                for day in days {
                     if let Some(wanted) = selected_day
                         && day.date != wanted
                     {
@@ -368,7 +404,7 @@ impl NewsSection {
                         .iter()
                         .filter_map(|&idx| self.releases.combined.get(idx))
                         .map(|item| {
-                            self.render_calendar_capsule(item, date_badge.clone(), &owned, cx)
+                            self.render_calendar_capsule(item, date_badge.clone(), owned, cx)
                         })
                         .collect();
 

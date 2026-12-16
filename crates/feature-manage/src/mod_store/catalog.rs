@@ -84,6 +84,7 @@ impl ModStoreSection {
                 card.installed_version = None;
                 card.has_update = false;
             }
+            self.rebuild_filtered_cards();
             return;
         };
         for card in &mut page.cards {
@@ -99,6 +100,34 @@ impl ModStoreSection {
                 card.has_update = !latest.is_empty() && ins_ver != latest;
             }
         }
+        self.rebuild_filtered_cards();
+    }
+
+    pub(super) fn rebuild_catalog_cache(&mut self) {
+        if let CatalogLoad::Ready(page) = &self.catalog {
+            self.cached_catalog_categories =
+                std::rc::Rc::new(Self::catalog_categories(&page.cards));
+        } else {
+            self.cached_catalog_categories = std::rc::Rc::default();
+        }
+        self.rebuild_filtered_cards();
+    }
+
+    pub(super) fn rebuild_filtered_cards(&mut self) {
+        let CatalogLoad::Ready(page) = &self.catalog else {
+            self.cached_filtered_cards = std::rc::Rc::default();
+            return;
+        };
+        let filtered: Vec<ModStoreCard> = match self.selected_category.as_deref() {
+            Some(cat) => page
+                .cards
+                .iter()
+                .filter(|c| c.categories.iter().any(|x| x.eq_ignore_ascii_case(cat)))
+                .cloned()
+                .collect(),
+            None => page.cards.clone(),
+        };
+        self.cached_filtered_cards = std::rc::Rc::new(filtered);
     }
 
     fn catalog_categories(cards: &[ModStoreCard]) -> Vec<String> {
@@ -383,7 +412,7 @@ impl ModStoreSection {
                     ));
                 }
 
-                let categories = Self::catalog_categories(&page.cards);
+                let categories = std::rc::Rc::clone(&self.cached_catalog_categories);
                 if categories.len() > 1 {
                     let selected_cat = self.selected_category.clone();
                     let mut chips = h_flex().w_full().flex_shrink_0().flex_wrap().gap_1p5();
@@ -398,6 +427,7 @@ impl ModStoreSection {
                         .on_click(cx.listener(|this, _, _, cx| {
                             if this.selected_category.is_some() {
                                 this.selected_category = None;
+                                this.rebuild_filtered_cards();
                                 cx.notify();
                             }
                         })),
@@ -422,6 +452,7 @@ impl ModStoreSection {
                                     } else {
                                         Some(cat_owned.clone())
                                     };
+                                    this.rebuild_filtered_cards();
                                     cx.notify();
                                 },
                             )),
@@ -430,17 +461,9 @@ impl ModStoreSection {
                     col = col.child(chips);
                 }
 
-                let filtered: Vec<ModStoreCard> = match self.selected_category.as_deref() {
-                    Some(cat) => page
-                        .cards
-                        .iter()
-                        .filter(|c| c.categories.iter().any(|x| x.eq_ignore_ascii_case(cat)))
-                        .cloned()
-                        .collect(),
-                    None => page.cards.clone(),
-                };
+                let cards_rc = std::rc::Rc::clone(&self.cached_filtered_cards);
 
-                if filtered.is_empty() {
+                if cards_rc.is_empty() {
                     let needs_nexus = self.nexus_user.is_none();
                     let has_cat = self.selected_category.is_some();
                     col = col.child(
@@ -475,6 +498,9 @@ impl ModStoreSection {
                                                     .on_click(cx.listener(|this, _, w, cx| {
                                                         let had_cat =
                                                             this.selected_category.take().is_some();
+                                                        if had_cat {
+                                                            this.rebuild_filtered_cards();
+                                                        }
                                                         this.apply_quick_query("", w, cx);
                                                         if had_cat {
                                                             cx.notify();
@@ -506,8 +532,7 @@ impl ModStoreSection {
                             }),
                     );
                 } else if self.view_mode == CatalogViewMode::List {
-                    let row_count = filtered.len();
-                    let cards_rc = std::rc::Rc::new(filtered);
+                    let row_count = cards_rc.len();
                     let list = uniform_list(
                         "mod-store-catalog-list",
                         row_count,
@@ -530,8 +555,7 @@ impl ModStoreSection {
                     col = col.child(div().flex_1().min_h_0().w_full().child(list));
                 } else {
                     let cols_usize = (cols as usize).max(1);
-                    let row_count = filtered.len().div_ceil(cols_usize);
-                    let cards_rc = std::rc::Rc::new(filtered);
+                    let row_count = cards_rc.len().div_ceil(cols_usize);
                     let list = uniform_list(
                         "mod-store-catalog-rows",
                         row_count,

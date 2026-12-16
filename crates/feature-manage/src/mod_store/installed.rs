@@ -300,10 +300,11 @@ impl ModStoreSection {
     }
 
     pub(super) fn config_file_for_mod(&self, mod_name: &str) -> Option<&ModConfigFileSummary> {
-        let prefix = format!("{mod_name}/");
-        self.config_files
-            .iter()
-            .find(|f| f.label.starts_with(&prefix))
+        self.config_files.iter().find(|f| {
+            f.label
+                .strip_prefix(mod_name)
+                .is_some_and(|rest| rest.starts_with('/'))
+        })
     }
 
     pub(super) fn request_remove_mod(
@@ -558,12 +559,22 @@ impl ModStoreSection {
             let total = view.list.mods.len();
             let list_radius = radius_lg;
             let list_bg = secondary;
+            let mut config_by_mod: std::collections::HashMap<&str, &ModConfigFileSummary> =
+                std::collections::HashMap::with_capacity(self.config_files.len());
+            for cfg in &self.config_files {
+                if let Some((mod_name, _)) = cfg.label.split_once('/') {
+                    config_by_mod.entry(mod_name).or_insert(cfg);
+                }
+            }
             let rows: Vec<AnyElement> = view
                 .list
                 .mods
                 .iter()
                 .enumerate()
-                .map(|(ix, entry)| self.render_installed_row(ix, total, running, entry, view, cx))
+                .map(|(ix, entry)| {
+                    let cfg = config_by_mod.get(entry.name.as_str()).copied();
+                    self.render_installed_row(ix, total, running, entry, view, cfg, cx)
+                })
                 .collect();
 
             v_flex()

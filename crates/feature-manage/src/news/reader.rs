@@ -22,8 +22,7 @@ use irori_services::FeedArticle;
 use irori_ui::components::{ArtImage, art_image};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::rich_text::{
-    HeadingAnchorScroll, estimate_read_minutes, extract_headings, prepare_html_news_cached,
-    render_news_blocks_with_anchors,
+    HeadingAnchorScroll, prepare_html_news_cached, render_news_blocks_with_anchors,
 };
 use irori_ui::style::panel;
 use irori_ui::surface::hairline_color;
@@ -63,7 +62,14 @@ impl NewsSection {
             .as_ref()
             .map(|c| c.body_html.as_str())
             .unwrap_or(article.summary.as_str());
-        let read_mins = estimate_read_minutes(body_html);
+        let resolved_image = self
+            .gaming
+            .reader_content
+            .as_ref()
+            .and_then(|c| c.image_url.as_deref())
+            .or(article.image_url.as_deref());
+        let prepared = prepare_html_news_cached(body_html, resolved_image);
+        let read_mins = prepared.read_minutes;
         let read_label = t_args(
             "manage.news.gaming.read_minutes",
             &[("minutes", &read_mins.to_string())],
@@ -78,12 +84,6 @@ impl NewsSection {
         meta_parts.push(read_label.to_string());
         let meta: SharedString = meta_parts.join(" · ").into();
 
-        let resolved_image = self
-            .gaming
-            .reader_content
-            .as_ref()
-            .and_then(|c| c.image_url.as_deref())
-            .or(article.image_url.as_deref());
         let hero_art = resolved_image.map(|url| art_image(url, 960, false, cx));
         let has_hero_img = matches!(hero_art, Some(ArtImage::Ready(_)));
 
@@ -95,8 +95,8 @@ impl NewsSection {
                 .as_ref()
                 .is_some_and(|c| c.is_summary);
 
-        let blocks = prepare_html_news_cached(body_html, resolved_image);
-        let headings = extract_headings(&blocks);
+        let blocks = &prepared.blocks;
+        let headings = &prepared.headings;
 
         let anchors = HeadingAnchorScroll {
             scroll: self.gaming_reader_scroll.clone(),
@@ -132,7 +132,7 @@ impl NewsSection {
                 })
                 .child(render_news_blocks_with_anchors(
                     &blocks_key,
-                    &blocks,
+                    blocks,
                     rems(32.),
                     Some(&self.images),
                     Some(&self.news_video),
@@ -333,7 +333,7 @@ impl NewsSection {
         let view_toc = cx.entity().downgrade();
         let toc_card = render_toc_card(
             "gaming-reader",
-            &headings,
+            headings,
             self.gaming.active_heading,
             self.gaming_reader_scroll.clone(),
             Rc::clone(&self.gaming.heading_offsets),

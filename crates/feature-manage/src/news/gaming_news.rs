@@ -41,6 +41,15 @@ pub(crate) const GAMING_INITIAL_PAGE: usize = 20;
 /// Number of additional articles loaded each time the user reaches the bottom.
 pub(crate) const GAMING_PAGE_STEP: usize = 12;
 
+#[derive(PartialEq, Eq)]
+struct FilteredArticlesKey {
+    articles_ptr: usize,
+    articles_len: usize,
+    first_id: Option<String>,
+    selected_source: Option<String>,
+    query: String,
+}
+
 /// UI state for the `Press` (`Gaming news`) sub-view.
 pub(crate) struct GamingNewsState {
     pub config: NewsFeedsConfig,
@@ -60,6 +69,8 @@ pub(crate) struct GamingNewsState {
     pub refreshing: bool,
     load_gen: u64,
     reader_gen: u64,
+    filtered_cache_key: Option<FilteredArticlesKey>,
+    cached_filtered: Rc<Vec<usize>>,
 }
 
 impl Default for GamingNewsState {
@@ -82,11 +93,38 @@ impl Default for GamingNewsState {
             refreshing: false,
             load_gen: 0,
             reader_gen: 0,
+            filtered_cache_key: None,
+            cached_filtered: Rc::default(),
         }
     }
 }
 
 impl GamingNewsState {
+    fn filtered_indices(&mut self) -> Rc<Vec<usize>> {
+        let ptr = self.articles.as_ptr() as usize;
+        let len = self.articles.len();
+        let first_id = self.articles.first().map(|a| a.id.as_str());
+        let hit = self.filtered_cache_key.as_ref().is_some_and(|k| {
+            k.articles_ptr == ptr
+                && k.articles_len == len
+                && k.first_id.as_deref() == first_id
+                && k.selected_source.as_deref() == self.selected_source.as_deref()
+                && k.query == self.query
+        });
+        if !hit {
+            let indices =
+                filter_articles(&self.articles, self.selected_source.as_deref(), &self.query);
+            self.cached_filtered = Rc::new(indices);
+            self.filtered_cache_key = Some(FilteredArticlesKey {
+                articles_ptr: ptr,
+                articles_len: len,
+                first_id: first_id.map(str::to_owned),
+                selected_source: self.selected_source.clone(),
+                query: self.query.clone(),
+            });
+        }
+        Rc::clone(&self.cached_filtered)
+    }
     /// Return to the first page of 20 articles and scroll back to the top.
     pub(crate) fn reset_pagination(&mut self, scroll: &UniformListScrollHandle) {
         self.visible_count = GAMING_INITIAL_PAGE;
@@ -109,6 +147,8 @@ impl GamingNewsState {
         self.initial_loading = false;
         self.refreshing = false;
         self.visible_count = GAMING_INITIAL_PAGE;
+        self.filtered_cache_key = None;
+        self.cached_filtered = Rc::default();
     }
 }
 
@@ -313,11 +353,7 @@ impl NewsSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let filtered = filter_articles(
-            &self.gaming.articles,
-            self.gaming.selected_source.as_deref(),
-            &self.gaming.query,
-        );
+        let filtered = self.gaming.filtered_indices();
 
         if let Some(article) = self.gaming.selected_article.clone() {
             let pos = filtered.iter().position(|&idx| {
@@ -477,7 +513,8 @@ impl NewsSection {
                 })
                 .unwrap_or_default();
             let visible_indices: Vec<usize> = filtered
-                .into_iter()
+                .iter()
+                .copied()
                 .filter(|idx| !bento_set.contains(idx))
                 .take(visible_len)
                 .collect();

@@ -147,6 +147,7 @@ enum SearchState {
 
 /// Session cache of deals, bundles, 12-month history, and ProtonDB
 /// compatibility. Cleared to 0 MB when hiding to the tray.
+#[derive(Default)]
 pub(crate) struct DealsCache {
     pub region_code: String,
     pub state: DealsState,
@@ -160,48 +161,74 @@ pub(crate) struct DealsCache {
     itad_key_saved: bool,
     wishlist: Vec<WishlistEntry>,
     wishlist_synced: bool,
-}
-
-impl Default for DealsCache {
-    fn default() -> Self {
-        Self {
-            region_code: String::new(),
-            state: DealsState::Idle,
-            search_state: SearchState::Idle,
-            loaded_hidden: Vec::new(),
-            resolved_steam_ids: HashMap::new(),
-            protondb: HashMap::new(),
-            enrichment_requested: HashSet::new(),
-            history: HashMap::new(),
-            history_requested: HashSet::new(),
-            itad_key_saved: false,
-            wishlist: Vec::new(),
-            wishlist_synced: false,
-        }
-    }
+    displayable_wishlist_counts: (usize, usize, usize, usize),
 }
 
 impl DealsCache {
-    /// Wishlist entries backed by a priced card once the catalog has loaded
-    /// (hides unreleased "coming soon" entries that have no store price yet).
-    fn displayable_wishlist(&self) -> Vec<&WishlistEntry> {
+    /// Recompute cached `(total, steam, gog, local)` displayable wishlist
+    /// counts in O(|products| + |wishlist|) using hash sets.
+    fn recompute_displayable_wishlist_counts(&mut self) {
+        let mut counts = (0usize, 0usize, 0usize, 0usize);
+        let add = |c: &mut (usize, usize, usize, usize), src: WishlistSource| {
+            c.0 += 1;
+            match src {
+                WishlistSource::Steam => c.1 += 1,
+                WishlistSource::Gog => c.2 += 1,
+                WishlistSource::Local => c.3 += 1,
+            }
+        };
         let DealsState::Loaded {
             products,
             wishlist_extra,
             ..
         } = &self.state
         else {
-            return self.wishlist.iter().collect();
+            for w in &self.wishlist {
+                add(&mut counts, w.source);
+            }
+            self.displayable_wishlist_counts = counts;
+            return;
         };
-        self.wishlist
-            .iter()
-            .filter(|w| {
-                products
-                    .iter()
-                    .chain(wishlist_extra.iter())
-                    .any(|p| wishlist_matches_product(w, p, None))
-            })
-            .collect()
+        let (mut steam_ids, mut gog_ids, mut itad_ids, mut title_keys) = (
+            HashSet::new(),
+            HashSet::new(),
+            HashSet::new(),
+            HashSet::new(),
+        );
+        for p in products.iter().chain(wishlist_extra.iter()) {
+            if let Some(s) = p
+                .steam_app_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                steam_ids.insert(s);
+            }
+            if p.store == DealStore::Gog {
+                gog_ids.insert(p.id.trim());
+            }
+            if let Some(id) = p.itad_id.as_deref().filter(|s| !s.is_empty()) {
+                itad_ids.insert(id);
+            }
+            title_keys.insert(irori_core::sort_key(&p.title));
+        }
+        for w in &self.wishlist {
+            let matched = w
+                .steam_app_id
+                .as_deref()
+                .is_some_and(|s| steam_ids.contains(s))
+                || w.gog_id.as_deref().is_some_and(|g| gog_ids.contains(g))
+                || w.itad_id
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .is_some_and(|id| itad_ids.contains(id))
+                || (!w.title.trim().is_empty()
+                    && title_keys.contains(&irori_core::sort_key(&w.title)));
+            if matched {
+                add(&mut counts, w.source);
+            }
+        }
+        self.displayable_wishlist_counts = counts;
     }
 }
 
@@ -250,6 +277,7 @@ pub(crate) fn seed_deals_cache_for_test(
             bundles: Arc::new(Vec::new()),
             failed: Vec::new(),
         };
+        c.recompute_displayable_wishlist_counts();
         cx.notify();
     });
 }
@@ -304,6 +332,7 @@ fn load(
         c.region_code = region.code.to_string();
         c.loaded_hidden = hidden_stores.clone();
         c.state = DealsState::Loading;
+        c.recompute_displayable_wishlist_counts();
         cx.notify();
     });
     let b = backend(cx);
@@ -448,6 +477,7 @@ fn load(
                     };
                 }
             }
+            c.recompute_displayable_wishlist_counts();
             cx.notify();
         });
     })
@@ -1120,6 +1150,12 @@ pub(crate) struct DealsSection {
     shown: usize,
     visible: Vec<usize>,
     alt_offers: HashMap<String, Vec<CatalogProduct>>,
+    cached_active_loaded: bool,
+    cached_empty_products: bool,
+    cached_failed: Vec<&'static str>,
+    cached_available_stores: Vec<(String, String)>,
+    cached_visible_products: Vec<CatalogProduct>,
+    cached_shown: usize,
     selected_deal_id: Option<String>,
     editing_alert: bool,
     alert_on_low: bool,
@@ -1299,6 +1335,12 @@ impl DealsSection {
             shown: PAGE,
             visible: Vec::new(),
             alt_offers: HashMap::new(),
+            cached_active_loaded: false,
+            cached_empty_products: true,
+            cached_failed: Vec::new(),
+            cached_available_stores: Vec::new(),
+            cached_visible_products: Vec::new(),
+            cached_shown: PAGE,
             selected_deal_id: None,
             editing_alert: false,
             alert_on_low: true,
@@ -1434,6 +1476,7 @@ impl DealsSection {
                 let updated = b.deals_wishlist();
                 target.update(cx, |c, cx| {
                     c.wishlist = updated;
+                    c.recompute_displayable_wishlist_counts();
                     cx.notify();
                 });
                 let msg = if added {
@@ -1498,6 +1541,7 @@ impl DealsSection {
         let updated = b.deals_wishlist();
         self.cache.update(cx, |c, cx| {
             c.wishlist = updated;
+            c.recompute_displayable_wishlist_counts();
             cx.notify();
         });
         self.editing_alert = false;
@@ -1519,6 +1563,7 @@ impl DealsSection {
         let updated = b.deals_wishlist();
         self.cache.update(cx, |c, cx| {
             c.wishlist = updated;
+            c.recompute_displayable_wishlist_counts();
             cx.notify();
         });
         self.editing_alert = false;
@@ -1528,20 +1573,7 @@ impl DealsSection {
     pub(super) fn render_wishlist_sync_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let cache = self.cache.clone();
-        let (steam_n, gog_n, local_n) = {
-            let list = self.cache.read(cx).displayable_wishlist();
-            (
-                list.iter()
-                    .filter(|w| w.source == WishlistSource::Steam)
-                    .count(),
-                list.iter()
-                    .filter(|w| w.source == WishlistSource::Gog)
-                    .count(),
-                list.iter()
-                    .filter(|w| w.source == WishlistSource::Local)
-                    .count(),
-            )
-        };
+        let (_, steam_n, gog_n, local_n) = self.cache.read(cx).displayable_wishlist_counts;
         let summary: SharedString = {
             let mut parts = Vec::new();
             if steam_n > 0 {
@@ -1588,6 +1620,7 @@ impl DealsSection {
                                         target.update(cx, |c, cx| {
                                             c.wishlist = list;
                                             c.wishlist_synced = true;
+                                            c.recompute_displayable_wishlist_counts();
                                             cx.notify();
                                         });
                                         if rep.steam_private_or_empty {
@@ -1670,14 +1703,18 @@ impl DealsSection {
         self.search.read(cx).value().trim().len() >= 2
     }
 
-    fn active_products_owned(&self, cx: &App) -> Option<(Vec<CatalogProduct>, Vec<&'static str>)> {
+    fn with_active_products<R>(
+        &self,
+        cx: &App,
+        f: impl FnOnce(&[CatalogProduct], &[&'static str]) -> R,
+    ) -> Option<R> {
         let c = self.cache.read(cx);
         if self.is_global_search_active(cx)
             && let SearchState::Loaded {
                 results, failed, ..
             } = &c.search_state
         {
-            return Some((results.as_ref().clone(), failed.clone()));
+            return Some(f(results.as_slice(), failed.as_slice()));
         }
         if let DealsState::Loaded {
             products,
@@ -1686,73 +1723,168 @@ impl DealsSection {
             ..
         } = &c.state
         {
-            let mut combined = products.as_ref().clone();
             if self.scope_tab == DealsScopeTab::Wishlist && !wishlist_extra.is_empty() {
+                let mut combined = Vec::with_capacity(products.len() + wishlist_extra.len());
+                combined.extend(products.iter().cloned());
                 combined.extend(wishlist_extra.iter().cloned());
+                return Some(f(&combined, failed.as_slice()));
             }
-            return Some((combined, failed.clone()));
+            return Some(f(products.as_slice(), failed.as_slice()));
         }
         None
     }
 
+    fn compute_available_stores(&self, products: &[CatalogProduct]) -> Vec<(String, String)> {
+        let mut present_stores: HashMap<String, String> = HashMap::new();
+        for p in products {
+            let key = deal_store_key(p.store, p.store_name.as_deref());
+            present_stores
+                .entry(key)
+                .or_insert_with(|| store_short_label(p.store, p.store_name.as_deref()));
+        }
+        let mut available_stores: Vec<(String, String)> = Vec::new();
+        for &(k, lbl) in CANONICAL_DEAL_STORES {
+            if present_stores.remove(k).is_some()
+                || self.selected_stores.contains(k)
+                || store_key_hidden(&self.hidden_stores, k)
+            {
+                available_stores.push((k.to_string(), lbl.to_string()));
+            }
+        }
+        let mut extras: Vec<(String, String)> = present_stores.into_iter().collect();
+        extras.sort_by(|a, b| a.1.cmp(&b.1));
+        available_stores.extend(extras);
+        for sel in &self.selected_stores {
+            if !available_stores.iter().any(|(k, _)| k == sel) {
+                available_stores.push((sel.clone(), store_display_for_key(sel)));
+            }
+        }
+        available_stores
+    }
+
+    fn collect_visible_products(
+        visible: &[usize],
+        shown: usize,
+        alt_offers: &HashMap<String, Vec<CatalogProduct>>,
+        products: &[CatalogProduct],
+    ) -> Vec<CatalogProduct> {
+        visible
+            .iter()
+            .take(shown)
+            .filter_map(|&i| products.get(i))
+            .map(|raw| {
+                alt_offers
+                    .get(&raw.id)
+                    .and_then(|v| v.first())
+                    .cloned()
+                    .unwrap_or_else(|| raw.clone())
+            })
+            .collect()
+    }
+
+    fn rebuild_visible_products(&mut self, cx: &App) {
+        if let Some(vis) = self.with_active_products(cx, |products, _| {
+            Self::collect_visible_products(&self.visible, self.shown, &self.alt_offers, products)
+        }) {
+            self.cached_visible_products = vis;
+            self.cached_shown = self.shown;
+        }
+    }
+
     fn refilter(&mut self, cx: &mut Context<Self>) {
-        let Some((products, _)) = self.active_products_owned(cx) else {
-            self.visible.clear();
-            self.alt_offers.clear();
-            return;
-        };
         let query = self.search.read(cx).value();
         let global_search_active = self.is_global_search_active(cx);
         let region = active_region(cx);
         let max_price_major = price_step_to_major(self.max_price_step, region);
-        let c = self.cache.read(cx);
-        let mut raw = filter_and_sort_deals(
-            &products,
-            &DealQuery {
-                scope_tab: self.scope_tab,
-                selected_stores: &self.selected_stores,
-                hidden_stores: &self.hidden_stores,
-                sort: self.sort,
-                query: &query,
-                global_search_active,
-                hide_owned: self.hide_owned,
-                base_only: self.base_only,
-                historical_lows_only: self.historical_lows_only,
-                proton_only: self.proton_only,
-                max_price_major,
-                region,
-                owned: &self.owned,
-                wishlist: &c.wishlist,
-                resolved_steam_ids: &c.resolved_steam_ids,
-                protondb: &c.protondb,
-            },
-        );
-        // On Wishlist, always present active sales first, followed by regular-price
-        // and upcoming items.
-        if self.scope_tab == DealsScopeTab::Wishlist {
-            raw.sort_by_key(|&i| {
-                let pt = products[i].product_type.as_str();
-                if pt == "wishlist_upcoming" {
-                    2u8
-                } else if pt == "wishlist_regular" || discount_percent(&products[i]) == 0 {
-                    1u8
-                } else {
-                    0u8
-                }
-            });
-        }
-        let (deduped, alt_offers) =
-            dedupe_cross_store(&products, &raw, &c.resolved_steam_ids, region);
+        let computed = self.with_active_products(cx, |products, failed| {
+            let c = self.cache.read(cx);
+            let mut raw = filter_and_sort_deals(
+                products,
+                &DealQuery {
+                    scope_tab: self.scope_tab,
+                    selected_stores: &self.selected_stores,
+                    hidden_stores: &self.hidden_stores,
+                    sort: self.sort,
+                    query: &query,
+                    global_search_active,
+                    hide_owned: self.hide_owned,
+                    base_only: self.base_only,
+                    historical_lows_only: self.historical_lows_only,
+                    proton_only: self.proton_only,
+                    max_price_major,
+                    region,
+                    owned: &self.owned,
+                    wishlist: &c.wishlist,
+                    resolved_steam_ids: &c.resolved_steam_ids,
+                    protondb: &c.protondb,
+                },
+            );
+            // On Wishlist, always present active sales first, followed by regular-price
+            // and upcoming items.
+            if self.scope_tab == DealsScopeTab::Wishlist {
+                raw.sort_by_key(|&i| {
+                    let Some(p) = products.get(i) else {
+                        return 2u8;
+                    };
+                    let pt = p.product_type.as_str();
+                    if pt == "wishlist_upcoming" {
+                        2u8
+                    } else if pt == "wishlist_regular" || discount_percent(p) == 0 {
+                        1u8
+                    } else {
+                        0u8
+                    }
+                });
+            }
+            let (deduped, alt_offers) =
+                dedupe_cross_store(products, &raw, &c.resolved_steam_ids, region);
+            let available_stores = self.compute_available_stores(products);
+            let visible_products =
+                Self::collect_visible_products(&deduped, self.shown, &alt_offers, products);
+            let next_selected = if self.selected_deal_id.as_deref().is_some_and(|sel| {
+                deduped
+                    .iter()
+                    .any(|&i| products.get(i).is_some_and(|p| p.id == sel))
+            }) {
+                self.selected_deal_id.clone()
+            } else {
+                deduped
+                    .first()
+                    .and_then(|&i| products.get(i))
+                    .map(|p| p.id.clone())
+            };
+            (
+                deduped,
+                alt_offers,
+                available_stores,
+                visible_products,
+                products.is_empty(),
+                failed.to_vec(),
+                next_selected,
+            )
+        });
+        let Some((deduped, alt_offers, stores, visible_products, empty, failed, next_sel)) =
+            computed
+        else {
+            self.visible.clear();
+            self.alt_offers.clear();
+            self.cached_active_loaded = false;
+            self.cached_empty_products = true;
+            self.cached_failed.clear();
+            self.cached_available_stores.clear();
+            self.cached_visible_products.clear();
+            self.cached_shown = self.shown;
+            return;
+        };
         self.visible = deduped;
         self.alt_offers = alt_offers;
-        // Keep a valid selected deal for the right-hand comparison panel.
-        let still_visible = self
-            .selected_deal_id
-            .as_deref()
-            .is_some_and(|sel| self.visible.iter().any(|&i| products[i].id == sel));
-        if !still_visible {
-            self.selected_deal_id = self.visible.first().map(|&i| products[i].id.clone());
-        }
+        self.cached_active_loaded = true;
+        self.cached_empty_products = empty;
+        self.cached_failed = failed;
+        self.cached_available_stores = stores;
+        self.cached_visible_products = visible_products;
+        self.cached_shown = self.shown;
+        self.selected_deal_id = next_sel;
     }
 
     /// Trailing actions rendered in Row 1 of the Stores hub bar when Deals is active.
@@ -1764,7 +1896,7 @@ impl DealsSection {
         let lookups = {
             let c = self.cache.read(cx);
             let mut lookups = Vec::new();
-            if let Some((products, _)) = self.active_products_owned(cx) {
+            self.with_active_products(cx, |products, _| {
                 for &ix in self.visible.iter().take(self.shown) {
                     if let Some(p) = products.get(ix)
                         && !c.enrichment_requested.contains(&p.id)
@@ -1781,7 +1913,7 @@ impl DealsSection {
                         });
                     }
                 }
-            }
+            });
             lookups
         };
         if !lookups.is_empty() {
@@ -1927,7 +2059,7 @@ impl Render for DealsSection {
         let cache = self.cache.read(cx);
         let state = cache.state.clone();
         let search_state = cache.search_state.clone();
-        let wishlist_count = cache.displayable_wishlist().len();
+        let wishlist_count = cache.displayable_wishlist_counts.0;
         let (muted, primary, danger) = {
             let theme = cx.theme();
             (theme.muted_foreground, theme.primary, theme.danger)
@@ -1958,6 +2090,9 @@ impl Render for DealsSection {
         let search_loading = matches!(search_state, SearchState::Loading(_));
         let is_loading = matches!(state, DealsState::Loading);
 
+        if self.cached_active_loaded && self.cached_shown != self.shown {
+            self.rebuild_visible_products(cx);
+        }
         struct ActiveDealsSnapshot {
             visible_products: Vec<CatalogProduct>,
             selected_product: Option<CatalogProduct>,
@@ -1965,56 +2100,23 @@ impl Render for DealsSection {
             empty_products: bool,
             available_stores: Vec<(String, String)>,
         }
-        let active_snapshot = self.active_products_owned(cx).map(|(products, failed)| {
-            let empty_products = products.is_empty();
-            let mut present_stores: HashMap<String, String> = HashMap::new();
-            for p in &products {
-                let key = deal_store_key(p.store, p.store_name.as_deref());
-                present_stores
-                    .entry(key)
-                    .or_insert_with(|| store_short_label(p.store, p.store_name.as_deref()));
-            }
-            let mut available_stores: Vec<(String, String)> = Vec::new();
-            for &(k, lbl) in CANONICAL_DEAL_STORES {
-                if present_stores.remove(k).is_some()
-                    || self.selected_stores.contains(k)
-                    || store_key_hidden(&self.hidden_stores, k)
-                {
-                    available_stores.push((k.to_string(), lbl.to_string()));
-                }
-            }
-            let mut extras: Vec<(String, String)> = present_stores.into_iter().collect();
-            extras.sort_by(|a, b| a.1.cmp(&b.1));
-            available_stores.extend(extras);
-            for sel in &self.selected_stores {
-                if !available_stores.iter().any(|(k, _)| k == sel) {
-                    available_stores.push((sel.clone(), store_display_for_key(sel)));
-                }
-            }
-            let visible_products: Vec<CatalogProduct> = self
-                .visible
-                .iter()
-                .take(self.shown)
-                .filter_map(|&i| products.get(i))
-                .map(|raw| {
-                    self.alt_offers
-                        .get(&raw.id)
-                        .and_then(|v| v.first())
-                        .cloned()
-                        .unwrap_or_else(|| raw.clone())
-                })
-                .collect();
+        let active_snapshot = self.cached_active_loaded.then(|| {
             let selected_product = self
                 .selected_deal_id
                 .as_deref()
-                .and_then(|sel| visible_products.iter().find(|p| p.id == sel).cloned())
-                .or_else(|| visible_products.first().cloned());
+                .and_then(|sel| {
+                    self.cached_visible_products
+                        .iter()
+                        .find(|p| p.id == sel)
+                        .cloned()
+                })
+                .or_else(|| self.cached_visible_products.first().cloned());
             ActiveDealsSnapshot {
-                visible_products,
+                visible_products: self.cached_visible_products.clone(),
                 selected_product,
-                failed,
-                empty_products,
-                available_stores,
+                failed: self.cached_failed.clone(),
+                empty_products: self.cached_empty_products,
+                available_stores: self.cached_available_stores.clone(),
             }
         });
 

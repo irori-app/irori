@@ -22,8 +22,7 @@ use irori_core::{GameInfo, UpdateRequest};
 use irori_ui::components::{ArtImage, art_image};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::rich_text::{
-    HeadingAnchorScroll, extract_headings, prepare_steam_news_cached,
-    render_news_blocks_with_anchors,
+    HeadingAnchorScroll, prepare_steam_news_cached, render_news_blocks_with_anchors,
 };
 use irori_ui::style::panel;
 use irori_ui::surface::{hairline_color, icon_halo};
@@ -97,7 +96,6 @@ impl NewsSection {
         };
 
         let prep = prepare_steam_news_cached(&entry.item.contents);
-        let headings = extract_headings(&prep.blocks);
         let date = format_date(entry.item.date, now_ts);
         let badge = irori_services::classify_news_badge(
             entry.item.kind,
@@ -391,7 +389,7 @@ impl NewsSection {
         let view_toc = cx.entity().downgrade();
         let toc_card = render_toc_card(
             "my-games-reader",
-            &headings,
+            &prep.headings,
             self.my_games.active_heading,
             self.my_games_reader_scroll.clone(),
             Rc::clone(&self.my_games.heading_offsets),
