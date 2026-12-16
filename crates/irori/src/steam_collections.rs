@@ -439,7 +439,7 @@ async fn run_auto_sync_once(backend: &Backend, steam: &SteamStore) {
             let cols = (s.collections_added + s.collections_extended).to_string();
             backend.bus.notice(
                 Notice::new(NoticeLevel::Info, "Updated from Steam")
-                    .message(format!("{favs} favourites, {cols} collections"))
+                    .message(format!("{favs} favorites, {cols} collections"))
                     .keys(
                         "shell.notice.steam_collections_title",
                         Some("shell.notice.steam_collections_message"),
