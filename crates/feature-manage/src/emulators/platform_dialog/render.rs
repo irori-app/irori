@@ -153,16 +153,19 @@ pub(super) fn build_more_menu(
         );
     }
     if let Some(cid) = core_rm {
-        let (v, cid) = (view.clone(), cid.to_string());
-        menu = menu.item(
-            PopupMenuItem::new(t("manage.emulators.core.remove")).on_click(move |_, w, cx| {
-                let (b, cn, c) = (backend(cx), core_name(&cid), cid.clone());
-                let err = t_args("manage.emulators.core.remove_failed", &[("core", &cn)]);
-                let _ = v.update(cx, |this, cx| {
-                    this.run_action(err, w, cx, async move { b.remove_core(&c).await })
-                });
-            }),
-        );
+        // A core from the user's own RetroArch folder stays theirs to manage.
+        if st.core_removable(cid) {
+            let (v, cid) = (view.clone(), cid.to_string());
+            menu = menu.item(
+                PopupMenuItem::new(t("manage.emulators.core.remove")).on_click(move |_, w, cx| {
+                    let (b, cn, c) = (backend(cx), core_name(&cid), cid.clone());
+                    let err = t_args("manage.emulators.core.remove_failed", &[("core", &cn)]);
+                    let _ = v.update(cx, |this, cx| {
+                        this.run_action(err, w, cx, async move { b.remove_core(&c).await })
+                    });
+                }),
+            );
+        }
     } else {
         let ver = single
             .filter(|i| i.origin == Origin::Managed)

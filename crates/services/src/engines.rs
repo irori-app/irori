@@ -64,11 +64,50 @@ impl EngineStatus {
         self.cores.iter().any(|(id, _)| id == core)
     }
 
+    /// Whether `core` is one Irori installed, and so one it may remove. A
+    /// core from the user's own RetroArch folder is never deleted.
+    pub fn core_removable(&self, core: &str) -> bool {
+        self.cores
+            .iter()
+            .any(|(id, c)| id == core && c.path.starts_with(retroarch::cores_dir()))
+    }
+
     /// Whether `choice` can play right now: the engine is installed and,
     /// for RetroArch, so is the core.
     pub fn plays(&self, choice: &EngineRef) -> bool {
         self.is_installed() && choice.core.as_deref().is_none_or(|c| self.has_core(c))
     }
+}
+
+/// Irori's cores plus the ones in the default RetroArch's own cores folder
+/// (see [`retroarch::own_cores`]), which win when both have
+/// a core, as they are the ones that RetroArch plays with.
+fn with_own_cores(
+    irori_cores: &[(String, CoreInstall)],
+    installations: &[Installation],
+    default: Option<&str>,
+) -> Vec<(String, CoreInstall)> {
+    let in_use = default
+        .and_then(|d| installations.iter().find(|i| i.id() == d))
+        .or_else(|| installations.first());
+    let own = in_use.map(retroarch::own_cores).unwrap_or_default();
+    let mut cores: Vec<(String, CoreInstall)> = irori_cores
+        .iter()
+        .filter(|(id, _)| !own.iter().any(|(own_id, _)| own_id == id))
+        .cloned()
+        .collect();
+    cores.extend(own.into_iter().map(|(id, path)| {
+        let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        (
+            id,
+            CoreInstall {
+                path,
+                date: String::new(),
+                size,
+            },
+        )
+    }));
+    cores
 }
 
 impl Backend {
@@ -86,6 +125,7 @@ impl Backend {
                 .iter()
                 .map(|m| {
                     let installations = discovery::find(m, &state);
+                    let default = state.preferred.get(&m.id).cloned();
                     let managed_flatpak = installations.iter().find_map(|i| {
                         let app_id = i.flatpak.as_deref()?;
                         state
@@ -93,14 +133,15 @@ impl Backend {
                             .contains(app_id)
                             .then(|| app_id.to_string())
                     });
+                    let cores = if m.kind == irori_engines::EngineKind::Retroarch {
+                        with_own_cores(&cores, &installations, default.as_deref())
+                    } else {
+                        Vec::new()
+                    };
                     EngineStatus {
                         installations,
-                        default: state.preferred.get(&m.id).cloned(),
-                        cores: if m.kind == irori_engines::EngineKind::Retroarch {
-                            cores.clone()
-                        } else {
-                            Vec::new()
-                        },
+                        default,
+                        cores,
                         managed_flatpak,
                         manifest: m.clone(),
                     }

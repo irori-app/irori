@@ -374,11 +374,15 @@ pub fn plays_now(choice: &EngineRef, state: &state::EngineState) -> bool {
     let Some(m) = engine(&choice.engine) else {
         return false;
     };
-    !discovery::find(&m, state).is_empty()
-        && choice
-            .core
-            .as_deref()
-            .is_none_or(|c| retroarch::installed_core(c).is_some())
+    let installs = discovery::find(&m, state);
+    let preferred = state.preferred.get(&m.id).map(String::as_str);
+    let Ok(installation) = launch::resolve(&m, &installs, None, preferred) else {
+        return false;
+    };
+    choice
+        .core
+        .as_deref()
+        .is_none_or(|c| retroarch::core_for(c, installation).is_some())
 }
 
 fn load_manifests() -> Vec<Arc<EngineManifest>> {

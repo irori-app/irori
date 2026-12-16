@@ -272,6 +272,9 @@ impl Render for CoresDialog {
                                 .on_click(move |_, _, cx| cancel_install(&k, cx))
                                 .into_any_element()
                             }
+                            (None, true) if !status.core_removable(&core.id) => {
+                                div().into_any_element()
+                            }
                             (None, true) => {
                                 let id = core.id.clone();
                                 Button::new(ElementId::Name(

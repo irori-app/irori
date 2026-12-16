@@ -14,6 +14,7 @@ use irori_core::{OpContext, json_store};
 use irori_depot::{FileEntry, Finished, Job, Options};
 use serde_json::Value;
 
+use crate::discovery::{Installation, Origin};
 use crate::host::{Host, Os};
 use crate::state::{self, CoreInstall};
 
@@ -61,6 +62,72 @@ pub fn installed_core(core: &str) -> Option<PathBuf> {
             let p = cores_dir().join(core_file(core)?);
             p.exists().then_some(p)
         })
+}
+
+/// The cores folder of a RetroArch Irori didn't install (one the user chose
+/// or one in a known Windows location): the `libretro_directory` its
+/// `retroarch.cfg` names, else `cores` beside the program. In that file a
+/// leading `:` stands for the program's folder, and `default` means `cores`.
+/// Managed, Flatpak and system installs use Irori's cores only.
+pub fn own_cores_dir(installation: &Installation) -> Option<PathBuf> {
+    if !matches!(installation.origin, Origin::Custom | Origin::Windows) {
+        return None;
+    }
+    let program_dir = installation.program.parent()?;
+    let configured = std::fs::read_to_string(program_dir.join("retroarch.cfg"))
+        .ok()
+        .and_then(|text| config_value(&text, "libretro_directory"))
+        .filter(|value| !value.is_empty() && value != "default");
+    let dir = match configured {
+        Some(value) => match value.strip_prefix(':') {
+            Some(relative) => program_dir.join(relative.trim_start_matches(['/', '\\'])),
+            None => PathBuf::from(value),
+        },
+        None => program_dir.join("cores"),
+    };
+    dir.is_dir().then_some(dir)
+}
+
+/// The value of `key` in a RetroArch config (`key = "value"`).
+fn config_value(text: &str, key: &str) -> Option<String> {
+    text.lines().find_map(|line| {
+        let (k, v) = line.split_once('=')?;
+        (k.trim() == key).then(|| v.trim().trim_matches('"').to_string())
+    })
+}
+
+/// The cores in `installation`'s own cores folder (see [`own_cores_dir`]),
+/// by core id.
+pub fn own_cores(installation: &Installation) -> Vec<(String, PathBuf)> {
+    let (Some(dir), Some((_, ext))) = (own_cores_dir(installation), platform_dir(Host::current()))
+    else {
+        return Vec::new();
+    };
+    let suffix = format!("_libretro.{ext}");
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut cores: Vec<(String, PathBuf)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let id = name.strip_suffix(&suffix)?.to_string();
+            Some((id, e.path()))
+        })
+        .collect();
+    cores.sort();
+    cores
+}
+
+/// The library of `core` to run with `installation`: the one in that
+/// RetroArch's own cores folder when it has it (built for that RetroArch),
+/// else the one Irori installed.
+pub fn core_for(core: &str, installation: &Installation) -> Option<PathBuf> {
+    own_cores_dir(installation)
+        .zip(core_file(core))
+        .map(|(dir, file)| dir.join(file))
+        .filter(|p| p.is_file())
+        .or_else(|| installed_core(core))
 }
 
 /// One line of the buildbot's `.index-extended`: date, the CRC-32 of the
@@ -376,6 +443,82 @@ mod tests {
         assert_eq!(updates.cores, ["snes9x", "gambatte"]);
         assert_eq!(updates.newest, "2026-10-30");
         assert!(outdated_cores(&index, &installed[..1], "so").is_none());
+    }
+
+    fn chosen_retroarch(dir: &Path, origin: Origin) -> Installation {
+        Installation {
+            engine: "retroarch".into(),
+            origin,
+            version: None,
+            program: dir.join("retroarch.exe"),
+            flatpak: None,
+            dir: None,
+            size: 0,
+        }
+    }
+
+    #[test]
+    fn a_chosen_retroarch_plays_with_the_cores_beside_it() {
+        let Some(file) = core_file("swanstation") else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let cores = dir.path().join("cores");
+        std::fs::create_dir(&cores).unwrap();
+        std::fs::write(cores.join(&file), b"core").unwrap();
+        std::fs::write(cores.join("readme.txt"), b"").unwrap();
+
+        let chosen = chosen_retroarch(dir.path(), Origin::Custom);
+        assert_eq!(own_cores_dir(&chosen).unwrap(), cores);
+        assert_eq!(
+            own_cores(&chosen),
+            [("swanstation".to_string(), cores.join(&file))]
+        );
+        assert_eq!(core_for("swanstation", &chosen).unwrap(), cores.join(&file));
+
+        // Irori's own RetroArch never looks beside the program.
+        let managed = chosen_retroarch(dir.path(), Origin::Managed);
+        assert!(own_cores_dir(&managed).is_none());
+        assert!(own_cores(&managed).is_empty());
+    }
+
+    #[test]
+    fn the_cores_folder_follows_retroarch_cfg() {
+        let dir = tempfile::tempdir().unwrap();
+        let chosen = chosen_retroarch(dir.path(), Origin::Custom);
+        let elsewhere = dir.path().join("my-cores");
+        std::fs::create_dir(&elsewhere).unwrap();
+        std::fs::create_dir(dir.path().join("cores")).unwrap();
+
+        std::fs::write(
+            dir.path().join("retroarch.cfg"),
+            format!("libretro_directory = \"{}\"\n", elsewhere.display()),
+        )
+        .unwrap();
+        assert_eq!(own_cores_dir(&chosen).unwrap(), elsewhere);
+
+        // `:` is the program's folder.
+        std::fs::write(
+            dir.path().join("retroarch.cfg"),
+            "libretro_directory = \":\\my-cores\"\n",
+        )
+        .unwrap();
+        assert_eq!(own_cores_dir(&chosen).unwrap(), elsewhere);
+
+        std::fs::write(
+            dir.path().join("retroarch.cfg"),
+            "libretro_directory = \"default\"\n",
+        )
+        .unwrap();
+        assert_eq!(own_cores_dir(&chosen).unwrap(), dir.path().join("cores"));
+    }
+
+    #[test]
+    fn a_retroarch_without_a_cores_folder_has_no_own_cores() {
+        let dir = tempfile::tempdir().unwrap();
+        let chosen = chosen_retroarch(dir.path(), Origin::Custom);
+        assert!(own_cores_dir(&chosen).is_none());
+        assert!(own_cores(&chosen).is_empty());
     }
 
     #[test]

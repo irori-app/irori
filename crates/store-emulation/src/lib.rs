@@ -1258,9 +1258,10 @@ impl Store for EmulationStore {
         .await
         .context("checking BIOS files stopped")??;
 
-        // RetroArch cores are small: fetch a missing one on the way.
+        // RetroArch cores are small: fetch a missing one on the way, unless
+        // the RetroArch in use already has it in its own cores folder.
         if let Some(core) = &choice.core
-            && irori_engines::retroarch::installed_core(core).is_none()
+            && irori_engines::retroarch::core_for(core, &installation).is_none()
         {
             (ctx.step)("Installing the emulator core");
             let installed = irori_engines::retroarch::install_core(core, &ctx).await;

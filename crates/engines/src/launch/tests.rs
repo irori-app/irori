@@ -182,6 +182,42 @@ fn retroarch_needs_its_core_and_flatpaks_see_the_rom_folder() {
 }
 
 #[test]
+fn a_chosen_retroarch_launches_with_the_core_in_its_own_folder() {
+    let root = crate::test_root("launch-retroarch-own-core");
+    let rom = root.join("roms/psx/Game.cue");
+    std::fs::create_dir_all(rom.parent().unwrap()).unwrap();
+    std::fs::write(&rom, b"x").unwrap();
+    let Some(file) = crate::retroarch::core_file("swanstation") else {
+        return;
+    };
+    let portable = root.join("RetroArch");
+    std::fs::create_dir_all(portable.join("cores")).unwrap();
+    std::fs::write(portable.join("cores").join(&file), b"core").unwrap();
+    let m = crate::engine("retroarch").unwrap();
+    let inst = installation("retroarch", Origin::Custom, &portable.join("retroarch.exe"));
+    let values = m.option_values(&BTreeMap::new());
+    let game = GameFile {
+        path: rom,
+        system: "psx".into(),
+    };
+    let spec = command(&LaunchInput {
+        manifest: &m,
+        installation: &inst,
+        game: &game,
+        core: Some("swanstation"),
+        values: &values,
+        bios: &BiosIndex::default(),
+        own_settings: false,
+    })
+    .unwrap();
+    let core = spec.args.iter().position(|a| a == "-L").unwrap() + 1;
+    assert_eq!(
+        PathBuf::from(&spec.args[core]),
+        portable.join("cores").join(file)
+    );
+}
+
+#[test]
 fn dosbox_runs_the_program_and_scummvm_detects_the_folder() {
     let root = crate::test_root("launch-folders");
     let game = root.join("dos/KEEN");

@@ -300,7 +300,7 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
         EngineKind::Retroarch => {
             let core = core.context("RetroArch needs a core for this system")?;
             let core_path =
-                crate::retroarch::installed_core(core).ok_or_else(|| EngineMissing {
+                crate::retroarch::core_for(core, installation).ok_or_else(|| EngineMissing {
                     engine: manifest.id.clone(),
                     name: manifest.name.clone(),
                     core: Some(core.to_string()),
