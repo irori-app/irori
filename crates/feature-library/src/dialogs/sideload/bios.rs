@@ -373,4 +373,153 @@ impl SideloadDialog {
             )
             .into_any_element()
     }
+
+    pub(super) fn register_detected_emulator(
+        &mut self,
+        manifest: std::sync::Arc<irori_engines::EngineManifest>,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let b = backend(cx);
+        let engine_id = manifest.id.clone();
+        let engine_name = manifest.name.clone();
+        let selected_sys = self.selected_rom_system(cx);
+        let had_ready = selected_sys.as_deref().is_some_and(|sys| {
+            irori_engines::choices_for(sys).iter().any(|c| {
+                self.engine_statuses
+                    .iter()
+                    .any(|st| st.manifest.id == c.engine && st.plays(c))
+            })
+        });
+        let suggested_title = super::helpers::title_from_executable(&path);
+        let task = irori_ui::run(cx, async move {
+            b.set_engine_program(&engine_id, Some(path)).await?;
+            b.set_engine_default(&engine_id, "custom").await?;
+            if !had_ready
+                && let Some(sys_id) = selected_sys
+                && manifest.systems.iter().any(|s| s == &sys_id)
+            {
+                let choice = irori_engines::EngineRef {
+                    engine: engine_id,
+                    core: None,
+                };
+                b.set_system_engine(&sys_id, Some(&choice));
+            }
+            Ok(())
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| match result {
+                Ok(()) => {
+                    this.executable
+                        .update(cx, |s, cx| s.set_value(String::new(), window, cx));
+                    if suggested_title
+                        .as_deref()
+                        .is_some_and(|s| text(&this.title, cx).eq_ignore_ascii_case(s))
+                    {
+                        this.title
+                            .update(cx, |s, cx| s.set_value(String::new(), window, cx));
+                    }
+                    this.error = None;
+                    this.load_bios(window, cx);
+                    irori_ui::toast::Toast::success(t_args(
+                        "library.sideload.emulator_exe_registered",
+                        &[("engine", &engine_name)],
+                    ))
+                    .push(window, cx);
+                    cx.notify();
+                }
+                Err(e) => {
+                    crate::notify_error(
+                        t_args(
+                            "library.sideload.emulator_exe_register_failed",
+                            &[("engine", &engine_name)],
+                        ),
+                        &e,
+                        window,
+                        cx,
+                    );
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn render_emulator_exe_warning(
+        &self,
+        manifest: std::sync::Arc<irori_engines::EngineManifest>,
+        path: PathBuf,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let theme = cx.theme();
+        let warning = theme.warning;
+        let muted = theme.muted_foreground;
+        let warn_fg = irori_ui::style::legible(
+            warning,
+            &[theme.secondary, theme.background],
+            irori_ui::style::TEXT_CONTRAST,
+            cx,
+        );
+        let engine_name = manifest.name.clone();
+        h_flex()
+            .id("sideload-emulator-exe-warning")
+            .debug_selector(|| "sideload-emulator-exe-warning".into())
+            .w_full()
+            .px_3()
+            .py_2()
+            .gap_3()
+            .items_center()
+            .justify_between()
+            .rounded(rems(0.75))
+            .bg(warning.opacity(0.10))
+            .border_1()
+            .border_color(warning.opacity(0.45))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        Icon::new(IconName::TriangleAlert)
+                            .small()
+                            .flex_shrink_0()
+                            .text_color(warn_fg),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(warn_fg)
+                                    .child(t("library.sideload.emulator_exe_warning_title")),
+                            )
+                            .child(div().text_xs().text_color(muted).child(t_args(
+                                "library.sideload.emulator_exe_warning_body",
+                                &[("engine", &engine_name)],
+                            ))),
+                    ),
+            )
+            .child(
+                Button::new("sideload-register-emulator")
+                    .debug_selector(|| "sideload-register-emulator".into())
+                    .primary()
+                    .xsmall()
+                    .rounded_full()
+                    .icon(IconName::FolderOpen)
+                    .label(t_args(
+                        "library.sideload.emulator_exe_register",
+                        &[("engine", &engine_name)],
+                    ))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.register_detected_emulator(manifest.clone(), path.clone(), window, cx);
+                    })),
+            )
+            .into_any_element()
+    }
 }

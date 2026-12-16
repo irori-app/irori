@@ -397,6 +397,7 @@
   "manage.emulators.bios.unrecognized": "BIOS bulundu ancak tanınmadı, çalışmayabilir: {files}",
   "manage.emulators.cancel": "İptal",
   "manage.emulators.cheevos_tooltip": "RetroAchievements destekler",
+  "manage.emulators.clear_program": "Seçilen programı kaldır",
   "manage.emulators.close": "Kapat",
   "manage.emulators.configure": "Yapılandır",
   "manage.emulators.configure.advanced": "Gelişmiş",

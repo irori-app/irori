@@ -397,6 +397,7 @@
   "manage.emulators.bios.unrecognized": "BIOS nalezen, ale nerozpoznán, nemusí fungovat: {files}",
   "manage.emulators.cancel": "Zrušit",
   "manage.emulators.cheevos_tooltip": "Podporuje RetroAchievements",
+  "manage.emulators.clear_program": "Odebrat vybraný program",
   "manage.emulators.close": "Zavřít",
   "manage.emulators.configure": "Nastavit",
   "manage.emulators.configure.advanced": "Pokročilé",

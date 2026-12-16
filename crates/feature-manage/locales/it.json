@@ -397,6 +397,7 @@
   "manage.emulators.bios.unrecognized": "BIOS trovato ma non riconosciuto, potrebbe non funzionare: {files}",
   "manage.emulators.cancel": "Annulla",
   "manage.emulators.cheevos_tooltip": "Supporta RetroAchievements",
+  "manage.emulators.clear_program": "Rimuovi programma scelto",
   "manage.emulators.close": "Chiudi",
   "manage.emulators.configure": "Configura",
   "manage.emulators.configure.advanced": "Avanzate",

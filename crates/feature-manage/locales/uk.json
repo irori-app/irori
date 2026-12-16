@@ -397,6 +397,7 @@
   "manage.emulators.bios.unrecognized": "BIOS знайдено, але не розпізнано, він може не працювати: {files}",
   "manage.emulators.cancel": "Скасувати",
   "manage.emulators.cheevos_tooltip": "Підтримує RetroAchievements",
+  "manage.emulators.clear_program": "Прибрати вибрану програму",
   "manage.emulators.close": "Закрити",
   "manage.emulators.configure": "Налаштувати",
   "manage.emulators.configure.advanced": "Додатково",

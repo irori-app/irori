@@ -450,6 +450,7 @@
   "manage.emulators.cancel": "Cancel",
   "manage.emulators.card.bios": "BIOS",
   "manage.emulators.cheevos_tooltip": "Supports RetroAchievements",
+  "manage.emulators.clear_program": "Remove chosen program",
   "manage.emulators.close": "Close",
   "manage.emulators.configure": "Configure",
   "manage.emulators.configure.advanced": "Advanced",

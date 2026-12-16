@@ -397,6 +397,7 @@
   "manage.emulators.bios.unrecognized": "Znaleziono BIOS, ale go nie rozpoznano, może nie działać: {files}",
   "manage.emulators.cancel": "Anuluj",
   "manage.emulators.cheevos_tooltip": "Obsługuje RetroAchievements",
+  "manage.emulators.clear_program": "Usuń wybrany program",
   "manage.emulators.close": "Zamknij",
   "manage.emulators.configure": "Konfiguruj",
   "manage.emulators.configure.advanced": "Zaawansowane",

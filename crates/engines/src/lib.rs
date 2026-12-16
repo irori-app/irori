@@ -339,13 +339,14 @@ pub fn default_choice_for_host(
     has_flatpak: bool,
     plays: impl Fn(&EngineRef) -> bool,
 ) -> Option<EngineRef> {
+    let choices = choices_for(system);
     if let Some(chosen) = chosen
         .and_then(EngineRef::parse)
         .filter(|c| engine(&c.engine).is_some())
+        && (plays(&chosen) || !choices.iter().any(&plays))
     {
         return Some(chosen);
     }
-    let choices = choices_for(system);
     pick_default_choice(&choices, host, has_flatpak, plays, engine)
 }
 

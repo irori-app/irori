@@ -179,6 +179,25 @@ pub(super) fn build_more_menu(
             ));
         }
     }
+    if core_rm.is_none() && !m.custom {
+        let (v, id) = (view.clone(), m.id.clone());
+        menu = menu.item(
+            PopupMenuItem::new(t("manage.emulators.use_program")).on_click(move |_, w, cx| {
+                let _ = v.update(cx, |this, cx| this.pick_path(Some(id.clone()), w, cx));
+            }),
+        );
+        if st.installations.iter().any(|i| i.origin == Origin::Custom) {
+            let (v, id) = (view.clone(), m.id.clone());
+            menu = menu.item(
+                PopupMenuItem::new(t("manage.emulators.clear_program")).on_click(
+                    move |_, w, cx| {
+                        let _ =
+                            v.update(cx, |this, cx| this.clear_custom_program(id.clone(), w, cx));
+                    },
+                ),
+            );
+        }
+    }
     if m.custom {
         let (ex, id, nm) = (custom_definition(st), m.id.clone(), m.name.clone());
         menu = menu
@@ -200,6 +219,95 @@ pub(super) fn build_more_menu(
         );
     }
     menu
+}
+
+pub(super) struct UninstalledRowFlags {
+    pub(super) can_dl: bool,
+    pub(super) is_recommended: bool,
+    pub(super) any_ready: bool,
+}
+
+impl PlatformDialog {
+    pub(super) fn render_uninstalled_actions(
+        &self,
+        ix: usize,
+        choice: &EngineRef,
+        st: &EngineStatus,
+        flags: UninstalledRowFlags,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let m = &st.manifest;
+        let pick_button = || {
+            let id = m.id.clone();
+            let pick_sel = format!("platform-pick-{}", m.id);
+            Button::new(eid("platform-pick", ix))
+                .debug_selector(move || pick_sel.clone())
+                .outline()
+                .xsmall()
+                .rounded(PILL)
+                .icon(IconName::FolderOpen)
+                .label(t("manage.emulators.use_program"))
+                .on_click(
+                    cx.listener(move |this, _, w, cx| this.pick_path(Some(id.clone()), w, cx)),
+                )
+        };
+        if flags.can_dl {
+            let (c, eng_inst) = (choice.clone(), st.is_installed());
+            let any_ready = flags.any_ready;
+            let sel = format!("platform-install-{}", choice.to_string().replace(':', "-"));
+            let install = Button::new(eid("platform-install", ix))
+                .debug_selector(move || sel.clone())
+                .map(|b| {
+                    if flags.is_recommended && !any_ready {
+                        b.primary()
+                    } else {
+                        b.outline()
+                    }
+                })
+                .xsmall()
+                .rounded(PILL)
+                .icon(IconName::Download)
+                .label(t("manage.emulators.install"))
+                .on_click(cx.listener(move |this, _, w, cx| {
+                    install_choice(&c, eng_inst, cx);
+                    if !any_ready {
+                        this.set_default(c.clone(), cx);
+                    }
+                    this.ensure_ticker(w, cx);
+                }));
+            if choice.core.is_none() {
+                h_flex()
+                    .gap_1p5()
+                    .flex_shrink_0()
+                    .items_center()
+                    .child(pick_button())
+                    .child(install)
+                    .into_any_element()
+            } else {
+                install.into_any_element()
+            }
+        } else {
+            let url = m.homepage.clone();
+            h_flex()
+                .gap_1p5()
+                .flex_shrink_0()
+                .items_center()
+                .child(pick_button())
+                .when(!url.is_empty(), |r| {
+                    let site = Button::new(eid("platform-site", ix))
+                        .ghost()
+                        .xsmall()
+                        .compact()
+                        .rounded(PILL)
+                        .icon(IconName::ExternalLink)
+                        .tooltip(t("manage.emulators.download_page"))
+                        .accessibility_label(t("manage.emulators.download_page"))
+                        .on_click(move |_, _, cx| cx.open_url(&url));
+                    r.child(site)
+                })
+                .into_any_element()
+        }
+    }
 }
 
 impl Render for PlatformDialog {
