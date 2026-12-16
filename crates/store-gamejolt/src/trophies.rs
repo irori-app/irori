@@ -12,6 +12,7 @@ use time::format_description::well_known::Rfc3339;
 /// How long a trophy listing stays cached between calls unless invalidated by
 /// [`irori_core::Store::forget_achievements`].
 const CACHE_TTL: Duration = Duration::from_secs(60);
+const MAX_CACHE_ENTRIES: usize = 64;
 
 #[derive(Default)]
 pub(crate) struct TrophyCache {
@@ -25,6 +26,17 @@ impl TrophyCache {
     }
 
     pub(crate) fn insert(&mut self, app: String, list: Vec<Achievement>) {
+        self.entries.retain(|_, (at, _)| at.elapsed() < CACHE_TTL);
+        if self.entries.len() >= MAX_CACHE_ENTRIES
+            && !self.entries.contains_key(&app)
+            && let Some(oldest) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, (at, _))| *at)
+                .map(|(k, _)| k.clone())
+        {
+            self.entries.remove(&oldest);
+        }
         self.entries.insert(app, (Instant::now(), list));
     }
 
@@ -153,5 +165,25 @@ mod tests {
         assert!(!list[1].visible);
         assert_eq!(list[1].rarity_label, "Platinum");
         assert_eq!(list[1].points, 100);
+    }
+
+    #[test]
+    fn trophy_cache_evicts_oldest_and_prunes_expired_entries() {
+        let mut cache = TrophyCache::default();
+        if let Some(expired_at) = Instant::now().checked_sub(CACHE_TTL + Duration::from_secs(1)) {
+            cache
+                .entries
+                .insert("expired".into(), (expired_at, Vec::new()));
+        }
+        for i in 0..(MAX_CACHE_ENTRIES + 5) {
+            cache.insert(format!("game-{i}"), Vec::new());
+        }
+        assert!(cache.get("expired").is_none());
+        assert_eq!(cache.entries.len(), MAX_CACHE_ENTRIES);
+        assert!(
+            cache
+                .get(&format!("game-{}", MAX_CACHE_ENTRIES + 4))
+                .is_some()
+        );
     }
 }

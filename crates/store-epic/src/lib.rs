@@ -92,10 +92,10 @@ struct CachedBuild {
 
 #[derive(Default)]
 struct State {
-    /// Compact per-app build versions (`app_name -> platform -> build_version`)
-    /// retained in RAM so update checks and EGL sync stay O(1) without holding
-    /// hundreds of full [`GameRecord`] trees permanently in memory.
-    versions: HashMap<String, BTreeMap<String, String>>,
+    /// Compact per-platform build versions (`platform -> app_name -> build_version`)
+    /// retained in RAM so update checks and EGL sync stay O(1) without per-game
+    /// `BTreeMap` nodes or holding full [`GameRecord`] trees permanently in memory.
+    versions: metadata::Assets,
     installed: InstalledMap,
     games: HashMap<String, Arc<GameInfo>>,
 }
@@ -103,25 +103,19 @@ struct State {
 impl State {
     fn version(&self, app: &str, platform: &str) -> Option<&str> {
         self.versions
-            .get(app)
-            .and_then(|platforms| platforms.get(platform))
+            .get(platform)
+            .and_then(|apps| apps.get(app))
             .map(String::as_str)
     }
 
     /// Publish fresh `GameInfo`s and compact version index from `records`,
     /// letting callers drop the full `GameRecord` list immediately afterward.
     fn recompose_from<'a>(&mut self, records: impl IntoIterator<Item = &'a GameRecord> + Clone) {
-        let mut versions: HashMap<String, BTreeMap<String, String>> = HashMap::new();
-        let mut owned: HashSet<String> = HashSet::new();
-        for rec in records.clone() {
-            owned.insert(rec.app_name.clone());
-            let map = rec
-                .asset_infos
-                .iter()
-                .map(|(plat, asset)| (plat.clone(), asset.build_version.clone()))
-                .collect();
-            versions.insert(rec.app_name.clone(), map);
-        }
+        let owned: HashSet<String> = records
+            .clone()
+            .into_iter()
+            .map(|r| r.app_name.clone())
+            .collect();
         let assets = metadata::assets_of(records.clone());
         let mut games: HashMap<String, Arc<GameInfo>> = HashMap::with_capacity(owned.len());
         for rec in records {
@@ -129,7 +123,7 @@ impl State {
                 games.insert(rec.app_name.clone(), Arc::new(g));
             }
         }
-        self.versions = versions;
+        self.versions = assets;
         self.games = games;
     }
 

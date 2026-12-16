@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use reqwest::{RequestBuilder, StatusCode};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use irori_core::{CloudSaveLocation, http};
@@ -152,6 +152,167 @@ pub async fn galaxy_library(creds: &Credentials) -> Result<Vec<GalaxyItem>> {
 // ---- GamesDB -------------------------------------------------------------
 
 /// Result of a conditional GamesDB request.
+fn null_default<'de, D, T>(d: D) -> std::result::Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::deserialize(d)?.unwrap_or_default())
+}
+
+fn opt_id_string<'de, D>(d: D) -> std::result::Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    struct IdVisitor;
+    impl<'de> serde::de::Visitor<'de> for IdVisitor {
+        type Value = Option<String>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a string, integer, or null")
+        }
+        fn visit_str<E>(self, v: &str) -> std::result::Result<Self::Value, E> {
+            Ok(Some(v.to_owned()))
+        }
+        fn visit_string<E>(self, v: String) -> std::result::Result<Self::Value, E> {
+            Ok(Some(v))
+        }
+        fn visit_u64<E>(self, v: u64) -> std::result::Result<Self::Value, E> {
+            Ok(Some(v.to_string()))
+        }
+        fn visit_i64<E>(self, v: i64) -> std::result::Result<Self::Value, E> {
+            Ok(Some(v.to_string()))
+        }
+        fn visit_none<E>(self) -> std::result::Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_unit<E>(self) -> std::result::Result<Self::Value, E> {
+            Ok(None)
+        }
+    }
+    d.deserialize_any(IdVisitor)
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LocalizedText {
+    #[serde(rename = "*", skip_serializing_if = "Option::is_none")]
+    pub star: Option<String>,
+    #[serde(rename = "en-US", skip_serializing_if = "Option::is_none")]
+    pub en_us: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GamesDbImage {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url_format: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GamesDbOs {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slug: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GamesDbNamed {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GamesDbGenre {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<LocalizedText>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GamesDbGame {
+    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(deserialize_with = "null_default")]
+    pub visible_in_library: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<LocalizedText>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<LocalizedText>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_release_date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background: Option<GamesDbImage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logo: Option<GamesDbImage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub horizontal_artwork: Option<GamesDbImage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vertical_cover: Option<GamesDbImage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cover: Option<GamesDbImage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub square_icon: Option<GamesDbImage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<GamesDbImage>,
+    #[serde(
+        deserialize_with = "null_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub genres: Vec<GamesDbGenre>,
+    #[serde(
+        deserialize_with = "null_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub developers: Vec<GamesDbNamed>,
+    #[serde(
+        deserialize_with = "null_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub publishers: Vec<GamesDbNamed>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aggregated_rating: Option<f64>,
+}
+
+/// Compact typed projection of a GamesDB `external_releases` payload.
+/// Matching JSON keys allow existing raw `gamesdb/*.json` cache files to
+/// deserialize directly while skipping all unused fields.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GamesDbRelease {
+    #[serde(
+        deserialize_with = "opt_id_string",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub id: Option<String>,
+    #[serde(
+        deserialize_with = "opt_id_string",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub parent_id: Option<String>,
+    #[serde(
+        deserialize_with = "opt_id_string",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub external_id: Option<String>,
+    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<LocalizedText>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<LocalizedText>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_release_date: Option<String>,
+    #[serde(
+        deserialize_with = "null_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub supported_operating_systems: Vec<GamesDbOs>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub game: Option<GamesDbGame>,
+}
+
 #[derive(Debug)]
 pub enum GamesDb {
     /// The cached copy (sent as `If-None-Match`) is current.
@@ -159,7 +320,7 @@ pub enum GamesDb {
     /// GamesDB has no entry for this id.
     NotFound,
     Data {
-        json: Value,
+        release: Box<GamesDbRelease>,
         etag: Option<String>,
     },
 }
@@ -194,8 +355,13 @@ pub async fn gamesdb(
                 .get(reqwest::header::ETAG)
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_string);
-            let json = resp.json().await.context("unexpected GamesDB data")?;
-            Ok(GamesDb::Data { json, etag })
+            let bytes = resp.bytes().await.map_err(net_err)?;
+            let release: GamesDbRelease =
+                serde_json::from_slice(&bytes).context("unexpected GamesDB data")?;
+            Ok(GamesDb::Data {
+                release: Box::new(release),
+                etag,
+            })
         }
         s => bail!("GamesDB answered {s}"),
     }

@@ -1,16 +1,23 @@
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::LocalArt;
 
-/// File names Steam uses for each image, best first.
-const COVER_NAMES: [&str; 3] = [
-    "library_600x900_2x.jpg",
-    "library_600x900.jpg",
-    "library_capsule.jpg",
-];
-const HERO_NAMES: [&str; 1] = ["library_hero.jpg"];
-const LOGO_NAMES: [&str; 1] = ["logo.png"];
-const HEADER_NAMES: [&str; 2] = ["library_header.jpg", "header.jpg"];
+/// Map one Steam `librarycache` filename to `(slot_index, preference_rank)`.
+/// Lower `preference_rank` wins; within the same rank, newer mtime wins.
+fn classify(name: &OsStr) -> Option<(usize, usize)> {
+    match name.to_str()? {
+        "library_600x900_2x.jpg" => Some((0, 0)),
+        "library_600x900.jpg" => Some((0, 1)),
+        "library_capsule.jpg" => Some((0, 2)),
+        "library_hero.jpg" => Some((1, 0)),
+        "logo.png" => Some((2, 0)),
+        "library_header.jpg" => Some((3, 0)),
+        "header.jpg" => Some((3, 1)),
+        _ => None,
+    }
+}
 
 /// The cached art of `app_id`. Blocking: one folder listing per app.
 pub(crate) fn local_art(steam_dir: &Path, app_id: &str) -> LocalArt {
@@ -18,42 +25,56 @@ pub(crate) fn local_art(steam_dir: &Path, app_id: &str) -> LocalArt {
     let Ok(entries) = std::fs::read_dir(&root) else {
         return LocalArt::default();
     };
-    // (name, modified, path) of every image in the folder and one level down.
-    let mut files: Vec<(String, std::time::SystemTime, PathBuf)> = Vec::new();
-    let mut add = |path: PathBuf| {
-        let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+    let mut best: [Option<(usize, SystemTime, PathBuf)>; 4] = [None, None, None, None];
+    let mut consider = |entry: std::fs::DirEntry| {
+        let Some((slot_idx, rank)) = classify(&entry.file_name()) else {
             return;
         };
-        let modified = std::fs::metadata(&path)
+        let Some(slot) = best.get_mut(slot_idx) else {
+            return;
+        };
+        if let Some((best_rank, _, _)) = slot.as_ref()
+            && rank > *best_rank
+        {
+            return;
+        }
+        let modified = entry
+            .metadata()
             .and_then(|m| m.modified())
-            .unwrap_or(std::time::UNIX_EPOCH);
-        files.push((name, modified, path));
+            .unwrap_or(UNIX_EPOCH);
+        let replace = match slot.as_ref() {
+            None => true,
+            Some((best_rank, best_mod, _)) => {
+                rank < *best_rank || (rank == *best_rank && modified >= *best_mod)
+            }
+        };
+        if replace {
+            *slot = Some((rank, modified, entry.path()));
+        }
     };
     for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            for inner in std::fs::read_dir(&path).into_iter().flatten().flatten() {
-                add(inner.path());
+        let is_dir = match entry.file_type() {
+            Ok(ft) if ft.is_symlink() => entry.path().is_dir(),
+            Ok(ft) => ft.is_dir(),
+            Err(_) => entry.path().is_dir(),
+        };
+        if is_dir {
+            for inner in std::fs::read_dir(entry.path())
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
+                consider(inner);
             }
         } else {
-            add(path);
+            consider(entry);
         }
     }
-    // The newest file of the best-ranked name: Steam leaves older versions
-    // of an image behind when it fetches a new one.
-    let pick = |names: &[&str]| {
-        names.iter().find_map(|wanted| {
-            files
-                .iter()
-                .filter(|(name, _, _)| name == wanted)
-                .max_by_key(|(_, modified, _)| *modified)
-                .map(|(_, _, path)| path.clone())
-        })
-    };
+    let [cover, hero, logo, header] = best.map(|slot| slot.map(|(_, _, path)| path));
     LocalArt {
-        cover: pick(&COVER_NAMES),
-        hero: pick(&HERO_NAMES),
-        logo: pick(&LOGO_NAMES),
-        header: pick(&HEADER_NAMES),
+        cover,
+        hero,
+        logo,
+        header,
     }
 }

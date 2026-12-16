@@ -7,6 +7,7 @@
 //! proves ownership or grants a download.
 
 mod browse;
+mod raw;
 
 pub use browse::{GamePassList, StoreCard, StoreSearch};
 
@@ -15,9 +16,9 @@ use std::time::Duration;
 
 use futures::StreamExt as _;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::http::{self, Result, StoreApi, StoreError, is_product_id};
+use raw::{RawCatalogResponse, RawSingleProductResponse};
 
 /// Public Store browsing (search, featured, collections) uses one fixed market
 /// so a page never inherits a country from the OS locale. Account operations
@@ -29,7 +30,7 @@ const LANGUAGES: &str = "en-us,neutral";
 /// Products per `bigIds` request.
 const BATCH: usize = 20;
 /// Parallel display-catalog requests.
-const PARALLEL: usize = 4;
+const PARALLEL: usize = 2;
 /// Body limit of one display-catalog response.
 const MAX_BODY: usize = 8_000_000;
 /// IDs one `products` call may ask for.
@@ -177,92 +178,16 @@ pub enum Amount {
     Malformed,
 }
 
-impl Amount {
-    fn from_json(value: Option<&Value>) -> Self {
-        match value {
-            None => Self::Missing,
-            Some(value) => match value.as_f64() {
-                Some(number) if number.is_finite() && number >= 0.0 => Self::Value(number),
-                _ => Self::Malformed,
-            },
-        }
-    }
-}
-
 impl Product {
-    /// Reads one display-catalog product. `None` when it has no product ID.
-    pub fn from_json(value: &Value) -> Option<Self> {
-        let product_id = value
-            .get("ProductId")?
-            .as_str()?
-            .trim()
-            .to_ascii_uppercase();
-        if product_id.is_empty() || product_id.len() > 64 {
-            return None;
-        }
-        let localized = list(value, "LocalizedProperties").first();
-        let localized = localized.unwrap_or(&Value::Null);
-        let properties = value.get("Properties").unwrap_or(&Value::Null);
-        let market = list(value, "MarketProperties")
-            .first()
-            .unwrap_or(&Value::Null);
-        let images = list(localized, "Images")
-            .iter()
-            .take(200)
-            .filter_map(Image::from_json)
-            .collect();
-        let related = list(value, "MarketProperties")
-            .iter()
-            .flat_map(|market| list(market, "RelatedProducts"))
-            .take(512)
-            .map(|relation| Relation {
-                product_id: text(relation, "RelatedProductId", 64).to_ascii_uppercase(),
-                kind: text(relation, "RelationshipType", 64),
-            })
-            .collect();
-        let age_ratings = list(market, "ContentRatings")
-            .iter()
-            .take(32)
-            .filter_map(|rating| {
-                let system = text(rating, "RatingSystem", 32);
-                let rating = text(rating, "RatingId", 64);
-                (!system.is_empty() && !rating.is_empty()).then_some(AgeRating { system, rating })
-            })
-            .collect();
-        let categories = list(properties, "Categories")
-            .iter()
-            .filter_map(Value::as_str)
-            .map(|c| clean(c, 80))
-            .filter(|c| !c.is_empty())
-            .take(12)
-            .collect::<Vec<_>>();
-        let categories = if categories.is_empty() {
-            text_opt(properties, "Category", 80).into_iter().collect()
-        } else {
-            categories
-        };
-        Some(Self {
-            product_id,
-            product_type: text(value, "ProductType", 64),
-            title: text(localized, "ProductTitle", 512),
-            description: text(localized, "ProductDescription", 64_000),
-            publisher: text_opt(localized, "PublisherName", 512),
-            developer: text_opt(localized, "DeveloperName", 512),
-            images,
-            xbox_title_id: xbox_title_id(value.get("AlternateIds")),
-            product_group_id: text_opt(properties, "ProductGroupId", 128),
-            categories,
-            release_date: text_opt(market, "OriginalReleaseDate", 64),
-            age_ratings,
-            related,
-            skus: list(value, "DisplaySkuAvailabilities")
-                .iter()
-                .take(128)
-                .map(Sku::from_json)
-                .collect(),
-            is_demo: properties.get("IsDemo").and_then(Value::as_bool),
-            is_trial: properties.get("IsTrial").and_then(Value::as_bool),
-        })
+    /// Reads one display-catalog product from a JSON value. `None` when it has
+    /// no product ID.
+    #[cfg(test)]
+    pub fn from_json(value: &serde_json::Value) -> Option<Self> {
+        let bytes = serde_json::to_vec(value).ok()?;
+        serde_json::from_slice::<raw::LenientObj<raw::RawProduct>>(&bytes)
+            .ok()?
+            .0
+            .into_product()
     }
 
     /// The first image for the first purpose that has one.
@@ -338,110 +263,6 @@ impl Product {
     }
 }
 
-impl Image {
-    fn from_json(value: &Value) -> Option<Self> {
-        let uri = value.get("Uri")?.as_str()?;
-        Some(Self {
-            purpose: text(value, "ImagePurpose", 64),
-            url: image_url(uri)?,
-            width: value
-                .get("Width")
-                .and_then(Value::as_u64)
-                .and_then(|n| u32::try_from(n).ok()),
-            height: value
-                .get("Height")
-                .and_then(Value::as_u64)
-                .and_then(|n| u32::try_from(n).ok()),
-        })
-    }
-}
-
-impl Sku {
-    fn from_json(availability: &Value) -> Self {
-        let sku = availability.get("Sku").unwrap_or(&Value::Null);
-        let properties = sku.get("Properties").unwrap_or(&Value::Null);
-        Self {
-            sku_id: text(sku, "SkuId", 32),
-            sku_type: text_opt(sku, "SkuType", 32).map(|kind| kind.to_ascii_lowercase()),
-            is_trial: properties.get("IsTrial").and_then(Value::as_bool),
-            is_pre_order: properties.get("IsPreOrder").and_then(Value::as_bool),
-            is_demo: properties.get("IsDemo").and_then(Value::as_bool),
-            packages_declared: properties.get("Packages").is_some(),
-            packages: list(properties, "Packages")
-                .iter()
-                .take(256)
-                .map(Package::from_json)
-                .collect(),
-            bundled: list(properties, "BundledSkus")
-                .iter()
-                .take(256)
-                .filter_map(|member| {
-                    Some(BundledSku {
-                        product_id: member.get("BigId")?.as_str()?.trim().to_ascii_uppercase(),
-                        primary: member.get("IsPrimary").and_then(Value::as_bool) == Some(true),
-                    })
-                })
-                .collect(),
-            prices: list(availability, "Availabilities")
-                .iter()
-                .take(64)
-                .map(|offer| {
-                    let price = offer
-                        .get("OrderManagementData")
-                        .and_then(|data| data.get("Price"))
-                        .unwrap_or(&Value::Null);
-                    Price {
-                        msrp: Amount::from_json(price.get("MSRP")),
-                        list_price: Amount::from_json(price.get("ListPrice")),
-                        base_price: Amount::from_json(price.get("BasePrice")),
-                    }
-                })
-                .collect(),
-        }
-    }
-}
-
-impl Package {
-    fn from_json(value: &Value) -> Self {
-        Self {
-            content_id: text_opt(value, "ContentId", 64),
-            package_format: text(value, "PackageFormat", 32).to_ascii_uppercase(),
-            platforms: list(value, "PlatformDependencies")
-                .iter()
-                .take(32)
-                .map(|platform| text(platform, "PlatformName", 64))
-                .filter(|name| !name.is_empty())
-                .collect(),
-            architectures: list(value, "Architectures")
-                .iter()
-                .take(16)
-                .filter_map(Value::as_str)
-                .map(|arch| clean(arch, 16))
-                .collect(),
-            package_family_name: text_opt(value, "PackageFamilyName", 256),
-            main_package_family_name_for_dlc: text_opt(value, "MainPackageFamilyNameForDlc", 256),
-            max_download_size: size(value.get("MaxDownloadSizeInBytes")),
-            max_install_size: size(value.get("MaxInstallSizeInBytes")),
-        }
-    }
-}
-
-/// A byte count the catalog advertises: positive and exactly representable
-/// as a JavaScript number, otherwise unknown.
-fn size(value: Option<&Value>) -> Option<u64> {
-    value?
-        .as_u64()
-        .filter(|n| *n > 0 && *n <= 9_007_199_254_740_991)
-}
-
-pub(crate) fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
-    value
-        .get(key)
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or(&[])
-}
-
 /// Text without control characters, trimmed and capped at `max` characters.
 pub(crate) fn clean(text: &str, max: usize) -> String {
     text.trim()
@@ -449,18 +270,6 @@ pub(crate) fn clean(text: &str, max: usize) -> String {
         .filter(|c| !c.is_control() || *c == '\n')
         .take(max)
         .collect()
-}
-
-pub(crate) fn text(value: &Value, key: &str, max: usize) -> String {
-    value
-        .get(key)
-        .and_then(Value::as_str)
-        .map(|text| clean(text, max))
-        .unwrap_or_default()
-}
-
-pub(crate) fn text_opt(value: &Value, key: &str, max: usize) -> Option<String> {
-    Some(text(value, key, max)).filter(|text| !text.is_empty())
 }
 
 /// An `https` URL on `hosts`, without credentials or port. Protocol-relative
@@ -489,33 +298,6 @@ pub(crate) fn safe_url(raw: &str, hosts: &[&str]) -> Option<String> {
 
 fn image_url(raw: &str) -> Option<String> {
     safe_url(raw, IMAGE_HOSTS)
-}
-
-/// The one Xbox title ID among `AlternateIds`; none when absent, malformed or
-/// ambiguous.
-fn xbox_title_id(value: Option<&Value>) -> Option<String> {
-    let rows = value?.as_array()?;
-    if rows.len() > 100 {
-        return None;
-    }
-    let mut titles = BTreeSet::new();
-    for row in rows {
-        if row.get("IdType").and_then(Value::as_str) != Some("XboxTitleId") {
-            continue;
-        }
-        let text = row.get("Value")?.as_str()?;
-        if text.is_empty() || text.len() > 10 || !text.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        let id: u64 = text.parse().ok()?;
-        if id == 0 || id > u64::from(u32::MAX) {
-            return None;
-        }
-        titles.insert(id);
-    }
-    (titles.len() == 1)
-        .then(|| titles.first().map(u64::to_string))
-        .flatten()
 }
 
 /// A market as the Store expects it: two upper-case letters. A locale
@@ -574,18 +356,17 @@ impl StoreApi {
             ])
             .header("Accept", "application/json");
         let response = http::send(request, TIMEOUT).await?;
-        let body: Value = http::json_response(response, MAX_BODY).await?;
+        let body: RawCatalogResponse = http::json_response(response, MAX_BODY).await?;
         let rows = body
-            .get("Products")
-            .and_then(Value::as_array)
+            .products
             .ok_or(StoreError::Malformed("catalog-products"))?;
         if rows.len() > batch.len() * 2 {
             return Err(StoreError::Malformed("catalog-count"));
         }
         let mut seen = BTreeSet::new();
         Ok(rows
-            .iter()
-            .filter_map(Product::from_json)
+            .into_iter()
+            .filter_map(|row| row.0.into_product())
             .filter(|product| batch.contains(&product.product_id))
             .filter(|product| seen.insert(product.product_id.clone()))
             .collect())
@@ -607,10 +388,10 @@ impl StoreApi {
         if response.status().as_u16() == 404 {
             return Ok(None);
         }
-        let body: Value = http::json_response(response, MAX_BODY).await?;
+        let body: RawSingleProductResponse = http::json_response(response, MAX_BODY).await?;
         let product = body
-            .get("Product")
-            .and_then(Product::from_json)
+            .product
+            .and_then(|row| row.0.into_product())
             .ok_or(StoreError::Malformed("catalog-product"))?;
         if product.product_id != id {
             return Err(StoreError::Malformed("catalog-identity"));
@@ -646,16 +427,19 @@ impl StoreApi {
         if response.status().as_u16() == 404 {
             return Ok(None);
         }
-        let body: Value = http::json_response(response, MAX_BODY).await?;
-        let rows = list(&body, "Products");
+        let body: RawCatalogResponse = http::json_response(response, MAX_BODY).await?;
+        let rows = body.products.unwrap_or_default();
         if rows.len() > 25 {
             return Err(StoreError::Malformed("catalog-count"));
         }
         // A similar name never stands in: the title ID must match exactly.
-        Ok(rows.iter().filter_map(Product::from_json).find(|product| {
-            product.product_type == "Game"
-                && product.xbox_title_id.as_deref() == Some(title.as_str())
-        }))
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| row.0.into_product())
+            .find(|product| {
+                product.product_type == "Game"
+                    && product.xbox_title_id.as_deref() == Some(title.as_str())
+            }))
     }
 }
 
@@ -663,7 +447,14 @@ impl StoreApi {
 pub(crate) mod tests {
     use super::*;
     use irori_depot::test_server::{Resp, TestServer};
-    use serde_json::json;
+    use serde_json::{Value, json};
+
+    fn xbox_title_id(value: Option<&Value>) -> Option<String> {
+        let bytes = serde_json::to_vec(value?).ok()?;
+        let rows: Vec<raw::LenientObj<raw::RawAlternateId>> =
+            serde_json::from_slice(&bytes).ok()?;
+        raw::xbox_title_id_from_raw(Some(&rows))
+    }
 
     pub(crate) const GAME: &str = "9AAAAAAAAAAA";
     pub(crate) const CID: &str = "11111111-1111-4111-8111-111111111111";

@@ -435,7 +435,6 @@ impl Store for GogStore {
             tracing::warn!("migrating GOG install data: {e:#}");
         }
         self.load_state().await;
-        self.rebuild_view();
         if !irori_secrets::keyring_skipped()
             && let Some(me) = self.arc()
         {
