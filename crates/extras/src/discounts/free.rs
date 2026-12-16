@@ -762,14 +762,19 @@ pub async fn free_games(region: &DealsRegion) -> (Vec<FreeGame>, Vec<&'static st
         Err(e) => tracing::debug!("direct GOG free-to-keep: {e:#}"),
     }
     match gp {
-        Ok(list) => combined.extend(list),
+        Ok(list) => combined.extend(list.into_iter().filter(|g| g.store != FreeStore::Epic)),
         Err(e) => {
             tracing::warn!("free games from GamerPower: {e:#}");
             failed.push("GamerPower");
         }
     }
     match itad_ga {
-        Ok(list) => combined.extend(itad::itad_giveaways_to_free_games(&list)),
+        // ITAD giveaways are global; Epic comes exclusively from epic_free_games(region).
+        Ok(list) => combined.extend(
+            itad::itad_giveaways_to_free_games(&list)
+                .into_iter()
+                .filter(|g| g.store != FreeStore::Epic),
+        ),
         Err(e) => tracing::debug!("ITAD giveaways feed unavailable: {e:#}"),
     }
     let mut combined = free_direct::dedupe_free_games(combined);

@@ -10,9 +10,11 @@ mod comparison_panel;
 mod controls;
 mod filters_popover;
 mod free_grid;
+mod links;
 mod price_chart;
 mod sections;
 
+use links::{open_deal_url, open_external_url, open_free_url};
 use sections::owned_titles;
 
 use std::cell::Cell;
@@ -38,10 +40,10 @@ use gpui_kit::{
     IntoElement, ListAlignment, ListState, ParentElement as _, Pixels, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, black, div, px, rems,
 };
-use irori_core::{Runner, sort_key};
+use irori_core::sort_key;
 use irori_extras::discounts::{
     self, CatalogLocale, CatalogProduct, DEALS_REGIONS, DealBundle, DealStore, DealsRegion,
-    FreeGame, FreeStore, PriceHistoryPoint,
+    FreeGame, PriceHistoryPoint,
 };
 use irori_extras::wiki::{self, ProtonDbLookup, ProtonDbTier};
 use irori_services::deals_wishlist::{
@@ -57,7 +59,6 @@ use irori_ui::{backend, models};
 use crate::common::{
     backend_op, capsule_input, card_grid_columns, notify_info, tonal_pill_surface,
 };
-use crate::store_window::open_store_window;
 
 /// Canonical order and display labels for official storefronts in the Filters popover.
 /// Only storefronts present in the active catalog are shown as filter chips.
@@ -934,109 +935,6 @@ fn store_display_for_key(key: &str) -> String {
         .find(|(k, _)| k.eq_ignore_ascii_case(key))
         .map(|(_, l)| (*l).to_string())
         .unwrap_or_else(|| key.to_string())
-}
-
-pub(super) fn open_external_url(url: &str, cx: &mut App) {
-    if let Some(valid) = irori_ui::web_url(url) {
-        cx.open_url(&valid);
-    }
-}
-
-fn is_direct_host(url: &str, suffix: &str) -> bool {
-    let trimmed = url.trim();
-    let rest = trimmed
-        .strip_prefix("https://")
-        .or_else(|| trimmed.strip_prefix("http://"))
-        .unwrap_or("");
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let host = authority
-        .rsplit('@')
-        .next()
-        .unwrap_or("")
-        .split(':')
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    !host.is_empty() && (host == suffix || host.ends_with(&format!(".{suffix}")))
-}
-
-/// Open a deal URL in the most convenient signed-in surface:
-/// - Direct Steam URL -> `steam://store/<appid>` when Steam is connected/installed,
-///   else default browser.
-/// - Direct Epic / GOG URL -> Irori persistent `store_window` (keeps cookies +
-///   auto-refreshes library on close; falls back to browser when helper absent).
-/// - ITAD affiliate links & partner stores -> OS browser (preserving ITAD URLs).
-pub(super) fn open_deal_url(
-    store: DealStore,
-    url: &str,
-    steam_app_id: Option<&str>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let Some(valid) = irori_ui::web_url(url) else {
-        return;
-    };
-    match store {
-        DealStore::Steam if is_direct_host(&valid, "steampowered.com") => {
-            if let Some(sid) = steam_app_id
-                .map(str::trim)
-                .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
-                && backend(cx)
-                    .store(Runner::Steam)
-                    .and_then(|s| s.user())
-                    .is_some()
-            {
-                cx.open_url(&format!("steam://store/{sid}"));
-                return;
-            }
-            cx.open_url(&valid);
-        }
-        DealStore::Gog if is_direct_host(&valid, "gog.com") => {
-            open_store_window(Runner::Gog, Some(valid), window, cx);
-        }
-        DealStore::Epic if is_direct_host(&valid, "epicgames.com") => {
-            open_store_window(Runner::Legendary, Some(valid), window, cx);
-        }
-        _ => cx.open_url(&valid),
-    }
-}
-
-pub(super) fn open_free_url(
-    store: FreeStore,
-    url: &str,
-    steam_app_id: Option<&str>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let Some(valid) = irori_ui::web_url(url) else {
-        return;
-    };
-    match store {
-        FreeStore::Epic if is_direct_host(&valid, "epicgames.com") => {
-            open_store_window(Runner::Legendary, Some(valid), window, cx);
-        }
-        FreeStore::Gog if is_direct_host(&valid, "gog.com") => {
-            open_store_window(Runner::Gog, Some(valid), window, cx);
-        }
-        FreeStore::Itch if is_direct_host(&valid, "itch.io") => {
-            open_store_window(Runner::Itch, Some(valid), window, cx);
-        }
-        FreeStore::Steam if is_direct_host(&valid, "steampowered.com") => {
-            if let Some(sid) = steam_app_id
-                .map(str::trim)
-                .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
-                && backend(cx)
-                    .store(Runner::Steam)
-                    .and_then(|s| s.user())
-                    .is_some()
-            {
-                cx.open_url(&format!("steam://store/{sid}"));
-                return;
-            }
-            cx.open_url(&valid);
-        }
-        _ => cx.open_url(&valid),
-    }
 }
 
 pub(super) fn tonal_button_variant(tone: Hsla, cx: &App) -> ButtonCustomVariant {
