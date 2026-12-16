@@ -19,6 +19,9 @@ fn platforms(count: u64) -> Vec<RommPlatformConfig> {
             rom_count: ix + 1,
             enabled: ix % 2 == 0,
             system_id: None,
+            // Platform 1 has its own folder; the rest use the global one.
+            download_folder: (ix == 1).then(|| "/games/platform-1".to_string()),
+            auto_extract: false,
         })
         .collect()
 }
@@ -132,4 +135,33 @@ fn short_platform_list_fits_its_rows(cx: &mut TestAppContext) {
         (list.bottom() - last.bottom()).abs() <= px(2.),
         "the list ends at its last platform: {last:?} vs {list:?}"
     );
+}
+
+#[gpui_kit::test]
+fn platform_options_expand_under_their_row_and_badge_marks_custom_folder(cx: &mut TestAppContext) {
+    let mut vcx = open_canvas(cx, 3);
+    assert!(vcx.debug_bounds("romm-platform-folder-badge-1").is_some());
+    assert!(vcx.debug_bounds("romm-platform-folder-badge-0").is_none());
+    assert!(vcx.debug_bounds("romm-platform-panel-0").is_none());
+
+    let toggle = vcx
+        .debug_bounds("romm-platform-options-0")
+        .expect("options toggle rendered");
+    vcx.simulate_click(toggle.center(), Default::default());
+    draw(&mut vcx);
+
+    let panel = vcx
+        .debug_bounds("romm-platform-panel-0")
+        .expect("options panel opens");
+    let next_toggle = vcx
+        .debug_bounds("romm-platform-options-1")
+        .expect("next row still rendered");
+    assert!(
+        panel.top() >= toggle.bottom() && panel.bottom() <= next_toggle.top(),
+        "the panel sits between its row and the next: {panel:?}"
+    );
+
+    vcx.simulate_click(toggle.center(), Default::default());
+    draw(&mut vcx);
+    assert!(vcx.debug_bounds("romm-platform-panel-0").is_none());
 }

@@ -6,11 +6,12 @@
 //! pure in-memory snapshots (`EmulationStore::romm_status()` and `AppSettings`).
 
 mod connection;
+mod platform_options;
 mod sections;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::button::ButtonVariant;
@@ -170,6 +171,8 @@ pub(super) struct RommDetailPanel {
     pub(super) url_input: Entity<InputState>,
     pub(super) token_input: Entity<InputState>,
     pub(super) platform_selects: HashMap<u64, PlatformSelectEntry>,
+    /// Platform rows whose options panel is open.
+    pub(super) expanded_platforms: HashSet<u64>,
     language: LanguageStamp,
     pub(super) connecting: bool,
     pub(super) syncing: bool,
@@ -227,6 +230,7 @@ impl RommDetailPanel {
             url_input,
             token_input,
             platform_selects: HashMap::new(),
+            expanded_platforms: HashSet::new(),
             language: LanguageStamp::new(),
             connecting: false,
             syncing: false,
@@ -395,6 +399,7 @@ impl RommDetailPanel {
                         this.pending_insecure_remote = false;
                         this.inline_error = None;
                         this.platform_selects.clear();
+                        this.expanded_platforms.clear();
                         this.token_input
                             .update(cx, |s, cx| s.set_value("", window, cx));
                         notify_success(t("manage.romm.disconnected_notice"), window, cx);

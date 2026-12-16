@@ -912,6 +912,14 @@ fn install_defaults() {
     assert_eq!(req.dependencies, vec!["vcredist"]);
     assert_eq!(req.path, Path::new("/games"));
     assert!(req.dlcs.is_empty());
+
+    // A RomM platform folder reported by the store wins over the default.
+    let romm_info = InstallInfo {
+        default_install_dir: Some("/games/ps4".into()),
+        ..Default::default()
+    };
+    let req = default_install_request(&romm_info, Path::new("/roms"), InstallPlatform::Linux);
+    assert_eq!(req.path, Path::new("/games/ps4"));
 }
 
 #[test]

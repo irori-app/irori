@@ -916,7 +916,7 @@ impl Store for EmulationStore {
             .entry(app_name)
             .context("This game is not in the library")?;
         if entry.romm.is_some() {
-            return romm::install::install_info(&entry, platform);
+            return romm::install::install_info(self, &entry, platform);
         }
         let Some(exo) = entry.exo else {
             bail!(NOT_INSTALLABLE);

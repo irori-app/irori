@@ -13,6 +13,8 @@ pub mod state;
 pub mod sync;
 
 #[cfg(test)]
+mod platform_options_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::HashSet;

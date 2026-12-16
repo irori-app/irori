@@ -1,5 +1,6 @@
-//! RomM ROM installation (single-file streaming with resume, multi-file, and
-//! ZIP fallback) and uninstall lifecycle.
+//! RomM ROM installation (single-file streaming with resume, multi-file, ZIP
+//! fallback, and optional per-platform unpacking of single `.zip` ROMs) and
+//! uninstall lifecycle.
 
 use std::path::{Path, PathBuf};
 
@@ -18,8 +19,13 @@ use crate::romm::fs::{
 use crate::romm::sync::map_authenticated_error;
 use crate::{EmulationStore, RomEntry};
 
-/// Build [`InstallInfo`] for a RomM entry before starting a download.
-pub(crate) fn install_info(entry: &RomEntry, platform: InstallPlatform) -> Result<InstallInfo> {
+/// Build [`InstallInfo`] for a RomM entry before starting a download,
+/// offering the platform's own download folder (if any) as the default.
+pub(crate) fn install_info(
+    store: &EmulationStore,
+    entry: &RomEntry,
+    platform: InstallPlatform,
+) -> Result<InstallInfo> {
     let romm = entry
         .romm
         .as_ref()
@@ -31,11 +37,50 @@ pub(crate) fn install_info(entry: &RomEntry, platform: InstallPlatform) -> Resul
         download_size: romm.remote_size_bytes,
         disk_size: romm.remote_size_bytes,
         is_native: true,
+        default_install_dir: store.romm.platform_download_folder(romm.platform_id),
         ..Default::default()
     })
 }
 
-/// Download and install a RomM entry into `<dest>/<system_id>/`.
+/// Pick `(root, destination)` for a download. A platform folder is used
+/// as-is when the request targets it (or names no folder); any other folder
+/// gets the usual `<system>/` subfolder so unrelated systems never mix.
+pub(super) fn download_dirs(
+    request_path: &Path,
+    platform_folder: Option<PathBuf>,
+    global_folder: impl FnOnce() -> PathBuf,
+    system_id: &str,
+) -> (PathBuf, PathBuf) {
+    if let Some(folder) = platform_folder
+        && (request_path.as_os_str().is_empty()
+            || irori_core::paths::same_dir(request_path, &folder))
+    {
+        return (folder.clone(), folder);
+    }
+    let base = if request_path.as_os_str().is_empty() {
+        global_folder()
+    } else {
+        request_path.to_path_buf()
+    };
+    let dest = base.join(safe_component(system_id, "rom"));
+    (base, dest)
+}
+
+/// Whether a single-file RomM entry is a `.zip` archive, checking
+/// `fs_extension` (with or without a leading dot) and falling back to
+/// `fs_name` when the server omits `fs_extension`.
+pub(super) fn is_zip_rom(fs_extension: &str, fs_name: &str) -> bool {
+    let ext = fs_extension.trim().trim_start_matches('.');
+    if !ext.is_empty() {
+        return ext.eq_ignore_ascii_case("zip");
+    }
+    Path::new(fs_name.trim())
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+}
+
+/// Download and install a RomM entry into the folder picked by [`download_dirs`].
 pub(crate) async fn install(
     store: &EmulationStore,
     entry: &RomEntry,
@@ -51,19 +96,41 @@ pub(crate) async fn install(
         .context("Entry is not managed by RomM")?;
     let client = store.romm.build_client()?;
 
-    let base_dir = if request.path.as_os_str().is_empty() {
-        (store.settings)().effective_romm_download_folder()
-    } else {
-        request.path.clone()
-    };
-    let sys_folder = safe_component(&entry.system, "rom");
-    let dest_dir = base_dir.join(sys_folder);
+    let (base_dir, dest_dir) = download_dirs(
+        &request.path,
+        store.romm.platform_download_folder(romm.platform_id),
+        || (store.settings)().effective_romm_download_folder(),
+        &entry.system,
+    );
     tokio::fs::create_dir_all(&dest_dir)
         .await
         .with_context(|| format!("creating {}", dest_dir.display()))?;
 
+    let unpack_zip = !romm.multi
+        && is_zip_rom(&romm.fs_extension, &romm.fs_name)
+        && store.romm.platform_auto_extract(romm.platform_id);
     let installed = if romm.multi {
-        install_multi_file(store, &client, entry, romm, &dest_dir, &ctx).await?
+        install_into_own_folder(
+            store,
+            &client,
+            entry,
+            romm,
+            &dest_dir,
+            &ctx,
+            FolderSource::RommFiles,
+        )
+        .await?
+    } else if unpack_zip {
+        install_into_own_folder(
+            store,
+            &client,
+            entry,
+            romm,
+            &dest_dir,
+            &ctx,
+            FolderSource::SingleZip,
+        )
+        .await?
     } else {
         install_single_file(&client, entry, romm, &dest_dir, &ctx).await?
     };
@@ -215,20 +282,39 @@ async fn install_single_file(
     }))
 }
 
-async fn install_multi_file(
+/// Where the files of a game installed into its own folder come from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FolderSource {
+    /// A multi-file ROM: its file list from RomM, or RomM's ZIP of it when
+    /// the server lists no files.
+    RommFiles,
+    /// A single `.zip` ROM unpacked because its platform has auto-extract on.
+    SingleZip,
+}
+
+/// Install a game into `<dest_dir>/<game folder>/`, either from its RomM
+/// file list or by downloading one ZIP and extracting it, then detect the
+/// file to launch inside the folder.
+async fn install_into_own_folder(
     store: &EmulationStore,
     client: &Client,
     entry: &RomEntry,
     romm: &RommMeta,
     dest_dir: &Path,
     ctx: &OpContext,
+    source: FolderSource,
 ) -> Result<Option<InstalledLayout>> {
-    (ctx.step)("Fetching ROM file list from RomM");
-    let detail = client
-        .rom_detail(romm.rom_id)
-        .await
-        .map_err(map_authenticated_error)
-        .context("Fetching multi-file ROM details from RomM")?;
+    // A single ZIP needs no file list: its own content URL is the archive.
+    let detail = if source == FolderSource::SingleZip {
+        Rom::default()
+    } else {
+        (ctx.step)("Fetching ROM file list from RomM");
+        client
+            .rom_detail(romm.rom_id)
+            .await
+            .map_err(map_authenticated_error)
+            .context("Fetching multi-file ROM details from RomM")?
+    };
 
     let folder_seed = if !entry.stem.trim().is_empty() {
         entry.stem.as_str()

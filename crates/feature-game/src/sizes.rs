@@ -206,17 +206,7 @@ pub fn modify_disk_verdict(
 
 /// Normalized equality between two directory paths (case-insensitive on Windows).
 pub fn same_dir(a: &Path, b: &Path) -> bool {
-    let norm = |p: &Path| p.components().collect::<PathBuf>();
-    let (a, b) = (norm(a), norm(b));
-    #[cfg(windows)]
-    {
-        a.to_string_lossy()
-            .eq_ignore_ascii_case(&b.to_string_lossy())
-    }
-    #[cfg(not(windows))]
-    {
-        a == b
-    }
+    irori_core::paths::same_dir(a, b)
 }
 
 /// Read-only available-space query for `path` without touching the filesystem

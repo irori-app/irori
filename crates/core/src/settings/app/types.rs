@@ -173,12 +173,10 @@ impl LibraryFolder {
 
 /// Whether two folders as the user wrote them are one folder.
 pub fn same_folder(a: &str, b: &str) -> bool {
-    let normal = |p: &str| {
-        crate::paths::expand_home(p.trim())
-            .components()
-            .collect::<std::path::PathBuf>()
-    };
-    normal(a) == normal(b)
+    crate::paths::same_dir(
+        &crate::paths::expand_home(a.trim()),
+        &crate::paths::expand_home(b.trim()),
+    )
 }
 
 /// A folder's own name (`SD card` for `/run/media/me/SD card`), for a

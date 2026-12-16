@@ -8,13 +8,13 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, linear_color_stop,
-    linear_gradient, rems,
+    AnyElement, App, Context, ElementId, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    linear_color_stop, linear_gradient, rems,
 };
 use irori_emulation::{RommPlatformConfig, RommStatusSnapshot};
 use irori_engines::systems::{self, System};
@@ -419,16 +419,20 @@ impl RommDetailPanel {
         let active_ids: HashSet<u64> = platforms.iter().map(|p| p.platform_id).collect();
         self.platform_selects
             .retain(|id, _| active_ids.contains(id));
+        self.expanded_platforms.retain(|id| active_ids.contains(id));
+        let app = irori_ui::models(cx).settings.read(cx).app.clone();
 
-        let (muted, radius, secondary, background) = {
+        let (muted, radius, secondary, background, accent) = {
             let theme = cx.theme();
             (
                 theme.muted_foreground,
                 theme.radius,
                 theme.secondary,
                 theme.background,
+                legible(theme.primary, &[theme.background], ICON_CONTRAST, cx),
             )
         };
+        let accent_tint = accent.opacity(0.14);
         let border = hairline_color(cx);
         let enabled_count = platforms.iter().filter(|p| p.enabled).count();
         let summary = t_args(
@@ -457,6 +461,11 @@ impl RommDetailPanel {
                 let select = self.ensure_platform_select(platform, window, cx);
                 let pid = platform.platform_id;
                 let is_last = idx + 1 == platforms.len();
+                let has_folder = platform
+                    .download_folder
+                    .as_deref()
+                    .is_some_and(|folder| !folder.trim().is_empty());
+                let options_toggle = self.platform_options_toggle(pid, cx);
                 rows.push(
                     h_flex()
                         .id(ElementId::Name(format!("romm-platform-{pid}").into()))
@@ -501,6 +510,9 @@ impl RommDetailPanel {
                                         .truncate()
                                         .child(platform.name.clone()),
                                 )
+                                .when(has_folder, |row| {
+                                    row.child(folder_badge(pid, accent_tint, accent))
+                                })
                                 .when(platform.rom_count > 0, |row| {
                                     row.child(
                                         div()
@@ -524,8 +536,12 @@ impl RommDetailPanel {
                             window,
                             cx,
                         )))
+                        .child(options_toggle)
                         .into_any_element(),
                 );
+                if self.expanded_platforms.contains(&pid) {
+                    rows.push(self.render_platform_options(platform, &app, cx));
+                }
             }
             platform_list(rows, cx).into_any_element()
         };
@@ -574,6 +590,26 @@ impl RommDetailPanel {
             .child(body)
             .into_any_element()
     }
+}
+
+/// Small tinted folder halo marking a platform that has its own download
+/// folder, so the choice stays visible while the row is collapsed.
+fn folder_badge(platform_id: u64, tint: Hsla, color: Hsla) -> AnyElement {
+    div()
+        .id(ElementId::Name(
+            format!("romm-platform-folder-{platform_id}").into(),
+        ))
+        .debug_selector(move || format!("romm-platform-folder-badge-{platform_id}"))
+        .flex_shrink_0()
+        .size(rems(1.3))
+        .rounded_full()
+        .bg(tint)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(Icon::new(IconName::Folder).xsmall().text_color(color))
+        .tooltip(|window, cx| plain_tooltip(t("manage.romm.platforms.folder_custom"), window, cx))
+        .into_any_element()
 }
 
 /// Tallest the platform list grows before it scrolls.
