@@ -301,7 +301,12 @@ impl Client {
     }
 
     /// Fetch all ROMs for `platform_id` by paginating
-    /// `GET /api/roms?platform_id={id}&limit=200&offset={offset}&with_provider_metadata=false`.
+    /// `GET /api/roms?platform_id={id}&platform_ids={id}&limit=200&offset={offset}&with_provider_metadata=false`.
+    ///
+    /// RomM 4.x only filters on `platform_ids` and older servers only on
+    /// `platform_id`; each ignores the key it does not know, so both are sent.
+    /// ROMs reporting another platform are dropped in case a server ignores
+    /// both and returns its whole library.
     ///
     /// Calls `on_page(fetched_so_far, total_if_known)` after every page.
     pub async fn platform_roms(
@@ -328,7 +333,7 @@ impl Client {
                 return Err(RommError::PaginationLimitExceeded { max_pages });
             }
             let path = format!(
-                "/api/roms?platform_id={platform_id}&limit={DEFAULT_PAGE_LIMIT}&offset={offset}&with_provider_metadata=false"
+                "/api/roms?platform_id={platform_id}&platform_ids={platform_id}&limit={DEFAULT_PAGE_LIMIT}&offset={offset}&with_provider_metadata=false"
             );
             let page: PageResponse<Rom> = self.get_json(&path).await?;
             pages += 1;
@@ -360,6 +365,9 @@ impl Client {
             offset = offset.saturating_add(page_count);
         }
 
+        // `0` means the server omitted `platform_id`; keep those rather than
+        // guess, since the request itself was already scoped to the platform.
+        collected.retain(|rom| rom.platform_id == platform_id || rom.platform_id == 0);
         Ok(collected)
     }
 

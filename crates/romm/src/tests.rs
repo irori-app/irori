@@ -443,6 +443,44 @@ async fn platform_roms_paginates_and_handles_bare_array_fallback() {
 }
 
 #[tokio::test]
+async fn platform_roms_sends_both_filter_keys_and_drops_other_platforms() {
+    // Mimics a server that ignores the platform filter and answers every
+    // `/api/roms` request with its whole library.
+    let server = TestServer::start(|req| {
+        if req.path.starts_with("/api/roms?") {
+            Resp::json(json!({
+                "items": [
+                    { "id": 1, "platform_id": 4, "name": "Bloodborne", "fs_name": "bb.pkg" },
+                    { "id": 2, "platform_id": 7, "name": "Zelda", "fs_name": "zelda.sfc" },
+                    { "id": 3, "name": "No platform field", "fs_name": "unknown.bin" }
+                ],
+                "total": 3,
+                "limit": 200,
+                "offset": 0
+            }))
+        } else {
+            Resp::status(404)
+        }
+    });
+
+    let client = test_client(&server.base(), "rmm_filter");
+    let roms = client.platform_roms(4, |_, _| {}).await.unwrap();
+    let ids: Vec<u64> = roms.iter().map(|r| r.id).collect();
+    assert_eq!(ids, vec![1, 3]);
+
+    let requests = server.requests();
+    let path = &requests.first().expect("one request").path;
+    assert!(
+        path.contains("platform_id=4&"),
+        "legacy key missing: {path}"
+    );
+    assert!(
+        path.contains("platform_ids=4&"),
+        "RomM 4.x key missing: {path}"
+    );
+}
+
+#[tokio::test]
 async fn download_file_supports_fresh_resumed_fallback_200_and_cancel() {
     let payload: Vec<u8> = (0..(64 * 1024u32)).map(|i| (i % 251) as u8).collect();
     let payload_range = payload.clone();

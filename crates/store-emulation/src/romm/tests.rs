@@ -495,6 +495,76 @@ async fn sync_fetches_roms_covers_respects_exclusions_and_zero_network_init_refr
 }
 
 #[tokio::test]
+async fn sync_imports_only_enabled_platforms_when_server_ignores_filter() {
+    let dir = crate::tests::test_dir("romm-sync-filter");
+    let settings = Arc::new(RwLock::new(AppSettings {
+        romm: true,
+        ..Default::default()
+    }));
+
+    // RomM 4.x ignores the legacy `platform_id` key; this server goes further
+    // and ignores every filter, returning both platforms' games each time.
+    let server = TestServer::start(move |req| {
+        if !check_auth(req) {
+            return Resp::status(401);
+        }
+        match req.path.as_str() {
+            "/api/users/me" => Resp::json(json!({"id": 1, "username": "alice"})),
+            "/api/platforms" => Resp::json(json!([
+                {"id": 1, "slug": "sfam", "fs_slug": "snes", "name": "SNES", "rom_count": 1},
+                {"id": 2, "slug": "gba", "fs_slug": "gba", "name": "GBA", "rom_count": 1}
+            ])),
+            p if p.starts_with("/api/roms?") => Resp::json(json!({
+                "items": [
+                    {"id": 101, "platform_id": 1, "name": "Chrono Trigger", "fs_name": "ct.sfc"},
+                    {"id": 201, "platform_id": 2, "name": "Golden Sun", "fs_name": "gs.gba"}
+                ],
+                "total": 2,
+                "limit": 200,
+                "offset": 0
+            })),
+            _ => Resp::status(404),
+        }
+    });
+
+    let store = make_store(&dir, settings);
+    store.init().await.unwrap();
+    store
+        .connect_romm(RommConnectInput {
+            server_url: server.base(),
+            api_token: TEST_TOKEN.into(),
+            pinned_cert_sha256: None,
+            allow_insecure_remote: false,
+        })
+        .await
+        .unwrap();
+
+    let report = store.sync_romm().await.unwrap();
+    assert_eq!(report.games, 2);
+    assert_eq!(
+        store.game("romm:201").and_then(|g| g.system.clone()),
+        Some("gba".to_string()),
+        "a game must keep its own platform's system"
+    );
+
+    let mut plats = store.romm_status().platforms;
+    for p in &mut plats {
+        p.enabled = p.platform_id == 1;
+    }
+    store.update_romm_platforms(plats).await.unwrap();
+
+    let report = store.sync_romm().await.unwrap();
+    assert_eq!(report.platforms, 1);
+    assert_eq!(report.games, 1);
+    assert_eq!(report.removed, 1);
+    assert!(store.game("romm:101").is_some());
+    assert!(
+        store.game("romm:201").is_none(),
+        "games from a disabled platform must not be imported"
+    );
+}
+
+#[tokio::test]
 async fn sync_surfaces_session_expired_only_on_401() {
     let dir = crate::tests::test_dir("romm-401");
     let settings = Arc::new(RwLock::new(AppSettings {
