@@ -2220,9 +2220,9 @@ fn continue_playing_caps_at_five_and_scales_without_clipping(cx: &mut TestAppCon
         );
     };
 
-    // Ultrawide: caps at 5 cards and fills the row cleanly without clipping.
-    open_and_measure(3200.0, 5, cx);
-    // Medium laptop width: steps down to 4 cards cleanly.
+    // Ultrawide: caps at 4 cards and fills the row cleanly without clipping.
+    open_and_measure(3200.0, 4, cx);
+    // Medium laptop width: keeps 4 cards cleanly.
     open_and_measure(1080.0, 4, cx);
     // Narrow split-screen width: steps down to 3 cards cleanly.
     open_and_measure(760.0, 3, cx);
@@ -5106,7 +5106,7 @@ fn scrolling_up_at_top_in_list_view_keeps_toolbar_above_column_headers(cx: &mut 
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                         Default::default(),
-                        size(px(1280.), px(700.)),
+                        size(px(1280.), px(640.)),
                     ))),
                     ..Default::default()
                 },

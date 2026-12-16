@@ -303,6 +303,9 @@ pub struct UiPrefs {
     /// library's header, shown as far as its width allows
     /// (`libraryQuickControls`, on unless turned off).
     pub library_quick_controls: bool,
+    /// Collapse the Library top section (`Continue playing` / `Favorites`)
+    /// down to its heading row (`libraryTopCollapsed`, off by default).
+    pub library_top_collapsed: bool,
     /// Recently played games section in the app sidebar (`sidebarRecentGames`,
     /// on unless turned off).
     pub sidebar_recent_games: bool,
@@ -663,6 +666,7 @@ impl Default for UiPrefs {
             program_icon_art: true,
             trailer_autoplay: false,
             library_quick_controls: true,
+            library_top_collapsed: false,
             sidebar_recent_games: true,
             shuffle_sounds: true,
             sidebar_collapsed: false,

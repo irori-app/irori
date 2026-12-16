@@ -22,14 +22,13 @@ pub fn caption_rem(caption: CoverCaption) -> f32 {
 }
 
 /// Maximum number of "Continue playing" cards shown in one row on wide displays.
-pub const TOP_CARD_MAX_VISIBLE: usize = 5;
+pub const TOP_CARD_MAX_VISIBLE: usize = 4;
 /// Cap on a "Continue playing" card's height so wide viewports never push the
 /// library grid too far down, in rem.
-pub const TOP_CARD_MAX_HEIGHT_REM: f32 = 13.5;
+pub const TOP_CARD_MAX_HEIGHT_REM: f32 = 11.0;
 /// Floor on a "Continue playing" card's height on narrow windows, in rem.
-pub const TOP_CARD_MIN_HEIGHT_REM: f32 = 10.0;
-/// Minimum horizontal room for 5, 4, 3, and 2 "Continue playing" cards, in rem.
-const TOP_CARD_5_MIN_REM: f32 = 84.0;
+pub const TOP_CARD_MIN_HEIGHT_REM: f32 = 9.0;
+/// Minimum horizontal room for 4, 3, and 2 "Continue playing" cards, in rem.
 const TOP_CARD_4_MIN_REM: f32 = 59.0;
 const TOP_CARD_3_MIN_REM: f32 = 38.75;
 const TOP_CARD_2_MIN_REM: f32 = 24.0;
@@ -38,19 +37,17 @@ const TOP_CARD_2_MIN_REM: f32 = 24.0;
 /// height (in rem) across `available_rem` horizontal room.
 ///
 /// The row fills `available_rem` exactly without horizontal overflow or
-/// clipped edge cards, capping at [`TOP_CARD_MAX_VISIBLE`] cards on wide
-/// screens and stepping down to 4, 3, 2, or 1 card as the viewport narrows.
-/// The most recently played card gets a soft featured proportion (`1.4fr` at
-/// 5 cards, tapering down on narrower layouts).
+/// clipped edge cards, capping at [`TOP_CARD_MAX_VISIBLE`] (4) cards on wide
+/// screens and stepping down to 3, 2, or 1 card as the viewport narrows.
+/// The most recently played card gets a soft featured proportion (`1.35fr` at
+/// 4 cards, tapering down on narrower layouts).
 pub fn top_card_widths(count: usize, available_rem: f32) -> (Vec<f32>, f32) {
     if count == 0 {
         return (Vec::new(), 0.0);
     }
     let available = available_rem.max(TOP_CARD_MIN_HEIGHT_REM);
-    let max_visible = if available >= TOP_CARD_5_MIN_REM {
+    let max_visible = if available >= TOP_CARD_4_MIN_REM {
         TOP_CARD_MAX_VISIBLE
-    } else if available >= TOP_CARD_4_MIN_REM {
-        4
     } else if available >= TOP_CARD_3_MIN_REM {
         3
     } else if available >= TOP_CARD_2_MIN_REM {
@@ -66,7 +63,6 @@ pub fn top_card_widths(count: usize, available_rem: f32) -> (Vec<f32>, f32) {
     let gaps = GAP_REM * (visible - 1) as f32;
     let usable = (available - gaps).max(visible as f32);
     let hero_weight = match visible {
-        5 => 1.4,
         4 => 1.35,
         3 => 1.3,
         2 if available >= TOP_CARD_3_MIN_REM => 1.5,

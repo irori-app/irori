@@ -565,6 +565,7 @@ impl LibraryView {
                 Item::Top,
                 top_kind,
                 self.frame.top_card_height_rem,
+                self.ui_prefs.library_top_collapsed,
                 &self.frame.metrics,
             );
         let (y, stuck) = toolbar_placement(row, offset);

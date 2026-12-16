@@ -111,7 +111,10 @@ impl LibraryView {
         if self.has_separate_header_band() {
             bands.push(Band::Header);
         }
-        if self.frame.toolbar_in_list && self.frame.top.is_some() {
+        if self.frame.toolbar_in_list
+            && self.frame.top.is_some()
+            && !self.ui_prefs.library_top_collapsed
+        {
             bands.push(Band::TopRow);
         }
         if self.ui_prefs.library_quick_controls {

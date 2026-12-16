@@ -2,9 +2,10 @@
 
 use std::sync::Arc;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::ContextMenuExt as _;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, BoxShadow, Context, ElementId, InteractiveElement as _, IntoElement, ObjectFit,
@@ -24,7 +25,7 @@ use super::{LibraryView, status_text};
 use crate::commands::{self, GameCommand};
 
 /// Height of the logo art on a "Continue playing" card, in rem.
-const CARD_LOGO_REM: f32 = 3.25;
+const CARD_LOGO_REM: f32 = 2.75;
 
 impl LibraryView {
     /// A landscape "Continue playing" card with one-click Play, sized
@@ -305,6 +306,44 @@ impl LibraryView {
             .context_menu(move |menu, window, cx| {
                 game_menu(menu, &view, &menu_game, true, window, cx)
             })
+            .into_any_element()
+    }
+
+    pub(super) fn render_top_collapse_trigger(
+        &self,
+        title: SharedString,
+        collapsed: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let hover_bg = irori_ui::surface::hover_wash(cx);
+        let muted = cx.theme().muted_foreground;
+        h_flex()
+            .id("library-top-collapse")
+            .debug_selector(|| "library-top-collapse".into())
+            .items_center()
+            .gap_1()
+            .px_1p5()
+            .py_0p5()
+            .ml(rems(-0.375))
+            .rounded(cx.theme().radius)
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover_bg))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let next = !this.ui_prefs.library_top_collapsed;
+                this.ui_prefs.library_top_collapsed = next;
+                super::persist_ui(cx, move |u| u.library_top_collapsed = next);
+                cx.notify();
+            }))
+            .child(
+                Icon::new(if collapsed {
+                    IconName::ChevronRight
+                } else {
+                    IconName::ChevronDown
+                })
+                .xsmall()
+                .text_color(muted),
+            )
+            .child(irori_ui::style::caption(title, cx))
             .into_any_element()
     }
 }
