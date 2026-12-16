@@ -91,15 +91,13 @@ jobs:
       - name: Format check
         if: needs.changes.outputs.code_changed == 'true'
         run: cargo fmt --all -- --check
-      - name: Dependency & license policy (cargo-deny)
-        if: needs.changes.outputs.code_changed == 'true'
-        uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2
-        with:
-          command: check advisories licenses bans sources
       - if: needs.changes.outputs.code_changed == 'true'
         uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2
         with:
-          tool: cargo-machete
+          tool: cargo-deny@0.22.1,cargo-machete
+      - name: Dependency & license policy (cargo-deny)
+        if: needs.changes.outputs.code_changed == 'true'
+        run: cargo deny --log-level warn --manifest-path ./Cargo.toml --all-features check advisories licenses bans sources
       - name: Unused dependencies (cargo-machete)
         if: needs.changes.outputs.code_changed == 'true'
         run: cargo machete
