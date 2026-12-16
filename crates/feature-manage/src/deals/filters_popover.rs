@@ -20,7 +20,7 @@ use irori_ui::components::StoreLogo;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::{hairline_color, icon_halo, surface_inset};
 
-use crate::common::{capsule_select, tonal_pill_surface, wrapped_tooltip};
+use crate::common::{capsule_select, tonal_pill_surface};
 use crate::popovers::popover_trigger_pill;
 
 use super::*;
@@ -125,15 +125,18 @@ impl DealsSection {
         let current_sort = self.sort;
         let hide_owned = self.hide_owned;
         let base_only = self.base_only;
+        let historical_lows_only = self.historical_lows_only;
         let proton_only = self.proton_only;
         let hidden = self.hidden_stores.clone();
         let region_select = self.region_select.clone();
 
         let active_count = selected_stores.len()
             + usize::from(max_price_step > 0)
+            + usize::from(historical_lows_only)
             + usize::from(proton_only)
             + usize::from(!base_only)
-            + usize::from(hide_owned)
+            + usize::from(!hide_owned)
+            + usize::from(current_sort != DealSort::Featured)
             + hidden.len();
 
         let mut all_stores = available_stores;
@@ -179,8 +182,8 @@ impl DealsSection {
                 let v_reset = view.clone();
                 let v_owned = view.clone();
                 let v_base = view.clone();
+                let v_lows = view.clone();
                 let v_proton = view.clone();
-                let v_price_sort = view.clone();
                 let v_cap_any = view.clone();
                 let v_cap_mid = view.clone();
                 let v_cap_max = view.clone();
@@ -191,10 +194,6 @@ impl DealsSection {
                 let max_cap_major = price_step_to_major(PRICE_SLIDER_STEPS, region).unwrap_or(1);
                 let mid_cap_major = price_step_to_major(mid_step, region).unwrap_or(1);
                 let active_cap = price_step_to_major(max_price_step, region);
-                let cap_badge_lbl: SharedString = match active_cap {
-                    Some(amt) => format_cap_label(amt, region.currency_code),
-                    None => t("manage.deals.price_cap.any"),
-                };
                 let mid_lbl = format_money_clean(mid_cap_major, region.currency_code);
                 let max_lbl = format_money_clean(max_cap_major, region.currency_code);
 
@@ -262,35 +261,14 @@ impl DealsSection {
                                 cx,
                             )),
                     )
-                    // Playful regional max-price slider + quick price order toggle (low ↔ high)
+                    // Regional max-price slider (only shows active cap badge when set)
                     .child(
                         v_flex()
                             .gap_2()
                             .pt_2()
                             .border_t_1()
                             .border_color(hairline)
-                            .child({
-                                let (price_icon, price_tip, next_sort, price_active) =
-                                    match current_sort {
-                                        DealSort::LowestPrice => (
-                                            IconName::ArrowDown,
-                                            t("manage.deals.sort.highest_price"),
-                                            DealSort::HighestPrice,
-                                            true,
-                                        ),
-                                        DealSort::HighestPrice => (
-                                            IconName::ArrowUp,
-                                            t("manage.deals.sort.lowest_price"),
-                                            DealSort::LowestPrice,
-                                            true,
-                                        ),
-                                        _ => (
-                                            IconName::ArrowDownUp,
-                                            t("manage.deals.sort.lowest_price"),
-                                            DealSort::LowestPrice,
-                                            false,
-                                        ),
-                                    };
+                            .child(
                                 h_flex()
                                     .w_full()
                                     .items_center()
@@ -313,57 +291,30 @@ impl DealsSection {
                                                     .child(t("manage.deals.price_cap.title")),
                                             ),
                                     )
-                                    .child(
-                                        h_flex()
-                                            .gap_1p5()
-                                            .items_center()
-                                            .child(
-                                                tonal_pill_surface(
-                                                    "deals-pop-cap-live",
-                                                    active_cap.is_some(),
-                                                    primary,
-                                                    cx,
-                                                )
-                                                .h(rems(1.5))
-                                                .px_2()
-                                                .font_family(mono.clone())
-                                                .child(cap_badge_lbl)
-                                                .when(active_cap.is_some(), |el| {
-                                                    el.child(Icon::new(IconName::Close).xsmall())
-                                                        .on_click(move |_, w, cx| {
-                                                            let _ = v_cap_badge.update(
-                                                                cx,
-                                                                |this, cx| {
-                                                                    this.set_max_price_step(
-                                                                        0, w, cx,
-                                                                    );
-                                                                },
-                                                            );
-                                                        })
-                                                }),
+                                    .when_some(active_cap, |row, amt| {
+                                        let lbl = format_cap_label(amt, region.currency_code);
+                                        row.child(
+                                            tonal_pill_surface(
+                                                "deals-pop-cap-live",
+                                                true,
+                                                primary,
+                                                cx,
                                             )
-                                            .child(
-                                                tonal_pill_surface(
-                                                    "deals-pop-price-sort",
-                                                    price_active,
-                                                    info,
-                                                    cx,
-                                                )
-                                                .h(rems(1.5))
-                                                .px_2()
-                                                .tooltip(move |w, cx| {
-                                                    wrapped_tooltip(price_tip.clone(), w, cx)
-                                                })
-                                                .child(Icon::new(price_icon).xsmall())
-                                                .on_click(move |_, w, cx| {
-                                                    let _ = v_price_sort.update(cx, |this, cx| {
-                                                        this.sort = next_sort;
-                                                        this.apply_filter_change(w, cx);
+                                            .h(rems(1.5))
+                                            .px_2()
+                                            .font_family(mono.clone())
+                                            .child(lbl)
+                                            .child(Icon::new(IconName::Close).xsmall())
+                                            .on_click(
+                                                move |_, w, cx| {
+                                                    let _ = v_cap_badge.update(cx, |this, cx| {
+                                                        this.set_max_price_step(0, w, cx);
                                                     });
-                                                }),
+                                                },
                                             ),
-                                    )
-                            })
+                                        )
+                                    }),
+                            )
                             .child(
                                 surface_inset(cx)
                                     .px_3()
@@ -510,8 +461,7 @@ impl DealsSection {
                                                         this.selected_stores
                                                             .insert(k_click.clone());
                                                         if !this.scope_tab.is_deal_tab() {
-                                                            this.scope_tab =
-                                                                DealsScopeTab::Featured;
+                                                            this.scope_tab = DealsScopeTab::Sales;
                                                         }
                                                     }
                                                     this.apply_filter_change(w, cx);
@@ -557,6 +507,21 @@ impl DealsSection {
                                 move |_, w, cx| {
                                     let _ = v_base.update(cx, |this, cx| {
                                         this.base_only = !this.base_only;
+                                        this.apply_filter_change(w, cx);
+                                    });
+                                },
+                                cx,
+                            ))
+                            .child(deals_switch_row(
+                                "deals-pop-lows-row",
+                                "deals-pop-lows-sw",
+                                Icon::new(IconName::TrendingDown),
+                                warning,
+                                t("manage.deals.filter.historical_lows"),
+                                historical_lows_only,
+                                move |_, w, cx| {
+                                    let _ = v_lows.update(cx, |this, cx| {
+                                        this.historical_lows_only = !this.historical_lows_only;
                                         this.apply_filter_change(w, cx);
                                     });
                                 },

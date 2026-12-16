@@ -303,6 +303,9 @@ pub struct UiPrefs {
     /// library's header, shown as far as its width allows
     /// (`libraryQuickControls`, on unless turned off).
     pub library_quick_controls: bool,
+    /// Collapse the Library top section (`Continue playing` / `Favorites`)
+    /// down to its heading row (`libraryTopCollapsed`, off by default).
+    pub library_top_collapsed: bool,
     /// Recently played games section in the app sidebar (`sidebarRecentGames`,
     /// on unless turned off).
     pub sidebar_recent_games: bool,
@@ -336,6 +339,16 @@ pub struct UiPrefs {
     /// Big Picture's theme: `builtin:<id>`, `user:<id>` (a file in the
     /// config folder's `bigpicture/themes`), or "" for Irori's own.
     pub big_picture_theme: String,
+    /// Optional Big Picture accent colour override (`#rrggbb`), or "" to use
+    /// the active colour scheme's accent (`bigPictureAccent`).
+    pub big_picture_accent: String,
+    /// Optional Big Picture background mode override (`"art"`, `"gradient"`,
+    /// `"solid"`), or "" to use the scheme default (`bigPictureBackdrop`).
+    pub big_picture_backdrop: String,
+    /// Optional list of enabled Big Picture Home shelf ids (`bigPictureShelves`);
+    /// `None` uses the default shelf set (`["installed"]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub big_picture_shelves: Option<Vec<String>>,
     /// Open Big Picture when a controller connects while Irori runs, or
     /// is connected when it starts.
     pub big_picture_on_controller: bool,
@@ -653,6 +666,7 @@ impl Default for UiPrefs {
             program_icon_art: true,
             trailer_autoplay: false,
             library_quick_controls: true,
+            library_top_collapsed: false,
             sidebar_recent_games: true,
             shuffle_sounds: true,
             sidebar_collapsed: false,
@@ -668,6 +682,9 @@ impl Default for UiPrefs {
             big_picture_scale_auto: true,
             big_picture_layout: String::new(),
             big_picture_theme: String::new(),
+            big_picture_accent: String::new(),
+            big_picture_backdrop: String::new(),
+            big_picture_shelves: None,
             big_picture_on_controller: false,
             quick_launch_shortcut: false,
             big_picture_hold_button: HoldButton::Start,
@@ -711,86 +728,5 @@ impl Default for UiPrefs {
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::Value;
-
-    use super::UiPrefs;
-    use crate::settings::AppSettings;
-
-    #[test]
-    fn viewer_mode_defaults_off_and_round_trips() {
-        let ui: UiPrefs = serde_json::from_str("{}").unwrap();
-        assert!(!ui.viewer_mode, "viewerMode defaults to false");
-
-        let custom = UiPrefs {
-            viewer_mode: true,
-            ..UiPrefs::default()
-        };
-        let json = serde_json::to_value(&custom).unwrap();
-        assert_eq!(json["viewerMode"], Value::Bool(true));
-
-        let back: UiPrefs = serde_json::from_value(json).unwrap();
-        assert!(back.viewer_mode);
-
-        let app: AppSettings = serde_json::from_str(r#"{"iroriUi":{"viewerMode":true}}"#).unwrap();
-        assert!(app.ui.viewer_mode);
-    }
-
-    #[test]
-    fn shuffle_sounds_defaults_on_and_round_trips() {
-        let ui: UiPrefs = serde_json::from_str("{}").unwrap();
-        assert!(ui.shuffle_sounds, "shuffleSounds defaults to true");
-
-        let muted = UiPrefs {
-            shuffle_sounds: false,
-            ..UiPrefs::default()
-        };
-        let json = serde_json::to_value(&muted).unwrap();
-        assert_eq!(json["shuffleSounds"], Value::Bool(false));
-
-        let back: UiPrefs = serde_json::from_value(json).unwrap();
-        assert!(!back.shuffle_sounds);
-    }
-
-    #[test]
-    fn highlight_changed_settings_defaults_off_and_round_trips() {
-        let ui: UiPrefs = serde_json::from_str("{}").unwrap();
-        assert!(
-            !ui.highlight_changed_settings,
-            "highlightChangedSettings defaults to false"
-        );
-
-        let on = UiPrefs {
-            highlight_changed_settings: true,
-            ..UiPrefs::default()
-        };
-        let json = serde_json::to_value(&on).unwrap();
-        assert_eq!(json["highlightChangedSettings"], Value::Bool(true));
-
-        let back: UiPrefs = serde_json::from_value(json).unwrap();
-        assert!(back.highlight_changed_settings);
-    }
-
-    #[test]
-    fn library_info_panel_solid_defaults_off_and_round_trips() {
-        let ui: UiPrefs = serde_json::from_str("{}").unwrap();
-        assert!(
-            !ui.library_info_panel_solid,
-            "libraryInfoPanelSolid defaults to false"
-        );
-
-        let solid = UiPrefs {
-            library_info_panel_solid: true,
-            ..UiPrefs::default()
-        };
-        let json = serde_json::to_value(&solid).unwrap();
-        assert_eq!(json["libraryInfoPanelSolid"], Value::Bool(true));
-
-        let back: UiPrefs = serde_json::from_value(json).unwrap();
-        assert!(back.library_info_panel_solid);
-
-        let app: AppSettings =
-            serde_json::from_str(r#"{"iroriUi":{"libraryInfoPanelSolid":true}}"#).unwrap();
-        assert!(app.ui.library_info_panel_solid);
-    }
-}
+#[path = "ui_tests.rs"]
+mod tests;

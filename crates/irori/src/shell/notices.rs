@@ -68,7 +68,13 @@ pub(super) fn build_notice_toast(n: &irori_core::Notice, cx: &App) -> Notificati
         note = note.title(title).message(msg);
     }
     if let Some(route) = irori_ui::system_notify::notice_route(n) {
-        note = note.on_click(move |_, _, cx| nav::navigate(route.clone(), cx));
+        let is_alert = irori_ui::system_notify::is_deals_price_alert(n);
+        note = note.on_click(move |_, _, cx| {
+            if is_alert {
+                irori_ui::deals_steam_hooks::open_deals_wishlist(cx);
+            }
+            nav::navigate(route.clone(), cx);
+        });
     }
     if n.github_token_action {
         note = note.action(|_, _, cx| {

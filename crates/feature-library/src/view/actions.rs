@@ -791,11 +791,12 @@ impl LibraryView {
         }
         self.on_score_sort_changed(cx);
         let filter = filters.read(cx).filter().clone();
-        let smart_ids = {
+        let col_tabs = {
             let user = &models(cx).library.read(cx).user;
-            views::smart_collection_ids(user)
+            views::all_collection_tabs(user)
         };
-        let next_tab = chips::active_tab_for(&filter, self.active_tab.as_ref(), &smart_ids);
+        let next_tab =
+            chips::active_tab_for_collections(&filter, self.active_tab.as_ref(), &col_tabs);
         if next_tab == self.active_tab {
             if let Some(tab) = self.active_tab.clone() {
                 let default_f = super::tabs_manager::tab_default_filter(&tab);

@@ -208,7 +208,7 @@
   "game.hero.choose_exe": "Choose executable",
   "game.hero.cloud_saves": "Cloud saves",
   "game.hero.exe_ambiguous": "Multiple executables found for this game.",
-  "game.hero.favourite": "Favourite",
+  "game.hero.favourite": "Favorite",
   "game.hero.files_missing": "Game files weren't found at {path}. Locate them, or uninstall to remove the entry.",
   "game.hero.install_in_bottle": "Install in Windows bottle",
   "game.hero.install_in_bottle.tip": "Install the Windows version inside your macOS Steam bottle instead of native macOS Steam.",

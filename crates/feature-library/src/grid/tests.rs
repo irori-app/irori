@@ -364,12 +364,12 @@ fn top_card_widths_scale_dynamically_by_count_and_viewport() {
     assert!((w3[1] - w3[2]).abs() < 1e-4);
     assert!((TOP_CARD_MIN_HEIGHT_REM..=TOP_CARD_MAX_HEIGHT_REM).contains(&h3));
 
-    // 8 recent games cap at 5 on wide/ultrawide and step down on narrower
+    // 8 recent games cap at 4 on wide/ultrawide and step down on narrower
     // screens, always filling available_rem with zero overflow.
     for (available, expected_count, expected_ratio) in [
-        (199.0, 5, 1.4),
-        (144.0, 5, 1.4),
-        (104.0, 5, 1.4),
+        (199.0, 4, 1.35),
+        (144.0, 4, 1.35),
+        (104.0, 4, 1.35),
         (69.0, 4, 1.35),
         (45.0, 3, 1.3),
         (30.0, 2, 1.0),

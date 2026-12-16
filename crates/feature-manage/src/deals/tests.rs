@@ -55,7 +55,7 @@ fn filters_scope_tabs_price_caps_dlc_and_sorts() {
     assert_eq!(DealSort::default(), DealSort::Featured);
 
     let base = |sort| DealQuery {
-        scope_tab: DealsScopeTab::Featured,
+        scope_tab: DealsScopeTab::Sales,
         selected_stores: &selected_empty,
         hidden_stores: &hidden,
         sort,
@@ -63,6 +63,7 @@ fn filters_scope_tabs_price_caps_dlc_and_sorts() {
         global_search_active: false,
         hide_owned: false,
         base_only: false,
+        historical_lows_only: false,
         proton_only: false,
         max_price_major: None,
         region: us,
@@ -101,12 +102,12 @@ fn filters_scope_tabs_price_caps_dlc_and_sorts() {
         ),
         vec![1, 3]
     );
-    // Historical lows tab keeps only Hades.
+    // Historical lows filter keeps only Hades.
     assert_eq!(
         filter_and_sort_deals(
             &products,
             &DealQuery {
-                scope_tab: DealsScopeTab::HistoricalLows,
+                historical_lows_only: true,
                 ..base(DealSort::Discount)
             },
         ),

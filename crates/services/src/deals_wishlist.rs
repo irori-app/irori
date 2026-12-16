@@ -470,6 +470,60 @@ impl Backend {
         Ok(report)
     }
 
+    /// Fast check for whether any wishlist entry currently has a saved
+    /// [`PriceAlert`], used by the background price-alert loop to do zero
+    /// network I/O when no alerts exist.
+    pub fn has_active_price_alerts(&self) -> bool {
+        self.with_deals_wishlist(|f| f.entries.values().any(|e| e.alert.is_some()))
+    }
+
+    /// Steam app IDs of wishlist entries that currently carry a [`PriceAlert`].
+    pub fn price_alert_steam_ids(&self) -> Vec<String> {
+        self.with_deals_wishlist(|f| {
+            f.entries
+                .values()
+                .filter(|e| e.alert.is_some())
+                .filter_map(|e| e.steam_app_id.clone())
+                .collect()
+        })
+    }
+
+    /// Fill missing `title` and `image_url` metadata on saved wishlist entries
+    /// (for example synced Steam wishlist IDs) from hydrated [`CatalogProduct`]s.
+    pub fn fill_wishlist_metadata(&self, products: &[CatalogProduct]) {
+        let snapshot = self.with_deals_wishlist(|f| {
+            let mut changed = false;
+            for entry in f.entries.values_mut() {
+                let needs_title = entry.title.trim().is_empty();
+                let needs_img = entry.image_url.is_none();
+                if !needs_title && !needs_img {
+                    continue;
+                }
+                if let Some(p) = products
+                    .iter()
+                    .find(|p| wishlist_matches_product(entry, p, None))
+                {
+                    if needs_title && !p.title.trim().is_empty() {
+                        entry.title = p.title.clone();
+                        changed = true;
+                    }
+                    if needs_img
+                        && let Some(img) = p.cover_horizontal.as_ref().or(p.cover_vertical.as_ref())
+                    {
+                        entry.image_url = Some(img.clone());
+                        changed = true;
+                    }
+                }
+            }
+            changed.then(|| f.clone())
+        });
+        if let Some(snap) = snapshot
+            && let Err(e) = self.save_deals_wishlist_snapshot(snap)
+        {
+            tracing::debug!("saving hydrated wishlist metadata: {e:#}");
+        }
+    }
+
     /// Evaluate saved [`PriceAlert`]s against a freshly loaded deals catalog,
     /// persisting `last_notified_cents` and emitting a notice for new hits.
     pub fn evaluate_deals_alerts(
@@ -488,16 +542,30 @@ impl Backend {
                 tracing::debug!("saving triggered price alerts: {e:#}");
             }
             for hit in &fired {
+                let msg_key = if hit.is_historical_low {
+                    "shell.notice.deals_price_alert_low"
+                } else {
+                    "shell.notice.deals_price_alert_target"
+                };
                 self.bus.emit(Event::Notice(
                     Notice::new(
                         NoticeLevel::Success,
-                        format!("{} — {}", hit.title, hit.current_price),
+                        format!("{} ({})", hit.title, hit.current_price),
                     )
                     .message(if hit.is_historical_low {
                         "Reached a new historical low on your Deals wishlist."
                     } else {
                         "Dropped to your target price alert."
-                    }),
+                    })
+                    .keys(
+                        "shell.notice.deals_price_alert_title",
+                        Some(msg_key),
+                        &[
+                            ("title", &hit.title),
+                            ("price", &hit.current_price),
+                            ("key", &hit.key),
+                        ],
+                    ),
                 ));
             }
         }

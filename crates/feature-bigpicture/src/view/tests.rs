@@ -853,8 +853,8 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
     cx.read(|cx| assert!(view.read(cx).look.editor.is_some()));
     draw(cx);
 
-    // Left / Right never mutate Theme Editor rows; Confirm opens centered Picker.
-    cx.simulate_keystrokes(handle, "down right");
+    // Left / Right never mutate Appearance rows; row 0 is Layout, Confirm opens centered Picker.
+    cx.simulate_keystrokes(handle, "right");
     cx.read(|cx| {
         let look = &view.read(cx).look;
         assert_eq!(look.layout(), HomeLayout::Shelves);
@@ -872,8 +872,9 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
     });
     draw(cx);
 
-    // Pick Hearth (index 2 in curated 4-theme gallery: Irori, Noir, Hearth, Glacier) via Picker.
-    cx.dispatch_action(handle, gamepad::Up); // Theme row
+    // Pick Hearth (index 2 in 4-scheme gallery: Follow app, Noir, Hearth, Glacier) via Picker.
+    // Switching colour scheme must NOT change Layout.
+    cx.dispatch_action(handle, gamepad::Down); // Colour scheme row
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.dispatch_action(handle, gamepad::Down); // Noir
     cx.dispatch_action(handle, gamepad::Down); // Hearth
@@ -881,10 +882,9 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
     cx.read(|cx| {
         let look = &view.read(cx).look;
         assert_eq!(look.theme().name, "Hearth");
-        assert_eq!(look.layout(), HomeLayout::Shelves);
+        assert_eq!(look.layout(), HomeLayout::Wall);
     });
     // Pick a new accent color via centered Picker.
-    cx.dispatch_action(handle, gamepad::Down); // Layout
     cx.dispatch_action(handle, gamepad::Down); // Accent
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.dispatch_action(handle, gamepad::Down); // first hue swatch
@@ -908,51 +908,94 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
     });
     draw(cx);
 
-    // Closing keeps the change as the user's own copy, and uses it.
+    // Open Home shelves sub-picker (5 primary shelves) and toggle Favourites without closing picker.
+    cx.dispatch_action(handle, gamepad::Down); // Background
+    cx.dispatch_action(handle, gamepad::Down); // Home shelves
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::Picker)));
+    cx.dispatch_action(handle, gamepad::Down); // Favourites (index 1 of PRIMARY)
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.read(|cx| {
+        assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
+        assert!(
+            view.read(cx)
+                .look
+                .theme()
+                .shelves
+                .contains(&crate::theme::ShelfKind::Favourites)
+        );
+    });
+    cx.simulate_keystrokes(handle, "escape"); // close Home shelves picker
+    cx.read(|cx| assert!(view.read(cx).overlay.is_none()));
+    draw(cx);
+
+    // Closing saves directly to UiPrefs without creating any `*-mine*` file on disk.
     cx.simulate_keystrokes(handle, "escape");
-    let copy = ThemeRef::User("hearth-mine".into());
     cx.read(|cx| {
         let look = &view.read(cx).look;
         assert!(look.editor.is_none());
-        assert_eq!(look.active, copy);
-        assert_eq!(look.theme.name, "Hearth (mine)");
+        assert_eq!(look.active, ThemeRef::BuiltIn("hearth".into()));
+        assert_eq!(look.layout, HomeLayout::Wall);
+        assert!(look.accent.is_some());
     });
     wait_for(cx, |cx| {
-        models(cx).settings.read(cx).app.ui.big_picture_theme == "user:hearth-mine"
+        let ui = &models(cx).settings.read(cx).app.ui;
+        ui.big_picture_theme == "builtin:hearth"
+            && ui.big_picture_layout == "wall"
+            && !ui.big_picture_accent.is_empty()
+            && ui
+                .big_picture_shelves
+                .as_ref()
+                .is_some_and(|s| s.iter().any(|id| id == "favourites"))
     });
-    let file = store::themes_dir().join("hearth-mine.irori-theme.json");
-    wait_for(cx, |_| file.is_file());
+    let legacy_file = store::themes_dir().join("hearth-mine.irori-theme.json");
+    assert!(
+        !legacy_file.exists(),
+        "must never auto-clone *-mine* theme files"
+    );
     draw(cx);
 
-    // Deleting it asks first, then goes back to Irori's own theme.
+    // Re-opening Appearance and choosing Reset to defaults restores Irori's defaults.
     cx.simulate_keystrokes(handle, "m");
     for _ in 0..themes_ix {
         cx.dispatch_action(handle, gamepad::Down);
     }
     cx.dispatch_action(handle, gamepad::Confirm);
-    for _ in 0..30 {
+    for _ in 0..10 {
         cx.simulate_keystrokes(handle, "down");
     }
-    cx.simulate_keystrokes(handle, "enter");
+    cx.simulate_keystrokes(handle, "enter"); // Reset to defaults
     cx.read(|cx| {
-        assert_eq!(
-            view.read(cx).overlay,
-            Some(Overlay::DeleteTheme {
-                id: "hearth-mine".into(),
-                choice: 0
-            })
-        );
-    });
-    draw(cx);
-    cx.simulate_keystrokes(handle, "right enter");
-    wait_for(cx, |_| !file.exists());
-    cx.read(|cx| {
-        let look = &view.read(cx).look;
-        assert!(look.user.is_empty());
-        assert_eq!(look.active.setting(), "");
+        let editor = view.read(cx).look.editor.as_ref().unwrap();
+        assert_eq!(editor.source, ThemeRef::BuiltIn("irori".into()));
+        assert_eq!(editor.layout, HomeLayout::default());
+        assert!(editor.accent_override.is_none());
+        assert!(editor.backdrop_override.is_none());
+        assert!(editor.shelves_override.is_none());
     });
     cx.simulate_keystrokes(handle, "escape");
     cx.read(|cx| assert!(view.read(cx).look.editor.is_none()));
+    wait_for(cx, |cx| {
+        let ui = &models(cx).settings.read(cx).app.ui;
+        ui.big_picture_theme.is_empty()
+            && ui.big_picture_accent.is_empty()
+            && ui.big_picture_shelves.is_none()
+    });
+
+    // Bottom hint bar must not duplicate LB/RB tab switcher shown in the top bar.
+    cx.read(|cx| {
+        let hints = view.read(cx).hints(cx);
+        assert!(
+            !hints.iter().any(|(inputs, _)| {
+                inputs
+                    == &[
+                        gamepad::GamepadInput::PrevPage,
+                        gamepad::GamepadInput::NextPage,
+                    ]
+            }),
+            "footer hints should not duplicate header LB/RB tab switcher"
+        );
+    });
 }
 
 #[gpui_kit::test]

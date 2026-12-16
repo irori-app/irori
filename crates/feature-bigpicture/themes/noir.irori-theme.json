@@ -3,15 +3,13 @@
   "version": 1,
   "name": "Noir",
   "author": "Irori",
-  "layout": "cinema",
   "colors": {
-    "background": "#050505",
+    "background": "#000000",
     "foreground": "#f2f0eb",
     "accent": "#e3b65b",
-    "surface": "#141414"
+    "surface": "#111111"
   },
   "font": "irori",
   "background": { "kind": "art" },
-  "covers": { "shape": "portrait", "size": "medium", "corners": "rounded" },
-  "shelves": ["installed", "favourites", "continue_playing"]
+  "covers": { "shape": "portrait", "size": "medium", "corners": "rounded" }
 }

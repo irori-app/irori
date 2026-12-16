@@ -259,6 +259,35 @@ fn ids_are_safe_file_names() {
 }
 
 #[test]
+fn legacy_mine_themes_are_filtered_out_while_external_themes_remain() {
+    for legacy in ["irori-mine", "irori-mine-2", "hearth-mine-10", "noir-mine"] {
+        assert!(store::is_legacy_mine_id(legacy), "{legacy}");
+        assert_eq!(
+            store::ThemeRef::parse(&format!("user:{legacy}")),
+            store::ThemeRef::BuiltIn(gallery::DEFAULT_ID.into())
+        );
+    }
+    for external in ["sunset", "minecraft", "my-custom-theme", "mine"] {
+        assert!(!store::is_legacy_mine_id(external), "{external}");
+        assert_eq!(
+            store::ThemeRef::parse(&format!("user:{external}")),
+            store::ThemeRef::User(external.into())
+        );
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let base = Theme::default();
+    store::save(dir.path(), "irori-mine", &base).unwrap();
+    store::save(dir.path(), "irori-mine-2", &base).unwrap();
+    let mut external = base.clone();
+    external.name = "Custom External".into();
+    store::save(dir.path(), "custom-external", &external).unwrap();
+
+    let loaded = store::load(dir.path());
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(loaded[0].id, "custom-external");
+}
+
+#[test]
 fn theme_settings_never_point_outside_the_folder() {
     assert_eq!(ThemeRef::parse("user:moss"), ThemeRef::User("moss".into()));
     assert_eq!(

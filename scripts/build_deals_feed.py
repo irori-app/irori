@@ -360,12 +360,21 @@ def map_giveaway_store(title: str, url: str) -> str | None:
     return None
 
 
+DLC_GIVEAWAY_RE = re.compile(
+    r"\b(dlc|costume pack|starter pack|skin pack|character pack|weapon pack|"
+    r"booster pack|item pack|cosmetic pack|add-?on|soundtrack|season pass|"
+    r"in-game|expansion pack)\b",
+    re.IGNORECASE,
+)
+
+
 def filter_active_giveaways(
     raw_items: list[dict[str, Any]],
     now: datetime,
     image_resolver: Any | None = None,
+    steam_types: dict[str, int] | None = None,
 ) -> list[dict[str, Any]]:
-    """Keep only PC giveaways claimable right now (zero upcoming/expired/mobile entries)."""
+    """Keep only PC base-game giveaways claimable right now (zero DLC/upcoming/expired/mobile)."""
     out: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
     for item in raw_items:
@@ -379,6 +388,7 @@ def filter_active_giveaways(
             "coming soon" in raw_title.lower()
             or "mystery game" in raw_title.lower()
             or MOBILE_GIVEAWAY_RE.search(raw_title)
+            or DLC_GIVEAWAY_RE.search(raw_title)
         ):
             continue
         expiry = parse_iso_timestamp(item.get("expiry"))
@@ -390,12 +400,16 @@ def filter_active_giveaways(
         store = map_giveaway_store(raw_title, url)
         if store is None:
             continue
+        steam_id = extract_steam_app_id_from_url(url)
+        if steam_id and steam_types is not None:
+            item_type = steam_types.get(steam_id)
+            if item_type is not None and item_type != 0:
+                continue
         title = clean_giveaway_title(raw_title)
         dedupe_key = (store, alnum_key(title))
         if dedupe_key in seen:
             continue
         seen.add(dedupe_key)
-        steam_id = extract_steam_app_id_from_url(url)
         image_url: str | None = (
             f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{steam_id}/header.jpg"
             if steam_id
@@ -458,7 +472,7 @@ def normalize_bundles(raw_items: list[dict[str, Any]], now: datetime) -> list[di
                 "min_price_cents": min_cents,
                 "currency": currency,
                 "ends_at": item.get("expiry"),
-                "games": games[:16],
+                "games": games,
                 "total_games": len(games),
             }
         )
@@ -588,6 +602,39 @@ class ItadClient:
         return fallback_img
 
 
+def fetch_steam_item_types(app_ids: list[str], timeout: float = 15.0) -> dict[str, int]:
+    """Batch-fetch Steam `type` (`0` = base game, `4` = DLC, etc.) via IStoreBrowseService."""
+    unique = sorted({aid for aid in app_ids if aid.isdigit()})
+    out: dict[str, int] = {}
+    for i in range(0, len(unique), 100):
+        chunk = unique[i : i + 100]
+        payload = json.dumps(
+            {
+                "ids": [{"appid": int(aid)} for aid in chunk],
+                "context": {"language": "english", "country_code": "US"},
+                "data_request": {},
+            },
+            separators=(",", ":"),
+        )
+        url = f"{STEAM_BROWSE_URL}?{urlencode({'input_json': payload})}"
+        req = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+        try:
+            with urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
+            print(f"warning: Steam batch item-type lookup failed: {exc}", file=sys.stderr)
+            continue
+        items = (data.get("response") or {}).get("store_items") or []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            aid = item.get("appid")
+            item_type = item.get("type")
+            if isinstance(aid, int) and isinstance(item_type, int):
+                out[str(aid)] = item_type
+    return out
+
+
 def fetch_steam_reviews(app_ids: list[str], timeout: float = 15.0) -> dict[str, tuple[int, int]]:
     """Batch-fetch Steam `(percent_positive, review_count)` (up to 100 AppIDs/request)."""
     unique = sorted({aid for aid in app_ids if aid.isdigit()})
@@ -604,11 +651,22 @@ def fetch_steam_reviews(app_ids: list[str], timeout: float = 15.0) -> dict[str, 
         )
         url = f"{STEAM_BROWSE_URL}?{urlencode({'input_json': payload})}"
         req = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
-        try:
-            with urlopen(req, timeout=timeout) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-        except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
-            print(f"warning: Steam batch review lookup failed: {exc}", file=sys.stderr)
+        data = None
+        for attempt in range(2):
+            try:
+                with urlopen(req, timeout=timeout) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                break
+            except HTTPError as exc:
+                if exc.code in (502, 503, 504) and attempt == 0:
+                    time.sleep(1.5)
+                    continue
+                print(f"warning: Steam batch review lookup failed: {exc}", file=sys.stderr)
+                break
+            except (URLError, TimeoutError, json.JSONDecodeError) as exc:
+                print(f"warning: Steam batch review lookup failed: {exc}", file=sys.stderr)
+                break
+        if data is None:
             continue
         items = (data.get("response") or {}).get("store_items") or []
         for item in items:
@@ -943,10 +1001,20 @@ def main(argv: list[str] | None = None) -> int:
                 img_cache[k] = client.search_game_image(title)
             return img_cache[k]
 
+        raw_giveaways = client.fetch_giveaways()
+        ga_steam_ids = [
+            aid
+            for item in raw_giveaways
+            if isinstance(item, dict)
+            for aid in [extract_steam_app_id_from_url(str(item.get("url") or ""))]
+            if aid
+        ]
+        steam_types = fetch_steam_item_types(ga_steam_ids) if ga_steam_ids else {}
         giveaways = filter_active_giveaways(
-            client.fetch_giveaways(),
+            raw_giveaways,
             now,
             image_resolver=resolve_art,
+            steam_types=steam_types,
         )
         write_json_atomic(
             args.output / "giveaways.v1.json",

@@ -24,7 +24,7 @@ use irori_ui::components::{art_img, strongest_legible_weight};
 use irori_ui::motion::STANDARD;
 use irori_ui::style::{art_tint, reduce_motion};
 
-use super::{BigPictureView, Colors, PageView};
+use super::{BigPictureView, Colors, PageView, Tab};
 use crate::theme::Background;
 
 /// Width in physical pixels of the stand-in shown until the blurred copy is
@@ -83,6 +83,47 @@ fn layer(game: Option<&GameInfo>, c: Colors, cx: &mut App) -> gpui_kit::Div {
                 linear_color_stop(tint.opacity(0.28), 0.),
                 linear_color_stop(tint.opacity(0.), 0.7),
             )))
+        })
+}
+
+/// Crisp full-bleed hero artwork for Home layouts, falling back to the
+/// blurred ambient copy while the full image decodes.
+fn home_crisp_layer(
+    game: Option<&GameInfo>,
+    width_px: u32,
+    image_cache: &gpui_kit::Entity<irori_ui::art::LruImageCache>,
+    c: Colors,
+    cx: &mut App,
+) -> gpui_kit::Div {
+    let url = game.and_then(|g| g.hero_art().map(str::to_owned));
+    let crisp = url.as_deref().and_then(|u| art_img(u, width_px, false, cx));
+    let fallback = crisp.is_none().then(|| {
+        url.as_deref()
+            .and_then(|u| irori_ui::art::ambient(u, cx))
+            .map(|a| gpui_kit::img(a.backdrop))
+    });
+    div()
+        .absolute()
+        .inset_0()
+        .size_full()
+        .bg(c.background)
+        .when_some(crisp, |d, img| {
+            d.child(
+                img.image_cache(image_cache)
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .object_fit(ObjectFit::Cover),
+            )
+        })
+        .when_some(fallback.flatten(), |d, img| {
+            d.child(
+                img.absolute()
+                    .inset_0()
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+                    .opacity(0.8),
+            )
         })
 }
 
@@ -186,9 +227,15 @@ impl BigPictureView {
     ) -> AnyElement {
         let veiled = |d: gpui_kit::Div| {
             d
-                // Legibility: a light veil overall, deep shade along the
-                // bottom (shelves and hints) and the left (titles and lists).
+                // Legibility: a light veil overall, soft top edge vignette for
+                // the transparent header, deep shade along the bottom (shelves
+                // and hints) and the left (titles and lists).
                 .child(div().absolute().inset_0().bg(c.background.opacity(VEIL)))
+                .child(div().absolute().inset_0().bg(linear_gradient(
+                    180.,
+                    linear_color_stop(c.background.opacity(0.55), 0.),
+                    linear_color_stop(c.background.opacity(0.), 0.22),
+                )))
                 .child(div().absolute().inset_0().bg(linear_gradient(
                     180.,
                     linear_color_stop(c.background.opacity(0.), 0.3),
@@ -243,6 +290,63 @@ impl BigPictureView {
                 .into_any_element();
         }
         let animate = !reduce_motion(cx) && self.hero_gen > 0;
+        if self.tab == Tab::Home {
+            let width_px = (f32::from(window.viewport_size().width) * window.scale_factor())
+                .round()
+                .clamp(640.0, 3840.0) as u32;
+            let current =
+                home_crisp_layer(self.hero.as_deref(), width_px, &self.image_cache, c, cx);
+            let current: AnyElement = if animate {
+                current
+                    .with_animation(
+                        ElementId::NamedInteger("bp-hero".into(), self.hero_gen),
+                        Animation::new(STANDARD * 2).with_easing(gpui_kit::ease_in_out),
+                        |el, t| el.opacity(t),
+                    )
+                    .into_any_element()
+            } else {
+                current.into_any_element()
+            };
+            let reduce_t = irori_ui::theme::reduce_transparency(cx);
+            return div()
+                .absolute()
+                .inset_0()
+                .size_full()
+                .when(animate, |d| {
+                    d.when_some(self.hero_prev.as_deref(), |d, prev| {
+                        d.child(home_crisp_layer(
+                            Some(prev),
+                            width_px,
+                            &self.image_cache,
+                            c,
+                            cx,
+                        ))
+                    })
+                })
+                .child(current)
+                .when(reduce_t, |d| {
+                    d.child(div().absolute().inset_0().bg(c.background.opacity(0.45)))
+                })
+                // Soft top edge vignette for transparent header legibility.
+                .child(div().absolute().inset_0().bg(linear_gradient(
+                    180.,
+                    linear_color_stop(c.background.opacity(0.76), 0.),
+                    linear_color_stop(c.background.opacity(0.), 0.24),
+                )))
+                // Smooth bottom edge vignette behind shelves and transparent footer.
+                .child(div().absolute().inset_0().bg(linear_gradient(
+                    0.,
+                    linear_color_stop(c.background.opacity(0.92), 0.),
+                    linear_color_stop(c.background.opacity(0.), 0.36),
+                )))
+                // Gentle left-side vignette for titles and Compact list readability.
+                .child(div().absolute().inset_0().bg(linear_gradient(
+                    90.,
+                    linear_color_stop(c.background.opacity(0.62), 0.),
+                    linear_color_stop(c.background.opacity(0.), 0.45),
+                )))
+                .into_any_element();
+        }
         let current = layer(self.hero.as_deref(), c, cx);
         let current: AnyElement = if animate {
             current

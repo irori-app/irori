@@ -111,7 +111,10 @@ impl LibraryView {
         if self.has_separate_header_band() {
             bands.push(Band::Header);
         }
-        if self.frame.toolbar_in_list && self.frame.top.is_some() {
+        if self.frame.toolbar_in_list
+            && self.frame.top.is_some()
+            && !self.ui_prefs.library_top_collapsed
+        {
             bands.push(Band::TopRow);
         }
         if self.ui_prefs.library_quick_controls {
@@ -240,12 +243,13 @@ impl LibraryView {
         }
         let saved = views::saved_views(cx).read(cx).views().clone();
         let user = models(cx).library.read(cx).user.clone();
-        let smart_ids = views::smart_collection_ids(&user);
+        let col_tabs = views::all_collection_tabs(&user);
         let tabs: Vec<TabKey> = saved
-            .visible_tabs(&smart_ids)
+            .visible_tabs_all(&col_tabs)
             .into_iter()
             .filter(|tab| match tab {
                 TabKey::Collection(id) => user.smart_categories.contains_key(id),
+                TabKey::ManualCollection(name) => user.categories.contains_key(name),
                 TabKey::View(_) => false,
                 _ => true,
             })
@@ -254,7 +258,8 @@ impl LibraryView {
             return;
         }
         let filter = self.filters.read(cx).filter().clone();
-        let active = chips::active_tab_for(&filter, self.active_tab.as_ref(), &smart_ids);
+        let active =
+            chips::active_tab_for_collections(&filter, self.active_tab.as_ref(), &col_tabs);
         let idx = active
             .as_ref()
             .and_then(|c| tabs.iter().position(|t| t == c))

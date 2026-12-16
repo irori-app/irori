@@ -255,7 +255,9 @@ impl BigPictureView {
             }
             PickerKind::EditorChoice { row } => {
                 self.editor_apply_choice(row, ix, cx);
-                self.close_picker(cx);
+                if row != EditorRow::HomeShelves {
+                    self.close_picker(cx);
+                }
             }
             PickerKind::InstallChoice { row } => {
                 self.apply_install_choice(row, ix, cx);

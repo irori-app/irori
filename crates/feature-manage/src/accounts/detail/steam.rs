@@ -505,18 +505,15 @@ impl AccountsView {
                             )),
                     )
                     .child(
-                        Button::new("steam-collections-import")
-                            .debug_selector(|| "steam-collections-import".into())
-                            .xsmall()
-                            .outline()
-                            .rounded_full()
-                            .icon(IconName::Download)
-                            .label(t("manage.steam_collections.import_now"))
-                            .loading(importing_collections)
-                            .disabled(importing_collections || !collections_info.steam_found)
-                            .on_click(|_, window, cx| {
-                                crate::steam_library::import_steam_collections(window, cx);
-                            }),
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .children(crate::steam_collections_popover::render_remove_popover(cx))
+                            .child(crate::steam_collections_popover::render_import_popover(
+                                &collections_info,
+                                importing_collections,
+                                cx,
+                            )),
                     ),
             )
             .child(

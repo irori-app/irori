@@ -19,10 +19,56 @@ use crate::popovers::{popover_trigger_pill, sort_popover_row};
 
 use super::*;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum DealsScopeTab {
+    #[default]
+    Sales,
+    Free,
+    Wishlist,
+    Bundles,
+}
+
+impl DealsScopeTab {
+    pub(crate) fn is_deal_tab(self) -> bool {
+        matches!(self, DealsScopeTab::Sales | DealsScopeTab::Wishlist)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum DealSort {
+    #[default]
+    Featured,
+    Discount,
+    LowestPrice,
+    HighestPrice,
+    TopRated,
+}
+
+impl DealSort {
+    pub(super) fn id(self) -> &'static str {
+        match self {
+            DealSort::Discount => "discount",
+            DealSort::Featured => "featured",
+            DealSort::LowestPrice => "lowest_price",
+            DealSort::HighestPrice => "highest_price",
+            DealSort::TopRated => "top_rated",
+        }
+    }
+
+    pub(super) fn label(self) -> SharedString {
+        match self {
+            DealSort::Discount => t("manage.deals.sort.discount"),
+            DealSort::Featured => t("manage.deals.sort.featured"),
+            DealSort::LowestPrice => t("manage.deals.sort.lowest_price"),
+            DealSort::HighestPrice => t("manage.deals.sort.highest_price"),
+            DealSort::TopRated => t("manage.deals.sort.top_rated"),
+        }
+    }
+}
+
 impl DealsSection {
     pub(super) fn render_scope_tabs(
         &self,
-        lows_count: usize,
         free_count: usize,
         wishlist_count: usize,
         bundles_count: usize,
@@ -43,20 +89,12 @@ impl DealsSection {
 
         let tabs = [
             (
-                DealsScopeTab::Featured,
-                IconName::Flame,
+                DealsScopeTab::Sales,
+                IconName::Tag,
                 primary,
-                t("manage.deals.tab.featured"),
+                t("manage.deals.tab.sales"),
                 None,
-                "deals-tab-featured",
-            ),
-            (
-                DealsScopeTab::HistoricalLows,
-                IconName::TrendingDown,
-                warning,
-                t("manage.deals.tab.lows"),
-                (lows_count > 0).then_some(lows_count),
-                "deals-tab-lows",
+                "deals-tab-sales",
             ),
             (
                 DealsScopeTab::Free,
@@ -254,6 +292,18 @@ impl DealsSection {
                     .child(Icon::new(IconName::Close).xsmall())
                     .on_click(cx.listener(|this, _, w, cx| {
                         this.set_max_price_step(0, w, cx);
+                    }))
+                    .into_any_element(),
+            );
+        }
+        if self.historical_lows_only {
+            chips.push(
+                tonal_pill_surface("deals-chip-lows", true, primary, cx)
+                    .child(t("manage.deals.filter.historical_lows"))
+                    .child(Icon::new(IconName::Close).xsmall())
+                    .on_click(cx.listener(|this, _, w, cx| {
+                        this.historical_lows_only = false;
+                        this.apply_filter_change(w, cx);
                     }))
                     .into_any_element(),
             );

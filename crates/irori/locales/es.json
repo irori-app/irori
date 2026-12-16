@@ -388,5 +388,8 @@
   "shell.notice.steam_collections_message": "Se añadieron {favourites} favoritos y se actualizaron {collections} colecciones.",
   "shell.notice.steam_collections_title": "Importado desde Steam",
   "shell.palette.import_steam_collections": "Importar favoritos y colecciones de Steam",
-  "shell.palette.import_steam_collections_keywords": "steam favoritos favorites colecciones categorías importar sincronizar"
+  "shell.palette.import_steam_collections_keywords": "steam favoritos favorites colecciones categorías importar sincronizar",
+  "shell.notice.deals_price_alert_low": "Alcanzó un nuevo mínimo histórico en tu lista de deseos de ofertas.",
+  "shell.notice.deals_price_alert_target": "Bajó hasta tu precio objetivo.",
+  "shell.notice.deals_price_alert_title": "{title} ({price})"
 }

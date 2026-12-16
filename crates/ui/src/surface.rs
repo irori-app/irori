@@ -232,13 +232,21 @@ pub fn glass_panel(radius: Pixels, cx: &App) -> Div {
                 .top_0()
                 .left_0()
                 .size_full()
+                .rounded(radius)
                 .object_fit(ObjectFit::Cover)
                 .opacity(art_opacity);
             if let Some(cache) = backdrop_cache {
                 image = image.image_cache(&cache);
             }
-            el.child(image)
-                .child(div().absolute().top_0().left_0().size_full().bg(fill))
+            el.child(image).child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .rounded(radius)
+                    .bg(fill),
+            )
         })
         .child(
             div()

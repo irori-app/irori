@@ -388,5 +388,8 @@
   "shell.notice.steam_collections_message": "Přidáno oblíbených: {favourites}, aktualizováno kolekcí: {collections}.",
   "shell.notice.steam_collections_title": "Importováno ze služby Steam",
   "shell.palette.import_steam_collections": "Importovat oblíbené a kolekce ze služby Steam",
-  "shell.palette.import_steam_collections_keywords": "steam oblíbené favorites kolekce kategorie importovat synchronizovat"
+  "shell.palette.import_steam_collections_keywords": "steam oblíbené favorites kolekce kategorie importovat synchronizovat",
+  "shell.notice.deals_price_alert_low": "Dosáhlo nového historického minima ve vašem seznamu přání nabídek.",
+  "shell.notice.deals_price_alert_target": "Kleslo na vaši cílovou cenu.",
+  "shell.notice.deals_price_alert_title": "{title} ({price})"
 }

@@ -495,7 +495,7 @@
   "ui.lutris.reason.unknown_core": "Irori doesn’t know the RetroArch core “{core}”.",
   "ui.lutris.reason.unknown_runner": "Irori can’t play games of the Lutris runner “{runner}”.",
   "ui.lutris.summary.close": "Done",
-  "ui.lutris.summary.data": "Favourites: {favourites} · Category entries: {categories} · Games with playtime: {playtime}",
+  "ui.lutris.summary.data": "Favorites: {favourites} · Category entries: {categories} · Games with playtime: {playtime}",
   "ui.lutris.summary.games": "{found} games in Lutris: {imported} added to Irori, {matched} already here.",
   "ui.lutris.summary.log_in": "Log in to {store} in Irori; its games come with your account.",
   "ui.lutris.summary.skipped": "Not imported",

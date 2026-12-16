@@ -67,6 +67,8 @@ struct Click {
     logs: Option<Route>,
     /// The saved screenshot or clip Open and Show in folder are about.
     file: Option<PathBuf>,
+    /// Open `Stores > Deals > Wishlist` when clicked (Deals price alert).
+    deals_wishlist: bool,
 }
 
 /// A notification posted, and where its clicks lead.
@@ -167,7 +169,11 @@ fn respond(button: Option<Button>, click: Click, cx: &mut App) {
         game,
         logs,
         file,
+        deals_wishlist,
     } = click;
+    if deals_wishlist {
+        crate::deals_steam_hooks::open_deals_wishlist(cx);
+    }
     match (button, game) {
         (Some(Button::Play), Some(id)) if can_act(cx) => play(id, cx),
         (Some(Button::GamePage), Some(id)) => open(Some(Route::Game(id)), cx),
@@ -232,9 +238,17 @@ fn in_background(cx: &App) -> bool {
     cx.active_window().is_none()
 }
 
+/// True when `notice` is a Deals wishlist price alert.
+pub fn is_deals_price_alert(notice: &Notice) -> bool {
+    notice.title_key == Some("shell.notice.deals_price_alert_title")
+}
+
 /// The page a click on `notice` opens: its game, or Stores for a notice
-/// about a store account.
+/// about a store account or Deals price alert.
 pub fn notice_route(notice: &Notice) -> Option<Route> {
+    if is_deals_price_alert(notice) {
+        return Some(Route::Stores);
+    }
     match (&notice.game, notice.account) {
         (Some(id), _) => Some(Route::Game(id.clone())),
         (None, Some(_)) => Some(Route::Stores),
@@ -370,6 +384,7 @@ pub(crate) fn notice(notice: &Notice, cx: &mut App) {
             logs: look::is_failed_download(notice)
                 .then(|| Route::Settings(SharedString::from("logs"))),
             file,
+            deals_wishlist: is_deals_price_alert(notice),
         },
         buttons: look::buttons(notice, can_act(cx)),
         category: look::category(notice),
@@ -437,6 +452,7 @@ pub(crate) fn failed_start(id: &GameId, title: &str, cx: &mut App) {
                 game: Some(id.clone()),
                 logs: Some(game_log_route(id)),
                 file: None,
+                deals_wishlist: false,
             },
             buttons: vec![Button::ViewLogs],
             category: None,

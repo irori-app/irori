@@ -220,10 +220,13 @@ impl LibraryView {
         let (active_tab, initial_prefs) = {
             let saved = saved_views.read(cx).views();
             let user = &m.library.read(cx).user;
-            let smart_ids = crate::views::smart_collection_ids(user);
+            let col_tabs = crate::views::all_collection_tabs(user);
             let initial_filter = filters.read(cx).filter();
-            let tab =
-                crate::chips::active_tab_for(initial_filter, saved.active_tab.as_ref(), &smart_ids);
+            let tab = crate::chips::active_tab_for_collections(
+                initial_filter,
+                saved.active_tab.as_ref(),
+                &col_tabs,
+            );
             let prefs = tab
                 .as_ref()
                 .and_then(|k| saved.prefs_for(k))
@@ -785,9 +788,9 @@ impl LibraryView {
             .users
             .get(&Runner::Gog)
             .is_some_and(Option::is_some);
-        let smart_ids = crate::views::smart_collection_ids(&user);
+        let col_tabs = crate::views::all_collection_tabs(&user);
         let active_tab =
-            crate::chips::active_tab_for(&filter, self.active_tab.as_ref(), &smart_ids);
+            crate::chips::active_tab_for_collections(&filter, self.active_tab.as_ref(), &col_tabs);
         let extra_chips = crate::chips::active_filter_chips(&filter, active_tab.as_ref(), &user);
         let has_query = !filter.query.trim().is_empty();
         // Never repeat the count already displayed on the active collection tab.
@@ -812,6 +815,9 @@ impl LibraryView {
                     .preset(crate::chips::PresetChip::Emulated),
                 Some(crate::views::TabKey::Collection(id)) => {
                     Some(self.frame.chip_counts.collection(id))
+                }
+                Some(crate::views::TabKey::ManualCollection(name)) => {
+                    Some(self.frame.chip_counts.manual_collection(name))
                 }
                 _ => None,
             }

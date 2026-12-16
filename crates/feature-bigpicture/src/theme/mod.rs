@@ -183,6 +183,7 @@ impl Picture {
         })
     }
 
+    #[cfg(test)]
     fn mime(&self) -> &'static str {
         match self.image.format {
             ImageFormat::Jpeg => "image/jpeg",
@@ -192,6 +193,7 @@ impl Picture {
     }
 
     /// The picture as a `data:` address.
+    #[cfg(test)]
     fn data_url(&self) -> String {
         format!(
             "data:{};base64,{}",
@@ -407,9 +409,22 @@ impl ShelfKind {
         ShelfKind::Stores,
     ];
 
+    /// Primary shelves shown in the Appearance -> Home shelves checklist.
+    pub(crate) const PRIMARY: [ShelfKind; 5] = [
+        ShelfKind::ContinuePlaying,
+        ShelfKind::Favourites,
+        ShelfKind::Installed,
+        ShelfKind::RecentlyAdded,
+        ShelfKind::Systems,
+    ];
+
     /// Home's default built-in shelves unless a theme says otherwise:
     /// `Installed` followed by the user's own collections (no `Continue playing`).
     pub(crate) const DEFAULT: [ShelfKind; 1] = [ShelfKind::Installed];
+
+    pub(crate) fn from_id(id: &str) -> Option<ShelfKind> {
+        by_id(&ShelfKind::ALL, id, ShelfKind::id)
+    }
 
     pub(crate) fn id(self) -> &'static str {
         match self {
@@ -734,6 +749,7 @@ impl Theme {
     }
 
     /// The theme as a file, in the newest version.
+    #[cfg(test)]
     pub(crate) fn to_json(&self) -> String {
         let file = ThemeFile {
             format: FORMAT.into(),

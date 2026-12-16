@@ -70,6 +70,7 @@ fn tab_row_key(key: &TabKey) -> String {
         TabKey::RecentlyAdded => "recently-added".into(),
         TabKey::View(id) => format!("view-{id}"),
         TabKey::Collection(id) => format!("col-{id}"),
+        TabKey::ManualCollection(name) => format!("manual-{name}"),
     }
 }
 
@@ -137,8 +138,8 @@ impl LibraryView {
                 let saved_model = views::saved_views(cx);
                 let saved = saved_model.read(cx).views().clone();
                 let user = models(cx).library.read(cx).user.clone();
-                let smart_ids = views::smart_collection_ids(&user);
-                let resolved = saved.resolved_tabs(&smart_ids);
+                let col_tabs = views::all_collection_tabs(&user);
+                let resolved = saved.resolved_tabs_all(&col_tabs);
                 let total = resolved.len();
 
                 let theme = cx.theme();
@@ -223,6 +224,23 @@ impl LibraryView {
                                     cat.look.pinned,
                                 )
                             }
+                            TabKey::ManualCollection(name) => {
+                                if !user.categories.contains_key(name) {
+                                    return None;
+                                }
+                                let cat_ref = irori_services::CategoryRef::Manual(name.clone());
+                                let look = user.category_look(&cat_ref);
+                                let tint = irori_ui::categories::colour(look.colour.as_deref(), cx);
+                                let icon =
+                                    irori_ui::categories::icon_for(&cat_ref, look.icon.as_deref());
+                                (
+                                    icon,
+                                    tint,
+                                    name.clone().into(),
+                                    Some(counts.manual_collection(name)),
+                                    look.pinned,
+                                )
+                            }
                             TabKey::View(_) => return None,
                         };
 
@@ -233,16 +251,16 @@ impl LibraryView {
                             label: label.clone(),
                         };
                         let drop_target = key.clone();
-                        let drop_smart = smart_ids.clone();
+                        let drop_cols = col_tabs.clone();
 
                         let more_slot: Option<AnyElement> = if let TabKey::Collection(id) = key {
                             let pin_id = id.clone();
                             let edit_id = id.clone();
                             let del_id = id.clone();
                             let up_key = key.clone();
-                            let up_smart = smart_ids.clone();
+                            let up_cols = col_tabs.clone();
                             let down_key = key.clone();
-                            let down_smart = smart_ids.clone();
+                            let down_cols = col_tabs.clone();
                             let edit_view = view.clone();
                             let menu_view = view.clone();
                             let menu_slug = row_slug.clone();
@@ -265,9 +283,9 @@ impl LibraryView {
                                             let edit_id = edit_id.clone();
                                             let del_id = del_id.clone();
                                             let up_key = up_key.clone();
-                                            let up_smart = up_smart.clone();
+                                            let up_cols = up_cols.clone();
                                             let down_key = down_key.clone();
-                                            let down_smart = down_smart.clone();
+                                            let down_cols = down_cols.clone();
                                             let edit_view = edit_view.clone();
                                             menu = menu
                                                 .item(
@@ -320,15 +338,15 @@ impl LibraryView {
                                                         ))
                                                         .icon(Icon::new(IconName::ChevronUp))
                                                         .on_click(move |_, _, cx| {
-                                                            let smart = up_smart.clone();
+                                                            let cols = up_cols.clone();
                                                             let k = up_key.clone();
                                                             views::saved_views(cx).update(
                                                                 cx,
                                                                 |m, cx| {
                                                                     m.update(
                                                                         |v| {
-                                                                            v.shift_tab(
-                                                                                &k, -1, &smart,
+                                                                            v.shift_tab_all(
+                                                                                &k, -1, &cols,
                                                                             )
                                                                         },
                                                                         cx,
@@ -345,15 +363,15 @@ impl LibraryView {
                                                         ))
                                                         .icon(Icon::new(IconName::ChevronDown))
                                                         .on_click(move |_, _, cx| {
-                                                            let smart = down_smart.clone();
+                                                            let cols = down_cols.clone();
                                                             let k = down_key.clone();
                                                             views::saved_views(cx).update(
                                                                 cx,
                                                                 |m, cx| {
                                                                     m.update(
                                                                         |v| {
-                                                                            v.shift_tab(
-                                                                                &k, 1, &smart,
+                                                                            v.shift_tab_all(
+                                                                                &k, 1, &cols,
                                                                             )
                                                                         },
                                                                         cx,
@@ -528,9 +546,9 @@ impl LibraryView {
                                 .on_drop(move |d: &DraggedTab, _, cx| {
                                     let from = d.key.clone();
                                     let to = drop_target.clone();
-                                    let smart = drop_smart.clone();
+                                    let cols = drop_cols.clone();
                                     views::saved_views(cx).update(cx, |m, cx| {
-                                        m.update(|v| v.move_tab(&from, &to, &smart), cx)
+                                        m.update(|v| v.move_tab_all(&from, &to, &cols), cx)
                                     });
                                 })
                                 .child(
@@ -575,7 +593,7 @@ impl LibraryView {
                     .filter(|k| saved.is_tab_hidden(k))
                     .cloned()
                     .collect();
-                let show_all_smart = smart_ids.clone();
+                let show_all_cols = col_tabs.clone();
                 let show_all_btn = (!hidden_keys.is_empty()).then(|| {
                     Button::new("edit-tabs-show-all")
                         .xsmall()
@@ -585,12 +603,12 @@ impl LibraryView {
                         .label(t("library.tabs.show_all"))
                         .on_click(move |_, _, cx| {
                             let keys = hidden_keys.clone();
-                            let smart = show_all_smart.clone();
+                            let cols = show_all_cols.clone();
                             views::saved_views(cx).update(cx, |m, cx| {
                                 m.update(
                                     |v| {
                                         for k in &keys {
-                                            v.set_tab_hidden(k, false, &smart);
+                                            v.set_tab_hidden_all(k, false, &cols);
                                         }
                                     },
                                     cx,
@@ -710,5 +728,6 @@ pub(super) fn tab_default_filter(tab: &TabKey) -> crate::ViewFilter {
         TabKey::Emulated => PresetChip::Emulated.filter(),
         TabKey::RecentlyAdded => PresetChip::RecentlyAdded.filter(),
         TabKey::Collection(id) => crate::chips::collection_filter(id),
+        TabKey::ManualCollection(name) => crate::chips::manual_collection_filter(name),
     }
 }

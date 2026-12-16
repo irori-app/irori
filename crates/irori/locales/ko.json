@@ -388,5 +388,8 @@
   "shell.notice.steam_collections_message": "즐겨찾기 {favourites}개를 추가하고 컬렉션 {collections}개를 업데이트했습니다.",
   "shell.notice.steam_collections_title": "Steam에서 가져옴",
   "shell.palette.import_steam_collections": "Steam 즐겨찾기 및 컬렉션 가져오기",
-  "shell.palette.import_steam_collections_keywords": "steam 즐겨찾기 favorites 컬렉션 카테고리 가져오기 동기화"
+  "shell.palette.import_steam_collections_keywords": "steam 즐겨찾기 favorites 컬렉션 카테고리 가져오기 동기화",
+  "shell.notice.deals_price_alert_low": "할인 찜 목록에서 역대 최저가를 달성했습니다.",
+  "shell.notice.deals_price_alert_target": "설정한 목표 가격에 도달했습니다.",
+  "shell.notice.deals_price_alert_title": "{title} ({price})"
 }

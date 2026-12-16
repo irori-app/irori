@@ -388,5 +388,8 @@
   "shell.notice.steam_collections_message": "Lade till {favourites} favoriter och uppdaterade {collections} samlingar.",
   "shell.notice.steam_collections_title": "Importerat från Steam",
   "shell.palette.import_steam_collections": "Importera Steam-favoriter och samlingar",
-  "shell.palette.import_steam_collections_keywords": "steam favoriter favorites samlingar kategorier importera synkronisera"
+  "shell.palette.import_steam_collections_keywords": "steam favoriter favorites samlingar kategorier importera synkronisera",
+  "shell.notice.deals_price_alert_low": "Nådde ett nytt historiskt lägsta pris på din önskelista för erbjudanden.",
+  "shell.notice.deals_price_alert_target": "Sjönk till ditt målpris.",
+  "shell.notice.deals_price_alert_title": "{title} ({price})"
 }

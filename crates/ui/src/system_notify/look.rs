@@ -223,6 +223,14 @@ pub(super) fn tag(n: &Notice) -> Option<String> {
     if is_finished_download(n) {
         return Some("irori-downloads".to_owned());
     }
+    if n.title_key == Some("shell.notice.deals_price_alert_title") {
+        let key = n
+            .args
+            .iter()
+            .find(|(k, _)| *k == "key")
+            .map_or("deal", |(_, v)| v.as_str());
+        return Some(format!("irori-deal-alert-{key}"));
+    }
     let lifecycle = matches!(
         n.title_key,
         Some(

@@ -388,5 +388,8 @@
   "shell.notice.steam_collections_message": "Au fost adăugate {favourites} favorite și actualizate {collections} colecții.",
   "shell.notice.steam_collections_title": "Importat din Steam",
   "shell.palette.import_steam_collections": "Importă favorite și colecții din Steam",
-  "shell.palette.import_steam_collections_keywords": "steam favorite favorites colecții categorii importă sincronizare"
+  "shell.palette.import_steam_collections_keywords": "steam favorite favorites colecții categorii importă sincronizare",
+  "shell.notice.deals_price_alert_low": "A atins un nou minim istoric în lista ta de dorințe pentru oferte.",
+  "shell.notice.deals_price_alert_target": "A scăzut la prețul tău țintă.",
+  "shell.notice.deals_price_alert_title": "{title} ({price})"
 }

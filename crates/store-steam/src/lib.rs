@@ -67,7 +67,7 @@ pub use compat::{
     with_variable as with_launch_variable, without_dll_overrides,
 };
 pub use friends::{FriendLink, FriendState, Friends, SteamFriend};
-pub use hidden::{SteamCollections, SteamCollectionsInfo};
+pub use hidden::{SteamCollectionPreview, SteamCollections, SteamCollectionsInfo};
 use scan::{InstalledApp, LocalArt};
 
 const NOT_MANAGED: &str =

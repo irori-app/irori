@@ -388,5 +388,8 @@
   "shell.notice.steam_collections_message": "お気に入り {favourites} 件を追加し、コレクション {collections} 件を更新しました。",
   "shell.notice.steam_collections_title": "Steam からインポートしました",
   "shell.palette.import_steam_collections": "Steam のお気に入りとコレクションをインポート",
-  "shell.palette.import_steam_collections_keywords": "steam お気に入り favorites コレクション カテゴリ インポート 同期"
+  "shell.palette.import_steam_collections_keywords": "steam お気に入り favorites コレクション カテゴリ インポート 同期",
+  "shell.notice.deals_price_alert_low": "セールのウィッシュリストで過去最安値を更新しました。",
+  "shell.notice.deals_price_alert_target": "設定した目標価格に達しました。",
+  "shell.notice.deals_price_alert_title": "{title} ({price})"
 }

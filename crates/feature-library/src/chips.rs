@@ -16,7 +16,9 @@ use irori_core::{GameId, Runner};
 use irori_services::{CategoryIndex, LibrarySnapshot, LibrarySort, StoreFilter, UserData};
 use irori_ui::i18n::{t, t_args};
 
-use crate::filter::{self, Grouping, HiddenMode, InstallFilter, ReleaseWindow, ViewFilter};
+use crate::filter::{
+    self, CategoryFilter, Grouping, HiddenMode, InstallFilter, ReleaseWindow, ViewFilter,
+};
 use crate::views::TabKey;
 
 /// The built-in preset tabs in the library's top strip.
@@ -93,6 +95,15 @@ pub fn collection_filter(id: &str) -> ViewFilter {
     filter
 }
 
+/// Criteria applied when a manual collection tab is clicked.
+pub fn manual_collection_filter(name: &str) -> ViewFilter {
+    let mut filter = ViewFilter::default();
+    filter
+        .categories
+        .insert(CategoryFilter::Named(name.to_owned()));
+    filter
+}
+
 /// Strip search text, sort, direction and grouping so active-tab matching
 /// compares only the tab's narrowing criteria.
 fn narrowing_only(filter: &ViewFilter) -> ViewFilter {
@@ -113,10 +124,23 @@ fn narrowing_only(filter: &ViewFilter) -> ViewFilter {
 /// Because `All` and `Recently added` both show the un-narrowed library,
 /// `current` disambiguates them once the user customizes sort or grouping on
 /// either tab.
+#[cfg(test)]
 pub fn active_tab_for(
     filter: &ViewFilter,
     current: Option<&TabKey>,
     smart_ids: &[String],
+) -> Option<TabKey> {
+    let tabs: Vec<TabKey> = smart_ids
+        .iter()
+        .map(|id| TabKey::Collection(id.clone()))
+        .collect();
+    active_tab_for_collections(filter, current, &tabs)
+}
+
+pub fn active_tab_for_collections(
+    filter: &ViewFilter,
+    current: Option<&TabKey>,
+    collections: &[TabKey],
 ) -> Option<TabKey> {
     let base = narrowing_only(filter);
     if base == narrowing_only(&PresetChip::Installed.filter()) {
@@ -130,11 +154,18 @@ pub fn active_tab_for(
     if base_no_systems == narrowing_only(&PresetChip::Emulated.filter()) {
         return Some(TabKey::Emulated);
     }
-    if let Some(id) = smart_ids
-        .iter()
-        .find(|id| base == narrowing_only(&collection_filter(id)))
-    {
-        return Some(TabKey::Collection(id.clone()));
+    for tab in collections {
+        match tab {
+            TabKey::Collection(id) if base == narrowing_only(&collection_filter(id)) => {
+                return Some(tab.clone());
+            }
+            TabKey::ManualCollection(name)
+                if base == narrowing_only(&manual_collection_filter(name)) =>
+            {
+                return Some(tab.clone());
+            }
+            _ => {}
+        }
     }
     if base == ViewFilter::default() {
         if current == Some(&TabKey::RecentlyAdded) {
@@ -157,6 +188,7 @@ pub fn active_tab_for(
 pub struct ChipCountMap {
     pub presets: [usize; 4],
     pub collections: HashMap<String, usize>,
+    pub manual_collections: HashMap<String, usize>,
 }
 
 impl ChipCountMap {
@@ -172,6 +204,10 @@ impl ChipCountMap {
 
     pub fn collection(&self, id: &str) -> usize {
         self.collections.get(id).copied().unwrap_or(0)
+    }
+
+    pub fn manual_collection(&self, name: &str) -> usize {
+        self.manual_collections.get(name).copied().unwrap_or(0)
     }
 }
 
@@ -216,9 +252,14 @@ pub fn chip_counts(inputs: &ChipCountInputs<'_>) -> ChipCountMap {
     for id in inputs.smart_ids {
         collection_counts.insert(id.clone(), count(&collection_filter(id)));
     }
+    let mut manual_counts = HashMap::new();
+    for name in inputs.user.categories.keys() {
+        manual_counts.insert(name.clone(), count(&manual_collection_filter(name)));
+    }
     ChipCountMap {
         presets,
         collections: collection_counts,
+        manual_collections: manual_counts,
     }
 }
 
@@ -571,6 +612,12 @@ pub fn active_filter_chips(
             if filter.categories.is_empty()
                 && filter.smart_categories.len() == 1
                 && filter.smart_categories.contains(id)
+    ) || matches!(
+        active_tab,
+        Some(TabKey::ManualCollection(name))
+            if filter.smart_categories.is_empty()
+                && filter.categories.len() == 1
+                && filter.categories.contains(&CategoryFilter::Named(name.clone()))
     );
     if !tab_is_this_collection {
         let heading = filter.category_heading(user);

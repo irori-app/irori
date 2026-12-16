@@ -62,6 +62,8 @@ struct FrameKey {
     toolbar: u32,
     /// Height of the "Continue playing" card row in 1/16 rem units.
     top_card_h: u32,
+    /// Whether the top section is collapsed down to its heading row.
+    top_collapsed: bool,
 }
 
 /// Everything derived for the current frame. Rebuilt only when its inputs
@@ -298,6 +300,7 @@ impl LibraryView {
         let toolbar_in_list = top.is_some() && !games.is_empty();
         let toolbar_height = self.toolbar_height(rem);
 
+        let top_collapsed = self.ui_prefs.library_top_collapsed;
         let key = FrameKey {
             count: games.len(),
             top: top.as_ref().map(|(k, g)| (*k, g.len())),
@@ -317,6 +320,7 @@ impl LibraryView {
                 0
             },
             top_card_h: (top_card_height_rem * 16.0).round() as u32,
+            top_collapsed,
         };
         let had_frame = self.frame.key.is_some();
         if self.frame.key.as_ref() != Some(&key) {
@@ -360,7 +364,13 @@ impl LibraryView {
                     Item::Toolbar => size(width, toolbar_height),
                     _ => size(
                         width,
-                        rem * item_rem(*item, top_kind, top_card_height_rem, &metrics),
+                        rem * item_rem(
+                            *item,
+                            top_kind,
+                            top_card_height_rem,
+                            top_collapsed,
+                            &metrics,
+                        ),
                     ),
                 })
                 .collect();
@@ -671,9 +681,11 @@ pub(super) fn item_rem(
     item: Item,
     top: Option<TopKind>,
     top_card_height_rem: f32,
+    top_collapsed: bool,
     metrics: &GridMetrics,
 ) -> f32 {
     match item {
+        Item::Top if top_collapsed => grid::HEADING_REM,
         Item::Top => {
             // Favourites carry their title below the cover; continue-playing
             // cards carry it on the art.

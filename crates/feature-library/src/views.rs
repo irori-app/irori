@@ -171,6 +171,7 @@ pub enum TabKey {
     RecentlyAdded,
     View(u64),
     Collection(String),
+    ManualCollection(String),
 }
 
 impl TabKey {
@@ -184,6 +185,7 @@ impl TabKey {
             TabKey::RecentlyAdded => "recentlyAdded".into(),
             TabKey::View(id) => format!("view:{id}"),
             TabKey::Collection(id) => format!("collection:{id}"),
+            TabKey::ManualCollection(name) => format!("manual:{name}"),
         }
     }
 }
@@ -768,6 +770,9 @@ pub fn apply_view(id: u64, cx: &mut App) {
     }
     irori_ui::navigate(irori_ui::Route::Library, cx);
 }
+
+mod manual_tabs;
+pub use manual_tabs::all_collection_tabs;
 
 #[cfg(test)]
 mod tests;
