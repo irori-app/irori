@@ -5110,7 +5110,7 @@ dependencies = [
 name = "irori-amazon"
 version = "1.6.5"
 dependencies = [
- "aes 0.8.4",
+ "aes 0.9.3",
  "anyhow",
  "async-trait",
  "cbc 0.2.1",
