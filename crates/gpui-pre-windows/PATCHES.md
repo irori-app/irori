@@ -140,3 +140,16 @@ instead of 7).
   `file_open_dialog`, which resolves an `IShellItem` via `shell_item_for_dir`
   and calls `SetFolder` before `Show`, falling back silently if the folder is
   missing or cannot be parsed.
+
+### Isolate oversized (`> 1024 px`) atlas tiles (`src/directx_atlas.rs`)
+
+Upstream `DirectXAtlasTextures::allocate` padded oversized tiles (`> 1024 px`)
+to at least `1024 px` on both axes and packed subsequent small icons or covers
+into those oversized pages, pinning multi-MiB D3D11 textures after a large hero
+or screenshot was evicted.
+
+Now:
+
+- Tiles larger than `DEFAULT_ATLAS_SIZE` (`1024x1024`) allocate a dedicated
+  `oversized` texture sized tightly to `min_size.min(&MAX_ATLAS_SIZE)` and are
+  skipped when packing standard-sized tiles, matching `gpui-pre-wgpu`.
