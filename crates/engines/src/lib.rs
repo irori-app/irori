@@ -400,9 +400,18 @@ pub fn plays_now(choice: &EngineRef, state: &state::EngineState) -> bool {
 }
 
 fn load_manifests() -> Vec<Arc<EngineManifest>> {
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(BUILT_IN.len());
     let overrides = read_overrides();
     for (id, json) in BUILT_IN {
+        let Some(patch) = overrides.iter().find(|(o, _)| o == id).map(|(_, p)| p) else {
+            // Unmodified built-in manifests are validated in unit tests; decode
+            // directly from bytes without Value round-tripping or regex DFAs.
+            match irori_core::json_store::from_str::<EngineManifest>(json) {
+                Ok(m) => out.push(Arc::new(m)),
+                Err(e) => tracing::error!("built-in engine {id} does not parse: {e}"),
+            }
+            continue;
+        };
         let mut value: Value = match irori_core::json_store::from_str(json) {
             Ok(v) => v,
             Err(e) => {
@@ -410,9 +419,7 @@ fn load_manifests() -> Vec<Arc<EngineManifest>> {
                 continue;
             }
         };
-        if let Some(patch) = overrides.iter().find(|(o, _)| o == id).map(|(_, p)| p) {
-            manifest::merge_patch(&mut value, patch);
-        }
+        manifest::merge_patch(&mut value, patch);
         match serde_json::from_value::<EngineManifest>(value)
             .context("invalid manifest")
             .and_then(|m| m.validate().map(|()| m))
@@ -420,7 +427,7 @@ fn load_manifests() -> Vec<Arc<EngineManifest>> {
             Ok(m) => out.push(Arc::new(m)),
             Err(e) => {
                 tracing::warn!("engine {id}: {e:#}; using the built-in manifest");
-                if let Ok(m) = EngineManifest::parse(json) {
+                if let Ok(m) = irori_core::json_store::from_str::<EngineManifest>(json) {
                     out.push(Arc::new(m));
                 }
             }

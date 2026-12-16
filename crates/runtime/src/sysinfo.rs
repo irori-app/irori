@@ -15,7 +15,7 @@ use irori_core::process::{CommandSpec, ExecResult};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::Serialize;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OnceCell};
 
 use crate::discovery::run_with_timeout;
 use crate::runtimes::ResolvedUmu;
@@ -120,6 +120,7 @@ pub struct SystemInfo {
 }
 
 static CACHE: Mutex<Option<Arc<SystemInfo>>> = Mutex::const_new(None);
+static VULKAN_API_VERSION: OnceCell<Option<(u32, u32)>> = OnceCell::const_new();
 
 /// System information, computed once per process unless `refresh`.
 pub async fn get(refresh: bool) -> Arc<SystemInfo> {
@@ -527,28 +528,34 @@ pub fn parse_vulkan_summary(text: &str) -> (Option<String>, Vec<(String, String)
 
 async fn vulkan_summary() -> (Option<String>, Vec<(String, String)>) {
     let Ok(bin) = which::which("vulkaninfo") else {
-        return (None, Vec::new());
+        return Default::default();
     };
     let spec = CommandSpec::new(bin).arg("--summary");
-    match run_with_timeout(&spec, Duration::from_secs(10)).await {
-        Some(res) => parse_vulkan_summary(&res.stdout),
-        None => (None, Vec::new()),
-    }
+    run_with_timeout(&spec, Duration::from_secs(10))
+        .await
+        .map_or_else(Default::default, |r| parse_vulkan_summary(&r.stdout))
 }
 
-/// Highest Vulkan API version `(major, minor)` of any physical GPU, when it
-/// can be determined (used to pick DXVK/VKD3D builds).
-pub async fn vulkan_api_version() -> Option<(u32, u32)> {
-    let info = get(false).await;
-    info.vulkan
-        .devices
+fn max_vulkan_api(devices: &[(String, String)]) -> Option<(u32, u32)> {
+    devices
         .iter()
-        .filter(|(name, _)| !name.to_ascii_lowercase().contains("llvmpipe"))
+        .filter(|(n, _)| !n.to_ascii_lowercase().contains("llvmpipe"))
         .filter_map(|(_, v)| {
-            let mut parts = v.split('.');
-            Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+            let (maj, rest) = v.split_once('.')?;
+            let min = rest.split('.').next()?;
+            Some((maj.parse().ok()?, min.parse().ok()?))
         })
         .max()
+}
+
+/// Highest Vulkan API version `(major, minor)` of any physical GPU (for DXVK/VKD3D builds).
+pub async fn vulkan_api_version() -> Option<(u32, u32)> {
+    if let Some(info) = CACHE.try_lock().ok().and_then(|g| g.clone()) {
+        return max_vulkan_api(&info.vulkan.devices);
+    }
+    *VULKAN_API_VERSION
+        .get_or_init(|| async { max_vulkan_api(&vulkan_summary().await.1) })
+        .await
 }
 
 fn first_version(text: &str) -> Option<String> {
@@ -558,31 +565,24 @@ fn first_version(text: &str) -> Option<String> {
 }
 
 async fn probe(bin: &str, args: &[&str]) -> Option<String> {
-    let path = which::which(bin).ok()?;
-    let spec = CommandSpec::new(path).args(args.iter().copied());
-    let res = run_with_timeout(&spec, Duration::from_secs(5)).await;
-    let text = res
+    let spec = CommandSpec::new(which::which(bin).ok()?).args(args.iter().copied());
+    let text = run_with_timeout(&spec, Duration::from_secs(5))
+        .await
         .map(|r| format!("{}\n{}", r.stdout, r.stderr))
         .unwrap_or_default();
     Some(match bin {
         "wine" => text.lines().next().unwrap_or("").trim().to_string(),
-        _ => {
-            let relevant = text
-                .lines()
-                .find(|l| l.to_ascii_lowercase().contains("version"))
-                .unwrap_or(&text);
-            first_version(relevant).unwrap_or_else(|| "installed".into())
-        }
+        _ => parse_umu_version(&text).unwrap_or_else(|| "installed".into()),
     })
     .filter(|s| !s.is_empty())
 }
 
 fn parse_umu_version(text: &str) -> Option<String> {
-    let relevant = text
-        .lines()
-        .find(|l| l.to_ascii_lowercase().contains("version"))
-        .unwrap_or(text);
-    first_version(relevant)
+    first_version(
+        text.lines()
+            .find(|l| l.to_ascii_lowercase().contains("version"))
+            .unwrap_or(text),
+    )
 }
 
 async fn probe_umu_at(resolved: ResolvedUmu) -> UmuInfo {

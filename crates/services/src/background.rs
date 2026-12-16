@@ -145,10 +145,12 @@ impl Backend {
             b.sync_steam_tools().await;
             b.sync_when_due().await;
             b.back_up_when_due().await;
+            if b.app_update.refine_environment().await {
+                b.bus.emit(Event::AppUpdateChanged);
+            }
             b.check_app_update_when_due().await;
-            b.refresh_compat_data().await;
-            // Defer unsolicited startup store refreshes until first-run
-            // onboarding finishes (unless a store account is already signed in).
+            // Defer unsolicited startup store, compat, and component checks
+            // until onboarding finishes, an account is signed in, or games exist.
             let onboarding_done = irori_core::Paths::get()
                 .state_dir()
                 .join("onboarding-done")
@@ -157,12 +159,19 @@ impl Backend {
                 .stores
                 .values()
                 .any(|s| s.runner().has_account() && s.is_logged_in());
+            let has_active_profile =
+                onboarding_done || any_account_signed_in || !b.library().is_empty();
+            if has_active_profile {
+                b.refresh_compat_data().await;
+            }
             if b.settings.app().check_for_updates_on_startup
                 && (onboarding_done || any_account_signed_in)
             {
                 b.refresh_all(false).await;
             }
-            b.check_components_when_due().await;
+            if has_active_profile {
+                b.check_components_when_due().await;
+            }
             b.run_automatic_updates().await;
         });
 

@@ -107,14 +107,15 @@ impl InstallKind {
         };
         let flatpak =
             std::env::var_os("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").exists();
-        let flatpak_bundle = flatpak && !detect_flatpak_has_remote();
+        // Default Flatpak installs to `InstallKind::Flatpak` synchronously;
+        // `AppUpdater::refine_environment` refines standalone bundles off the main thread.
         let probe = Probe {
             explanation: option_env!("IRORI_UPDATE_EXPLANATION")
                 .map(str::to_string)
                 .or_else(|| std::env::var("IRORI_UPDATE_EXPLANATION").ok())
                 .filter(|s| !s.trim().is_empty()),
             flatpak,
-            flatpak_bundle,
+            flatpak_bundle: false,
             source_build: exe.ancestors().any(|a| {
                 a.file_name().is_some_and(|n| n == "target")
                     && a.parent().is_some_and(|p| p.join("Cargo.toml").is_file())
@@ -238,50 +239,11 @@ pub fn detect_system_package_manager(
     }
 }
 
-/// Whether this Flatpak install tracks a configured remote repository (such as
-/// Flathub) rather than a standalone `.flatpak` bundle without a remote URL.
-/// Defaults to `true` if the host `flatpak` CLI cannot be queried so Flathub
-/// installs never regress.
-fn detect_flatpak_has_remote() -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        let app_id = std::env::var("FLATPAK_ID")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| "app.irori.Irori".to_string());
-        let output = std::process::Command::new("flatpak-spawn")
-            .args([
-                "--host",
-                "sh",
-                "-c",
-                "origin=$(flatpak info --show-origin \"$1\" 2>/dev/null) || exit 1; printf '%s\\n---\\n' \"$origin\"; flatpak remotes --show-disabled --columns=name,url 2>/dev/null || true",
-                "sh",
-                &app_id,
-            ])
-            .output();
-        let Ok(out) = output else {
-            return true;
-        };
-        if !out.status.success() {
-            return true;
-        }
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        let Some((origin, remotes)) = stdout.split_once("\n---\n") else {
-            return true;
-        };
-        flatpak_origin_has_remote(origin, remotes)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        true
-    }
-}
-
 /// Parse `flatpak info --show-origin` and `flatpak remotes --columns=name,url`
 /// to tell a remote-backed install from a standalone `.flatpak` bundle whose
 /// auto-generated `*-origin` remote has no HTTP(S) URL.
 #[cfg(any(target_os = "linux", test))]
-fn flatpak_origin_has_remote(origin: &str, remotes_output: &str) -> bool {
+pub(super) fn flatpak_origin_has_remote(origin: &str, remotes_output: &str) -> bool {
     let origin = origin.trim();
     if origin.is_empty() {
         return false;
@@ -452,7 +414,7 @@ pub struct AppUpdater {
     endpoint: String,
     file: PathBuf,
     current: String,
-    kind: InstallKind,
+    kind: RwLock<InstallKind>,
     saved: RwLock<Saved>,
     updated: bool,
     checking: AtomicBool,
@@ -462,8 +424,9 @@ pub struct AppUpdater {
     install: RwLock<SelfInstall>,
     /// The staged update's record (`state/app-update-staged.json`).
     staged: PathBuf,
-    /// Cached once at startup so `status()` never probes `PATH` on render.
-    terminal_available: bool,
+    /// Populated asynchronously by [`Self::refine_environment`] so startup and
+    /// `status()` never probe `PATH` on the main/render thread.
+    terminal_available: AtomicBool,
 }
 
 impl AppUpdater {
@@ -474,7 +437,6 @@ impl AppUpdater {
         let layout = (kind == InstallKind::Manual)
             .then(crate::self_update::detect)
             .flatten();
-        let terminal_available = kind.update_command().is_some() && terminal::has_terminal();
         let mut updater = Self::with(
             RELEASES_API,
             irori_core::Paths::get().state_dir().join("app-update.json"),
@@ -483,8 +445,42 @@ impl AppUpdater {
             app,
         );
         updater.layout = layout;
-        updater.terminal_available = terminal_available;
         updater
+    }
+
+    /// Refine Flatpak remote-vs-bundle classification and system terminal
+    /// availability off the main thread. Returns `true` if `status()` changed.
+    pub async fn refine_environment(&self) -> bool {
+        let current = self.kind();
+        let need_flatpak = current == InstallKind::Flatpak;
+        let need_terminal = need_flatpak || current.update_command().is_some();
+        if !need_flatpak && !need_terminal {
+            return false;
+        }
+        let (is_bundle, has_term) = irori_core::task::spawn_blocking(move || {
+            let is_bundle = need_flatpak && !terminal::detect_flatpak_has_remote();
+            let refined = if is_bundle {
+                InstallKind::FlatpakBundle
+            } else {
+                current
+            };
+            let has_term = refined.update_command().is_some() && terminal::has_terminal();
+            (is_bundle, has_term)
+        })
+        .await
+        .unwrap_or((false, false));
+        let mut changed = false;
+        if is_bundle {
+            let mut guard = self.kind.write();
+            if *guard == InstallKind::Flatpak {
+                *guard = InstallKind::FlatpakBundle;
+                changed = true;
+            }
+        }
+        if has_term && !self.terminal_available.swap(true, Ordering::Relaxed) {
+            changed = true;
+        }
+        changed
     }
 
     /// Read the saved state, and with `record_run` record this version as
@@ -523,7 +519,7 @@ impl AppUpdater {
             endpoint: endpoint.to_string(),
             file,
             current: current.to_string(),
-            kind,
+            kind: RwLock::new(kind),
             saved: RwLock::new(saved),
             updated,
             checking: AtomicBool::new(false),
@@ -531,13 +527,13 @@ impl AppUpdater {
             layout: None,
             install: RwLock::new(install),
             staged,
-            terminal_available: false,
+            terminal_available: AtomicBool::new(false),
         }
     }
 
     pub fn run_in_terminal(&self) -> Result<()> {
         let command = self
-            .kind
+            .kind()
             .update_command()
             .context("This copy of Irori does not have a terminal update command")?;
         terminal::launch_update(command)
@@ -578,14 +574,14 @@ impl AppUpdater {
         *self.install.write() = state;
     }
 
-    pub fn kind(&self) -> &InstallKind {
-        &self.kind
+    pub fn kind(&self) -> InstallKind {
+        self.kind.read().clone()
     }
 
     pub fn status(&self, enabled: bool) -> AppUpdateStatus {
         let saved = self.saved.read();
-        let available = self
-            .kind
+        let kind = self.kind();
+        let available = kind
             .can_check_manually()
             .then(|| saved.latest.clone())
             .flatten()
@@ -593,14 +589,14 @@ impl AppUpdater {
         let dismissed = available
             .as_ref()
             .is_some_and(|r| saved.dismissed.as_deref() == Some(r.version.as_str()));
+        let terminal_available = self.terminal_available.load(Ordering::Relaxed);
         AppUpdateStatus {
             current: self.current.clone(),
-            kind: self.kind.clone(),
             self_update_channel: self
                 .layout
                 .as_ref()
                 .map(crate::self_update::Layout::channel),
-            announce: available.is_some() && !dismissed && enabled && self.kind.checks(),
+            announce: available.is_some() && !dismissed && enabled && kind.checks(),
             available,
             dismissed,
             updated: self.updated,
@@ -611,7 +607,8 @@ impl AppUpdater {
             } else {
                 SelfInstall::Unavailable
             },
-            can_run_in_terminal: self.kind.update_command().is_some() && self.terminal_available,
+            can_run_in_terminal: kind.update_command().is_some() && terminal_available,
+            kind,
         }
     }
 

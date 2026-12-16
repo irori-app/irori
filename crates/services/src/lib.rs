@@ -934,22 +934,57 @@ impl Backend {
     }
 
     /// Update the anticheat and known-fixes databases when their published
-    /// checksums change.
+    /// checksums change (at most once per 24 hours when both cache files exist).
     pub async fn refresh_compat_data(&self) {
         if cfg!(windows) || self.working_offline() {
             return;
         }
+        const TTL: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+        let cache = &irori_core::Paths::get().cache;
+        let files = [
+            cache.join("anticheat").join("areweanticheatyet.json"),
+            cache.join("known_fixes").join("known_fixes.json"),
+        ];
+        let now = std::time::SystemTime::now();
+        let all_fresh = files.iter().all(|p| {
+            std::fs::metadata(p)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| now.duration_since(t).ok())
+                .is_some_and(|age| age < TTL)
+        });
+        if all_fresh {
+            return;
+        }
         match irori_extras::releases::fetch().await {
             Ok(info) => {
-                if let Err(e) =
-                    irori_extras::anticheat::refresh(Some(&info.anticheat_files.sha_linux)).await
-                {
-                    tracing::warn!("anticheat data: {e:#}");
-                }
-                if let Err(e) =
-                    irori_extras::known_fixes::refresh(Some(&info.known_fixes_sha)).await
-                {
-                    tracing::warn!("known fixes data: {e:#}");
+                let ac_ok =
+                    match irori_extras::anticheat::refresh(Some(&info.anticheat_files.sha_linux))
+                        .await
+                    {
+                        Ok(_) => true,
+                        Err(e) => {
+                            tracing::warn!("anticheat data: {e:#}");
+                            false
+                        }
+                    };
+                let kf_ok =
+                    match irori_extras::known_fixes::refresh(Some(&info.known_fixes_sha)).await {
+                        Ok(_) => true,
+                        Err(e) => {
+                            tracing::warn!("known fixes data: {e:#}");
+                            false
+                        }
+                    };
+                if ac_ok && kf_ok {
+                    let stamp = std::time::SystemTime::now();
+                    for p in &files {
+                        if let Ok(f) = std::fs::File::options().write(true).open(p)
+                            && let Err(e) = f.set_modified(stamp)
+                        {
+                            tracing::warn!("updating compat cache mtime {}: {e}", p.display());
+                        }
+                    }
                 }
             }
             Err(e) => tracing::info!("release data unavailable: {e:#}"),

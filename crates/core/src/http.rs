@@ -63,19 +63,24 @@ fn built(
 /// and honors system-installed root CAs. Falls back to `reqwest`'s bundled
 /// `webpki-roots` if platform initialization fails.
 fn platform_tls_config() -> Option<rustls::ClientConfig> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    match rustls::ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .and_then(|b| b.with_platform_verifier())
-    {
-        Ok(cfg) => Some(cfg.with_no_client_auth()),
-        Err(err) => {
-            tracing::warn!(
-                "Platform TLS verifier unavailable ({err}); falling back to bundled roots"
-            );
-            None
-        }
-    }
+    static CONFIG: std::sync::OnceLock<Option<rustls::ClientConfig>> = std::sync::OnceLock::new();
+    CONFIG
+        .get_or_init(|| {
+            let provider = Arc::new(rustls::crypto::ring::default_provider());
+            match rustls::ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .and_then(|b| b.with_platform_verifier())
+            {
+                Ok(cfg) => Some(cfg.with_no_client_auth()),
+                Err(err) => {
+                    tracing::warn!(
+                        "Platform TLS verifier unavailable ({err}); falling back to bundled roots"
+                    );
+                    None
+                }
+            }
+        })
+        .clone()
 }
 
 fn base_builder() -> reqwest::ClientBuilder {
