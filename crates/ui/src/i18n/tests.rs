@@ -83,6 +83,21 @@ fn own_catalogs_parse_and_match_english() {
         "embedded value tables must be zstd-compressed"
     );
     assert_eq!(validate_catalogs(CATALOGS, "ui."), Ok(()));
+    for ns in [
+        "ui.",
+        "shell.",
+        "library.",
+        "game.",
+        "settings.",
+        "manage.",
+        "bigpicture.",
+    ] {
+        assert_eq!(
+            validate_catalogs(WORKSPACE_CATALOGS.scoped(ns), ns),
+            Ok(()),
+            "consolidated workspace bundle failed validation for {ns}"
+        );
+    }
 }
 
 // Uses its own state: switching the global language would race with
@@ -161,6 +176,7 @@ fn key_split_absent_sentinel_and_empty_value_are_distinguished() {
             ("en", b"IRV1Alpha\0\0English only\0"),
             ("de", b"IRV1Alpha DE\0\x01\0\x01\0"),
         ],
+        prefix: None,
     };
     let en = SPLIT.decode("en").expect("en");
     assert_eq!(en.get("a.key").map(String::as_str), Some("Alpha"));

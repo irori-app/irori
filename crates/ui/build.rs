@@ -1,7 +1,9 @@
-//! Splits `locales/*.json` into one shared Zstandard-compressed sorted key
-//! table (`OUT_DIR/locales/keys.zst`) and one Zstandard-compressed value table
-//! per locale (`OUT_DIR/locales/<code>.vals.zst`) so shipped binaries do not
-//! repeat ~9,200 translation keys 19 times in `.rodata`.
+//! Consolidates all 7 locale-owning crates' `locales/*.json` catalogs into one
+//! shared Zstandard-compressed sorted key table (`OUT_DIR/locales/keys.zst`)
+//! and 19 per-locale Zstandard-compressed value tables
+//! (`OUT_DIR/locales/<code>.vals.zst`) so shipped binaries avoid both repeating
+//! translation keys across locales and splitting compression dictionaries
+//! across 7 crates.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::iter::Peekable;
@@ -12,6 +14,18 @@ use std::{env, fs};
 const LOCALES: &[&str] = &[
     "en", "cs", "de", "es", "fr", "it", "nl", "pl", "pt", "pt_BR", "ro", "sv", "tr", "ru", "uk",
     "ja", "ko", "zh_Hans", "zh_Hant",
+];
+
+/// Every crate directory holding `locales/<code>.json`, paired with its
+/// mandatory key namespace prefix.
+const LOCALE_DIRS: &[(&str, &str)] = &[
+    ("locales", "ui."),
+    ("../irori/locales", "shell."),
+    ("../feature-library/locales", "library."),
+    ("../feature-game/locales", "game."),
+    ("../feature-settings/locales", "settings."),
+    ("../feature-manage/locales", "manage."),
+    ("../feature-bigpicture/locales", "bigpicture."),
 ];
 
 const KEYS_MAGIC: &[u8; 4] = b"IRK1";
@@ -26,36 +40,55 @@ fn compress_locales() -> Result<(), Box<dyn std::error::Error>> {
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR not set")?);
     let dst_dir = out_dir.join("locales");
     fs::create_dir_all(&dst_dir)?;
-    let src_dir = Path::new("locales");
-    println!("cargo:rerun-if-changed=locales");
     let level = if env::var("PROFILE").as_deref() == Ok("release") {
         19
     } else {
         3
     };
 
-    let mut catalogs: Vec<(&str, BTreeMap<String, String>)> = Vec::with_capacity(LOCALES.len());
+    for &(dir, _) in LOCALE_DIRS {
+        println!("cargo:rerun-if-changed={dir}");
+    }
+
+    let mut catalogs: Vec<(&str, BTreeMap<String, String>)> = LOCALES
+        .iter()
+        .map(|&code| (code, BTreeMap::new()))
+        .collect();
     let mut all_keys: BTreeSet<String> = BTreeSet::new();
 
-    for &code in LOCALES {
-        let src = src_dir.join(format!("{code}.json"));
-        println!("cargo:rerun-if-changed={}", src.display());
-        let text = fs::read_to_string(&src)?;
-        let map = parse_flat_json_object(&text).map_err(|e| format!("{}: {e}", src.display()))?;
-        for (k, v) in &map {
-            if k.contains('\0') {
-                return Err(format!("{}: key contains NUL byte: {k:?}", src.display()).into());
+    for &(dir, prefix) in LOCALE_DIRS {
+        let src_dir = Path::new(dir);
+        for (code, merged) in &mut catalogs {
+            let src = src_dir.join(format!("{code}.json"));
+            println!("cargo:rerun-if-changed={}", src.display());
+            let text = fs::read_to_string(&src)
+                .map_err(|e| format!("reading {}: {e}", src.display()))?;
+            let map =
+                parse_flat_json_object(&text).map_err(|e| format!("{}: {e}", src.display()))?;
+            for (k, v) in map {
+                if !k.starts_with(prefix) {
+                    return Err(format!(
+                        "{}: key {k:?} is outside expected namespace {prefix:?}",
+                        src.display()
+                    )
+                    .into());
+                }
+                if k.contains('\0') {
+                    return Err(format!("{}: key contains NUL byte: {k:?}", src.display()).into());
+                }
+                if v.contains('\0') || v == "\x01" {
+                    return Err(format!(
+                        "{}: value for {k} contains reserved control byte",
+                        src.display()
+                    )
+                    .into());
+                }
+                all_keys.insert(k.clone());
+                if merged.insert(k.clone(), v).is_some() {
+                    return Err(format!("{}: duplicate key {k:?}", src.display()).into());
+                }
             }
-            if v.contains('\0') || v == "\x01" {
-                return Err(format!(
-                    "{}: value for {k} contains reserved control byte",
-                    src.display()
-                )
-                .into());
-            }
-            all_keys.insert(k.clone());
         }
-        catalogs.push((code, map));
     }
 
     let keys: Vec<String> = all_keys.into_iter().collect();

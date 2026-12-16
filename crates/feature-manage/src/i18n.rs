@@ -5,7 +5,7 @@ use std::sync::Once;
 use irori_ui::i18n::Catalogs;
 
 /// This crate's catalogs, one per language in [`irori_ui::i18n::LANGUAGES`].
-pub static CATALOGS: Catalogs = irori_ui::include_locales!();
+pub static CATALOGS: Catalogs = irori_ui::i18n::WORKSPACE_CATALOGS.scoped("manage.");
 
 /// Register [`CATALOGS`] with the translation registry, once per process.
 /// Called from [`crate::init`] and, defensively, by every view constructor.

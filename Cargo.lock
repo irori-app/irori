@@ -5457,7 +5457,6 @@ dependencies = [
  "tempfile",
  "time",
  "tokio",
- "zstd",
 ]
 
 [[package]]
@@ -5677,7 +5676,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
- "zstd",
 ]
 
 [[package]]
@@ -5739,7 +5737,6 @@ dependencies = [
  "tokio",
  "tracing",
  "which 8.0.6",
- "zstd",
 ]
 
 [[package]]
@@ -6139,7 +6136,6 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
- "zstd",
 ]
 
 [[package]]
