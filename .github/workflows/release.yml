@@ -72,7 +72,10 @@ jobs:
           # Keep DT_RELR (`-Wl,-z,pack-relative-relocs`) off on Ubuntu 22.04 (glibc 2.35)
           # to preserve Ubuntu 22.04 LTS / Debian 12 compatibility; Flatpak, Nix, and
           # glibc >= 2.36 local builds (`scripts/pgo_build.py`) enable DT_RELR directly.
-          echo "RUSTFLAGS=-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe" >> "$GITHUB_ENV"
+          # Omit `.eh_frame` unwind tables on stripped Linux `panic = "abort"` release
+          # builds (`-C force-unwind-tables=no`, ~6 MiB smaller); `[profile.profiling]`
+          # keeps unwind tables for DWARF profiling.
+          echo "RUSTFLAGS=-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe -C force-unwind-tables=no" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
       - name: Install llvm-tools for pinned rust-toolchain.toml toolchain
         run: rustup component add llvm-tools

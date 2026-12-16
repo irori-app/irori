@@ -135,16 +135,17 @@ modules:
         CARGO_NET_OFFLINE: 'true'
     build-commands:
       # org.gnome.Platform//50 ships glibc >= 2.40 (DT_RELR safe); enable
-      # --icf=safe + pack-relative-relocs using rustc's bundled rust-lld (or
-      # system ld.lld) to trim .text and .rela.dyn size and startup RssFile.
+      # --icf=safe, pack-relative-relocs, and force-unwind-tables=no (stripped
+      # panic=abort release) using rustc's bundled rust-lld (or system ld.lld)
+      # to trim .text, .eh_frame, and .rela.dyn size and startup RssFile.
       - |
         LD_DIR="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/gcc-ld"
         if [ -x "$LD_DIR/ld.lld" ]; then
-          export RUSTFLAGS="-C link-arg=-B$LD_DIR -C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,-z,pack-relative-relocs"
+          export RUSTFLAGS="-C link-arg=-B$LD_DIR -C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,-z,pack-relative-relocs -C force-unwind-tables=no"
         elif command -v ld.lld >/dev/null 2>&1; then
-          export RUSTFLAGS="-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,-z,pack-relative-relocs"
+          export RUSTFLAGS="-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,-z,pack-relative-relocs -C force-unwind-tables=no"
         else
-          export RUSTFLAGS="-C link-arg=-Wl,-z,pack-relative-relocs"
+          export RUSTFLAGS="-C link-arg=-Wl,-z,pack-relative-relocs -C force-unwind-tables=no"
         fi
         cargo --offline build --release --locked -p irori -p irori-sign-in
       - install -Dm755 target/release/irori /app/bin/irori
