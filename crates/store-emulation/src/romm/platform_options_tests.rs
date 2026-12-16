@@ -12,7 +12,7 @@ use irori_depot::test_server::{Resp, TestServer};
 use parking_lot::RwLock;
 use serde_json::json;
 
-use super::install::download_dirs;
+use super::install::{download_dirs, is_zip_rom};
 use super::state::RommConnectInput;
 use crate::EmulationStore;
 
@@ -45,6 +45,30 @@ fn download_dirs_use_platform_folder_as_is_and_global_with_system() {
 
     let (root, dest) = download_dirs(Path::new(""), None, || global.clone(), "snes");
     assert_eq!((root, dest), (global.clone(), global.join("snes")));
+
+    #[cfg(windows)]
+    {
+        let win_platform = PathBuf::from(r"D:\Games\PS4");
+        let win_lower = PathBuf::from(r"d:\games\ps4\");
+        let (_, dest) = download_dirs(
+            &win_lower,
+            Some(win_platform.clone()),
+            || global.clone(),
+            "ps4",
+        );
+        assert_eq!(dest, win_platform);
+    }
+}
+
+#[test]
+fn is_zip_rom_accepts_plain_dotted_and_filename_fallback() {
+    assert!(is_zip_rom("zip", "Chrono.zip"));
+    assert!(is_zip_rom(".zip", "Chrono.zip"));
+    assert!(is_zip_rom("ZIP", "Chrono.ZIP"));
+    assert!(is_zip_rom("", "Chrono.zip"));
+    assert!(!is_zip_rom("sfc", "Chrono.zip"));
+    assert!(!is_zip_rom("", "Chrono.sfc"));
+    assert!(!is_zip_rom("", "zip"));
 }
 
 #[tokio::test]

@@ -72,6 +72,9 @@ pub struct InstallSheet {
     /// The account to install with; the first owner by default.
     account: Option<String>,
     path: Entity<InputState>,
+    /// Initial path shown when the modal opened, so an async store default
+    /// does not overwrite a folder the user already picked.
+    initial_path: String,
     /// Configured library folders plus extra mounted drives detected in background.
     install_targets: Vec<InstallTarget>,
     info: Load<InstallInfo>,
@@ -375,6 +378,7 @@ impl InstallSheet {
             };
             (default_path, targets)
         };
+        let initial_path = default_path.clone();
         let path = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(t("game.install.path_placeholder"))
@@ -465,6 +469,7 @@ impl InstallSheet {
             owners,
             account,
             path,
+            initial_path,
             install_targets,
             info: Load::Loading,
             info_auth_required: false,
@@ -577,16 +582,32 @@ impl InstallSheet {
             .any(|target| irori_core::settings::same_folder(&target.base_path, &dir));
         if !listed {
             // Appended rather than inserted: the drive probe updates chips by index.
+            let ix = self.install_targets.len();
             self.install_targets.push(InstallTarget {
                 label: irori_core::settings::folder_name(&dir).into(),
                 base_path: dir.clone(),
                 free: None,
                 is_default: false,
             });
+            let probe_path = irori_core::paths::expand_home(dir.trim());
+            let task =
+                cx.background_spawn(async move { crate::sizes::free_space(&probe_path).ok() });
+            cx.spawn_in(window, async move |this, cx| {
+                let free = task.await;
+                let _ = this.update(cx, |this, cx| {
+                    if let (Some(free), Some(target)) = (free, this.install_targets.get_mut(ix)) {
+                        target.free = Some(free);
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
         }
-        self.path
-            .update(cx, |state, cx| state.set_value(dir, window, cx));
-        self.refresh_disk(window, cx);
+        if self.path.read(cx).value() == self.initial_path {
+            self.path
+                .update(cx, |state, cx| state.set_value(dir, window, cx));
+            self.refresh_disk(window, cx);
+        }
     }
 
     /// The store offers packages to choose between rather than builds to

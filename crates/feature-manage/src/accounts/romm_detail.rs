@@ -399,6 +399,7 @@ impl RommDetailPanel {
                         this.pending_insecure_remote = false;
                         this.inline_error = None;
                         this.platform_selects.clear();
+                        this.expanded_platforms.clear();
                         this.token_input
                             .update(cx, |s, cx| s.set_value("", window, cx));
                         notify_success(t("manage.romm.disconnected_notice"), window, cx);

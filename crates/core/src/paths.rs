@@ -431,6 +431,21 @@ pub fn expand_home(path: &str) -> PathBuf {
     PathBuf::from(path)
 }
 
+/// Normalized equality between two directory paths (case-insensitive on Windows).
+pub fn same_dir(a: &Path, b: &Path) -> bool {
+    let norm = |p: &Path| p.components().collect::<PathBuf>();
+    let (a, b) = (norm(a), norm(b));
+    #[cfg(windows)]
+    {
+        a.to_string_lossy()
+            .eq_ignore_ascii_case(&b.to_string_lossy())
+    }
+    #[cfg(not(windows))]
+    {
+        a == b
+    }
+}
+
 /// Heroic's config directory, for import: the native or the Flatpak one.
 /// When both exist, the one Heroic wrote to last, so a native folder left
 /// behind after a switch to the Flatpak doesn't hide the Flatpak's games.
@@ -655,6 +670,18 @@ mod tests {
         assert_eq!(expand_home("~"), home);
         assert_eq!(expand_home("~/Games"), home.join("Games"));
         assert_eq!(expand_home("/opt/games"), PathBuf::from("/opt/games"));
+    }
+
+    #[test]
+    fn same_dir_normalizes_components() {
+        assert!(same_dir(Path::new("/mnt/games/."), Path::new("/mnt/games")));
+        assert!(same_dir(Path::new("/mnt/games/"), Path::new("/mnt/games")));
+        assert!(!same_dir(Path::new("/mnt/games"), Path::new("/mnt/other")));
+        #[cfg(windows)]
+        assert!(same_dir(
+            Path::new(r"d:\Games\PS4\"),
+            Path::new(r"D:\games\ps4")
+        ));
     }
 
     #[cfg(target_os = "linux")]

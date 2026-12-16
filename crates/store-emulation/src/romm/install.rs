@@ -52,7 +52,8 @@ pub(super) fn download_dirs(
     system_id: &str,
 ) -> (PathBuf, PathBuf) {
     if let Some(folder) = platform_folder
-        && (request_path.as_os_str().is_empty() || same_dir(request_path, &folder))
+        && (request_path.as_os_str().is_empty()
+            || irori_core::paths::same_dir(request_path, &folder))
     {
         return (folder.clone(), folder);
     }
@@ -65,9 +66,18 @@ pub(super) fn download_dirs(
     (base, dest)
 }
 
-/// Component-wise comparison, so a trailing separator does not matter.
-fn same_dir(a: &Path, b: &Path) -> bool {
-    a.components().eq(b.components())
+/// Whether a single-file RomM entry is a `.zip` archive, checking
+/// `fs_extension` (with or without a leading dot) and falling back to
+/// `fs_name` when the server omits `fs_extension`.
+pub(super) fn is_zip_rom(fs_extension: &str, fs_name: &str) -> bool {
+    let ext = fs_extension.trim().trim_start_matches('.');
+    if !ext.is_empty() {
+        return ext.eq_ignore_ascii_case("zip");
+    }
+    Path::new(fs_name.trim())
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
 }
 
 /// Download and install a RomM entry into the folder picked by [`download_dirs`].
@@ -97,7 +107,7 @@ pub(crate) async fn install(
         .with_context(|| format!("creating {}", dest_dir.display()))?;
 
     let unpack_zip = !romm.multi
-        && romm.fs_extension.trim().eq_ignore_ascii_case("zip")
+        && is_zip_rom(&romm.fs_extension, &romm.fs_name)
         && store.romm.platform_auto_extract(romm.platform_id);
     let installed = if romm.multi {
         install_into_own_folder(
