@@ -267,13 +267,26 @@ pub async fn start(
     mode: TrayIconMode,
     dark: bool,
 ) -> Option<TrayHandle> {
+    let (icon, menu_icons) = irori_core::task::spawn_blocking(move || {
+        (build_tray_icon(mode), TrayMenuIcons::for_theme(dark))
+    })
+    .await
+    .unwrap_or_else(|_| {
+        (
+            TrayIcon {
+                name: "irori".into(),
+                pixmap: Vec::new(),
+            },
+            TrayMenuIcons::default(),
+        )
+    });
     let tray = IroriTray {
         tx,
         recent: Vec::new(),
         favorites: Vec::new(),
-        icon: build_tray_icon(mode),
+        icon,
         icon_rev: 0,
-        menu_icons: TrayMenuIcons::for_theme(dark),
+        menu_icons,
         replay: false,
     };
     match tray.spawn().await {
@@ -294,13 +307,18 @@ pub async fn stop(handle: &TrayHandle) {
 /// generic games icon, and Irori's monochrome silhouette.
 /// Ignores stale updates with a lower `rev` so rapid switches always converge.
 pub async fn set_icon(handle: &TrayHandle, mode: TrayIconMode, rev: u64) {
-    let icon = build_tray_icon(mode);
+    let Ok(icon) = irori_core::task::spawn_blocking(move || build_tray_icon(mode)).await else {
+        return;
+    };
     handle.update(move |t| t.apply_icon(icon, rev)).await;
 }
 
 /// Refresh menu item SVG icon colors when the active theme switches Light/Dark.
 pub async fn set_dark(handle: &TrayHandle, dark: bool) {
-    let icons = TrayMenuIcons::for_theme(dark);
+    let Ok(icons) = irori_core::task::spawn_blocking(move || TrayMenuIcons::for_theme(dark)).await
+    else {
+        return;
+    };
     handle.update(move |t| t.menu_icons = icons).await;
 }
 
