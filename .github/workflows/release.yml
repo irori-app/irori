@@ -651,6 +651,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       SIGNED: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.SIGNPATH_API_TOKEN != '' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
+      SIGNPATH_TEST_CERTIFICATE: ${{ vars.SIGNPATH_TEST_CERTIFICATE == 'true' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -704,17 +705,21 @@ jobs:
           artifact-configuration-slug: executables
           github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
           wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
           output-artifact-directory: target/release
       - name: Verify executable signatures
         if: env.SIGNED == 'true'
         shell: pwsh
         run: |
+          $allowTest = $env:SIGNPATH_TEST_CERTIFICATE -eq 'true'
           foreach ($name in @('irori.exe', 'irori-sign-in.exe')) {
             $path = Join-Path 'target\release' $name
             $sig = Get-AuthenticodeSignature $path
-            if ($sig.Status -ne 'Valid') {
+            $isTestChain = $allowTest -and $sig.Status -eq 'UnknownError' -and $null -ne $sig.SignerCertificate
+            if ($sig.Status -ne 'Valid' -and -not $isTestChain) {
               throw "$name does not have a valid Authenticode signature: $($sig.Status) ($($sig.StatusMessage))"
             }
+            Write-Host "$name signed by: $($sig.SignerCertificate.Subject) (status: $($sig.Status))"
           }
       - name: Zips
         run: python packaging/package.py --platform windows --binary-dir target/release --output dist --portable
@@ -770,16 +775,20 @@ jobs:
           artifact-configuration-slug: installer
           github-artifact-id: ${{ steps.unsigned-setup.outputs.artifact-id }}
           wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
           output-artifact-directory: dist
       - name: Verify installer signature
         if: env.SIGNED == 'true'
         shell: pwsh
         run: |
+          $allowTest = $env:SIGNPATH_TEST_CERTIFICATE -eq 'true'
           $setup = Get-ChildItem dist\*-setup.exe | Select-Object -First 1
           $sig = Get-AuthenticodeSignature $setup.FullName
-          if ($sig.Status -ne 'Valid') {
+          $isTestChain = $allowTest -and $sig.Status -eq 'UnknownError' -and $null -ne $sig.SignerCertificate
+          if ($sig.Status -ne 'Valid' -and -not $isTestChain) {
             throw "$($setup.Name) does not have a valid Authenticode signature: $($sig.Status) ($($sig.StatusMessage))"
           }
+          Write-Host "$($setup.Name) signed by: $($sig.SignerCertificate.Subject) (status: $($sig.Status))"
       - name: Install, start and uninstall
         shell: pwsh
         run: |
