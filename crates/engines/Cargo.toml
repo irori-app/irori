@@ -47,5 +47,8 @@ junction = "1"
 irori-depot = { workspace = true, features = ["test-server"] }
 tempfile = "3"
 
+[build-dependencies]
+zstd.workspace = true
+
 [lints]
 workspace = true

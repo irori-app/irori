@@ -279,11 +279,17 @@ struct Catalog {
 }
 
 static SYSTEMS: Lazy<Vec<System>> = Lazy::new(|| {
-    irori_core::json_store::from_str::<Catalog>(include_str!(
-        "../../../assets/engines/systems.json"
-    ))
-    .expect("the bundled systems catalog parses")
-    .systems
+    let Some(raw) = crate::unpack_systems_json() else {
+        tracing::error!("could not decompress bundled systems catalog");
+        return Vec::new();
+    };
+    match irori_core::json_store::from_str::<Catalog>(&raw) {
+        Ok(catalog) => catalog.systems,
+        Err(e) => {
+            tracing::error!("bundled systems catalog does not parse: {e}");
+            Vec::new()
+        }
+    }
 });
 
 /// Every system, in catalog order.
