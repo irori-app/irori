@@ -2922,6 +2922,9 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
     });
     cx.dispatch_action(handle, gamepad::Down);
     cx.dispatch_action(handle, gamepad::Confirm);
+    wait_for(cx, |cx| {
+        irori_ui::play_status::of(&game_id, cx) == Some(PlayStatus::ALL[0])
+    });
     cx.read(|cx| {
         assert!(view.read(cx).overlay.is_none());
         assert_eq!(
