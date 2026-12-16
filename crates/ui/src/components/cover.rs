@@ -36,10 +36,38 @@ pub fn art_image(url: &str, width: u32, keep_alpha: bool, cx: &mut App) -> ArtIm
     }
 }
 
+/// Thumbnail of `url` sized to fill a `width × height` physical-pixel container
+/// under `ObjectFit::Cover` without upscaling either axis.
+pub fn art_image_cover(
+    url: &str,
+    width: u32,
+    height: u32,
+    keep_alpha: bool,
+    cx: &mut App,
+) -> ArtImage {
+    match art_store(cx).update(cx, |s, cx| s.get_cover(url, width, height, keep_alpha, cx)) {
+        Art::Ready(path) => ArtImage::Ready(img(path)),
+        Art::Loading => ArtImage::Loading,
+        Art::Missing => ArtImage::Missing,
+    }
+}
+
 /// Whether the thumbnail for these arguments arrived moments ago, so it
 /// should fade in rather than pop.
 pub fn art_is_fresh(url: &str, width: u32, keep_alpha: bool, cx: &mut App) -> bool {
     art_store(cx).update(cx, |s, _| s.is_fresh(url, width, keep_alpha))
+}
+
+/// Whether the `ObjectFit::Cover` thumbnail for these arguments arrived moments
+/// ago, so it should fade in rather than pop.
+pub fn art_is_fresh_cover(
+    url: &str,
+    width: u32,
+    height: u32,
+    keep_alpha: bool,
+    cx: &mut App,
+) -> bool {
+    art_store(cx).update(cx, |s, _| s.is_fresh_cover(url, width, height, keep_alpha))
 }
 
 /// Art that fills its parent, fading in under `id` when it just arrived.
@@ -55,6 +83,21 @@ pub fn art_arrival(id: impl Into<ElementId>, fresh: bool, art: impl IntoElement)
 /// production otherwise. `keep_alpha` for logos.
 pub fn art_img(url: &str, width: u32, keep_alpha: bool, cx: &mut App) -> Option<Img> {
     match art_image(url, width, keep_alpha, cx) {
+        ArtImage::Ready(img) => Some(img),
+        ArtImage::Loading | ArtImage::Missing => None,
+    }
+}
+
+/// Thumbnail of `url` sized for `ObjectFit::Cover` inside `width × height`
+/// physical pixels if ready, starting its production otherwise.
+pub fn art_img_cover(
+    url: &str,
+    width: u32,
+    height: u32,
+    keep_alpha: bool,
+    cx: &mut App,
+) -> Option<Img> {
+    match art_image_cover(url, width, height, keep_alpha, cx) {
         ArtImage::Ready(img) => Some(img),
         ArtImage::Loading | ArtImage::Missing => None,
     }
@@ -327,21 +370,27 @@ fn should_contain_emulated_cover(card_ratio: f32, img_aspect: f32) -> bool {
 
 impl RenderOnce for GameCover {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let px = physical_width(self.width, window);
-        let art_url = cover_art_for(&self.game, self.shape);
-        let (image, fresh) = match art_url {
-            Some(url) => (
-                art_image(url, px, false, cx),
-                art_is_fresh(url, px, false, cx),
-            ),
-            None => (ArtImage::Missing, false),
-        };
         let card_ratio = self.shape.ratio();
+        let box_height = self.height.unwrap_or(rems(self.width.0 * card_ratio));
+        let px_w = physical_width(self.width, window);
+        let px_h = physical_width(box_height, window);
+        let art_url = cover_art_for(&self.game, self.shape);
         let contain_box = self.height.is_none()
             && self.game.runner() == irori_core::Runner::Emulation
             && art_url
                 .and_then(|url| crate::art::aspect(url, cx))
                 .is_some_and(|aspect| should_contain_emulated_cover(card_ratio, aspect));
+        let (image, fresh) = match art_url {
+            Some(url) if self.height.is_none() && !contain_box => (
+                art_image_cover(url, px_w, px_h, false, cx),
+                art_is_fresh_cover(url, px_w, px_h, false, cx),
+            ),
+            Some(url) => (
+                art_image(url, px_w, false, cx),
+                art_is_fresh(url, px_w, false, cx),
+            ),
+            None => (ArtImage::Missing, false),
+        };
         let ambient = if contain_box {
             art_url.and_then(|url| crate::art::ambient(url, cx))
         } else {
@@ -356,7 +405,7 @@ impl RenderOnce for GameCover {
         let base = div()
             .relative()
             .w(self.width)
-            .h(self.height.unwrap_or(rems(self.width.0 * card_ratio)))
+            .h(box_height)
             .flex_shrink_0()
             .overflow_hidden()
             .rounded(radius)

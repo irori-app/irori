@@ -20,7 +20,7 @@ use gpui_kit::{
 };
 use irori_core::{GameId, GameInfo, StatusKind};
 use irori_ui::components::{
-    ArtImage, art_image, art_loading, missing_art_fill, physical_width, program_icon_cover,
+    ArtImage, art_image_cover, art_loading, missing_art_fill, physical_width, program_icon_cover,
     program_icon_img,
 };
 use irori_ui::i18n::{t, t_args};
@@ -190,8 +190,16 @@ impl BigPictureView {
         let (game, id, focused, slot) = (game.clone(), id.clone(), *focused, *slot);
         let state = Self::game_state(&game, cx);
         let status = models(cx).statuses.read(cx).get(&game.id()).cloned();
+        let tile_w = width * scale;
+        let tile_h = tile_w * shape.ratio();
         let image = match shape.art(&game) {
-            Some(url) => art_image(url, physical_width(rems(width * scale), window), false, cx),
+            Some(url) => art_image_cover(
+                url,
+                physical_width(rems(tile_w), window),
+                physical_width(rems(tile_h), window),
+                false,
+                cx,
+            ),
             None => ArtImage::Missing,
         };
         let icon = matches!(image, ArtImage::Missing)

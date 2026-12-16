@@ -11,7 +11,7 @@ use gpui_kit::{
     ObjectFit, ParentElement as _, Role, SharedString, SpringAnimation,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, rems,
 };
-use irori_ui::components::{art_img, physical_width};
+use irori_ui::components::{art_img_cover, physical_width};
 use irori_ui::models;
 use irori_ui::motion::rise_in;
 
@@ -116,9 +116,16 @@ impl BigPictureView {
                 let game = game.clone();
                 let current = ix == col && self.overlay.is_none() && self.look.editor.is_none();
                 let state = Self::game_state(&game, cx);
-                let thumb = shape
-                    .art(&game)
-                    .and_then(|url| art_img(url, physical_width(rems(thumb_w), window), false, cx));
+                let thumb_h = LIST_ROW * 0.8;
+                let thumb = shape.art(&game).and_then(|url| {
+                    art_img_cover(
+                        url,
+                        physical_width(rems(thumb_w), window),
+                        physical_width(rems(thumb_h), window),
+                        false,
+                        cx,
+                    )
+                });
                 let slot = CoverSlot::Shelf {
                     row: row_ix,
                     col: ix,
@@ -197,7 +204,13 @@ impl BigPictureView {
 
         let detail = game.as_ref().map(|game| {
             let art = shape.art(game).and_then(|url| {
-                art_img(url, physical_width(rems(layout.cover_w), window), false, cx)
+                art_img_cover(
+                    url,
+                    physical_width(rems(layout.cover_w), window),
+                    physical_width(rems(layout.cover_w * shape.ratio()), window),
+                    false,
+                    cx,
+                )
             });
             let style = InfoStyle {
                 title: 2.0,
