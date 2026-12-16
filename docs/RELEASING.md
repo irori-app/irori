@@ -114,7 +114,7 @@ Only `v*` tag builds access signing secrets: `MACOS_CERTIFICATE_P12`, `MACOS_CER
 <details>
 <summary><b>🪟 Windows signing (SignPath Foundation)</b></summary>
 
-[SignPath Foundation](https://signpath.org) provides free open-source code signing using Irori's `/code-signing/` policy page:
+[SignPath Foundation](https://signpath.org) provides free open-source code signing using Irori's Code Signing Policy ([`SECURITY.md#code-signing-policy`](../SECURITY.md#code-signing-policy) and `/code-signing/`):
 
 1. Create a SignPath account and accept the OSS organization invitation before confirming the CI user's email address.
 2. Create project `irori`, trust this repository's GitHub Actions, and configure policy `release-signing`.
@@ -122,7 +122,7 @@ Only `v*` tag builds access signing secrets: `MACOS_CERTIFICATE_P12`, `MACOS_CER
    - `executables`: `.signpath/artifact-configurations/executables.xml` (`irori.exe`, `irori-sign-in.exe`)
    - `installer`: `.signpath/artifact-configurations/installer.xml` (`Irori-*-windows*-setup.exe`)
 4. Set secret `SIGNPATH_API_TOKEN` and variable `SIGNPATH_ORGANIZATION_ID`.
-5. Until SignPath imports the production certificate, draft releases sign with the test certificate. Inspect the first signed draft, then ask SignPath to issue the production certificate (no repo changes needed afterward).
+5. While SignPath is still on the test certificate, also set repository variable `SIGNPATH_TEST_CERTIFICATE=true` so the workflow accepts the untrusted SignPath test root chain while verifying that a signature is attached. Inspect the first signed draft, ask SignPath to issue the production certificate, and delete `SIGNPATH_TEST_CERTIFICATE` once production signing is active so strict `Valid` chain verification is enforced.
 
 </details>
 

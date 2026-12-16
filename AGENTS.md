@@ -35,7 +35,7 @@ Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
 
 1. Foundation: `crates/secrets` (`irori-secrets`) and `crates/core` (`irori-core`) have zero workspace
    deps; `crates/depot` (`irori-depot`) depends only on `irori-core`.
-2. Protocol, archive, and companion crates: `crates/{epic,gog,amazon,itch,steam,retroachievements,xbox,msstore,msixvc,recomp,psn,comet,gog-galaxy,launchers}`
+2. Protocol, archive, and companion crates: `crates/{epic,gog,amazon,itch,steam,retroachievements,xbox,msstore,msixvc,recomp,psn,gog-galaxy,launchers}`
    never depend on `irori-core`, `Paths`, `EventBus`, settings, or UI crates; pass endpoints, HTTP
    clients, and token callbacks explicitly.
 3. Domain and runtime engines: `crates/{runtime,engines,scripts,mods,reshade,app-update,ludusavi,sunshine,web-downloads,file-achievements,sync,troubleshoot,extras}`

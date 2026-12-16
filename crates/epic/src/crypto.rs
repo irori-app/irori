@@ -18,14 +18,17 @@ pub(crate) fn decrypt(key: &[u8], nonce: &[u8], ciphertext: &[u8], tag: &[u8]) -
         msg: &sealed,
         aad: &[],
     };
-    let nonce = Nonce::from_slice(nonce);
+    let nonce: [u8; 12] = nonce
+        .try_into()
+        .map_err(|_| anyhow!("unsupported nonce length {}", nonce.len()))?;
+    let nonce = Nonce::from(nonce);
     let out = match key.len() {
         16 => Aes128Gcm::new_from_slice(key)
             .map_err(|_| anyhow!("invalid key"))?
-            .decrypt(nonce, payload),
+            .decrypt(&nonce, payload),
         32 => Aes256Gcm::new_from_slice(key)
             .map_err(|_| anyhow!("invalid key"))?
-            .decrypt(nonce, payload),
+            .decrypt(&nonce, payload),
         n => bail!("unsupported key length {n}"),
     };
     out.map_err(|_| anyhow!("decryption failed (wrong key or damaged data)"))
@@ -36,7 +39,8 @@ pub(crate) fn decrypt(key: &[u8], nonce: &[u8], ciphertext: &[u8], tag: &[u8]) -
 #[cfg(test)]
 pub(crate) fn encrypt(key: &[u8], nonce: &[u8], plain: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let cipher = Aes256Gcm::new_from_slice(key).unwrap();
-    let mut sealed = cipher.encrypt(Nonce::from_slice(nonce), plain).unwrap();
+    let nonce: [u8; 12] = nonce.try_into().unwrap();
+    let mut sealed = cipher.encrypt(&Nonce::from(nonce), plain).unwrap();
     let tag = sealed.split_off(sealed.len() - 16);
     (sealed, tag)
 }
@@ -69,5 +73,22 @@ mod tests {
         let secrets = [("ABCD".to_string(), hex::encode(key))].into();
         assert_eq!(find_key(&secrets, "abcd").unwrap(), key);
         assert!(find_key(&secrets, "ffff").is_err());
+    }
+
+    #[test]
+    fn decrypts_frozen_aes128_and_aes256_gcm_vectors() {
+        let ct256 = hex::decode("fac05ee4ea5d722769cad73077410b").unwrap();
+        let tag256 = hex::decode("66cb6d0c8c9097008e0b0a9a146b8073").unwrap();
+        assert_eq!(
+            decrypt(&[3u8; 32], &[1u8; 12], &ct256, &tag256).unwrap(),
+            b"frozen-epic-256"
+        );
+
+        let ct128 = hex::decode("a40ace7a805b3e1981a747b49dde3e").unwrap();
+        let tag128 = hex::decode("0d2a29306d9bc0eaf9318249d84a30ad").unwrap();
+        assert_eq!(
+            decrypt(&[7u8; 16], &[2u8; 12], &ct128, &tag128).unwrap(),
+            b"frozen-epic-128"
+        );
     }
 }

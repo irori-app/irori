@@ -1,9 +1,10 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
-# GPUI's core and platform backends, gilrs and gilrs-core are vendored only to patch
-# them (see their PATCHES.md); `fuzz` is an isolated cargo-fuzz workspace.
-exclude = ["crates/gpui-pre", "crates/gpui-pre-windows", "crates/gpui-pre-linux", "crates/gpui-pre-wgpu", "crates/gilrs", "crates/gilrs-core", "fuzz"]
+# Vendored third-party crates (`comet`, GPUI's core and platform backends,
+# `gilrs`, and `gilrs-core`; see their README.md/PATCHES.md) plus the isolated
+# `fuzz` workspace stay excluded from active workspace lints and test targets.
+exclude = ["crates/comet", "crates/gpui-pre", "crates/gpui-pre-windows", "crates/gpui-pre-linux", "crates/gpui-pre-wgpu", "crates/gilrs", "crates/gilrs-core", "fuzz"]
 
 [workspace.package]
 version = "1.6.5"
@@ -26,7 +27,6 @@ needless_collect = "warn"
 [workspace.dependencies]
 irori-core = { path = "crates/core" }
 irori-secrets = { path = "crates/secrets" }
-comet = { path = "crates/comet" }
 irori-runtime = { path = "crates/runtime" }
 irori-engines = { path = "crates/engines" }
 irori-epic = { path = "crates/store-epic" }
@@ -106,9 +106,9 @@ sha2 = "0.10"
 sha1 = "0.10"
 md-5 = "0.10"
 sha3 = "0.10"
-aes = "0.8"
-cbc = "0.1"
-aes-gcm = "0.10"
+aes = "0.9"
+cbc = "0.2"
+aes-gcm = "0.11"
 keyring-core = "1"
 # async-io, like every other zbus user here: zbus' tokio backend makes a shared
 # D-Bus connection opened on a Tokio thread panic when GPUI's threads use it.
@@ -246,5 +246,5 @@ lto = "thin"
 codegen-units = 16
 
 [workspace.metadata.cargo-machete]
-# `md-5` exposes crate `md5`; `serde_ini` is upstream in vendored `crates/comet`.
-ignored = ["md-5", "serde_ini"]
+# `md-5` exposes crate `md5`.
+ignored = ["md-5"]

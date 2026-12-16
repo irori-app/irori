@@ -3,7 +3,7 @@
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
-use aes_gcm::aead::{KeyInit as _, OsRng};
+use aes_gcm::aead::{Generate as _, KeyInit as _};
 use aes_gcm::{Aes256Gcm, Key};
 use anyhow::{Context as _, Result};
 use base64::Engine as _;
@@ -168,7 +168,7 @@ fn load_or_create(keyring: &dyn Keyring) -> Result<Aes256Gcm> {
     if let Some(cipher) = keyring.get()?.as_deref().and_then(decode) {
         return Ok(cipher);
     }
-    let key = Aes256Gcm::generate_key(OsRng);
+    let key = Key::<Aes256Gcm>::generate();
     keyring.set(&STANDARD.encode(key))?;
     // Another Irori process may have stored its own key at the same moment;
     // everyone has to end up using the one that stayed.
@@ -183,5 +183,5 @@ fn load_or_create(keyring: &dyn Keyring) -> Result<Aes256Gcm> {
 /// refuse it without overwriting; writes replace it with a fresh key.
 fn decode(stored: &str) -> Option<Aes256Gcm> {
     let bytes = STANDARD.decode(stored).ok()?;
-    (bytes.len() == 32).then(|| Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&bytes)))
+    Aes256Gcm::new_from_slice(&bytes).ok()
 }
