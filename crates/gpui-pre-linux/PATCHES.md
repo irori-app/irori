@@ -190,3 +190,17 @@ Now:
   on the background executor and passes `.current_folder(&dir)` to `ashpd`'s
   `OpenFileRequest` alongside `.identifier(window_identifier)` for proper modal
   parenting, falling back without `current_folder` if the portal rejects the path.
+
+### Drop unused `oo7` Secret Service dependency (`Cargo.toml`, `src/linux/platform.rs`)
+
+Irori stores all credentials through `irori-secrets` and never calls GPUI's
+`Platform::{read,write,delete}_credentials` APIs. Keeping `oo7` linked ~240 to
+280 KiB of unused Secret Service D-Bus proxy and crypto code into the Linux
+binary.
+
+Now:
+
+- Removed `oo7` from `Cargo.toml` and dropped the unused `KEYRING_LABEL`
+  constant.
+- `LinuxPlatform::{read,write,delete}_credentials` return
+  `Task::ready(Err(anyhow!("credentials unsupported")))`.
