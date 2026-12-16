@@ -314,7 +314,10 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
             )?;
             let config = home.join("retroarch.cfg");
             let settings = crate::retroarch::managed_settings(values);
-            if own_settings {
+            if own_settings && crate::retroarch::is_users_own(installation) {
+                // The user's own RetroArch keeps its whole configuration,
+                // BIOS folder included; Irori only names the core.
+            } else if own_settings {
                 // Only what Irori must decide: where BIOS files and cores are.
                 let essentials: Vec<_> = settings
                     .into_iter()

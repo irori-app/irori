@@ -70,7 +70,7 @@ pub fn installed_core(core: &str) -> Option<PathBuf> {
 /// leading `:` stands for the program's folder, and `default` means `cores`.
 /// Managed, Flatpak and system installs use Irori's cores only.
 pub fn own_cores_dir(installation: &Installation) -> Option<PathBuf> {
-    if !matches!(installation.origin, Origin::Custom | Origin::Windows) {
+    if !is_users_own(installation) {
         return None;
     }
     let program_dir = installation.program.parent()?;
@@ -86,6 +86,13 @@ pub fn own_cores_dir(installation: &Installation) -> Option<PathBuf> {
         None => program_dir.join("cores"),
     };
     dir.is_dir().then_some(dir)
+}
+
+/// Whether `installation` is a RetroArch the user set up themselves (one
+/// they chose, or one in a known Windows location), so its own folders and
+/// settings are theirs.
+pub fn is_users_own(installation: &Installation) -> bool {
+    matches!(installation.origin, Origin::Custom | Origin::Windows)
 }
 
 /// The value of `key` in a RetroArch config (`key = "value"`).

@@ -182,7 +182,7 @@ fn retroarch_needs_its_core_and_flatpaks_see_the_rom_folder() {
 }
 
 #[test]
-fn a_chosen_retroarch_launches_with_the_core_in_its_own_folder() {
+fn a_chosen_retroarch_launches_with_its_own_core_and_settings() {
     let root = crate::test_root("launch-retroarch-own-core");
     let rom = root.join("roms/psx/Game.cue");
     std::fs::create_dir_all(rom.parent().unwrap()).unwrap();
@@ -200,21 +200,48 @@ fn a_chosen_retroarch_launches_with_the_core_in_its_own_folder() {
         path: rom,
         system: "psx".into(),
     };
-    let spec = command(&LaunchInput {
-        manifest: &m,
-        installation: &inst,
-        game: &game,
-        core: Some("swanstation"),
-        values: &values,
-        bios: &BiosIndex::default(),
-        own_settings: false,
-    })
-    .unwrap();
-    let core = spec.args.iter().position(|a| a == "-L").unwrap() + 1;
+    let args_with = |inst: &Installation, own_settings: bool| -> Vec<String> {
+        let spec = command(&LaunchInput {
+            manifest: &m,
+            installation: inst,
+            game: &game,
+            core: Some("swanstation"),
+            values: &values,
+            bios: &BiosIndex::default(),
+            own_settings,
+        })
+        .unwrap();
+        spec.args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    };
+
+    // Irori's settings: its config, with the core from the user's folder.
+    let args = args_with(&inst, false);
+    assert!(args.contains(&"--config".to_string()));
+    let core = args.iter().position(|a| a == "-L").unwrap() + 1;
     assert_eq!(
-        PathBuf::from(&spec.args[core]),
-        portable.join("cores").join(file)
+        PathBuf::from(&args[core]),
+        portable.join("cores").join(&file)
     );
+
+    // Its own settings: RetroArch keeps its whole config (BIOS folder too).
+    let args = args_with(&inst, true);
+    assert!(!args.contains(&"--config".to_string()));
+    assert!(!args.contains(&"--appendconfig".to_string()));
+    assert!(args.contains(&"-L".to_string()));
+
+    // Irori's own RetroArch still gets the BIOS and cores folders it needs.
+    let irori_cores = crate::retroarch::cores_dir();
+    std::fs::create_dir_all(&irori_cores).unwrap();
+    std::fs::write(irori_cores.join(&file), b"core").unwrap();
+    let managed = installation(
+        "retroarch",
+        Origin::Managed,
+        &portable.join("retroarch.exe"),
+    );
+    assert!(args_with(&managed, true).contains(&"--appendconfig".to_string()));
 }
 
 #[test]
