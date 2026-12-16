@@ -115,6 +115,8 @@ static RE_YOUTUBE: Lazy<Option<Regex>> = Lazy::new(|| {
     )
     .ok()
 });
+static RE_YOUTUBE_TAG: Lazy<Option<Regex>> =
+    Lazy::new(|| Regex::new(r"(?is)\[youtube\](.*?)\[/youtube\]").ok());
 static RE_DYNAMIC_LINK: Lazy<Option<Regex>> = Lazy::new(|| {
     Regex::new(r"(?is)\[dynamiclink\b([^\]]*)\](.*?)\[/dynamiclink\]|\[dynamiclink\b([^\]]*)\]")
         .ok()
@@ -125,14 +127,19 @@ static RE_URL_BARE: Lazy<Option<Regex>> =
     Lazy::new(|| Regex::new(r"(?is)\[url\](.*?)\[/url\]").ok());
 static RE_HEADING: Lazy<Option<Regex>> =
     Lazy::new(|| Regex::new(r"(?is)\[h([1-6])(?:=[^\]]*|\s+[^\]]*)?\](.*?)\[/h[1-6]\]").ok());
+static RE_NEXUS_HEADING: Lazy<Option<Regex>> =
+    Lazy::new(|| Regex::new(r"(?is)\[heading(?:=[^\]]*|\s+[^\]]*)?\](.*?)\[/heading\]").ok());
 static RE_BOLD: Lazy<Option<Regex>> = Lazy::new(|| Regex::new(r"(?is)\[b\](.*?)\[/b\]").ok());
 static RE_ITALIC: Lazy<Option<Regex>> = Lazy::new(|| Regex::new(r"(?is)\[i\](.*?)\[/i\]").ok());
 static RE_STRIKE: Lazy<Option<Regex>> =
     Lazy::new(|| Regex::new(r"(?is)\[strike\](.*?)\[/strike\]").ok());
+static RE_STRIKE_SHORT: Lazy<Option<Regex>> =
+    Lazy::new(|| Regex::new(r"(?is)\[s\](.*?)\[/s\]").ok());
 static RE_QUOTE: Lazy<Option<Regex>> =
     Lazy::new(|| Regex::new(r"(?is)\[quote(?:=[^\]]*)?\](.*?)\[/quote\]").ok());
+static RE_BR: Lazy<Option<Regex>> = Lazy::new(|| Regex::new(r"(?is)\[br\s*/?\]").ok());
 static RE_HR: Lazy<Option<Regex>> =
-    Lazy::new(|| Regex::new(r"(?is)\[hr\s*/?\](?:\s*\[/hr\])?").ok());
+    Lazy::new(|| Regex::new(r"(?is)\[(?:hr|line)\s*/?\](?:\s*\[/(?:hr|line)\])?").ok());
 static RE_INLINE_STRIP: Lazy<Option<Regex>> = Lazy::new(|| {
     Regex::new(
         r"(?is)\[/?(?:u|spoiler|noparse|expand|center|left|right|color|size|font|doclink)(?:[=\s][^\]]*)?\]",
@@ -143,7 +150,7 @@ static RE_BLOCK_WRAP: Lazy<Option<Regex>> =
     Lazy::new(|| Regex::new(r"(?is)\[/?(?:table|tr|th|td|carousel)(?:[=\s][^\]]*)?\]").ok());
 static RE_ORPHAN_TAG: Lazy<Option<Regex>> = Lazy::new(|| {
     Regex::new(
-        r"(?is)\[/(?:p|b|i|strike|url|img|h[1-6]|list|olist|quote|video|dynamiclink|previewyoutube|hr|\*)\]",
+        r"(?is)\[/(?:p|b|i|s|strike|url|img|h[1-6]|heading|list|olist|quote|video|dynamiclink|previewyoutube|youtube|hr|line|br|\*)\]",
     )
     .ok()
 });
@@ -180,10 +187,37 @@ pub fn prepare_steam_news_cached(raw: &str) -> Arc<PreparedNews> {
     })
 }
 
+fn extract_youtube_id(raw: &str) -> Option<&str> {
+    let trimmed = raw.trim();
+    let candidate = if let Some((_, rest)) = trimmed.split_once("youtu.be/") {
+        rest.split(['?', '&', '/', '#']).next().unwrap_or("")
+    } else if let Some((_, rest)) = trimmed.split_once("v=") {
+        rest.split(['&', '#', ' ']).next().unwrap_or("")
+    } else if let Some((_, rest)) = trimmed.split_once("/embed/") {
+        rest.split(['?', '&', '/', '#']).next().unwrap_or("")
+    } else if let Some((_, rest)) = trimmed.split_once("/shorts/") {
+        rest.split(['?', '&', '/', '#']).next().unwrap_or("")
+    } else {
+        trimmed
+    };
+    if (6..=20).contains(&candidate.len())
+        && candidate
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    {
+        Some(candidate)
+    } else {
+        None
+    }
+}
+
 /// Convert raw Steam announcement contents (BBCode, HTML, or plain text) into
 /// ordered native blocks (sanitized Markdown + inline images) and an excerpt.
 pub fn prepare_steam_news(raw: &str) -> PreparedNews {
-    let expanded = expand_clan_tokens(raw)
+    // Strip private-use sentinel codepoints from untrusted input so crafted
+    // text cannot forge code/image placeholders.
+    let sanitized = raw.replace(['\u{E000}', '\u{E001}'], "");
+    let expanded = expand_clan_tokens(&sanitized)
         .replace("\r\n", "\n")
         .replace('\r', "\n");
 
@@ -290,6 +324,19 @@ pub fn prepare_steam_news(raw: &str) -> PreparedNews {
             .into_owned();
     }
 
+    if let Some(re) = RE_YOUTUBE_TAG.as_ref() {
+        text = re
+            .replace_all(&text, |caps: &regex::Captures<'_>| {
+                let inner = caps.get(1).map_or("", |m| m.as_str());
+                match extract_youtube_id(inner) {
+                    Some(id) => push_youtube_block(&mut media, id),
+                    None => crate::web_url(inner.trim())
+                        .map_or_else(String::new, |u| format!("\n<{u}>\n")),
+                }
+            })
+            .into_owned();
+    }
+
     if let Some(re) = RE_DYNAMIC_LINK.as_ref() {
         text = re
             .replace_all(&text, |caps: &regex::Captures<'_>| {
@@ -362,6 +409,19 @@ pub fn prepare_steam_news(raw: &str) -> PreparedNews {
             .into_owned();
     }
 
+    if let Some(re) = RE_NEXUS_HEADING.as_ref() {
+        text = re
+            .replace_all(&text, |caps: &regex::Captures<'_>| {
+                let body = caps.get(1).map_or("", |m| m.as_str().trim());
+                if body.is_empty() {
+                    String::new()
+                } else {
+                    format!("\n\n### {body}\n\n")
+                }
+            })
+            .into_owned();
+    }
+
     if let Some(re) = RE_QUOTE.as_ref() {
         text = re
             .replace_all(&text, |caps: &regex::Captures<'_>| {
@@ -402,6 +462,17 @@ pub fn prepare_steam_news(raw: &str) -> PreparedNews {
                 })
                 .into_owned();
         }
+        if let Some(re) = RE_STRIKE_SHORT.as_ref() {
+            text = re
+                .replace_all(&text, |caps: &regex::Captures<'_>| {
+                    format_inline_style(caps.get(1).map_or("", |m| m.as_str()), "~~")
+                })
+                .into_owned();
+        }
+    }
+
+    if let Some(re) = RE_BR.as_ref() {
+        text = re.replace_all(&text, "\n").into_owned();
     }
 
     if let Some(re) = RE_HR.as_ref() {
@@ -429,9 +500,26 @@ pub fn prepare_steam_news(raw: &str) -> PreparedNews {
         text = re.replace_all(&text, "\n\n").into_owned();
     }
 
-    for (idx, code) in code_blocks.iter().enumerate() {
-        let token = format!("{CODE_SENTINEL_PREFIX}{idx}{CODE_SENTINEL_SUFFIX}");
-        text = text.replace(&token, code);
+    if !code_blocks.is_empty() {
+        let mut restored = String::with_capacity(text.len());
+        let mut cursor = text.as_str();
+        while let Some((before, after_prefix)) = cursor.split_once(CODE_SENTINEL_PREFIX) {
+            restored.push_str(before);
+            let Some((id_str, tail)) = after_prefix.split_once(CODE_SENTINEL_SUFFIX) else {
+                restored.push_str(CODE_SENTINEL_PREFIX);
+                restored.push_str(after_prefix);
+                cursor = "";
+                break;
+            };
+            if let Ok(idx) = id_str.parse::<usize>()
+                && let Some(code) = code_blocks.get(idx)
+            {
+                restored.push_str(code);
+            }
+            cursor = tail;
+        }
+        restored.push_str(cursor);
+        text = restored;
     }
 
     let mut media_slots: Vec<Option<MediaSlot>> = media.into_iter().map(Some).collect();

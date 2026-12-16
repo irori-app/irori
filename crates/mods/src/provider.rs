@@ -25,14 +25,6 @@ impl ModProviderKind {
         ModProviderKind::Nexus,
     ];
 
-    pub const FILTERS_WITH_WORKSHOP: [ModProviderKind; 5] = [
-        ModProviderKind::All,
-        ModProviderKind::Thunderstore,
-        ModProviderKind::GameBanana,
-        ModProviderKind::Nexus,
-        ModProviderKind::SteamWorkshop,
-    ];
-
     pub fn label(self) -> &'static str {
         match self {
             ModProviderKind::All => "All",
@@ -114,6 +106,7 @@ pub struct StoreModCard {
     pub downloads: u64,
     pub likes: u64,
     pub updated_at: Option<String>,
+    pub categories: Vec<String>,
     pub dependencies: Vec<String>,
     /// Local installed mod id if already present in `ModList`.
     pub installed_mod_id: Option<String>,
@@ -143,4 +136,60 @@ pub struct ModUpdateInfo {
     pub latest_version: String,
     pub source: ModSource,
     pub download_url: Option<String>,
+}
+
+/// Markup format of a mod's full description or README.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RichBodyFormat {
+    #[default]
+    Markdown,
+    Html,
+    BbCode,
+}
+
+/// One dependency shown on a mod's detail page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModDependencyRef {
+    pub name: String,
+    pub author: Option<String>,
+    pub version_req: Option<String>,
+    pub is_loader: bool,
+    /// Installed version if already present in the game's `ModList`.
+    pub installed_version: Option<String>,
+    /// Direct install action when missing and automatically resolvable.
+    pub action: Option<StoreModAction>,
+}
+
+/// One downloadable version or file entry shown on a mod's detail page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModVersionEntry {
+    pub version: String,
+    pub file_name: Option<String>,
+    pub file_id: Option<u64>,
+    pub size_bytes: Option<u64>,
+    pub published_at: Option<String>,
+    pub notes: Option<String>,
+    pub download_url: Option<String>,
+    pub category: Option<String>,
+}
+
+/// Rich, on-demand details for the dedicated Mod Detail view.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StoreModDetail {
+    pub body: String,
+    pub body_format: RichBodyFormat,
+    pub gallery_urls: Vec<String>,
+    pub categories: Vec<String>,
+    pub dependencies: Vec<ModDependencyRef>,
+    pub versions: Vec<ModVersionEntry>,
+    pub changelog: Option<String>,
+    pub license: Option<String>,
+    pub source_url: Option<String>,
+    pub page_url: Option<String>,
+    pub published_at: Option<String>,
+    pub updated_at: Option<String>,
+    pub size_bytes: Option<u64>,
+    pub package_id: Option<String>,
+    /// True when listing files/changelogs requires a connected Nexus API key.
+    pub nexus_auth_required_for_files: bool,
 }

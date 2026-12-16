@@ -9,6 +9,9 @@
 //! listing API the site itself uses; a package's versions and dependencies
 //! come from the public package API.
 
+mod detail;
+pub use detail::{PackageDetail, PackageVersion, package_detail};
+
 use std::collections::HashSet;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -105,7 +108,7 @@ pub struct LoaderPackage {
 }
 
 /// Parse Thunderstore's ecosystem schema.
-pub fn parse_ecosystem(schema: &Value) -> Ecosystem {
+pub(crate) fn parse_ecosystem(schema: &Value) -> Ecosystem {
     let mut out = Ecosystem::default();
     if let Some(games) = schema.get("games").and_then(Value::as_object) {
         for (label, game) in games {
@@ -225,7 +228,7 @@ pub async fn ecosystem(cache: &Path) -> Result<Ecosystem> {
     }
 }
 
-pub async fn fetch_ecosystem(base: &str) -> Result<Ecosystem> {
+async fn fetch_ecosystem(base: &str) -> Result<Ecosystem> {
     let url = format!("{base}/api/experimental/schema/dev/latest/");
     let schema: Value = get_json(&url)
         .await
@@ -237,7 +240,7 @@ pub async fn fetch_ecosystem(base: &str) -> Result<Ecosystem> {
     Ok(eco)
 }
 
-async fn get_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T> {
+pub(crate) async fn get_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T> {
     let response = irori_core::http::client()
         .get(url)
         .send()
@@ -250,12 +253,7 @@ async fn get_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T> {
     if !status.is_success() {
         bail!("Thunderstore answered {status}");
     }
-    response.json().await.map_err(|e| {
-        anyhow::anyhow!(
-            "Thunderstore's answer was not understood: {}",
-            e.without_url()
-        )
-    })
+    crate::net::read_json_bounded(response, crate::net::MAX_API_BYTES, "Thunderstore").await
 }
 
 /// Letters and digits only, lower case: titles compare without punctuation.
@@ -412,6 +410,8 @@ pub struct PackageSummary {
     pub is_deprecated: bool,
     #[serde(default)]
     pub is_nsfw: bool,
+    #[serde(skip)]
+    pub categories: Vec<String>,
 }
 
 impl PackageSummary {
@@ -433,19 +433,33 @@ pub struct SearchPage {
     pub has_more: bool,
 }
 
-/// Search `community`, most downloaded first. Pages start at 1.
-pub async fn search(base: &str, community: &str, query: &str, page: u32) -> Result<SearchPage> {
+/// Search `community` using a normalized [`crate::provider::ModSort`] order.
+pub async fn search_sorted(
+    base: &str,
+    community: &str,
+    query: &str,
+    sort: crate::provider::ModSort,
+    page: u32,
+) -> Result<SearchPage> {
+    validate_segment(community, "community")?;
+    let ordering = match sort {
+        crate::provider::ModSort::Popular | crate::provider::ModSort::Downloads => {
+            "most-downloaded"
+        }
+        crate::provider::ModSort::Updated => "last-updated",
+        crate::provider::ModSort::Endorsements => "top-rated",
+    };
     let mut url = url::Url::parse(&format!("{base}/api/cyberstorm/listing/{community}/"))
         .context("bad Thunderstore address")?;
     url.query_pairs_mut()
         .append_pair("q", query.trim())
-        .append_pair("ordering", "most-downloaded")
+        .append_pair("ordering", ordering)
         .append_pair("page", &page.max(1).to_string());
     let body: Value = get_json(url.as_str()).await?;
     Ok(parse_search(&body))
 }
 
-pub fn parse_search(body: &Value) -> SearchPage {
+pub(crate) fn parse_search(body: &Value) -> SearchPage {
     SearchPage {
         total: body.get("count").and_then(Value::as_u64).unwrap_or(0),
         results: body
@@ -453,7 +467,24 @@ pub fn parse_search(body: &Value) -> SearchPage {
             .and_then(Value::as_array)
             .map(|r| {
                 r.iter()
-                    .filter_map(|p| serde_json::from_value::<PackageSummary>(p.clone()).ok())
+                    .filter_map(|p| {
+                        let mut pkg = serde_json::from_value::<PackageSummary>(p.clone()).ok()?;
+                        if pkg.categories.is_empty()
+                            && let Some(cats) = p.get("categories").and_then(Value::as_array)
+                        {
+                            pkg.categories = cats
+                                .iter()
+                                .filter_map(|c| {
+                                    c.as_str()
+                                        .or_else(|| c.get("name").and_then(Value::as_str))
+                                        .map(str::trim)
+                                        .filter(|s| !s.is_empty())
+                                        .map(str::to_string)
+                                })
+                                .collect();
+                        }
+                        Some(pkg)
+                    })
                     .filter(|p| !p.is_nsfw)
                     .collect()
             })
@@ -483,19 +514,109 @@ impl Package {
     }
 }
 
+/// Reject path-traversal or URL-delimiter characters in Thunderstore path segments.
+pub fn validate_segment(value: &str, field: &str) -> Result<()> {
+    let ok = !value.is_empty()
+        && value != "."
+        && value.len() <= 128
+        && !value.contains("..")
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
+    if !ok {
+        bail!("invalid Thunderstore {field}");
+    }
+    Ok(())
+}
+
+/// Reject unsafe characters in Thunderstore version path segments.
+pub fn validate_version(value: &str) -> Result<()> {
+    let ok = !value.is_empty()
+        && value != "."
+        && value.len() <= 64
+        && !value.contains("..")
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+' | b'_'));
+    if !ok {
+        bail!("invalid Thunderstore version");
+    }
+    Ok(())
+}
+
 pub async fn package(base: &str, namespace: &str, name: &str) -> Result<Package> {
+    validate_segment(namespace, "namespace")?;
+    validate_segment(name, "name")?;
     let url = format!("{base}/api/experimental/package/{namespace}/{name}/");
     let body: Value = get_json(&url).await?;
     parse_package(&body).context("Thunderstore's package details were not understood")
 }
 
-pub fn parse_package(body: &Value) -> Option<Package> {
+/// Fetch one specific version of a Thunderstore package (including its own
+/// version-specific dependencies and download URL).
+pub async fn package_version(
+    base: &str,
+    namespace: &str,
+    name: &str,
+    version: &str,
+) -> Result<Package> {
+    validate_segment(namespace, "namespace")?;
+    validate_segment(name, "name")?;
+    validate_version(version)?;
+    let url = format!("{base}/api/experimental/package/{namespace}/{name}/{version}/");
+    let body: Value = get_json(&url).await?;
+    parse_package_version(&body, namespace, name)
+        .context("Thunderstore's package version details were not understood")
+}
+
+pub fn is_trusted_download_url(download_url: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(download_url) else {
+        return false;
+    };
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    if parsed.scheme() == "https"
+        && (host == "thunderstore.io" || host.ends_with(".thunderstore.io"))
+    {
+        return true;
+    }
+    cfg!(test) && (parsed.scheme() == "http" || parsed.scheme() == "https") && host == "127.0.0.1"
+}
+
+fn parse_package_version(body: &Value, namespace: &str, name: &str) -> Option<Package> {
+    let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+    let download_url = s(body, "download_url")?;
+    if !is_trusted_download_url(&download_url) {
+        return None;
+    }
+    Some(Package {
+        namespace: s(body, "namespace").unwrap_or_else(|| namespace.to_string()),
+        name: s(body, "name").unwrap_or_else(|| name.to_string()),
+        version: s(body, "version_number").unwrap_or_default(),
+        description: s(body, "description").unwrap_or_default(),
+        icon: s(body, "icon"),
+        dependencies: body
+            .get("dependencies")
+            .and_then(Value::as_array)
+            .map(|d| {
+                d.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default(),
+        download_url,
+        communities: Vec::new(),
+    })
+}
+
+pub(crate) fn parse_package(body: &Value) -> Option<Package> {
     let latest = body.get("latest")?;
     let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
     let download_url = s(latest, "download_url")?;
     // Downloads must come from Thunderstore itself.
-    let host = url::Url::parse(&download_url).ok()?.host_str()?.to_string();
-    if host != "thunderstore.io" && !host.ends_with(".thunderstore.io") && host != "127.0.0.1" {
+    if !is_trusted_download_url(&download_url) {
         return None;
     }
     Some(Package {
@@ -539,8 +660,6 @@ pub struct ModManagerLink {
 }
 
 impl ModManagerLink {
-    pub const SCHEME: &'static str = "ror2mm";
-
     /// The link's package, when it is one of Thunderstore's (any
     /// `thunderstore.io` host) and its parts are plain package names, so they
     /// can't reach another address of the API.
@@ -597,7 +716,20 @@ pub async fn resolve(
     name: &str,
     installed: &HashSet<String>,
 ) -> Result<Vec<Package>> {
+    resolve_with_version(base, namespace, name, None, installed).await
+}
+
+/// Like [`resolve`], optionally pinning the root package to `target_version` so
+/// its version-specific dependencies and download URL are fetched.
+pub async fn resolve_with_version(
+    base: &str,
+    namespace: &str,
+    name: &str,
+    target_version: Option<&str>,
+    installed: &HashSet<String>,
+) -> Result<Vec<Package>> {
     const MAX_PACKAGES: usize = 200;
+    let root_key = format!("{namespace}-{name}").to_lowercase();
     let mut order: Vec<Package> = Vec::new();
     let mut seen: HashSet<String> = installed.iter().map(|s| s.to_lowercase()).collect();
     // Depth-first, so each package follows what it needs.
@@ -617,9 +749,20 @@ pub async fn resolve(
         if seen.len() > MAX_PACKAGES + installed.len() {
             bail!("the mod needs more than {MAX_PACKAGES} packages");
         }
-        let package = package(base, &ns, &n)
-            .await
-            .with_context(|| format!("loading {ns}-{n}"))?;
+        let package = if key == root_key
+            && let Some(ver) = target_version
+        {
+            match package_version(base, &ns, &n, ver).await {
+                Ok(p) => p,
+                Err(_) => package(base, &ns, &n)
+                    .await
+                    .with_context(|| format!("loading {ns}-{n}"))?,
+            }
+        } else {
+            package(base, &ns, &n)
+                .await
+                .with_context(|| format!("loading {ns}-{n}"))?
+        };
         stack.push((ns, n, true));
         for dep in package.dependencies.iter().rev() {
             if let Some((dns, dn)) = split_dependency(dep) {

@@ -226,3 +226,58 @@ fn handles_multibyte_utf8_text_in_paragraphs_lists_and_attrs() {
         Some("https://example.com/banner.png")
     );
 }
+
+#[test]
+fn crafted_sentinel_code_blocks_do_not_explode_exponentially() {
+    let mut raw = String::new();
+    for i in 0..30 {
+        let next = i + 1;
+        raw.push_str(&format!(
+            "[code]\u{E000}IRORI_CODE:{next}\u{E001}\u{E000}IRORI_CODE:{next}\u{E001}[/code] "
+        ));
+    }
+    let prep = prepare_steam_news(&raw);
+    assert!(prep.markdown.len() < 4096);
+    assert!(!prep.markdown.contains('\u{E000}'));
+    assert!(!prep.markdown.contains('\u{E001}'));
+}
+
+#[test]
+fn pathological_unclosed_brackets_complete_in_linear_time() {
+    let mut raw = "[".repeat(50_000);
+    raw.push(']');
+    let start = std::time::Instant::now();
+    let prep = prepare_steam_news(&raw);
+    assert!(start.elapsed() < std::time::Duration::from_secs(2));
+    assert!(!prep.markdown.is_empty());
+}
+
+#[test]
+fn converts_nexus_bbcode_tags_and_ordered_lists() {
+    let raw = "[heading]Install[/heading]\
+        Line one[br]Line two[br /]Line three\
+        [line]\
+        [s]Old step[/s]\
+        [list=1][*]First[*]Second[/list]\
+        [youtube]dQw4w9WgXcQ[/youtube]\
+        [youtube]https://youtu.be/oHg5SJYRHA0[/youtube]";
+    let prep = prepare_steam_news(raw);
+    assert!(prep.blocks.iter().any(|b| matches!(
+        b,
+        NewsBlock::Heading { text, .. } if text == "Install"
+    )));
+    assert!(prep.markdown.contains("Line one"));
+    assert!(prep.markdown.contains("Line two"));
+    assert!(prep.markdown.contains("~~Old step~~"));
+    assert!(prep.markdown.contains("1. First"));
+    assert!(prep.markdown.contains("2. Second"));
+    let yt_ids: Vec<&str> = prep
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            NewsBlock::YouTube { video_id, .. } => Some(video_id.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(yt_ids, vec!["dQw4w9WgXcQ", "oHg5SJYRHA0"]);
+}

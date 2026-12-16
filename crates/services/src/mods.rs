@@ -172,7 +172,7 @@ pub(crate) fn lock_for(id: &GameId) -> Arc<tokio::sync::Mutex<()>> {
     LOCKS.lock().entry(id.clone()).or_default().clone()
 }
 
-fn nexus_key_file() -> PathBuf {
+pub(crate) fn nexus_key_file() -> PathBuf {
     Paths::get().config.join("nexus").join("key.json")
 }
 
@@ -698,7 +698,8 @@ impl Backend {
         query: &str,
         page: u32,
     ) -> Result<SearchPage> {
-        thunderstore::search(thunderstore::BASE, community, query, page).await
+        self.search_thunderstore_sorted(community, query, irori_mods::ModSort::Downloads, page)
+            .await
     }
 
     /// Install a Thunderstore package and whatever it needs that isn't
@@ -711,99 +712,8 @@ impl Backend {
         name: &str,
         progress: ModProgress,
     ) -> Result<Vec<String>> {
-        if !community.supported() {
-            bail!(
-                "Irori can't install mods for {} yet (it uses the {} loader)",
-                community.name,
-                community.loader
-            );
-        }
-        let (_, game_dir) = self.mod_game_idle(id)?;
-        let eco = self.thunderstore_ecosystem().await?;
-        let lib = ModLibrary::for_game(id);
-        let list = lib.load()?;
-        let wanted = format!("{namespace}-{name}").to_lowercase();
-        let installed: HashSet<String> = list
-            .mods
-            .iter()
-            .filter_map(|m| match &m.source {
-                ModSource::Thunderstore {
-                    namespace, name, ..
-                } => Some(format!("{namespace}-{name}").to_lowercase()),
-                _ => None,
-            })
-            // The package asked for is installed again (an update).
-            .filter(|key| *key != wanted)
-            .collect();
-        let packages =
-            thunderstore::resolve(thunderstore::BASE, namespace, name, &installed).await?;
-        let mut done = Vec::new();
-        for package in packages {
-            let full = package.full_name();
-            let staging = lib.staging()?;
-            let archive = staging.path().join("package.zip");
-            progress.done.store(0, Ordering::Relaxed);
-            progress.total.store(0, Ordering::Relaxed);
-            irori_mods::download_to(
-                &package.download_url,
-                &archive,
-                irori_mods::MAX_MOD_BYTES,
-                Some(progress.clone()),
-                &CancellationToken::new(),
-            )
+        self.install_thunderstore_with_override(id, community, namespace, name, None, progress)
             .await
-            .with_context(|| format!("downloading {full}"))?;
-            let unpacked = staging.path().join("unpacked");
-            irori_mods::archive::extract(&archive, &unpacked, &CancellationToken::new()).await?;
-            let lock = lock_for(id);
-            let _guard = lock.lock().await;
-            let (lib2, community, eco, game_dir) = (
-                lib.clone(),
-                community.clone(),
-                eco.clone(),
-                game_dir.clone(),
-            );
-            let app = self.settings.app();
-            let tree = staging.path().join("tree");
-            let entry = new_entry(
-                package.name.replace('_', " "),
-                Some(package.version.clone()),
-                ModSource::Thunderstore {
-                    community: community.id.clone(),
-                    namespace: package.namespace.clone(),
-                    name: package.name.clone(),
-                },
-            );
-            let entry = ModEntry {
-                author: Some(package.namespace.clone()),
-                summary: (!package.description.is_empty()).then(|| package.description.clone()),
-                dependencies: package
-                    .dependencies
-                    .iter()
-                    .filter_map(|d| thunderstore::split_dependency(d))
-                    .map(|(ns, n)| format!("{ns}-{n}"))
-                    .collect(),
-                ..entry
-            };
-            self.spawn_blocking(move || -> Result<()> {
-                let loader = eco.loader_package(&community, &full);
-                let icon = unpacked.join("icon.png");
-                layout::import(&unpacked, &tree, &game_dir, |rel| {
-                    thunderstore::route(&community, loader, &full, rel)
-                })?;
-                let mut list = lib2.load()?;
-                let replaces = list.find_source(&entry.source).map(|m| m.id.clone());
-                let new = lib2.add(&mut list, &tree, entry, replaces.as_deref(), &app)?;
-                if icon.is_file() {
-                    let _ = std::fs::copy(&icon, lib2.mod_dir(&new)?.join("icon.png"));
-                }
-                Ok(())
-            })
-            .await??;
-            done.push(package.name.replace('_', " "));
-            self.mods_changed(id);
-        }
-        Ok(done)
     }
 
     /// Which of `games` a Thunderstore link's package is for: the first
@@ -963,11 +873,14 @@ impl Backend {
         &self,
         domain: &str,
         query: &str,
+        sort: irori_mods::ModSort,
         offset: u32,
     ) -> Result<nexus::SearchPage> {
         match self.nexus_client().await {
-            Ok(client) => client.search(domain, query, offset).await,
-            Err(_) => nexus::search_graphql(nexus::API, None, domain, query, offset).await,
+            Ok(client) => client.search_sorted(domain, query, sort, offset).await,
+            Err(_) => {
+                nexus::search_graphql_sorted(nexus::API, None, domain, query, sort, offset).await
+            }
         }
     }
 
@@ -1490,9 +1403,9 @@ async fn register_nxm(_cmd: &irori_core::host::ExternalCommand) -> Result<()> {
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
-struct SavedNexus {
-    key: ApiKey,
-    user: NexusUser,
+pub(crate) struct SavedNexus {
+    pub(crate) key: ApiKey,
+    pub(crate) user: NexusUser,
 }
 
 pub(crate) fn new_entry(name: String, version: Option<String>, source: ModSource) -> ModEntry {

@@ -961,6 +961,170 @@ fn thunderstore_answers_are_parsed() {
 }
 
 #[test]
+fn thunderstore_search_tolerates_object_string_and_null_categories() {
+    let page = thunderstore::parse_search(&json!({
+        "count": 3,
+        "results": [
+            {
+                "namespace": "a",
+                "name": "ObjCats",
+                "categories": [{"name": "Gameplay"}, {"name": "UI"}]
+            },
+            {
+                "namespace": "b",
+                "name": "StrCats",
+                "categories": ["Audio"]
+            },
+            {
+                "namespace": "c",
+                "name": "NullCats",
+                "categories": null
+            }
+        ]
+    }));
+    assert_eq!(page.results.len(), 3);
+    assert_eq!(page.results[0].categories, vec!["Gameplay", "UI"]);
+    assert_eq!(page.results[1].categories, vec!["Audio"]);
+    assert!(page.results[2].categories.is_empty());
+}
+
+#[test]
+fn thunderstore_url_and_segment_validation_rejects_untrusted_inputs() {
+    assert!(thunderstore::is_trusted_download_url(
+        "https://thunderstore.io/package/download/a/b/1.0.0/"
+    ));
+    assert!(thunderstore::is_trusted_download_url(
+        "https://gcdn.thunderstore.io/live/repository/packages/a-b-1.0.0.zip"
+    ));
+    assert!(!thunderstore::is_trusted_download_url(
+        "http://thunderstore.io/package/download/a/b/1.0.0/"
+    ));
+    assert!(!thunderstore::is_trusted_download_url(
+        "https://evil.example/thunderstore.io/x.zip"
+    ));
+    assert!(!thunderstore::is_trusted_download_url(
+        "https://notthunderstore.io/x.zip"
+    ));
+
+    for bad in ["", ".", "..", "a/b", "a\\b", "a?x=1", "a#frag", "a%2fb"] {
+        assert!(
+            thunderstore::validate_segment(bad, "seg").is_err(),
+            "segment should fail: {bad}"
+        );
+        assert!(
+            thunderstore::validate_version(bad).is_err(),
+            "version should fail: {bad}"
+        );
+    }
+    assert!(thunderstore::validate_segment("BepInEx_Pack-2", "seg").is_ok());
+    assert!(thunderstore::validate_version("1.2.3-beta.1").is_ok());
+}
+
+#[tokio::test]
+async fn thunderstore_resolve_with_version_uses_pinned_version_dependencies() {
+    let server = TestServer::start(|req| match req.path.as_str() {
+        "/api/experimental/package/T/App/1.0.0/" => Resp::json(json!({
+            "namespace": "T",
+            "name": "App",
+            "version_number": "1.0.0",
+            "dependencies": ["L-OldDep-1.0.0"],
+            "download_url": "https://thunderstore.io/package/download/T/App/1.0.0/"
+        })),
+        "/api/experimental/package/T/App/" => Resp::json(json!({
+            "namespace": "T",
+            "name": "App",
+            "latest": {
+                "version_number": "2.0.0",
+                "dependencies": ["L-NewDep-2.0.0"],
+                "download_url": "https://thunderstore.io/package/download/T/App/2.0.0/"
+            }
+        })),
+        "/api/experimental/package/L/OldDep/" => Resp::json(json!({
+            "namespace": "L",
+            "name": "OldDep",
+            "latest": {
+                "version_number": "1.0.0",
+                "dependencies": [],
+                "download_url": "https://thunderstore.io/package/download/L/OldDep/1.0.0/"
+            }
+        })),
+        _ => Resp::status(404),
+    });
+    let order = thunderstore::resolve_with_version(
+        &server.base(),
+        "T",
+        "App",
+        Some("1.0.0"),
+        &HashSet::new(),
+    )
+    .await
+    .unwrap();
+    let names: Vec<String> = order.iter().map(|p| p.full_name()).collect();
+    assert_eq!(names, ["L-OldDep", "T-App"]);
+    assert_eq!(order[1].version, "1.0.0");
+}
+
+#[tokio::test]
+async fn net_read_json_bounded_rejects_oversized_responses() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    let server = TestServer::start(|req| match req.path.as_str() {
+        "/ok" => Resp::json(json!({"ok": true})),
+        "/big" => Resp::json(json!({"pad": "a".repeat(512)})),
+        _ => Resp::status(404),
+    });
+    let client = reqwest::Client::new();
+    let ok_resp = client
+        .get(format!("{}/ok", server.base()))
+        .send()
+        .await
+        .unwrap();
+    let v: serde_json::Value = crate::net::read_json_bounded(ok_resp, 128, "test")
+        .await
+        .unwrap();
+    assert_eq!(v["ok"], true);
+
+    // Oversized Content-Length rejected before reading body.
+    let big_resp = client
+        .get(format!("{}/big", server.base()))
+        .send()
+        .await
+        .unwrap();
+    let err = crate::net::read_json_bounded::<serde_json::Value>(big_resp, 128, "test")
+        .await
+        .unwrap_err();
+    assert!(format!("{err:#}").contains("size limit"));
+
+    // Oversized chunked response (no Content-Length) rejected while streaming.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let chunked_task = tokio::spawn(async move {
+        if let Ok((mut stream, _)) = listener.accept().await {
+            let mut req_buf = [0u8; 512];
+            let _ = stream.read(&mut req_buf).await;
+            let body = format!(r#"{{"pad":"{}"}}"#, "b".repeat(512));
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(resp.as_bytes()).await;
+            let _ = stream.shutdown().await;
+        }
+    });
+    let chunked_resp = client
+        .get(format!("http://{addr}/chunked"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(chunked_resp.content_length(), None);
+    let err = crate::net::read_json_bounded::<serde_json::Value>(chunked_resp, 128, "test")
+        .await
+        .unwrap_err();
+    assert!(format!("{err:#}").contains("size limit"));
+    let _ = chunked_task.await;
+}
+
+#[test]
 fn mod_manager_links_are_parsed() {
     use thunderstore::ModManagerLink;
     let link =

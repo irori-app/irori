@@ -26,7 +26,8 @@ use irori_ui::{backend, run};
 
 use crate::common::{notify_success, segmented_pill, segmented_track, tonal_pill_surface};
 
-use super::{ModStoreSection, ui};
+use super::detail_page::ModDetailTab;
+use super::{ModStoreSection, ModStoreSubView, ui};
 
 impl ModStoreSection {
     pub(super) fn load_configs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -45,15 +46,23 @@ impl ModStoreSection {
                         return;
                     }
                     this.config_files = files;
-                    let target = this
-                        .selected_config
-                        .as_ref()
-                        .and_then(|p| this.config_files.iter().find(|f| &f.path == p))
-                        .or_else(|| this.config_files.first())
-                        .cloned();
-                    if let Some(f) = target {
+                    let open_target =
+                        if this.sub_view == ModStoreSubView::Config && this.detail_page.is_none() {
+                            this.selected_config
+                                .as_ref()
+                                .and_then(|p| this.config_files.iter().find(|f| &f.path == p))
+                                .or_else(|| this.config_files.first())
+                                .cloned()
+                        } else if let Some(d) = &this.detail_page
+                            && d.tab == ModDetailTab::Configuration
+                        {
+                            this.config_file_for_mod(&d.card.name).cloned()
+                        } else {
+                            None
+                        };
+                    if let Some(f) = open_target {
                         this.open_config_file(f.path, f.label, w, cx);
-                    } else {
+                    } else if this.config_files.is_empty() {
                         this.selected_config = None;
                         this.config_doc = None;
                         this.config_raw_dirty = false;

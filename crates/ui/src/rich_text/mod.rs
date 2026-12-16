@@ -20,6 +20,31 @@ pub use html::{
 pub use news_video::{NewsVideoHost, NewsVideoPlayer, NewsVideoSource};
 pub use news_view::{HeadingAnchorScroll, render_news_blocks, render_news_blocks_with_anchors};
 
+/// Render BBCode (such as Nexus Mods descriptions) into native GPUI blocks
+/// (sanitized Markdown, inline `art_image` images, and YouTube cards).
+pub fn rich_text_bbcode(
+    key: impl Into<gpui_kit::SharedString>,
+    text: &str,
+    image_cache: Option<&gpui_kit::Entity<crate::art::LruImageCache>>,
+    cx: &mut gpui_kit::App,
+) -> gpui_kit::AnyElement {
+    use gpui_kit::IntoElement as _;
+
+    let key = key.into();
+    let prepared = prepare_steam_news_cached(text);
+    if prepared.blocks.is_empty() {
+        return gpui_kit::div().into_any_element();
+    }
+    render_news_blocks(
+        key.as_ref(),
+        &prepared.blocks,
+        gpui_kit::rems(20.0),
+        image_cache,
+        None,
+        cx,
+    )
+}
+
 /// Install the bounded image cache backing inline Markdown images.
 pub(crate) fn install(cx: &mut gpui_kit::App) {
     html::install_markdown_image_cache(cx);

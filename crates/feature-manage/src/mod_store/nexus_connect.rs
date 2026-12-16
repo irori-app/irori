@@ -132,6 +132,7 @@ impl ModStoreSection {
                                                             let _ = sec.update(cx, |s, cx| {
                                                                 s.nexus_user = None;
                                                                 s.load_catalog(1, false, w, cx);
+                                                                s.reload_detail_page(w, cx);
                                                             });
                                                         });
                                                     })
@@ -268,6 +269,9 @@ impl ModStoreSection {
                                                                                 Some(user);
                                                                             s.load_catalog(
                                                                                 1, false, w, cx,
+                                                                            );
+                                                                            s.reload_detail_page(
+                                                                                w, cx,
                                                                             );
                                                                         });
                                                                 }
