@@ -4,8 +4,14 @@
 //! every theme the way an icon does. A brand without a mark there is named
 //! in text instead.
 
+use std::sync::OnceLock;
+
 use gpui_kit::component::Icon;
 use irori_core::Runner;
+
+const STORE_LOGOS_ZST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/assets/store_logos.zst"));
+
+static STORE_SVGS: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
 
 /// A brand Irori has a mark for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -106,33 +112,35 @@ impl StoreLogo {
         })
     }
 
+    /// Index matching `STORE_LOGO_FILES` in `crates/ui/build.rs`.
+    fn index(self) -> usize {
+        match self {
+            StoreLogo::Steam => 0,
+            StoreLogo::EpicGames => 1,
+            StoreLogo::Gog => 2,
+            StoreLogo::Itch => 3,
+            StoreLogo::GameJolt => 4,
+            StoreLogo::PlayStation => 5,
+            StoreLogo::BattleNet => 6,
+            StoreLogo::Ea => 7,
+            StoreLogo::Ubisoft => 8,
+            StoreLogo::Rockstar => 9,
+            StoreLogo::RetroArch => 10,
+            StoreLogo::Dolphin => 11,
+            StoreLogo::Lutris => 12,
+            StoreLogo::Heroic => 13,
+            StoreLogo::Bottles => 14,
+            StoreLogo::Faugus => 15,
+            StoreLogo::Playnite => 16,
+            StoreLogo::Romm => 17,
+        }
+    }
+
     /// The SVG as Simple Icons publishes it.
     pub fn svg(self) -> &'static [u8] {
-        macro_rules! mark {
-            ($file:literal) => {
-                include_bytes!(concat!("../../../../assets/brand/stores/", $file))
-            };
-        }
-        match self {
-            StoreLogo::Steam => mark!("steam.svg"),
-            StoreLogo::EpicGames => mark!("epicgames.svg"),
-            StoreLogo::Gog => mark!("gogdotcom.svg"),
-            StoreLogo::Itch => mark!("itchdotio.svg"),
-            StoreLogo::GameJolt => mark!("gamejolt.svg"),
-            StoreLogo::PlayStation => mark!("playstation.svg"),
-            StoreLogo::BattleNet => mark!("battledotnet.svg"),
-            StoreLogo::Ea => mark!("ea.svg"),
-            StoreLogo::Ubisoft => mark!("ubisoft.svg"),
-            StoreLogo::Rockstar => mark!("rockstargames.svg"),
-            StoreLogo::RetroArch => mark!("retroarch.svg"),
-            StoreLogo::Dolphin => mark!("dolphin.svg"),
-            StoreLogo::Lutris => mark!("lutris.svg"),
-            StoreLogo::Heroic => mark!("heroicgameslauncher.svg"),
-            StoreLogo::Bottles => mark!("bottles.svg"),
-            StoreLogo::Faugus => mark!("faugus.svg"),
-            StoreLogo::Playnite => mark!("playnite.svg"),
-            StoreLogo::Romm => mark!("romm.svg"),
-        }
+        let svgs = STORE_SVGS
+            .get_or_init(|| crate::theme::unpack_zstd_bundle(STORE_LOGOS_ZST).unwrap_or_default());
+        svgs.get(self.index()).map(Vec::as_slice).unwrap_or(&[])
     }
 
     /// The mark as an icon: sized like one and drawn in the text colour

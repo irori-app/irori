@@ -11,92 +11,86 @@ use gpui_kit::{
     StyledImage as _, Window, img,
 };
 
-struct SystemSvg {
-    id: &'static str,
-    svg: &'static str,
-}
+const SYSTEM_LOGOS_ZST: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/assets/system_logos.zst"));
 
-macro_rules! sys_svg {
-    ($id:literal, $file:literal) => {
-        SystemSvg {
-            id: $id,
-            svg: include_str!(concat!("../../../../assets/brand/systems/", $file)),
-        }
-    };
-}
-
-const LOGOS: &[SystemSvg] = &[
-    sys_svg!("32x", "32x.svg"),
-    sys_svg!("3do", "3do.svg"),
-    sys_svg!("3ds", "3ds.svg"),
-    sys_svg!("amiga", "amiga.svg"),
-    sys_svg!("amstradcpc", "amstradcpc.svg"),
-    sys_svg!("apple2gs", "apple2gs.svg"),
-    sys_svg!("arcade", "arcade.svg"),
-    sys_svg!("atari2600", "atari2600.svg"),
-    sys_svg!("atari5200", "atari5200.svg"),
-    sys_svg!("atari7800", "atari7800.svg"),
-    sys_svg!("atari800", "atari800.svg"),
-    sys_svg!("atarist", "atarist.svg"),
-    sys_svg!("c64", "c64.svg"),
-    sys_svg!("cdi", "cdi.svg"),
-    sys_svg!("coleco", "coleco.svg"),
-    sys_svg!("doom", "doom.svg"),
-    sys_svg!("dos", "dos.svg"),
-    sys_svg!("dreamcast", "dreamcast.svg"),
-    sys_svg!("dreamm", "dreamm.svg"),
-    sys_svg!("gamecube", "gamecube.svg"),
-    sys_svg!("gamegear", "gamegear.svg"),
-    sys_svg!("gb", "gb.svg"),
-    sys_svg!("gba", "gba.svg"),
-    sys_svg!("gbc", "gbc.svg"),
-    sys_svg!("genesis", "genesis.svg"),
-    sys_svg!("if", "if.svg"),
-    sys_svg!("intellivision", "intellivision.svg"),
-    sys_svg!("jaguar", "jaguar.svg"),
-    sys_svg!("lynx", "lynx.svg"),
-    sys_svg!("msx", "msx.svg"),
-    sys_svg!("n64", "n64.svg"),
-    sys_svg!("naomi", "naomi.svg"),
-    sys_svg!("nds", "nds.svg"),
-    sys_svg!("neogeocd", "neogeocd.svg"),
-    sys_svg!("nes", "nes.svg"),
-    sys_svg!("ngp", "ngp.svg"),
-    sys_svg!("odyssey2", "odyssey2.svg"),
-    sys_svg!("pce", "pce.svg"),
-    sys_svg!("pcecd", "pcecd.svg"),
-    sys_svg!("pcfx", "pcfx.svg"),
-    sys_svg!("pokemini", "pokemini.svg"),
-    sys_svg!("ps2", "ps2.svg"),
-    sys_svg!("ps3", "ps3.svg"),
-    sys_svg!("ps4", "ps4.svg"),
-    sys_svg!("ps5", "ps5.svg"),
-    sys_svg!("psp", "psp.svg"),
-    sys_svg!("psvita", "psvita.svg"),
-    sys_svg!("psx", "psx.svg"),
-    sys_svg!("saturn", "saturn.svg"),
-    sys_svg!("scummvm", "scummvm.svg"),
-    sys_svg!("segacd", "segacd.svg"),
-    sys_svg!("sg1000", "sg1000.svg"),
-    sys_svg!("sms", "sms.svg"),
-    sys_svg!("snes", "snes.svg"),
-    sys_svg!("switch", "switch.svg"),
-    sys_svg!("switch2", "switch2.svg"),
-    sys_svg!("vectrex", "vectrex.svg"),
-    sys_svg!("virtualboy", "virtualboy.svg"),
-    sys_svg!("wii", "wii.svg"),
-    sys_svg!("wiiu", "wiiu.svg"),
-    sys_svg!("win3x", "win3x.svg"),
-    sys_svg!("win9x", "win9x.svg"),
-    sys_svg!("wonderswan", "wonderswan.svg"),
-    sys_svg!("x68000", "x68000.svg"),
-    sys_svg!("xbox", "xbox.svg"),
-    sys_svg!("xbox360", "xbox360.svg"),
-    sys_svg!("zxspectrum", "zxspectrum.svg"),
+/// Keep in lockstep with `SYSTEM_LOGO_IDS` in `crates/ui/build.rs`.
+const LOGO_IDS: &[&str] = &[
+    "32x",
+    "3do",
+    "3ds",
+    "amiga",
+    "amstradcpc",
+    "apple2gs",
+    "arcade",
+    "atari2600",
+    "atari5200",
+    "atari7800",
+    "atari800",
+    "atarist",
+    "c64",
+    "cdi",
+    "coleco",
+    "doom",
+    "dos",
+    "dreamcast",
+    "dreamm",
+    "gamecube",
+    "gamegear",
+    "gb",
+    "gba",
+    "gbc",
+    "genesis",
+    "if",
+    "intellivision",
+    "jaguar",
+    "lynx",
+    "msx",
+    "n64",
+    "naomi",
+    "nds",
+    "neogeocd",
+    "nes",
+    "ngp",
+    "odyssey2",
+    "pce",
+    "pcecd",
+    "pcfx",
+    "pokemini",
+    "ps2",
+    "ps3",
+    "ps4",
+    "ps5",
+    "psp",
+    "psvita",
+    "psx",
+    "saturn",
+    "scummvm",
+    "segacd",
+    "sg1000",
+    "sms",
+    "snes",
+    "switch",
+    "switch2",
+    "vectrex",
+    "virtualboy",
+    "wii",
+    "wiiu",
+    "win3x",
+    "win9x",
+    "wonderswan",
+    "x68000",
+    "xbox",
+    "xbox360",
+    "zxspectrum",
 ];
 
-fn lookup(id: &str) -> Option<&'static SystemSvg> {
-    LOGOS.iter().find(|entry| entry.id == id)
+fn lookup(id: &str) -> Option<(usize, &'static str)> {
+    LOGO_IDS
+        .iter()
+        .enumerate()
+        .find(|(_, entry)| **entry == id)
+        .map(|(idx, &entry)| (idx, entry))
 }
 
 fn hsla_to_rgb(color: Hsla) -> (u8, u8, u8) {
@@ -108,11 +102,12 @@ fn hsla_to_rgb(color: Hsla) -> (u8, u8, u8) {
 type LogoCache = Option<(u32, HashMap<&'static str, Arc<Image>>)>;
 
 /// Cache of tinted SVG images for the active theme foreground colour.
-/// Cleared whenever the RGB key changes so memory stays bounded to `LOGOS.len()`.
+/// Cleared whenever the RGB key changes so memory stays bounded to `LOGO_IDS.len()`.
 static LOGO_CACHE: Mutex<LogoCache> = Mutex::new(None);
 
 fn system_image(
-    entry: &'static SystemSvg,
+    idx: usize,
+    id: &'static str,
     ink: Hsla,
     window: &mut Window,
     cx: &mut App,
@@ -127,18 +122,22 @@ fn system_image(
             Some((cached_key, _)) if *cached_key == key => None,
             _ => guard.take().map(|(_, map)| map),
         };
-        let (_, map) = guard.get_or_insert_with(|| (key, HashMap::with_capacity(LOGOS.len())));
-        let image = if let Some(cached) = map.get(entry.id) {
+        let (_, map) = guard.get_or_insert_with(|| (key, HashMap::with_capacity(LOGO_IDS.len())));
+        let image = if let Some(cached) = map.get(id) {
             cached.clone()
         } else {
-            let hex = format!("#{r:02x}{g:02x}{b:02x}");
-            let bytes = if entry.svg.contains("currentColor") {
-                entry.svg.replace("currentColor", &hex).into_bytes()
-            } else {
-                entry.svg.as_bytes().to_vec()
+            let raw =
+                crate::theme::unpack_zstd_bundle_at(SYSTEM_LOGOS_ZST, idx).unwrap_or_default();
+            let bytes = match String::from_utf8(raw) {
+                Ok(svg) if svg.contains("currentColor") => {
+                    let hex = format!("#{r:02x}{g:02x}{b:02x}");
+                    svg.replace("currentColor", &hex).into_bytes()
+                }
+                Ok(svg) => svg.into_bytes(),
+                Err(e) => e.into_bytes(),
             };
             let image = Arc::new(Image::from_bytes(ImageFormat::Svg, bytes));
-            map.insert(entry.id, image.clone());
+            map.insert(id, image.clone());
             image
         };
         (image, evicted)
@@ -167,7 +166,8 @@ pub fn clear_system_logo_cache(cx: &mut App) {
 /// A console or platform logo rendered from `assets/brand/systems`.
 #[derive(IntoElement)]
 pub struct SystemLogo {
-    entry: &'static SystemSvg,
+    idx: usize,
+    id: &'static str,
     width: Rems,
     height: Rems,
 }
@@ -175,8 +175,9 @@ pub struct SystemLogo {
 impl SystemLogo {
     /// Look up a bundled platform logo by its system id (`assets/engines/systems.json`).
     pub fn of(system_id: &str, width: Rems, height: Rems) -> Option<Self> {
-        lookup(system_id).map(|entry| Self {
-            entry,
+        lookup(system_id).map(|(idx, id)| Self {
+            idx,
+            id,
             width,
             height,
         })
@@ -184,13 +185,13 @@ impl SystemLogo {
 
     /// All bundled system ids, for tests.
     pub fn all_ids() -> impl Iterator<Item = &'static str> {
-        LOGOS.iter().map(|entry| entry.id)
+        LOGO_IDS.iter().copied()
     }
 }
 
 impl RenderOnce for SystemLogo {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let image = system_image(self.entry, cx.theme().foreground, window, cx);
+        let image = system_image(self.idx, self.id, cx.theme().foreground, window, cx);
         img(image)
             .w(self.width)
             .h(self.height)
@@ -205,28 +206,22 @@ mod tests {
 
     #[test]
     fn every_system_logo_is_a_pure_vector_svg_with_viewbox_and_dimensions() {
-        for entry in LOGOS {
-            assert!(entry.svg.contains("<svg "), "{}", entry.id);
+        let svgs = crate::theme::unpack_zstd_bundle(SYSTEM_LOGOS_ZST)
+            .expect("system logos bundle decompresses");
+        assert_eq!(svgs.len(), LOGO_IDS.len());
+        for (&id, raw) in LOGO_IDS.iter().zip(svgs.iter()) {
+            let svg = std::str::from_utf8(raw).expect("UTF-8 SVG");
+            assert!(svg.contains("<svg "), "{id}");
+            assert!(svg.contains("viewBox="), "{id} missing viewBox");
+            assert!(svg.contains("width=\""), "{id} missing width");
+            assert!(svg.contains("height=\""), "{id} missing height");
             assert!(
-                entry.svg.contains("viewBox="),
-                "{} missing viewBox",
-                entry.id
-            );
-            assert!(entry.svg.contains("width=\""), "{} missing width", entry.id);
-            assert!(
-                entry.svg.contains("height=\""),
-                "{} missing height",
-                entry.id
-            );
-            assert!(
-                !entry.svg.to_ascii_lowercase().contains("<image"),
-                "{} must not embed raster <image>",
-                entry.id
+                !svg.to_ascii_lowercase().contains("<image"),
+                "{id} must not embed raster <image>"
             );
             assert!(
-                !entry.svg.to_ascii_lowercase().contains("<text"),
-                "{} must not depend on external fonts via <text>",
-                entry.id
+                !svg.to_ascii_lowercase().contains("<text"),
+                "{id} must not depend on external fonts via <text>"
             );
         }
     }

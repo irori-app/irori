@@ -30,10 +30,162 @@ const LOCALE_DIRS: &[(&str, &str)] = &[
 
 const KEYS_MAGIC: &[u8; 4] = b"IRK1";
 const VALS_MAGIC: &[u8; 4] = b"IRV1";
+const BUNDLE_MAGIC: &[u8; 4] = b"IRB1";
 const ABSENT_MARKER: &[u8] = b"\x01\0";
 
+const FONT_FILES: &[&str] = &[
+    "../../assets/fonts/Manrope-Regular.ttf",
+    "../../assets/fonts/Manrope-Medium.ttf",
+    "../../assets/fonts/Manrope-SemiBold.ttf",
+    "../../assets/fonts/Manrope-Bold.ttf",
+    "../../assets/fonts/Manrope-ExtraBold.ttf",
+    "../../assets/fonts/NotoSansMono-Regular.ttf",
+    "../../assets/fonts/NotoSansMono-SemiBold.ttf",
+];
+
+const THEME_FILES: &[&str] = &[
+    "../../assets/themes/irori.json",
+    "../../assets/themes/catppuccin.json",
+    "../../assets/themes/tokyonight.json",
+    "../../assets/themes/gruvbox.json",
+    "../../assets/themes/everforest.json",
+    "../../assets/themes/solarized.json",
+    "../../assets/themes/ayu.json",
+];
+
+const STORE_LOGO_FILES: &[&str] = &[
+    "../../assets/brand/stores/steam.svg",
+    "../../assets/brand/stores/epicgames.svg",
+    "../../assets/brand/stores/gogdotcom.svg",
+    "../../assets/brand/stores/itchdotio.svg",
+    "../../assets/brand/stores/gamejolt.svg",
+    "../../assets/brand/stores/playstation.svg",
+    "../../assets/brand/stores/battledotnet.svg",
+    "../../assets/brand/stores/ea.svg",
+    "../../assets/brand/stores/ubisoft.svg",
+    "../../assets/brand/stores/rockstargames.svg",
+    "../../assets/brand/stores/retroarch.svg",
+    "../../assets/brand/stores/dolphin.svg",
+    "../../assets/brand/stores/lutris.svg",
+    "../../assets/brand/stores/heroicgameslauncher.svg",
+    "../../assets/brand/stores/bottles.svg",
+    "../../assets/brand/stores/faugus.svg",
+    "../../assets/brand/stores/playnite.svg",
+    "../../assets/brand/stores/romm.svg",
+];
+
+const SYSTEM_LOGO_IDS: &[&str] = &[
+    "32x",
+    "3do",
+    "3ds",
+    "amiga",
+    "amstradcpc",
+    "apple2gs",
+    "arcade",
+    "atari2600",
+    "atari5200",
+    "atari7800",
+    "atari800",
+    "atarist",
+    "c64",
+    "cdi",
+    "coleco",
+    "doom",
+    "dos",
+    "dreamcast",
+    "dreamm",
+    "gamecube",
+    "gamegear",
+    "gb",
+    "gba",
+    "gbc",
+    "genesis",
+    "if",
+    "intellivision",
+    "jaguar",
+    "lynx",
+    "msx",
+    "n64",
+    "naomi",
+    "nds",
+    "neogeocd",
+    "nes",
+    "ngp",
+    "odyssey2",
+    "pce",
+    "pcecd",
+    "pcfx",
+    "pokemini",
+    "ps2",
+    "ps3",
+    "ps4",
+    "ps5",
+    "psp",
+    "psvita",
+    "psx",
+    "saturn",
+    "scummvm",
+    "segacd",
+    "sg1000",
+    "sms",
+    "snes",
+    "switch",
+    "switch2",
+    "vectrex",
+    "virtualboy",
+    "wii",
+    "wiiu",
+    "win3x",
+    "win9x",
+    "wonderswan",
+    "x68000",
+    "xbox",
+    "xbox360",
+    "zxspectrum",
+];
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    compress_locales()
+    compress_locales()?;
+    compress_assets()
+}
+
+fn compress_assets() -> Result<(), Box<dyn std::error::Error>> {
+    let out_dir = PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR not set")?);
+    let dst_dir = out_dir.join("assets");
+    fs::create_dir_all(&dst_dir)?;
+    let level = if env::var("PROFILE").as_deref() == Ok("release") {
+        19
+    } else {
+        3
+    };
+
+    write_bundle(&dst_dir.join("fonts.zst"), FONT_FILES, level)?;
+    write_bundle(&dst_dir.join("themes.zst"), THEME_FILES, level)?;
+    write_bundle(&dst_dir.join("store_logos.zst"), STORE_LOGO_FILES, level)?;
+
+    let system_paths: Vec<String> = SYSTEM_LOGO_IDS
+        .iter()
+        .map(|id| format!("../../assets/brand/systems/{id}.svg"))
+        .collect();
+    let system_refs: Vec<&str> = system_paths.iter().map(String::as_str).collect();
+    write_bundle(&dst_dir.join("system_logos.zst"), &system_refs, level)?;
+
+    Ok(())
+}
+
+fn write_bundle(dst: &Path, files: &[&str], level: i32) -> Result<(), Box<dyn std::error::Error>> {
+    let mut payload = Vec::new();
+    payload.extend_from_slice(BUNDLE_MAGIC);
+    let count = u32::try_from(files.len())?;
+    payload.extend_from_slice(&count.to_le_bytes());
+    for &path in files {
+        println!("cargo:rerun-if-changed={path}");
+        let bytes = fs::read(path).map_err(|e| format!("reading {path}: {e}"))?;
+        let len = u32::try_from(bytes.len())?;
+        payload.extend_from_slice(&len.to_le_bytes());
+        payload.extend_from_slice(&bytes);
+    }
+    write_compressed(dst, &payload, level)
 }
 
 fn compress_locales() -> Result<(), Box<dyn std::error::Error>> {
@@ -61,8 +213,8 @@ fn compress_locales() -> Result<(), Box<dyn std::error::Error>> {
         for (code, merged) in &mut catalogs {
             let src = src_dir.join(format!("{code}.json"));
             println!("cargo:rerun-if-changed={}", src.display());
-            let text = fs::read_to_string(&src)
-                .map_err(|e| format!("reading {}: {e}", src.display()))?;
+            let text =
+                fs::read_to_string(&src).map_err(|e| format!("reading {}: {e}", src.display()))?;
             let map =
                 parse_flat_json_object(&text).map_err(|e| format!("{}: {e}", src.display()))?;
             for (k, v) in map {

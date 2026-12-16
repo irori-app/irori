@@ -345,8 +345,9 @@ mod tests {
 
     #[test]
     fn renders_a_png_of_the_card_size() {
-        let fonts: [&[u8]; 1] = [include_bytes!("../../../../assets/fonts/Manrope-Bold.ttf")];
-        let png = render_png(&input(), &fonts).unwrap();
+        let fonts = irori_ui::theme::bundled_fonts();
+        let font_refs: Vec<&[u8]> = fonts.iter().map(Vec::as_slice).collect();
+        let png = render_png(&input(), &font_refs).unwrap();
         assert!(png.starts_with(b"\x89PNG"));
         let pixmap = tiny_skia::Pixmap::decode_png(&png).unwrap();
         assert_eq!((pixmap.width(), pixmap.height()), (WIDTH, HEIGHT));

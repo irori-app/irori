@@ -1,9 +1,32 @@
-//! Build script: on Windows, embeds Irori's icon and version details in
-//! `irori.exe`.
+//! Build script: Zstandard-compresses `packaging/irori.svg` into
+//! `OUT_DIR/irori.svg.zst` and, on Windows, embeds Irori's icon and version
+//! details in `irori.exe`.
+
+use std::path::{Path, PathBuf};
+use std::{env, fs};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    compress_tray_svg()?;
     #[cfg(windows)]
     windows::embed("irori.exe", "Irori game launcher");
+    Ok(())
+}
+
+fn compress_tray_svg() -> Result<(), Box<dyn std::error::Error>> {
+    let src = Path::new("../../packaging/irori.svg");
+    println!("cargo:rerun-if-changed={}", src.display());
+    let out_dir = PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR not set")?);
+    let level = if env::var("PROFILE").as_deref() == Ok("release") {
+        19
+    } else {
+        3
+    };
+    let raw = fs::read(src)?;
+    let compressed = zstd::bulk::compress(&raw, level)?;
+    let dst = out_dir.join("irori.svg.zst");
+    if fs::read(&dst).ok().as_deref() != Some(compressed.as_slice()) {
+        fs::write(&dst, &compressed)?;
+    }
     Ok(())
 }
 
