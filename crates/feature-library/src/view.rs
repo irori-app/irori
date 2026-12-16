@@ -22,6 +22,7 @@ pub(crate) mod sort;
 mod tabs_manager;
 mod tile_overlays;
 mod toolbar;
+mod toolbar_actions;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -30,19 +31,17 @@ use std::time::Instant;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, VirtualListScrollHandle, h_flex, v_flex,
-    v_virtual_list,
+    ActiveTheme as _, Icon, Sizable as _, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, ExternalPaths, FocusHandle,
     Focusable, InteractiveElement as _, IntoElement, Keystroke, ParentElement as _, Pixels, Render,
-    SharedString, Size, Styled as _, Subscription, Window, canvas, div, px, rems,
+    ScrollHandle, SharedString, Size, Styled as _, Subscription, Window, canvas, div, px, rems,
 };
 use irori_core::settings::{
     CoverShape, Density, FocusCoverSize, FocusSidebarMode, LibraryLayout, ListRowSize, UiPrefs,
@@ -55,7 +54,6 @@ use irori_ui::{backend, models};
 use self::frame::{Frame, Item, item_rem};
 use crate::availability::Availability;
 use crate::commands::GameState;
-use crate::dialogs;
 use crate::filter::{self, FilteredGames, Grouping, ViewFilter};
 use crate::filters_panel::{FilterModel, FiltersPanel, set_active_filters};
 use crate::grid::{self, Move};
@@ -71,8 +69,6 @@ use crate::{
 };
 use irori_ui::art::{GRID_IMAGE_BUDGET_BYTES, LruImageCache};
 
-/// Width of a favourite tile in the top row, in rem.
-const FAVOURITE_REM: f32 = 8.0;
 /// Decoded images kept by the library's image cache until the first layout
 /// sizes it to the viewport (see [`grid::cached_images`]).
 const IMAGE_CACHE_CAPACITY: usize = 48;
@@ -92,8 +88,8 @@ pub struct LibraryView {
     pub(super) filters_open: bool,
     pub(super) look_open: bool,
     look_tab: look::LookTab,
-    pub(super) tabs_manager_open: bool,
-    pub(super) tabs_manager_menu_open: Option<String>,
+    tabs_scroll: ScrollHandle,
+    pub(super) tabs_overflow: (bool, bool),
     tile_slider: Entity<SliderState>,
     scroll: VirtualListScrollHandle,
     images: Entity<LruImageCache>,
@@ -159,6 +155,10 @@ pub struct LibraryView {
     bulk: bulk::BulkCache,
     /// The toolbar held over the list, measured.
     toolbar: toolbar::ListToolbar,
+    /// Whether the top header sits over scrolled list content (when there is
+    /// no top Hero section) so it transitions from seamless transparent to
+    /// frosted glass + hairline.
+    header_scrolled: bool,
     /// The stores the library has games of, once per library revision.
     stores_with_games: filter::PerRevision<HashSet<Runner>>,
     /// Total installed games in the library, once per library revision.
@@ -398,8 +398,8 @@ impl LibraryView {
             filters_open: false,
             look_open: crate::take_pending_open_look(cx),
             look_tab: look::LookTab::Layout,
-            tabs_manager_open: false,
-            tabs_manager_menu_open: None,
+            tabs_scroll: ScrollHandle::new(),
+            tabs_overflow: (false, false),
             tile_slider,
             scroll: VirtualListScrollHandle::new(),
             images: LruImageCache::with_budget(IMAGE_CACHE_CAPACITY, GRID_IMAGE_BUDGET_BYTES, cx),
@@ -431,6 +431,7 @@ impl LibraryView {
             panels: panel::Panels::new(ui.library_drawer_width),
             scroll_pending: false,
             toolbar: Default::default(),
+            header_scrolled: false,
             hovered: None,
             menu_open: None,
             selection: crate::selection::Selection::default(),
@@ -765,201 +766,10 @@ impl LibraryView {
 
     // ---- rendering --------------------------------------------------------------
 
-    /// Whether a separate Refresh / Add game header band exists above the
-    /// toolbar: either merged into the top section heading (`toolbar_in_list`)
-    /// or rendered standalone above the toolbar when view tabs are hidden.
+    /// Whether the top Hero collapsible eyebrow (`Continue playing` /
+    /// `Favorites`) exists above the toolbar as its own focus band.
     pub(super) fn has_separate_header_band(&self) -> bool {
-        self.frame.toolbar_in_list || !self.ui_prefs.library_quick_controls
-    }
-
-    /// Right-aligned library utilities: optional narrowed count when search or
-    /// extra filters narrow the active tab, Refresh, and `+ Add game`.
-    pub(super) fn render_header_actions(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (total, refreshing, user) = {
-            let lib = models(cx).library.read(cx);
-            (lib.snapshot.len(), lib.refreshing, lib.user.clone())
-        };
-        let shown = self.frame.games.len();
-        let filter = self.filters.read(cx).filter().clone();
-        // Installing from GOG offline installers needs the GOG library.
-        let gog_signed_in = models(cx)
-            .accounts
-            .read(cx)
-            .users
-            .get(&Runner::Gog)
-            .is_some_and(Option::is_some);
-        let col_tabs = crate::views::all_collection_tabs(&user);
-        let active_tab =
-            crate::chips::active_tab_for_collections(&filter, self.active_tab.as_ref(), &col_tabs);
-        let extra_chips = crate::chips::active_filter_chips(&filter, active_tab.as_ref(), &user);
-        let has_query = !filter.query.trim().is_empty();
-        // Never repeat the count already displayed on the active collection tab.
-        // Only show a compact "{shown} of {total}" counter when search or extra
-        // filters actually narrow the current view.
-        let narrowed_label = (total > 0 && (has_query || !extra_chips.is_empty())).then(|| {
-            let tab_total = match active_tab.as_ref() {
-                Some(crate::views::TabKey::All) => {
-                    self.frame.chip_counts.preset(crate::chips::PresetChip::All)
-                }
-                Some(crate::views::TabKey::Installed) => self
-                    .frame
-                    .chip_counts
-                    .preset(crate::chips::PresetChip::Installed),
-                Some(crate::views::TabKey::Favorites) => self
-                    .frame
-                    .chip_counts
-                    .preset(crate::chips::PresetChip::Favourites),
-                Some(crate::views::TabKey::Emulated) => self
-                    .frame
-                    .chip_counts
-                    .preset(crate::chips::PresetChip::Emulated),
-                Some(crate::views::TabKey::Collection(id)) => {
-                    Some(self.frame.chip_counts.collection(id))
-                }
-                Some(crate::views::TabKey::ManualCollection(name)) => {
-                    Some(self.frame.chip_counts.manual_collection(name))
-                }
-                _ => None,
-            }
-            .unwrap_or(total);
-            t_args(
-                "library.header.narrowed_count",
-                &[
-                    ("shown", &shown.to_string()),
-                    ("total", &tab_total.to_string()),
-                ],
-            )
-        });
-
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let border = theme.border;
-
-        h_flex()
-            .debug_selector(|| "library-header-actions".into())
-            .gap_1p5()
-            .items_center()
-            .flex_shrink_0()
-            .when_some(narrowed_label, |el, label| {
-                el.child(
-                    div()
-                        .debug_selector(|| "library-narrowed-count".into())
-                        .text_xs()
-                        .font_medium()
-                        .text_color(muted)
-                        .child(label),
-                )
-                .child(div().w(px(1.)).h(rems(0.95)).mx_0p5().bg(border))
-            })
-            .child(
-                Button::new("library-refresh")
-                    .small()
-                    .outline()
-                    .rounded_full()
-                    .icon(IconName::RefreshCw)
-                    .tooltip(if refreshing {
-                        t("library.header.refreshing")
-                    } else {
-                        t("library.header.refresh")
-                    })
-                    .loading(refreshing)
-                    .on_click(|_, _, cx| irori_ui::models::refresh_library(false, cx)),
-            )
-            .child({
-                let view = cx.entity().downgrade();
-                let theme = cx.theme();
-                let info_tint = theme.info;
-                let success_tint = theme.success;
-                let warning_tint = theme.warning;
-                h_flex()
-                    .items_center()
-                    .rounded_full()
-                    .bg(theme.background)
-                    .border_1()
-                    .border_color(border)
-                    .overflow_hidden()
-                    .child(
-                        Button::new("library-add-game")
-                            .small()
-                            .ghost()
-                            .rounded_l_full()
-                            .rounded_r(px(0.))
-                            .pl_2p5()
-                            .pr_2()
-                            .icon(IconName::Plus)
-                            .label(t("library.header.add_game"))
-                            .on_click(|_, window, cx| {
-                                dialogs::sideload::open_add_game_dialog(window, cx)
-                            }),
-                    )
-                    .child(div().w(px(1.)).h(rems(0.95)).bg(border))
-                    .child(
-                        Button::new("library-add-game-more")
-                            .small()
-                            .ghost()
-                            .rounded_r_full()
-                            .rounded_l(px(0.))
-                            .px_1p5()
-                            .icon(IconName::ChevronDown)
-                            .tooltip(t("library.header.more_add_options"))
-                            .dropdown_menu(move |mut menu, _, _| {
-                                let view = view.clone();
-                                let row =
-                                    |icon: IconName, tint: gpui_kit::Hsla, label: SharedString| {
-                                        move |_: &mut Window, cx: &mut App| {
-                                            helpers::add_game_menu_row(
-                                                icon,
-                                                tint,
-                                                label.clone(),
-                                                cx,
-                                            )
-                                        }
-                                    };
-                                menu = menu.item(
-                                    PopupMenuItem::element(row(
-                                        IconName::FolderPlus,
-                                        info_tint,
-                                        t("library.sideload.scan_folder"),
-                                    ))
-                                    .on_click(
-                                        |_, window, cx| {
-                                            dialogs::folder::open_add_folder_dialog(window, cx)
-                                        },
-                                    ),
-                                );
-                                if gog_signed_in {
-                                    menu =
-                                        menu.item(
-                                            PopupMenuItem::element(row(
-                                                IconName::FolderInput,
-                                                success_tint,
-                                                t("library.header.import_installers"),
-                                            ))
-                                            .on_click(move |_, _, cx| {
-                                                view.update(cx, |_, cx| {
-                                                    cx.emit(LibraryEvent::RequestImportInstallers)
-                                                })
-                                                .ok();
-                                            }),
-                                        );
-                                }
-                                menu.separator().item(
-                                    PopupMenuItem::element(row(
-                                        IconName::Copy,
-                                        warning_tint,
-                                        t("library.duplicates.open"),
-                                    ))
-                                    .on_click(
-                                        |_, window, cx| {
-                                            dialogs::duplicates::open_duplicates_dialog(window, cx)
-                                        },
-                                    ),
-                                )
-                            }),
-                    )
-                    .into_any_element()
-            })
-            .into_any_element()
+        self.frame.toolbar_in_list
     }
 
     fn render_header(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -974,9 +784,9 @@ impl LibraryView {
                 .into_any_element()
         });
 
-        // With a top section ("Continue playing" / "Favorites"), the actions
-        // align with the top section's heading (and move into the pinned tabs
-        // bar once scrolled), so the header only renders if the Steam hint is
+        // With a top section ("Continue playing" / "Favorites"), the toolbar
+        // (including Refresh and `+ Add ▾`) rides inside the list right under
+        // the Hero cards, so the header only renders if the Steam hint is
         // visible.
         if self.frame.toolbar_in_list {
             return steam_band.map(|band| {
@@ -989,31 +799,26 @@ impl LibraryView {
         }
 
         let filter = self.filters.read(cx).filter().clone();
-        let actions = self.render_header_actions(cx);
-        let (top_actions, tab_actions) = if self.ui_prefs.library_quick_controls {
-            (None, Some(actions))
-        } else {
-            (Some(actions), None)
-        };
-        let top_row = top_actions.map(|actions| {
-            h_flex()
-                .w_full()
-                .items_center()
-                .justify_end()
-                .track_focus(self.nav_focus.band(gamepad_nav::Band::Header))
-                .on_key_down(cx.listener(|this, e, window, cx| {
-                    this.on_band_key_down(gamepad_nav::Band::Header, e, window, cx);
-                }))
-                .child(actions)
-                .into_any_element()
-        });
+        let compact = self.is_compact_toolbar(window);
+        let actions = self.render_header_actions(compact, cx);
 
-        let theme = cx.theme();
-        let band_bg = theme
-            .background
-            .opacity(if theme.mode.is_dark() { 0.56 } else { 0.72 });
-        let band_border = irori_ui::surface::hairline_color(cx);
         let is_focus = self.layout == LibraryLayout::Focus;
+        let scrolled = !is_focus && self.scroll.offset().y < px(-1.);
+        self.header_scrolled = scrolled;
+        let theme = cx.theme();
+        let (band_bg, band_border) = if scrolled {
+            (
+                irori_ui::glass::page(theme.background, cx),
+                irori_ui::surface::hairline_color(cx),
+            )
+        } else if is_focus {
+            (
+                gpui_kit::transparent_black(),
+                irori_ui::surface::hairline_color(cx),
+            )
+        } else {
+            (gpui_kit::transparent_black(), gpui_kit::transparent_black())
+        };
 
         Some(
             v_flex()
@@ -1021,13 +826,17 @@ impl LibraryView {
                 .px(rems(grid::EDGE_REM))
                 .pt_3()
                 .pb_2p5()
-                .when(!is_focus, |el| el.mb_2())
+                .when(!is_focus, |el| el.mb_1())
+                .when(scrolled, |el| {
+                    el.when_some(irori_ui::surface::content_top_left_radius(cx), |el, r| {
+                        el.rounded_tl(r)
+                    })
+                })
                 .bg(band_bg)
                 .border_b_1()
                 .border_color(band_border)
                 .children(steam_band)
-                .children(top_row)
-                .child(self.render_toolbar_block(&filter, tab_actions, window, cx))
+                .child(self.render_toolbar_block(&filter, Some(actions), window, cx))
                 .child(irori_ui::tour::mark(
                     irori_ui::tour::anchors::LIBRARY_HEADER,
                 ))
@@ -1166,8 +975,9 @@ impl LibraryView {
 
         let view = cx.entity().downgrade();
         let measure = canvas(
-            move |bounds, _, cx| {
+            move |bounds, window, cx| {
                 let size = bounds.size;
+                let mut defer_notify = false;
                 view.update(cx, |this, cx| {
                     if (this.viewport.width - size.width).abs() > px(0.5)
                         || (this.viewport.height - size.height).abs() > px(0.5)
@@ -1175,8 +985,20 @@ impl LibraryView {
                         this.viewport = size;
                         cx.notify();
                     }
+                    let scrolled = !this.frame.toolbar_in_list
+                        && this.layout != LibraryLayout::Focus
+                        && this.scroll.offset().y < px(-1.);
+                    if this.header_scrolled != scrolled {
+                        this.header_scrolled = scrolled;
+                        defer_notify = true;
+                    }
                 })
                 .ok();
+                if defer_notify {
+                    window.defer(cx, move |_, cx| {
+                        view.update(cx, |_, cx| cx.notify()).ok();
+                    });
+                }
             },
             |_, _, _, _| {},
         )
@@ -1188,16 +1010,17 @@ impl LibraryView {
         let list = div()
             .size_full()
             .on_scroll_wheel(cx.listener(|this, _, _, cx| {
-                if this.filters_open
-                    || this.look_open
-                    || this.tabs_manager_open
-                    || this.search_help_open
-                {
+                let mut notify = false;
+                if this.filters_open || this.look_open || this.search_help_open {
                     this.filters_open = false;
                     this.look_open = false;
-                    this.tabs_manager_open = false;
-                    this.tabs_manager_menu_open = None;
                     this.search_help_open = false;
+                    notify = true;
+                }
+                if !this.frame.toolbar_in_list && this.layout != LibraryLayout::Focus {
+                    notify = true;
+                }
+                if notify {
                     cx.notify();
                 }
             }))

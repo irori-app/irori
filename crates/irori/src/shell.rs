@@ -7,10 +7,10 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Decorations, Entity, FocusHandle, Focusable,
-    InteractiveElement, IntoElement, MouseButton, NavigationDirection, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
-    rems,
+    AnyElement, App, AppContext as _, Context, Decorations, Entity, FocusHandle, Focusable, Hsla,
+    InteractiveElement, IntoElement, MouseButton, NavigationDirection, ParentElement as _,
+    PathBuilder, Rems, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Task, Window, canvas, div, point, px, rems,
 };
 use irori_core::{GameId, Runner, StatusKind};
 use irori_ui::glass::{self, Glass};
@@ -25,6 +25,43 @@ use crate::sidebar;
 
 /// How far a newly shown page rises into place, in pixels.
 const PAGE_RISE_PX: f32 = 8.0;
+
+/// Fills the concave top-left spandrel outside the rounded main content pane
+/// with the chrome surface color so translucent window backdrops (such as
+/// Windows 11 Mica) never leak through the corner triangle between the title
+/// bar, sidebar, and rounded page curve.
+fn content_corner_spandrel(radius: Rems, color: Hsla) -> AnyElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let ox = bounds.origin.x;
+            let oy = bounds.origin.y;
+            let r = bounds.size.width.min(bounds.size.height);
+            if r <= px(0.) {
+                return;
+            }
+            let r_ext = r + px(0.5);
+            let k = r * 0.552_284_8;
+            let mut pb = PathBuilder::fill();
+            pb.move_to(point(ox, oy));
+            pb.line_to(point(ox + r_ext, oy));
+            pb.cubic_bezier_to(
+                point(ox, oy + r_ext),
+                point(ox + r_ext - k, oy),
+                point(ox, oy + r_ext - k),
+            );
+            pb.close();
+            if let Ok(path) = pb.build() {
+                window.paint_path(path, color);
+            }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size(radius)
+    .into_any_element()
+}
 
 /// Debounced window placement waiting to be written to settings.
 type PendingPlacement = std::sync::Arc<parking_lot::Mutex<Option<crate::placement::Saved>>>;
@@ -854,6 +891,8 @@ impl Render for AppShell {
             window,
             cx,
         );
+        let content_tl = show_sidebar.then_some(rems(0.95));
+        irori_ui::surface::set_content_top_left_radius(content_tl, cx);
         let content = self.pages.view(&route, window, cx);
         // Each new page settles in from just below; its id changes with the route.
         let content = irori_ui::motion::rise_in(
@@ -970,29 +1009,34 @@ impl Render for AppShell {
                     })
                     .child(
                         div()
-                            .track_focus(&self.content_focus)
+                            .relative()
                             .flex_1()
                             .min_w_0()
                             .h_full()
-                            .when(show_sidebar, |d| {
-                                d.rounded_tl(rems(0.95))
-                                    .overflow_hidden()
-                                    .border_t_1()
-                                    .border_l_1()
-                                    .border_color(irori_ui::surface::hairline_strong(cx))
+                            .when_some(content_tl, |d, r| {
+                                d.child(content_corner_spandrel(
+                                    r,
+                                    glass::chrome(cx.theme().sidebar, cx),
+                                ))
                             })
-                            .bg(gpui_kit::linear_gradient(
-                                180.,
-                                gpui_kit::linear_color_stop(
-                                    glass::page(cx.theme().secondary, cx),
-                                    0.,
-                                ),
-                                gpui_kit::linear_color_stop(
-                                    glass::page(cx.theme().background, cx),
-                                    0.45,
-                                ),
-                            ))
-                            .child(content),
+                            .child(
+                                div()
+                                    .track_focus(&self.content_focus)
+                                    .size_full()
+                                    .when_some(content_tl, |d, r| d.rounded_tl(r).overflow_hidden())
+                                    .bg(gpui_kit::linear_gradient(
+                                        180.,
+                                        gpui_kit::linear_color_stop(
+                                            glass::page(cx.theme().secondary, cx),
+                                            0.,
+                                        ),
+                                        gpui_kit::linear_color_stop(
+                                            glass::page(cx.theme().background, cx),
+                                            0.45,
+                                        ),
+                                    ))
+                                    .child(content),
+                            ),
                     ),
             )
             .when_some(modal_dim, |this, dim| {
@@ -1504,8 +1548,6 @@ pub(crate) mod title_bar_tests {
                                 }))
                                 .px_3()
                                 .py_3()
-                                .border_r_1()
-                                .border_color(theme.sidebar_border)
                                 .child(div().flex_1())
                                 .child(
                                     div()

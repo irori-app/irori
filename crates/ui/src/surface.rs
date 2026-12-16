@@ -29,6 +29,15 @@ struct ActiveBackdrop(Option<Arc<Path>>);
 
 impl Global for ActiveBackdrop {}
 
+/// Top-left corner radius of the desktop shell's main content pane (`Some`
+/// while the sidebar is visible), so full-bleed backdrops and sticky top
+/// headers clip cleanly to the shell's rounded corner instead of leaking a
+/// square 90-degree corner behind the border curve.
+#[derive(Default)]
+struct ContentTopLeftRadius(Option<Rems>);
+
+impl Global for ContentTopLeftRadius {}
+
 /// Bounded LRU cache backing [`glass_panel`] backdrops so popovers, menus, and
 /// dialogs rendered outside `AppShell` never fall through to `App::loading_assets`.
 struct GlassBackdropCache(Entity<LruImageCache>);
@@ -81,6 +90,23 @@ pub fn backdrop_path(cx: &App) -> Option<Arc<Path>> {
         return None;
     }
     cx.try_global::<ActiveBackdrop>().and_then(|b| b.0.clone())
+}
+
+/// Publish the main content pane's top-left corner radius (`Some` while the
+/// sidebar is visible and the content pane rounds its top-left corner).
+pub fn set_content_top_left_radius(radius: Option<Rems>, cx: &mut App) {
+    if cx
+        .try_global::<ContentTopLeftRadius>()
+        .is_some_and(|current| current.0 == radius)
+    {
+        return;
+    }
+    cx.set_global(ContentTopLeftRadius(radius));
+}
+
+/// The main content pane's top-left corner radius, if the shell rounds it.
+pub fn content_top_left_radius(cx: &App) -> Option<Rems> {
+    cx.try_global::<ContentTopLeftRadius>().and_then(|c| c.0)
 }
 
 /// Whisper-quiet 1 px hairline color derived from the active theme's ink.

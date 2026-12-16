@@ -31,7 +31,7 @@ use irori_ui::style::reduce_motion;
 use super::menus::game_menu;
 use super::render_list::pick_mark;
 use super::tile_overlays::{COVER_TAGS, cover_store_mark, tag_chips_overlay, tag_chips_row};
-use super::{FAVOURITE_REM, Item, LibraryView, caption, item_rem, store_badges_shown};
+use super::{Item, LibraryView, caption, item_rem, store_badges_shown};
 use crate::commands;
 use crate::filter::GroupKind;
 use crate::grid;
@@ -896,36 +896,32 @@ impl LibraryView {
         let card_widths = self.frame.top_card_widths.clone();
         let card_height_rem = self.frame.top_card_height_rem;
         let collapsed = self.ui_prefs.library_top_collapsed;
+        let in_recent = kind == TopKind::ContinuePlaying;
+        let single = card_widths.len() == 1;
         let cards: Vec<AnyElement> = if collapsed {
             Vec::new()
         } else {
-            match kind {
-                TopKind::ContinuePlaying => games
-                    .iter()
-                    .zip(card_widths.iter())
-                    .enumerate()
-                    .map(|(ix, (g, &width_rem))| {
-                        self.render_card(g, ix == 0, width_rem, card_height_rem, window, cx)
-                    })
-                    .collect(),
-                TopKind::Favourites => games
-                    .iter()
-                    .map(|g| {
-                        let shape = self
-                            .whole_shapes(std::slice::from_ref(g), FAVOURITE_REM, cx)
-                            .and_then(|s| s.first().copied());
-                        let look = TileLook {
-                            width: rems(FAVOURITE_REM),
-                            cover: CoverShape::Portrait,
-                            whole: shape,
-                        };
-                        self.render_tile(g, look, false, window, cx)
-                    })
-                    .collect(),
-            }
+            games
+                .iter()
+                .zip(card_widths.iter())
+                .enumerate()
+                .map(|(ix, (g, &width_rem))| {
+                    let featured = single || (in_recent && ix == 0);
+                    self.render_card(
+                        g,
+                        featured,
+                        in_recent,
+                        width_rem,
+                        card_height_rem,
+                        window,
+                        cx,
+                    )
+                })
+                .collect()
         };
-        let show_actions = !self.toolbar.sticky_actions;
-        let actions = show_actions.then(|| self.render_header_actions(cx));
+        let collapsed_hint = (in_recent && collapsed)
+            .then(|| games.first().map(|g| SharedString::from(g.title.clone())))
+            .flatten();
         v_flex()
             .w_full()
             .h(rems(item_rem(
@@ -939,27 +935,22 @@ impl LibraryView {
                 h_flex()
                     .id("library-top-heading")
                     .debug_selector(|| "library-top-heading".into())
+                    .track_focus(self.nav_focus.band(super::gamepad_nav::Band::Header))
+                    .on_key_down(cx.listener(|this, e, window, cx| {
+                        this.on_band_key_down(super::gamepad_nav::Band::Header, e, window, cx);
+                    }))
                     .w_full()
-                    .h(rems(grid::HEADING_REM))
+                    .h(rems(grid::TOP_EYEBROW_REM))
                     .px(rems(grid::EDGE_REM))
-                    .pt_3()
-                    .pb_2()
+                    .pt_2()
+                    .pb_0p5()
                     .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .when(show_actions, |el| {
-                        el.track_focus(self.nav_focus.band(super::gamepad_nav::Band::Header))
-                            .on_key_down(cx.listener(|this, e, window, cx| {
-                                this.on_band_key_down(
-                                    super::gamepad_nav::Band::Header,
-                                    e,
-                                    window,
-                                    cx,
-                                );
-                            }))
-                    })
-                    .child(self.render_top_collapse_trigger(kind.title(), collapsed, cx))
-                    .children(actions),
+                    .child(self.render_top_collapse_trigger(
+                        kind.title(),
+                        collapsed_hint,
+                        collapsed,
+                        cx,
+                    )),
             )
             .when(!collapsed, |el| {
                 el.child(
@@ -970,7 +961,6 @@ impl LibraryView {
                             this.on_band_key_down(super::gamepad_nav::Band::TopRow, e, window, cx);
                         }))
                         .items_start()
-                        .when(kind == TopKind::Favourites, |el| el.overflow_x_scroll())
                         .pt(rems(grid::ROW_INSET_REM))
                         .px(rems(grid::EDGE_REM))
                         .gap(rems(grid::GAP_REM))

@@ -337,10 +337,10 @@ fn list_row_size_scales_row_height_and_thumbnail() {
 fn top_card_widths_scale_dynamically_by_count_and_viewport() {
     assert_eq!(top_card_widths(0, 60.0), (vec![], 0.0));
 
-    // 1 game: fills full width, height capped at max.
+    // 1 game: fills full width, using the dedicated single-card height.
     let (w1, h1) = top_card_widths(1, 60.0);
     assert_eq!(w1, vec![60.0]);
-    assert!((h1 - TOP_CARD_MAX_HEIGHT_REM).abs() < 1e-4);
+    assert!((h1 - TOP_CARD_SINGLE_HEIGHT_REM).abs() < 1e-4);
 
     // 2 games on medium/wide viewports: 60% / 40% of usable width.
     let (w2, h2) = top_card_widths(2, 61.25);
@@ -385,9 +385,20 @@ fn top_card_widths_scale_dynamically_by_count_and_viewport() {
         if expected_count > 1 {
             assert!((w[0] / w[1] - expected_ratio).abs() < 1e-4);
             assert!(w[1..].iter().all(|&x| (x - w[1]).abs() < 1e-4));
+            assert!((TOP_CARD_MIN_HEIGHT_REM..=TOP_CARD_MAX_HEIGHT_REM).contains(&h));
+        } else {
+            assert!((TOP_CARD_MIN_HEIGHT_REM..=TOP_CARD_SINGLE_HEIGHT_REM).contains(&h));
         }
-        assert!((TOP_CARD_MIN_HEIGHT_REM..=TOP_CARD_MAX_HEIGHT_REM).contains(&h));
     }
+
+    // Favorites banners (`featured_first = false`) split evenly across up to 4
+    // cards while filling the full row width.
+    let (fav_w, fav_h) = top_card_widths_for(4, 104.0, false);
+    assert_eq!(fav_w.len(), 4);
+    assert!(fav_w.iter().all(|&x| (x - fav_w[0]).abs() < 1e-4));
+    let fav_used: f32 = fav_w.iter().sum::<f32>() + 3.0 * GAP_REM;
+    assert!((fav_used - 104.0).abs() < 1e-3);
+    assert!((TOP_CARD_MIN_HEIGHT_REM..=TOP_CARD_MAX_HEIGHT_REM).contains(&fav_h));
 
     // Ultrawide height is capped instead of growing indefinitely.
     let (_, h_wide) = top_card_widths(8, 199.0);

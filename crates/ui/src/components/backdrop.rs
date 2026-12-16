@@ -13,8 +13,9 @@
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Entity, Hsla, IntoElement, ObjectFit, ParentElement as _, RenderOnce, Rgba, SharedString,
-    Styled, StyledImage as _, Window, div, img, linear_color_stop, linear_gradient,
+    AbsoluteLength, App, Entity, Hsla, IntoElement, ObjectFit, ParentElement as _, RenderOnce,
+    Rgba, SharedString, Styled, StyledImage as _, Window, div, img, linear_color_stop,
+    linear_gradient,
 };
 
 use irori_core::GameInfo;
@@ -199,6 +200,8 @@ pub struct ArtBackdrop {
     dim: f32,
     panel_backed: bool,
     blur: AmbientBlur,
+    radius: Option<AbsoluteLength>,
+    radius_right: Option<AbsoluteLength>,
 }
 
 impl ArtBackdrop {
@@ -211,7 +214,25 @@ impl ArtBackdrop {
             dim: 0.,
             panel_backed: false,
             blur: AmbientBlur::Standard,
+            radius: None,
+            radius_right: None,
         }
+    }
+
+    /// Clip the backdrop's layers to `radius` on all four corners so it never
+    /// bleeds square corners past a rounded card or dialog frame.
+    pub fn radius(mut self, radius: impl Into<AbsoluteLength>) -> Self {
+        self.radius = Some(radius.into());
+        self.radius_right = None;
+        self
+    }
+
+    /// Clip the backdrop's layers to `radius` on the right corners only
+    /// (for right-side preview panes inside a rounded dialog).
+    pub fn radius_right(mut self, radius: impl Into<AbsoluteLength>) -> Self {
+        self.radius_right = Some(radius.into());
+        self.radius = None;
+        self
     }
 
     /// Use the softer blur radius (`4.0` sigma) suited to dense forms such as Game Settings.
@@ -254,12 +275,20 @@ impl RenderOnce for ArtBackdrop {
             .as_deref()
             .and_then(|u| ambient_with_blur(u, self.blur, cx));
         let bg = cx.theme().background;
+        let radius = self.radius;
+        let radius_right = self.radius_right;
+        let radius_tl = (radius.is_none() && radius_right.is_none())
+            .then(|| crate::surface::content_top_left_radius(cx))
+            .flatten();
         let base = div()
             .absolute()
             .top_0()
             .left_0()
             .size_full()
             .overflow_hidden()
+            .when_some(radius, |el, r| el.rounded(r))
+            .when_some(radius_right, |el, r| el.rounded_r(r))
+            .when_some(radius_tl, |el, r| el.rounded_tl(r))
             .bg(bg);
         let Some(art) = art else {
             crate::surface::set_backdrop_path(None, cx);
@@ -277,9 +306,11 @@ impl RenderOnce for ArtBackdrop {
         let cache = crate::surface::backdrop_cache(cx).or(self.cache);
         let image = img(art.backdrop.clone())
             .absolute()
-            .top_0()
-            .left_0()
+            .inset_0()
             .size_full()
+            .when_some(radius, |el, r| el.rounded(r))
+            .when_some(radius_right, |el, r| el.rounded_r(r))
+            .when_some(radius_tl, |el, r| el.rounded_tl(r))
             .object_fit(ObjectFit::Cover)
             .opacity(weight)
             .when_some(cache, |i, cache| i.image_cache(&cache));
@@ -290,6 +321,9 @@ impl RenderOnce for ArtBackdrop {
             .top_0()
             .left_0()
             .size_full()
+            .when_some(radius, |el, r| el.rounded(r))
+            .when_some(radius_right, |el, r| el.rounded_r(r))
+            .when_some(radius_tl, |el, r| el.rounded_tl(r))
             .bg(linear_gradient(
                 180.,
                 linear_color_stop(bg.opacity(0.), 0.2),

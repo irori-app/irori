@@ -21,27 +21,41 @@ pub fn caption_rem(caption: CoverCaption) -> f32 {
     }
 }
 
-/// Maximum number of "Continue playing" cards shown in one row on wide displays.
+/// Maximum number of top-section cards shown in one row on wide displays.
 pub const TOP_CARD_MAX_VISIBLE: usize = 4;
-/// Cap on a "Continue playing" card's height so wide viewports never push the
-/// library grid too far down, in rem.
+/// Cap on a multi-card top-section banner's height, in rem.
 pub const TOP_CARD_MAX_HEIGHT_REM: f32 = 11.0;
-/// Floor on a "Continue playing" card's height on narrow windows, in rem.
+/// Height of a single full-width top-section banner on desktop viewports, in rem.
+pub const TOP_CARD_SINGLE_HEIGHT_REM: f32 = 11.5;
+/// Floor on a top-section card's height on narrow windows, in rem.
 pub const TOP_CARD_MIN_HEIGHT_REM: f32 = 9.0;
-/// Minimum horizontal room for 4, 3, and 2 "Continue playing" cards, in rem.
+/// Ultra-compact height of the top section's collapsible eyebrow row, in rem.
+pub const TOP_EYEBROW_REM: f32 = 1.75;
+/// Minimum horizontal room for 4, 3, and 2 top-section cards, in rem.
 const TOP_CARD_4_MIN_REM: f32 = 59.0;
 const TOP_CARD_3_MIN_REM: f32 = 38.75;
 const TOP_CARD_2_MIN_REM: f32 = 24.0;
 
 /// Width of each visible "Continue playing" card and the row's shared card
 /// height (in rem) across `available_rem` horizontal room.
-///
-/// The row fills `available_rem` exactly without horizontal overflow or
-/// clipped edge cards, capping at [`TOP_CARD_MAX_VISIBLE`] (4) cards on wide
-/// screens and stepping down to 3, 2, or 1 card as the viewport narrows.
-/// The most recently played card gets a soft featured proportion (`1.35fr` at
-/// 4 cards, tapering down on narrower layouts).
+#[cfg(test)]
 pub fn top_card_widths(count: usize, available_rem: f32) -> (Vec<f32>, f32) {
+    top_card_widths_for(count, available_rem, true)
+}
+
+/// Width of each visible top-section banner and the row's shared height (in rem).
+///
+/// The row fills `available_rem` exactly without horizontal overflow or clipped
+/// edge cards, capping at [`TOP_CARD_MAX_VISIBLE`] (4) cards on wide screens
+/// and stepping down to 3, 2, or 1 card as the viewport narrows. When
+/// `featured_first` is true (`Continue playing`), the first card receives a
+/// soft featured proportion (`1.35fr` at 4 cards); when false (`Favorites`),
+/// multi-card rows distribute widths equally.
+pub fn top_card_widths_for(
+    count: usize,
+    available_rem: f32,
+    featured_first: bool,
+) -> (Vec<f32>, f32) {
     if count == 0 {
         return (Vec::new(), 0.0);
     }
@@ -57,16 +71,21 @@ pub fn top_card_widths(count: usize, available_rem: f32) -> (Vec<f32>, f32) {
     };
     let visible = count.min(max_visible);
     if visible == 1 {
-        let h = (available * (9.0 / 16.0)).clamp(TOP_CARD_MIN_HEIGHT_REM, TOP_CARD_MAX_HEIGHT_REM);
+        let h =
+            (available * (9.0 / 16.0)).clamp(TOP_CARD_MIN_HEIGHT_REM, TOP_CARD_SINGLE_HEIGHT_REM);
         return (vec![available], h);
     }
     let gaps = GAP_REM * (visible - 1) as f32;
     let usable = (available - gaps).max(visible as f32);
-    let hero_weight = match visible {
-        4 => 1.35,
-        3 => 1.3,
-        2 if available >= TOP_CARD_3_MIN_REM => 1.5,
-        _ => 1.0,
+    let hero_weight = if !featured_first {
+        1.0
+    } else {
+        match visible {
+            4 => 1.35,
+            3 => 1.3,
+            2 if available >= TOP_CARD_3_MIN_REM => 1.5,
+            _ => 1.0,
+        }
     };
     let total_weight = hero_weight + (visible - 1) as f32;
     let first = usable * (hero_weight / total_weight);

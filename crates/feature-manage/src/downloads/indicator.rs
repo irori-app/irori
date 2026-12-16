@@ -23,6 +23,7 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, Hsla, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, Render, RenderOnce, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, rems,
+    transparent_black,
 };
 use irori_core::InstallProgress;
 use irori_services::{
@@ -373,6 +374,7 @@ type PillClickHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 #[derive(IntoElement)]
 struct PillTrigger {
     selected: bool,
+    compact_icon: bool,
     bg: Hsla,
     hover_bg: Hsla,
     fg: Hsla,
@@ -409,9 +411,9 @@ impl RenderOnce for PillTrigger {
         h_flex()
             .id("title-downloads")
             .keyboard_focusable(cx)
-            .h(rems(1.55))
-            .min_w(rems(1.55))
-            .px_2()
+            .h(rems(1.65))
+            .min_w(rems(1.65))
+            .when(!self.compact_icon, |el| el.px_2())
             .items_center()
             .justify_center()
             .rounded_full()
@@ -445,8 +447,17 @@ impl Render for DownloadsPill {
         let dark = theme.mode.is_dark();
         let muted = theme.muted_foreground;
         let primary = theme.primary;
-        let border = theme.border.opacity(0.45);
-        let hover_border = theme.border.opacity(0.85);
+        let idle_ghost = mode == PillMode::Idle;
+        let border = if idle_ghost {
+            transparent_black()
+        } else {
+            theme.border.opacity(0.45)
+        };
+        let hover_border = if idle_ghost {
+            transparent_black()
+        } else {
+            theme.border.opacity(0.85)
+        };
         let tooltip: SharedString = match mode {
             PillMode::Running { percent } => match &s.title {
                 Some(title) => t_args(
@@ -505,21 +516,11 @@ impl Render for DownloadsPill {
                     )
                 }
             }
-            PillMode::Idle => {
-                if dark {
-                    (
-                        theme.secondary.opacity(0.72),
-                        theme.secondary,
-                        theme.muted_foreground,
-                    )
-                } else {
-                    (
-                        theme.background.opacity(0.78),
-                        theme.background,
-                        theme.muted_foreground,
-                    )
-                }
-            }
+            PillMode::Idle => (
+                transparent_black(),
+                irori_ui::surface::hover_wash(cx),
+                theme.muted_foreground,
+            ),
         };
         let content: AnyElement = match mode {
             PillMode::Countdown => h_flex()
@@ -614,6 +615,7 @@ impl Render for DownloadsPill {
         if let Some(direct_action) = direct_action {
             return PillTrigger {
                 selected: false,
+                compact_icon: idle_ghost,
                 bg: pill_bg,
                 hover_bg: pill_hover,
                 fg: pill_fg,
@@ -628,6 +630,7 @@ impl Render for DownloadsPill {
         }
         let trigger = PillTrigger {
             selected: self.open,
+            compact_icon: false,
             bg: pill_bg,
             hover_bg: pill_hover,
             fg: pill_fg,

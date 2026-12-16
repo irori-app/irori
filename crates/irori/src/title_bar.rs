@@ -183,7 +183,7 @@ fn brand_rail(
                     .items_center()
                     .justify_center()
                     .size(rems(2.0))
-                    .rounded_md()
+                    .rounded_full()
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover_bg))
                     .on_mouse_down(MouseButton::Left, |_, window, cx| {
@@ -240,6 +240,8 @@ fn brand_rail(
                     .debug_selector(|| "toggle-sidebar".into())
                     .ghost()
                     .small()
+                    .rounded_full()
+                    .text_color(cx.theme().muted_foreground)
                     .icon(IconName::PanelLeftClose)
                     .tooltip(toggle_tooltip)
                     .on_click(move |ev, window, cx| {
@@ -449,14 +451,17 @@ pub(crate) fn content(
                         .flex_1()
                         .min_w_0()
                         .items_center()
-                        .gap_1()
+                        .gap_0p5()
                         .when(!onboarding, |d| {
+                            let muted = cx.theme().muted_foreground;
                             d.child(stop_drag(
                                 Button::new("nav-back")
                                     .debug_selector(|| "nav-back".into())
                                     .ghost()
                                     .small()
-                                    .icon(IconName::ChevronLeft)
+                                    .rounded_full()
+                                    .text_color(muted)
+                                    .icon(IconName::ArrowLeft)
                                     .tooltip(t("shell.nav.back"))
                                     .disabled(!can_back)
                                     .on_click(|_, _, cx| {
@@ -469,7 +474,9 @@ pub(crate) fn content(
                                     .debug_selector(|| "nav-forward".into())
                                     .ghost()
                                     .small()
-                                    .icon(IconName::ChevronRight)
+                                    .rounded_full()
+                                    .text_color(muted)
+                                    .icon(IconName::ArrowRight)
                                     .tooltip(t("shell.nav.forward"))
                                     .disabled(!can_forward)
                                     .on_click(|_, _, cx| {

@@ -12,7 +12,6 @@ use irori_ui::models;
 
 use super::LibraryView;
 use crate::chips;
-use crate::top::TopKind;
 use crate::views::{self, TabKey};
 
 /// Vertical navigation bands inside the Library screen, top to bottom.
@@ -59,7 +58,7 @@ impl LibraryView {
     }
 
     pub(super) fn any_popover_open(&self) -> bool {
-        self.filters_open || self.look_open || self.tabs_manager_open || self.search_help_open
+        self.filters_open || self.look_open || self.search_help_open
     }
 
     pub(super) fn has_side_panel(&self) -> bool {
@@ -147,10 +146,7 @@ impl LibraryView {
                     self.scroll.scroll_to_item(0, ScrollStrategy::Top);
                     return true;
                 }
-                if !matches!(
-                    self.frame.top.as_ref(),
-                    Some((TopKind::ContinuePlaying, g)) if !g.is_empty()
-                ) {
+                if !matches!(self.frame.top.as_ref(), Some((_, g)) if !g.is_empty()) {
                     return false;
                 }
                 self.scroll.scroll_to_item(0, ScrollStrategy::Top);

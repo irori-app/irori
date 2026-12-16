@@ -3,7 +3,7 @@
 //! (`FocusSidebarMode::List`).
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -94,6 +94,7 @@ impl LibraryView {
     /// Discovery and display controls (icon-only "Surprise me" + Display studio popover).
     pub(super) fn render_display_controls(&self, cx: &mut Context<Self>) -> AnyElement {
         let divider = irori_ui::surface::hairline_color(cx);
+        let muted = cx.theme().muted_foreground;
         h_flex()
             .flex_shrink_0()
             .items_center()
@@ -102,8 +103,9 @@ impl LibraryView {
                 Button::new("library-random")
                     .debug_selector(|| "library-random-trigger".into())
                     .small()
-                    .outline()
+                    .ghost()
                     .rounded_full()
+                    .text_color(muted)
                     .icon(IconName::Dices)
                     .accessibility_label(t("library.random.button"))
                     .tooltip(t("library.random.tooltip"))
