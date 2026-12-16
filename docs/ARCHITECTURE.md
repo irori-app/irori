@@ -24,8 +24,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/recomp` | `irori-recomp-api` | PC recompilations catalog protocol (`pc-catalog.json` parser, competing-port grouping, `recomplauncher.json` schema, asset matcher) |
 | `crates/psn` | `irori-psn-api` | PlayStation Network unofficial API client (NPSSO OAuth exchange, token refresh, played titles, playtime, play counts) |
 | `crates/romm` | `irori-romm-api` | RomM self-hosted ROM manager protocol client (Bearer token auth, paginated platform/ROM sync, resumable downloads, optional TOFU TLS pinning) |
-| `crates/comet` | `comet` | Vendored GOG Galaxy communication daemon library (Apache-2.0; upstream delta in `crates/comet/README.md`) |
-| `crates/gog-galaxy` | `irori-gog-galaxy` | Loopback `127.0.0.1:9977` host wrapper around `comet` for active GOG sessions |
+| `crates/gog-galaxy` | `irori-gog-galaxy` | Loopback `127.0.0.1:9977` host wrapper around vendored `crates/comet` for active GOG sessions |
 | `crates/launchers` | `irori-launchers-data` | Local state readers for Battle.net (`product.db`), Ubisoft Connect, EA app, Rockstar, and Windows Xbox packages (`.GamingRoot`) |
 | `crates/runtime` | `irori-runtime` | Wine/Proton/CrossOver/GPTK discovery and downloads, prefixes, DXVK/VKD3D/umu, `compose_env` (`lib.rs`) and `wine_env_for` (`env.rs`), Gamescope/MangoHud wrappers, Linux bubblewrap and Windows `irori-sandbox` (`sandbox.rs`) |
 | `crates/engines` | `irori-engines` | Emulator manifests (`assets/engines/`), managed installs, RetroArch core manager, incremental BIOS hashing, launch builders |
@@ -64,12 +63,13 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/sign-in` | `irori-sign-in` | Standalone Wry/Tao sign-in and store browser helper (`--microsoft-account`, `--store`; separate process on Linux, linked on macOS/Windows) |
 | `crates/session` | `irori-session` | Zero-dependency standalone Linux Wayland gaming session launcher (`kwin_wayland`, `sway`, `gamescope`), packaged as an optional Linux subpackage |
 
-### Excluded `[patch.crates-io]` Crates and Fuzz Workspace
+### Excluded Vendored Crates and Fuzz Workspace
 
 These directories sit in `[workspace].exclude` in root `Cargo.toml` so upstream vendored code and nightly fuzzers stay isolated from workspace lints:
 
 | Path | Package | Purpose |
 | --- | --- | --- |
+| `crates/comet` | `comet` | Vendored GOG Galaxy communication daemon library (`0.4.1`, Apache-2.0; upstream delta in `crates/comet/README.md`, linked via path by `crates/gog-galaxy`) |
 | `crates/gpui-pre` | `gpui-pre` | Patched GPUI core crate (`0.3.9`, Apache-2.0; delta in `crates/gpui-pre/PATCHES.md`) |
 | `crates/gpui-pre-windows` | `gpui-pre-windows` | Patched GPUI Windows DirectX backend (`0.3.9`, Apache-2.0; delta in `crates/gpui-pre-windows/PATCHES.md`) |
 | `crates/gpui-pre-linux` | `gpui-pre-linux` | Patched GPUI Linux Wayland/X11/Vulkan backend (`0.3.9`, Apache-2.0; delta in `crates/gpui-pre-linux/PATCHES.md`) |
@@ -108,7 +108,6 @@ flowchart TD
         RecompApi["irori-recomp-api (crates/recomp)"]
         PsnApi["irori-psn-api (crates/psn)"]
         RommApi["irori-romm-api (crates/romm)"]
-        Comet["comet (crates/comet)"]
         GogGalaxy["irori-gog-galaxy (crates/gog-galaxy)"]
         LaunchersData["irori-launchers-data (crates/launchers)"]
     end
@@ -166,7 +165,6 @@ flowchart TD
     Depot --> EpicApi
     Depot --> GogApi
     Depot --> AmazonApi
-    Comet --> GogGalaxy
 
     Core --> Domain
     Depot --> Engines

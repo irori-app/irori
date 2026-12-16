@@ -5,10 +5,14 @@
 name = "comet"
 description = "GOG Galaxy communication service"
 version = "0.4.1"
-edition.workspace = true
-rust-version.workspace = true
+edition = "2024"
+rust-version = "1.95"
 license = "Apache-2.0"
-publish.workspace = true
+publish = false
+
+[package.metadata.cargo-machete]
+# Upstream vendored dependency retained to minimize divergence from imLinguin/comet.
+ignored = ["serde_ini"]
 
 [lib]
 doctest = false
@@ -17,15 +21,15 @@ doctest = false
 # Irori's reqwest and an explicit ring-backed TLS config: reqwest 0.13's default
 # TLS backend would add aws-lc-rs, and with two rustls providers in the build
 # `ClientConfig::builder()` panics.
-reqwest.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "gzip", "brotli", "stream", "cookies"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 webpki-roots = "1"
-tokio = { workspace = true, features = ["net"] }
-tokio-util = { workspace = true, features = ["compat"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "fs", "io-util", "sync", "time", "signal", "net"] }
+tokio-util = { version = "0.7", features = ["rt", "compat"] }
 tokio-tungstenite = { version = "0.30", features = ["__rustls-tls"] }
 futures-util = "0.3"
-serde.workspace = true
-serde_json.workspace = true
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
 protobuf = "3.4"
 log = "0.4.19"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite-bundled"] }
@@ -33,13 +37,13 @@ lazy_static = "1.4.0"
 derive-getters = "0.5"
 chrono = "0.4.33"
 async_zip = { version = "0.0.17", features = ["tokio", "deflate"] }
-base64.workspace = true
-hex.workspace = true
+base64 = "0.22"
+hex = "0.4"
 serde_ini = "0.2.0"
-sha2.workspace = true
+sha2 = "0.10"
 toml = "0.8.19"
 sys-locale = "0.3.2"
-futures.workspace = true
+futures = "0.3"
 rand = "0.8.5"
 
 [build-dependencies]

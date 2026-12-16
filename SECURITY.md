@@ -108,7 +108,7 @@ Key handling and boundaries:
 
 ## Memory Safety Guarantees
 
-Every first-party crate that does not call OS FFI directly prohibits `unsafe` Rust at compile time via `[workspace.lints.rust] unsafe_code = "forbid"` in `Cargo.toml`. Across the active workspace crates (first-party crates plus vendored `crates/comet`), only the six audited OS FFI crates (`core`, `feature-bigpicture`, `irori`, `services`, `sign-in`, and `ui`) opt out for OS calls.
+Every first-party crate that does not call OS FFI directly prohibits `unsafe` Rust at compile time via `[workspace.lints.rust] unsafe_code = "forbid"` in `Cargo.toml`. Across all active workspace crates, only the six audited OS FFI crates (`core`, `feature-bigpicture`, `irori`, `services`, `sign-in`, and `ui`) opt out for OS calls (vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`).
 
 | Scope | Compile-time guarantees |
 | --- | --- |
