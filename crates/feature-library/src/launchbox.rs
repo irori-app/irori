@@ -7,8 +7,9 @@ use anyhow::Result;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::{App, Task, Window};
+use gpui_kit::{App, Window};
 use irori_emulation::LaunchBoxStatus;
+use irori_ui::BackendTask;
 use irori_ui::i18n::t;
 
 /// Whether there is a ROM library with games whose box art LaunchBox gives.
@@ -20,7 +21,7 @@ pub fn offers_launchbox(cx: &App) -> bool {
 }
 
 /// Turn `iroriLaunchBox` on and download the game list now.
-pub(crate) fn turn_on_and_download(cx: &mut App) -> Option<Task<Result<()>>> {
+pub(crate) fn turn_on_and_download(cx: &mut App) -> Option<BackendTask<Result<()>>> {
     let store = crate::emulation_store(cx)?;
     let b = irori_ui::backend(cx);
     Some(irori_ui::run(cx, async move {

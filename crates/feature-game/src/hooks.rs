@@ -10,13 +10,14 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use gpui_kit::{App, Global, SharedString, Task};
+use gpui_kit::{App, Global, SharedString};
 use irori_core::{AppSettings, GameId, GameInfo};
 use irori_epic::EpicStore;
 use irori_extras::anticheat::{self, AntiCheatInfo, AntiCheatStatus, InstallGate};
 pub use irori_extras::wiki::pcgamingwiki::Support;
 use irori_gog::GogStore;
 use irori_services::MultiAccountStore;
+use irori_ui::BackendTask;
 use irori_ui::i18n::{t, t_args};
 
 /// Steam Deck verification category.
@@ -256,10 +257,11 @@ impl CompatibilityInfo {
 }
 
 /// Fetches compatibility data for a game (wikis, anticheat, known fixes).
-pub type CompatibilityFn = Arc<dyn Fn(Arc<GameInfo>, &mut App) -> Task<Result<CompatibilityInfo>>>;
+pub type CompatibilityFn =
+    Arc<dyn Fn(Arc<GameInfo>, &mut App) -> BackendTask<Result<CompatibilityInfo>>>;
 
 /// Stores (or clears, with an empty string) a GOG private-branch password.
-pub type BranchPasswordFn = Arc<dyn Fn(GameId, SharedString, &mut App) -> Task<Result<()>>>;
+pub type BranchPasswordFn = Arc<dyn Fn(GameId, SharedString, &mut App) -> BackendTask<Result<()>>>;
 
 /// Providers the shell wires to concrete crates.
 #[derive(Clone, Default)]
@@ -344,7 +346,7 @@ pub(crate) fn has_custom_compatibility(cx: &App) -> bool {
 pub(crate) fn fetch_compatibility(
     game: Arc<GameInfo>,
     cx: &mut App,
-) -> Option<Task<Result<CompatibilityInfo>>> {
+) -> Option<BackendTask<Result<CompatibilityInfo>>> {
     if let Some(f) = cx
         .try_global::<GameHooks>()
         .and_then(|h| h.compatibility.clone())
@@ -365,13 +367,13 @@ pub(crate) fn set_branch_password(
     id: GameId,
     password: SharedString,
     cx: &mut App,
-) -> Task<Result<()>> {
+) -> BackendTask<Result<()>> {
     match cx
         .try_global::<GameHooks>()
         .and_then(|h| h.branch_password.clone())
     {
         Some(f) => f(id, password, cx),
-        None => Task::ready(Err(anyhow::anyhow!(t(
+        None => BackendTask::ready(Err(anyhow::anyhow!(t(
             "game.error.private_branches_unavailable"
         )))),
     }

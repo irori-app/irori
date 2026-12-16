@@ -3,10 +3,10 @@ use std::path::PathBuf;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::{App, Context, Task, Window};
+use gpui_kit::{App, Context, Window};
 use irori_core::Paths;
-use irori_ui::backend;
 use irori_ui::i18n::t;
+use irori_ui::{BackendTask, backend};
 
 use crate::registry::ActionKind;
 use crate::widgets::{ConfirmDialogSpec, open_confirm_dialog};
@@ -126,7 +126,7 @@ impl SettingsForm {
     fn finish_action(
         &mut self,
         action: ActionKind,
-        task: Task<anyhow::Result<()>>,
+        task: BackendTask<anyhow::Result<()>>,
         success_key: &'static str,
         window: &mut Window,
         cx: &mut Context<Self>,

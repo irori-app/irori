@@ -264,7 +264,7 @@ impl FriendsDialog {
         &mut self,
         source: FriendsSource,
         cx: &mut Context<Self>,
-        task: Task<anyhow::Result<T>>,
+        task: irori_ui::BackendTask<anyhow::Result<T>>,
         apply: impl FnOnce(&mut Self, anyhow::Result<T>) + 'static,
     ) {
         cx.spawn(async move |this, cx| {

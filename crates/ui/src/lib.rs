@@ -68,7 +68,7 @@ mod xbox_problem;
 
 pub use models::{Models, models};
 pub use nav::{Route, navigate};
-pub use state::{backend, run};
+pub use state::{BackendTask, backend, run};
 
 /// `url` when it is a web address. Links from stores and community data go
 /// through this: the system opens anything else (`file:`, a network share, a

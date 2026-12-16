@@ -1364,7 +1364,7 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
 
 /// Tell how a command run in the background went.
 fn report(
-    task: gpui_kit::Task<anyhow::Result<()>>,
+    task: irori_ui::BackendTask<anyhow::Result<()>>,
     done: &'static str,
     failed: &'static str,
     window: &mut Window,

@@ -877,7 +877,7 @@ impl LibraryView {
 
 /// Await a backend task and report a failure as a notification.
 fn report<T: 'static>(
-    task: gpui_kit::Task<anyhow::Result<T>>,
+    task: irori_ui::BackendTask<anyhow::Result<T>>,
     title: SharedString,
     window: &mut Window,
     cx: &mut Context<LibraryView>,

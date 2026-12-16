@@ -507,7 +507,7 @@ pub const HEROIC_IMPORTS: [(&str, ImportFn); 5] = [
 ];
 
 /// Copy credentials and installs from each store, then launcher data.
-fn import_from_heroic(cx: &mut App) -> gpui_kit::Task<anyhow::Result<ImportSummary>> {
+fn import_from_heroic(cx: &mut App) -> irori_ui::BackendTask<anyhow::Result<ImportSummary>> {
     let backend = irori_ui::backend(cx);
     irori_ui::run(cx, async move {
         let custom = backend.settings.app().launcher_paths.heroic_path();
