@@ -1,11 +1,14 @@
 //! Left visual installed-games rail for Big Picture's Mod Hub.
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, div, rems,
+    uniform_list,
 };
 use irori_core::GameInfo;
 use irori_ui::components::{StoreLogo, art_img};
@@ -88,26 +91,12 @@ impl BigPictureView {
                 cx.notify();
             }));
 
-        let mut rows: Vec<AnyElement> = Vec::with_capacity(visible.len());
-        for (vis_ix, &real_ix) in visible.iter().enumerate() {
-            let Some(game) = ms.games.get(real_ix) else {
-                continue;
-            };
-            let is_selected = vis_ix == active_vis_ix;
-            let count = ms.mod_counts.get(&game.id()).copied().unwrap_or(0);
-            rows.push(self.render_game_rail_row(
-                game,
-                vis_ix,
-                is_selected,
-                rail_focused,
-                count,
-                c,
-                cx,
-            ));
-        }
-
-        let empty_games = visible.is_empty().then(|| {
+        let visible_len = visible.len();
+        let scroll_body: AnyElement = if visible.is_empty() {
             v_flex()
+                .id("bp-mods-games-scroll")
+                .flex_1()
+                .min_h_0()
                 .w_full()
                 .py_8()
                 .px_3()
@@ -121,7 +110,47 @@ impl BigPictureView {
                 } else {
                     t("bigpicture.mods.no_matching_games")
                 })
-        });
+                .into_any_element()
+        } else {
+            let visible_rc = Rc::new(visible);
+            uniform_list(
+                "bp-mods-games-scroll",
+                visible_len,
+                cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                    let Some(ms) = this.mod_store.as_ref() else {
+                        return Vec::new();
+                    };
+                    range
+                        .filter_map(|vis_ix| {
+                            let real_ix = *visible_rc.get(vis_ix)?;
+                            let game = ms.games.get(real_ix)?;
+                            let is_selected = vis_ix == active_vis_ix;
+                            let count = ms.mod_counts.get(&game.id()).copied().unwrap_or(0);
+                            Some(
+                                div()
+                                    .w_full()
+                                    .pb_1p5()
+                                    .child(this.render_game_rail_row(
+                                        game,
+                                        vis_ix,
+                                        is_selected,
+                                        rail_focused,
+                                        count,
+                                        c,
+                                        cx,
+                                    ))
+                                    .into_any_element(),
+                            )
+                        })
+                        .collect()
+                }),
+            )
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .track_scroll(&ms.games_scroll.0)
+            .into_any_element()
+        };
 
         v_flex()
             .id("bp-mods-games-rail")
@@ -164,21 +193,11 @@ impl BigPictureView {
                             .text_xs()
                             .font_semibold()
                             .text_color(c.muted_foreground)
-                            .child(visible.len().to_string()),
+                            .child(visible_len.to_string()),
                     ),
             )
             .child(filter_chip)
-            .child(
-                v_flex()
-                    .id("bp-mods-games-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&ms.games_scroll)
-                    .gap_1p5()
-                    .when_some(empty_games, |d, empty| d.child(empty))
-                    .children(rows),
-            )
+            .child(scroll_body)
             .into_any_element()
     }
 

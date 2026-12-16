@@ -72,7 +72,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
 };
 use irori_core::{GameId, GameInfo, InstallPlatform};
-use irori_ui::art::{LruImageCache, art_store};
+use irori_ui::art::{GRID_IMAGE_BUDGET_BYTES, LruImageCache, art_store};
 use irori_ui::i18n::t;
 use irori_ui::models;
 pub(crate) use look::{Colors, Look};
@@ -92,6 +92,10 @@ use irori_services::{LibrarySnapshot, UserData};
 const HERO_DELAY: Duration = Duration::from_millis(250);
 /// Decoded cover images kept in memory.
 const IMAGE_CACHE: usize = 48;
+/// Dedicated hero backdrop slots (current + crossfade previous + 1 warm).
+const HERO_IMAGE_CACHE: usize = 3;
+/// Byte budget for full-viewport crisp hero backdrops (up to 3x 1080p BGRA).
+const HERO_IMAGE_BUDGET_BYTES: usize = 24 * 1024 * 1024;
 
 /// Big Picture's top-level tabs, switched with the shoulder buttons.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -576,6 +580,7 @@ pub struct BigPictureView {
     /// An on-demand RomM sync is running.
     syncing_romm: bool,
     image_cache: Entity<LruImageCache>,
+    hero_image_cache: Entity<LruImageCache>,
     /// Last `Background::Picture` rendered as `ImageSource::Image`; removed
     /// from GPUI's global asset table when replaced or when Big Picture closes.
     active_picture: Option<Arc<gpui_kit::Image>>,
@@ -949,7 +954,12 @@ impl BigPictureView {
             outputs: Default::default(),
             switching_output: false,
             syncing_romm: false,
-            image_cache: LruImageCache::new(IMAGE_CACHE, cx),
+            image_cache: LruImageCache::with_budget(IMAGE_CACHE, GRID_IMAGE_BUDGET_BYTES, cx),
+            hero_image_cache: LruImageCache::with_budget(
+                HERO_IMAGE_CACHE,
+                HERO_IMAGE_BUDGET_BYTES,
+                cx,
+            ),
             active_picture: None,
             hero: None,
             hero_prev: None,
@@ -1026,6 +1036,18 @@ impl BigPictureView {
             this.start_intro(window, cx);
         }
         this
+    }
+
+    /// Release cover, hero backdrop, and theme picture textures from the active
+    /// window's GPU sprite atlas before leaving `Route::BigPicture`.
+    pub fn clear_image_cache(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.image_cache
+            .update(cx, |images, cx| images.clear(Some(window), cx));
+        self.hero_image_cache
+            .update(cx, |images, cx| images.clear(Some(window), cx));
+        if let Some(img) = self.active_picture.take() {
+            irori_ui::art::drop_image_asset(img, Some(window), cx);
+        }
     }
 
     /// Return Big Picture to Home and focus a newly started game so the user

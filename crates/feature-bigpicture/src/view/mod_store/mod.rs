@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::{Context, ScrollHandle, SharedString, Task, Window};
+use gpui_kit::{Context, ScrollStrategy, SharedString, Task, UniformListScrollHandle, Window};
 use irori_core::{GameId, GameInfo, Runner};
 use irori_services::mod_store::{StoreModProviderKind, StoreModSort};
 use irori_ui::i18n::t_args;
@@ -35,9 +35,25 @@ use crate::osk::OskState;
 /// Pause before auto-loading mods while scrolling through the left Games rail.
 pub(crate) const GAME_SWITCH_DEBOUNCE: Duration = Duration::from_millis(250);
 
+/// Thin wrapper over [`UniformListScrollHandle`] preserving the 1-argument
+/// `scroll_to_item(usize)` call sites in gamepad/OSK input handlers.
+#[derive(Clone, Default)]
+pub(crate) struct UniformScrollCompat(pub(super) UniformListScrollHandle);
+
+impl UniformScrollCompat {
+    pub(crate) fn new() -> Self {
+        Self(UniformListScrollHandle::new())
+    }
+
+    pub(crate) fn scroll_to_item(&self, ix: usize) {
+        self.0.scroll_to_item(ix, ScrollStrategy::Nearest);
+    }
+}
+
 pub(crate) struct ModStoreState {
     pub games: Vec<Arc<GameInfo>>,
     pub mod_counts: HashMap<GameId, usize>,
+    pub counts_gen: u64,
     pub game_ix: usize,
     pub focus: ModStoreFocus,
     pub opened_from_menu: bool,
@@ -61,8 +77,9 @@ pub(crate) struct ModStoreState {
     pub nexus_download: Option<(String, u8)>,
     pub osk: Option<OskState>,
     pub osk_for_games: bool,
-    pub games_scroll: ScrollHandle,
-    pub mods_scroll: ScrollHandle,
+    pub games_scroll: UniformScrollCompat,
+    pub mods_scroll: UniformScrollCompat,
+    pub(super) _counts_task: Option<Task<()>>,
     pub(super) _debounce_task: Option<Task<()>>,
     pub(super) _task: Option<Task<()>>,
 }
@@ -93,23 +110,41 @@ impl ModStoreState {
             .is_some_and(|g| g.runner() == Runner::Steam)
     }
 
-    /// Filtered installed mods matching `self.query` when `tab == Installed`.
-    pub(crate) fn filtered_installed(&self) -> Vec<InstalledModEntry> {
+    /// Indices into `self.installed_items` matching `self.query` when `tab == Installed`.
+    pub(crate) fn filtered_installed_indices(&self) -> Vec<usize> {
         let needle = self.query.trim().to_ascii_lowercase();
         if needle.is_empty() {
-            return self.installed_items.clone();
+            return (0..self.installed_items.len()).collect();
         }
         self.installed_items
             .iter()
-            .filter(|m| m.title().to_ascii_lowercase().contains(&needle))
-            .cloned()
+            .enumerate()
+            .filter(|(_, m)| m.title().to_ascii_lowercase().contains(&needle))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// Filtered installed mods matching `self.query` when `tab == Installed`.
+    pub(crate) fn filtered_installed(&self) -> Vec<InstalledModEntry> {
+        self.filtered_installed_indices()
+            .into_iter()
+            .filter_map(|i| self.installed_items.get(i).cloned())
             .collect()
     }
 
     /// Total selectable slots in the right pane (catalog items + optional Load more, or installed items).
     pub(crate) fn right_item_count(&self) -> usize {
         if self.tab == ModSourceTab::Installed {
-            self.filtered_installed().len()
+            let needle = self.query.trim();
+            if needle.is_empty() {
+                self.installed_items.len()
+            } else {
+                let needle = needle.to_ascii_lowercase();
+                self.installed_items
+                    .iter()
+                    .filter(|m| m.title().to_ascii_lowercase().contains(&needle))
+                    .count()
+            }
         } else {
             self.items.len() + usize::from(self.has_more && !self.items.is_empty())
         }
@@ -149,15 +184,10 @@ impl BigPictureView {
             })
             .cloned()
             .collect();
-        let mod_counts = irori_ui::backend(cx).installed_mod_counts(&games);
         games.sort_by(|a, b| {
-            let ca = mod_counts.get(&a.id()).copied().unwrap_or(0) > 0;
-            let cb = mod_counts.get(&b.id()).copied().unwrap_or(0) > 0;
-            cb.cmp(&ca).then_with(|| {
-                a.title
-                    .to_ascii_lowercase()
-                    .cmp(&b.title.to_ascii_lowercase())
-            })
+            a.title
+                .to_ascii_lowercase()
+                .cmp(&b.title.to_ascii_lowercase())
         });
 
         let opened_from_menu = initial_game.is_none();
@@ -175,12 +205,13 @@ impl BigPictureView {
             ModStoreFocus::Mods
         };
 
-        let games_scroll = ScrollHandle::new();
+        let games_scroll = UniformScrollCompat::new();
         games_scroll.scroll_to_item(game_ix);
 
         self.mod_store = Some(ModStoreState {
             games,
-            mod_counts,
+            mod_counts: HashMap::new(),
+            counts_gen: 0,
             game_ix,
             focus,
             opened_from_menu,
@@ -205,20 +236,73 @@ impl BigPictureView {
             osk: None,
             osk_for_games: false,
             games_scroll,
-            mods_scroll: ScrollHandle::new(),
+            mods_scroll: UniformScrollCompat::new(),
+            _counts_task: None,
             _debounce_task: None,
             _task: None,
         });
         self.overlay = Some(Overlay::ModStore);
+        self.refresh_mod_store_counts_inner(true, cx);
         self.reload_mod_store(cx);
         cx.notify();
     }
 
     pub(crate) fn refresh_mod_store_counts(&mut self, cx: &mut Context<Self>) {
+        self.refresh_mod_store_counts_inner(false, cx);
+    }
+
+    fn refresh_mod_store_counts_inner(&mut self, resort_games: bool, cx: &mut Context<Self>) {
         let Some(ms) = &mut self.mod_store else {
             return;
         };
-        ms.mod_counts = irori_ui::backend(cx).installed_mod_counts(&ms.games);
+        ms.counts_gen = ms.counts_gen.wrapping_add(1);
+        let generation = ms.counts_gen;
+        let games = ms.games.clone();
+        let b = irori_ui::backend(cx);
+        let task = irori_ui::run(cx, async move {
+            let worker = b.clone();
+            b.spawn_blocking(move || worker.installed_mod_counts(&games))
+                .await
+                .map_err(anyhow::Error::from)
+        });
+        let handle = cx.spawn(async move |this, cx| {
+            if let Ok(counts) = task.await {
+                let _ = this.update(cx, |this, cx| {
+                    let Some(ms) = &mut this.mod_store else {
+                        return;
+                    };
+                    if ms.counts_gen != generation {
+                        return;
+                    }
+                    let selected_id = ms.current_game().map(|g| g.id());
+                    ms.mod_counts = counts;
+                    if resort_games {
+                        ms.games.sort_by(|a, b| {
+                            let ca = ms.mod_counts.get(&a.id()).copied().unwrap_or(0) > 0;
+                            let cb = ms.mod_counts.get(&b.id()).copied().unwrap_or(0) > 0;
+                            cb.cmp(&ca).then_with(|| {
+                                a.title
+                                    .to_ascii_lowercase()
+                                    .cmp(&b.title.to_ascii_lowercase())
+                            })
+                        });
+                        if let Some(sel) = selected_id {
+                            let visible = ms.filtered_game_indices();
+                            if let Some(new_ix) = visible.iter().position(|&real_ix| {
+                                ms.games.get(real_ix).is_some_and(|g| g.id() == sel)
+                            }) {
+                                ms.game_ix = new_ix;
+                                ms.games_scroll.scroll_to_item(new_ix);
+                            }
+                        }
+                    }
+                    cx.notify();
+                });
+            }
+        });
+        if let Some(ms) = &mut self.mod_store {
+            ms._counts_task = Some(handle);
+        }
     }
 
     /// Schedule a debounced mod reload when stepping across games on the left rail.
