@@ -187,19 +187,9 @@ opt-level = 3
 opt-level = 3
 [profile.release.package.swash]
 opt-level = 3
-[profile.release.package.read-fonts]
-opt-level = 3
 [profile.release.package.skrifa]
 opt-level = 3
 [profile.release.package.harfrust]
-opt-level = 3
-[profile.release.package.rustybuzz]
-opt-level = 3
-[profile.release.package.ttf-parser]
-opt-level = 3
-[profile.release.package.pathfinder_geometry]
-opt-level = 3
-[profile.release.package.pathfinder_simd]
 opt-level = 3
 [profile.release.package.flate2]
 opt-level = 3
@@ -211,13 +201,9 @@ opt-level = 3
 opt-level = 3
 [profile.release.package.zstd-safe]
 opt-level = 3
-[profile.release.package.zstd-sys]
-opt-level = 3
 [profile.release.package.sha2]
 opt-level = 3
 [profile.release.package.crc32fast]
-opt-level = 3
-[profile.release.package.ring]
 opt-level = 3
 [profile.release.package.aes-gcm]
 opt-level = 3

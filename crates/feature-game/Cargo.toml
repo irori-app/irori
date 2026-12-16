@@ -9,7 +9,6 @@ publish.workspace = true
 
 [dependencies]
 regex.workspace = true
-once_cell.workspace = true
 fs4.workspace = true
 irori-core.workspace = true
 irori-services.workspace = true
