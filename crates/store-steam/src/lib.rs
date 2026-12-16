@@ -626,8 +626,7 @@ impl SteamStore {
         let client_hidden: HashSet<&str> = client
             .games
             .iter()
-            .filter(|g| g.hidden)
-            .map(|g| g.app_id.as_str())
+            .filter_map(|g| g.hidden.then_some(g.app_id.as_str()))
             .collect();
         let hidden = local_collections.map(|c| &c.hidden);
         let is_hidden =
@@ -636,8 +635,7 @@ impl SteamStore {
         let collections = hidden::merge_with_client(local_collections, &client);
         let workshop_apps: HashSet<&str> = account_games
             .iter()
-            .filter(|g| g.has_workshop)
-            .map(|g| g.app_id.as_str())
+            .filter_map(|g| g.has_workshop.then_some(g.app_id.as_str()))
             .collect();
         let mut games: Vec<Arc<GameInfo>> = apps
             .iter()
@@ -651,12 +649,10 @@ impl SteamStore {
             })
             .collect();
         let installed: HashSet<&str> = apps.iter().map(|a| a.app_id.as_str()).collect();
-        // Without an account, the games read from the Steam client stand in
-        // for the account's ([`client_library`]).
         games.extend(
             account_games
                 .iter()
-                .chain(client.games.iter())
+                .chain(&client.games)
                 .filter(|g| !installed.contains(g.app_id.as_str()))
                 .map(|g| {
                     let mut game = entries::owned(g, art.get(&g.app_id), remote.get(&g.app_id));
@@ -667,40 +663,48 @@ impl SteamStore {
                 }),
         );
         irori_core::util::sort_by(&mut games, |a, b| a.app_name.cmp(&b.app_name));
-        let missing_art = games
+        let missing_art: Vec<String> = games
             .iter()
+            .filter(|g| entries::needs_remote_assets(remote.get(&g.app_name)))
             .map(|g| g.app_name.clone())
-            .filter(|id| entries::needs_remote_assets(remote.get(id)))
             .collect();
-        let changed = {
-            let old = self.library.read();
-            old.found != found
-                || old.hidden_known != hidden_known
-                || old.collections != collections
-                || old.games.len() != games.len()
-                || old
-                    .games
-                    .iter()
-                    .zip(&games)
-                    .any(|(a, b)| !entries::same(a, b))
-        };
+        let old = self.library.read().clone();
+        for g in &mut games {
+            if let Some(prev) = old.by_app.get(&g.app_name).filter(|p| entries::same(p, g)) {
+                *g = Arc::clone(prev);
+            }
+        }
+        let changed = old.found != found
+            || old.hidden_known != hidden_known
+            || old.collections != collections
+            || old.games.len() != games.len()
+            || old
+                .games
+                .iter()
+                .zip(&games)
+                .any(|(a, b)| !Arc::ptr_eq(a, b));
+        let (mut manifests, mut windows_builds, mut bottle_apps) = (
+            HashMap::with_capacity(apps.len()),
+            HashSet::new(),
+            HashSet::new(),
+        );
+        for a in apps {
+            manifests.insert(a.app_id.clone(), a.manifest.clone());
+            a.windows_build
+                .then(|| windows_builds.insert(a.app_id.clone()));
+            a.in_bottle.then(|| bottle_apps.insert(a.app_id.clone()));
+        }
+        if !changed
+            && old.manifests == manifests
+            && old.windows_builds == windows_builds
+            && old.bottle_apps == bottle_apps
+            && old.missing_art == missing_art
+        {
+            return false;
+        }
         let by_app = games
             .iter()
             .map(|g| (g.app_name.clone(), g.clone()))
-            .collect();
-        let manifests = apps
-            .iter()
-            .map(|a| (a.app_id.clone(), a.manifest.clone()))
-            .collect();
-        let windows_builds = apps
-            .iter()
-            .filter(|a| a.windows_build)
-            .map(|a| a.app_id.clone())
-            .collect();
-        let bottle_apps = apps
-            .iter()
-            .filter(|a| a.in_bottle)
-            .map(|a| a.app_id.clone())
             .collect();
         *self.library.write() = Arc::new(Library {
             found,

@@ -109,7 +109,7 @@ impl Client {
             .json(body)
     }
 
-    async fn read_json_value(&self, mut resp: reqwest::Response) -> Result<(u16, Value)> {
+    async fn read_bytes(&self, mut resp: reqwest::Response) -> Result<(u16, Vec<u8>)> {
         let status = resp.status().as_u16();
         let mut buf = Vec::new();
         while let Some(chunk) = resp
@@ -123,14 +123,14 @@ impl Client {
             }
             buf.extend_from_slice(&chunk);
         }
-        let value: Value = serde_json::from_slice(&buf).unwrap_or(Value::Null);
-        Ok((status, value))
+        Ok((status, buf))
     }
 
-    fn check_status(status: u16, value: &Value) -> Result<()> {
+    fn check_status(status: u16, bytes: &[u8]) -> Result<()> {
         if (200..300).contains(&status) {
             return Ok(());
         }
+        let value: Value = serde_json::from_slice(bytes).unwrap_or(Value::Null);
         let message = value
             .get("payload")
             .and_then(|p| p.get("message").or_else(|| p.get("reason")))
@@ -158,9 +158,9 @@ impl Client {
             .await
             .map_err(reqwest::Error::without_url)
             .context("Could not reach Game Jolt")?;
-        let (status, value) = self.read_json_value(resp).await?;
-        Self::check_status(status, &value)?;
-        let env: Envelope<T> = serde_json::from_value(value)
+        let (status, bytes) = self.read_bytes(resp).await?;
+        Self::check_status(status, &bytes)?;
+        let env: Envelope<T> = serde_json::from_slice(&bytes)
             .with_context(|| format!("unexpected answer from Game Jolt for {path}"))?;
         if require_auth && env.user.is_none() {
             return Err(ApiError {
@@ -189,9 +189,9 @@ impl Client {
             .await
             .map_err(reqwest::Error::without_url)
             .context("Could not reach Game Jolt")?;
-        let (status, value) = self.read_json_value(resp).await?;
-        Self::check_status(status, &value)?;
-        let env: Envelope<T> = serde_json::from_value(value)
+        let (status, bytes) = self.read_bytes(resp).await?;
+        Self::check_status(status, &bytes)?;
+        let env: Envelope<T> = serde_json::from_slice(&bytes)
             .with_context(|| format!("unexpected answer from Game Jolt for {path}"))?;
         if require_auth && env.user.is_none() {
             return Err(ApiError {
@@ -226,11 +226,54 @@ impl Client {
     /// Fetch the user's library collections (`owned`, `followed`, `developer`,
     /// and playlists).
     pub async fn library_collections(&self) -> Result<LibraryCollections> {
-        let (payload, _) = self.get_envelope::<Value>("/web/library", true).await?;
-        if payload.is_array() {
-            return Ok(LibraryCollections::default());
+        #[derive(serde::Deserialize)]
+        struct CollectionsField(
+            #[serde(deserialize_with = "lenient_vec")] Vec<crate::model::GameCollection>,
+        );
+        struct Payload(LibraryCollections);
+        impl<'de> serde::Deserialize<'de> for Payload {
+            fn deserialize<D: serde::Deserializer<'de>>(
+                de: D,
+            ) -> std::result::Result<Self, D::Error> {
+                struct V;
+                impl<'de> serde::de::Visitor<'de> for V {
+                    type Value = LibraryCollections;
+                    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        f.write_str("a Game Jolt library object or empty array")
+                    }
+                    fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                        self,
+                        mut seq: A,
+                    ) -> std::result::Result<Self::Value, A::Error> {
+                        while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                        Ok(LibraryCollections::default())
+                    }
+                    fn visit_map<A: serde::de::MapAccess<'de>>(
+                        self,
+                        mut map: A,
+                    ) -> std::result::Result<Self::Value, A::Error> {
+                        let mut out = LibraryCollections::default();
+                        while let Some(k) = map.next_key::<String>()? {
+                            match k.as_str() {
+                                "ownedCollection" => out.owned = map.next_value()?,
+                                "followedCollection" => out.followed = map.next_value()?,
+                                "developerCollection" => out.developer = map.next_value()?,
+                                "collections" => {
+                                    out.collections = map.next_value::<CollectionsField>()?.0
+                                }
+                                _ => {
+                                    map.next_value::<serde::de::IgnoredAny>()?;
+                                }
+                            }
+                        }
+                        Ok(out)
+                    }
+                }
+                de.deserialize_any(V).map(Payload)
+            }
         }
-        serde_json::from_value(payload).context("unexpected answer from Game Jolt for /web/library")
+        let (payload, _) = self.get_envelope::<Payload>("/web/library", true).await?;
+        Ok(payload.0)
     }
 
     /// Fetch every page of one collection (`owned`, `followed`, `developer`,

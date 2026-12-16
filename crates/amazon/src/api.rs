@@ -148,7 +148,7 @@ impl Client {
         let resp = req.send().await?;
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
-        let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        let value: Value = serde_json::from_slice(text.as_bytes()).unwrap_or(Value::Null);
         if !status.is_success() {
             let reason = str_at(&value, &["response", "error", "message"])
                 .or_else(|| str_at(&value, &["error_description"]))
@@ -266,7 +266,7 @@ impl Client {
         let status = resp.status();
         if !status.is_success() {
             let text = resp.text().await.unwrap_or_default();
-            let reason = serde_json::from_str::<Value>(&text)
+            let reason = serde_json::from_slice::<Value>(text.as_bytes())
                 .ok()
                 .and_then(|v| str_at(&v, &["message"]).map(str::to_string))
                 .unwrap_or_else(|| status.to_string());

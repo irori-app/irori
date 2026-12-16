@@ -8,7 +8,7 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result, bail};
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::{App, Context, SharedString, Task, Window};
+use gpui_kit::{App, Context, SharedString, Window};
 use irori_core::{GameId, GameInfo, InstallInfoQuery, InstallPlatform, UpdateRequest};
 use irori_services::LaunchParams;
 use irori_ui::i18n::{t, t_args};
@@ -155,7 +155,7 @@ impl BigPictureView {
         } else {
             LaunchParams::default()
         };
-        let (task, error_title): (Task<Result<()>>, SharedString) = match action {
+        let (task, error_title): (irori_ui::BackendTask<Result<()>>, SharedString) = match action {
             GameAction::Play => {
                 if irori_ui::hooks::before_launch(&id, &retry, window, cx) {
                     return;
@@ -442,7 +442,7 @@ impl BigPictureView {
     fn track(
         &mut self,
         id: GameId,
-        task: Task<Result<()>>,
+        task: irori_ui::BackendTask<Result<()>>,
         error_title: SharedString,
         retry: LaunchParams,
         window: &mut Window,

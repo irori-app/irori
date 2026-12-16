@@ -9,7 +9,6 @@ publish.workspace = true
 
 [dependencies]
 regex.workspace = true
-once_cell.workspace = true
 fs4.workspace = true
 irori-core.workspace = true
 irori-services.workspace = true
@@ -31,9 +30,6 @@ futures.workspace = true
 serde_json.workspace = true
 open.workspace = true
 time.workspace = true
-
-[build-dependencies]
-zstd.workspace = true
 
 [dev-dependencies]
 # `gpui-kit/test-support` pulls the optional GPUI Fast crates into the lockfile

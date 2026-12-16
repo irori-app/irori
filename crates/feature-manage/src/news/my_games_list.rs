@@ -1,14 +1,16 @@
 //! Time-bucketed feed list, cover-anchored announcement cards with integrated
 //! `+N earlier` sibling footers, and empty states for `Stores -> News -> Updates`.
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, StyledImage as _, div, point,
-    px, rems,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, StyledImage as _, div, list,
+    point, px, rems,
 };
 use irori_services::GameNewsEntry;
 use irori_ui::components::{ArtImage, art_image};
@@ -17,7 +19,7 @@ use irori_ui::models;
 use irori_ui::style::{KeyboardFocusable as _, panel};
 use irori_ui::surface::{hairline_color, hairline_strong, hover_wash, icon_halo};
 
-use super::my_games::{FeedRow, TimeBucket, format_date, store_chip_label};
+use super::my_games::{FeedListItem, FeedRow, TimeBucket, format_date, store_chip_label};
 use super::{NewsSection, badge_style, tonal_badge};
 use crate::common::backend_op;
 
@@ -25,6 +27,57 @@ use crate::common::backend_op;
 const FEED_COVER_PX: u32 = 128;
 
 impl NewsSection {
+    pub(super) fn render_feed_virtual_list(
+        &self,
+        items: Rc<Vec<FeedListItem>>,
+        rows: Rc<Vec<FeedRow>>,
+        selected_idx: Option<usize>,
+        now_ts: u64,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let weak = cx.entity().downgrade();
+        list(self.my_games.list_state.clone(), move |ix, _, cx| {
+            let Some(view) = weak.upgrade() else {
+                return div().into_any_element();
+            };
+            let Some(item) = items.get(ix).copied() else {
+                return div().into_any_element();
+            };
+            match item {
+                FeedListItem::BucketHeader(bucket) => {
+                    let muted = cx.theme().muted_foreground;
+                    div()
+                        .w_full()
+                        .pt_1()
+                        .pb_2p5()
+                        .px_1()
+                        .text_xs()
+                        .font_semibold()
+                        .text_color(muted)
+                        .child(bucket.label())
+                        .into_any_element()
+                }
+                FeedListItem::Group(row_idx) => {
+                    let Some(row) = rows.get(row_idx) else {
+                        return div().into_any_element();
+                    };
+                    view.update(cx, |this, cx| {
+                        let Some(entry) = this.my_games.snapshot.entries.get(row.entry_idx) else {
+                            return div().into_any_element();
+                        };
+                        div()
+                            .w_full()
+                            .pb_2p5()
+                            .child(this.render_feed_group(row, entry, selected_idx, now_ts, cx))
+                            .into_any_element()
+                    })
+                }
+            }
+        })
+        .size_full()
+        .into_any_element()
+    }
+
     pub(super) fn render_feed_list(
         &self,
         rows: &[FeedRow],

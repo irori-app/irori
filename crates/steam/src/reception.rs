@@ -30,15 +30,12 @@ impl ReviewSummary {
     }
 }
 
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct QuerySummary {
-    #[serde(deserialize_with = "lenient_u64")]
-    review_score: u64,
-    #[serde(deserialize_with = "lenient_u64")]
-    total_positive: u64,
-    #[serde(deserialize_with = "lenient_u64")]
-    total_reviews: u64,
+fn json_u64(v: Option<&Value>) -> u64 {
+    match v {
+        Some(Value::Number(n)) => n.as_u64().unwrap_or_default(),
+        Some(Value::String(s)) => s.trim().parse().unwrap_or_default(),
+        _ => 0,
+    }
 }
 
 /// The summary in an `/appreviews` answer; `None` when Steam said it failed
@@ -47,11 +44,11 @@ fn summary_of(answer: &Value) -> Option<ReviewSummary> {
     if answer.get("success").and_then(Value::as_i64) != Some(1) {
         return None;
     }
-    let raw: QuerySummary = serde_json::from_value(answer.get("query_summary")?.clone()).ok()?;
+    let summary = answer.get("query_summary")?.as_object()?;
     Some(ReviewSummary {
-        score: u8::try_from(raw.review_score.min(9)).unwrap_or_default(),
-        positive: raw.total_positive,
-        total: raw.total_reviews,
+        score: u8::try_from(json_u64(summary.get("review_score")).min(9)).unwrap_or_default(),
+        positive: json_u64(summary.get("total_positive")),
+        total: json_u64(summary.get("total_reviews")),
     })
 }
 

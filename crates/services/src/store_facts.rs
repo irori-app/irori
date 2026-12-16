@@ -114,34 +114,17 @@ fn load_known() -> HashMap<String, Learned> {
         .collect()
 }
 
-impl StoreFactsService {
-    pub fn load() -> Self {
-        let known = load_known();
-        let hltb = HltbTimes {
-            revision: 0,
-            hours: Arc::new(hltb_of(&known)),
-        };
-        Self {
-            known: RwLock::new(known),
-            hltb: RwLock::new(hltb),
-            harvested: RwLock::new(HashSet::new()),
-        }
-    }
+/// Shared read guard over learned store/wiki facts for batch library rebuilds.
+pub(crate) struct StoreFactsGuard<'a>(parking_lot::RwLockReadGuard<'a, HashMap<String, Learned>>);
 
-    /// The HowLongToBeat main-story times known so far.
-    pub fn hltb_times(&self) -> HltbTimes {
-        self.hltb.read().clone()
-    }
-
-    /// Populate learned store/wiki facts into `overlay` without cloning `game`.
-    pub fn apply_enrichment(
+impl StoreFactsGuard<'_> {
+    pub(crate) fn apply_enrichment(
         &self,
         key: &str,
         game: &GameInfo,
         overlay: &mut crate::library::GameEnrichment,
     ) {
-        let known = self.known.read();
-        let Some(learned) = known.get(key) else {
+        let Some(learned) = self.0.get(key) else {
             return;
         };
         if learned
@@ -174,6 +157,30 @@ impl StoreFactsService {
                 overlay.game_modes = Some(Arc::from(modes.as_slice()));
             }
         }
+    }
+}
+
+impl StoreFactsService {
+    pub fn load() -> Self {
+        let known = load_known();
+        let hltb = HltbTimes {
+            revision: 0,
+            hours: Arc::new(hltb_of(&known)),
+        };
+        Self {
+            known: RwLock::new(known),
+            hltb: RwLock::new(hltb),
+            harvested: RwLock::new(HashSet::new()),
+        }
+    }
+
+    pub(crate) fn read(&self) -> StoreFactsGuard<'_> {
+        StoreFactsGuard(self.known.read())
+    }
+
+    /// The HowLongToBeat main-story times known so far.
+    pub fn hltb_times(&self) -> HltbTimes {
+        self.hltb.read().clone()
     }
 
     #[cfg(test)]

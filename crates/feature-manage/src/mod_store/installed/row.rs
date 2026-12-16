@@ -98,6 +98,7 @@ pub(super) fn open_dep_remove_dialog(
 }
 
 impl ModStoreSection {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn render_installed_row(
         &self,
         ix: usize,
@@ -105,6 +106,7 @@ impl ModStoreSection {
         running: bool,
         entry: &StoreModEntry,
         view: &ModsView,
+        mod_config_file: Option<&irori_services::ModConfigFileSummary>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
@@ -118,20 +120,17 @@ impl ModStoreSection {
         let mod_name = entry.name.clone();
         let mod_conflicts = view.conflicts.by_mod.get(&entry.id);
         let conflict_count = mod_conflicts.map_or(0, |c| c.loses_to.len() + c.wins_over.len());
-        let excluded_list = view
+        let excluded_list: &[String] = view
             .list
             .disabled_files
             .get(&entry.id)
-            .cloned()
-            .unwrap_or_default();
+            .map_or(&[], Vec::as_slice);
         let update_info = self.updates.get(&entry.id).cloned();
-        let mod_config = self
-            .config_file_for_mod(&entry.name)
-            .map(|f| (f.path.clone(), f.label.clone()));
-        let is_nexus_premium = self.nexus_user.as_ref().is_some_and(|u| u.is_premium);
-        let detail_card = backend(cx).store_card_from_installed(entry, is_nexus_premium);
+        let mod_config = mod_config_file.map(|f| (f.path.clone(), f.label.clone()));
+        let has_detail = !matches!(entry.source, StoreModSource::Archive { .. });
 
         let id_toggle = mod_id.clone();
+        let id_details = mod_id.clone();
         let id_up = mod_id.clone();
         let id_down = mod_id.clone();
         let id_files = mod_id.clone();
@@ -289,11 +288,7 @@ impl ModStoreSection {
                                         })),
                                 )
                             })
-                            .when_some(detail_card, |row, mut card_for_detail| {
-                                if let Some(u) = self.updates.get(&entry.id) {
-                                    card_for_detail.version = Some(u.latest_version.clone());
-                                    card_for_detail.has_update = true;
-                                }
+                            .when(has_detail, |row| {
                                 row.child(
                                     Button::new(ElementId::Name(
                                         format!("mod-details-{ix}").into(),
@@ -306,7 +301,31 @@ impl ModStoreSection {
                                     .label(t("manage.mod_store.details_btn"))
                                     .on_click(cx.listener(
                                         move |this, _, w, cx| {
-                                            this.open_detail_page(card_for_detail.clone(), w, cx);
+                                            let is_nexus_premium = this
+                                                .nexus_user
+                                                .as_ref()
+                                                .is_some_and(|u| u.is_premium);
+                                            let Some(mut card_for_detail) = this
+                                                .mods_view
+                                                .as_ref()
+                                                .and_then(|v| {
+                                                    v.list.mods.iter().find(|m| m.id == id_details)
+                                                })
+                                                .and_then(|e| {
+                                                    backend(cx).store_card_from_installed(
+                                                        e,
+                                                        is_nexus_premium,
+                                                    )
+                                                })
+                                            else {
+                                                return;
+                                            };
+                                            if let Some(u) = this.updates.get(&id_details) {
+                                                card_for_detail.version =
+                                                    Some(u.latest_version.clone());
+                                                card_for_detail.has_update = true;
+                                            }
+                                            this.open_detail_page(card_for_detail, w, cx);
                                         },
                                     )),
                                 )

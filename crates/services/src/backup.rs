@@ -416,7 +416,8 @@ impl Backend {
         if parts.settings
             && let Some(value) = &backup.settings
         {
-            let mut settings: AppSettings = serde_json::from_value(value.clone())
+            let mut settings: AppSettings = serde_json::to_vec(value)
+                .and_then(|b| serde_json::from_slice(&b))
                 .context("The settings in this backup could not be read")?;
             let cur = self.settings.app();
             if value.get("steamGridDbApiKey").is_none() {

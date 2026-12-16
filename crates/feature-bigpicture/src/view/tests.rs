@@ -2052,7 +2052,7 @@ fn performance_studio_collapses_off_sections_and_syncs_steam_launch_options(
         irori_ui::hooks::install(
             Hooks {
                 steam_launch_state: Some(Arc::new(|_app_id, _cx| {
-                    gpui_kit::Task::ready(Ok(SteamLaunchState {
+                    irori_ui::BackendTask::ready(Ok(SteamLaunchState {
                         line: None,
                         steam_running: true,
                         can_close_steam: true,
@@ -2063,7 +2063,7 @@ fn performance_studio_collapses_off_sections_and_syncs_steam_launch_options(
                         applied_hook
                             .lock()
                             .push((app_id, line, close_steam, relaunch_silent));
-                        gpui_kit::Task::ready(Ok(()))
+                        irori_ui::BackendTask::ready(Ok(()))
                     },
                 )),
                 ..Default::default()
@@ -2922,6 +2922,9 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
     });
     cx.dispatch_action(handle, gamepad::Down);
     cx.dispatch_action(handle, gamepad::Confirm);
+    wait_for(cx, |cx| {
+        irori_ui::play_status::of(&game_id, cx) == Some(PlayStatus::ALL[0])
+    });
     cx.read(|cx| {
         assert!(view.read(cx).overlay.is_none());
         assert_eq!(
@@ -3677,7 +3680,7 @@ fn romm_quick_menu_and_game_page_actions_follow_configuration(cx: &mut TestAppCo
                 romm_configured: Some(Arc::new(move |_| cfg_hook.load(Ordering::Relaxed))),
                 sync_romm: Some(Arc::new(move |_| {
                     sync_hook.fetch_add(1, Ordering::Relaxed);
-                    gpui_kit::Task::ready(Ok(irori_ui::hooks::RommSyncSummary {
+                    irori_ui::BackendTask::ready(Ok(irori_ui::hooks::RommSyncSummary {
                         platforms: 1,
                         games: 2,
                         added: 0,

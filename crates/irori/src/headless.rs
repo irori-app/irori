@@ -128,24 +128,31 @@ pub fn run(args: &[String]) -> Result<i32> {
         match args[0].as_str() {
             "accounts" => accounts(&backend),
             "import-heroic" => Box::pin(import_heroic(&backend)).await,
-            "import-lutris" => import_lutris(&backend).await,
+            "import-lutris" => Box::pin(import_lutris(&backend)).await,
             "import-bottles" => {
-                let s =
-                    crate::lutris::import_bottles(&backend, crate::stores::SIDELOAD.get().cloned())
-                        .await?;
+                let s = Box::pin(crate::lutris::import_bottles(
+                    &backend,
+                    crate::stores::SIDELOAD.get().cloned(),
+                ))
+                .await?;
                 print_launcher_summary("Bottles", &s);
                 Ok(0)
             }
             "import-faugus" => {
-                let s =
-                    crate::lutris::import_faugus(&backend, crate::stores::SIDELOAD.get().cloned())
-                        .await?;
+                let s = Box::pin(crate::lutris::import_faugus(
+                    &backend,
+                    crate::stores::SIDELOAD.get().cloned(),
+                ))
+                .await?;
                 print_launcher_summary("Faugus Launcher", &s);
                 Ok(0)
             }
             "import-playnite" => {
-                let s = crate::playnite::import(&backend, crate::stores::SIDELOAD.get().cloned())
-                    .await?;
+                let s = Box::pin(crate::playnite::import(
+                    &backend,
+                    crate::stores::SIDELOAD.get().cloned(),
+                ))
+                .await?;
                 print_launcher_summary("Playnite", &s);
                 Ok(0)
             }
@@ -154,7 +161,7 @@ pub fn run(args: &[String]) -> Result<i32> {
                     .get()
                     .cloned()
                     .context("Steam store is not available")?;
-                let s = crate::steam_collections::import(&backend, &steam, false).await?;
+                let s = Box::pin(crate::steam_collections::import(&backend, &steam, false)).await?;
                 if !s.known {
                     println!("No readable Steam collections were found on this computer.");
                 } else if s.favourites_added == 0
@@ -183,19 +190,19 @@ pub fn run(args: &[String]) -> Result<i32> {
                 Ok(0)
             }
             "refresh" => {
-                backend.refresh_all(false).await;
+                Box::pin(backend.refresh_all(false)).await;
                 println!("{} games", backend.library().len());
                 Ok(0)
             }
             "list" => {
                 let opts = list_args.unwrap_or_default();
                 if opts.json {
-                    let export = crate::export::collect(
+                    let export = Box::pin(crate::export::collect(
                         &backend,
                         crate::export::CollectOptions {
                             include_clients: opts.include_clients,
                         },
-                    )
+                    ))
                     .await;
                     println!("{}", serde_json::to_string_pretty(&export)?);
                     Ok(0)
@@ -205,9 +212,9 @@ pub fn run(args: &[String]) -> Result<i32> {
             }
             "sunshine-sync" => {
                 let report = if args.iter().any(|a| a == "--remove") {
-                    backend.remove_from_sunshine().await?
+                    Box::pin(backend.remove_from_sunshine()).await?
                 } else {
-                    backend.sync_sunshine().await?
+                    Box::pin(backend.sync_sunshine()).await?
                 };
                 println!(
                     "Sunshine: {} added, {} updated, {} removed",
@@ -218,11 +225,11 @@ pub fn run(args: &[String]) -> Result<i32> {
                 }
                 Ok(i32::from(!report.failed.is_empty()))
             }
-            "steam-shortcuts" => steam_shortcuts(&backend, &args[1..]).await,
-            "info" => info(&backend, &args[1..]).await,
-            "playtime" => playtime(&backend, &args[1..]).await,
-            "install" => install(&backend, &args[1..]).await,
-            "uninstall" => uninstall(&backend, &args[1..]).await,
+            "steam-shortcuts" => Box::pin(steam_shortcuts(&backend, &args[1..])).await,
+            "info" => Box::pin(info(&backend, &args[1..])).await,
+            "playtime" => Box::pin(playtime(&backend, &args[1..])).await,
+            "install" => Box::pin(install(&backend, &args[1..])).await,
+            "uninstall" => Box::pin(uninstall(&backend, &args[1..])).await,
             other => bail!("unknown command {other}"),
         }
     })

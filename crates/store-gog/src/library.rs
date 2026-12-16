@@ -17,7 +17,9 @@ use irori_core::{
 };
 
 use crate::GogStore;
-use crate::api::{self, GamesDb, id_string};
+use crate::api::{
+    self, GamesDb, GamesDbImage, GamesDbNamed, GamesDbRelease, LocalizedText, id_string,
+};
 
 /// App name of the Galaxy common redistributables pseudo game.
 pub const REDIST_APP: &str = "gog-redist";
@@ -27,27 +29,23 @@ const GAMESDB_RETRIES: u32 = 5;
 const CONCURRENCY: usize = 8;
 
 /// `{formatter}`/`{ext}` template of a GamesDB image.
-fn image(v: Option<&Value>, ext: &str) -> Option<String> {
-    let f = v?.get("url_format")?.as_str()?;
+fn image(v: Option<&GamesDbImage>, ext: &str) -> Option<String> {
+    let f = v?.url_format.as_deref()?;
     (!f.is_empty()).then(|| f.replace("{formatter}", "").replace("{ext}", ext))
 }
 
-fn localized(v: Option<&Value>) -> Option<String> {
+fn localized(v: Option<&LocalizedText>) -> Option<String> {
     let v = v?;
-    v.get("*")
-        .or_else(|| v.get("en-US"))
-        .and_then(Value::as_str)
+    v.star
+        .as_deref()
+        .or(v.en_us.as_deref())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
 }
 
-fn names(v: Option<&Value>) -> Option<String> {
-    let list: Vec<&str> = v?
-        .as_array()?
-        .iter()
-        .filter_map(|d| d.get("name").and_then(Value::as_str))
-        .collect();
-    (!list.is_empty()).then(|| list.join(", "))
+fn names(list: &[GamesDbNamed]) -> Option<String> {
+    let items: Vec<&str> = list.iter().filter_map(|d| d.name.as_deref()).collect();
+    (!items.is_empty()).then(|| items.join(", "))
 }
 
 /// A GamesDB release mapped to a library entry.
@@ -61,42 +59,33 @@ pub struct MappedRelease {
 }
 
 /// GamesDB's `aggregated_rating` (a float, 0–100) as a whole score.
-fn rating(v: Option<&Value>) -> Option<u8> {
-    let score = v?.as_f64()?;
+fn rating(score: Option<f64>) -> Option<u8> {
+    let score = score?;
     (score > 0.0).then(|| score.round().clamp(0.0, 100.0) as u8)
 }
 
 /// Map a GamesDB `external_releases` record. `None` for types that are not
 /// shown (packs, hidden games).
-pub fn gamesdb_to_game_info(v: &Value) -> Option<MappedRelease> {
-    let game = v.get("game")?;
-    let kind = game
-        .get("type")
-        .or_else(|| v.get("type"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
+pub fn gamesdb_to_game_info(v: &GamesDbRelease) -> Option<MappedRelease> {
+    let game = v.game.as_ref()?;
+    let kind = game.kind.as_deref().or(v.kind.as_deref()).unwrap_or("");
     let is_dlc = kind == "dlc";
-    let visible = game
-        .get("visible_in_library")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    if !(is_dlc || matches!(kind, "game" | "mod") && visible) {
+    if !(is_dlc || matches!(kind, "game" | "mod") && game.visible_in_library) {
         return None;
     }
     let app_name = v
-        .get("external_id")
-        .map(id_string)
+        .external_id
+        .as_deref()
         // Ids name files and folders; GOG's are numbers.
-        .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric()))?;
-    let title = localized(v.get("title"))
-        .or_else(|| localized(game.get("title")))
+        .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric()))?
+        .to_string();
+    let title = localized(v.title.as_ref())
+        .or_else(|| localized(game.title.as_ref()))
         .unwrap_or_default();
     let slugs: Vec<&str> = v
-        .get("supported_operating_systems")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|o| o.get("slug").and_then(Value::as_str))
+        .supported_operating_systems
+        .iter()
+        .filter_map(|o| o.slug.as_deref())
         .collect();
     let mut platforms = Vec::new();
     for (slug, p) in [
@@ -108,37 +97,35 @@ pub fn gamesdb_to_game_info(v: &Value) -> Option<MappedRelease> {
             platforms.push(p);
         }
     }
-    let background = image(game.get("background"), "webp");
-    let landscape = image(game.get("logo"), "jpg")
-        .or_else(|| image(game.get("horizontal_artwork"), "jpg"))
+    let background = image(game.background.as_ref(), "webp");
+    let landscape = image(game.logo.as_ref(), "jpg")
+        .or_else(|| image(game.horizontal_artwork.as_ref(), "jpg"))
         .or_else(|| background.clone());
-    let cover = image(game.get("vertical_cover"), "jpg")
-        .or_else(|| image(game.get("cover"), "jpg"))
+    let cover = image(game.vertical_cover.as_ref(), "jpg")
+        .or_else(|| image(game.cover.as_ref(), "jpg"))
         .or_else(|| landscape.clone());
     let genres: Vec<String> = game
-        .get("genres")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|g| localized(g.get("name")))
+        .genres
+        .iter()
+        .filter_map(|g| localized(g.name.as_ref()))
         .collect();
-    let description = localized(v.get("summary")).or_else(|| localized(game.get("summary")));
+    let description = localized(v.summary.as_ref()).or_else(|| localized(game.summary.as_ref()));
     let release_date = v
-        .get("first_release_date")
-        .and_then(Value::as_str)
-        .or_else(|| game.get("first_release_date").and_then(Value::as_str))
+        .first_release_date
+        .as_deref()
+        .or(game.first_release_date.as_deref())
         .map(|s| s.chars().take(10).collect());
     let info = GameInfo {
         runner: Some(Runner::Gog),
         app_name,
         title,
-        developer: names(game.get("developers")),
-        publisher: names(game.get("publishers")),
+        developer: names(&game.developers),
+        publisher: names(&game.publishers),
         description,
         art_cover: cover,
         art_square: landscape,
         art_background: background,
-        art_icon: image(game.get("square_icon").or_else(|| game.get("icon")), "jpg"),
+        art_icon: image(game.square_icon.as_ref().or(game.icon.as_ref()), "jpg"),
         installable: true,
         can_run_offline: true,
         is_linux_native: slugs.contains(&"linux"),
@@ -147,13 +134,13 @@ pub fn gamesdb_to_game_info(v: &Value) -> Option<MappedRelease> {
         is_dlc,
         genres,
         release_date,
-        rating: rating(game.get("aggregated_rating")),
+        rating: rating(game.aggregated_rating),
         ..Default::default()
     };
     Some(MappedRelease {
         info: info.finalize(),
-        release_id: v.get("id").map(id_string).unwrap_or_default(),
-        parent_release_id: v.get("parent_id").map(id_string).filter(|s| !s.is_empty()),
+        release_id: v.id.clone().unwrap_or_default(),
+        parent_release_id: v.parent_id.clone().filter(|s| !s.is_empty()),
     })
 }
 
@@ -344,7 +331,7 @@ fn keep_failed(
 struct CachedGamesDb {
     etag: Option<String>,
     fetched_at: u64,
-    data: Value,
+    data: Option<GamesDbRelease>,
 }
 
 fn gamesdb_cache_file(dir: &Path, id: &str) -> PathBuf {
@@ -408,9 +395,9 @@ async fn lookup_release(
     if let Some(c) = &cached
         && !full
         && now.saturating_sub(c.fetched_at) < GAMESDB_FRESH_SECS
-        && !c.data.is_null()
+        && let Some(data) = &c.data
     {
-        return gamesdb_to_game_info(&c.data);
+        return gamesdb_to_game_info(data);
     }
     let etag = cached.as_ref().and_then(|c| c.etag.clone());
     let mut unavailable = true;
@@ -426,7 +413,7 @@ async fn lookup_release(
             Ok(GamesDb::NotModified) => {
                 if let Some(mut c) = cached {
                     c.fetched_at = now;
-                    let mapped = gamesdb_to_game_info(&c.data);
+                    let mapped = c.data.as_ref().and_then(gamesdb_to_game_info);
                     let _ = irori_core::task::spawn_blocking(move || json_store::write(&file, &c))
                         .await;
                     return mapped;
@@ -434,12 +421,12 @@ async fn lookup_release(
                 break;
             }
             Ok(GamesDb::NotFound) => break,
-            Ok(GamesDb::Data { json, etag }) => {
-                let mapped = gamesdb_to_game_info(&json);
+            Ok(GamesDb::Data { release, etag }) => {
+                let mapped = gamesdb_to_game_info(&release);
                 let c = CachedGamesDb {
                     etag,
                     fetched_at: now,
-                    data: json,
+                    data: Some(*release),
                 };
                 let _ =
                     irori_core::task::spawn_blocking(move || json_store::write(&file, &c)).await;
@@ -478,8 +465,8 @@ async fn lookup_release(
 /// A cached GamesDB answer's entry, when it has one.
 fn cached_release(cached: Option<&CachedGamesDb>) -> Option<MappedRelease> {
     cached
-        .filter(|c| !c.data.is_null())
-        .and_then(|c| gamesdb_to_game_info(&c.data))
+        .and_then(|c| c.data.as_ref())
+        .and_then(gamesdb_to_game_info)
 }
 
 /// The entry the product API's answer gives, and whether the API couldn't

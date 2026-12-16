@@ -7,7 +7,7 @@ use irori_ui::i18n::{Catalogs, CompactCatalog, language};
 use once_cell::sync::Lazy;
 
 /// Key-split catalogs of every language Irori ships.
-pub static CATALOGS: Catalogs = irori_ui::include_locales!();
+pub static CATALOGS: Catalogs = irori_ui::i18n::WORKSPACE_CATALOGS.scoped("settings.");
 
 /// Hand the catalogs to `irori_ui::i18n` (once per process).
 pub(crate) fn register() {

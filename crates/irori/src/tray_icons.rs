@@ -16,19 +16,20 @@ use crate::icons::IroriAssets;
 /// Pixel size of tray menu item icons (24x24 scales crisply at 1x and 2x DPI).
 pub const TRAY_MENU_ICON_SIZE: u32 = 24;
 
-/// Pre-encoded 24x24 icon bitmap ready for both `ksni` (PNG) and `muda` (RGBA).
+/// Pre-encoded 24x24 icon bitmap ready for `ksni` (PNG on Linux) or `muda`
+/// (straight RGBA on Windows/macOS).
 #[derive(Clone, Debug, Default)]
 pub struct TrayIconBitmap {
     /// Straight (unpremultiplied) RGBA bytes (`24 * 24 * 4`).
-    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    #[cfg(not(target_os = "linux"))]
     pub rgba: Vec<u8>,
     /// Encoded PNG bytes for DBusMenu `icon_data`.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg(target_os = "linux")]
     pub png: Vec<u8>,
 }
 
 /// Theme-matched Lucide icons for the static tray menu items and game fallback.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct TrayMenuIcons {
     pub library: TrayIconBitmap,
     pub settings: TrayIconBitmap,
@@ -66,15 +67,22 @@ impl TrayMenuIcons {
     }
 }
 
-/// Convert a premultiplied `tiny_skia::Pixmap` into both straight RGBA and PNG.
+/// Convert a premultiplied `tiny_skia::Pixmap` into the platform's tray format.
 fn bitmap_from_pixmap(pixmap: &resvg::tiny_skia::Pixmap) -> TrayIconBitmap {
-    let mut rgba = Vec::with_capacity(pixmap.data().len());
-    for pixel in pixmap.pixels() {
-        let c = pixel.demultiply();
-        rgba.extend_from_slice(&[c.red(), c.green(), c.blue(), c.alpha()]);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let mut rgba = Vec::with_capacity(pixmap.data().len());
+        for pixel in pixmap.pixels() {
+            let c = pixel.demultiply();
+            rgba.extend_from_slice(&[c.red(), c.green(), c.blue(), c.alpha()]);
+        }
+        TrayIconBitmap { rgba }
     }
-    let png = pixmap.encode_png().unwrap_or_default();
-    TrayIconBitmap { rgba, png }
+    #[cfg(target_os = "linux")]
+    {
+        let png = pixmap.encode_png().unwrap_or_default();
+        TrayIconBitmap { png }
+    }
 }
 
 /// Rasterize one bundled Lucide `IconName` into a crisp 24x24 bitmap.
@@ -191,41 +199,91 @@ fn render_rgba_icon(img: &image::RgbaImage) -> Option<TrayIconBitmap> {
     let cropped = image::imageops::crop_imm(img, x0, y0, side, side).to_image();
     let size = TRAY_MENU_ICON_SIZE;
     let resized = image::imageops::resize(&cropped, size, size, FilterType::Triangle);
-
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(size, size)?;
-    let mut rgba = Vec::with_capacity((size * size * 4) as usize);
-    let dst = pixmap.data_mut();
     let radius = 5.0;
-    for y in 0..size {
-        for x in 0..size {
-            let p = resized.get_pixel(x, y).0;
-            let cov = rounded_rect_coverage(
-                x as f32 + 0.5,
-                y as f32 + 0.5,
-                size as f32,
-                size as f32,
-                radius,
-            );
-            let a = ((p[3] as f32) * cov).round().clamp(0.0, 255.0) as u8;
-            rgba.extend_from_slice(&[p[0], p[1], p[2], a]);
-            let af = a as f32 / 255.0;
-            let ix = ((y * size + x) * 4) as usize;
-            dst[ix] = (p[0] as f32 * af).round() as u8;
-            dst[ix + 1] = (p[1] as f32 * af).round() as u8;
-            dst[ix + 2] = (p[2] as f32 * af).round() as u8;
-            dst[ix + 3] = a;
+
+    #[cfg(target_os = "linux")]
+    {
+        let mut pixmap = resvg::tiny_skia::Pixmap::new(size, size)?;
+        let dst = pixmap.data_mut();
+        for y in 0..size {
+            for x in 0..size {
+                let p = resized.get_pixel(x, y).0;
+                let cov = rounded_rect_coverage(
+                    x as f32 + 0.5,
+                    y as f32 + 0.5,
+                    size as f32,
+                    size as f32,
+                    radius,
+                );
+                let a = ((p[3] as f32) * cov).round().clamp(0.0, 255.0) as u8;
+                let af = a as f32 / 255.0;
+                let ix = ((y * size + x) * 4) as usize;
+                if let Some(px) = dst.get_mut(ix..ix + 4) {
+                    px[0] = (p[0] as f32 * af).round() as u8;
+                    px[1] = (p[1] as f32 * af).round() as u8;
+                    px[2] = (p[2] as f32 * af).round() as u8;
+                    px[3] = a;
+                }
+            }
         }
+        let png = pixmap.encode_png().ok()?;
+        Some(TrayIconBitmap { png })
     }
-    let png = pixmap.encode_png().ok()?;
-    Some(TrayIconBitmap { rgba, png })
+    #[cfg(not(target_os = "linux"))]
+    {
+        let mut rgba = Vec::with_capacity((size * size * 4) as usize);
+        for y in 0..size {
+            for x in 0..size {
+                let p = resized.get_pixel(x, y).0;
+                let cov = rounded_rect_coverage(
+                    x as f32 + 0.5,
+                    y as f32 + 0.5,
+                    size as f32,
+                    size as f32,
+                    radius,
+                );
+                let a = ((p[3] as f32) * cov).round().clamp(0.0, 255.0) as u8;
+                rgba.extend_from_slice(&[p[0], p[1], p[2], a]);
+            }
+        }
+        Some(TrayIconBitmap { rgba })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Extract straight RGBA bytes from the platform's encoded `TrayIconBitmap`
+    /// so pixel-level assertions run uniformly on every OS.
+    fn decode_rgba(bitmap: &TrayIconBitmap) -> Vec<u8> {
+        #[cfg(target_os = "linux")]
+        {
+            assert!(
+                bitmap.png.starts_with(b"\x89PNG\r\n\x1a\n"),
+                "expected PNG header"
+            );
+            let pixmap =
+                resvg::tiny_skia::Pixmap::decode_png(&bitmap.png).expect("tray icon PNG decodes");
+            assert_eq!(
+                (pixmap.width(), pixmap.height()),
+                (TRAY_MENU_ICON_SIZE, TRAY_MENU_ICON_SIZE)
+            );
+            let mut rgba = Vec::with_capacity(pixmap.data().len());
+            for pixel in pixmap.pixels() {
+                let c = pixel.demultiply();
+                rgba.extend_from_slice(&[c.red(), c.green(), c.blue(), c.alpha()]);
+            }
+            rgba
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            bitmap.rgba.clone()
+        }
+    }
+
     #[test]
-    fn lucide_tray_icons_render_valid_rgba_and_png_in_both_themes() {
+    fn lucide_tray_icons_render_valid_platform_bitmaps_in_both_themes() {
         let expected_len = (TRAY_MENU_ICON_SIZE * TRAY_MENU_ICON_SIZE * 4) as usize;
         for dark in [true, false] {
             let set = TrayMenuIcons::for_theme(dark);
@@ -238,17 +296,10 @@ mod tests {
                 &set.exit,
                 &set.game_fallback,
             ] {
-                assert_eq!(icon.rgba.len(), expected_len);
+                let rgba = decode_rgba(icon);
+                assert_eq!(rgba.len(), expected_len);
                 assert!(
-                    icon.png.starts_with(b"\x89PNG\r\n\x1a\n"),
-                    "expected PNG header"
-                );
-                assert!(
-                    icon.rgba
-                        .as_chunks::<4>()
-                        .0
-                        .iter()
-                        .any(|&[_, _, _, a]| a > 0),
+                    rgba.as_chunks::<4>().0.iter().any(|&[_, _, _, a]| a > 0),
                     "icon must have visible pixels"
                 );
             }
@@ -266,18 +317,18 @@ mod tests {
         img.save(&path).unwrap();
 
         let bitmap = render_game_icon(&path).expect("game icon renders");
+        let rgba = decode_rgba(&bitmap);
         assert_eq!(
-            bitmap.rgba.len(),
+            rgba.len(),
             (TRAY_MENU_ICON_SIZE * TRAY_MENU_ICON_SIZE * 4) as usize
         );
-        assert!(bitmap.png.starts_with(b"\x89PNG\r\n\x1a\n"));
         // Top-left corner is masked out by the rounded-square SDF.
-        assert_eq!(bitmap.rgba[3], 0);
+        assert_eq!(rgba[3], 0);
         // Center pixel stays opaque with the source color.
         let center = ((TRAY_MENU_ICON_SIZE / 2) * TRAY_MENU_ICON_SIZE + (TRAY_MENU_ICON_SIZE / 2))
             as usize
             * 4;
-        assert_eq!(&bitmap.rgba[center..center + 4], &[220, 120, 40, 255]);
+        assert_eq!(&rgba[center..center + 4], &[220, 120, 40, 255]);
     }
 
     #[test]
@@ -292,10 +343,10 @@ mod tests {
             .unwrap();
 
         let bitmap = render_game_icon(&path).expect("extensionless cached art decodes");
-        assert!(bitmap.png.starts_with(b"\x89PNG\r\n\x1a\n"));
+        let rgba = decode_rgba(&bitmap);
         let center = ((TRAY_MENU_ICON_SIZE / 2) * TRAY_MENU_ICON_SIZE + (TRAY_MENU_ICON_SIZE / 2))
             as usize
             * 4;
-        assert_eq!(&bitmap.rgba[center..center + 4], &[180, 30, 30, 255]);
+        assert_eq!(&rgba[center..center + 4], &[180, 30, 30, 255]);
     }
 }

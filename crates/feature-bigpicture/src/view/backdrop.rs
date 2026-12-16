@@ -22,7 +22,7 @@ use gpui_kit::{
 use irori_core::GameInfo;
 use irori_ui::components::{art_img, strongest_legible_weight};
 use irori_ui::motion::STANDARD;
-use irori_ui::style::{art_tint, reduce_motion};
+use irori_ui::style::{art_tint, reduce_motion, visible_size};
 
 use super::{BigPictureView, Colors, PageView, Tab};
 use crate::theme::Background;
@@ -281,21 +281,26 @@ impl BigPictureView {
         }
         if let Some(page) = self.page.as_ref() {
             let subview = page.view != PageView::Hero;
-            let width_px = (f32::from(window.viewport_size().width) * window.scale_factor())
+            let width_px = (f32::from(visible_size(window).width) * window.scale_factor())
                 .round()
                 .clamp(640.0, 3840.0) as u32;
             let page_game = self.page_game(cx);
             let target = page_game.as_deref().or(self.hero.as_deref());
-            return crisp_hero_layer(target, width_px, &self.image_cache, c, subview, cx)
+            return crisp_hero_layer(target, width_px, &self.hero_image_cache, c, subview, cx)
                 .into_any_element();
         }
         let animate = !reduce_motion(cx) && self.hero_gen > 0;
         if self.tab == Tab::Home {
-            let width_px = (f32::from(window.viewport_size().width) * window.scale_factor())
+            let width_px = (f32::from(visible_size(window).width) * window.scale_factor())
                 .round()
                 .clamp(640.0, 3840.0) as u32;
-            let current =
-                home_crisp_layer(self.hero.as_deref(), width_px, &self.image_cache, c, cx);
+            let current = home_crisp_layer(
+                self.hero.as_deref(),
+                width_px,
+                &self.hero_image_cache,
+                c,
+                cx,
+            );
             let current: AnyElement = if animate {
                 current
                     .with_animation(
@@ -317,7 +322,7 @@ impl BigPictureView {
                         d.child(home_crisp_layer(
                             Some(prev),
                             width_px,
-                            &self.image_cache,
+                            &self.hero_image_cache,
                             c,
                             cx,
                         ))

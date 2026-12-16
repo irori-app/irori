@@ -12,6 +12,7 @@ use crate::ev::{self, Axis, AxisOrBtn, Button};
 use gilrs_core::native_ev_codes as nec;
 use gilrs_core::EvCode;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::env;
 use std::error::Error;
@@ -460,23 +461,30 @@ impl Display for ParseSdlMappingError {
     }
 }
 
+const INCLUDED_MAPPINGS_ZST: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/gamecontrollerdb.txt.zst"));
+
+pub(crate) fn decode_included_mappings() -> Option<String> {
+    let bytes = zstd::stream::decode_all(INCLUDED_MAPPINGS_ZST).ok()?;
+    String::from_utf8(bytes).ok()
+}
+
 #[derive(Debug)]
 pub struct MappingDb {
     mappings: HashMap<Uuid, String>,
+    include_default: bool,
 }
 
 impl MappingDb {
     pub fn new() -> Self {
         MappingDb {
             mappings: HashMap::new(),
+            include_default: false,
         }
     }
 
     pub fn add_included_mappings(&mut self) {
-        self.insert(include_str!(concat!(
-            env!("OUT_DIR"),
-            "/gamecontrollerdb.txt"
-        )));
+        self.include_default = true;
     }
 
     pub fn add_env_mappings(&mut self) {
@@ -489,10 +497,10 @@ impl MappingDb {
         for mapping in s.lines() {
             let pat = "platform:";
             if let Some(offset) = mapping.find(pat).map(|o| o + pat.len()) {
-                let s = &mapping[offset..];
+                let s = mapping.get(offset..).unwrap_or("");
                 let end = s.find(',').unwrap_or(s.len());
 
-                if &s[..end] != SDL_PLATFORM_NAME {
+                if s.get(..end).unwrap_or("") != SDL_PLATFORM_NAME {
                     continue;
                 }
             }
@@ -505,8 +513,32 @@ impl MappingDb {
         }
     }
 
-    pub fn get(&self, uuid: Uuid) -> Option<&str> {
-        self.mappings.get(&uuid).map(String::as_ref)
+    pub fn get(&self, uuid: Uuid) -> Option<Cow<'_, str>> {
+        if let Some(mapping) = self.mappings.get(&uuid) {
+            return Some(Cow::Borrowed(mapping.as_str()));
+        }
+        if !self.include_default {
+            return None;
+        }
+        let text = decode_included_mappings()?;
+        let mut buf = [0u8; 32];
+        let needle = uuid.as_simple().encode_lower(&mut buf);
+        // Scan in reverse so later entries override earlier ones for duplicate
+        // UUIDs, matching the original `HashMap::insert` precedence.
+        for line in text.lines().rev() {
+            let Some((prefix, _)) = line.split_once(',') else {
+                continue;
+            };
+            let matched = if prefix.len() == 32 {
+                prefix.eq_ignore_ascii_case(needle)
+            } else {
+                Uuid::parse_str(prefix).ok() == Some(uuid)
+            };
+            if matched {
+                return Some(Cow::Owned(line.to_owned()));
+            }
+        }
+        None
     }
 
     pub fn len(&self) -> usize {
@@ -719,11 +751,35 @@ mod tests {
         );
         let mut db = MappingDb::new();
         db.add_included_mappings();
+        assert_eq!(db.len(), 0, "included mappings stay out of HashMap heap");
         db.insert(&mappings);
 
         assert_eq!(
             Some(TEST_STR),
             db.get(Uuid::parse_str("03000000260900008888000000010001").unwrap())
+                .as_deref()
         );
+    }
+
+    #[test]
+    fn included_mappings_lookup_and_override_precedence() {
+        let text = decode_included_mappings().expect("decompress included gamecontrollerdb");
+        let first_line = text
+            .lines()
+            .find(|l| l.split_once(',').and_then(|(u, _)| Uuid::parse_str(u).ok()).is_some())
+            .expect("at least one platform mapping in included db");
+        let uuid = Uuid::parse_str(first_line.split_once(',').unwrap().0).unwrap();
+
+        let mut db = MappingDb::new();
+        assert_eq!(db.get(uuid), None);
+
+        db.add_included_mappings();
+        let found = db.get(uuid).expect("included mapping found lazily");
+        assert!(found.starts_with(first_line.split_once(',').unwrap().0));
+
+        // Explicit insert must override the included entry for the same UUID.
+        let custom = format!("{},Custom Override,a:b0,", uuid.as_simple());
+        db.insert(&custom);
+        assert_eq!(db.get(uuid).as_deref(), Some(custom.as_str()));
     }
 }

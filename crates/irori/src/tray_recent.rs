@@ -196,47 +196,93 @@ pub(crate) fn resolve_tray_entries(specs: Vec<TrayGameSpec>) -> Vec<TrayGameEntr
 
 type TrayMenuKey = (Vec<TrayGameSpec>, Vec<TrayGameSpec>);
 
+/// Deduplicate `specs` against `last` and decode tray icons only on change.
+fn dedup_and_resolve(
+    specs: TrayMenuKey,
+    last: &Mutex<TrayMenuKey>,
+) -> Option<(Vec<TrayGameEntry>, Vec<TrayGameEntry>)> {
+    {
+        let mut prev = last.lock();
+        if *prev == specs {
+            return None;
+        }
+        *prev = specs.clone();
+    }
+    let (recent_specs, fav_specs) = specs;
+    Some((
+        resolve_tray_entries(recent_specs),
+        resolve_tray_entries(fav_specs),
+    ))
+}
+
+/// Compute tray game specs and decode icons off the GPUI UI thread, returning
+/// `None` when the specs are unchanged since `last`.
+fn resolve_if_changed(
+    b: &Backend,
+    last: &Mutex<TrayMenuKey>,
+) -> Option<(Vec<TrayGameEntry>, Vec<TrayGameEntry>)> {
+    dedup_and_resolve(tray_game_specs(b), last)
+}
+
+/// Compute and decode the initial tray game entries off the GPUI UI thread
+/// before updating the native Windows/macOS tray handle on the main thread.
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn push_initial_tray_games(handle: tray::TrayHandle, cx: &mut App) {
+    let b = irori_ui::backend(cx);
+    let task = irori_ui::state::run_infallible(cx, async move {
+        irori_core::task::spawn_blocking(move || {
+            let (recent_specs, fav_specs) = tray_game_specs(&b);
+            (
+                resolve_tray_entries(recent_specs),
+                resolve_tray_entries(fav_specs),
+            )
+        })
+        .await
+        .unwrap_or_default()
+    });
+    cx.spawn(async move |cx| {
+        let Some((recent, favorites)) = task.await else {
+            return;
+        };
+        cx.update(|_| tray::set_games(&handle, recent, favorites));
+    })
+    .detach();
+}
+
 /// Keep the tray's recent and favorite games in step with library and settings.
 pub(crate) fn watch_recent_for_tray(app: Arc<Mutex<AppHandles>>, cx: &mut App) {
     let (library, settings) = (models(cx).library.clone(), models(cx).settings.clone());
-    let last: std::rc::Rc<std::cell::RefCell<TrayMenuKey>> = Default::default();
+    let last: Arc<Mutex<TrayMenuKey>> = Arc::new(Mutex::new(Default::default()));
     let push = std::rc::Rc::new(move |cx: &mut App| {
-        let b = irori_ui::backend(cx);
-        let specs = tray_game_specs(&b);
-        if *last.borrow() == specs {
-            return;
-        }
-        *last.borrow_mut() = specs.clone();
         let Some(h) = app.lock().tray.clone() else {
             return;
         };
-        let (recent_specs, fav_specs) = specs;
+        let b = irori_ui::backend(cx);
+        let last = last.clone();
         #[cfg(target_os = "linux")]
-        b.spawn(async move {
-            let (recent, favorites) = irori_core::task::spawn_blocking(move || {
-                (
-                    resolve_tray_entries(recent_specs),
-                    resolve_tray_entries(fav_specs),
-                )
-            })
-            .await
-            .unwrap_or_default();
-            tray::set_games(&h, recent, favorites).await;
-        });
+        {
+            let b_work = b.clone();
+            b.spawn(async move {
+                let resolved =
+                    irori_core::task::spawn_blocking(move || resolve_if_changed(&b_work, &last))
+                        .await
+                        .ok()
+                        .flatten();
+                if let Some((recent, favorites)) = resolved {
+                    tray::set_games(&h, recent, favorites).await;
+                }
+            });
+        }
         #[cfg(not(target_os = "linux"))]
         {
             let task = irori_ui::state::run_infallible(cx, async move {
-                irori_core::task::spawn_blocking(move || {
-                    (
-                        resolve_tray_entries(recent_specs),
-                        resolve_tray_entries(fav_specs),
-                    )
-                })
-                .await
-                .unwrap_or_default()
+                irori_core::task::spawn_blocking(move || resolve_if_changed(&b, &last))
+                    .await
+                    .ok()
+                    .flatten()
             });
             cx.spawn(async move |cx| {
-                let Some((recent, favorites)) = task.await else {
+                let Some(Some((recent, favorites))) = task.await else {
                     return;
                 };
                 cx.update(|_| tray::set_games(&h, recent, favorites));
@@ -252,7 +298,30 @@ pub(crate) fn watch_recent_for_tray(app: Arc<Mutex<AppHandles>>, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::truncate_tray_title;
+    use super::{TrayGameSpec, TrayMenuKey, dedup_and_resolve, truncate_tray_title};
+    use irori_core::{GameId, Runner};
+    use parking_lot::Mutex;
+
+    #[test]
+    fn dedup_and_resolve_skips_unchanged_specs_and_updates_on_change() {
+        let last: Mutex<TrayMenuKey> = Mutex::new(Default::default());
+        assert!(dedup_and_resolve((Vec::new(), Vec::new()), &last).is_none());
+
+        let game = TrayGameSpec {
+            id: GameId::new(Runner::Steam, "730"),
+            title: "Counter-Strike 2".into(),
+            art_candidates: Vec::new(),
+            exe_fallback: None,
+        };
+        let first = dedup_and_resolve((vec![game.clone()], Vec::new()), &last)
+            .expect("changed specs resolve");
+        assert_eq!(first.0.len(), 1);
+        assert_eq!(first.0[0].title, "Counter-Strike 2");
+        assert!(first.1.is_empty());
+
+        // Identical specs are skipped without re-resolving.
+        assert!(dedup_and_resolve((vec![game], Vec::new()), &last).is_none());
+    }
 
     #[test]
     fn tray_title_keeps_short_names_and_truncates_verbose_ones() {

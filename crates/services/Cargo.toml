@@ -32,7 +32,6 @@ anyhow.workspace = true
 tokio = { workspace = true, features = ["net"] }
 reqwest.workspace = true
 tokio-util.workspace = true
-url.workspace = true
 # Watches the files a store writes on an unlock while a game runs.
 notify.workspace = true
 futures.workspace = true

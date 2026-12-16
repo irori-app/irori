@@ -46,7 +46,8 @@ actions!(
 
 /// Big Picture's interface translations (`bigpicture.*` keys), one catalog
 /// per language in [`irori_ui::i18n::LANGUAGES`].
-pub static CATALOGS: irori_ui::i18n::Catalogs = irori_ui::include_locales!();
+pub static CATALOGS: irori_ui::i18n::Catalogs =
+    irori_ui::i18n::WORKSPACE_CATALOGS.scoped("bigpicture.");
 
 /// Register [`CATALOGS`] with `irori_ui::i18n`. Runs once; later calls do
 /// nothing. Public helpers that return text (such as

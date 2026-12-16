@@ -51,8 +51,9 @@ pub mod sfo;
 pub mod state;
 pub mod systems;
 
+use std::ops::Deref;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use anyhow::Context as _;
 use irori_core::Paths;
@@ -69,118 +70,99 @@ pub use manifest::{
 pub use portable::PortableLayout;
 pub use systems::{RecommendationReason, System};
 
+const BUNDLE_MAGIC: &[u8; 4] = b"IRB1";
+
+const ENGINES_BUNDLE_ZST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/engines.zst"));
+
+/// Decompress all built-in `(id, json)` engine manifests (entries `1..`) from
+/// the solid Zstandard bundle into transient strings.
+fn unpack_built_in_manifests() -> Vec<(String, String)> {
+    let Some(entries) = unpack_zstd_bundle(ENGINES_BUNDLE_ZST) else {
+        tracing::error!("could not decompress bundled engine manifests");
+        return Vec::new();
+    };
+    entries
+        .into_iter()
+        .skip(1)
+        .filter_map(|bytes| {
+            let text = String::from_utf8(bytes).ok()?;
+            let (id, json) = text.split_once('\0')?;
+            Some((id.to_owned(), json.to_owned()))
+        })
+        .collect()
+}
+
+/// Decompress only `systems.json` (entry 0 of `ENGINES_BUNDLE_ZST`) into a
+/// transient string so `systems::SYSTEMS` parses it and drops the raw JSON.
+pub(crate) fn unpack_systems_json() -> Option<String> {
+    let raw = zstd::stream::decode_all(ENGINES_BUNDLE_ZST).ok()?;
+    let rest = raw.strip_prefix(BUNDLE_MAGIC)?;
+    let count = u32::from_le_bytes(rest.get(..4)?.try_into().ok()?) as usize;
+    if count == 0 {
+        return None;
+    }
+    let len = u32::from_le_bytes(rest.get(4..8)?.try_into().ok()?) as usize;
+    let end = 8usize.checked_add(len)?;
+    String::from_utf8(rest.get(8..end)?.to_vec()).ok()
+}
+
+fn unpack_zstd_bundle(compressed: &[u8]) -> Option<Vec<Vec<u8>>> {
+    let raw = zstd::stream::decode_all(compressed).ok()?;
+    let rest = raw.strip_prefix(BUNDLE_MAGIC)?;
+    let count = u32::from_le_bytes(rest.get(..4)?.try_into().ok()?) as usize;
+    let mut out = Vec::with_capacity(count);
+    let mut off = 4usize;
+    for _ in 0..count {
+        let len = u32::from_le_bytes(rest.get(off..off.checked_add(4)?)?.try_into().ok()?) as usize;
+        off = off.checked_add(4)?;
+        let end = off.checked_add(len)?;
+        out.push(rest.get(off..end)?.to_vec());
+        off = end;
+    }
+    Some(out)
+}
+
+/// Lazy view over the Zstandard-compressed built-in manifests preserving the
+/// `&[(&'static str, &'static str)]` slice interface for tests and cold
+/// catalog fallbacks without decompressing during normal startup.
+#[derive(Copy, Clone)]
+pub struct BuiltInManifests;
+
+impl BuiltInManifests {
+    fn as_slice(self) -> &'static [(&'static str, &'static str)] {
+        static STORAGE: OnceLock<Vec<(String, String)>> = OnceLock::new();
+        static SLICE: OnceLock<Vec<(&'static str, &'static str)>> = OnceLock::new();
+        SLICE
+            .get_or_init(|| {
+                let backing = STORAGE.get_or_init(unpack_built_in_manifests);
+                backing
+                    .iter()
+                    .map(|(id, json)| (id.as_str(), json.as_str()))
+                    .collect()
+            })
+            .as_slice()
+    }
+}
+
+impl Deref for BuiltInManifests {
+    type Target = [(&'static str, &'static str)];
+
+    fn deref(&self) -> &Self::Target {
+        self.as_slice()
+    }
+}
+
+impl IntoIterator for BuiltInManifests {
+    type Item = &'static (&'static str, &'static str);
+    type IntoIter = std::slice::Iter<'static, (&'static str, &'static str)>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.as_slice().iter()
+    }
+}
+
 /// The manifests shipped with Irori, by id.
-pub const BUILT_IN: &[(&str, &str)] = &[
-    (
-        "retroarch",
-        include_str!("../../../assets/engines/retroarch.json"),
-    ),
-    (
-        "duckstation",
-        include_str!("../../../assets/engines/duckstation.json"),
-    ),
-    (
-        "ppsspp",
-        include_str!("../../../assets/engines/ppsspp.json"),
-    ),
-    (
-        "dolphin",
-        include_str!("../../../assets/engines/dolphin.json"),
-    ),
-    (
-        "scummvm",
-        include_str!("../../../assets/engines/scummvm.json"),
-    ),
-    (
-        "dosbox-staging",
-        include_str!("../../../assets/engines/dosbox-staging.json"),
-    ),
-    (
-        "dosbox-x",
-        include_str!("../../../assets/engines/dosbox-x.json"),
-    ),
-    ("86box", include_str!("../../../assets/engines/86box.json")),
-    (
-        "gsplus",
-        include_str!("../../../assets/engines/gsplus.json"),
-    ),
-    (
-        "dreamm",
-        include_str!("../../../assets/engines/dreamm.json"),
-    ),
-    (
-        "gargoyle",
-        include_str!("../../../assets/engines/gargoyle.json"),
-    ),
-    (
-        "uzdoom",
-        include_str!("../../../assets/engines/uzdoom.json"),
-    ),
-    (
-        "gzdoom",
-        include_str!("../../../assets/engines/gzdoom.json"),
-    ),
-    ("pcsx2", include_str!("../../../assets/engines/pcsx2.json")),
-    (
-        "melonds",
-        include_str!("../../../assets/engines/melonds.json"),
-    ),
-    ("mgba", include_str!("../../../assets/engines/mgba.json")),
-    (
-        "azahar",
-        include_str!("../../../assets/engines/azahar.json"),
-    ),
-    (
-        "gopher64",
-        include_str!("../../../assets/engines/gopher64.json"),
-    ),
-    ("cemu", include_str!("../../../assets/engines/cemu.json")),
-    ("rpcs3", include_str!("../../../assets/engines/rpcs3.json")),
-    ("xemu", include_str!("../../../assets/engines/xemu.json")),
-    (
-        "xenia-canary",
-        include_str!("../../../assets/engines/xenia-canary.json"),
-    ),
-    (
-        "xenia-edge",
-        include_str!("../../../assets/engines/xenia-edge.json"),
-    ),
-    (
-        "shadps4",
-        include_str!("../../../assets/engines/shadps4.json"),
-    ),
-    (
-        "anyps5",
-        include_str!("../../../assets/engines/anyps5.json"),
-    ),
-    (
-        "flycast",
-        include_str!("../../../assets/engines/flycast.json"),
-    ),
-    (
-        "vita3k",
-        include_str!("../../../assets/engines/vita3k.json"),
-    ),
-    (
-        "lichii",
-        include_str!("../../../assets/engines/lichii.json"),
-    ),
-    ("ymir", include_str!("../../../assets/engines/ymir.json")),
-    (
-        "bigpemu",
-        include_str!("../../../assets/engines/bigpemu.json"),
-    ),
-    ("ares", include_str!("../../../assets/engines/ares.json")),
-    ("rmg", include_str!("../../../assets/engines/rmg.json")),
-    (
-        "sameboy",
-        include_str!("../../../assets/engines/sameboy.json"),
-    ),
-    (
-        "openmsx",
-        include_str!("../../../assets/engines/openmsx.json"),
-    ),
-];
+pub static BUILT_IN: BuiltInManifests = BuiltInManifests;
 
 /// An engine choice as stored in settings: `duckstation`, or
 /// `retroarch:<core>` for a libretro core.
@@ -400,9 +382,19 @@ pub fn plays_now(choice: &EngineRef, state: &state::EngineState) -> bool {
 }
 
 fn load_manifests() -> Vec<Arc<EngineManifest>> {
-    let mut out = Vec::new();
+    let built_in = unpack_built_in_manifests();
+    let mut out = Vec::with_capacity(built_in.len());
     let overrides = read_overrides();
-    for (id, json) in BUILT_IN {
+    for (id, json) in &built_in {
+        let Some(patch) = overrides.iter().find(|(o, _)| o == id).map(|(_, p)| p) else {
+            // Unmodified built-in manifests are validated in unit tests; decode
+            // directly from bytes without Value round-tripping or regex DFAs.
+            match irori_core::json_store::from_str::<EngineManifest>(json) {
+                Ok(m) => out.push(Arc::new(m)),
+                Err(e) => tracing::error!("built-in engine {id} does not parse: {e}"),
+            }
+            continue;
+        };
         let mut value: Value = match irori_core::json_store::from_str(json) {
             Ok(v) => v,
             Err(e) => {
@@ -410,9 +402,7 @@ fn load_manifests() -> Vec<Arc<EngineManifest>> {
                 continue;
             }
         };
-        if let Some(patch) = overrides.iter().find(|(o, _)| o == id).map(|(_, p)| p) {
-            manifest::merge_patch(&mut value, patch);
-        }
+        manifest::merge_patch(&mut value, patch);
         match serde_json::from_value::<EngineManifest>(value)
             .context("invalid manifest")
             .and_then(|m| m.validate().map(|()| m))
@@ -420,7 +410,7 @@ fn load_manifests() -> Vec<Arc<EngineManifest>> {
             Ok(m) => out.push(Arc::new(m)),
             Err(e) => {
                 tracing::warn!("engine {id}: {e:#}; using the built-in manifest");
-                if let Ok(m) = EngineManifest::parse(json) {
+                if let Ok(m) = irori_core::json_store::from_str::<EngineManifest>(json) {
                     out.push(Arc::new(m));
                 }
             }
@@ -428,7 +418,7 @@ fn load_manifests() -> Vec<Arc<EngineManifest>> {
     }
     // Overrides for ids Irori does not ship are whole manifests of their own.
     for (id, value) in overrides {
-        if BUILT_IN.iter().any(|(b, _)| *b == id) {
+        if built_in.iter().any(|(b, _)| b == &id) {
             continue;
         }
         match serde_json::from_value::<EngineManifest>(value)

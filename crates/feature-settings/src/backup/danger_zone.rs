@@ -2,12 +2,12 @@
 //! `Settings -> Advanced -> System`).
 
 use anyhow::Context as _;
-use gpui_kit::{App, Task};
+use gpui_kit::App;
 use irori_core::settings::AppSettings;
-use irori_ui::backend;
+use irori_ui::{BackendTask, backend};
 
 /// Resets global settings, per-game overrides, and stored API keys off the UI thread.
-pub(crate) fn spawn_reset_all_settings(cx: &App) -> Task<anyhow::Result<()>> {
+pub(crate) fn spawn_reset_all_settings(cx: &App) -> BackendTask<anyhow::Result<()>> {
     let b = backend(cx);
     irori_ui::run(cx, async move {
         // Both calls write files synchronously.

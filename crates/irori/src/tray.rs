@@ -11,7 +11,7 @@ use crate::ShellCommand;
 use crate::tray_icons::TrayMenuIcons;
 use crate::tray_recent::{MAX_TRAY_RECENT, TrayGameEntry};
 
-const ICON_SVG: &[u8] = include_bytes!("../../../packaging/irori.svg");
+const ICON_SVG_ZST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/irori.svg.zst"));
 const SYMBOLIC_ICON_SVG: &[u8] = include_bytes!("../../../packaging/irori-symbolic.svg");
 const TRAY_ICON_SIZES: [u32; 3] = [32, 48, 64];
 
@@ -40,10 +40,20 @@ fn render_icon(tree: &resvg::usvg::Tree, size: u32) -> Option<ksni::Icon> {
 }
 
 fn render_tray_icons(monochrome: bool) -> Vec<ksni::Icon> {
-    let svg = if monochrome {
+    let decoded;
+    let svg: &[u8] = if monochrome {
         SYMBOLIC_ICON_SVG
     } else {
-        ICON_SVG
+        match zstd::stream::decode_all(ICON_SVG_ZST) {
+            Ok(bytes) => {
+                decoded = bytes;
+                &decoded
+            }
+            Err(e) => {
+                tracing::warn!("could not decompress tray icon SVG: {e}");
+                return Vec::new();
+            }
+        }
     };
     let tree = match resvg::usvg::Tree::from_data(svg, &Default::default()) {
         Ok(tree) => tree,
@@ -257,13 +267,26 @@ pub async fn start(
     mode: TrayIconMode,
     dark: bool,
 ) -> Option<TrayHandle> {
+    let (icon, menu_icons) = irori_core::task::spawn_blocking(move || {
+        (build_tray_icon(mode), TrayMenuIcons::for_theme(dark))
+    })
+    .await
+    .unwrap_or_else(|_| {
+        (
+            TrayIcon {
+                name: "irori".into(),
+                pixmap: Vec::new(),
+            },
+            TrayMenuIcons::default(),
+        )
+    });
     let tray = IroriTray {
         tx,
         recent: Vec::new(),
         favorites: Vec::new(),
-        icon: build_tray_icon(mode),
+        icon,
         icon_rev: 0,
-        menu_icons: TrayMenuIcons::for_theme(dark),
+        menu_icons,
         replay: false,
     };
     match tray.spawn().await {
@@ -284,13 +307,18 @@ pub async fn stop(handle: &TrayHandle) {
 /// generic games icon, and Irori's monochrome silhouette.
 /// Ignores stale updates with a lower `rev` so rapid switches always converge.
 pub async fn set_icon(handle: &TrayHandle, mode: TrayIconMode, rev: u64) {
-    let icon = build_tray_icon(mode);
+    let Ok(icon) = irori_core::task::spawn_blocking(move || build_tray_icon(mode)).await else {
+        return;
+    };
     handle.update(move |t| t.apply_icon(icon, rev)).await;
 }
 
 /// Refresh menu item SVG icon colors when the active theme switches Light/Dark.
 pub async fn set_dark(handle: &TrayHandle, dark: bool) {
-    let icons = TrayMenuIcons::for_theme(dark);
+    let Ok(icons) = irori_core::task::spawn_blocking(move || TrayMenuIcons::for_theme(dark)).await
+    else {
+        return;
+    };
     handle.update(move |t| t.menu_icons = icons).await;
 }
 

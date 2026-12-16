@@ -167,27 +167,32 @@ impl CategoryIndex {
             .unwrap_or_else(|| chrono::Local::now().date_naive());
         let facts = Facts::new(library, user, inputs, today, tz);
         let mut smart = HashMap::new();
-        let mut counts = HashMap::new();
-        let mut unreadable = BTreeSet::new();
-        for (id, category) in &user.smart_categories {
-            if !category.is_readable() {
+        let (mut counts, mut unreadable, mut s) =
+            (HashMap::new(), BTreeSet::new(), Scratch::default());
+        for (id, cat) in &user.smart_categories {
+            if !cat.is_readable() {
                 unreadable.insert(id.clone());
             }
-            let (members, shown) = Compiled::new(category, user).members(&facts);
+            let (members, shown) = Compiled::new(cat, user).members(&facts, &mut s);
             smart.insert(id.clone(), members);
             counts.insert(CategoryRef::Smart(id.clone()), shown);
         }
+        let has_hidden = !user.hidden.is_empty();
         for (name, games) in &user.categories {
-            let shown = library
-                .games
-                .iter()
-                .filter(|g| !user.hidden.contains(&g.id().key()))
-                .filter(|g| {
-                    copies(library, g)
-                        .iter()
-                        .any(|c| games.contains(&c.id().key()))
-                })
-                .count();
+            let shown = if games.is_empty() {
+                0
+            } else {
+                library
+                    .games
+                    .iter()
+                    .filter(|g| {
+                        !(has_hidden && user.hidden.contains(s.key_of(g)))
+                            && with_copies(library, g, |cs| {
+                                cs.iter().any(|c| games.contains(s.key_of(c)))
+                            })
+                    })
+                    .count()
+            };
             counts.insert(CategoryRef::Manual(name.clone()), shown);
         }
         Self {
@@ -223,8 +228,7 @@ impl CategoryIndex {
     }
 }
 
-/// How many entries `category` would show (hidden ones aside), for an
-/// editor's preview before it is saved.
+/// How many entries `category` would show (hidden ones aside), for an editor's preview.
 pub fn count_matches<Tz: TimeZone>(
     category: &SmartCategory,
     library: &LibrarySnapshot,
@@ -234,7 +238,9 @@ pub fn count_matches<Tz: TimeZone>(
     tz: &Tz,
 ) -> usize {
     let facts = Facts::new(library, user, inputs, today, tz);
-    Compiled::new(category, user).members(&facts).1
+    Compiled::new(category, user)
+        .members(&facts, &mut Scratch::default())
+        .1
 }
 
 /// Whether `id` (or any combined copy of its entry) matches `category`'s
@@ -257,11 +263,11 @@ pub fn matches_rules_only<Tz: TimeZone>(
     };
     let facts = Facts::new(library, user, inputs, today, tz);
     let compiled = Compiled::new(category, user);
-    let entry_copies = copies(library, entry);
-    entry_copies
-        .iter()
-        .fold(Truth::No, |t, c| t.or(compiled.test_rules(&facts, c, ix)))
-        == Truth::Yes
+    let mut s = Scratch::default();
+    with_copies(library, entry, |cs| {
+        cs.iter()
+            .any(|c| compiled.test_rules(&facts, c, ix, &mut s) == Truth::Yes)
+    })
 }
 
 /// Every library entry matching `category`'s dynamic rules alone, ignoring
@@ -282,37 +288,66 @@ pub fn rule_matches<Tz: TimeZone>(
     }
     let facts = Facts::new(library, user, inputs, today, tz);
     let compiled = Compiled::new(category, user);
+    let mut s = Scratch::default();
     let mut matched = HashSet::new();
     for (ix, entry) in library.games.iter().enumerate() {
-        let entry_copies = copies(library, entry);
-        if entry_copies
-            .iter()
-            .fold(Truth::No, |t, c| t.or(compiled.test_rules(&facts, c, ix)))
-            == Truth::Yes
-        {
+        if with_copies(library, entry, |cs| {
+            cs.iter()
+                .any(|c| compiled.test_rules(&facts, c, ix, &mut s) == Truth::Yes)
+        }) {
             matched.insert(entry.id());
         }
     }
     matched
 }
 
-/// Every copy of the entry `entry` heads (itself alone when it has none).
-fn copies<'a>(library: &'a LibrarySnapshot, entry: &'a Arc<GameInfo>) -> Vec<&'a Arc<GameInfo>> {
-    let ids = library.copies_of(&entry.id());
-    if ids.is_empty() {
-        return vec![entry];
+#[derive(Default)]
+struct Scratch {
+    key: String,
+    tag: String,
+}
+
+impl Scratch {
+    fn key_of(&mut self, game: &GameInfo) -> &str {
+        self.key.clear();
+        self.key.push_str(game.runner().id());
+        self.key.push(':');
+        self.key.push_str(&game.app_name);
+        &self.key
     }
-    ids.iter().filter_map(|id| library.get(id)).collect()
+
+    fn matches_norm(&mut self, raw: &str, alnum_only: bool, wanted: &HashSet<String>) -> bool {
+        self.tag.clear();
+        let src = if alnum_only { raw } else { raw.trim() };
+        self.tag.extend(
+            src.chars()
+                .filter(|c| !alnum_only || c.is_alphanumeric())
+                .flat_map(char::to_lowercase),
+        );
+        wanted.contains(&self.tag)
+    }
+}
+
+fn with_copies<'a, R>(
+    library: &'a LibrarySnapshot,
+    entry: &'a Arc<GameInfo>,
+    f: impl FnOnce(&[&'a Arc<GameInfo>]) -> R,
+) -> R {
+    if library.has_copy_groups() {
+        let ids = library.copies_of(&entry.id());
+        if !ids.is_empty() {
+            let list: Vec<_> = ids.iter().filter_map(|id| library.get(id)).collect();
+            return f(&list);
+        }
+    }
+    f(&[entry])
 }
 
 /// What answers depend on.
 struct Facts<'a, Tz: TimeZone> {
     library: &'a LibrarySnapshot,
     user: &'a UserData,
-    hltb: &'a HashMap<String, u32>,
-    plays: &'a SessionStats,
-    updates: &'a HashSet<GameId>,
-    achievements: &'a AchievementIndex,
+    inputs: &'a Inputs,
     today: NaiveDate,
     tz: &'a Tz,
 }
@@ -328,15 +363,11 @@ impl<'a, Tz: TimeZone> Facts<'a, Tz> {
         Self {
             library,
             user,
-            hltb: &inputs.hltb.hours,
-            plays: &inputs.plays,
-            updates: &inputs.updates,
-            achievements: &inputs.achievements,
+            inputs,
             today,
             tz,
         }
     }
-
     /// Days since `stamp` within `min..=max` days ago; an unreadable or
     /// missing time doesn't match.
     fn days_within(&self, stamp: Option<&str>, min: Option<u32>, max: Option<u32>) -> bool {
@@ -401,17 +432,12 @@ enum Test<'a> {
     RetroAchievementsSupported,
 }
 
-/// The keys of the company names a rule holds; empty names name nothing.
 fn company_keys(names: &[String]) -> Vec<String> {
     names
         .iter()
         .map(|n| tag_key(n))
         .filter(|k| !k.is_empty())
         .collect()
-}
-
-fn genre_key(genre: &str) -> String {
-    genre.trim().to_lowercase()
 }
 
 fn within<T: PartialOrd>(value: T, min: Option<T>, max: Option<T>) -> bool {
@@ -429,20 +455,20 @@ impl<'a> Test<'a> {
             Rule::Mode { modes } => Test::Mode(modes),
             Rule::Status { statuses } => Test::Status(statuses),
             Rule::AgeRating {
-                max_age,
-                include_unrated,
-            } => Test::Age(*max_age, *include_unrated),
+                max_age: a,
+                include_unrated: u,
+            } => Test::Age(*a, *u),
             Rule::Installed { installed } => Test::Installed(*installed),
             Rule::Controller { full } => Test::Controller(*full),
             Rule::Playtime {
-                min_minutes,
-                max_minutes,
-            } => Test::Playtime(*min_minutes, *max_minutes),
+                min_minutes: a,
+                max_minutes: b,
+            } => Test::Playtime(*a, *b),
             Rule::LastPlayed { min_days, max_days } => Test::LastPlayed(*min_days, *max_days),
             Rule::Hltb {
-                min_hours,
-                max_hours,
-            } => Test::Hltb(*min_hours, *max_hours),
+                min_hours: a,
+                max_hours: b,
+            } => Test::Hltb(*a, *b),
             Rule::System { systems } => Test::System(systems),
             Rule::ExoCollection { collections } => Test::ExoCollection(collections),
             Rule::Category { names } => Test::Category(
@@ -457,30 +483,32 @@ impl<'a> Test<'a> {
                 Test::Query(Box::new((parsed, text)))
             }
             Rule::Favourite {} => Test::Favourite,
-            Rule::Genre { genres } => Test::Genre(genres.iter().map(|g| genre_key(g)).collect()),
+            Rule::Genre { genres } => {
+                Test::Genre(genres.iter().map(|g| g.trim().to_lowercase()).collect())
+            }
             Rule::DateAdded { min_days, max_days } => Test::DateAdded(*min_days, *max_days),
             Rule::ReleaseYear { min_year, max_year } => Test::ReleaseYear(*min_year, *max_year),
             Rule::Rating {
-                min_stars,
-                max_stars,
-            } => Test::Rating(*min_stars, *max_stars),
+                min_stars: a,
+                max_stars: b,
+            } => Test::Rating(*a, *b),
             Rule::Score {
-                min_score,
-                max_score,
-            } => Test::Score(*min_score, *max_score),
+                min_score: a,
+                max_score: b,
+            } => Test::Score(*a, *b),
             Rule::Size { min_gib, max_gib } => Test::Size(*min_gib, *max_gib),
             Rule::Update {} => Test::Update,
             Rule::Offline {} => Test::Offline,
             Rule::TimesPlayed { min, max } => Test::TimesPlayed(*min, *max),
             Rule::AverageSession {
-                min_minutes,
-                max_minutes,
-            } => Test::AverageSession(*min_minutes, *max_minutes),
+                min_minutes: a,
+                max_minutes: b,
+            } => Test::AverageSession(*a, *b),
             Rule::FirstPlayed { min_days, max_days } => Test::FirstPlayed(*min_days, *max_days),
             Rule::HltbProgress {
-                min_percent,
-                max_percent,
-            } => Test::HltbProgress(*min_percent, *max_percent),
+                min_percent: a,
+                max_percent: b,
+            } => Test::HltbProgress(*a, *b),
             Rule::Hidden {} => Test::Hidden,
             Rule::Notes {} => Test::Notes,
             Rule::Developer { names } => Test::Developer(company_keys(names)),
@@ -493,153 +521,164 @@ impl<'a> Test<'a> {
     }
 
     /// The answer for `game`, one copy of the entry at `ix`.
-    fn test<Tz: TimeZone>(&self, f: &Facts<'_, Tz>, game: &GameInfo, ix: usize) -> Truth {
-        let key = || game.id().key();
+    fn test<Tz: TimeZone>(
+        &self,
+        f: &Facts<'_, Tz>,
+        game: &GameInfo,
+        ix: usize,
+        s: &mut Scratch,
+    ) -> Truth {
+        let (lib, u, inp) = (f.library, f.user, f.inputs);
+        let ach = &inp.achievements.games;
         Truth::from_bool(match self {
             Test::Unknown => return Truth::Unknown,
             Test::Store(stores) => stores.contains(&game.runner()),
-            Test::Tags(wanted) => {
-                f.library
-                    .store_tags(game)
-                    .iter()
-                    .any(|t| wanted.contains(&tag_key(t)))
-                    || game.genres.iter().any(|g| wanted.contains(&tag_key(g)))
+            Test::Tags(w) => {
+                !w.is_empty()
+                    && (lib
+                        .store_tags(game)
+                        .iter()
+                        .any(|t| s.matches_norm(t, true, w))
+                        || game.genres.iter().any(|g| s.matches_norm(g, true, w)))
             }
-            Test::Mode(modes) => f.library.game_modes(game).iter().any(|m| modes.contains(m)),
-            Test::Status(statuses) => statuses.contains(&f.user.effective_status(&key())),
+            Test::Mode(modes) => lib.game_modes(game).iter().any(|m| modes.contains(m)),
+            Test::Status(st) => st.contains(&u.effective_status(s.key_of(game))),
             Test::Age(limit, unrated) => {
-                match irori_core::age_rating::strictest_age(f.library.age_ratings(game)) {
+                match irori_core::age_rating::strictest_age(lib.age_ratings(game)) {
                     Some(age) => age <= *limit,
                     None => *unrated,
                 }
             }
             Test::Installed(installed) => game.is_installed == *installed,
-            Test::Controller(full) => f.library.controller_support(game).is_some_and(|c| {
-                c.meets(if *full {
-                    irori_core::ControllerSupport::Full
-                } else {
-                    irori_core::ControllerSupport::Partial
-                })
-            }),
-            Test::Playtime(min, max) => {
-                let minutes = f.user.playtime.get(&key()).map_or(0, |r| r.total_minutes);
-                within(minutes, *min, *max)
+            Test::Controller(full) => {
+                use irori_core::ControllerSupport::{Full, Partial};
+                lib.controller_support(game)
+                    .is_some_and(|c| c.meets(if *full { Full } else { Partial }))
             }
-            Test::LastPlayed(min, max) => f
-                .user
-                .playtime
-                .get(&key())
-                .and_then(|r| r.last_played.as_deref())
-                .and_then(|at| days_ago(at, f.today, f.tz))
-                .is_some_and(|days| within(days, min.map(i64::from), max.map(i64::from))),
-            Test::Hltb(min, max) => f
+            Test::Playtime(min, max) => within(
+                u.playtime
+                    .get(s.key_of(game))
+                    .map_or(0, |r| r.total_minutes),
+                *min,
+                *max,
+            ),
+            Test::LastPlayed(min, max) => {
+                let at = u
+                    .playtime
+                    .get(s.key_of(game))
+                    .and_then(|r| r.last_played.as_deref());
+                f.days_within(at, *min, *max)
+            }
+            Test::Hltb(min, max) => inp
                 .hltb
-                .get(&key())
-                .is_some_and(|hours| within(*hours, *min, *max)),
-            Test::System(systems) => game.system.as_ref().is_some_and(|s| systems.contains(s)),
-            Test::ExoCollection(wanted) => game
+                .hours
+                .get(s.key_of(game))
+                .is_some_and(|h| within(*h, *min, *max)),
+            Test::System(sys) => game.system.as_ref().is_some_and(|x| sys.contains(x)),
+            Test::ExoCollection(w) => game
                 .exo_collection
                 .as_ref()
-                .is_some_and(|c| wanted.iter().any(|w| w.eq_ignore_ascii_case(c))),
+                .is_some_and(|c| w.iter().any(|x| x.eq_ignore_ascii_case(c))),
             Test::Category(sets) => {
-                let key = key();
-                sets.iter().any(|m| m.contains(&key))
+                let key = s.key_of(game);
+                sets.iter().any(|m| m.contains(key))
             }
             Test::Query(q) => {
                 let (parsed, text) = &**q;
-                // Smart categories' games aren't known while categories are
-                // worked out (one may name another, or itself).
                 if !parsed.smart.is_empty()
                     || !parsed.collections.is_empty()
                     || !parsed.excluded_collections.is_empty()
                 {
                     return Truth::Unknown;
                 }
-                parsed.modes_match(f.library.game_modes(game))
-                    && parsed.tags_match_with_genres(f.library.store_tags(game), &game.genres)
+                parsed.modes_match(lib.game_modes(game))
+                    && parsed.tags_match_with_genres(lib.store_tags(game), &game.genres)
                     && parsed.exo_match(game.exo_collection.as_deref())
-                    && parsed.categories_match(f.user, &[key()])
-                    && text.as_ref().is_none_or(|text| {
-                        // The search index holds entries: score the entry.
-                        let entry = &f.library.games[ix];
-                        f.library.search().score(ix, text, entry).is_some()
+                    && (parsed.categories.is_empty()
+                        || parsed.categories_match(u, &[s.key_of(game).to_owned()]))
+                    && text.as_ref().is_none_or(|t| {
+                        lib.games
+                            .get(ix)
+                            .is_some_and(|e| lib.search().score(ix, t, e).is_some())
                     })
             }
-            Test::Favourite => f.user.favourites.contains(&key()),
-            Test::Genre(wanted) => game.genres.iter().any(|g| wanted.contains(&genre_key(g))),
+            Test::Favourite => u.favourites.contains(s.key_of(game)),
+            Test::Genre(w) => {
+                !w.is_empty() && game.genres.iter().any(|g| s.matches_norm(g, false, w))
+            }
             Test::DateAdded(min, max) => {
-                let key = key();
-                let added = game
+                let at = game
                     .date_added
                     .as_deref()
-                    .or_else(|| f.user.first_seen.get(&key).map(String::as_str));
-                f.days_within(added, *min, *max)
+                    .or_else(|| u.first_seen.get(s.key_of(game)).map(String::as_str));
+                f.days_within(at, *min, *max)
             }
             Test::ReleaseYear(min, max) => {
-                release_year(f.library, game).is_some_and(|y| within(y, *min, *max))
+                release_year(lib, game).is_some_and(|y| within(y, *min, *max))
             }
-            Test::Rating(min, max) => f
-                .user
+            Test::Rating(min, max) => u
                 .ratings
-                .get(&key())
-                .is_some_and(|stars| within(*stars, *min, *max)),
-            Test::Score(min, max) => f
-                .library
-                .rating(game)
-                .is_some_and(|s| within(s, *min, *max)),
+                .get(s.key_of(game))
+                .is_some_and(|r| within(*r, *min, *max)),
+            Test::Score(min, max) => lib.rating(game).is_some_and(|sc| within(sc, *min, *max)),
             Test::Size(min, max) => game
                 .install
                 .as_ref()
                 .map(|i| i.install_size_bytes)
-                .filter(|bytes| game.is_installed && *bytes > 0)
-                .is_some_and(|bytes| within(bytes / GIB, min.map(u64::from), max.map(u64::from))),
-            Test::Update => f.updates.contains(&game.id()),
+                .filter(|b| game.is_installed && *b > 0)
+                .is_some_and(|b| within(b / GIB, min.map(u64::from), max.map(u64::from))),
+            Test::Update => !inp.updates.is_empty() && inp.updates.contains(&game.id()),
             Test::Offline => game.can_run_offline,
-            // Before the history is read, plays are unknown, not none.
-            Test::TimesPlayed(min, max) => match f.plays.get(&key()) {
+            Test::TimesPlayed(min, max) => match inp.plays.get(s.key_of(game)) {
                 Some(plays) => within(plays.count, *min, *max),
                 None => return Truth::Unknown,
             },
-            Test::AverageSession(min, max) => match f.plays.get(&key()) {
+            Test::AverageSession(min, max) => match inp.plays.get(s.key_of(game)) {
                 Some(plays) => plays
                     .average_minutes()
                     .is_some_and(|m| within(m, *min, *max)),
                 None => return Truth::Unknown,
             },
             Test::FirstPlayed(min, max) => {
-                let record = f.user.playtime.get(&key());
-                f.days_within(record.and_then(|r| r.first_played.as_deref()), *min, *max)
+                let at = u
+                    .playtime
+                    .get(s.key_of(game))
+                    .and_then(|r| r.first_played.as_deref());
+                f.days_within(at, *min, *max)
             }
             Test::HltbProgress(min, max) => {
-                let key = key();
-                let played = f.user.playtime.get(&key).map_or(0, |r| r.total_minutes);
-                f.hltb
-                    .get(&key)
-                    .filter(|hours| **hours > 0)
-                    .is_some_and(|hours| {
-                        let percent = played * 100 / (u64::from(*hours) * 60);
-                        within(percent, min.map(u64::from), max.map(u64::from))
+                let key = s.key_of(game);
+                let played = u.playtime.get(key).map_or(0, |r| r.total_minutes);
+                inp.hltb
+                    .hours
+                    .get(key)
+                    .filter(|h| **h > 0)
+                    .is_some_and(|h| {
+                        within(
+                            played * 100 / (u64::from(*h) * 60),
+                            min.map(u64::from),
+                            max.map(u64::from),
+                        )
                     })
             }
-            Test::Hidden => f.user.hidden.contains(&key()),
-            Test::Notes => f
-                .user
+            Test::Hidden => u.hidden.contains(s.key_of(game)),
+            Test::Notes => u
                 .journal
-                .get(&key())
+                .get(s.key_of(game))
                 .is_some_and(|days| days.values().any(|note| !note.is_empty())),
-            Test::Developer(wanted) => company_matches(game.developer.as_deref(), wanted),
-            Test::Publisher(wanted) => company_matches(game.publisher.as_deref(), wanted),
-            Test::Copies => f.library.copies_of(&f.library.games[ix].id()).len() > 1,
-            Test::HasAchievements => f
-                .achievements
-                .games
-                .get(&key())
-                .is_some_and(|g| g.total > 0),
-            Test::AchievementStatus(statuses) => f
-                .achievements
-                .games
-                .get(&key())
-                .is_some_and(|g| statuses.iter().any(|s| s.matches(g))),
+            Test::Developer(w) => company_matches(game.developer.as_deref(), w),
+            Test::Publisher(w) => company_matches(game.publisher.as_deref(), w),
+            Test::Copies => {
+                lib.has_copy_groups()
+                    && lib
+                        .games
+                        .get(ix)
+                        .is_some_and(|e| lib.copies_of(&e.id()).len() > 1)
+            }
+            Test::HasAchievements => ach.get(s.key_of(game)).is_some_and(|g| g.total > 0),
+            Test::AchievementStatus(st) => ach
+                .get(s.key_of(game))
+                .is_some_and(|g| st.iter().any(|x| x.matches(g))),
             Test::RetroAchievementsSupported => {
                 game.runner() == Runner::Emulation
                     && game
@@ -663,104 +702,97 @@ struct Compiled<'a> {
 }
 
 impl<'a> Compiled<'a> {
-    fn new(category: &'a SmartCategory, user: &'a UserData) -> Self {
-        let all = match (&category.matching, category.is_unreadable()) {
+    fn new(cat: &'a SmartCategory, user: &'a UserData) -> Self {
+        let all = match (&cat.matching, cat.is_unreadable()) {
             (_, true) | (Match::Unknown(_), _) => None,
             (Match::All, false) => Some(true),
             (Match::Any, false) => Some(false),
         };
-        let tests = |rows: &'a [super::Condition]| {
+        let compile = |rows: &'a [super::Condition]| {
             rows.iter()
                 .map(|c| Test::new(c.rule.as_ref(), user))
                 .collect()
         };
         Self {
             all,
-            rules: tests(&category.rules),
-            leave_out: tests(&category.leave_out),
-            included_games: &category.included_games,
-            excluded_games: &category.excluded_games,
-            manual_only: category.manual_only,
+            rules: compile(&cat.rules),
+            leave_out: compile(&cat.leave_out),
+            included_games: &cat.included_games,
+            excluded_games: &cat.excluded_games,
+            manual_only: cat.manual_only,
         }
     }
 
     /// The dynamic-rules answer for one copy, ignoring manual inclusions and exclusions.
-    fn test_rules<Tz: TimeZone>(&self, f: &Facts<'_, Tz>, game: &GameInfo, ix: usize) -> Truth {
+    fn test_rules<Tz: TimeZone>(
+        &self,
+        f: &Facts<'_, Tz>,
+        g: &GameInfo,
+        ix: usize,
+        s: &mut Scratch,
+    ) -> Truth {
         let Some(all) = self.all else {
             return Truth::Unknown;
         };
-        // A manual-only collection with no rules matches nothing on its own;
-        // legacy rule categories with empty `rules` still take every game so
-        // `leave_out`-only categories keep working.
+        let eval_or = |rows: &[Test<'_>], s: &mut Scratch| {
+            rows.iter()
+                .try_fold(Truth::No, |t, r| {
+                    let n = t.or(r.test(f, g, ix, s));
+                    (n != Truth::Yes).then_some(n)
+                })
+                .unwrap_or(Truth::Yes)
+        };
         let kept = if self.rules.is_empty() {
-            if self.manual_only {
-                Truth::No
-            } else {
-                Truth::Yes
-            }
+            Truth::from_bool(!self.manual_only)
         } else if all {
             self.rules
                 .iter()
-                .fold(Truth::Yes, |t, r| t.and(r.test(f, game, ix)))
+                .try_fold(Truth::Yes, |t, r| {
+                    let n = t.and(r.test(f, g, ix, s));
+                    (n != Truth::No).then_some(n)
+                })
+                .unwrap_or(Truth::No)
         } else {
-            self.rules
-                .iter()
-                .fold(Truth::No, |t, r| t.or(r.test(f, game, ix)))
+            eval_or(&self.rules, s)
         };
-        let left_out = self
-            .leave_out
-            .iter()
-            .fold(Truth::No, |t, r| t.or(r.test(f, game, ix)));
-        kept.and(left_out.not())
-    }
-
-    /// The answer for one copy of the entry at `ix`.
-    fn test<Tz: TimeZone>(&self, f: &Facts<'_, Tz>, game: &GameInfo, ix: usize) -> Truth {
-        if self.all.is_none() {
-            return Truth::Unknown;
+        if kept == Truth::No {
+            Truth::No
+        } else {
+            kept.and(eval_or(&self.leave_out, s).not())
         }
-        let key = game.id().key();
-        if self.excluded_games.contains(&key) {
-            return Truth::No;
-        }
-        if self.included_games.contains(&key) {
-            return Truth::Yes;
-        }
-        self.test_rules(f, game, ix)
     }
 
     /// Every copy of the entries in the category, and how many of those
     /// entries aren't hidden.
-    fn members<Tz: TimeZone>(&self, f: &Facts<'_, Tz>) -> (HashSet<GameId>, usize) {
+    fn members<Tz: TimeZone>(
+        &self,
+        f: &Facts<'_, Tz>,
+        s: &mut Scratch,
+    ) -> (HashSet<GameId>, usize) {
         if self.all.is_none() {
             return (HashSet::new(), 0);
         }
-        let mut members = HashSet::new();
-        let mut shown = 0;
+        let has_hidden = !f.user.hidden.is_empty();
+        let any_in = |set: &BTreeSet<String>, slice: &[&Arc<GameInfo>], s: &mut Scratch| {
+            !set.is_empty() && slice.iter().any(|c| set.contains(s.key_of(c)))
+        };
+        let (mut members, mut shown) = (HashSet::new(), 0);
         for (ix, entry) in f.library.games.iter().enumerate() {
-            let copies = copies(f.library, entry);
-            if copies
-                .iter()
-                .any(|c| self.excluded_games.contains(&c.id().key()))
-            {
-                continue;
-            }
-            let truth = if copies
-                .iter()
-                .any(|c| self.included_games.contains(&c.id().key()))
-            {
-                Truth::Yes
-            } else {
-                copies
-                    .iter()
-                    .fold(Truth::No, |t, c| t.or(self.test(f, c, ix)))
-            };
-            if truth == Truth::Yes {
-                members.extend(copies.iter().map(|c| c.id()));
-                if !f.user.hidden.contains(&entry.id().key()) {
-                    shown += 1;
+            with_copies(f.library, entry, |slice| {
+                if any_in(self.excluded_games, slice, s) {
+                    return;
                 }
-            }
+                let matched = any_in(self.included_games, slice, s)
+                    || slice
+                        .iter()
+                        .any(|c| self.test_rules(f, c, ix, s) == Truth::Yes);
+                if matched {
+                    members.extend(slice.iter().map(|c| c.id()));
+                    if !has_hidden || !f.user.hidden.contains(s.key_of(entry)) {
+                        shown += 1;
+                    }
+                }
+            });
         }
         (members, shown)
     }

@@ -6,14 +6,14 @@
 //! zip-bombs or oversized archives fail cleanly without exhausting memory.
 
 use std::fs::File;
-use std::io::{BufReader, Cursor, Read};
+use std::io::{self, BufReader, Read};
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use md5::{Digest as _, Md5};
 
 use crate::disc::extension;
-use crate::hash::{MAX_CART, Method, hash_dsi_reader, hash_nds_reader};
+use crate::hash::{MAX_CART, MAX_NDS_CODE, Method, NDS_ICON};
 
 /// Cap on entries inspected in a single archive to keep scans bounded.
 const MAX_ARCHIVE_ENTRIES: usize = 4096;
@@ -264,36 +264,153 @@ fn hash_stream(method: Method, reader: &mut dyn Read) -> Result<Vec<u8>> {
         Method::Snes => stream_copier_header(reader, 8192, 512),
         Method::PcEngine => stream_copier_header(reader, 1024, 512),
         Method::N64 => stream_n64(reader),
-        Method::NintendoDs => {
-            let data = read_bounded(reader, MAX_CART)?;
-            hash_nds_reader(&mut Cursor::new(data))
-        }
-        Method::Dsi => {
-            let data = read_bounded(reader, MAX_CART)?;
-            hash_dsi_reader(&mut Cursor::new(data))
-        }
+        Method::NintendoDs => stream_nds_or_dsi(reader, false),
+        Method::Dsi => stream_nds_or_dsi(reader, true),
         _ => bail!("archive ROM hashing is not supported for {method:?}"),
     }
 }
 
-fn read_bounded(reader: &mut dyn Read, max: u64) -> Result<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut buf = vec![0u8; CHUNK_SIZE];
-    let mut total = 0u64;
-    loop {
-        let n = reader.read(&mut buf)?;
-        if n == 0 {
-            break;
+pub(crate) fn stream_nds_or_dsi(reader: &mut dyn Read, include_dsi: bool) -> Result<Vec<u8>> {
+    let mut header = [0u8; 0x200];
+    reader
+        .read_exact(&mut header)
+        .context("the file is too short for a Nintendo DS game")?;
+    let mut prefix = Vec::with_capacity(0x400);
+    prefix.extend_from_slice(&header);
+    let mut base = 0u64;
+    if header.get(..4) == Some([0x2e, 0, 0, 0xea].as_slice())
+        && header.get(0xb0..0xb4) == Some([0x44, 0x46, 0x96, 0].as_slice())
+    {
+        base = 0x200;
+        reader
+            .read_exact(&mut header)
+            .context("the file is too short for a Nintendo DS game")?;
+        prefix.extend_from_slice(&header);
+    }
+    let word = |at: usize| -> Result<u64> {
+        let b: [u8; 4] = header
+            .get(at..at + 4)
+            .context("short Nintendo DS header")?
+            .try_into()
+            .context("4-byte u32")?;
+        Ok(u64::from(u32::from_le_bytes(b)))
+    };
+    let (arm9_at, arm9_len, arm7_at, arm7_len, icon_at) = (
+        word(0x20)?,
+        word(0x2c)?,
+        word(0x30)?,
+        word(0x3c)?,
+        word(0x68)?,
+    );
+    if arm9_len.saturating_add(arm7_len) > MAX_NDS_CODE {
+        bail!("the Nintendo DS game's code is larger than expected");
+    }
+    let is_dsi = include_dsi && (header.get(0x12).copied().unwrap_or(0) & 0x02) != 0;
+    let (arm9i, arm7i) = if is_dsi {
+        let (a9, a7) = ((word(0x1c0)?, word(0x1cc)?), (word(0x1d0)?, word(0x1dc)?));
+        if a9.1.saturating_add(a7.1) > MAX_NDS_CODE {
+            bail!("the Nintendo DSi game's code is larger than expected");
         }
-        total = total.saturating_add(n as u64);
-        if total > max {
+        (a9, a7)
+    } else {
+        ((0, 0), (0, 0))
+    };
+
+    let mut ranges: Vec<(usize, u64, u64)> = Vec::with_capacity(5);
+    let mut sections: [Vec<u8>; 5] = Default::default();
+    let icon_len = if icon_at > 0 { NDS_ICON as u64 } else { 0 };
+    for (slot, rel, len) in [
+        (0, arm9_at, arm9_len),
+        (1, arm7_at, arm7_len),
+        (2, icon_at, icon_len),
+        (3, arm9i.0, arm9i.1),
+        (4, arm7i.0, arm7i.1),
+    ] {
+        if len == 0 {
+            continue;
+        }
+        let start = base.checked_add(rel).context("NDS offset overflow")?;
+        let end = start.checked_add(len).context("NDS range overflow")?;
+        if end > MAX_CART {
             bail!("archive ROM exceeds maximum cartridge size ({MAX_CART} bytes)");
         }
-        if let Some(chunk) = buf.get(..n) {
-            out.extend_from_slice(chunk);
+        let size = usize::try_from(len).context("NDS length overflow")?;
+        if let Some(buf) = sections.get_mut(slot) {
+            buf.resize(size, 0);
+        }
+        ranges.push((slot, start, end));
+    }
+
+    let mut pos = prefix.len() as u64;
+    for &(slot, start, end) in &ranges {
+        let (s, e) = (start as usize, end.min(pos) as usize);
+        if start < pos
+            && let (Some(src), Some(dst)) = (
+                prefix.get(s..e),
+                sections
+                    .get_mut(slot)
+                    .and_then(|b| b.get_mut(..e.saturating_sub(s))),
+            )
+        {
+            dst.copy_from_slice(src);
         }
     }
-    Ok(out)
+
+    let max_end = ranges.iter().map(|r| r.2).max().unwrap_or(0);
+    let mut scratch = vec![0u8; CHUNK_SIZE];
+    while pos < max_end {
+        if !ranges.iter().any(|r| r.1 <= pos && pos < r.2) {
+            let Some(next) = ranges.iter().filter(|r| r.1 > pos).map(|r| r.1).min() else {
+                break;
+            };
+            if io::copy(&mut reader.take(next - pos), &mut io::sink())? < next - pos {
+                bail!("the Nintendo DS game is cut off");
+            }
+            pos = next;
+            continue;
+        }
+        let edge = ranges
+            .iter()
+            .flat_map(|r| [r.1, r.2])
+            .filter(|&e| e > pos)
+            .min()
+            .unwrap_or(max_end);
+        let want = (edge - pos).min(CHUNK_SIZE as u64) as usize;
+        let Some(slice) = scratch.get_mut(..want) else {
+            break;
+        };
+        let n = reader.read(slice)?;
+        if n == 0 {
+            bail!("the Nintendo DS game is cut off");
+        }
+        if let Some(chunk) = scratch.get(..n) {
+            for &(slot, start, end) in &ranges {
+                let off = pos.saturating_sub(start) as usize;
+                if start <= pos
+                    && pos < end
+                    && let Some(dst) = sections.get_mut(slot).and_then(|b| b.get_mut(off..off + n))
+                {
+                    dst.copy_from_slice(chunk);
+                }
+            }
+        }
+        pos = pos.saturating_add(n as u64);
+    }
+
+    let mut h = Md5::new();
+    if let Some(head) = header.get(..0x160) {
+        h.update(head);
+    }
+    for (slot, buf) in sections.iter().enumerate() {
+        match slot {
+            0 | 1 => h.update(buf),
+            2 if icon_at > 0 => h.update(buf),
+            2 => h.update([0u8; NDS_ICON]),
+            _ if is_dsi && !buf.is_empty() => h.update(buf),
+            _ => {}
+        }
+    }
+    Ok(h.finalize().to_vec())
 }
 
 fn stream_skip_fixed(reader: &mut dyn Read, skip: u64) -> Result<Vec<u8>> {
@@ -407,23 +524,16 @@ fn stream_copier_header(reader: &mut dyn Read, modulus: u64, header_len: usize) 
     Ok(digest.to_vec())
 }
 
-fn stream_n64(reader: &mut dyn Read) -> Result<Vec<u8>> {
-    #[derive(Clone, Copy)]
-    enum Order {
-        Unknown,
-        BigEndian,
-        ByteSwapped16,
-        LittleEndian32,
-    }
-    let mut order = Order::Unknown;
+pub(crate) fn stream_n64(reader: &mut dyn Read) -> Result<Vec<u8>> {
+    // 0 = unknown, 0x37 = 16-bit swapped (.v64), 0x40 = 32-bit LE (.n64), else BE (.z64).
+    let mut first_byte: Option<u8> = None;
     let mut h = Md5::new();
     let mut total = 0u64;
-    let mut buf = vec![0u8; CHUNK_SIZE];
-    let mut carry = [0u8; 4];
+    let mut buf = vec![0u8; CHUNK_SIZE + 4];
     let mut carry_len = 0usize;
 
-    loop {
-        let n = reader.read(&mut buf)?;
+    while let Some(read_dst) = buf.get_mut(carry_len..) {
+        let n = reader.read(read_dst)?;
         if n == 0 {
             break;
         }
@@ -431,56 +541,46 @@ fn stream_n64(reader: &mut dyn Read) -> Result<Vec<u8>> {
         if total > MAX_CART {
             bail!("archive ROM exceeds maximum cartridge size ({MAX_CART} bytes)");
         }
-        let Some(chunk) = buf.get(..n) else {
-            break;
-        };
-        let mut combined = Vec::with_capacity(carry_len + n);
-        if let Some(prev) = carry.get(..carry_len) {
-            combined.extend_from_slice(prev);
+        let valid = carry_len + n;
+        if first_byte.is_none() {
+            first_byte = buf.first().copied();
         }
-        combined.extend_from_slice(chunk);
-
-        if matches!(order, Order::Unknown)
-            && let Some(&first) = combined.first()
-        {
-            order = match first {
-                0x37 => Order::ByteSwapped16,
-                0x40 => Order::LittleEndian32,
-                _ => Order::BigEndian,
-            };
-        }
-
-        let aligned = (combined.len() / 4) * 4;
-        carry_len = combined.len() - aligned;
-        if let (Some(tail), Some(dst)) = (combined.get(aligned..), carry.get_mut(..carry_len)) {
+        let aligned = (valid / 4) * 4;
+        let next_carry = valid - aligned;
+        let mut carry = [0u8; 4];
+        if let (Some(tail), Some(dst)) = (buf.get(aligned..valid), carry.get_mut(..next_carry)) {
             dst.copy_from_slice(tail);
         }
-        combined.truncate(aligned);
-        match order {
-            Order::ByteSwapped16 => combined
-                .as_chunks_mut::<2>()
-                .0
-                .iter_mut()
-                .for_each(|w| w.swap(0, 1)),
-            Order::LittleEndian32 => combined
-                .as_chunks_mut::<4>()
-                .0
-                .iter_mut()
-                .for_each(|w| w.reverse()),
-            Order::Unknown | Order::BigEndian => {}
+        if let Some(chunk) = buf.get_mut(..aligned) {
+            match first_byte {
+                Some(0x37) => chunk
+                    .as_chunks_mut::<2>()
+                    .0
+                    .iter_mut()
+                    .for_each(|w| w.swap(0, 1)),
+                Some(0x40) => chunk
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .for_each(|w| w.reverse()),
+                _ => {}
+            }
+            h.update(&*chunk);
         }
-        h.update(&combined);
+        if let (Some(src), Some(dst)) = (carry.get(..next_carry), buf.get_mut(..next_carry)) {
+            dst.copy_from_slice(src);
+        }
+        carry_len = next_carry;
     }
 
     if carry_len > 0
-        && let Some(tail) = carry.get_mut(..carry_len)
+        && let Some(tail) = buf.get_mut(..carry_len)
     {
-        if matches!(order, Order::ByteSwapped16) && carry_len >= 2 {
+        if first_byte == Some(0x37) && carry_len >= 2 {
             tail.swap(0, 1);
         }
         h.update(&*tail);
     }
-
     Ok(h.finalize().to_vec())
 }
 

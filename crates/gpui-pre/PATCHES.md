@@ -91,3 +91,50 @@ method is provided instead:
 - `App::prompt_for_paths_in_dir` exposes it to application code.
 - `TestPlatform` and `TestAppContext::simulate_path_prompt_response_with_dir`
   record and expose the requested starting directory for UI tests.
+
+### Avoid redundant pixel-buffer clone on static image decode (`src/platform.rs`)
+
+Upstream `decode_static_image_from_decoder` returned
+`SmallVec::from_elem(Frame::new(data), 1)`, which cloned the decoded `Frame`
+(deep-copying the full BGRA pixel buffer) and immediately dropped the original,
+doubling peak heap during every JPEG/PNG/WebP/BMP/ICO decode.
+
+Now:
+
+- `decode_static_image_from_decoder` returns
+  `SmallVec::from_const([Frame::new(data)])`, moving the buffer in place.
+
+### Smaller arena chunks, spill cleanup, and idle shrink (`src/arena.rs`, `src/app.rs`)
+
+Upstream `App` initialized `element_arena` and `event_arena` at 1 MiB each
+(2 MiB upfront), and `Arena::force_clear()` reset offsets without dropping
+spilled chunks or releasing memory when hidden to the tray.
+
+Now:
+
+- `App` initializes `element_arena` at 256 KiB and `event_arena` at 32 KiB.
+- `Arena::allocate_next_chunk` sizes spilled chunks to
+  `max(chunk_size, layout.size() + layout.align())` so oversized allocations
+  never panic, and `Arena::force_clear()` drops spilled chunks beyond chunk 0
+  (and oversized chunk 0).
+- `Arena::shrink()` releases backing chunks when `scope_depth == 0` and no
+  allocations are live, while `Arena::alloc` checks `chunks.get_mut(...)` so
+  subsequent allocations after tray reopen recreate chunks cleanly.
+- `App::shrink_arenas()` exposes idle shrinking for tray-hide cleanup.
+
+### Lazy missing-glyph channel, text cache clearing, and oversized frame/scene shrink (`src/text_system.rs`, `src/platform.rs`, `src/scene.rs`, `src/window.rs`)
+
+Upstream `TextSystem::new` eagerly allocated a 1024-slot `async_channel`
+(~49 KiB) even when `on_missing_glyphs` was never used, text raster/pool caches
+had no tray-hide clear hook, and `Scene`/`Frame` backing `Vec`s retained peak
+capacity after dense routes.
+
+Now:
+
+- `TextSystem` initializes the missing-glyph channel lazily on first
+  `take_missing_glyph_receiver()` or `enable_missing_glyph_reporting()`.
+- `PlatformTextSystem::clear_caches(&self)` (default no-op for cross-platform
+  compatibility) and `TextSystem::clear_caches(&self)` clear discardable glyph
+  raster bounds, wrapper/font-run pools, and platform rasterizer caches.
+- `Scene::clear()` and `Frame::clear()` release backing buffers exceeding 4096
+  elements so peak capacity from dense routes is returned to the allocator.

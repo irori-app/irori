@@ -3,7 +3,7 @@
 use irori_ui::i18n::{Catalogs, CompactCatalog};
 use once_cell::sync::Lazy;
 
-pub static CATALOGS: Catalogs = irori_ui::include_locales!();
+pub static CATALOGS: Catalogs = irori_ui::i18n::WORKSPACE_CATALOGS.scoped("shell.");
 
 static ENGLISH: Lazy<CompactCatalog> = Lazy::new(|| CATALOGS.decode_compact("en"));
 

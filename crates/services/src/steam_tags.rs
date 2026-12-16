@@ -64,18 +64,11 @@ fn file() -> PathBuf {
     Paths::get().cache.join("steam-tags.json")
 }
 
-impl SteamTagsService {
-    pub fn load() -> Self {
-        Self {
-            cache: RwLock::new(json_store::read_or_default(&file())),
-            busy: AtomicBool::new(false),
-        }
-    }
+/// Shared read guard over cached Steam tags for batch library rebuilds.
+pub(crate) struct SteamTagsGuard<'a>(parking_lot::RwLockReadGuard<'a, Cache>);
 
-    /// Resolve interned tags for `app` in `language` (falling back to English)
-    /// without mutating or cloning `GameInfo`. Returns `None` when no tags are
-    /// known or they already match `game.store_tags`.
-    pub fn resolve(
+impl SteamTagsGuard<'_> {
+    pub(crate) fn resolve(
         &self,
         game: &GameInfo,
         language: &str,
@@ -83,10 +76,9 @@ impl SteamTagsService {
         limit: u32,
     ) -> Option<Arc<[Arc<str>]>> {
         let id = app?;
-        let cache = self.cache.read();
-        let app = cache.apps.get(&id)?;
-        let local = cache.names.get(language).map(|n| &n.names);
-        let english = cache.names.get("english").map(|n| &n.names);
+        let app = self.0.apps.get(&id)?;
+        let local = self.0.names.get(language).map(|n| &n.names);
+        let english = self.0.names.get("english").map(|n| &n.names);
         let tags: Vec<Arc<str>> = kept(&app.ids, &app.votes, limit)
             .iter()
             .filter_map(|tag| {
@@ -105,6 +97,19 @@ impl SteamTagsService {
             return None;
         }
         Some(Arc::from(tags))
+    }
+}
+
+impl SteamTagsService {
+    pub fn load() -> Self {
+        Self {
+            cache: RwLock::new(json_store::read_or_default(&file())),
+            busy: AtomicBool::new(false),
+        }
+    }
+
+    pub(crate) fn read(&self) -> SteamTagsGuard<'_> {
+        SteamTagsGuard(self.cache.read())
     }
 
     /// Fill in the tags of a game whose Steam app is `app`, named in

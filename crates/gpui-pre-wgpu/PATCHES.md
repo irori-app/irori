@@ -76,3 +76,38 @@ Now:
 Upstream `WgpuRenderer::new_internal` requested `desired_maximum_frame_latency: 2`
 (`min_image_count = 3`). It now requests `1` (`min_image_count = 2` where the surface
 capabilities allow, safely clamped by `wgpu-core` to the driver's supported range).
+
+### Direct zero-copy atlas texture uploads (`src/wgpu_atlas.rs`)
+
+Upstream `WgpuAtlasTextures::upload_texture` copied every uploaded glyph, SVG,
+and image slice into a heap `Vec<u8>` inside `pending_uploads`, then copied it
+again during `before_frame()` into `wgpu::Queue::write_texture` (which already
+stages writes internally until submit).
+
+Now:
+
+- `WgpuAtlasTextures::upload_texture` calls `queue.write_texture(...)` directly,
+  borrowing `bytes` zero-copy (`Cow::Borrowed`) for `Bgra8Unorm`/`R8Unorm` and
+  allocating a temporary swizzle buffer only for `Rgba8Unorm` (GL fallback).
+- `pending_uploads` is removed and `before_frame()` is kept as a no-op.
+
+### Smaller initial `instance_buffer`, shrink on unconfigure, and drop dead `surfaces` pipeline (`src/wgpu_renderer.rs`)
+
+Upstream `WgpuRendererCore::new` eagerly allocated a 2 MiB GPU instance buffer
+per window that grew by 2x without ever shrinking on `unconfigure_surface`, and
+compiled an unused `surfaces` pipeline (`vs_surface`/`fs_surface`).
+
+Now:
+
+- Initial instance buffer capacity starts at 256 KiB and grows via the existing
+  `grow_instance_data` path when needed.
+- `unconfigure_surface` destroys and resets oversized instance buffers back to
+  256 KiB.
+- The dead `surfaces` pipeline, bind group layout, and `SurfaceParams`/`PodBounds`
+  types are removed.
+
+### Clear transient glyph caches on `PlatformTextSystem::clear_caches` (`src/cosmic_text_system.rs`)
+
+- `CosmicTextSystem` implements `PlatformTextSystem::clear_caches` to clear
+  `pending_glyph_images` and reset `scratch` (`ShapeBuffer`) and
+  `swash_scale_context` (`ScaleContext`) while keeping `fontdb` intact.

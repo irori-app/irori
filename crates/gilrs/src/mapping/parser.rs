@@ -391,8 +391,9 @@ mod tests {
 
     #[test]
     fn test_all_sdl_mappings_for_parse_errors() {
-        let included_mappings =
-            include_str!(concat!(env!("OUT_DIR"), "/gamecontrollerdb.txt")).lines();
+        let decoded = crate::mapping::decode_included_mappings()
+            .expect("failed to decompress gamecontrollerdb.txt.zst");
+        let included_mappings = decoded.lines();
 
         let mut errors = 0;
         let mut index = 0;

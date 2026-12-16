@@ -1012,8 +1012,8 @@ impl App {
 
                 #[cfg(any(test, feature = "test-support", debug_assertions))]
                 name: None,
-                element_arena: RefCell::new(Arena::new(1024 * 1024)),
-                event_arena: Arena::new(1024 * 1024),
+                element_arena: RefCell::new(Arena::new(256 * 1024)),
+                event_arena: Arena::new(32 * 1024),
 
                 #[cfg(any(test, gpui_leak_detection))]
                 _ref_counts,
@@ -2397,6 +2397,14 @@ impl App {
                 text_system.disable_missing_glyph_reporting();
             }
         })
+    }
+
+    /// Releases backing chunks held by idle element and event arenas.
+    pub fn shrink_arenas(&mut self) {
+        if let Ok(mut arena) = self.element_arena.try_borrow_mut() {
+            arena.shrink();
+        }
+        self.event_arena.shrink();
     }
 
     /// Check whether a global of the given type has been assigned.

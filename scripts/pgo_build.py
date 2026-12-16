@@ -8,8 +8,9 @@ Runs:
    captured).
 2. Deterministic offline training via `scripts/pgo_train.py` -> `merged.profdata`,
    immediately freeing `target-pgo-gen` before stage 3 unless `--keep-gen` is set.
-3. Final release build of `irori` with `-C profile-use=...`, bundled `rust-lld`,
-   `--icf=safe`, `--irpgo-profile`, `--bp-startup-sort=function`,
+3. Final release build of `irori` with `-C profile-use=...`,
+   `-C force-unwind-tables=no`, bundled `rust-lld`, `--icf=safe`,
+   `--irpgo-profile`, `--bp-startup-sort=function`,
    `--call-graph-profile-sort=cdsort`, and (when host glibc >= 2.36 or
    `--dt-relr` is requested) `-Wl,-z,pack-relative-relocs` (`DT_RELR`).
 """
@@ -76,6 +77,8 @@ def build_stage3_flags(profdata: Path, lld_args: list[str], *, use_dt_relr: bool
     flags = [
         "-C",
         f"profile-use={profdata}",
+        "-C",
+        "force-unwind-tables=no",
         *lld_args,
         "-C",
         "link-arg=-Wl,--icf=safe",

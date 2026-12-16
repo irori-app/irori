@@ -15,12 +15,13 @@ const VALS_MAGIC: &[u8; 4] = b"IRV1";
 /// Sentinel value indicating a key is absent from a non-English locale.
 const ABSENT_SENTINEL: &str = "\x01";
 
-/// Embedded translation catalogs of one crate.
+/// Embedded translation catalogs of one crate or the consolidated workspace bundle.
 ///
-/// Production crates store one shared Zstandard-compressed key table (`keys`)
-/// and one Zstandard-compressed value table per language (`locales`), avoiding
-/// repeating ~9,200 translation keys 19 times in `.rodata`. Unit tests may
-/// leave `keys: None` and supply raw or Zstandard-compressed JSON in `locales`.
+/// Production crates share one consolidated Zstandard-compressed key table
+/// (`keys`) and 19 per-locale Zstandard-compressed value tables (`locales`)
+/// built by `crates/ui/build.rs`, optionally narrowed to one crate namespace
+/// via `prefix`. Unit tests may leave `keys: None` and supply raw or
+/// Zstandard-compressed JSON in `locales`.
 #[derive(Clone, Copy)]
 pub struct Catalogs {
     /// Shared sorted key table (`IRK1`, Zstandard-compressed), or `None` for
@@ -28,6 +29,9 @@ pub struct Catalogs {
     pub keys: Option<&'static [u8]>,
     /// `(language code, payload bytes)` pairs, English first.
     pub locales: &'static [(&'static str, &'static [u8])],
+    /// Optional key namespace prefix (e.g. `"library."`) to expose only one
+    /// crate's entries from the consolidated bundle.
+    pub prefix: Option<&'static str>,
 }
 
 impl Catalogs {
@@ -36,15 +40,28 @@ impl Catalogs {
         Self {
             keys: None,
             locales,
+            prefix: None,
+        }
+    }
+
+    /// Return a view of this bundle restricted to keys starting with `prefix`.
+    pub const fn scoped(self, prefix: &'static str) -> Self {
+        Self {
+            prefix: Some(prefix),
+            ..self
         }
     }
 
     /// Decode a single locale payload belonging to this bundle into a `HashMap`.
     pub fn decode_locale(&self, raw: &[u8]) -> Result<HashMap<String, String>, String> {
-        match self.keys {
-            Some(keys_raw) => decode_split_catalog(keys_raw, raw),
-            None => decode_catalog(raw),
+        let mut map = match self.keys {
+            Some(keys_raw) => decode_split_catalog(keys_raw, raw)?,
+            None => decode_catalog(raw)?,
+        };
+        if let Some(prefix) = self.prefix {
+            map.retain(|k, _| k.starts_with(prefix));
         }
+        Ok(map)
     }
 
     /// Find and decode the catalog for `code` into a `HashMap` (primarily for tests).
@@ -63,7 +80,7 @@ impl Catalogs {
         CompactCatalog::from_sources(&[*self], code)
     }
 
-    pub(crate) fn same_identity(&self, other: &Self) -> bool {
+    pub(crate) fn same_backing(&self, other: &Self) -> bool {
         let same_keys = match (self.keys, other.keys) {
             (Some(a), Some(b)) => std::ptr::eq(a.as_ptr(), b.as_ptr()) && a.len() == b.len(),
             (None, None) => true,
@@ -126,24 +143,53 @@ impl CompactCatalog {
     /// sources win on duplicate keys, matching `HashMap::extend`).
     pub(crate) fn from_sources(sources: &[Catalogs], code: &str) -> Self {
         let mut builder = CompactCatalogBuilder::default();
-        for source in sources {
-            for &(c, raw) in source.locales {
-                if c != code {
-                    continue;
+        let mut i = 0;
+        while let Some(source) = sources.get(i) {
+            if let Some(keys_raw) = source.keys {
+                let mut end = i + 1;
+                while let Some(next) = sources.get(end) {
+                    if !next.same_backing(source) {
+                        break;
+                    }
+                    end += 1;
                 }
-                let res = match source.keys {
-                    Some(keys_raw) => for_each_split_entry(keys_raw, raw, |k, v| {
-                        builder.push(k, v);
-                    }),
-                    None => decode_catalog(raw).map(|map| {
-                        for (k, v) in map {
-                            builder.push(&k, &v);
+                let group = sources.get(i..end).unwrap_or_default();
+                let accept_all = group.iter().any(|s| s.prefix.is_none());
+                for &(c, raw) in source.locales {
+                    if c != code {
+                        continue;
+                    }
+                    let res = for_each_split_entry(keys_raw, raw, |k, v| {
+                        if accept_all
+                            || group
+                                .iter()
+                                .any(|s| s.prefix.is_some_and(|p| k.starts_with(p)))
+                        {
+                            builder.push(k, v);
                         }
-                    }),
-                };
-                if let Err(e) = res {
-                    tracing::error!("invalid translation catalog ({code}): {e}");
+                    });
+                    if let Err(e) = res {
+                        tracing::error!("invalid translation catalog ({code}): {e}");
+                    }
                 }
+                i = end;
+            } else {
+                for &(c, raw) in source.locales {
+                    if c != code {
+                        continue;
+                    }
+                    let res = decode_catalog(raw).map(|map| {
+                        for (k, v) in map {
+                            if source.prefix.is_none_or(|p| k.starts_with(p)) {
+                                builder.push(&k, &v);
+                            }
+                        }
+                    });
+                    if let Err(e) = res {
+                        tracing::error!("invalid translation catalog ({code}): {e}");
+                    }
+                }
+                i += 1;
             }
         }
         builder.finish()

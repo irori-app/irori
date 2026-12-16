@@ -314,6 +314,7 @@ def _maybe_drive_x11_inputs(env: dict[str, str]) -> None:
         ["xdotool", "click", "--repeat", "4", "--delay", "120", "5"],
         ["xdotool", "click", "--repeat", "2", "--delay", "120", "4"],
         ["xdotool", "key", "ctrl+k"],
+        ["xdotool", "type", "--delay", "40", "train"],
     ):
         subprocess.run(
             cmd,

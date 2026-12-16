@@ -290,7 +290,8 @@ pub async fn installed_version(located: &LocatedAurelia) -> Option<String> {
     if timed_out || output.aborted || output.code != Some(0) {
         return None;
     }
-    let parsed: CapabilitiesVersion = serde_json::from_str(output.stdout.trim()).ok()?;
+    let parsed: CapabilitiesVersion =
+        irori_core::json_store::from_str(output.stdout.trim()).ok()?;
     let norm = normalize_version(&parsed.version);
     (!norm.is_empty()).then(|| norm.to_string())
 }

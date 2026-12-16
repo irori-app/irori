@@ -31,7 +31,7 @@ pub fn extract_code(input: &str) -> Result<String> {
         bail!("Paste the authorization code shown after signing in to Epic Games.");
     }
     if text.starts_with('{')
-        && let Ok(json) = serde_json::from_str::<Value>(text)
+        && let Ok(json) = serde_json::from_slice::<Value>(text.as_bytes())
     {
         if let Some(code) = json
             .get("authorizationCode")

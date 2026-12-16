@@ -12,14 +12,14 @@ const WORDMARK_ASPECT: f32 = 488.0 / 221.0;
 fn mark_svg() -> String {
     include_str!("../../../../assets/brand/irori-mark.svg").replacen(
         "<svg ",
-        r#"<svg width="256" height="256" "#,
+        r#"<svg width="128" height="128" "#,
         1,
     )
 }
 
 fn wordmark_svg(hex: &str) -> String {
     include_str!("../../../../assets/brand/irori-wordmark.svg")
-        .replacen("<svg ", r#"<svg width="352" height="160" "#, 1)
+        .replacen("<svg ", r#"<svg width="176" height="80" "#, 1)
         .replace("currentColor", hex)
 }
 
@@ -65,7 +65,7 @@ fn wordmark_image(color: Hsla, window: &mut Window, cx: &mut App) -> Arc<Image> 
     image
 }
 
-/// Remove any cached tinted wordmark from GPUI's global asset table.
+/// Remove any cached brand mark and tinted wordmark from GPUI's global asset table.
 pub fn clear_wordmark_cache(cx: &mut App) {
     let old = WORDMARK_CACHE
         .lock()
@@ -74,6 +74,9 @@ pub fn clear_wordmark_cache(cx: &mut App) {
         .map(|(_, img)| img);
     if let Some(img) = old {
         img.remove_asset(cx);
+    }
+    if let Some(mark) = Lazy::get(&MARK) {
+        mark.clone().remove_asset(cx);
     }
 }
 
@@ -124,13 +127,13 @@ mod tests {
     #[test]
     fn mark_svg_injects_intrinsic_size() {
         let svg = mark_svg();
-        assert!(svg.starts_with(r#"<svg width="256" height="256" "#));
+        assert!(svg.starts_with(r#"<svg width="128" height="128" "#));
     }
 
     #[test]
     fn wordmark_svg_tints_current_color_and_sets_size() {
         let svg = wordmark_svg("#f3eff8");
-        assert!(svg.starts_with(r#"<svg width="352" height="160" "#));
+        assert!(svg.starts_with(r#"<svg width="176" height="80" "#));
         assert!(!svg.contains("currentColor"));
         assert!(svg.contains(r##"fill="#f3eff8""##));
     }

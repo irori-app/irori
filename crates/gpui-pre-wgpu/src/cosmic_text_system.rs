@@ -173,6 +173,14 @@ impl PlatformTextSystem for CosmicTextSystem {
         self.0.write().missing_glyph_sink = sink;
     }
 
+    fn clear_caches(&self) {
+        let mut state = self.0.write();
+        state.pending_glyph_images.clear();
+        state.pending_glyph_images.shrink_to_fit();
+        state.scratch = ShapeBuffer::default();
+        state.swash_scale_context = ScaleContext::new();
+    }
+
     fn all_font_names(&self) -> Vec<String> {
         let mut result = self
             .0
@@ -1801,5 +1809,29 @@ mod tests {
         let covers = |_: FontId, _: char| true;
         let spans = compute_run_spans("anything", 3, 0, primary, &fb, &covers);
         assert!(spans.is_empty());
+    }
+
+    #[test]
+    fn clear_caches_empties_pending_glyph_images() {
+        let system = CosmicTextSystem::new("sans-serif");
+        {
+            let mut state = system.0.write();
+            state.pending_glyph_images.insert(
+                RenderGlyphParams {
+                    font_id: FontId(0),
+                    glyph_id: GlyphId(1),
+                    font_size: gpui::px(14.0),
+                    subpixel_variant: point(0, 0),
+                    scale_factor: 1.0,
+                    is_emoji: false,
+                    subpixel_rendering: false,
+                    dilation: 0,
+                },
+                swash::scale::image::Image::new(),
+            );
+            assert_eq!(state.pending_glyph_images.len(), 1);
+        }
+        system.clear_caches();
+        assert!(system.0.read().pending_glyph_images.is_empty());
     }
 }

@@ -739,7 +739,7 @@ impl SaveBackupsPanel {
     fn run_edit(
         &mut self,
         backup: String,
-        task: gpui_kit::Task<anyhow::Result<Option<usize>>>,
+        task: crate::BackendTask<anyhow::Result<Option<usize>>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

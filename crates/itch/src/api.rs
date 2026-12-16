@@ -120,7 +120,7 @@ impl Client {
             .header(reqwest::header::ACCEPT, "application/vnd.itch.v2")
     }
 
-    async fn read_json_value(&self, mut resp: reqwest::Response) -> Result<(u16, Value)> {
+    async fn read_bytes(&self, mut resp: reqwest::Response) -> Result<(u16, Vec<u8>)> {
         let status = resp.status().as_u16();
         let mut buf = Vec::new();
         while let Some(chunk) = resp
@@ -134,8 +134,7 @@ impl Client {
             }
             buf.extend_from_slice(&chunk);
         }
-        let value: Value = serde_json::from_slice(&buf).unwrap_or(Value::Null);
-        Ok((status, value))
+        Ok((status, buf))
     }
 
     async fn json<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
@@ -145,11 +144,11 @@ impl Client {
             .await
             .map_err(reqwest::Error::without_url)
             .context("Could not reach itch.io")?;
-        let (status, value) = self.read_json_value(resp).await?;
-        if let Some(e) = api_error(status, &value) {
+        let (status, bytes) = self.read_bytes(resp).await?;
+        if let Some(e) = api_error_bytes(status, &bytes) {
             return Err(e.into());
         }
-        serde_json::from_value(value)
+        serde_json::from_slice(&bytes)
             .with_context(|| format!("unexpected answer from itch.io for {path}"))
     }
 
@@ -165,11 +164,11 @@ impl Client {
             .await
             .map_err(reqwest::Error::without_url)
             .context("Could not reach itch.io")?;
-        let (status, value) = self.read_json_value(resp).await?;
-        if let Some(e) = api_error(status, &value) {
+        let (status, bytes) = self.read_bytes(resp).await?;
+        if let Some(e) = api_error_bytes(status, &bytes) {
             return Err(e.into());
         }
-        serde_json::from_value(value)
+        serde_json::from_slice(&bytes)
             .with_context(|| format!("unexpected answer from itch.io for {path}"))
     }
 
@@ -258,14 +257,17 @@ impl Client {
                 Err(_) => format!("{}/{}", self.base, location.trim_start_matches('/')),
             });
         }
-        let value: Value = resp.json().await.unwrap_or(Value::Null);
-        if let Some(e) = api_error(status.as_u16(), &value) {
+        let (status, bytes) = self.read_bytes(resp).await?;
+        if let Some(e) = api_error_bytes(status, &bytes) {
             return Err(e.into());
         }
-        value
-            .get("url")
-            .and_then(Value::as_str)
-            .map(str::to_string)
+        #[derive(serde::Deserialize)]
+        struct UrlAnswer {
+            url: Option<String>,
+        }
+        serde_json::from_slice::<UrlAnswer>(&bytes)
+            .ok()
+            .and_then(|a| a.url)
             .context("itch.io did not say where to download the game from")
     }
 
@@ -323,14 +325,14 @@ impl Client {
             .await
             .map_err(reqwest::Error::without_url)
             .context("Could not reach itch.io")?;
-        let (status, value) = self.read_json_value(resp).await?;
+        let (status, bytes) = self.read_bytes(resp).await?;
         if status == 404 {
             return Ok(None);
         }
-        if let Some(e) = api_error(status, &value) {
+        if let Some(e) = api_error_bytes(status, &bytes) {
             return Err(e.into());
         }
-        let answer: Answer = serde_json::from_value(value)
+        let answer: Answer = serde_json::from_slice(&bytes)
             .with_context(|| format!("unexpected answer from itch.io for {path}"))?;
         Ok(answer.summary)
     }
@@ -338,12 +340,14 @@ impl Client {
 
 /// The error in an answer: a failed status, or `{"errors": [...]}` (which
 /// itch.io also sends with status 200 for some refusals).
-fn api_error(status: u16, value: &Value) -> Option<ApiError> {
-    let messages: Vec<&str> = value
-        .get("errors")
-        .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
+fn api_error_bytes(status: u16, bytes: &[u8]) -> Option<ApiError> {
+    #[derive(Default, serde::Deserialize)]
+    struct ErrorProbe {
+        #[serde(default)]
+        errors: Vec<Value>,
+    }
+    let probe = serde_json::from_slice::<ErrorProbe>(bytes).unwrap_or_default();
+    let messages: Vec<&str> = probe.errors.iter().filter_map(Value::as_str).collect();
     if (200..300).contains(&status) && messages.is_empty() {
         return None;
     }

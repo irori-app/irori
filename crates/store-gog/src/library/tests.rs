@@ -1,11 +1,16 @@
 use super::*;
 
-fn cyberpunk() -> Value {
-    serde_json::json!({
+fn parse_release(v: &Value) -> GamesDbRelease {
+    serde_json::from_slice(&serde_json::to_vec(v).unwrap()).unwrap()
+}
+
+fn cyberpunk() -> GamesDbRelease {
+    parse_release(&serde_json::json!({
       "id": "51811581085313589", "external_id": "1423049311", "parent_id": null, "type": "game",
       "supported_operating_systems": [{"slug": "windows"}, {"slug": "osx"}],
       "title": {"*": "Cyberpunk 2077 "}, "summary": {"*": "RPG"},
       "first_release_date": "2020-12-10T00:00:00+0000",
+      "unused_heavy_field": {"nested": [1, 2, 3]},
       "game": {
         "type": "game", "visible_in_library": true, "title": {"*": "x"},
         "aggregated_rating": 75.2381,
@@ -16,7 +21,7 @@ fn cyberpunk() -> Value {
         "logo": {"url_format": "https://i/logo{formatter}.{ext}"},
         "square_icon": {"url_format": "https://i/sq{formatter}.{ext}"}
       }
-    })
+    }))
 }
 
 #[test]
@@ -49,15 +54,15 @@ fn maps_gamesdb_game() {
 #[test]
 fn hidden_games_are_skipped_and_dlcs_linked() {
     let mut hidden = cyberpunk();
-    hidden["game"]["visible_in_library"] = Value::Bool(false);
+    hidden.game.as_mut().unwrap().visible_in_library = false;
     assert!(gamesdb_to_game_info(&hidden).is_none());
 
-    let dlc = serde_json::json!({
+    let dlc = parse_release(&serde_json::json!({
         "id": "55889890102136005", "external_id": 1256837418, "parent_id": "51811581085313589",
         "supported_operating_systems": [{"slug": "windows"}, {"slug": "linux"}],
         "title": {"*": "Phantom Liberty"},
         "game": {"type": "dlc", "visible_in_library": false}
-    });
+    }));
     let mut entries = vec![
         gamesdb_to_game_info(&cyberpunk()).unwrap(),
         gamesdb_to_game_info(&dlc).unwrap(),
@@ -120,7 +125,7 @@ fn an_unreachable_gamesdb_falls_back_to_its_last_answer() {
     let cached = CachedGamesDb {
         etag: Some("\"e\"".into()),
         fetched_at: 0,
-        data: cyberpunk(),
+        data: Some(cyberpunk()),
     };
     let stale = cached_release(Some(&cached)).unwrap();
     assert_eq!(stale.info.app_name, "1423049311");
@@ -128,6 +133,16 @@ fn an_unreachable_gamesdb_falls_back_to_its_last_answer() {
     assert!(cached_release(None).is_none());
     let empty = CachedGamesDb::default();
     assert!(cached_release(Some(&empty)).is_none());
+    // Legacy raw cache files with extra unknown fields or null `data` still deserialize.
+    let legacy_raw = br#"{"etag":"\"old\"","fetched_at":42,"data":{"id":99,"external_id":1423049311,"extra_blob":{"a":[1,2,3]},"game":{"type":"game","visible_in_library":true,"genres":null,"developers":null,"title":{"*":"Legacy"}}}}"#;
+    let parsed_legacy: CachedGamesDb = serde_json::from_slice(legacy_raw).unwrap();
+    assert_eq!(
+        cached_release(Some(&parsed_legacy)).unwrap().info.title,
+        "Legacy"
+    );
+    let legacy_null: CachedGamesDb =
+        serde_json::from_slice(br#"{"etag":null,"fetched_at":1,"data":null}"#).unwrap();
+    assert!(cached_release(Some(&legacy_null)).is_none());
 
     // Without one, an unreachable product API keeps the game as owned
     // (`Lookup::Failed`); one that doesn't know it lets it go.
@@ -188,24 +203,24 @@ fn galaxy_items_carry_the_date_they_joined_the_account() {
 
 #[test]
 fn catalogue_digest_is_invariant_to_dlc_insertion_order() {
-    let dlc_a = serde_json::json!({
+    let dlc_a = parse_release(&serde_json::json!({
         "id": "55889890102136001", "external_id": 1111111111, "parent_id": "51811581085313589",
         "supported_operating_systems": [{"slug": "windows"}],
         "title": {"*": "DLC Alpha"},
         "game": {"type": "dlc", "visible_in_library": false}
-    });
-    let dlc_b = serde_json::json!({
+    }));
+    let dlc_b = parse_release(&serde_json::json!({
         "id": "55889890102136002", "external_id": 2222222222_u64, "parent_id": "51811581085313589",
         "supported_operating_systems": [{"slug": "windows"}],
         "title": {"*": "DLC Beta"},
         "game": {"type": "dlc", "visible_in_library": false}
-    });
-    let dlc_c = serde_json::json!({
+    }));
+    let dlc_c = parse_release(&serde_json::json!({
         "id": "55889890102136003", "external_id": 3333333333_u64, "parent_id": "51811581085313589",
         "supported_operating_systems": [{"slug": "windows"}],
         "title": {"*": "DLC Gamma"},
         "game": {"type": "dlc", "visible_in_library": false}
-    });
+    }));
 
     let to_catalogue = |mut entries: Vec<MappedRelease>| -> HashMap<String, Arc<GameInfo>> {
         link_dlcs(&mut entries);

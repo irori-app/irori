@@ -78,7 +78,16 @@ impl SteamDeckCompat {
 /// `tier` of a ProtonDB summary.
 pub fn parse_protondb(json: &serde_json::Value) -> Option<ProtonDbTier> {
     let tier = json.get("tier")?.as_str()?;
-    serde_json::from_value(serde_json::Value::String(tier.to_ascii_lowercase())).ok()
+    Some(match tier.to_ascii_lowercase().as_str() {
+        "native" => ProtonDbTier::Native,
+        "platinum" => ProtonDbTier::Platinum,
+        "gold" => ProtonDbTier::Gold,
+        "silver" => ProtonDbTier::Silver,
+        "bronze" => ProtonDbTier::Bronze,
+        "borked" => ProtonDbTier::Borked,
+        "pending" => ProtonDbTier::Pending,
+        _ => ProtonDbTier::Unknown,
+    })
 }
 
 /// `results.resolved_category` of Valve's Deck report.
@@ -280,15 +289,14 @@ pub fn umu_store(runner: Runner) -> Option<&'static str> {
     }
 }
 
-#[derive(Deserialize)]
-struct UmuEntry {
-    umu_id: Option<String>,
-}
-
 /// First `umu_id` of a umu API response.
 pub fn parse_umu(json: &serde_json::Value) -> Option<String> {
-    let entries: Vec<UmuEntry> = serde_json::from_value(json.clone()).ok()?;
-    entries.into_iter().next()?.umu_id.filter(|s| !s.is_empty())
+    json.as_array()?
+        .first()?
+        .get("umu_id")?
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
 }
 
 /// Query the umu database.

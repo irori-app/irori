@@ -11,6 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
+use irori_core::settings::LauncherPaths;
 use irori_core::{AppSettings, Event, LauncherImports, Notice, NoticeLevel, Paths, json_store};
 use irori_extras::lutris_import::{ImportKind, LutrisPlan, PlannedGame};
 use irori_services::Backend;
@@ -93,6 +94,59 @@ pub async fn take_unseen(
     plan
 }
 
+/// Wait until the next launcher sync should run, returning `false` when the
+/// event bus has closed. When `!on.any()`, parks directly on `events.recv()`
+/// without arming any timer.
+async fn wait_for_next_sync(
+    events: &mut tokio::sync::broadcast::Receiver<Event>,
+    mut read_state: impl FnMut() -> (LauncherImports, LauncherPaths),
+    on: &mut LauncherImports,
+    paths: &mut LauncherPaths,
+    wait: Duration,
+) -> bool {
+    if !on.any() {
+        loop {
+            match events.recv().await {
+                Ok(Event::SettingsChanged)
+                | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    let (now, next_paths) = read_state();
+                    *on = now;
+                    *paths = next_paths;
+                    if on.any() {
+                        return true;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return false,
+                Ok(_) => {}
+            }
+        }
+    }
+
+    let deadline = tokio::time::Instant::now() + wait;
+    // Wake early when a switch is turned on, all switches turn off, or a custom
+    // path changes.
+    loop {
+        tokio::select! {
+            _ = tokio::time::sleep_until(deadline) => return true,
+            event = events.recv() => match event {
+                Ok(Event::SettingsChanged)
+                | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    let (now, next_paths) = read_state();
+                    let switched_on = turned_on(*on, now);
+                    let path_changed = now.any() && next_paths != *paths;
+                    *on = now;
+                    *paths = next_paths;
+                    if !on.any() || switched_on || path_changed {
+                        return true;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return false,
+                Ok(_) => {}
+            },
+        }
+    }
+}
+
 /// Read every launcher that is switched on, now and then.
 pub fn start(backend: Backend) {
     let b = backend.clone();
@@ -102,35 +156,29 @@ pub fn start(backend: Backend) {
         let mut paths = b.settings.app().launcher_paths.clone();
         let mut wait = FIRST_READ;
         loop {
-            let deadline = tokio::time::Instant::now() + wait;
-            // Wake early when a switch is turned on or a custom path changes.
-            loop {
-                tokio::select! {
-                    _ = tokio::time::sleep_until(deadline) => break,
-                    event = events.recv() => match event {
-                        Ok(Event::SettingsChanged) => {
-                            let app = b.settings.app();
-                            let now = app.launcher_imports;
-                            let switched_on = turned_on(on, now);
-                            let path_changed = now.any() && app.launcher_paths != paths;
-                            on = now;
-                            paths = app.launcher_paths.clone();
-                            if switched_on || path_changed {
-                                break;
-                            }
-                        }
-                        Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
-                        _ => {}
-                    },
-                }
+            let keep_going = wait_for_next_sync(
+                &mut events,
+                || {
+                    let app = b.settings.app();
+                    (app.launcher_imports, app.launcher_paths.clone())
+                },
+                &mut on,
+                &mut paths,
+                wait,
+            )
+            .await;
+            if !keep_going {
+                return;
             }
             let app = b.settings.app();
             on = app.launcher_imports;
             paths = app.launcher_paths.clone();
             if on.any() {
                 sync(&b, &app).await;
+                wait = INTERVAL;
+            } else {
+                wait = FIRST_READ;
             }
-            wait = INTERVAL;
         }
     });
 }
@@ -424,5 +472,64 @@ mod tests {
         assert!(!turned_on(heroic, heroic));
         assert!(!turned_on(lutris, off));
         assert!(!off.any() && lutris.any() && heroic.any());
+    }
+
+    #[tokio::test]
+    async fn disabled_launcher_sync_parks_without_timer_until_enabled() {
+        let (tx, mut rx) = tokio::sync::broadcast::channel(8);
+        let state = std::sync::Arc::new(parking_lot::Mutex::new((
+            LauncherImports::default(),
+            LauncherPaths::default(),
+        )));
+        let state_reader = state.clone();
+
+        let task = tokio::spawn(async move {
+            let mut on = LauncherImports::default();
+            let mut paths = LauncherPaths::default();
+            let woke = wait_for_next_sync(
+                &mut rx,
+                || state_reader.lock().clone(),
+                &mut on,
+                &mut paths,
+                Duration::from_millis(15),
+            )
+            .await;
+            (woke, on)
+        });
+
+        // Wait well past the 15 ms `wait` duration; task must stay parked
+        // because no timer is armed while every launcher switch is off.
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        assert!(
+            !task.is_finished(),
+            "disabled launcher_sync must not wake on an idle timer"
+        );
+
+        // Enabling a launcher wakes the parked task immediately via SettingsChanged.
+        state.lock().0.lutris = true;
+        let _ = tx.send(Event::SettingsChanged);
+        let (woke, on) = tokio::time::timeout(Duration::from_secs(2), task)
+            .await
+            .expect("woke promptly")
+            .unwrap();
+        assert!(woke);
+        assert!(on.lutris);
+    }
+
+    #[tokio::test]
+    async fn closed_event_bus_exits_parked_launcher_sync_cleanly() {
+        let (tx, mut rx) = tokio::sync::broadcast::channel(4);
+        drop(tx);
+        let mut on = LauncherImports::default();
+        let mut paths = LauncherPaths::default();
+        let keep_going = wait_for_next_sync(
+            &mut rx,
+            || (LauncherImports::default(), LauncherPaths::default()),
+            &mut on,
+            &mut paths,
+            Duration::from_millis(15),
+        )
+        .await;
+        assert!(!keep_going);
     }
 }

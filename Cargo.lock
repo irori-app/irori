@@ -126,7 +126,6 @@ dependencies = [
  "cfg-if",
  "cipher 0.4.4",
  "cpufeatures 0.2.17",
- "zeroize",
 ]
 
 [[package]]
@@ -1424,7 +1423,6 @@ checksum = "773f3b9af64447d2ce9850330c473515014aa235e6a783b02db81ff39e4a3dad"
 dependencies = [
  "crypto-common 0.1.7",
  "inout 0.1.4",
- "zeroize",
 ]
 
 [[package]]
@@ -3526,6 +3524,7 @@ dependencies = [
  "log",
  "uuid 1.28.0",
  "vec_map",
+ "zstd",
 ]
 
 [[package]]
@@ -4053,7 +4052,6 @@ dependencies = [
  "libc",
  "log",
  "notify-rust",
- "oo7",
  "open",
  "parking_lot",
  "raw-window-handle",
@@ -5283,7 +5281,6 @@ dependencies = [
  "irori-retroachievements-api",
  "irori-romm-api",
  "irori-secrets",
- "notify",
  "once_cell",
  "parking_lot",
  "quick-xml 0.42.0",
@@ -5454,14 +5451,12 @@ dependencies = [
  "irori-sideload",
  "irori-ui",
  "nix",
- "once_cell",
  "open",
  "regex",
  "serde_json",
  "tempfile",
  "time",
  "tokio",
- "zstd",
 ]
 
 [[package]]
@@ -5591,9 +5586,7 @@ dependencies = [
  "irori-mods",
  "irori-runtime",
  "irori-secrets",
- "once_cell",
  "parking_lot",
- "regex",
  "reqwest",
  "serde",
  "serde_json",
@@ -5683,7 +5676,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
- "zstd",
 ]
 
 [[package]]
@@ -5745,7 +5737,6 @@ dependencies = [
  "tokio",
  "tracing",
  "which 8.0.6",
- "zstd",
 ]
 
 [[package]]
@@ -5909,7 +5900,6 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "thiserror 2.0.21",
  "tokio",
  "url",
 ]
@@ -6105,7 +6095,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
- "url",
  "uuid 1.28.0",
  "which 8.0.6",
  "windows 0.62.2",
@@ -6147,7 +6136,6 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
- "zstd",
 ]
 
 [[package]]
@@ -6158,7 +6146,6 @@ dependencies = [
  "async-trait",
  "dirs 6.0.0",
  "irori-core",
- "notify",
  "parking_lot",
  "serde",
  "serde_json",
@@ -6248,7 +6235,6 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "tokio",
- "tracing",
  "which 8.0.6",
 ]
 
@@ -6261,7 +6247,6 @@ dependencies = [
  "irori-core",
  "reqwest",
  "serde",
- "serde_json",
  "tempfile",
  "tokio",
  "which 8.0.6",
@@ -7709,7 +7694,6 @@ dependencies = [
  "rand 0.9.5",
  "serde",
  "smallvec",
- "zeroize",
 ]
 
 [[package]]
@@ -8198,41 +8182,6 @@ name = "once_cell_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
-
-[[package]]
-name = "oo7"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "78f2bfed90f1618b4b48dcad9307f25e14ae894e2949642c87c351601d62cebd"
-dependencies = [
- "aes 0.8.4",
- "ashpd",
- "async-fs",
- "async-io",
- "async-lock",
- "blocking",
- "cbc 0.1.2",
- "cipher 0.4.4",
- "digest 0.10.7",
- "endi",
- "futures-lite",
- "futures-util",
- "getrandom 0.4.3",
- "hkdf 0.12.4",
- "hmac 0.12.1",
- "md-5",
- "num",
- "num-bigint-dig 0.9.1",
- "pbkdf2",
- "serde",
- "serde_bytes",
- "sha2 0.10.9",
- "subtle",
- "zbus",
- "zbus_macros",
- "zeroize",
- "zvariant",
-]
 
 [[package]]
 name = "oorandom"
@@ -10373,16 +10322,6 @@ dependencies = [
  "serde_core",
  "smallvec",
  "zmij",
-]
-
-[[package]]
-name = "serde_bytes"
-version = "0.11.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5d440709e79d88e51ac01c4b72fc6cb7314017bb7da9eeff678aa94c10e3ea8"
-dependencies = [
- "serde",
- "serde_core",
 ]
 
 [[package]]
@@ -14312,7 +14251,6 @@ dependencies = [
  "endi",
  "enumflags2",
  "serde",
- "serde_bytes",
  "winnow 1.0.4",
  "zcheapstr",
  "zvariant_derive",

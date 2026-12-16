@@ -73,6 +73,10 @@ impl Chunk {
         }
     }
 
+    fn size(&self) -> usize {
+        unsafe { self.end.offset_from_unsigned(self.start) }
+    }
+
     fn reset(&mut self) {
         self.offset = self.start;
     }
@@ -107,7 +111,7 @@ impl Arena {
     }
 
     pub fn capacity(&self) -> usize {
-        self.chunks.len() * self.chunk_size.get()
+        self.chunks.iter().map(Chunk::size).sum()
     }
 
     /// Marks the start of a scope (e.g. a window draw) whose allocations must stay
@@ -151,10 +155,26 @@ impl Arena {
         self.valid.set(false);
         self.valid = Rc::new(Cell::new(true));
         self.elements.clear();
-        for chunk_index in 0..=self.current_chunk_index {
-            self.chunks[chunk_index].reset();
+        self.chunks.truncate(1);
+        if let Some(first) = self.chunks.first_mut() {
+            if first.size() > self.chunk_size.get() {
+                self.chunks.clear();
+            } else {
+                first.reset();
+            }
         }
         self.current_chunk_index = 0;
+    }
+
+    /// Releases all backing chunks when no scope is active and no allocations
+    /// are live. Subsequent allocations recreate chunks on demand.
+    pub fn shrink(&mut self) {
+        if self.scope_depth == 0 && self.elements.is_empty() {
+            self.chunks.clear();
+            self.chunks.shrink_to_fit();
+            self.elements.shrink_to_fit();
+            self.current_chunk_index = 0;
+        }
     }
 
     #[inline(always)]
@@ -172,8 +192,11 @@ impl Arena {
         }
 
         let layout = alloc::Layout::new::<T>();
-        let current_chunk = &mut self.chunks[self.current_chunk_index];
-        let ptr = if let Some(ptr) = current_chunk.allocate(layout) {
+        let ptr = if let Some(ptr) = self
+            .chunks
+            .get_mut(self.current_chunk_index)
+            .and_then(|chunk| chunk.allocate(layout))
+        {
             ptr.as_ptr()
         } else {
             self.allocate_next_chunk(layout)
@@ -193,15 +216,36 @@ impl Arena {
 
     #[inline(never)]
     fn allocate_next_chunk(&mut self, layout: alloc::Layout) -> *mut u8 {
-        self.current_chunk_index += 1;
+        if !self.chunks.is_empty() {
+            self.current_chunk_index += 1;
+        }
+        let oversized_size = layout
+            .size()
+            .saturating_add(layout.align().saturating_sub(1));
+        let desired_size = if layout.size() > self.chunk_size.get() {
+            NonZeroUsize::new(self.chunk_size.get().max(oversized_size)).unwrap_or(self.chunk_size)
+        } else {
+            self.chunk_size
+        };
         if self.current_chunk_index >= self.chunks.len() {
-            self.chunks.push(Chunk::new(self.chunk_size));
+            self.chunks.push(Chunk::new(desired_size));
             assert_eq!(self.current_chunk_index, self.chunks.len() - 1);
             log::trace!(
                 "increased element arena capacity to {}kb",
                 self.capacity() / 1024,
             );
+        } else if self.chunks[self.current_chunk_index].size() < layout.size() {
+            self.chunks[self.current_chunk_index] = Chunk::new(desired_size);
         }
+        let current_chunk = &mut self.chunks[self.current_chunk_index];
+        if let Some(pointer) = current_chunk.allocate(layout) {
+            return pointer.as_ptr();
+        }
+        // Retry with padding for `align_offset` when a fresh `chunk_size` chunk
+        // landed on an unaligned base address.
+        let padded = NonZeroUsize::new(self.chunk_size.get().max(oversized_size))
+            .unwrap_or(self.chunk_size);
+        self.chunks[self.current_chunk_index] = Chunk::new(padded);
         let current_chunk = &mut self.chunks[self.current_chunk_index];
         if let Some(pointer) = current_chunk.allocate(layout) {
             pointer.as_ptr()
@@ -397,5 +441,59 @@ mod tests {
         arena.begin_scope();
         arena.end_scope();
         arena.end_scope();
+    }
+
+    #[test]
+    fn test_arena_oversized_allocation_and_clear() {
+        let mut arena = Arena::new(16);
+        let big = arena.alloc(|| [7u8; 64]);
+        assert_eq!(*big, [7u8; 64]);
+        assert!(arena.capacity() >= 64);
+        arena.clear();
+        assert_eq!(arena.capacity(), 16);
+        let small = arena.alloc(|| 99u64);
+        assert_eq!(*small, 99);
+    }
+
+    #[test]
+    fn test_arena_clear_drops_spilled_chunks() {
+        let mut arena = Arena::new(8);
+        arena.alloc(|| 1u64);
+        arena.alloc(|| 2u64);
+        arena.alloc(|| 3u64);
+        assert_eq!(arena.capacity(), 24);
+        arena.clear();
+        assert_eq!(arena.capacity(), 8);
+    }
+
+    #[test]
+    fn test_arena_shrink_and_realloc() {
+        let mut arena = Arena::new(64);
+        let val = arena.alloc(|| 42u64);
+        assert_eq!(*val, 42);
+        // Active allocations prevent shrinking.
+        arena.shrink();
+        assert_eq!(arena.capacity(), 64);
+        assert_eq!(*val, 42);
+
+        arena.clear();
+        arena.shrink();
+        assert_eq!(arena.capacity(), 0);
+
+        // Reallocating after shrink must recreate chunks without panicking.
+        let val2 = arena.alloc(|| 123u64);
+        assert_eq!(*val2, 123);
+        assert_eq!(arena.capacity(), 64);
+    }
+
+    #[test]
+    fn test_arena_shrink_deferred_while_scope_active() {
+        let mut arena = Arena::new(64);
+        arena.begin_scope();
+        arena.shrink();
+        assert_eq!(arena.capacity(), 64);
+        arena.end_scope();
+        arena.shrink();
+        assert_eq!(arena.capacity(), 0);
     }
 }

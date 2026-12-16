@@ -47,15 +47,70 @@ use crate::{appearance, cosmic, desktop_accent, kde, omarchy, wallpaper};
 pub const DEFAULT_DARK: &str = "Irori Night";
 pub const DEFAULT_LIGHT: &str = "Irori Day";
 
-const BUNDLED: &[&str] = &[
-    include_str!("../../../assets/themes/irori.json"),
-    include_str!("../../../assets/themes/catppuccin.json"),
-    include_str!("../../../assets/themes/tokyonight.json"),
-    include_str!("../../../assets/themes/gruvbox.json"),
-    include_str!("../../../assets/themes/everforest.json"),
-    include_str!("../../../assets/themes/solarized.json"),
-    include_str!("../../../assets/themes/ayu.json"),
-];
+const BUNDLE_MAGIC: &[u8; 4] = b"IRB1";
+
+const BUNDLED_THEMES_ZST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/assets/themes.zst"));
+const BUNDLED_FONTS_ZST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/assets/fonts.zst"));
+
+/// Decompress a `crates/ui/build.rs` `IRB1` Zstandard bundle into all entries.
+pub(crate) fn unpack_zstd_bundle(compressed: &[u8]) -> Option<Vec<Vec<u8>>> {
+    let raw = zstd::stream::decode_all(compressed).ok()?;
+    let rest = raw.strip_prefix(BUNDLE_MAGIC)?;
+    let count_bytes: [u8; 4] = rest.get(..4)?.try_into().ok()?;
+    let count = u32::from_le_bytes(count_bytes) as usize;
+    let mut out = Vec::with_capacity(count);
+    let mut off = 4usize;
+    for _ in 0..count {
+        let len_bytes: [u8; 4] = rest.get(off..off.checked_add(4)?)?.try_into().ok()?;
+        off = off.checked_add(4)?;
+        let len = u32::from_le_bytes(len_bytes) as usize;
+        let end = off.checked_add(len)?;
+        out.push(rest.get(off..end)?.to_vec());
+        off = end;
+    }
+    Some(out)
+}
+
+/// Decompress a `crates/ui/build.rs` `IRB1` Zstandard bundle and copy only
+/// entry `target_idx`, dropping the transient buffer before returning.
+pub(crate) fn unpack_zstd_bundle_at(compressed: &[u8], target_idx: usize) -> Option<Vec<u8>> {
+    let raw = zstd::stream::decode_all(compressed).ok()?;
+    let rest = raw.strip_prefix(BUNDLE_MAGIC)?;
+    let count_bytes: [u8; 4] = rest.get(..4)?.try_into().ok()?;
+    let count = u32::from_le_bytes(count_bytes) as usize;
+    if target_idx >= count {
+        return None;
+    }
+    let mut off = 4usize;
+    for idx in 0..=target_idx {
+        let len_bytes: [u8; 4] = rest.get(off..off.checked_add(4)?)?.try_into().ok()?;
+        off = off.checked_add(4)?;
+        let len = u32::from_le_bytes(len_bytes) as usize;
+        let end = off.checked_add(len)?;
+        if idx == target_idx {
+            return Some(rest.get(off..end)?.to_vec());
+        }
+        off = end;
+    }
+    None
+}
+
+fn bundled_themes() -> Vec<String> {
+    let Some(entries) = unpack_zstd_bundle(BUNDLED_THEMES_ZST) else {
+        tracing::warn!("could not decompress bundled themes");
+        return Vec::new();
+    };
+    entries
+        .into_iter()
+        .filter_map(|bytes| match String::from_utf8(bytes) {
+            Ok(text) => Some(text),
+            Err(e) => {
+                tracing::warn!("bundled theme is not UTF-8: {e}");
+                None
+            }
+        })
+        .collect()
+}
 
 /// How long a desktop's theme files have to stay still before Irori reads
 /// them: a switch writes them in several steps.
@@ -73,16 +128,17 @@ pub const FONT_FAMILY: &str = "Manrope";
 /// keyboard hints, tabular figures, and logs.
 pub const MONO_FONT_FAMILY: &str = "Noto Sans Mono";
 
-/// Irori's font files, for drawing outside the window (the shareable cards).
-pub const FONTS: &[&[u8]] = &[
-    include_bytes!("../../../assets/fonts/Manrope-Regular.ttf"),
-    include_bytes!("../../../assets/fonts/Manrope-Medium.ttf"),
-    include_bytes!("../../../assets/fonts/Manrope-SemiBold.ttf"),
-    include_bytes!("../../../assets/fonts/Manrope-Bold.ttf"),
-    include_bytes!("../../../assets/fonts/Manrope-ExtraBold.ttf"),
-    include_bytes!("../../../assets/fonts/NotoSansMono-Regular.ttf"),
-    include_bytes!("../../../assets/fonts/NotoSansMono-SemiBold.ttf"),
-];
+/// Decompress Irori's bundled font files on demand (for startup registration
+/// and off-window rendering such as shareable cards).
+pub fn bundled_fonts() -> Vec<Vec<u8>> {
+    match unpack_zstd_bundle(BUNDLED_FONTS_ZST) {
+        Some(fonts) => fonts,
+        None => {
+            tracing::warn!("could not decompress bundled fonts");
+            Vec::new()
+        }
+    }
+}
 
 /// The bundled themes by family, in file order.
 #[derive(Default)]
@@ -386,20 +442,20 @@ pub fn set_zoom(zoom: Option<f32>, cx: &mut App) {
 }
 
 pub(crate) fn install(cx: &mut App) {
-    let fonts = FONTS
-        .iter()
-        .map(|f| std::borrow::Cow::Borrowed(*f))
+    let fonts = bundled_fonts()
+        .into_iter()
+        .map(std::borrow::Cow::Owned)
         .collect();
     if let Err(e) = cx.text_system().add_fonts(fonts) {
         tracing::warn!("loading Irori's fonts: {e:#}");
     }
     let mut families = Families::default();
     let registry = ThemeRegistry::global_mut(cx);
-    for json in BUNDLED {
-        if let Err(e) = registry.load_themes_from_str(json) {
+    for json in bundled_themes() {
+        if let Err(e) = registry.load_themes_from_str(&json) {
             tracing::warn!("loading bundled theme: {e:#}");
         }
-        families.0.push(family_members(json));
+        families.0.push(family_members(&json));
     }
     cx.set_global(families);
 }
@@ -756,11 +812,43 @@ pub(crate) fn reapply(cx: &mut App) {
     apply(&prefs, None, cx);
 }
 
-/// The bundled theme files.
+/// The bundled theme files, decompressed once for tests.
 #[cfg(test)]
 pub(crate) fn bundled() -> &'static [&'static str] {
-    BUNDLED
+    static TEST_THEMES: once_cell::sync::Lazy<Vec<&'static str>> =
+        once_cell::sync::Lazy::new(|| {
+            bundled_themes()
+                .into_iter()
+                .map(|s| &*Box::leak(s.into_boxed_str()))
+                .collect()
+        });
+    TEST_THEMES.as_slice()
 }
+
+#[cfg(test)]
+struct TestBundled;
+
+#[cfg(test)]
+impl IntoIterator for TestBundled {
+    type Item = &'static str;
+    type IntoIter = std::iter::Copied<std::slice::Iter<'static, &'static str>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        bundled().iter().copied()
+    }
+}
+
+#[cfg(test)]
+impl std::ops::Index<usize> for TestBundled {
+    type Output = &'static str;
+
+    fn index(&self, idx: usize) -> &Self::Output {
+        &bundled()[idx]
+    }
+}
+
+#[cfg(test)]
+const BUNDLED: TestBundled = TestBundled;
 
 /// Names and modes of the themes in one bundled file.
 fn family_members(json: &str) -> FamilyEntry {

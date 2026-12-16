@@ -52,20 +52,34 @@ pub struct Scene {
     pub surfaces: Vec<PaintSurface>,
 }
 
+const SCENE_SHRINK_THRESHOLD: usize = 4096;
+
+fn clear_or_shrink_vec<T>(vec: &mut Vec<T>) {
+    vec.clear();
+    if vec.capacity() > SCENE_SHRINK_THRESHOLD {
+        *vec = Vec::new();
+    }
+}
+
 #[expect(missing_docs)]
 impl Scene {
     pub fn clear(&mut self) {
-        self.paint_operations.clear();
-        self.primitive_bounds.clear();
-        self.layer_stack.clear();
-        self.paths.clear();
-        self.shadows.clear();
-        self.quads.clear();
-        self.underlines.clear();
-        self.monochrome_sprites.clear();
-        self.subpixel_sprites.clear();
-        self.polychrome_sprites.clear();
-        self.surfaces.clear();
+        let shrink_bounds = self.paint_operations.capacity() > SCENE_SHRINK_THRESHOLD;
+        clear_or_shrink_vec(&mut self.paint_operations);
+        if shrink_bounds {
+            self.primitive_bounds = BoundsTree::default();
+        } else {
+            self.primitive_bounds.clear();
+        }
+        clear_or_shrink_vec(&mut self.layer_stack);
+        clear_or_shrink_vec(&mut self.paths);
+        clear_or_shrink_vec(&mut self.shadows);
+        clear_or_shrink_vec(&mut self.quads);
+        clear_or_shrink_vec(&mut self.underlines);
+        clear_or_shrink_vec(&mut self.monochrome_sprites);
+        clear_or_shrink_vec(&mut self.subpixel_sprites);
+        clear_or_shrink_vec(&mut self.polychrome_sprites);
+        clear_or_shrink_vec(&mut self.surfaces);
     }
 
     pub fn len(&self) -> usize {
@@ -945,5 +959,22 @@ impl PathVertex<Pixels> {
             st_position: self.st_position,
             content_mask: self.content_mask.scale(factor),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clear_shrinks_oversized_scene_buffers() {
+        let mut scene = Scene::default();
+        scene.quads.reserve(SCENE_SHRINK_THRESHOLD + 64);
+        scene.paint_operations.reserve(SCENE_SHRINK_THRESHOLD + 64);
+        assert!(scene.quads.capacity() > SCENE_SHRINK_THRESHOLD);
+
+        scene.clear();
+        assert_eq!(scene.quads.capacity(), 0);
+        assert_eq!(scene.paint_operations.capacity(), 0);
     }
 }

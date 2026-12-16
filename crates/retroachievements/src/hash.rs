@@ -24,9 +24,9 @@ use crate::n3ds;
 /// Largest cartridge read whole; anything bigger is not a cartridge.
 pub(crate) const MAX_CART: u64 = 64 * 1024 * 1024;
 /// Largest Nintendo DS/DSi code read (rcheevos' own limit).
-const MAX_NDS_CODE: u64 = 16 * 1024 * 1024;
+pub(crate) const MAX_NDS_CODE: u64 = 16 * 1024 * 1024;
 /// Bytes of a Nintendo DS icon.
-const NDS_ICON: usize = 0xA00;
+pub(crate) const NDS_ICON: usize = 0xA00;
 /// Largest 3DO or Neo Geo CD executable hashed from a disc.
 const MAX_DISC_EXEC: usize = 64 * 1024 * 1024;
 
@@ -232,24 +232,8 @@ fn n64(path: &Path) -> Result<Vec<u8>> {
     if size(path)? > MAX_CART {
         bail!("{} is too large for a cartridge", path.display());
     }
-    let mut data =
-        std::fs::read(path).with_context(|| format!("could not read {}", path.display()))?;
-    match data.first() {
-        // .v64: 16-bit words swapped.
-        Some(0x37) => data
-            .as_chunks_mut::<2>()
-            .0
-            .iter_mut()
-            .for_each(|w| w.swap(0, 1)),
-        // .n64: 32-bit words little-endian.
-        Some(0x40) => data
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .for_each(|w| w.reverse()),
-        _ => {}
-    }
-    Ok(Md5::digest(&data).to_vec())
+    let mut f = open(path)?;
+    archive_rom::stream_n64(&mut f)
 }
 
 fn nds(path: &Path) -> Result<Vec<u8>> {
@@ -783,5 +767,33 @@ mod tests {
     fn hashes_arcade_set_names() {
         let p = Path::new("/roms/arcade/sf2.zip");
         assert_eq!(hash_file(Method::Arcade, p).unwrap(), md5_hex(b"sf2"));
+    }
+
+    #[test]
+    fn stream_nds_and_dsi_match_seekable_for_out_of_order_and_overlap() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut rom = vec![0u8; 0x3000];
+        let put = |r: &mut [u8], at: usize, v: u32| r[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        rom[0x12] = 0x02; // DSi enhanced
+        // Icon before ARM7 before ARM9 (overlapping ARM7 tail), plus ARM9i/ARM7i.
+        put(&mut rom, 0x20, 0x1080);
+        put(&mut rom, 0x2c, 0x100);
+        put(&mut rom, 0x30, 0x1000);
+        put(&mut rom, 0x3c, 0x100);
+        put(&mut rom, 0x68, 0x0400);
+        put(&mut rom, 0x1c0, 0x2000);
+        put(&mut rom, 0x1cc, 0x80);
+        put(&mut rom, 0x1d0, 0x2100);
+        put(&mut rom, 0x1dc, 0x40);
+        rom[0x0400..0x0E00].fill(0x33);
+        rom[0x1000..0x1180].fill(0x77);
+        rom[0x2000..0x2140].fill(0x55);
+        let p = write(dir.path(), "overlap.nds", &rom);
+        for (method, dsi) in [(Method::NintendoDs, false), (Method::Dsi, true)] {
+            let want = hash_file(method, &p).unwrap();
+            let mut cur = std::io::Cursor::new(&rom);
+            let got = hex(&archive_rom::stream_nds_or_dsi(&mut cur, dsi).unwrap());
+            assert_eq!(got, want);
+        }
     }
 }

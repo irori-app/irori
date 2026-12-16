@@ -135,18 +135,28 @@ impl GameEnrichment {
 }
 
 impl LibrarySnapshot {
+    /// Look up this snapshot's enrichment overlay for `game` without allocating a [`GameId`].
+    fn enrichment_of(&self, game: &GameInfo) -> Option<&GameEnrichment> {
+        if self.enrichment.is_empty() {
+            return None;
+        }
+        let runner = game.runner();
+        self.enrichment
+            .iter()
+            .find(|(r, _)| *r == runner)
+            .and_then(|(_, map)| map.get(game.app_name.as_str()))
+    }
+
     /// Store user tags for `game`, preferring this snapshot's interned overlay.
     pub fn store_tags<'a>(&'a self, game: &'a GameInfo) -> &'a [Arc<str>] {
-        self.enrichment
-            .get(&game.id())
+        self.enrichment_of(game)
             .and_then(|e| e.store_tags.as_deref())
             .unwrap_or(&game.store_tags)
     }
 
     /// Release date for `game` (`YYYY-MM-DD` or RFC 3339), including enriched facts.
     pub fn release_date<'a>(&'a self, game: &'a GameInfo) -> Option<&'a str> {
-        self.enrichment
-            .get(&game.id())
+        self.enrichment_of(game)
             .and_then(|e| e.release_date.as_deref())
             .or(game.release_date.as_deref())
     }
@@ -155,7 +165,7 @@ impl LibrarySnapshot {
     /// and falling back to any cached provider score when no aggregated rating
     /// is recorded.
     pub fn rating(&self, game: &GameInfo) -> Option<u8> {
-        let overlay = self.enrichment.get(&game.id());
+        let overlay = self.enrichment_of(game);
         let scores = overlay.and_then(|e| e.scores).unwrap_or(game.scores);
         overlay
             .and_then(|e| e.rating)
@@ -167,32 +177,28 @@ impl LibrarySnapshot {
 
     /// Provider-specific critic review scores for `game`, including enriched facts.
     pub fn scores(&self, game: &GameInfo) -> ReviewScores {
-        self.enrichment
-            .get(&game.id())
+        self.enrichment_of(game)
             .and_then(|e| e.scores)
             .unwrap_or(game.scores)
     }
 
     /// Age ratings for `game`, including enriched store-page ratings.
     pub fn age_ratings<'a>(&'a self, game: &'a GameInfo) -> &'a [AgeRating] {
-        self.enrichment
-            .get(&game.id())
+        self.enrichment_of(game)
             .and_then(|e| e.age_ratings.as_deref())
             .unwrap_or(&game.age_ratings)
     }
 
     /// Normalized game modes for `game`, including enriched facts and user overrides.
     pub fn game_modes<'a>(&'a self, game: &'a GameInfo) -> &'a [GameMode] {
-        self.enrichment
-            .get(&game.id())
+        self.enrichment_of(game)
             .and_then(|e| e.game_modes.as_deref())
             .unwrap_or(&game.game_modes)
     }
 
     /// Controller support level for `game`, including enriched store/wiki facts.
     pub fn controller_support(&self, game: &GameInfo) -> Option<ControllerSupport> {
-        self.enrichment
-            .get(&game.id())
+        self.enrichment_of(game)
             .and_then(|e| e.controller_support)
             .or(game.controller_support)
     }
@@ -202,7 +208,7 @@ impl LibrarySnapshot {
     /// overlay. Intended for single-game views (`GamePage`, `BigPicture`
     /// detail, `Shuffle` winner, `Backend::game`).
     pub fn materialize(&self, game: &Arc<GameInfo>) -> Arc<GameInfo> {
-        let Some(overlay) = self.enrichment.get(&game.id()) else {
+        let Some(overlay) = self.enrichment_of(game) else {
             return Arc::clone(game);
         };
         let mut cloned = (**game).clone();
@@ -214,6 +220,30 @@ impl LibrarySnapshot {
     pub fn enriched(&self, id: &GameId) -> Option<Arc<GameInfo>> {
         self.get(id).map(|g| self.materialize(g))
     }
+}
+
+/// Partition per-game enrichment overlays by runner so lookups borrow `app_name: &str`.
+pub(super) fn partition_enrichment(
+    enrichment: std::collections::HashMap<GameId, GameEnrichment>,
+) -> Vec<(
+    irori_core::Runner,
+    std::collections::HashMap<Arc<str>, GameEnrichment>,
+)> {
+    let mut by_runner: Vec<(
+        irori_core::Runner,
+        std::collections::HashMap<Arc<str>, GameEnrichment>,
+    )> = Vec::new();
+    for (id, overlay) in enrichment {
+        if let Some((_, map)) = by_runner.iter_mut().find(|(r, _)| *r == id.runner) {
+            map.insert(id.app_name, overlay);
+        } else {
+            by_runner.push((
+                id.runner,
+                std::collections::HashMap::from([(id.app_name, overlay)]),
+            ));
+        }
+    }
+    by_runner
 }
 
 /// Share review ratings and provider scores across grouped copies so a primary

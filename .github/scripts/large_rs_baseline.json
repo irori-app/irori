@@ -49,7 +49,6 @@
   "crates/mods/src/config_editor.rs": 926,
   "crates/msixvc/src/streaming.rs": 1069,
   "crates/msixvc/src/xvd.rs": 1275,
-  "crates/msstore/src/catalog/mod.rs": 863,
   "crates/msstore/src/ops/license.rs": 1138,
   "crates/msstore/src/tokens/accounts.rs": 946,
   "crates/reshade/src/journal.rs": 1274,

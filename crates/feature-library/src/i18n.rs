@@ -8,7 +8,7 @@ use irori_services::{LibrarySort, ScoreProvider};
 use irori_ui::i18n::{Catalogs, t, t_args};
 
 /// One key-split catalog per interface language, English first.
-pub static CATALOGS: Catalogs = irori_ui::include_locales!();
+pub static CATALOGS: Catalogs = irori_ui::i18n::WORKSPACE_CATALOGS.scoped("library.");
 
 /// Hand [`CATALOGS`] to the translation registry, once per process.
 pub(crate) fn register() {

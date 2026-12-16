@@ -60,7 +60,7 @@ fn string_or_number<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D
 
 /// Parse `fuel.json`, which is JSON5 in the wild (comments, trailing commas).
 pub fn parse(text: &str) -> serde_json::Result<Fuel> {
-    serde_json::from_str(&json5_to_json(text))
+    serde_json::from_slice(json5_to_json(text).as_bytes())
 }
 
 /// Read `<install_dir>/fuel.json`.

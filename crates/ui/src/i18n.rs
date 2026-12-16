@@ -2,13 +2,12 @@
 //!
 //! Each crate with user-facing text owns its catalogs: flat JSON objects
 //! (`"library.search.placeholder": "Search library"`) in
-//! `crates/<crate>/locales/<code>.json`, split by `build.rs` into one shared
-//! Zstandard-compressed key table (`OUT_DIR/locales/keys.zst`) and one
-//! Zstandard-compressed value table per locale (`OUT_DIR/locales/<code>.vals.zst`),
-//! embedded with [`crate::include_locales!`], and handed to [`register`] from
-//! the crate's `init`. Keys are namespaced by crate (`library.`, `game.`,
-//! `settings.`, `manage.`, `bigpicture.`, `shell.`, `ui.`), so catalogs never
-//! collide.
+//! `crates/<crate>/locales/<code>.json`. `crates/ui/build.rs` consolidates all
+//! 7 crates into one shared Zstandard-compressed key table
+//! (`OUT_DIR/locales/keys.zst`) and 19 per-locale value tables
+//! (`OUT_DIR/locales/<code>.vals.zst`), exposed via [`WORKSPACE_CATALOGS`] and
+//! scoped per crate (`library.`, `game.`, `settings.`, `manage.`, `bigpicture.`,
+//! `shell.`, `ui.`) before being handed to [`register`] from each crate's `init`.
 //!
 //! English is the source and the fallback for keys a locale lacks.
 //! Placeholders use `{name}`.
@@ -32,97 +31,94 @@ use parking_lot::RwLock;
 
 pub use catalog::{Catalogs, CompactCatalog, decode_catalog, decode_split_catalog};
 
-/// Embed a crate's build-time key-split Zstandard locale tables in
-/// [`LANGUAGES`] order.
-#[macro_export]
-macro_rules! include_locales {
-    () => {
-        $crate::i18n::Catalogs {
-            keys: Some(include_bytes!(concat!(
-                env!("OUT_DIR"),
-                "/locales/keys.zst"
-            ))),
-            locales: &[
-                (
-                    "en",
-                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/en.vals.zst")),
-                ),
-                (
-                    "cs",
-                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/cs.vals.zst")),
-                ),
-                (
-                    "de",
-                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/de.vals.zst")),
-                ),
-                (
-                    "es",
-                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/es.vals.zst")),
-                ),
-                (
-                    "fr",
-                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/fr.vals.zst")),
-                ),
-                (
-                    "it",
-                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/it.vals.zst")),
-                ),
-                (
-                    "nl",
-                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/nl.vals.zst")),
-                ),
-                (
-                    "pl",
-                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/pl.vals.zst")),
-                ),
-                (
-                    "pt",
-                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/pt.vals.zst")),
-                ),
-                (
-                    "pt_BR",
-                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/pt_BR.vals.zst")),
-                ),
-                (
-                    "ro",
-                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/ro.vals.zst")),
-                ),
-                (
-                    "sv",
-                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/sv.vals.zst")),
-                ),
-                (
-                    "tr",
-                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/tr.vals.zst")),
-                ),
-                (
-                    "ru",
-                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/ru.vals.zst")),
-                ),
-                (
-                    "uk",
-                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/uk.vals.zst")),
-                ),
-                (
-                    "ja",
-                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/ja.vals.zst")),
-                ),
-                (
-                    "ko",
-                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/ko.vals.zst")),
-                ),
-                (
-                    "zh_Hans",
-                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/zh_Hans.vals.zst")),
-                ),
-                (
-                    "zh_Hant",
-                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/zh_Hant.vals.zst")),
-                ),
-            ],
-        }
-    };
-}
+/// Consolidated workspace translation catalogs across all 7 locale-owning
+/// crates in [`LANGUAGES`] order (one shared `keys.zst` plus 19 per-locale
+/// `<code>.vals.zst` streams built by `crates/ui/build.rs`).
+pub static WORKSPACE_CATALOGS: Catalogs = Catalogs {
+    keys: Some(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/locales/keys.zst"
+    ))),
+    locales: &[
+        (
+            "en",
+            include_bytes!(concat!(env!("OUT_DIR"), "/locales/en.vals.zst")),
+        ),
+        (
+            "cs",
+            include_bytes!(concat!(env!("OUT_DIR"), "/locales/cs.vals.zst")),
+        ),
+        (
+            "de",
+            include_bytes!(concat!(env!("OUT_DIR"), "/locales/de.vals.zst")),
+        ),
+        (
+            "es",
+            include_bytes!(concat!(env!("OUT_DIR"), "/locales/es.vals.zst")),
+        ),
+        (
+            "fr",
+            include_bytes!(concat!(env!("OUT_DIR"), "/locales/fr.vals.zst")),
+        ),
+        (
+            "it",
+            include_bytes!(concat!(env!("OUT_DIR"), "/locales/it.vals.zst")),
+        ),
+        (
+            "nl",
+            include_bytes!(concat!(env!("OUT_DIR"), "/locales/nl.vals.zst")),
+        ),
+        (
+            "pl",
+            include_bytes!(concat!(env!("OUT_DIR"), "/locales/pl.vals.zst")),
+        ),
+        (
+            "pt",
+            include_bytes!(concat!(env!("OUT_DIR"), "/locales/pt.vals.zst")),
+        ),
+        (
+            "pt_BR",
+            include_bytes!(concat!(env!("OUT_DIR"), "/locales/pt_BR.vals.zst")),
+        ),
+        (
+            "ro",
+            include_bytes!(concat!(env!("OUT_DIR"), "/locales/ro.vals.zst")),
+        ),
+        (
+            "sv",
+            include_bytes!(concat!(env!("OUT_DIR"), "/locales/sv.vals.zst")),
+        ),
+        (
+            "tr",
+            include_bytes!(concat!(env!("OUT_DIR"), "/locales/tr.vals.zst")),
+        ),
+        (
+            "ru",
+            include_bytes!(concat!(env!("OUT_DIR"), "/locales/ru.vals.zst")),
+        ),
+        (
+            "uk",
+            include_bytes!(concat!(env!("OUT_DIR"), "/locales/uk.vals.zst")),
+        ),
+        (
+            "ja",
+            include_bytes!(concat!(env!("OUT_DIR"), "/locales/ja.vals.zst")),
+        ),
+        (
+            "ko",
+            include_bytes!(concat!(env!("OUT_DIR"), "/locales/ko.vals.zst")),
+        ),
+        (
+            "zh_Hans",
+            include_bytes!(concat!(env!("OUT_DIR"), "/locales/zh_Hans.vals.zst")),
+        ),
+        (
+            "zh_Hant",
+            include_bytes!(concat!(env!("OUT_DIR"), "/locales/zh_Hant.vals.zst")),
+        ),
+    ],
+    prefix: None,
+};
 
 /// A selectable interface language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -214,7 +210,7 @@ pub const LANGUAGES: &[Language] = &[
 ];
 
 /// Catalogs of this crate (`ui.` keys: statuses, progress, shared components).
-pub static CATALOGS: Catalogs = crate::include_locales!();
+pub static CATALOGS: Catalogs = WORKSPACE_CATALOGS.scoped("ui.");
 
 /// Translated label of a game status.
 pub fn status_label(kind: irori_core::StatusKind) -> SharedString {
@@ -265,8 +261,13 @@ impl State {
     }
 
     fn register(&mut self, catalogs: Catalogs) {
-        if self.sources.iter().any(|s| s.same_identity(&catalogs)) {
+        if self.sources.iter().any(|s| {
+            s.same_backing(&catalogs) && (s.prefix.is_none() || s.prefix == catalogs.prefix)
+        }) {
             return;
+        }
+        if catalogs.prefix.is_none() {
+            self.sources.retain(|s| !s.same_backing(&catalogs));
         }
         self.sources.push(catalogs);
         self.dirty_english = true;

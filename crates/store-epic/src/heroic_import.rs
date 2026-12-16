@@ -306,7 +306,7 @@ impl crate::EpicStore {
                 state
                     .installed
                     .keys()
-                    .any(|id| !state.versions.contains_key(id))
+                    .any(|id| !state.games.contains_key(id))
             };
             drop(_guard);
             self.bus.emit(Event::LibraryChanged(Runner::Legendary));

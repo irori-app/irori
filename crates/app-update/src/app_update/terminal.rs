@@ -124,6 +124,45 @@ pub fn has_terminal() -> bool {
     }
 }
 
+/// Whether this Flatpak install tracks a configured remote repository (such as
+/// Flathub) rather than a standalone `.flatpak` bundle without a remote URL.
+/// Defaults to `true` if the host `flatpak` CLI cannot be queried so Flathub
+/// installs never regress.
+pub(super) fn detect_flatpak_has_remote() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let app_id = std::env::var("FLATPAK_ID")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "app.irori.Irori".to_string());
+        let output = std::process::Command::new("flatpak-spawn")
+            .args([
+                "--host",
+                "sh",
+                "-c",
+                "origin=$(flatpak info --show-origin \"$1\" 2>/dev/null) || exit 1; printf '%s\\n---\\n' \"$origin\"; flatpak remotes --show-disabled --columns=name,url 2>/dev/null || true",
+                "sh",
+                &app_id,
+            ])
+            .output();
+        let Ok(out) = output else {
+            return true;
+        };
+        if !out.status.success() {
+            return true;
+        }
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let Some((origin, remotes)) = stdout.split_once("\n---\n") else {
+            return true;
+        };
+        super::flatpak_origin_has_remote(origin, remotes)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
+}
+
 /// Launch `command` in a detached system terminal window.
 pub fn launch_command(
     heading: &str,

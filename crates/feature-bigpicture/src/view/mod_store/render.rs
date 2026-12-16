@@ -450,104 +450,145 @@ impl BigPictureView {
         }
 
         if ms.tab == ModSourceTab::Installed {
-            let installed = ms.filtered_installed();
-            if installed.is_empty() && !ms.loading {
+            let installed_indices = ms.filtered_installed_indices();
+            if installed_indices.is_empty() && !ms.loading {
                 return self.render_empty_state(
                     IconName::Layers,
                     t("bigpicture.mods.empty_installed"),
                     c,
                 );
             }
-            let mut row_els = Vec::new();
-            for (row_idx, chunk) in installed.chunks(cols).enumerate() {
-                let mut row = h_flex().w_full().gap_3().items_stretch();
-                for (offset, entry) in chunk.iter().enumerate() {
-                    let item_ix = row_idx * cols + offset;
-                    let focused = mods_focused && ms.ix == item_ix;
-                    row = row.child(self.render_installed_card(entry, item_ix, focused, ms, c, cx));
-                }
-                if chunk.len() < cols {
-                    row = row.child(div().flex_1().w_0());
-                }
-                row_els.push(row.into_any_element());
-            }
-            return v_flex()
-                .id("bp-mod-store-list")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .track_scroll(&ms.mods_scroll)
-                .gap_3()
-                .children(row_els)
-                .into_any_element();
+            let row_count = installed_indices.len().div_ceil(cols);
+            let indices_rc = std::rc::Rc::new(installed_indices);
+            return gpui_kit::uniform_list(
+                "bp-mod-store-list",
+                row_count,
+                cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                    let Some(ms) = this.mod_store.as_ref() else {
+                        return Vec::new();
+                    };
+                    range
+                        .map(|row_idx| {
+                            let start = row_idx * cols;
+                            let end = (start + cols).min(indices_rc.len());
+                            let mut row = h_flex().w_full().pb_3().gap_3().items_stretch();
+                            for (offset, &real_ix) in indices_rc
+                                .get(start..end)
+                                .unwrap_or_default()
+                                .iter()
+                                .enumerate()
+                            {
+                                if let Some(entry) = ms.installed_items.get(real_ix) {
+                                    let item_ix = start + offset;
+                                    let focused = mods_focused && ms.ix == item_ix;
+                                    row =
+                                        row.child(this.render_installed_card(
+                                            entry, item_ix, focused, ms, c, cx,
+                                        ));
+                                }
+                            }
+                            if end - start < cols {
+                                row = row.child(div().flex_1().w_0());
+                            }
+                            row.into_any_element()
+                        })
+                        .collect()
+                }),
+            )
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .track_scroll(&ms.mods_scroll.0)
+            .into_any_element();
         }
 
         if ms.items.is_empty() && !ms.loading {
             return self.render_empty_state(IconName::Layers, t("bigpicture.mods.empty_mods"), c);
         }
 
-        let mut row_els = Vec::new();
-        for (row_idx, chunk) in ms.items.chunks(cols).enumerate() {
-            let mut row = h_flex().w_full().gap_3().items_stretch();
-            for (offset, entry) in chunk.iter().enumerate() {
-                let item_ix = row_idx * cols + offset;
-                let focused = mods_focused && ms.ix == item_ix;
-                row = row.child(self.render_catalog_card(entry, item_ix, focused, ms, c, cx));
-            }
-            if chunk.len() < cols {
-                row = row.child(div().flex_1().w_0());
-            }
-            row_els.push(row.into_any_element());
-        }
+        let grid_rows = ms.items.len().div_ceil(cols);
+        let has_load_more = ms.has_more && !ms.items.is_empty();
+        let total_rows = grid_rows + usize::from(has_load_more);
 
-        if ms.has_more && !ms.items.is_empty() {
-            let focused = mods_focused && ms.is_load_more_ix(ms.ix);
-            row_els.push(
-                h_flex()
-                    .id("bp-mods-load-more")
-                    .role(Role::Button)
-                    .w_full()
-                    .h(rems(2.8))
-                    .gap_2()
-                    .items_center()
-                    .justify_center()
-                    .rounded(rems(0.75))
-                    .border_1()
-                    .cursor_pointer()
-                    .text_sm()
-                    .font_semibold()
-                    .map(|d| {
-                        if focused {
-                            d.bg(c.primary)
-                                .border_color(c.primary)
-                                .text_color(c.primary_foreground)
-                        } else {
-                            d.bg(c.foreground.opacity(0.06))
-                                .border_color(c.foreground.opacity(0.10))
-                                .text_color(c.foreground)
-                                .hover(|s| s.bg(c.foreground.opacity(0.10)))
+        gpui_kit::uniform_list(
+            "bp-mod-store-list",
+            total_rows,
+            cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                let Some(ms) = this.mod_store.as_ref() else {
+                    return Vec::new();
+                };
+                range
+                    .map(|row_idx| {
+                        if has_load_more && row_idx == grid_rows {
+                            let focused = mods_focused && ms.is_load_more_ix(ms.ix);
+                            return div()
+                                .w_full()
+                                .pb_3()
+                                .child(
+                                    h_flex()
+                                        .id("bp-mods-load-more")
+                                        .role(Role::Button)
+                                        .w_full()
+                                        .h(rems(2.8))
+                                        .gap_2()
+                                        .items_center()
+                                        .justify_center()
+                                        .rounded(rems(0.75))
+                                        .border_1()
+                                        .cursor_pointer()
+                                        .text_sm()
+                                        .font_semibold()
+                                        .map(|d| {
+                                            if focused {
+                                                d.bg(c.primary)
+                                                    .border_color(c.primary)
+                                                    .text_color(c.primary_foreground)
+                                            } else {
+                                                d.bg(c.foreground.opacity(0.06))
+                                                    .border_color(c.foreground.opacity(0.10))
+                                                    .text_color(c.foreground)
+                                                    .hover(|s| s.bg(c.foreground.opacity(0.10)))
+                                            }
+                                        })
+                                        .when(ms.loading_more, |d| d.child(Spinner::new()))
+                                        .child(t("bigpicture.mods.load_more"))
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.emit_cue(Cue::Confirm, cx);
+                                            this.load_more_mod_store(cx);
+                                            this.focus.focus(window, cx);
+                                        })),
+                                )
+                                .into_any_element();
                         }
+                        let start = row_idx * cols;
+                        let end = (start + cols).min(ms.items.len());
+                        let mut row = h_flex().w_full().pb_3().gap_3().items_stretch();
+                        for (offset, entry) in ms
+                            .items
+                            .get(start..end)
+                            .unwrap_or_default()
+                            .iter()
+                            .enumerate()
+                        {
+                            let item_ix = start + offset;
+                            let focused = mods_focused && ms.ix == item_ix;
+                            row = row.child(
+                                this.render_catalog_card(entry, item_ix, focused, ms, c, cx),
+                            );
+                        }
+                        if end - start < cols {
+                            row = row.child(div().flex_1().w_0());
+                        }
+                        row.into_any_element()
                     })
-                    .when(ms.loading_more, |d| d.child(Spinner::new()))
-                    .child(t("bigpicture.mods.load_more"))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.emit_cue(Cue::Confirm, cx);
-                        this.load_more_mod_store(cx);
-                        this.focus.focus(window, cx);
-                    }))
-                    .into_any_element(),
-            );
-        }
-
-        v_flex()
-            .id("bp-mod-store-list")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&ms.mods_scroll)
-            .gap_3()
-            .children(row_els)
-            .into_any_element()
+                    .collect()
+            }),
+        )
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .track_scroll(&ms.mods_scroll.0)
+        .into_any_element()
     }
 
     fn render_empty_state(&self, icon: IconName, message: SharedString, c: Colors) -> AnyElement {

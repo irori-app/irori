@@ -126,6 +126,37 @@ fn parse_choice(choice: &str) -> Option<Option<u32>> {
     app_id_in(choice).map(Some)
 }
 
+/// Shared read guard over cached Steam links for batch library rebuilds.
+pub(crate) struct SteamLinksGuard<'a>(parking_lot::RwLockReadGuard<'a, Links>);
+
+impl SteamLinksGuard<'_> {
+    pub(crate) fn linked_with_key(&self, key: &str, game: &GameInfo) -> SteamLink {
+        if game.runner() == Runner::Steam {
+            return game
+                .app_name
+                .parse()
+                .map_or(SteamLink::Unknown, SteamLink::Own);
+        }
+        match self.0.chosen.get(key).and_then(|c| parse_choice(c)) {
+            Some(Some(id)) => SteamLink::Chosen(id),
+            Some(None) => SteamLink::NoneChosen,
+            None => self.found_with_key(key, game),
+        }
+    }
+
+    fn found_with_key(&self, key: &str, game: &GameInfo) -> SteamLink {
+        if let Some(id) = self.0.wiki.get(key) {
+            return SteamLink::Wiki(*id);
+        }
+        match self.0.titles.get(key) {
+            Some(found) if found.title == fold_title(&game.title).join(" ") => {
+                found.app.map_or(SteamLink::Unknown, SteamLink::Title)
+            }
+            _ => SteamLink::Unknown,
+        }
+    }
+}
+
 impl SteamLinkService {
     pub fn load() -> Self {
         Self {
@@ -133,6 +164,10 @@ impl SteamLinkService {
             busy: AtomicBool::new(false),
             endpoints: parking_lot::Mutex::new(Endpoints::default()),
         }
+    }
+
+    pub(crate) fn read(&self) -> SteamLinksGuard<'_> {
+        SteamLinksGuard(self.links.read())
     }
 
     #[cfg(test)]
@@ -157,33 +192,15 @@ impl SteamLinkService {
                 .parse()
                 .map_or(SteamLink::Unknown, SteamLink::Own);
         }
-        let chosen = self
-            .links
-            .read()
-            .chosen
-            .get(&game.id().key())
-            .and_then(|c| parse_choice(c));
-        match chosen {
-            Some(Some(id)) => SteamLink::Chosen(id),
-            Some(None) => SteamLink::NoneChosen,
-            None => self.found(game),
-        }
+        let key = game.id().key();
+        self.read().linked_with_key(&key, game)
     }
 
     /// What was found for a game of another store, whatever the user chose:
     /// the wikis' app, else the app of its exact title.
     pub fn found(&self, game: &GameInfo) -> SteamLink {
         let key = game.id().key();
-        let links = self.links.read();
-        if let Some(id) = links.wiki.get(&key) {
-            return SteamLink::Wiki(*id);
-        }
-        match links.titles.get(&key) {
-            Some(found) if found.title == fold_title(&game.title).join(" ") => {
-                found.app.map_or(SteamLink::Unknown, SteamLink::Title)
-            }
-            _ => SteamLink::Unknown,
-        }
+        self.read().found_with_key(&key, game)
     }
 
     fn change(&self, edit: impl FnOnce(&mut Links) -> bool) -> bool {

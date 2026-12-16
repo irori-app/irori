@@ -8,7 +8,7 @@ use irori_core::{InstallPlatform, StatusKind};
 use irori_ui::i18n::{Catalogs, t, t_args};
 
 /// Catalogs of this crate, one per language in `irori_ui::i18n::LANGUAGES`.
-pub static CATALOGS: Catalogs = irori_ui::include_locales!();
+pub static CATALOGS: Catalogs = irori_ui::i18n::WORKSPACE_CATALOGS.scoped("game.");
 
 static REGISTER: Once = Once::new();
 

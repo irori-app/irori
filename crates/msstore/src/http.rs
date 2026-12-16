@@ -218,7 +218,9 @@ pub(crate) async fn json_response<T: serde::de::DeserializeOwned>(
         return Err(StoreError::from_status(status));
     }
     let body = read_limited(response, limit).await?;
-    serde_json::from_slice(&body).map_err(|_| StoreError::Malformed("json"))
+    let parsed = serde_json::from_slice(&body).map_err(|_| StoreError::Malformed("json"));
+    drop(body);
+    parsed
 }
 
 /// A 12-character Store product ID (`9NBLGGH4R315`).

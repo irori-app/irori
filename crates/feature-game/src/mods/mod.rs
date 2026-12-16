@@ -306,7 +306,7 @@ impl ModsPanel {
     pub(crate) fn run_install(
         &mut self,
         busy: Busy,
-        task: Task<anyhow::Result<InstallOutcome>>,
+        task: irori_ui::BackendTask<anyhow::Result<InstallOutcome>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

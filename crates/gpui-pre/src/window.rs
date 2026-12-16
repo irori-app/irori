@@ -1120,24 +1120,35 @@ impl Frame {
     }
 
     pub(crate) fn clear(&mut self) {
+        const FRAME_SHRINK_THRESHOLD: usize = 4096;
+        fn clear_or_shrink_vec<T>(vec: &mut Vec<T>) {
+            vec.clear();
+            if vec.capacity() > FRAME_SHRINK_THRESHOLD {
+                *vec = Vec::new();
+            }
+        }
+
         self.element_states.clear();
-        self.accessed_element_states.clear();
-        self.mouse_listeners.clear();
+        if self.element_states.capacity() > FRAME_SHRINK_THRESHOLD {
+            self.element_states = FxHashMap::default();
+        }
+        clear_or_shrink_vec(&mut self.accessed_element_states);
+        clear_or_shrink_vec(&mut self.mouse_listeners);
         self.dispatch_tree.clear();
         self.scene.clear();
-        self.input_handlers.clear();
-        self.tooltip_requests.clear();
-        self.cursor_styles.clear();
-        self.hitboxes.clear();
-        self.window_control_hitboxes.clear();
-        self.deferred_draws.clear();
+        clear_or_shrink_vec(&mut self.input_handlers);
+        clear_or_shrink_vec(&mut self.tooltip_requests);
+        clear_or_shrink_vec(&mut self.cursor_styles);
+        clear_or_shrink_vec(&mut self.hitboxes);
+        clear_or_shrink_vec(&mut self.window_control_hitboxes);
+        clear_or_shrink_vec(&mut self.deferred_draws);
         self.tab_stops.clear();
         self.focus = None;
 
         #[cfg(any(test, feature = "test-support"))]
         {
             self.debug_bounds.clear();
-            self.debug_bounds_records.clear();
+            clear_or_shrink_vec(&mut self.debug_bounds_records);
         }
 
         #[cfg(any(feature = "inspector", debug_assertions))]

@@ -58,7 +58,8 @@ url.workspace = true
 uuid.workspace = true
 libc = "0.2"
 image.workspace = true
-resvg = "0.46"
+resvg = { version = "0.46", default-features = false, features = ["text", "system-fonts", "raster-images"] }
+zstd.workspace = true
 
 [dev-dependencies]
 tempfile = "3"

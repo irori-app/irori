@@ -130,7 +130,7 @@ pub fn detect_with(paths: &LauncherPaths) -> Vec<Launcher> {
 }
 
 /// Find the launchers off the UI thread using the current `launcher_paths`.
-pub fn detect_in_background(cx: &mut App) -> Task<anyhow::Result<Vec<Launcher>>> {
+pub fn detect_in_background(cx: &mut App) -> irori_ui::BackendTask<anyhow::Result<Vec<Launcher>>> {
     let paths = models(cx).settings.read(cx).app.launcher_paths.clone();
     let b = irori_ui::backend(cx);
     irori_ui::run(cx, async move {

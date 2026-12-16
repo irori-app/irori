@@ -48,9 +48,13 @@ mod tray;
 mod tray;
 mod tray_icons;
 mod tray_recent;
+#[cfg(not(target_os = "linux"))]
+use tray_recent::push_initial_tray_games;
 #[cfg(test)]
 use tray_recent::recent_games_for_tray;
-use tray_recent::{resolve_tray_entries, tray_game_specs, watch_recent_for_tray};
+use tray_recent::watch_recent_for_tray;
+#[cfg(target_os = "linux")]
+use tray_recent::{resolve_tray_entries, tray_game_specs};
 mod tray_hide;
 mod waiting;
 
@@ -822,11 +826,12 @@ fn start_tray(
                             let h = handle.clone();
                             b.spawn(async move { tray::set_icon(&h, desired, rev).await });
                         }
-                        let (recent_specs, fav_specs) = tray_game_specs(&b);
                         let replay = b.replay().is_some();
                         let h = handle.clone();
+                        let b_work = b.clone();
                         b.spawn(async move {
                             let (recent, favorites) = irori_core::task::spawn_blocking(move || {
+                                let (recent_specs, fav_specs) = tray_game_specs(&b_work);
                                 (
                                     resolve_tray_entries(recent_specs),
                                     resolve_tray_entries(fav_specs),
@@ -939,12 +944,7 @@ fn start_tray(
         && let Some(handle) = tray::start(tx.clone(), initial, dark)
     {
         app.lock().tray = Some(handle.clone());
-        let (recent_specs, fav_specs) = tray_game_specs(backend);
-        tray::set_games(
-            &handle,
-            resolve_tray_entries(recent_specs),
-            resolve_tray_entries(fav_specs),
-        );
+        push_initial_tray_games(handle, cx);
     }
 
     let settings = models(cx).settings.clone();
@@ -964,14 +964,8 @@ fn start_tray(
         if app.lock().tray.is_some() {
             tray::set_icon(next);
         } else if let Some(handle) = tray::start(tx.clone(), next, cx.theme().is_dark()) {
-            let b = irori_ui::backend(cx);
             app.lock().tray = Some(handle.clone());
-            let (recent_specs, fav_specs) = tray_game_specs(&b);
-            tray::set_games(
-                &handle,
-                resolve_tray_entries(recent_specs),
-                resolve_tray_entries(fav_specs),
-            );
+            push_initial_tray_games(handle, cx);
         }
     })
     .detach();

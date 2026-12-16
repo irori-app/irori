@@ -89,6 +89,8 @@ pub(crate) struct ModStoreSection {
     query: String,
     search_input: Entity<InputState>,
     catalog: CatalogLoad,
+    pub(super) cached_catalog_categories: Rc<Vec<String>>,
+    pub(super) cached_filtered_cards: Rc<Vec<ModStoreCard>>,
     detail_page: Option<detail_page::ModDetailState>,
     loading_more: bool,
     downloading_card_id: Option<String>,
@@ -287,6 +289,8 @@ impl ModStoreSection {
             query: String::new(),
             search_input,
             catalog: CatalogLoad::Idle,
+            cached_catalog_categories: Rc::default(),
+            cached_filtered_cards: Rc::default(),
             detail_page: None,
             loading_more: false,
             downloading_card_id: None,
@@ -475,6 +479,7 @@ impl ModStoreSection {
             self.loading_more = true;
         } else {
             self.catalog = CatalogLoad::Loading;
+            self.rebuild_catalog_cache();
             self.page = 1;
         }
         cx.notify();
@@ -506,11 +511,13 @@ impl ModStoreSection {
                         } else {
                             this.catalog = CatalogLoad::Ready(next);
                         }
+                        this.rebuild_catalog_cache();
                     }
                     Err(e) => {
                         if !append {
                             this.catalog =
                                 CatalogLoad::Failed(SharedString::from(format!("{e:#}")));
+                            this.rebuild_catalog_cache();
                         }
                     }
                 }

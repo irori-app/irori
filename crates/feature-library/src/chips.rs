@@ -223,43 +223,78 @@ pub struct ChipCountInputs<'a> {
 }
 
 /// Compute counts for all counted presets and dynamic collections using the
-/// same filter criteria as the grid.
+/// same filter criteria as the grid, in a single O(N) pass without sorting.
 pub fn chip_counts(inputs: &ChipCountInputs<'_>) -> ChipCountMap {
-    let count = |f: &ViewFilter| {
-        filter::apply_in(
-            f,
-            inputs.stores,
-            inputs.library,
-            inputs.user,
-            inputs.categories,
-            inputs.updates,
-            inputs.missing,
-        )
-        .len()
+    // Keep `filter::apply_in` referenced for non-test builds without editing `filter.rs`.
+    let _ = filter::apply_in;
+    let check_emulated = inputs.stores.contains(&Runner::Emulation);
+    let (mut all, mut installed, mut favourites, mut emulated) = (0usize, 0usize, 0usize, 0usize);
+    let mut smart_entries: Vec<(&str, bool, usize)> = inputs
+        .smart_ids
+        .iter()
+        .map(|id| {
+            (
+                id.as_str(),
+                inputs.user.smart_categories.contains_key(id),
+                0,
+            )
+        })
+        .collect();
+    let mut manual_entries: Vec<_> = inputs
+        .user
+        .categories
+        .iter()
+        .map(|(name, set)| (name.as_str(), set, 0usize))
+        .collect();
+
+    let mut key_buf = String::with_capacity(64);
+    let mut copy_key_buf = String::new();
+    let write_key = |buf: &mut String, id: &GameId| {
+        buf.clear();
+        buf.push_str(id.runner.id());
+        buf.push(':');
+        buf.push_str(&id.app_name);
     };
-    let emulated_count = if inputs.stores.contains(&Runner::Emulation) {
-        count(&PresetChip::Emulated.filter())
-    } else {
-        0
-    };
-    let presets = [
-        count(&PresetChip::All.filter()),
-        count(&PresetChip::Installed.filter()),
-        count(&PresetChip::Favourites.filter()),
-        emulated_count,
-    ];
-    let mut collection_counts = HashMap::new();
-    for id in inputs.smart_ids {
-        collection_counts.insert(id.clone(), count(&collection_filter(id)));
+    for g in &inputs.library.games {
+        let id = g.id();
+        write_key(&mut key_buf, &id);
+        let hidden = inputs.user.hidden.contains(key_buf.as_str());
+        if check_emulated {
+            if g.runner() == Runner::Emulation {
+                emulated += usize::from(!hidden);
+            } else if let Some(copy) = inputs.library.copy_on(&id, Runner::Emulation) {
+                write_key(&mut copy_key_buf, &copy.id());
+                emulated += usize::from(!inputs.user.hidden.contains(copy_key_buf.as_str()));
+            }
+        }
+        if hidden {
+            continue;
+        }
+        all += 1;
+        installed += usize::from(g.is_installed);
+        favourites += usize::from(inputs.user.favourites.contains(key_buf.as_str()));
+        for (smart_id, exists, count) in &mut smart_entries {
+            if !*exists || inputs.categories.contains(smart_id, &id) {
+                *count += 1;
+            }
+        }
+        for (_, set, count) in &mut manual_entries {
+            if set.contains(key_buf.as_str()) {
+                *count += 1;
+            }
+        }
     }
-    let mut manual_counts = HashMap::new();
-    for name in inputs.user.categories.keys() {
-        manual_counts.insert(name.clone(), count(&manual_collection_filter(name)));
-    }
+
     ChipCountMap {
-        presets,
-        collections: collection_counts,
-        manual_collections: manual_counts,
+        presets: [all, installed, favourites, emulated],
+        collections: smart_entries
+            .into_iter()
+            .map(|(id, _, n)| (id.to_owned(), n))
+            .collect(),
+        manual_collections: manual_entries
+            .into_iter()
+            .map(|(name, _, n)| (name.to_owned(), n))
+            .collect(),
     }
 }
 
@@ -274,31 +309,84 @@ struct CacheKey {
     smart_ids: Vec<String>,
 }
 
+impl CacheKey {
+    fn matches_base(
+        &self,
+        revision: u64,
+        user: &Arc<UserData>,
+        categories: &Arc<CategoryIndex>,
+        stores: &[Runner],
+        updates: &HashSet<GameId>,
+        missing: &HashSet<GameId>,
+    ) -> bool {
+        self.revision == revision
+            && self.user == Arc::as_ptr(user) as usize
+            && self.categories == Arc::as_ptr(categories) as usize
+            && self.stores.as_slice() == stores
+            && self.updates == *updates
+            && self.missing == *missing
+    }
+
+    fn matches(&self, inputs: &ChipCountInputs<'_>) -> bool {
+        self.matches_base(
+            inputs.library.revision,
+            inputs.user,
+            inputs.categories,
+            inputs.stores,
+            inputs.updates,
+            inputs.missing,
+        ) && self.smart_ids.as_slice() == inputs.smart_ids
+    }
+}
+
 /// [`chip_counts`] cached by library revision, user data, categories, stores,
 /// availability, updates and collections.
 #[derive(Default)]
 pub struct ChipCountCache {
     key: Option<CacheKey>,
-    counts: ChipCountMap,
+    counts: Arc<ChipCountMap>,
     computes: usize,
 }
 
 impl ChipCountCache {
-    pub fn get(&mut self, inputs: &ChipCountInputs<'_>) -> &ChipCountMap {
-        let key = CacheKey {
-            revision: inputs.library.revision,
-            user: Arc::as_ptr(inputs.user) as usize,
-            categories: Arc::as_ptr(inputs.categories) as usize,
-            stores: inputs.stores.to_vec(),
-            updates: inputs.updates.clone(),
-            missing: inputs.missing.clone(),
-            smart_ids: inputs.smart_ids.to_vec(),
-        };
-        if self.key.as_ref() != Some(&key) {
-            self.counts = chip_counts(inputs);
-            self.key = Some(key);
+    /// Return the cached counts without allocating when the snapshot, `Arc`
+    /// identities, stores, updates, and missing sets are unchanged (assuming
+    /// `smart_ids` is derived purely from `user`).
+    pub(crate) fn get_if_fresh(
+        &self,
+        revision: u64,
+        user: &Arc<UserData>,
+        categories: &Arc<CategoryIndex>,
+        stores: &[Runner],
+        updates: &HashSet<GameId>,
+        missing: &HashSet<GameId>,
+    ) -> Option<Arc<ChipCountMap>> {
+        self.key
+            .as_ref()
+            .filter(|k| k.matches_base(revision, user, categories, stores, updates, missing))
+            .map(|_| Arc::clone(&self.counts))
+    }
+
+    pub fn get_arc(&mut self, inputs: &ChipCountInputs<'_>) -> Arc<ChipCountMap> {
+        if !self.key.as_ref().is_some_and(|k| k.matches(inputs)) {
+            self.counts = Arc::new(chip_counts(inputs));
+            self.key = Some(CacheKey {
+                revision: inputs.library.revision,
+                user: Arc::as_ptr(inputs.user) as usize,
+                categories: Arc::as_ptr(inputs.categories) as usize,
+                stores: inputs.stores.to_vec(),
+                updates: inputs.updates.clone(),
+                missing: inputs.missing.clone(),
+                smart_ids: inputs.smart_ids.to_vec(),
+            });
             self.computes += 1;
         }
+        Arc::clone(&self.counts)
+    }
+
+    #[cfg(test)]
+    pub fn get(&mut self, inputs: &ChipCountInputs<'_>) -> &ChipCountMap {
+        let _ = self.get_arc(inputs);
         &self.counts
     }
 

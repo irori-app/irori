@@ -8,8 +8,12 @@
 //! read with [`lenient_vec`], which takes either.
 
 use std::collections::BTreeMap;
+use std::fmt;
+use std::marker::PhantomData;
 
-use serde::de::{DeserializeOwned, Deserializer, Error as _};
+use serde::de::{
+    DeserializeOwned, Deserializer, Error as _, IgnoredAny, MapAccess, SeqAccess, Visitor,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -21,24 +25,42 @@ where
     D: Deserializer<'de>,
     T: DeserializeOwned,
 {
-    let items = match Value::deserialize(deserializer)? {
-        Value::Null => Vec::new(),
-        Value::Array(items) => items,
-        Value::Object(map) => {
-            let mut entries: Vec<(String, Value)> = map.into_iter().collect();
+    struct LenientVec<T>(PhantomData<T>);
+    impl<'de, T: DeserializeOwned> Visitor<'de> for LenientVec<T> {
+        type Value = Vec<T>;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a list, null, or an object of items")
+        }
+
+        fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+            Ok(Vec::new())
+        }
+
+        fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+            Ok(Vec::new())
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let mut out = Vec::new();
+            while let Some(item) = seq.next_element::<T>()? {
+                out.push(item);
+            }
+            Ok(out)
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut entries: Vec<(String, T)> = Vec::new();
+            while let Some((k, v)) = map.next_entry::<String, T>()? {
+                entries.push((k, v));
+            }
             if entries.iter().all(|(k, _)| k.parse::<u64>().is_ok()) {
                 entries.sort_by_key(|(k, _)| k.parse::<u64>().unwrap_or(u64::MAX));
             }
-            entries.into_iter().map(|(_, v)| v).collect()
+            Ok(entries.into_iter().map(|(_, v)| v).collect())
         }
-        Value::Bool(_) => return Err(D::Error::custom("invalid type: boolean, expected a list")),
-        Value::Number(_) => return Err(D::Error::custom("invalid type: number, expected a list")),
-        Value::String(_) => return Err(D::Error::custom("invalid type: string, expected a list")),
-    };
-    items
-        .into_iter()
-        .map(|item| serde_json::from_value(item).map_err(D::Error::custom))
-        .collect()
+    }
+    deserializer.deserialize_any(LenientVec(PhantomData))
 }
 
 /// The account an API key belongs to.
@@ -397,19 +419,48 @@ pub(crate) fn lenient_summary<'de, D>(
 where
     D: Deserializer<'de>,
 {
-    match Value::deserialize(deserializer)? {
-        Value::Null => Ok(None),
-        Value::Array(items) if items.is_empty() => Ok(None),
-        Value::Object(map) if map.is_empty() => Ok(None),
-        Value::Object(map) => {
-            let summary: GameSessionSummary =
-                serde_json::from_value(Value::Object(map)).map_err(D::Error::custom)?;
-            Ok(summary.has_activity().then_some(summary))
+    struct SummaryVisitor;
+    impl<'de> Visitor<'de> for SummaryVisitor {
+        type Value = Option<GameSessionSummary>;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a game session summary object, empty array, or null")
         }
-        other => Err(D::Error::custom(format!(
-            "unexpected itch.io summary value: {other}"
-        ))),
+
+        fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            if seq.next_element::<IgnoredAny>()?.is_some() {
+                return Err(A::Error::custom(
+                    "unexpected non-empty itch.io summary array",
+                ));
+            }
+            Ok(None)
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut summary = GameSessionSummary::default();
+            let mut saw_any = false;
+            while let Some(key) = map.next_key::<String>()? {
+                saw_any = true;
+                match key.as_str() {
+                    "seconds_run" => summary.seconds_run = map.next_value()?,
+                    "last_run_at" => summary.last_run_at = map.next_value()?,
+                    _ => {
+                        map.next_value::<IgnoredAny>()?;
+                    }
+                }
+            }
+            Ok((saw_any && summary.has_activity()).then_some(summary))
+        }
     }
+    deserializer.deserialize_any(SummaryVisitor)
 }
 
 #[cfg(test)]
