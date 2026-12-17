@@ -490,6 +490,20 @@ impl StatsView {
         }
         cx.stop_propagation();
     }
+    #[cfg(test)]
+    pub(crate) fn open_game_sheet_for_test(
+        &mut self,
+        id: GameId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_game_sheet(id, window, cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn memories_mode_is_journal(&self) -> bool {
+        self.memories_mode == MemoriesMode::Journal
+    }
 }
 
 impl Render for StatsView {

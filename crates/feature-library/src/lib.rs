@@ -517,4 +517,6 @@ pub(crate) fn notify_error(
 }
 
 #[cfg(test)]
+mod pass2_ui_tests;
+#[cfg(test)]
 mod ui_tests;

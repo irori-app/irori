@@ -238,6 +238,25 @@ impl YearReviewView {
         })
         .detach();
     }
+    #[cfg(test)]
+    pub(crate) fn is_loaded(&self) -> bool {
+        self.loaded.is_some()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn story_count(&self) -> usize {
+        self.stories.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn current_index(&self) -> usize {
+        self.index
+    }
+
+    #[cfg(test)]
+    pub(crate) fn active_year(&self) -> Option<i32> {
+        self.year()
+    }
 }
 
 fn compute(

@@ -17,13 +17,13 @@ use gpui_kit::{
 use irori_ui::UiColors;
 use irori_ui::components::{CapsuleTab, EmptyState};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{ICON_CONTRAST, legible_towards};
-use irori_ui::surface::{hairline, hairline_strong};
+use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, legible_towards};
+use irori_ui::surface::{hairline, hairline_strong, surface_inset};
 
 use super::hero::{
     HERO_REM, between, big_number, capsule_tabs, centered, chip, cover_thumb, dot, flex_center,
-    game_title, glow_shadow, h_line, hero_headline, inset_row, kpi_strip, label_stack, mono_xs,
-    muted_xs, row_mid, sm, text_tip, trunc, wrap_row, xs,
+    game_title, glow_shadow, h_line, hero_headline, kpi_strip, label_stack, mono_xs, muted_xs,
+    row_mid, sm, text_tip, trunc, wrap_row, xs,
 };
 use super::journeys::{Journeys, Lane, LaneFilter, LaneSort, axis_ticks, position};
 use super::{StatsView, text};
@@ -734,23 +734,28 @@ impl StatsView {
                     .when(outcome_mono, |d| d.font_family(mono)),
             );
 
+        let lane_id = lane.id.clone();
         board_slice(cx)
             .py(rems(0.25))
             .child(
-                inset_row(
-                    ("journey-lane", n).into(),
-                    lane.id.clone(),
-                    Some(row_hover),
-                    cx,
-                )
-                .w_full()
-                .h(rems(LANE_REM - 0.5))
-                .px_3()
-                .gap_3()
-                .hover(move |s| s.bg(row_hover).border_color(border_hover))
-                .child(left_rail)
-                .child(div().flex_1().min_w_0().px_2().child(track_inner))
-                .child(right_rail),
+                surface_inset(cx)
+                    .id(("journey-lane", n))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .w_full()
+                    .h(rems(LANE_REM - 0.5))
+                    .px_3()
+                    .gap_3()
+                    .keyboard_focusable(cx)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(row_hover).border_color(border_hover))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_game_sheet(lane_id.clone(), window, cx)
+                    }))
+                    .child(left_rail)
+                    .child(div().flex_1().min_w_0().px_2().child(track_inner))
+                    .child(right_rail),
             )
             .into_any_element()
     }

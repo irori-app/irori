@@ -425,12 +425,14 @@ pub(crate) fn subscribe_enter<V: 'static>(
 
 pub(crate) fn footer_bar(left: Option<AnyElement>, right: Vec<AnyElement>, cx: &App) -> Div {
     h_flex()
+        .w_full()
+        .items_center()
         .gap_2()
         .pt_2()
         .border_t_1()
         .border_color(UiColors::of(cx).hairline)
         .justify_between()
-        .when_some(left, |r, l| r.child(l))
+        .child(left.unwrap_or_else(|| div().into_any_element()))
         .child(h_flex().gap_2().children(right))
 }
 
