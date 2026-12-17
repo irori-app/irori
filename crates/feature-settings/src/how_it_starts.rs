@@ -1,30 +1,25 @@
 //! "How it starts" (a game's Launch section): the command, wrappers and
 //! variables the next launch gets, from `Backend::how_it_starts`, which
-//! builds them as the launch does without changing anything. Secret values
-//! arrive masked. Read again when the game's settings change, and on
-//! Refresh; "Copy as command" copies the line, masked values and all.
+//! builds them as the launch does without changing anything.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
     UniformListScrollHandle, Window, div, rems, uniform_list,
 };
 use irori_core::GameId;
 use irori_services::how_it_starts::HowItStarts;
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::hairline_color;
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
-use crate::widgets::{
-    CAPSULE_RADIUS, label_with_tooltip, muted, neutral_pill_tag, semantic_pill_tag,
-};
+use crate::launch_programs::CapsuleBtnExt as _;
+use crate::widgets::{label_with_tooltip, muted};
 
 enum Load {
     Loading,
@@ -35,7 +30,6 @@ enum Load {
 pub(crate) struct HowItStartsPanel {
     id: GameId,
     load: Load,
-    /// The settings revision the preview was read at.
     revision: u64,
     cmd_expanded: bool,
     vars_expanded: bool,
@@ -48,8 +42,9 @@ impl HowItStartsPanel {
         let settings = models(cx).settings.clone();
         let sub = cx.observe_in(&settings, window, |this: &mut Self, model, window, cx| {
             let model = model.read(cx);
-            let ours = model.last_changed_game.as_ref() == Some(&this.id);
-            if model.game_revision != this.revision && ours {
+            if model.game_revision != this.revision
+                && model.last_changed_game.as_ref() == Some(&this.id)
+            {
                 this.reload(window, cx);
             }
         });
@@ -102,35 +97,31 @@ impl HowItStartsPanel {
 impl Render for HowItStartsPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let loading = matches!(self.load, Load::Loading);
-        let theme = cx.theme();
-        let mono = theme.mono_font_family.clone();
-        let muted_fg = theme.muted_foreground;
-        let primary = theme.primary;
-        let danger = theme.danger;
-        let border = hairline_color(cx);
+        let (c, mono) = (UiColors::of(cx), cx.theme().mono_font_family.clone());
         let env_count = match &self.load {
             Load::Ready(how) if !how.handed_over => how.env.len(),
             _ => 0,
         };
         let vars_expanded = self.vars_expanded;
+        let vars_icon = if vars_expanded {
+            IconName::ChevronDown
+        } else {
+            IconName::ChevronRight
+        };
         let vars_btn = (env_count > 0).then(|| {
-            Button::new("how-it-starts-vars")
-                .outline()
-                .xsmall()
-                .rounded(CAPSULE_RADIUS)
-                .icon(if vars_expanded {
-                    IconName::ChevronDown
-                } else {
-                    IconName::ChevronRight
-                })
-                .label(t_args(
+            CapsuleBtn::outline(
+                "how-it-starts-vars",
+                t_args(
                     "settings.how_it_starts.variables",
                     &[("count", &env_count.to_string())],
-                ))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.vars_expanded = !this.vars_expanded;
-                    cx.notify();
-                }))
+                ),
+            )
+            .xs()
+            .btn_icon(vars_icon)
+            .on_press(cx.listener(|this, _, _, cx| {
+                this.vars_expanded = !this.vars_expanded;
+                cx.notify();
+            }))
         });
         let header = h_flex()
             .w_full()
@@ -144,7 +135,7 @@ impl Render for HowItStartsPanel {
                     "how-it-starts-tip".into(),
                     t("settings.field.panel_how_it_starts.help"),
                 )),
-                muted_fg,
+                c.muted,
             ))
             .child(
                 h_flex()
@@ -153,26 +144,19 @@ impl Render for HowItStartsPanel {
                     .gap_1p5()
                     .children(vars_btn)
                     .child(
-                        Button::new("how-it-starts-refresh")
-                            .outline()
-                            .xsmall()
-                            .rounded(CAPSULE_RADIUS)
-                            .icon(IconName::RefreshCw)
-                            .tooltip(t("settings.how_it_starts.refresh"))
-                            .accessibility_label(t("settings.how_it_starts.refresh"))
-                            .loading(loading)
-                            .disabled(loading)
-                            .on_click(cx.listener(|this, _, window, cx| this.reload(window, cx))),
+                        CapsuleBtn::new("how-it-starts-refresh".into(), CapsuleBtnVariant::Outline)
+                            .xs()
+                            .btn_icon(IconName::RefreshCw)
+                            .tip_a11y(t("settings.how_it_starts.refresh"))
+                            .busy(loading)
+                            .on_press(cx.listener(|this, _, window, cx| this.reload(window, cx))),
                     )
                     .child(
-                        Button::new("how-it-starts-copy")
-                            .outline()
-                            .xsmall()
-                            .rounded(CAPSULE_RADIUS)
-                            .icon(IconName::Copy)
-                            .label(t("settings.how_it_starts.copy"))
-                            .disabled(!matches!(&self.load, Load::Ready(h) if !h.handed_over))
-                            .on_click(cx.listener(|this, _, window, cx| this.copy(window, cx))),
+                        CapsuleBtn::outline("how-it-starts-copy", t("settings.how_it_starts.copy"))
+                            .xs()
+                            .btn_icon(IconName::Copy)
+                            .off(!matches!(&self.load, Load::Ready(h) if !h.handed_over))
+                            .on_press(cx.listener(|this, _, window, cx| this.copy(window, cx))),
                     ),
             );
         let body = match &self.load {
@@ -182,7 +166,7 @@ impl Render for HowItStartsPanel {
             Load::Failed(e) => v_flex()
                 .gap_1()
                 .child(muted(t("settings.how_it_starts.failed"), cx).text_xs())
-                .child(div().text_xs().text_color(danger).child(e.clone()))
+                .child(div().text_xs().text_color(c.danger).child(e.clone()))
                 .into_any_element(),
             Load::Ready(how) if how.handed_over => {
                 muted(t("settings.how_it_starts.handed_over"), cx)
@@ -191,44 +175,29 @@ impl Render for HowItStartsPanel {
             }
             Load::Ready(how) => {
                 let command = irori_runtime::wrappers::shell_join(&how.command);
-                let env = how.env.clone();
-                let count = env.len();
-                let mut pills: Vec<gpui_kit::AnyElement> = Vec::new();
+                let (env, count) = (how.env.clone(), how.env.len());
+                let mut pills: Vec<AnyElement> = Vec::new();
                 if how.sandboxed {
-                    pills.push(
-                        semantic_pill_tag(
-                            if cfg!(windows) {
-                                t("settings.how_it_starts.sandboxed_windows")
-                            } else {
-                                t("settings.how_it_starts.sandboxed")
-                            },
-                            primary,
-                            cx,
-                        )
-                        .into_any_element(),
-                    );
+                    let label = if cfg!(windows) {
+                        t("settings.how_it_starts.sandboxed_windows")
+                    } else {
+                        t("settings.how_it_starts.sandboxed")
+                    };
+                    pills.push(Pill::tonal(label, PillTone::Primary).into_any_element());
                 }
-                if how.without_wine {
-                    pills.push(
-                        neutral_pill_tag(t("settings.how_it_starts.without_wine"), cx)
-                            .into_any_element(),
-                    );
+                for (on, key) in [
+                    (how.without_wine, "settings.how_it_starts.without_wine"),
+                    (how.rosetta, "settings.how_it_starts.rosetta"),
+                    (how.masked > 0, "settings.how_it_starts.masked"),
+                ] {
+                    if on {
+                        pills.push(Pill::neutral(t(key)).into_any_element());
+                    }
                 }
-                if how.rosetta {
-                    pills.push(
-                        neutral_pill_tag(t("settings.how_it_starts.rosetta"), cx)
-                            .into_any_element(),
-                    );
-                }
-                if how.masked > 0 {
-                    pills.push(
-                        neutral_pill_tag(t("settings.how_it_starts.masked"), cx).into_any_element(),
-                    );
-                }
-                let prefix_note = how.prefix.as_ref().map(|prefix| {
+                let prefix_note = how.prefix.as_ref().map(|p| {
                     t_args(
                         "settings.how_it_starts.prefix",
-                        &[("path", &prefix.display().to_string())],
+                        &[("path", &p.display().to_string())],
                     )
                 });
                 let store_note = if how.program_from_store {
@@ -237,8 +206,7 @@ impl Render for HowItStartsPanel {
                     t("settings.how_it_starts.store_note")
                 };
 
-                let env_mono = mono.clone();
-                let cmd_expanded = self.cmd_expanded;
+                let (env_mono, cmd_expanded) = (mono.clone(), self.cmd_expanded);
                 v_flex()
                     .w_full()
                     .min_w_0()
@@ -265,7 +233,7 @@ impl Render for HowItStartsPanel {
                                 .min_w_0()
                                 .pt_2()
                                 .border_t_1()
-                                .border_color(border)
+                                .border_color(c.hairline)
                                 .child(
                                     uniform_list("how-it-starts-env", count, move |range, _, _| {
                                         range
@@ -275,7 +243,7 @@ impl Render for HowItStartsPanel {
                                                     .py_0p5()
                                                     .text_xs()
                                                     .font_family(env_mono.clone())
-                                                    .text_color(muted_fg)
+                                                    .text_color(c.muted)
                                                     .whitespace_nowrap()
                                                     .truncate()
                                                     .child(format!("{k}={v}"))
@@ -300,7 +268,7 @@ impl Render for HowItStartsPanel {
                                         .truncate()
                                         .font_family(mono.clone())
                                         .text_xs()
-                                        .text_color(muted_fg)
+                                        .text_color(c.muted)
                                         .child(note),
                                 )
                             })

@@ -7,6 +7,7 @@ mod copies;
 mod devices;
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -14,8 +15,8 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _,
-    PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window,
+    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, IntoElement,
+    ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window,
 };
 use irori_core::{CopyMode, GameId, Runner, SyncMode};
 use irori_services::backup_schedule::local_time;
@@ -188,18 +189,14 @@ impl SyncPanel {
     }
 
     pub(super) fn retranslate_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let url_ph = t("settings.sync.webdav_url_placeholder");
-        self.url
-            .update(cx, |s, cx| s.set_placeholder(url_ph, window, cx));
-        let user_ph = t("settings.sync.username");
-        self.username
-            .update(cx, |s, cx| s.set_placeholder(user_ph, window, cx));
-        let pass_ph = t("settings.sync.password");
-        self.password
-            .update(cx, |s, cx| s.set_placeholder(pass_ph, window, cx));
-        let remote_ph = t("settings.sync.rclone_remote_placeholder");
-        self.remote
-            .update(cx, |s, cx| s.set_placeholder(remote_ph, window, cx));
+        for (input, ph) in [
+            (&self.url, t("settings.sync.webdav_url_placeholder")),
+            (&self.username, t("settings.sync.username")),
+            (&self.password, t("settings.sync.password")),
+            (&self.remote, t("settings.sync.rclone_remote_placeholder")),
+        ] {
+            input.update(cx, |s, cx| s.set_placeholder(ph, window, cx));
+        }
     }
 
     /// Lightweight summary for the Saves & backup tabs.
@@ -300,27 +297,44 @@ impl SyncPanel {
         self.sync_now(false, window, cx);
     }
 
-    pub(super) fn choose_rclone(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn prompt_path(
+        &mut self,
+        files: bool,
+        prompt: SharedString,
+        on_pick: impl FnOnce(&mut Self, PathBuf, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
+            files,
+            directories: !files,
             multiple: false,
-            prompt: Some(t("settings.sync.rclone_choose")),
+            prompt: Some(prompt),
         });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await
                 && let Some(p) = paths.into_iter().next()
             {
-                let _ = this.update(cx, |this, cx| {
-                    let path = p.to_string_lossy().into_owned();
-                    backend(cx)
-                        .settings
-                        .update_app(|s| s.sync.rclone_path = path);
-                    this.look_for_rclone(cx);
-                });
+                let _ = this.update_in(cx, |this, window, cx| on_pick(this, p, window, cx));
             }
         })
         .detach();
+    }
+
+    pub(super) fn choose_rclone(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.prompt_path(
+            true,
+            t("settings.sync.rclone_choose"),
+            |this, p, _, cx| {
+                let path = p.to_string_lossy().into_owned();
+                backend(cx)
+                    .settings
+                    .update_app(|s| s.sync.rclone_path = path);
+                this.look_for_rclone(cx);
+            },
+            window,
+            cx,
+        );
     }
 
     /// Re-read the status and the titles of the games it names.
@@ -334,8 +348,7 @@ impl SyncPanel {
             .filter_map(|c| {
                 let (runner, app) = c.subject.split_once(':')?;
                 let id = GameId::new(Runner::from_id(runner)?, app);
-                let title = b.game(&id).map(|g| g.title.clone())?;
-                Some((c.subject.clone(), title))
+                Some((c.subject.clone(), b.game(&id)?.title.clone()))
             })
             .collect();
         cx.notify();
@@ -387,24 +400,17 @@ impl SyncPanel {
     }
 
     pub(super) fn pick_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(t("settings.sync.choose_folder")),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = rx.await
-                && let Some(p) = paths.into_iter().next()
-            {
-                let _ = this.update_in(cx, |this, window, cx| {
-                    let folder = p.to_string_lossy().into_owned();
-                    backend(cx).settings.update_app(|s| s.sync.folder = folder);
-                    this.sync_now(false, window, cx);
-                });
-            }
-        })
-        .detach();
+        self.prompt_path(
+            false,
+            t("settings.sync.choose_folder"),
+            |this, p, window, cx| {
+                let folder = p.to_string_lossy().into_owned();
+                backend(cx).settings.update_app(|s| s.sync.folder = folder);
+                this.sync_now(false, window, cx);
+            },
+            window,
+            cx,
+        );
     }
 
     pub(super) fn save_login(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -669,6 +675,31 @@ impl SyncPanel {
             ],
         )
     }
+}
+
+pub(super) fn section_header(
+    title: SharedString,
+    tip_id: &'static str,
+    tip: SharedString,
+    action: AnyElement,
+    cx: &App,
+) -> gpui_kit::Div {
+    h_flex()
+        .w_full()
+        .pt_4()
+        .pb_1()
+        .gap_2()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .child(
+            h_flex()
+                .gap_1()
+                .items_center()
+                .child(irori_ui::style::caption(title, cx))
+                .child(info_tip_icon(tip_id, tip, cx)),
+        )
+        .child(action)
 }
 
 /// An operating system's name, as its maker writes it.

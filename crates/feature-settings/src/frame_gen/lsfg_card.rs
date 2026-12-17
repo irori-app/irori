@@ -55,7 +55,6 @@ impl FrameGenPanel {
                     cx,
                 ),
             ],
-            cx,
         );
 
         let adv_overrides = usize::from(!lsfg.fp16_acceleration)
@@ -102,7 +101,6 @@ impl FrameGenPanel {
         graphics_queue: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let muted_fg = cx.theme().muted_foreground;
         self.section_card(
             None,
             vec![
@@ -111,7 +109,7 @@ impl FrameGenPanel {
                     .px_4()
                     .py_3()
                     .text_xs()
-                    .text_color(muted_fg)
+                    .text_color(cx.theme().muted_foreground)
                     .child(t("settings.framegen.smooth_motion.desc"))
                     .into_any_element(),
                 self.toggle_row(
@@ -123,8 +121,6 @@ impl FrameGenPanel {
                     cx,
                 ),
             ],
-            cx,
         )
-        .into_any_element()
     }
 }

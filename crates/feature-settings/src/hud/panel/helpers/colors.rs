@@ -1,6 +1,10 @@
 //! Performance HUD configurable color slot metadata and accessors.
 
+use gpui_kit::SharedString;
 use irori_core::ThemeHudColors;
+use irori_ui::i18n::t;
+
+use super::chips::metric_tip;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ColorSlot {
@@ -29,50 +33,62 @@ pub(in crate::hud::panel) const COLOR_SLOTS: [ColorSlot; 10] = [
     ColorSlot::Wine,
 ];
 
+const SLUG_FALLBACK: [(&str, &str); 10] = [
+    ("background", "020202"),
+    ("text", "FFFFFF"),
+    ("gpu", "2E9762"),
+    ("cpu", "2E97CB"),
+    ("vram", "AD64C1"),
+    ("ram", "C26693"),
+    ("engine", "EB5B5B"),
+    ("frametime", "00FF00"),
+    ("battery", "FF9078"),
+    ("wine", "EB5B5B"),
+];
+
+const LABEL_TIP_KEYS: [(&str, &str); 10] = [
+    (
+        "settings.hud.color.background",
+        "settings.hud.color.tip.background",
+    ),
+    ("settings.hud.color.text", "settings.hud.color.tip.text"),
+    ("settings.hud.color.gpu", "settings.hud.color.tip.gpu"),
+    ("settings.hud.color.cpu", "settings.hud.color.tip.cpu"),
+    ("settings.hud.color.vram", "settings.hud.color.tip.vram"),
+    ("settings.hud.color.ram", "settings.hud.color.tip.ram"),
+    ("settings.hud.color.engine", "settings.hud.color.tip.engine"),
+    (
+        "settings.hud.color.frametime",
+        "settings.hud.color.tip.frametime",
+    ),
+    (
+        "settings.hud.color.battery",
+        "settings.hud.color.tip.battery",
+    ),
+    ("settings.hud.color.wine", "settings.hud.color.tip.wine"),
+];
+
 impl ColorSlot {
-    pub(in crate::hud::panel) const fn id(self) -> &'static str {
-        match self {
-            Self::Background => "hud-color-background",
-            Self::Text => "hud-color-text",
-            Self::Gpu => "hud-color-gpu",
-            Self::Cpu => "hud-color-cpu",
-            Self::Vram => "hud-color-vram",
-            Self::Ram => "hud-color-ram",
-            Self::Engine => "hud-color-engine",
-            Self::Frametime => "hud-color-frametime",
-            Self::Battery => "hud-color-battery",
-            Self::Wine => "hud-color-wine",
-        }
+    pub(in crate::hud::panel) fn dom_id(self, infix: &str) -> SharedString {
+        SharedString::from(format!(
+            "hud-color-{infix}{}",
+            SLUG_FALLBACK[self as usize].0
+        ))
     }
 
-    pub(in crate::hud::panel) const fn popover_id(self) -> &'static str {
-        match self {
-            Self::Background => "hud-color-popover-background",
-            Self::Text => "hud-color-popover-text",
-            Self::Gpu => "hud-color-popover-gpu",
-            Self::Cpu => "hud-color-popover-cpu",
-            Self::Vram => "hud-color-popover-vram",
-            Self::Ram => "hud-color-popover-ram",
-            Self::Engine => "hud-color-popover-engine",
-            Self::Frametime => "hud-color-popover-frametime",
-            Self::Battery => "hud-color-popover-battery",
-            Self::Wine => "hud-color-popover-wine",
-        }
+    pub(in crate::hud::panel) fn label(self) -> SharedString {
+        t(LABEL_TIP_KEYS[self as usize].0)
     }
 
-    pub(in crate::hud::panel) const fn trigger_id(self) -> &'static str {
-        match self {
-            Self::Background => "hud-color-trigger-background",
-            Self::Text => "hud-color-trigger-text",
-            Self::Gpu => "hud-color-trigger-gpu",
-            Self::Cpu => "hud-color-trigger-cpu",
-            Self::Vram => "hud-color-trigger-vram",
-            Self::Ram => "hud-color-trigger-ram",
-            Self::Engine => "hud-color-trigger-engine",
-            Self::Frametime => "hud-color-trigger-frametime",
-            Self::Battery => "hud-color-trigger-battery",
-            Self::Wine => "hud-color-trigger-wine",
-        }
+    pub(in crate::hud::panel) fn tip(self) -> SharedString {
+        metric_tip(
+            LABEL_TIP_KEYS[self as usize].1,
+            "settings.hud.color.pick_tooltip",
+        )
+    }
+
+    pub(crate) const fn fallback(self) -> &'static str {
+        SLUG_FALLBACK[self as usize].1
     }
 
     pub(in crate::hud::panel) fn get(self, c: &ThemeHudColors) -> &str {
@@ -91,32 +107,17 @@ impl ColorSlot {
     }
 
     pub(in crate::hud::panel) fn set(self, c: &mut ThemeHudColors, value: String) {
-        match self {
-            Self::Background => c.background_color = value,
-            Self::Text => c.text_color = value,
-            Self::Gpu => c.gpu_color = value,
-            Self::Cpu => c.cpu_color = value,
-            Self::Vram => c.vram_color = value,
-            Self::Ram => c.ram_color = value,
-            Self::Engine => c.engine_color = value,
-            Self::Frametime => c.frametime_color = value,
-            Self::Battery => c.battery_color = value,
-            Self::Wine => c.accent_color = value,
-        }
-    }
-
-    pub(crate) fn fallback(self) -> &'static str {
-        match self {
-            Self::Background => "020202",
-            Self::Text => "FFFFFF",
-            Self::Gpu => "2E9762",
-            Self::Cpu => "2E97CB",
-            Self::Vram => "AD64C1",
-            Self::Ram => "C26693",
-            Self::Engine => "EB5B5B",
-            Self::Frametime => "00FF00",
-            Self::Battery => "FF9078",
-            Self::Wine => "EB5B5B",
-        }
+        *match self {
+            Self::Background => &mut c.background_color,
+            Self::Text => &mut c.text_color,
+            Self::Gpu => &mut c.gpu_color,
+            Self::Cpu => &mut c.cpu_color,
+            Self::Vram => &mut c.vram_color,
+            Self::Ram => &mut c.ram_color,
+            Self::Engine => &mut c.engine_color,
+            Self::Frametime => &mut c.frametime_color,
+            Self::Battery => &mut c.battery_color,
+            Self::Wine => &mut c.accent_color,
+        } = value;
     }
 }

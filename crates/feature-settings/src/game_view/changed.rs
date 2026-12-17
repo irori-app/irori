@@ -26,6 +26,34 @@ struct PanelOverrideInfo {
     target: Option<(GameSection, Option<&'static str>)>,
 }
 
+fn on_off(on: bool) -> SharedString {
+    t(if on {
+        "settings.common.on"
+    } else {
+        "settings.framegen.method.none"
+    })
+}
+
+fn or_default(s: &str) -> SharedString {
+    if s.trim().is_empty() {
+        t("settings.preview.default")
+    } else {
+        s.to_string().into()
+    }
+}
+
+fn info(
+    label: SharedString,
+    summary: SharedString,
+    target: Option<GameSection>,
+) -> PanelOverrideInfo {
+    PanelOverrideInfo {
+        label,
+        summary,
+        target: target.map(|s| (s, None)),
+    }
+}
+
 fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
     match key {
         "iroriLsfg" => {
@@ -45,11 +73,11 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
                 }
                 None => t("settings.framegen.method.none"),
             };
-            PanelOverrideInfo {
-                label: t("settings.framegen.title"),
+            info(
+                t("settings.framegen.title"),
                 summary,
-                target: Some((GameSection::FrameGen, None)),
-            }
+                Some(GameSection::FrameGen),
+            )
         }
         "iroriAfmf" => {
             let a = &settings.afmf;
@@ -73,48 +101,37 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
                     parts.join(", ").into()
                 }
             };
-            PanelOverrideInfo {
-                label: SharedString::new_static("AFMF (afmf-linux)"),
+            info(
+                SharedString::new_static("AFMF (afmf-linux)"),
                 summary,
-                target: Some((GameSection::FrameGen, None)),
-            }
+                Some(GameSection::FrameGen),
+            )
         }
-        "iroriSmoothMotion" => PanelOverrideInfo {
-            label: SharedString::new_static("NVIDIA Smooth Motion"),
-            summary: if settings.smooth_motion {
-                t("settings.common.on")
-            } else {
-                t("settings.framegen.method.none")
-            },
-            target: Some((GameSection::FrameGen, None)),
-        },
-        "iroriSmoothMotionGraphicsQueue" => PanelOverrideInfo {
-            label: t("settings.framegen.smooth_motion.graphics_queue"),
-            summary: if settings.smooth_motion_graphics_queue {
-                t("settings.common.on")
-            } else {
-                t("settings.framegen.method.none")
-            },
-            target: Some((GameSection::FrameGen, None)),
-        },
+        "iroriSmoothMotion" => info(
+            SharedString::new_static("NVIDIA Smooth Motion"),
+            on_off(settings.smooth_motion),
+            Some(GameSection::FrameGen),
+        ),
+        "iroriSmoothMotionGraphicsQueue" => info(
+            t("settings.framegen.smooth_motion.graphics_queue"),
+            on_off(settings.smooth_motion_graphics_queue),
+            Some(GameSection::FrameGen),
+        ),
         "iroriVkBasalt" => {
             let v = &settings.vkbasalt;
             let summary: SharedString = if !v.enabled {
                 t("settings.framegen.method.none")
             } else {
-                let mut parts: Vec<String> = Vec::new();
-                if v.cas > 0 {
-                    parts.push(format!("CAS {}%", v.cas));
-                }
-                if v.fxaa > 0 {
-                    parts.push(format!("FXAA {}%", v.fxaa));
-                }
-                if v.smaa > 0 {
-                    parts.push(format!("SMAA {}%", v.smaa));
-                }
-                if v.dls > 0 {
-                    parts.push(format!("DLS {}%", v.dls));
-                }
+                let mut parts: Vec<String> = [
+                    ("CAS", v.cas),
+                    ("FXAA", v.fxaa),
+                    ("SMAA", v.smaa),
+                    ("DLS", v.dls),
+                ]
+                .into_iter()
+                .filter(|(_, pct)| *pct > 0)
+                .map(|(name, pct)| format!("{name} {pct}%"))
+                .collect();
                 match v.effects.len() {
                     0 => {}
                     1 => parts.push(
@@ -135,11 +152,11 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
                     parts.join(", ").into()
                 }
             };
-            PanelOverrideInfo {
-                label: SharedString::new_static("vkBasalt"),
+            info(
+                SharedString::new_static("vkBasalt"),
                 summary,
-                target: Some((GameSection::ShadersHdr, None)),
-            }
+                Some(GameSection::ShadersHdr),
+            )
         }
         "iroriGameHud" => {
             let summary = match settings.game_hud.mode {
@@ -147,11 +164,11 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
                 GameHudMode::Disabled => t("settings.hud.mode.disabled"),
                 GameHudMode::Custom => t("settings.hud.mode.custom"),
             };
-            PanelOverrideInfo {
-                label: t("settings.page.performance_hud"),
+            info(
+                t("settings.page.performance_hud"),
                 summary,
-                target: Some((GameSection::PerformanceHud, None)),
-            }
+                Some(GameSection::PerformanceHud),
+            )
         }
         "iroriOptiscaler" => {
             let o = &settings.optiscaler;
@@ -184,83 +201,56 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
             } else {
                 parts.join(", ").into()
             };
-            PanelOverrideInfo {
-                label: SharedString::new_static("OptiScaler"),
+            info(
+                SharedString::new_static("OptiScaler"),
                 summary,
-                target: Some((GameSection::OptiScaler, None)),
-            }
+                Some(GameSection::OptiScaler),
+            )
         }
-        "iroriReplay" => PanelOverrideInfo {
-            label: t("settings.game.section.clips"),
-            summary: if settings.replay.enabled {
-                t("settings.common.on")
-            } else {
-                t("settings.framegen.method.none")
+        "iroriReplay" => info(
+            t("settings.game.section.clips"),
+            on_off(settings.replay.enabled),
+            Some(GameSection::Replay),
+        ),
+        "iroriEngine" => info(
+            t("settings.game.changed.emulator"),
+            or_default(&settings.engine),
+            None,
+        ),
+        "iroriEngineVersion" => info(
+            t("settings.game.changed.emulator_version"),
+            or_default(&settings.engine_version),
+            None,
+        ),
+        "iroriEngineOptions" => info(
+            t("settings.game.changed.emulator_options"),
+            match settings.engine_options.len() {
+                0 => t("settings.preview.default"),
+                1 => t("settings.game.overridden_one"),
+                n => t_args(
+                    "settings.game.overridden_other",
+                    &[("count", &n.to_string())],
+                ),
             },
-            target: Some((GameSection::Replay, None)),
-        },
-        "iroriEngine" => PanelOverrideInfo {
-            label: t("settings.game.changed.emulator"),
-            summary: if settings.engine.trim().is_empty() {
-                t("settings.preview.default")
-            } else {
-                settings.engine.clone().into()
-            },
-            target: None,
-        },
-        "iroriEngineVersion" => PanelOverrideInfo {
-            label: t("settings.game.changed.emulator_version"),
-            summary: if settings.engine_version.trim().is_empty() {
-                t("settings.preview.default")
-            } else {
-                settings.engine_version.clone().into()
-            },
-            target: None,
-        },
-        "iroriEngineOptions" => {
-            let count = settings.engine_options.len();
-            PanelOverrideInfo {
-                label: t("settings.game.changed.emulator_options"),
-                summary: match count {
-                    0 => t("settings.preview.default"),
-                    1 => t("settings.game.overridden_one"),
-                    n => t_args(
-                        "settings.game.overridden_other",
-                        &[("count", &n.to_string())],
-                    ),
-                },
-                target: None,
-            }
-        }
-        "iroriEngineOwnSettings" => PanelOverrideInfo {
-            label: t("settings.game.changed.emulator_own_settings"),
-            summary: if settings.engine_own_settings {
-                t("settings.common.on")
-            } else {
-                t("settings.framegen.method.none")
-            },
-            target: None,
-        },
-        "iroriExoUseNativeScript" => PanelOverrideInfo {
-            label: t("settings.game.changed.exo_native_script"),
-            summary: if settings.exo_use_native_script {
-                t("settings.common.on")
-            } else {
-                t("settings.framegen.method.none")
-            },
-            target: None,
-        },
+            None,
+        ),
+        "iroriEngineOwnSettings" => info(
+            t("settings.game.changed.emulator_own_settings"),
+            on_off(settings.engine_own_settings),
+            None,
+        ),
+        "iroriExoUseNativeScript" => info(
+            t("settings.game.changed.exo_native_script"),
+            on_off(settings.exo_use_native_script),
+            None,
+        ),
         other => {
             let label = crate::registry::FIELDS
                 .iter()
                 .find(|f| f.override_key() == other || f.path == other)
                 .map(|f| f.label_text())
                 .unwrap_or_else(|| SharedString::from(other.to_string()));
-            PanelOverrideInfo {
-                label,
-                summary: t("settings.game.changed.custom_panel"),
-                target: None,
-            }
+            info(label, t("settings.game.changed.custom_panel"), None)
         }
     }
 }

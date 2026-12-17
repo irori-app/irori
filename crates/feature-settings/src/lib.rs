@@ -105,3 +105,6 @@ pub(crate) fn lock_test_settings() -> std::sync::MutexGuard<'static, ()> {
 
 #[cfg(test)]
 mod ui_tests;
+
+#[cfg(test)]
+mod pass2_ui_tests;

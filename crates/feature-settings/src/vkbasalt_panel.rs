@@ -8,21 +8,21 @@ mod render_fx;
 
 use std::sync::Arc;
 
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::{
-    AppContext as _, Context, Entity, SharedString, Subscription, UniformListScrollHandle, Window,
+    App, AppContext as _, Context, Entity, SharedString, Subscription, UniformListScrollHandle,
+    Window,
 };
 use irori_core::process::CancellationToken;
 use irori_core::{GameId, VkBasaltSettings};
 use irori_reshade::shader_packs::ShaderPackId;
 use irori_services::vkbasalt::VkBasaltStatus;
 use irori_ui::backend;
-use irori_ui::i18n::{t, t_args};
+use irori_ui::i18n::t;
 
 use crate::form::ChoiceItem;
+use crate::graphics_mods::{notify_pack_op, spawn_task};
 
 /// Common X11 keysyms accepted by `vkBasalt.conf` (`toggleKey`).
 pub(super) const VKB_TOGGLE_KEYS: &[&str] = &[
@@ -52,6 +52,15 @@ pub(crate) struct VkBasaltPanel {
     _subs: Vec<Subscription>,
 }
 
+fn effective_toggle_key(id: &GameId, cx: &App) -> String {
+    let cur = backend(cx).settings.game(id).vkbasalt.toggle_key;
+    if cur.trim().is_empty() {
+        "Home".to_string()
+    } else {
+        cur
+    }
+}
+
 fn toggle_key_items(current: &str) -> Vec<ChoiceItem> {
     let mut keys: Vec<String> = VKB_TOGGLE_KEYS.iter().map(|s| (*s).to_string()).collect();
     let trimmed = current.trim();
@@ -68,14 +77,7 @@ impl VkBasaltPanel {
         let search = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t("settings.postfx.vkbasalt.search_fx"))
         });
-        let initial_key = {
-            let k = backend(cx).settings.game(&id).vkbasalt.toggle_key;
-            if k.trim().is_empty() {
-                "Home".to_string()
-            } else {
-                k
-            }
-        };
+        let initial_key = effective_toggle_key(&id, cx);
         let key_items = toggle_key_items(&initial_key);
         let toggle_key_select = cx.new(|cx| {
             let mut sel = SelectState::new(key_items, None, window, cx);
@@ -94,14 +96,12 @@ impl VkBasaltPanel {
             &toggle_key_select,
             window,
             |this, _, ev: &SelectEvent<Vec<ChoiceItem>>, _, cx| {
-                if this.syncing_key {
-                    return;
+                if !this.syncing_key
+                    && let SelectEvent::Confirm(Some(key)) = ev
+                {
+                    let next = key.to_string();
+                    this.update_settings(cx, |s| s.toggle_key = next);
                 }
-                let SelectEvent::Confirm(Some(key)) = ev else {
-                    return;
-                };
-                let next = key.to_string();
-                this.update_settings(cx, |s| s.toggle_key = next);
             },
         );
         Self {
@@ -139,12 +139,7 @@ impl VkBasaltPanel {
     }
 
     pub(super) fn sync_toggle_key_select(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let cur = backend(cx).settings.game(&self.id).vkbasalt.toggle_key;
-        let effective = if cur.trim().is_empty() {
-            "Home".to_string()
-        } else {
-            cur
-        };
+        let effective = effective_toggle_key(&self.id, cx);
         let items = toggle_key_items(&effective);
         self.syncing_key = true;
         self.toggle_key_select.update(cx, |sel, cx| {
@@ -157,17 +152,18 @@ impl VkBasaltPanel {
     pub(super) fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.loading = true;
         let b = backend(cx);
-        let task = irori_ui::run(cx, async move { Ok(b.vkbasalt_status().await) });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(status) = task.await else { return };
-            this.update_in(cx, |this, _, cx| {
-                this.loading = false;
-                this.status = Some(status);
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+        spawn_task(
+            window,
+            cx,
+            async move { Ok(b.vkbasalt_status().await) },
+            |this, res, _, cx| {
+                if let Ok(status) = res {
+                    this.loading = false;
+                    this.status = Some(status);
+                    cx.notify();
+                }
+            },
+        );
         cx.notify();
     }
 
@@ -181,8 +177,7 @@ impl VkBasaltPanel {
         edit(&mut cur);
         b.settings
             .set_game_value(&self.id, "iroriVkBasalt", serde_json::to_value(&cur).ok());
-        let gid = self.id.clone();
-        let b2 = b.clone();
+        let (gid, b2) = (self.id.clone(), b.clone());
         b.spawn(async move {
             let _ = b2.sync_vkbasalt_config(Some(&gid), cur).await;
         });
@@ -198,83 +193,34 @@ impl VkBasaltPanel {
     pub(super) fn move_effect(&mut self, name: &str, delta: isize, cx: &mut Context<Self>) {
         let target = name.to_string();
         self.update_settings(cx, |s| {
-            let Some(idx) = s.effects.iter().position(|e| e == &target) else {
-                return;
-            };
-            let next = idx as isize + delta;
-            if next >= 0 && (next as usize) < s.effects.len() {
-                s.effects.swap(idx, next as usize);
+            if let Some(idx) = s.effects.iter().position(|e| e == &target) {
+                let next = idx as isize + delta;
+                if next >= 0 && (next as usize) < s.effects.len() {
+                    s.effects.swap(idx, next as usize);
+                }
             }
         });
     }
 
     pub(super) fn open_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let b = backend(cx);
-        let cur = b.settings.game(&self.id).vkbasalt;
-        let gid = self.id.clone();
-        let task = irori_ui::run(
+        let (cur, gid) = (b.settings.game(&self.id).vkbasalt, self.id.clone());
+        spawn_task(
+            window,
             cx,
             async move { b.sync_vkbasalt_config(Some(&gid), cur).await },
-        );
-        cx.spawn_in(window, async move |_, cx| {
-            if let Ok(path) = task.await {
-                let _ = cx.update(|_, cx| cx.open_with_system(&path));
-            }
-        })
-        .detach();
-    }
-
-    pub(super) fn install_pack(
-        &mut self,
-        pack: ShaderPackId,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.installing_pack.is_some() {
-            return;
-        }
-        self.installing_pack = Some(pack);
-        let b = backend(cx);
-        let progress: irori_core::install::ProgressSink = Arc::new(|_| {});
-        let cancel = CancellationToken::new();
-        let task = irori_ui::run(cx, async move {
-            b.install_vkbasalt_shader_pack(pack, progress, cancel).await
-        });
-        let pack_name = pack.spec().name;
-        cx.spawn_in(window, async move |this, cx| {
-            let res = task.await;
-            this.update_in(cx, |this, window, cx| {
-                this.installing_pack = None;
-                match res {
-                    Ok(files) => {
-                        window.push_notification(
-                            Notification::success(t_args(
-                                "settings.postfx.pack.installed_notice",
-                                &[("name", pack_name), ("count", &files.to_string())],
-                            )),
-                            cx,
-                        );
-                        this.reload(window, cx);
-                    }
-                    Err(e) => {
-                        window.push_notification(
-                            Notification::error(format!("{e:#}"))
-                                .title(t("settings.postfx.pack.install_failed")),
-                            cx,
-                        );
-                    }
+            |_, res, _, cx| {
+                if let Ok(path) = res {
+                    cx.open_with_system(&path);
                 }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
+            },
+        );
     }
 
-    pub(super) fn uninstall_pack(
+    pub(super) fn run_pack_op(
         &mut self,
         pack: ShaderPackId,
+        install: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -282,40 +228,26 @@ impl VkBasaltPanel {
             return;
         }
         self.installing_pack = Some(pack);
-        let b = backend(cx);
-        let task = irori_ui::run(
+        let (b, pack_name) = (backend(cx), pack.spec().name);
+        spawn_task(
+            window,
             cx,
-            async move { b.uninstall_vkbasalt_shader_pack(pack).await },
-        );
-        let pack_name = pack.spec().name;
-        cx.spawn_in(window, async move |this, cx| {
-            let res = task.await;
-            this.update_in(cx, |this, window, cx| {
+            async move {
+                if install {
+                    b.install_vkbasalt_shader_pack(pack, Arc::new(|_| {}), CancellationToken::new())
+                        .await
+                } else {
+                    b.uninstall_vkbasalt_shader_pack(pack).await
+                }
+            },
+            move |this, res, window, cx| {
                 this.installing_pack = None;
-                match res {
-                    Ok(files) => {
-                        window.push_notification(
-                            Notification::success(t_args(
-                                "settings.postfx.pack.uninstalled_notice",
-                                &[("name", pack_name), ("count", &files.to_string())],
-                            )),
-                            cx,
-                        );
-                        this.reload(window, cx);
-                    }
-                    Err(e) => {
-                        window.push_notification(
-                            Notification::error(format!("{e:#}"))
-                                .title(t("settings.postfx.pack.uninstall_failed")),
-                            cx,
-                        );
-                    }
+                if notify_pack_op(install, pack_name, res, window, cx) {
+                    this.reload(window, cx);
                 }
                 cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+            },
+        );
         cx.notify();
     }
 }

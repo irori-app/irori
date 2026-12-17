@@ -1,129 +1,37 @@
-//! Storage view palette, badges, sorting, cleanup selection state, and labels.
+//! Storage view sorting, cleanup selection state, and localized labels.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
-use gpui_kit::{
-    AnyElement, App, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _, div,
-};
+use gpui_kit::component::{ActiveTheme as _, v_flex};
+use gpui_kit::{App, Hsla, SharedString, Styled as _};
 use irori_core::util::format_bytes;
 use irori_services::storage::{
     Cleanup, CleanupItem, CleanupKind, GameSize, Holding, ItemNote, StorageReport,
 };
+use irori_ui::UiColors;
+use irori_ui::components::PillTone;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{TEXT_CONTRAST, legible};
-use irori_ui::surface::hairline_color;
 
 use super::{CLUSTER_MIN_SHARE, TREEMAP_TILES};
 
 /// Allowed choices (in MB) for `AppSettings::art_cache_limit`.
 pub(super) const ART_CACHE_LIMIT_OPTIONS: [u32; 6] = [0, 512, 1024, 2048, 5120, 10240];
 
-#[derive(Clone, Copy)]
-pub(super) struct Palette {
-    pub(super) bg: Hsla,
-    pub(super) secondary: Hsla,
-    pub(super) border: Hsla,
-    pub(super) fg: Hsla,
-    pub(super) muted_fg: Hsla,
-    pub(super) track: Hsla,
-    pub(super) primary: Hsla,
-    pub(super) primary_fg: Hsla,
-    pub(super) success: Hsla,
-    pub(super) success_fg: Hsla,
-    pub(super) info: Hsla,
-    pub(super) info_fg: Hsla,
-    pub(super) warning: Hsla,
-    pub(super) warning_fg: Hsla,
-    pub(super) danger: Hsla,
-    pub(super) radius: gpui_kit::Pixels,
-    pub(super) radius_lg: gpui_kit::Pixels,
-    pub(super) charts: [Hsla; 5],
+pub(super) fn chart_colors(cx: &App) -> [Hsla; 5] {
+    let th = cx.theme();
+    [th.chart_1, th.chart_2, th.chart_3, th.chart_4, th.chart_5]
 }
 
-impl Palette {
-    pub(super) fn of(cx: &App) -> Self {
-        let th = cx.theme();
-        let bg = th.background;
-        let sec = th.secondary;
-        Self {
-            bg,
-            secondary: sec,
-            border: hairline_color(cx),
-            fg: th.foreground,
-            muted_fg: th.muted_foreground,
-            track: th.muted,
-            primary: th.primary,
-            primary_fg: legible(th.primary, &[sec, bg], TEXT_CONTRAST, cx),
-            success: th.success,
-            success_fg: legible(th.success, &[sec, bg], TEXT_CONTRAST, cx),
-            info: th.info,
-            info_fg: legible(th.info, &[sec, bg], TEXT_CONTRAST, cx),
-            warning: th.warning,
-            warning_fg: legible(th.warning, &[sec, bg], TEXT_CONTRAST, cx),
-            danger: th.danger,
-            radius: th.radius,
-            radius_lg: th.radius_lg,
-            charts: [th.chart_1, th.chart_2, th.chart_3, th.chart_4, th.chart_5],
-        }
-    }
-
-    pub(super) fn tone(self, tone: PillTone) -> (Hsla, Hsla, Hsla) {
-        match tone {
-            PillTone::Success => (
-                self.success_fg,
-                self.success.opacity(0.12),
-                self.success.opacity(0.28),
-            ),
-            PillTone::Info => (
-                self.info_fg,
-                self.info.opacity(0.12),
-                self.info.opacity(0.28),
-            ),
-            PillTone::Warning => (
-                self.warning_fg,
-                self.warning.opacity(0.13),
-                self.warning.opacity(0.32),
-            ),
-            PillTone::Muted => (self.muted_fg, self.track.opacity(0.55), self.border),
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum PillTone {
-    Success,
-    Info,
-    Warning,
-    Muted,
-}
-
-pub(super) fn pill_badge(label: SharedString, tone: PillTone, p: Palette) -> gpui_kit::Div {
-    let (fg, bg, border) = p.tone(tone);
-    h_flex()
-        .flex_shrink_0()
-        .items_center()
-        .px_2()
-        .py_0p5()
-        .rounded_full()
-        .bg(bg)
-        .border_1()
-        .border_color(border)
-        .text_xs()
-        .font_medium()
-        .text_color(fg)
-        .child(label)
-}
-
-pub(super) fn card_box(p: Palette) -> gpui_kit::Div {
+pub(super) fn card_box(cx: &App) -> gpui_kit::Div {
+    let c = UiColors::of(cx);
     v_flex()
         .w_full()
-        .rounded(p.radius_lg)
-        .bg(p.secondary)
+        .rounded(cx.theme().radius_lg)
+        .bg(c.secondary)
         .border_1()
-        .border_color(p.border)
+        .border_color(c.hairline)
         .overflow_hidden()
 }
 
@@ -135,10 +43,7 @@ pub(super) fn is_check_saves(kind: CleanupKind) -> bool {
     )
 }
 
-/// Whether an item is chosen until the user says otherwise. A prefix or a
-/// folder can hold saves or the user's own files, and a shader cache costs
-/// stutter while it is compiled again, so those are picked by hand; the rest
-/// is made again or downloaded again.
+/// Whether an item is chosen until the user says otherwise.
 pub(super) fn chosen_by_default(kind: CleanupKind) -> bool {
     matches!(
         kind,
@@ -152,12 +57,9 @@ pub(super) fn chosen_by_default(kind: CleanupKind) -> bool {
 /// How the game list is ordered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum GameSort {
-    /// Largest first.
     #[default]
     Size,
-    /// Played longest ago first, never played before all.
     LastPlayed,
-    /// Alphabetical by title.
     Name,
 }
 
@@ -183,7 +85,6 @@ pub(super) fn sort_games_by<T>(items: &mut [T], sort: GameSort, game: impl Fn(&T
     }
 }
 
-/// Every disk's games in `sort` order.
 #[cfg(test)]
 pub(crate) fn sorted_games(report: &StorageReport, sort: GameSort) -> Vec<GameSize> {
     let mut games: Vec<GameSize> = report
@@ -252,14 +153,10 @@ pub(super) fn played_label(days: Option<i64>) -> SharedString {
 #[derive(Debug, Default)]
 pub(crate) struct Selection {
     chosen: HashMap<CleanupKind, HashSet<PathBuf>>,
-    /// Items offered before, so a rescan doesn't choose again what the user
-    /// left out.
     seen: HashSet<PathBuf>,
 }
 
 impl Selection {
-    /// Follow a new report: forget items it no longer offers, and choose new
-    /// ones as [`chosen_by_default`] says.
     pub(crate) fn sync(&mut self, report: &StorageReport) {
         for cleanup in &report.cleanups {
             let chosen = self.chosen.entry(cleanup.kind).or_default();
@@ -291,7 +188,6 @@ impl Selection {
         }
     }
 
-    /// The chosen items of `cleanup`, in its order.
     pub(crate) fn items<'a>(&self, cleanup: &'a Cleanup) -> Vec<&'a CleanupItem> {
         cleanup
             .items
@@ -305,122 +201,131 @@ impl Selection {
     }
 }
 
-pub(super) fn kind_id(kind: CleanupKind) -> &'static str {
-    match kind {
-        CleanupKind::DownloadLeftovers => "download_leftovers",
-        CleanupKind::OrphanPrefixes => "orphan_prefixes",
-        CleanupKind::SteamLeftovers => "steam_leftovers",
-        CleanupKind::StrayFolders => "stray_folders",
-        CleanupKind::UnusedWineBuilds => "unused_wine_builds",
-        CleanupKind::ShaderCaches => "shader_caches",
-        CleanupKind::ArtCache => "art_cache",
-        CleanupKind::Logs => "logs",
-    }
+pub(super) struct KindMeta {
+    pub(super) id: &'static str,
+    pub(super) priority: u8,
+    pub(super) icon: IconName,
+    pub(super) title: SharedString,
+    pub(super) description: SharedString,
+    pub(super) confirm_title: SharedString,
+    pub(super) confirm_description: SharedString,
+    pub(super) warning: Option<SharedString>,
+    pub(super) safety: (SharedString, PillTone),
 }
 
-pub(super) fn kind_title(kind: CleanupKind) -> SharedString {
+pub(super) fn kind_meta(kind: CleanupKind) -> KindMeta {
+    let safe = || (t("settings.storage.cleanup.tag_safe"), PillTone::Success);
+    let check = || {
+        (
+            t("settings.storage.cleanup.tag_check_saves"),
+            PillTone::Warning,
+        )
+    };
     match kind {
-        CleanupKind::DownloadLeftovers => t("settings.storage.cleanup.download_leftovers.title"),
-        CleanupKind::OrphanPrefixes => t("settings.storage.cleanup.orphan_prefixes.title"),
-        CleanupKind::SteamLeftovers => t("settings.storage.cleanup.steam_leftovers.title"),
-        CleanupKind::StrayFolders => t("settings.storage.cleanup.stray_folders.title"),
-        CleanupKind::UnusedWineBuilds => t("settings.storage.cleanup.unused_wine_builds.title"),
-        CleanupKind::ShaderCaches => t("settings.storage.cleanup.shader_caches.title"),
-        CleanupKind::ArtCache => t("settings.storage.cleanup.art_cache.title"),
-        CleanupKind::Logs => t("settings.storage.cleanup.logs.title"),
-    }
-}
-
-pub(super) fn kind_description(kind: CleanupKind) -> SharedString {
-    match kind {
-        CleanupKind::DownloadLeftovers => {
-            t("settings.storage.cleanup.download_leftovers.description")
-        }
-        CleanupKind::OrphanPrefixes => t("settings.storage.cleanup.orphan_prefixes.description"),
-        CleanupKind::SteamLeftovers => t("settings.storage.cleanup.steam_leftovers.description"),
-        CleanupKind::StrayFolders => t("settings.storage.cleanup.stray_folders.description"),
-        CleanupKind::UnusedWineBuilds => {
-            t("settings.storage.cleanup.unused_wine_builds.description")
-        }
-        CleanupKind::ShaderCaches => t("settings.storage.cleanup.shader_caches.description"),
-        CleanupKind::ArtCache => t("settings.storage.cleanup.art_cache.description"),
-        CleanupKind::Logs => t("settings.storage.cleanup.logs.description"),
-    }
-}
-
-pub(super) fn kind_confirm_title(kind: CleanupKind) -> SharedString {
-    match kind {
-        CleanupKind::DownloadLeftovers => {
-            t("settings.storage.cleanup.download_leftovers.confirm_title")
-        }
-        CleanupKind::OrphanPrefixes => t("settings.storage.cleanup.orphan_prefixes.confirm_title"),
-        CleanupKind::SteamLeftovers => t("settings.storage.cleanup.steam_leftovers.confirm_title"),
-        CleanupKind::StrayFolders => t("settings.storage.cleanup.stray_folders.confirm_title"),
-        CleanupKind::UnusedWineBuilds => {
-            t("settings.storage.cleanup.unused_wine_builds.confirm_title")
-        }
-        CleanupKind::ShaderCaches => t("settings.storage.cleanup.shader_caches.confirm_title"),
-        CleanupKind::ArtCache => t("settings.storage.cleanup.art_cache.confirm_title"),
-        CleanupKind::Logs => t("settings.storage.cleanup.logs.confirm_title"),
-    }
-}
-
-pub(super) fn kind_confirm_description(kind: CleanupKind) -> SharedString {
-    match kind {
-        CleanupKind::DownloadLeftovers => {
-            t("settings.storage.cleanup.download_leftovers.confirm_description")
-        }
-        CleanupKind::OrphanPrefixes => {
-            t("settings.storage.cleanup.orphan_prefixes.confirm_description")
-        }
-        CleanupKind::SteamLeftovers => {
-            t("settings.storage.cleanup.steam_leftovers.confirm_description")
-        }
-        CleanupKind::StrayFolders => {
-            t("settings.storage.cleanup.stray_folders.confirm_description")
-        }
-        CleanupKind::UnusedWineBuilds => {
-            t("settings.storage.cleanup.unused_wine_builds.confirm_description")
-        }
-        CleanupKind::ShaderCaches => {
-            t("settings.storage.cleanup.shader_caches.confirm_description")
-        }
-        CleanupKind::ArtCache => t("settings.storage.cleanup.art_cache.confirm_description"),
-        CleanupKind::Logs => t("settings.storage.cleanup.logs.confirm_description"),
-    }
-}
-
-pub(super) fn kind_warning(kind: CleanupKind) -> Option<SharedString> {
-    match kind {
-        CleanupKind::OrphanPrefixes => Some(t("settings.storage.cleanup.orphan_prefixes.warning")),
-        CleanupKind::SteamLeftovers => Some(t("settings.storage.cleanup.steam_leftovers.warning")),
-        CleanupKind::StrayFolders => Some(t("settings.storage.cleanup.stray_folders.warning")),
-        _ => None,
-    }
-}
-
-pub(super) fn kind_icon(kind: CleanupKind) -> IconName {
-    match kind {
-        CleanupKind::DownloadLeftovers => IconName::HardDriveDownload,
-        CleanupKind::OrphanPrefixes => IconName::FolderX,
-        CleanupKind::SteamLeftovers => IconName::Gamepad2,
-        CleanupKind::StrayFolders => IconName::FolderOpen,
-        CleanupKind::UnusedWineBuilds => IconName::Wine,
-        CleanupKind::ShaderCaches => IconName::Cpu,
-        CleanupKind::ArtCache => IconName::Image,
-        CleanupKind::Logs => IconName::ScrollText,
+        CleanupKind::DownloadLeftovers => KindMeta {
+            id: "download_leftovers",
+            priority: 0,
+            icon: IconName::HardDriveDownload,
+            title: t("settings.storage.cleanup.download_leftovers.title"),
+            description: t("settings.storage.cleanup.download_leftovers.description"),
+            confirm_title: t("settings.storage.cleanup.download_leftovers.confirm_title"),
+            confirm_description: t(
+                "settings.storage.cleanup.download_leftovers.confirm_description",
+            ),
+            warning: None,
+            safety: safe(),
+        },
+        CleanupKind::ArtCache => KindMeta {
+            id: "art_cache",
+            priority: 1,
+            icon: IconName::Image,
+            title: t("settings.storage.cleanup.art_cache.title"),
+            description: t("settings.storage.cleanup.art_cache.description"),
+            confirm_title: t("settings.storage.cleanup.art_cache.confirm_title"),
+            confirm_description: t("settings.storage.cleanup.art_cache.confirm_description"),
+            warning: None,
+            safety: safe(),
+        },
+        CleanupKind::Logs => KindMeta {
+            id: "logs",
+            priority: 2,
+            icon: IconName::ScrollText,
+            title: t("settings.storage.cleanup.logs.title"),
+            description: t("settings.storage.cleanup.logs.description"),
+            confirm_title: t("settings.storage.cleanup.logs.confirm_title"),
+            confirm_description: t("settings.storage.cleanup.logs.confirm_description"),
+            warning: None,
+            safety: safe(),
+        },
+        CleanupKind::UnusedWineBuilds => KindMeta {
+            id: "unused_wine_builds",
+            priority: 3,
+            icon: IconName::Wine,
+            title: t("settings.storage.cleanup.unused_wine_builds.title"),
+            description: t("settings.storage.cleanup.unused_wine_builds.description"),
+            confirm_title: t("settings.storage.cleanup.unused_wine_builds.confirm_title"),
+            confirm_description: t(
+                "settings.storage.cleanup.unused_wine_builds.confirm_description",
+            ),
+            warning: None,
+            safety: safe(),
+        },
+        CleanupKind::ShaderCaches => KindMeta {
+            id: "shader_caches",
+            priority: 4,
+            icon: IconName::Cpu,
+            title: t("settings.storage.cleanup.shader_caches.title"),
+            description: t("settings.storage.cleanup.shader_caches.description"),
+            confirm_title: t("settings.storage.cleanup.shader_caches.confirm_title"),
+            confirm_description: t("settings.storage.cleanup.shader_caches.confirm_description"),
+            warning: None,
+            safety: (t("settings.storage.cleanup.tag_optional"), PillTone::Info),
+        },
+        CleanupKind::OrphanPrefixes => KindMeta {
+            id: "orphan_prefixes",
+            priority: 5,
+            icon: IconName::FolderX,
+            title: t("settings.storage.cleanup.orphan_prefixes.title"),
+            description: t("settings.storage.cleanup.orphan_prefixes.description"),
+            confirm_title: t("settings.storage.cleanup.orphan_prefixes.confirm_title"),
+            confirm_description: t("settings.storage.cleanup.orphan_prefixes.confirm_description"),
+            warning: Some(t("settings.storage.cleanup.orphan_prefixes.warning")),
+            safety: check(),
+        },
+        CleanupKind::SteamLeftovers => KindMeta {
+            id: "steam_leftovers",
+            priority: 6,
+            icon: IconName::Gamepad2,
+            title: t("settings.storage.cleanup.steam_leftovers.title"),
+            description: t("settings.storage.cleanup.steam_leftovers.description"),
+            confirm_title: t("settings.storage.cleanup.steam_leftovers.confirm_title"),
+            confirm_description: t("settings.storage.cleanup.steam_leftovers.confirm_description"),
+            warning: Some(t("settings.storage.cleanup.steam_leftovers.warning")),
+            safety: check(),
+        },
+        CleanupKind::StrayFolders => KindMeta {
+            id: "stray_folders",
+            priority: 7,
+            icon: IconName::FolderOpen,
+            title: t("settings.storage.cleanup.stray_folders.title"),
+            description: t("settings.storage.cleanup.stray_folders.description"),
+            confirm_title: t("settings.storage.cleanup.stray_folders.confirm_title"),
+            confirm_description: t("settings.storage.cleanup.stray_folders.confirm_description"),
+            warning: Some(t("settings.storage.cleanup.stray_folders.warning")),
+            safety: check(),
+        },
     }
 }
 
 pub(super) fn holding_label(holding: Holding) -> SharedString {
-    t(match holding {
-        Holding::Game => "settings.storage.games",
-        Holding::Prefix => "settings.storage.holding.prefixes",
-        Holding::WineBuild => "settings.storage.holding.wine_builds",
-        Holding::Emulators => "settings.storage.holding.emulators",
-        Holding::IroriData => "settings.storage.holding.irori_data",
-        Holding::Unfinished => "settings.storage.holding.unfinished",
-    })
+    match holding {
+        Holding::Game => t("settings.storage.games"),
+        Holding::Prefix => t("settings.storage.holding.prefixes"),
+        Holding::WineBuild => t("settings.storage.holding.wine_builds"),
+        Holding::Emulators => t("settings.storage.holding.emulators"),
+        Holding::IroriData => t("settings.storage.holding.irori_data"),
+        Holding::Unfinished => t("settings.storage.holding.unfinished"),
+    }
 }
 
 /// What an item is, for its row and the confirmation (paths are kept in tooltips).
@@ -472,35 +377,6 @@ pub(super) fn item_label(item: &CleanupItem) -> SharedString {
     }
 }
 
-pub(super) fn kind_priority(kind: CleanupKind) -> u8 {
-    match kind {
-        CleanupKind::DownloadLeftovers => 0,
-        CleanupKind::ArtCache => 1,
-        CleanupKind::Logs => 2,
-        CleanupKind::UnusedWineBuilds => 3,
-        CleanupKind::ShaderCaches => 4,
-        CleanupKind::OrphanPrefixes => 5,
-        CleanupKind::SteamLeftovers => 6,
-        CleanupKind::StrayFolders => 7,
-    }
-}
-
-pub(super) fn kind_safety_badge(kind: CleanupKind) -> (SharedString, PillTone) {
-    match kind {
-        CleanupKind::DownloadLeftovers
-        | CleanupKind::ArtCache
-        | CleanupKind::Logs
-        | CleanupKind::UnusedWineBuilds => {
-            (t("settings.storage.cleanup.tag_safe"), PillTone::Success)
-        }
-        CleanupKind::ShaderCaches => (t("settings.storage.cleanup.tag_optional"), PillTone::Info),
-        CleanupKind::OrphanPrefixes | CleanupKind::SteamLeftovers | CleanupKind::StrayFolders => (
-            t("settings.storage.cleanup.tag_check_saves"),
-            PillTone::Warning,
-        ),
-    }
-}
-
 pub(super) fn holding_cleanup_target(holding: Holding) -> Option<CleanupKind> {
     match holding {
         Holding::Prefix => Some(CleanupKind::OrphanPrefixes),
@@ -513,34 +389,6 @@ pub(super) fn holding_cleanup_target(holding: Holding) -> Option<CleanupKind> {
 
 pub(super) fn art_cache_limit_text(limit_mib: u32) -> SharedString {
     crate::advanced::art_cache_limit_label(limit_mib)
-}
-
-pub(super) fn dialog_callout(
-    icon: IconName,
-    text: SharedString,
-    tone: PillTone,
-    p: Palette,
-) -> AnyElement {
-    let (fg, bg, border) = p.tone(tone);
-    h_flex()
-        .gap_2()
-        .items_start()
-        .px_3()
-        .py_2()
-        .rounded(p.radius)
-        .bg(bg)
-        .border_1()
-        .border_color(border)
-        .text_xs()
-        .child(
-            Icon::new(icon)
-                .small()
-                .text_color(fg)
-                .mt_0p5()
-                .flex_shrink_0(),
-        )
-        .child(div().flex_1().min_w_0().child(text))
-        .into_any_element()
 }
 
 pub(super) struct CleanupPlan {

@@ -1,18 +1,15 @@
 //! Responsive multi-column Bento column packing for single-section per-game settings.
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Size, h_flex, v_flex};
 use gpui_kit::{Context, ElementId, ParentElement as _, Styled as _, Window, rems};
+use irori_ui::components::CapsuleBtnVariant;
 use serde_json::Value;
 
-use super::render::GroupLayout;
+use super::render::{GroupLayout, capsule_btn, viewport_rem};
 use super::{FormTarget, SettingsForm};
 use crate::registry::{FieldKind, FieldSection, FieldSpec, PanelKind};
-use crate::widgets::CAPSULE_RADIUS;
 
-/// Minimum viewport width (in `rem`) for 2-column Game Settings Bento layout.
 const TWO_COL_MIN_REM: f32 = 76.0;
-/// Minimum viewport width (in `rem`) for 3-column super-wide Bento layout.
 const THREE_COL_MIN_REM: f32 = 132.0;
 
 /// Number of Bento columns for `viewport_rem` and `group_count`.
@@ -33,12 +30,7 @@ pub(super) fn pack_bento_columns<T>(items: Vec<(usize, T)>, col_count: usize) ->
     let mut columns: Vec<Vec<T>> = (0..cols_len).map(|_| Vec::new()).collect();
     let mut heights = vec![0usize; cols_len];
     for (weight, item) in items {
-        let mut best = 0;
-        for col in 1..cols_len {
-            if heights[col] < heights[best] {
-                best = col;
-            }
-        }
+        let best = (0..cols_len).min_by_key(|&col| heights[col]).unwrap_or(0);
         columns[best].push(item);
         heights[best] = heights[best].saturating_add(weight.max(1));
     }
@@ -71,8 +63,7 @@ fn merge_groups_by_key(fields: &[&'static FieldSpec]) -> Vec<Vec<&'static FieldS
 
 impl SettingsForm {
     /// Stack the connected-controller strip full-width above the live tester
-    /// on `Settings -> Controller -> Test`, matching `Overview` and
-    /// `In-game remaps` across all viewport widths (no right-rail jump).
+    /// on `Settings -> Controller -> Test`.
     pub(super) fn render_controller_responsive(
         &self,
         fields: &[&'static FieldSpec],
@@ -81,56 +72,34 @@ impl SettingsForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<gpui_kit::Div> {
-        let mut controller_group: Vec<&'static FieldSpec> = Vec::new();
-        let mut buttons_group: Vec<&'static FieldSpec> = Vec::new();
-        let mut other_group: Vec<&'static FieldSpec> = Vec::new();
+        let (mut ctrl, mut test, mut has_other) = (Vec::new(), Vec::new(), false);
         for &spec in fields {
             match spec.group {
-                "settings.group.controller" => controller_group.push(spec),
-                "settings.group.controller_test" => buttons_group.push(spec),
-                _ => other_group.push(spec),
+                "settings.group.controller" => ctrl.push(spec),
+                "settings.group.controller_test" => test.push(spec),
+                _ => has_other = true,
             }
         }
-        if buttons_group.is_empty() || !other_group.is_empty() {
+        if test.is_empty() || has_other {
             return None;
         }
-
-        let top = self.render_group_panel(
-            &controller_group,
-            GroupLayout {
-                compact_rows,
-                narrow_rail: false,
-                side_by_side: false,
-                first_tight,
-            },
-            window,
-            cx,
-        );
-        let middle = self.render_group_panel(
-            &buttons_group,
-            GroupLayout {
-                compact_rows,
-                narrow_rail: false,
-                side_by_side: false,
-                first_tight: false,
-            },
-            window,
-            cx,
-        );
+        let mk_layout = |tight| GroupLayout {
+            compact_rows,
+            narrow_rail: false,
+            side_by_side: false,
+            first_tight: tight,
+        };
         Some(
             v_flex()
                 .w_full()
                 .min_w_0()
                 .gap_3()
-                .children(top)
-                .children(middle),
+                .children(self.render_group_panel(&ctrl, mk_layout(first_tight), window, cx))
+                .children(self.render_group_panel(&test, mk_layout(false), window, cx)),
         )
     }
 
     /// Responsive 2/3-column Bento layout for single-section per-game forms.
-    /// Returns `None` on narrow screens, search/multi-section views, or when a
-    /// standalone studio panel (`FPS overlay`, `Upscaling`, controller map) owns
-    /// the section.
     pub(super) fn render_game_bento(
         &self,
         fields: &[&'static FieldSpec],
@@ -139,59 +108,48 @@ impl SettingsForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<gpui_kit::Div> {
-        if !matches!(self.target, FormTarget::Game(_) | FormTarget::Defaults) || fields.is_empty() {
-            return None;
-        }
-        if fields.iter().any(|spec| {
-            matches!(
-                spec.kind,
-                FieldKind::Panel(
-                    PanelKind::PerformanceHud
-                        | PanelKind::Optiscaler
-                        | PanelKind::ButtonMap
-                        | PanelKind::GameRemaps
-                        | PanelKind::Replay
+        if !matches!(self.target, FormTarget::Game(_) | FormTarget::Defaults)
+            || fields.is_empty()
+            || fields.iter().any(|spec| {
+                matches!(
+                    spec.kind,
+                    FieldKind::Panel(
+                        PanelKind::PerformanceHud
+                            | PanelKind::Optiscaler
+                            | PanelKind::ButtonMap
+                            | PanelKind::GameRemaps
+                            | PanelKind::Replay
+                    )
                 )
-            )
-        }) {
+            })
+        {
             return None;
         }
-        let viewport_rem =
-            f32::from(irori_ui::style::visible_size(window).width) / f32::from(window.rem_size());
-        if viewport_rem < TWO_COL_MIN_REM {
+        let v_rem = viewport_rem(window);
+        if v_rem < TWO_COL_MIN_REM {
             return None;
         }
-
         let groups = merge_groups_by_key(fields);
-
         let two_col_capped = fields.iter().all(|f| {
             matches!(
                 f.section,
                 FieldSection::Wine | FieldSection::Gpu | FieldSection::Performance
             )
         });
-        let col_count = if two_col_capped {
-            bento_column_count(viewport_rem, groups.len()).min(2)
-        } else {
-            bento_column_count(viewport_rem, groups.len())
-        };
+        let col_count =
+            bento_column_count(v_rem, groups.len()).min(if two_col_capped { 2 } else { 3 });
         if col_count <= 1 {
             return None;
         }
 
-        let weighted: Vec<(usize, Vec<&'static FieldSpec>)> = groups
+        let weighted = groups
             .into_iter()
             .map(|group| {
-                let collapsed_adv = group.first().is_some_and(|f| {
+                let collapsed = group.first().is_some_and(|f| {
                     (f.group == "settings.page.advanced" && !self.wine_advanced_expanded)
                         || (f.group == "settings.group.scripts" && !self.scripts_expanded)
                 });
-                let w = if collapsed_adv {
-                    1
-                } else {
-                    group_weight(&group)
-                };
-                (w, group)
+                (if collapsed { 1 } else { group_weight(&group) }, group)
             })
             .collect();
         let packed = pack_bento_columns(weighted, col_count);
@@ -203,7 +161,7 @@ impl SettingsForm {
         for column in packed {
             let mut col_div = v_flex().flex_1().min_w_0();
             for (ix, group) in column.into_iter().enumerate() {
-                let panel = self.render_group_panel(
+                col_div = col_div.children(self.render_group_panel(
                     &group,
                     GroupLayout {
                         compact_rows,
@@ -213,16 +171,14 @@ impl SettingsForm {
                     },
                     window,
                     cx,
-                );
-                col_div = col_div.children(panel);
+                ));
             }
             row = row.child(col_div);
         }
         Some(row)
     }
 
-    /// 1-click resolution preset chips shown beneath paired Gamescope width/height
-    /// inputs so players do not have to type four separate pixel values.
+    /// 1-click resolution preset chips shown beneath paired Gamescope width/height inputs.
     pub(super) fn render_gamescope_resolution_presets(
         &self,
         width_path: &'static str,
@@ -233,18 +189,10 @@ impl SettingsForm {
         if !matches!(width_path, "gamescope.gameWidth" | "gamescope.upscaleWidth") {
             return None;
         }
-        let cur_w = self
-            .value(width_path)
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .trim()
-            .to_string();
-        let cur_h = self
-            .value(height_path)
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .trim()
-            .to_string();
+        let (cur_w, cur_h) = (
+            self.string_value(width_path),
+            self.string_value(height_path),
+        );
         let mut presets: Vec<(&'static str, String, String, String)> = vec![
             ("720p", "720p".into(), "1280".into(), "720".into()),
             ("800p", "800p".into(), "1280".into(), "800".into()),
@@ -276,26 +224,24 @@ impl SettingsForm {
                 .flex_wrap()
                 .items_center()
                 .children(presets.into_iter().map(move |(slug, label, w, h)| {
-                    let active = cur_w == w && cur_h == h;
-                    let btn = if active {
-                        Button::new(ElementId::Name(
-                            format!("gs-res-{width_path}-{slug}").into(),
-                        ))
-                        .primary()
+                    let variant = if cur_w == w && cur_h == h {
+                        CapsuleBtnVariant::Primary
                     } else {
-                        Button::new(ElementId::Name(
-                            format!("gs-res-{width_path}-{slug}").into(),
-                        ))
-                        .outline()
+                        CapsuleBtnVariant::Outline
                     };
-                    btn.xsmall()
-                        .rounded(CAPSULE_RADIUS)
-                        .label(label)
-                        .disabled(disabled)
-                        .on_click(cx.listener(move |this, _, window, cx| {
+                    let mut btn = capsule_btn(
+                        ElementId::Name(format!("gs-res-{width_path}-{slug}").into()),
+                        variant,
+                        Size::XSmall,
+                        None,
+                        Some(label.into()),
+                        Box::new(cx.listener(move |this, _, window, cx| {
                             this.write(width_path, Value::String(w.clone()), window, cx);
                             this.write(height_path, Value::String(h.clone()), window, cx);
-                        }))
+                        })),
+                    );
+                    btn.disabled = disabled;
+                    btn
                 })),
         )
     }
@@ -319,28 +265,17 @@ mod tests {
 
     #[test]
     fn greedy_column_packer_balances_launch_without_gaps() {
-        // Launch groups: Command (3), Streaming (2), Scripts (3), Actions (2)
-        let packed = pack_bento_columns(
-            vec![
-                (3, "command"),
-                (2, "streaming"),
-                (3, "scripts"),
-                (2, "actions"),
-            ],
-            2,
-        );
+        let items = vec![
+            (3, "command"),
+            (2, "streaming"),
+            (3, "scripts"),
+            (2, "actions"),
+        ];
+        let packed = pack_bento_columns(items.clone(), 2);
         assert_eq!(packed[0], vec!["command", "actions"]);
         assert_eq!(packed[1], vec!["streaming", "scripts"]);
 
-        let packed_3 = pack_bento_columns(
-            vec![
-                (3, "command"),
-                (2, "streaming"),
-                (3, "scripts"),
-                (2, "actions"),
-            ],
-            3,
-        );
+        let packed_3 = pack_bento_columns(items, 3);
         assert_eq!(packed_3[0], vec!["command"]);
         assert_eq!(packed_3[1], vec!["streaming", "actions"]);
         assert_eq!(packed_3[2], vec!["scripts"]);

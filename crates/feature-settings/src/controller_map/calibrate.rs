@@ -1,36 +1,29 @@
-//! "Test" tab of [`ButtonMapPanel`]: cross-platform live controller
-//! diagnostics (Linux, Windows, macOS).
-//!
-//! Includes the 72-sector (5°) raw high-rate stick circularity & rest drift
-//! canvas (RMS accuracy), vertical trigger full-travel gauges (`Max pull` /
-//! `At rest`), live 17-button + 4-axis monitor (`Live input`), hardware polling
-//! rate (`Hz · ms`), and clickable 2-motor + 3-pattern vibration tester with
-//! automatic stop.
+//! "Test" tab of [`ButtonMapPanel`]: live stick circularity & rest drift,
+//! analog triggers, 17-button live monitor, polling rate, and vibration tester.
 
 mod dashboard;
-mod stage_wing;
 
 use std::f32::consts::TAU;
 use std::time::{Duration, Instant};
 
-use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
-    AnyElement, App, Hsla, IntoElement, ParentElement as _, PathBuilder, Styled as _, canvas, div,
-    point, px, rems,
+    AnyElement, App, Hsla, IntoElement, ParentElement as _, PathBuilder, Pixels, Point,
+    Styled as _, Window, canvas, div, point, px, rems,
 };
 use irori_bigpicture::gamepad::bindings::CALIBRATION_ORDER;
 use irori_bigpicture::gamepad::telemetry::{
     CIRCULARITY_SECTORS, SECTOR_MIN_RADIUS, button_bit, record_circularity_sector,
 };
 use irori_bigpicture::gamepad::{LivePadSnapshot, RumblePattern};
+use irori_ui::theme::UiColors;
 
 const MIN_CIRCULARITY_SECTORS: usize = 8;
 const DRIFT_WARN_THRESHOLD: f32 = 0.04;
 const DRIFT_MAX_REST_RADIUS: f32 = 0.25;
 const DRIFT_SETTLE_TIME: Duration = Duration::from_millis(220);
 const TRIGGER_SEGMENTS: usize = 16;
+const RUMBLE_INTENSITIES: [u8; 3] = [35, 70, 100];
 
-/// Which grip motor(s) are currently highlighted during a live vibration test.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RumbleSide {
     Left,
@@ -38,9 +31,6 @@ pub(super) enum RumbleSide {
     Both,
 }
 
-const RUMBLE_INTENSITIES: [u8; 3] = [35, 70, 100];
-
-/// Tracks circularity and settled resting position for one analog stick.
 struct StickTracker {
     sectors: [f32; CIRCULARITY_SECTORS],
     last_pos: (f32, f32),
@@ -58,15 +48,8 @@ impl Default for StickTracker {
 }
 
 impl StickTracker {
-    fn reset(&mut self) {
-        self.sectors = [0.0; CIRCULARITY_SECTORS];
-        self.last_pos = (0.0, 0.0);
-        self.last_moved_at = None;
-    }
-
     fn record(&mut self, pos: (f32, f32), now: Instant) {
-        let delta = (pos.0 - self.last_pos.0).hypot(pos.1 - self.last_pos.1);
-        if delta >= 0.015 {
+        if (pos.0 - self.last_pos.0).hypot(pos.1 - self.last_pos.1) >= 0.015 {
             self.last_moved_at = Some(now);
         }
         self.last_pos = pos;
@@ -81,32 +64,53 @@ impl StickTracker {
         }
     }
 
-    /// True resting drift magnitude (`0.0` when centered or actively moving).
-    /// Only reports drift once the stick has settled motionless near center
-    /// (`r < DRIFT_MAX_REST_RADIUS`) for at least `DRIFT_SETTLE_TIME`.
     fn rest_drift(&self, live: (f32, f32), now: Instant) -> f32 {
         let r = live.0.hypot(live.1);
-        if r <= 0.025 || r >= DRIFT_MAX_REST_RADIUS {
-            return 0.0;
-        }
         let settled = self
             .last_moved_at
             .is_none_or(|t| now.saturating_duration_since(t) >= DRIFT_SETTLE_TIME);
-        if settled { r } else { 0.0 }
+        if r > 0.025 && r < DRIFT_MAX_REST_RADIUS && settled {
+            r
+        } else {
+            0.0
+        }
+    }
+
+    fn accuracy_pct(&self) -> Option<f32> {
+        circularity_error_pct(&self.sectors).map(|err| (100.0 - err).clamp(0.0, 100.0))
     }
 }
 
-/// Live session telemetry accumulated while the user is on the Test tab.
+#[derive(Default)]
+struct TriggerTracker {
+    peak: f32,
+    release: f32,
+    pulled: bool,
+}
+
+impl TriggerTracker {
+    fn record(&mut self, raw: f32) {
+        let v = raw.clamp(0.0, 1.0);
+        self.peak = self.peak.max(v);
+        if v > 0.25 {
+            self.pulled = true;
+        }
+        if !self.pulled || v < self.release {
+            self.release = v;
+        }
+    }
+
+    fn is_full_travel(&self) -> bool {
+        self.peak >= 0.98 && self.release <= 0.03
+    }
+}
+
 pub(super) struct CalibrateState {
     left_stick: StickTracker,
     right_stick: StickTracker,
     min_reset_epoch: u64,
-    pub lt_peak: f32,
-    pub rt_peak: f32,
-    pub lt_release: f32,
-    pub rt_release: f32,
-    pub lt_pulled: bool,
-    pub rt_pulled: bool,
+    left_trigger: TriggerTracker,
+    right_trigger: TriggerTracker,
     pub tested_mask: u32,
     rumble_motor: RumbleSide,
     rumble_pattern: RumblePattern,
@@ -120,12 +124,8 @@ impl Default for CalibrateState {
             left_stick: StickTracker::default(),
             right_stick: StickTracker::default(),
             min_reset_epoch: 0,
-            lt_peak: 0.0,
-            rt_peak: 0.0,
-            lt_release: 0.0,
-            rt_release: 0.0,
-            lt_pulled: false,
-            rt_pulled: false,
+            left_trigger: TriggerTracker::default(),
+            right_trigger: TriggerTracker::default(),
             tested_mask: 0,
             rumble_motor: RumbleSide::Both,
             rumble_pattern: RumblePattern::Steady,
@@ -137,14 +137,10 @@ impl Default for CalibrateState {
 
 impl CalibrateState {
     pub fn reset_measurements(&mut self) {
-        self.left_stick.reset();
-        self.right_stick.reset();
-        self.lt_peak = 0.0;
-        self.rt_peak = 0.0;
-        self.lt_release = 0.0;
-        self.rt_release = 0.0;
-        self.lt_pulled = false;
-        self.rt_pulled = false;
+        self.left_stick = StickTracker::default();
+        self.right_stick = StickTracker::default();
+        self.left_trigger = TriggerTracker::default();
+        self.right_trigger = TriggerTracker::default();
         self.tested_mask = 0;
     }
 
@@ -162,28 +158,8 @@ impl CalibrateState {
             self.left_stick.merge_sectors(&snap.left_sectors);
             self.right_stick.merge_sectors(&snap.right_sectors);
         }
-
-        let lt = snap.left_trigger.clamp(0.0, 1.0);
-        if lt > self.lt_peak {
-            self.lt_peak = lt;
-        }
-        if lt > 0.25 {
-            self.lt_pulled = true;
-        }
-        if !self.lt_pulled || lt < self.lt_release {
-            self.lt_release = lt;
-        }
-
-        let rt = snap.right_trigger.clamp(0.0, 1.0);
-        if rt > self.rt_peak {
-            self.rt_peak = rt;
-        }
-        if rt > 0.25 {
-            self.rt_pulled = true;
-        }
-        if !self.rt_pulled || rt < self.rt_release {
-            self.rt_release = rt;
-        }
+        self.left_trigger.record(snap.left_trigger);
+        self.right_trigger.record(snap.right_trigger);
     }
 
     pub fn active_rumble(&self) -> Option<RumbleSide> {
@@ -191,19 +167,18 @@ impl CalibrateState {
         (Instant::now() < until).then_some(side)
     }
 
+    #[cfg(test)]
     pub fn left_accuracy_pct(&self) -> Option<f32> {
-        circularity_error_pct(&self.left_stick.sectors).map(|err| (100.0 - err).clamp(0.0, 100.0))
+        self.left_stick.accuracy_pct()
     }
 
-    pub fn right_accuracy_pct(&self) -> Option<f32> {
-        circularity_error_pct(&self.right_stick.sectors).map(|err| (100.0 - err).clamp(0.0, 100.0))
+    #[cfg(test)]
+    pub fn left_trigger_peak(&self) -> f32 {
+        self.left_trigger.peak
     }
 
     pub fn triggers_full_travel(&self) -> bool {
-        self.lt_peak >= 0.98
-            && self.rt_peak >= 0.98
-            && self.lt_release <= 0.03
-            && self.rt_release <= 0.03
+        self.left_trigger.is_full_travel() && self.right_trigger.is_full_travel()
     }
 
     pub fn tested_count(&self) -> usize {
@@ -214,36 +189,32 @@ impl CalibrateState {
     }
 }
 
-/// Root-mean-square (RMS) circularity error percentage across sampled `5°`
-/// angular sectors (`sqrt(mean((r - 1.0)^2)) * 100`), matching standard web
-/// gamepad circularity testers.
 pub(super) fn circularity_error_pct(sectors: &[f32; CIRCULARITY_SECTORS]) -> Option<f32> {
-    let mut sum_sq = 0.0f32;
-    let mut count = 0usize;
+    let (mut sum_sq, mut count) = (0.0f32, 0usize);
     for &r in sectors {
         if r >= SECTOR_MIN_RADIUS {
-            let diff = r - 1.0;
-            sum_sq += diff * diff;
+            sum_sq += (r - 1.0) * (r - 1.0);
             count += 1;
         }
     }
     (count >= MIN_CIRCULARITY_SECTORS).then(|| (sum_sq / count as f32).sqrt() * 100.0)
 }
 
-#[derive(Clone, Copy)]
-struct StickPlotColors {
-    ring: Hsla,
-    grid: Hsla,
-    poly_fill: Hsla,
-    poly_stroke: Hsla,
-    dot: Hsla,
-    line: Hsla,
-    bg: Hsla,
+fn circle_points(cx: f32, cy: f32, radius: f32, steps: usize) -> Vec<Point<Pixels>> {
+    (0..steps)
+        .map(|i| {
+            let a = (i as f32 / steps as f32) * TAU;
+            point(px(cx + a.cos() * radius), px(cy + a.sin() * radius))
+        })
+        .collect()
 }
 
-/// Vector GPUI canvas showing the 72-sector (5°) circularity polygon, 100%
-/// dashed reference circle, center crosshair, and live stick coordinate dot.
-/// Scaled so full `sqrt(2)` (~1.414) square-gate diagonals render unclipped.
+fn paint_path(pb: PathBuilder, color: Hsla, window: &mut Window) {
+    if let Ok(path) = pb.build() {
+        window.paint_path(path, color);
+    }
+}
+
 fn render_stick_circularity_canvas(
     sectors: [f32; CIRCULARITY_SECTORS],
     stick: (f32, f32),
@@ -251,124 +222,83 @@ fn render_stick_circularity_canvas(
     size_rem: f32,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
+    let c = UiColors::of(cx);
     let mag = stick.0.hypot(stick.1);
-    let colors = StickPlotColors {
-        ring: theme.muted_foreground.opacity(0.45),
-        grid: theme.border.opacity(0.65),
-        poly_fill: theme.primary.opacity(0.24),
-        poly_stroke: theme.primary.opacity(0.92),
-        dot: if drifting {
-            theme.warning
-        } else if mag <= DRIFT_WARN_THRESHOLD {
-            theme.success
-        } else {
-            theme.primary
-        },
-        line: theme.foreground.opacity(0.70),
-        bg: theme.background.opacity(0.75),
+    let (ring, grid, poly_fill, poly_stroke, line) = (
+        c.muted.opacity(0.45),
+        c.border.opacity(0.65),
+        c.primary.opacity(0.24),
+        c.primary.opacity(0.92),
+        c.fg.opacity(0.70),
+    );
+    let dot_c = if drifting {
+        c.warning
+    } else if mag <= DRIFT_WARN_THRESHOLD {
+        c.success
+    } else {
+        c.primary
     };
 
-    let hairline = irori_ui::surface::hairline_color(cx);
     div()
         .size(rems(size_rem))
         .flex_shrink_0()
         .relative()
         .rounded_full()
-        .bg(colors.bg)
+        .bg(c.bg.opacity(0.75))
         .border_1()
-        .border_color(hairline)
+        .border_color(c.hairline)
         .child(
             canvas(
                 |_, _, _| {},
                 move |bounds, _, window, _| {
-                    let w: f32 = bounds.size.width.into();
-                    let h: f32 = bounds.size.height.into();
-                    let ox: f32 = bounds.origin.x.into();
-                    let oy: f32 = bounds.origin.y.into();
-                    let cx_p = ox + w * 0.5;
-                    let cy_p = oy + h * 0.5;
+                    let (w, h): (f32, f32) = (bounds.size.width.into(), bounds.size.height.into());
+                    let (ox, oy): (f32, f32) = (bounds.origin.x.into(), bounds.origin.y.into());
+                    let (cx_p, cy_p) = (ox + w * 0.5, oy + h * 0.5);
                     let unit_r = (w.min(h) * 0.5 - 4.0).max(16.0) * 0.71;
-
-                    let circle_pts = |radius: f32, steps: usize| -> Vec<_> {
-                        (0..steps)
-                            .map(|i| {
-                                let a = (i as f32 / steps as f32) * TAU;
-                                point(px(cx_p + a.cos() * radius), px(cy_p + a.sin() * radius))
-                            })
-                            .collect()
+                    let span = unit_r * 1.30;
+                    let seg = |a: (f32, f32), b: (f32, f32), width, col, w: &mut Window| {
+                        let mut pb = PathBuilder::stroke(px(width));
+                        pb.move_to(point(px(a.0), px(a.1)));
+                        pb.line_to(point(px(b.0), px(b.1)));
+                        paint_path(pb, col, w);
                     };
-
-                    // Crosshair guides.
-                    let mut h_line = PathBuilder::stroke(px(1.0));
-                    h_line.move_to(point(px(cx_p - unit_r * 1.30), px(cy_p)));
-                    h_line.line_to(point(px(cx_p + unit_r * 1.30), px(cy_p)));
-                    if let Ok(path) = h_line.build() {
-                        window.paint_path(path, colors.grid);
-                    }
-                    let mut v_line = PathBuilder::stroke(px(1.0));
-                    v_line.move_to(point(px(cx_p), px(cy_p - unit_r * 1.30)));
-                    v_line.line_to(point(px(cx_p), px(cy_p + unit_r * 1.30)));
-                    if let Ok(path) = v_line.build() {
-                        window.paint_path(path, colors.grid);
-                    }
-
-                    // 72-sector (5°) circularity polygon once the user spins the stick.
-                    // Unsampled bins are skipped so fast spins never spike back to (0, 0).
-                    let mut poly_pts = Vec::with_capacity(CIRCULARITY_SECTORS);
-                    for (i, &r) in sectors.iter().enumerate() {
-                        if r < SECTOR_MIN_RADIUS {
-                            continue;
-                        }
-                        let a = ((i as f32 + 0.5) / CIRCULARITY_SECTORS as f32) * TAU;
-                        let draw_r = r.clamp(0.0, 1.42) * unit_r;
-                        poly_pts.push(point(
-                            px(cx_p + a.cos() * draw_r),
-                            px(cy_p + a.sin() * draw_r),
-                        ));
-                    }
-                    if poly_pts.len() >= 3 {
-                        let mut fill_b = PathBuilder::fill();
-                        fill_b.add_polygon(&poly_pts, true);
-                        if let Ok(path) = fill_b.build() {
-                            window.paint_path(path, colors.poly_fill);
-                        }
-                        let mut stroke_b = PathBuilder::stroke(px(1.5));
-                        stroke_b.add_polygon(&poly_pts, true);
-                        if let Ok(path) = stroke_b.build() {
-                            window.paint_path(path, colors.poly_stroke);
-                        }
-                    }
-
-                    // 100% dashed reference circle.
-                    let ref_pts = circle_pts(unit_r, 64);
-                    let mut ref_b = PathBuilder::stroke(px(1.25)).dash_array(&[px(3.0), px(3.0)]);
-                    ref_b.add_polygon(&ref_pts, true);
-                    if let Ok(path) = ref_b.build() {
-                        window.paint_path(path, colors.ring);
-                    }
-
-                    // Vector from center to current stick coordinate + live dot.
-                    let sx = cx_p + stick.0.clamp(-1.0, 1.0) * unit_r;
-                    let sy = cy_p + stick.1.clamp(-1.0, 1.0) * unit_r;
-                    let mut vec_b = PathBuilder::stroke(px(1.5));
-                    vec_b.move_to(point(px(cx_p), px(cy_p)));
-                    vec_b.line_to(point(px(sx), px(sy)));
-                    if let Ok(path) = vec_b.build() {
-                        window.paint_path(path, colors.line);
-                    }
-
-                    let dot_pts: Vec<_> = (0..16)
-                        .map(|i| {
-                            let a = (i as f32 / 16.0) * TAU;
-                            point(px(sx + a.cos() * 4.5), px(sy + a.sin() * 4.5))
+                    let poly = |mut pb: PathBuilder, pts: &[Point<Pixels>], col, w: &mut Window| {
+                        pb.add_polygon(pts, true);
+                        paint_path(pb, col, w);
+                    };
+                    seg((cx_p - span, cy_p), (cx_p + span, cy_p), 1.0, grid, window);
+                    seg((cx_p, cy_p - span), (cx_p, cy_p + span), 1.0, grid, window);
+                    let poly_pts: Vec<_> = sectors
+                        .iter()
+                        .enumerate()
+                        .filter(|&(_, &r)| r >= SECTOR_MIN_RADIUS)
+                        .map(|(i, &r)| {
+                            let a = ((i as f32 + 0.5) / CIRCULARITY_SECTORS as f32) * TAU;
+                            let dr = r.clamp(0.0, 1.42) * unit_r;
+                            point(px(cx_p + a.cos() * dr), px(cy_p + a.sin() * dr))
                         })
                         .collect();
-                    let mut dot_b = PathBuilder::fill();
-                    dot_b.add_polygon(&dot_pts, true);
-                    if let Ok(path) = dot_b.build() {
-                        window.paint_path(path, colors.dot);
+                    if poly_pts.len() >= 3 {
+                        poly(PathBuilder::fill(), &poly_pts, poly_fill, window);
+                        poly(PathBuilder::stroke(px(1.5)), &poly_pts, poly_stroke, window);
                     }
+                    poly(
+                        PathBuilder::stroke(px(1.25)).dash_array(&[px(3.0), px(3.0)]),
+                        &circle_points(cx_p, cy_p, unit_r, 64),
+                        ring,
+                        window,
+                    );
+                    let (sx, sy) = (
+                        cx_p + stick.0.clamp(-1.0, 1.0) * unit_r,
+                        cy_p + stick.1.clamp(-1.0, 1.0) * unit_r,
+                    );
+                    seg((cx_p, cy_p), (sx, sy), 1.5, line, window);
+                    poly(
+                        PathBuilder::fill(),
+                        &circle_points(sx, sy, 4.5, 16),
+                        dot_c,
+                        window,
+                    );
                 },
             )
             .size_full(),

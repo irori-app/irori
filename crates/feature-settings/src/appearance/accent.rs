@@ -21,11 +21,12 @@ use gpui_kit::{
 use irori_ui::components::color_wheel::hsla_to_hex6;
 use irori_ui::components::{
     ColorWheel, ColorWheelLabels, ColorWheelPick, ColorWheelReset, ColorWheelSwatch,
+    label_with_tooltip,
 };
 use irori_ui::i18n::t;
 use irori_ui::models;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
-use irori_ui::theme::Desktop;
+use irori_ui::theme::{Desktop, UiColors};
 
 use crate::i18n::LanguageStamp;
 
@@ -167,8 +168,7 @@ impl AccentPicker {
         let prefs = ui_prefs(cx);
         let picked = prefs.accent_rgb().is_some();
         let desktop = irori_ui::theme::followed_desktop(cx);
-        let border = irori_ui::surface::hairline_color(cx);
-        let muted = cx.theme().muted_foreground;
+        let c = UiColors::of(cx);
 
         if !picked
             && prefs.theme_name.is_empty()
@@ -179,23 +179,18 @@ impl AccentPicker {
                 .w_full()
                 .pt_2()
                 .border_t_1()
-                .border_color(border)
+                .border_color(c.hairline)
                 .items_center()
                 .justify_between()
                 .gap_3()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(crate::widgets::label_with_tooltip(
-                            t("settings.field.ui_system_accent.label"),
-                            Some((
-                                SharedString::new_static("iroriUi.systemAccent"),
-                                t("settings.field.ui_system_accent.tip"),
-                            )),
-                            muted,
-                        )),
-                )
+                .child(div().flex_1().min_w_0().child(label_with_tooltip(
+                    t("settings.field.ui_system_accent.label"),
+                    Some((
+                        SharedString::new_static("iroriUi.systemAccent"),
+                        t("settings.field.ui_system_accent.tip"),
+                    )),
+                    cx,
+                )))
                 .child(
                     Switch::new("field-iroriUi.systemAccent")
                         .checked(prefs.system_accent)
@@ -228,7 +223,7 @@ impl AccentPicker {
         div()
             .w_full()
             .text_xs()
-            .text_color(muted)
+            .text_color(c.muted)
             .child(note)
             .into_any_element()
     }
@@ -247,24 +242,14 @@ impl Render for AccentPicker {
         let prefs = ui_prefs(cx);
         let picked_rgb = prefs.accent_rgb();
         let picked = picked_rgb.is_some();
-
-        let theme = cx.theme();
-        let (primary, bg, sec, fg, muted) = (
-            theme.primary,
-            theme.background,
-            theme.secondary,
-            theme.foreground,
-            theme.muted_foreground,
-        );
+        let c = UiColors::of(cx);
         let border = irori_ui::surface::hairline_strong(cx);
-        let active_fg = legible(primary, &[sec, bg], TEXT_CONTRAST, cx);
-        let hover_bg = theme.secondary_hover;
-
+        let hover_bg = cx.theme().secondary_hover;
+        let active_fg = legible(c.primary, &[c.secondary, c.bg], TEXT_CONTRAST, cx);
         let custom_label: SharedString = match picked_rgb {
             Some(v) => SharedString::from(format!("#{v:06X}")),
             None => t("settings.accent.custom"),
         };
-
         let chip_height = rems(1.85);
 
         let default_chip = h_flex()
@@ -279,16 +264,16 @@ impl Render for AccentPicker {
             .keyboard_focusable(cx)
             .text_xs()
             .when(!picked, |d| {
-                d.bg(primary.opacity(0.18))
-                    .border_color(primary)
+                d.bg(c.primary.opacity(0.18))
+                    .border_color(c.primary)
                     .text_color(active_fg)
                     .font_semibold()
             })
             .when(picked, |d| {
-                d.bg(bg)
+                d.bg(c.bg)
                     .border_color(border)
-                    .text_color(muted)
-                    .hover(move |s| s.bg(hover_bg).text_color(fg))
+                    .text_color(c.muted)
+                    .hover(move |s| s.bg(hover_bg).text_color(c.fg))
             })
             .child(t("settings.accent.default"))
             .on_click(|_, window, cx| {
@@ -323,7 +308,7 @@ impl Render for AccentPicker {
                                     .size(rems(0.75))
                                     .flex_shrink_0()
                                     .rounded_full()
-                                    .bg(primary)
+                                    .bg(c.primary)
                                     .border_1()
                                     .border_color(border),
                             )
@@ -345,11 +330,11 @@ impl Render for AccentPicker {
                 .bg(swatch_color)
                 .cursor_pointer()
                 .keyboard_focusable(cx)
-                .when(is_selected, |d| d.border_2().border_color(fg))
+                .when(is_selected, |d| d.border_2().border_color(c.fg))
                 .when(!is_selected, |d| {
                     d.border_1()
                         .border_color(border)
-                        .hover(move |s| s.border_color(fg))
+                        .hover(move |s| s.border_color(c.fg))
                 })
                 .tooltip(move |window, cx| Tooltip::new(hex_tip.clone()).build(window, cx))
                 .on_click(move |_, window, cx| {
@@ -357,12 +342,6 @@ impl Render for AccentPicker {
                     set_ui(window, cx, |ui| ui.accent_color = chosen);
                 })
         });
-
-        let divider = div()
-            .w(px(1.))
-            .h(rems(1.1))
-            .flex_shrink_0()
-            .bg(irori_ui::surface::hairline_color(cx));
 
         v_flex()
             .w_full()
@@ -381,7 +360,7 @@ impl Render for AccentPicker {
                             .child(default_chip)
                             .child(custom_popover),
                     )
-                    .child(divider)
+                    .child(div().w(px(1.)).h(rems(1.1)).flex_shrink_0().bg(c.hairline))
                     .child(
                         h_flex()
                             .flex_1()

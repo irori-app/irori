@@ -8,19 +8,21 @@ use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, ElementId, IntoElement, ParentElement as _, SharedString,
-    Styled as _, div, rems,
+    AnyElement, ClipboardItem, Context, IntoElement, ParentElement as _, SharedString, Styled as _,
+    div, rems,
 };
 use irori_services::{ModDeployMethod, ModsView};
+use irori_ui::UiColors;
+use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::hairline_color;
 
 use crate::widgets::{
-    CAPSULE_RADIUS, RowState, SegmentedOption, capsule_choice, disclosure_row, field_row,
-    group_panel, label_with_tooltip, semantic_pill_tag,
+    CAPSULE_RADIUS, RowState, capsule_choice, disclosure_row, field_row, group_panel,
+    label_with_tooltip,
 };
 
 use super::ModsQuickPanel;
+use super::render_hero::seg_opt;
 
 impl ModsQuickPanel {
     pub(super) fn render_deployment_disclosure(
@@ -33,16 +35,11 @@ impl ModsQuickPanel {
             .script_extender
             .as_ref()
             .is_some_and(|se| se.available || se.in_use || se.steam);
-        let show =
-            view.overlay_available || has_extender || view.written_files > 0 || view.rar_missing;
-        if !show {
+        if !(view.overlay_available || has_extender || view.written_files > 0 || view.rar_missing) {
             return None;
         }
 
-        let theme = cx.theme();
-        let border = hairline_color(cx);
-        let muted_fg = theme.muted_foreground;
-        let warning = theme.warning;
+        let c = UiColors::of(cx);
         let deploy_label = if view.overlay_available && view.list.method == ModDeployMethod::Auto {
             t("settings.mods_quick.method_overlay")
         } else {
@@ -58,12 +55,12 @@ impl ModsQuickPanel {
             .as_ref()
             .filter(|se| se.available || se.in_use)
         {
-            let key = if se.in_use {
-                "settings.mods_quick.extender_active"
+            let part = if se.in_use {
+                t_args("settings.mods_quick.extender_active", &[("name", se.name)])
             } else {
-                "settings.mods_quick.extender_ready"
+                t_args("settings.mods_quick.extender_ready", &[("name", se.name)])
             };
-            summary_parts.push(t_args(key, &[("name", se.name)]).to_string());
+            summary_parts.push(part.to_string());
         }
         if view.written_files > 0 {
             summary_parts.push(
@@ -97,46 +94,48 @@ impl ModsQuickPanel {
             return Some(card.into_any_element());
         }
 
+        let border_row =
+            |child: AnyElement| div().border_t_1().border_color(c.hairline).child(child);
+
         if view.overlay_available {
             let is_auto = view.list.method == ModDeployMethod::Auto;
             let method_ctrl = capsule_choice(
                 [
-                    SegmentedOption {
-                        id: ElementId::Name("mq-method-auto".into()),
-                        debug_id: "mq-method-auto".into(),
-                        label: t("settings.mods_quick.deploy_auto"),
-                        tooltip: None,
-                        selected: is_auto,
-                        on_click: Box::new(cx.listener(|this, _, w, cx| {
+                    seg_opt(
+                        "mq-method-auto",
+                        t("settings.mods_quick.deploy_auto"),
+                        is_auto,
+                        cx.listener(|this, _, w, cx| {
                             this.set_deploy_method(ModDeployMethod::Auto, w, cx);
-                        })),
-                    },
-                    SegmentedOption {
-                        id: ElementId::Name("mq-method-links".into()),
-                        debug_id: "mq-method-links".into(),
-                        label: t("settings.mods_quick.deploy_links"),
-                        tooltip: None,
-                        selected: !is_auto,
-                        on_click: Box::new(cx.listener(|this, _, w, cx| {
+                        }),
+                    ),
+                    seg_opt(
+                        "mq-method-links",
+                        t("settings.mods_quick.deploy_links"),
+                        !is_auto,
+                        cx.listener(|this, _, w, cx| {
                             this.set_deploy_method(ModDeployMethod::Links, w, cx);
-                        })),
-                    },
+                        }),
+                    ),
                 ],
                 running,
                 cx,
             );
-            card = card.child(div().border_t_1().border_color(border).child(field_row(
-                RowState {
-                    label: t("settings.mods_quick.deploy_method_label"),
-                    tooltip: Some((
-                        "mq-deploy-method".into(),
-                        t("settings.mods_quick.deploy_method_tip"),
-                    )),
-                    ..Default::default()
-                },
-                method_ctrl,
-                cx,
-            )));
+            card = card.child(border_row(
+                field_row(
+                    RowState {
+                        label: t("settings.mods_quick.deploy_method_label"),
+                        tooltip: Some((
+                            "mq-deploy-method".into(),
+                            t("settings.mods_quick.deploy_method_tip"),
+                        )),
+                        ..Default::default()
+                    },
+                    method_ctrl,
+                    cx,
+                )
+                .into_any_element(),
+            ));
         }
 
         if let Some(se) = view
@@ -147,7 +146,7 @@ impl ModsQuickPanel {
             let help: SharedString = if se.steam {
                 t_args("settings.mods_quick.extender_steam", &[("name", se.name)])
             } else {
-                SharedString::from(se.loader.clone())
+                se.loader.clone().into()
             };
             let se_switch = Switch::new("mq-script-extender")
                 .checked(se.in_use)
@@ -156,22 +155,25 @@ impl ModsQuickPanel {
                     this.set_script_extender(*checked, w, cx);
                 }))
                 .into_any_element();
-            card = card.child(div().border_t_1().border_color(border).child(field_row(
-                RowState {
-                    label: t_args("settings.mods_quick.extender_label", &[("name", se.name)]),
-                    help,
-                    tooltip: Some((
-                        "mq-script-extender".into(),
-                        t_args(
-                            "settings.mods_quick.extender_tip",
-                            &[("loader", se.loader.as_str())],
-                        ),
-                    )),
-                    ..Default::default()
-                },
-                se_switch,
-                cx,
-            )));
+            card = card.child(border_row(
+                field_row(
+                    RowState {
+                        label: t_args("settings.mods_quick.extender_label", &[("name", se.name)]),
+                        help,
+                        tooltip: Some((
+                            "mq-script-extender".into(),
+                            t_args(
+                                "settings.mods_quick.extender_tip",
+                                &[("loader", &se.loader)],
+                            ),
+                        )),
+                        ..Default::default()
+                    },
+                    se_switch,
+                    cx,
+                )
+                .into_any_element(),
+            ));
         }
 
         if view.written_files > 0 {
@@ -186,21 +188,28 @@ impl ModsQuickPanel {
                     this.confirm_clear_written(count, w, cx);
                 }))
                 .into_any_element();
-            card = card.child(div().border_t_1().border_color(border).child(field_row(
-                RowState {
-                    label: t_args(
-                        "settings.mods_quick.written_label",
-                        &[("count", &count.to_string())],
-                    ),
-                    help: t("settings.mods_quick.written_help"),
-                    ..Default::default()
-                },
-                clear_btn,
-                cx,
-            )));
+            card = card.child(border_row(
+                field_row(
+                    RowState {
+                        label: t_args(
+                            "settings.mods_quick.written_label",
+                            &[("count", &count.to_string())],
+                        ),
+                        help: t("settings.mods_quick.written_help"),
+                        ..Default::default()
+                    },
+                    clear_btn,
+                    cx,
+                )
+                .into_any_element(),
+            ));
         }
 
         if view.rar_missing {
+            let (radius, mono) = {
+                let th = cx.theme();
+                (th.radius, th.mono_font_family.clone())
+            };
             let cmd_ctrl: AnyElement = match view.seven_zip_command {
                 Some(cmd) => h_flex()
                     .items_center()
@@ -210,11 +219,11 @@ impl ModsQuickPanel {
                         div()
                             .px_2()
                             .py_1()
-                            .rounded(theme.radius)
-                            .bg(theme.background)
+                            .rounded(radius)
+                            .bg(c.bg)
                             .border_1()
-                            .border_color(border)
-                            .font_family(theme.mono_font_family.clone())
+                            .border_color(c.hairline)
+                            .font_family(mono)
                             .text_xs()
                             .child(cmd),
                     )
@@ -236,46 +245,44 @@ impl ModsQuickPanel {
                     .into_any_element(),
                 None => div().into_any_element(),
             };
-            card = card.child(
-                div().border_t_1().border_color(border).child(
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .px_4()
-                        .py_2p5()
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w(rems(12.))
-                                .gap_0p5()
-                                .child(
-                                    h_flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(label_with_tooltip(
-                                            t("settings.mods_quick.rar_label"),
-                                            None,
-                                            muted_fg,
-                                        ))
-                                        .child(semantic_pill_tag(
-                                            t("settings.mods_quick.rar_optional"),
-                                            warning,
-                                            cx,
-                                        )),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted_fg)
-                                        .child(t("settings.mods_quick.rar_help")),
-                                ),
-                        )
-                        .child(cmd_ctrl),
-                ),
-            );
+            card = card.child(border_row(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .px_4()
+                    .py_2p5()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w(rems(12.))
+                            .gap_0p5()
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(label_with_tooltip(
+                                        t("settings.mods_quick.rar_label"),
+                                        None,
+                                        c.muted,
+                                    ))
+                                    .child(Pill::tonal(
+                                        t("settings.mods_quick.rar_optional"),
+                                        PillTone::Warning,
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(c.muted)
+                                    .child(t("settings.mods_quick.rar_help")),
+                            ),
+                    )
+                    .child(cmd_ctrl)
+                    .into_any_element(),
+            ));
         }
 
         Some(card.into_any_element())

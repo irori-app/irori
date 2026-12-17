@@ -3,7 +3,7 @@
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _, div, px, rems,
+    Context, Div, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _, div, px, rems,
 };
 use irori_core::{HudPosition, MetalHudAlignment};
 
@@ -21,163 +21,200 @@ const FRAMETIME_WAVE_TOP_PX: [f32; 38] = [
     8.0, 8.0, 8.0, 7.0, 8.0, 9.0, 7.0, 8.0, 8.0, 7.0, 8.0, 5.0, 10.0, 7.0, 8.0, 8.0, 7.0, 8.0, 8.0,
 ];
 
+fn render_extra_chips(extras: &[PreviewCell], scale: f32) -> impl Iterator<Item = Div> + '_ {
+    let size = px((11.5 * scale).max(9.));
+    extras.iter().map(move |chip| {
+        div()
+            .text_size(size)
+            .font_semibold()
+            .text_color(chip.color)
+            .child(chip.value.clone())
+    })
+}
+
+fn render_grid_col(cell: Option<&PreviewCell>, scale: f32) -> Div {
+    h_flex()
+        .w(rems(5.6 * scale))
+        .justify_end()
+        .when_some(cell, |el, c| el.child(render_metric_cell(c, false, scale)))
+}
+
+fn render_frametime_plot(
+    color: Hsla,
+    histogram: bool,
+    count: usize,
+    width: Option<f32>,
+    height: f32,
+    top_shift: f32,
+) -> Div {
+    let base = match width {
+        Some(w) => h_flex().w(px(w)).h(px(height)),
+        None => h_flex().w_full().h(px(height)),
+    };
+    let tops = FRAMETIME_WAVE_TOP_PX.iter().take(count).map(|&t| {
+        if top_shift > 0.0 {
+            (t - top_shift).max(1.0)
+        } else {
+            t
+        }
+    });
+    if histogram {
+        base.items_end().gap(px(1.)).children(tops.map(|top| {
+            let h = (height - top).clamp(3.0, height - 2.0);
+            div().flex_1().h(px(h)).rounded_t(px(1.)).bg(color)
+        }))
+    } else {
+        base.items_start().children(tops.map(|top| {
+            div()
+                .flex_1()
+                .h_full()
+                .pt(px(top))
+                .child(div().w_full().h(px(1.5)).bg(color))
+        }))
+    }
+}
+
+fn bold_line(size_px: f32, color: Hsla, text: SharedString) -> Div {
+    div()
+        .text_size(px(size_px))
+        .font_bold()
+        .line_height(gpui_kit::relative(1.05))
+        .text_color(color)
+        .child(text)
+}
+
 impl HudPreview {
     pub(super) fn render_mangohud_card(&self, cx: &Context<Self>) -> impl IntoElement {
         let c = &self.cache;
-        let mono = cx.theme().mono_font_family.clone();
-        let card_pad_x = if c.hud_compact { px(6.) } else { px(10.) };
-        let card_pad_y = if c.hud_compact { px(5.) } else { px(8.) };
-
-        let mut card = div()
-            .bg(c.palette.bg)
-            .rounded(px(f32::from(c.round_corners)))
-            .px(card_pad_x)
-            .py(card_pad_y)
-            .font_family(mono);
-
-        if c.round_corners > 0 {
-            card = card
-                .border_1()
-                .border_color(gpui_kit::hsla(0., 0., 1., 0.06));
-        }
-
         let scale = c.font_scale;
         let inner = if c.minimal_fps_only {
             render_metric_cell(
-                &PreviewCell::with_unit(
-                    c.fps_only_value.clone(),
-                    SharedString::new_static("FPS"),
-                    c.fps_only_color,
-                ),
+                &PreviewCell::with_unit(c.fps_only_value.clone(), "FPS", c.fps_only_color),
                 true,
                 scale,
             )
         } else if c.horizontal {
-            let mut bar = h_flex().flex_wrap().items_center().gap_3();
-            for seg_data in &c.horizontal_segments {
-                let mut seg = h_flex().items_center().gap_1p5();
-                if !seg_data.label.is_empty() {
-                    seg = seg.child(
-                        div()
-                            .max_w(rems(11. * scale))
-                            .truncate()
-                            .text_size(px(13. * scale))
-                            .font_bold()
-                            .line_height(gpui_kit::relative(1.05))
-                            .text_color(seg_data.label_color)
-                            .child(seg_data.label.clone()),
-                    );
-                }
-                for cell in &seg_data.cells {
-                    seg = seg.child(render_metric_cell(cell, false, scale));
-                }
-                bar = bar.child(seg);
-            }
-            if !c.extras.is_empty() {
-                let mut extra_seg = h_flex().items_center().gap_2();
-                for chip in &c.extras {
-                    extra_seg = extra_seg.child(
-                        div()
-                            .text_size(px((11.5 * scale).max(9.)))
-                            .font_semibold()
-                            .text_color(chip.color)
-                            .child(chip.value.clone()),
-                    );
-                }
-                bar = bar.child(extra_seg);
-            }
-            if c.show_frametime_graph {
-                bar = bar.child(render_frametime_wave_compact(
-                    c.palette.frametime,
-                    c.show_histogram,
-                ));
-            }
-            bar
+            let segs = c.horizontal_segments.iter().map(|seg| {
+                let lbl = (!seg.label.is_empty()).then(|| {
+                    bold_line(13. * scale, seg.label_color, seg.label.clone())
+                        .max_w(rems(11. * scale))
+                        .truncate()
+                });
+                h_flex().items_center().gap_1p5().children(lbl).children(
+                    seg.cells
+                        .iter()
+                        .map(|cell| render_metric_cell(cell, false, scale)),
+                )
+            });
+            h_flex()
+                .flex_wrap()
+                .items_center()
+                .gap_3()
+                .children(segs)
+                .when(!c.extras.is_empty(), |bar| {
+                    bar.child(
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .children(render_extra_chips(&c.extras, scale)),
+                    )
+                })
+                .when(c.show_frametime_graph, |bar| {
+                    bar.child(render_frametime_plot(
+                        c.frametime_color,
+                        c.show_histogram,
+                        16,
+                        Some(48.0),
+                        14.0,
+                        2.0,
+                    ))
+                })
         } else {
-            // MangoHud's `legacy_layout=false` 3-column table layout with bold
-            // primary numbers and tiny superscript units (`FPS`, `ms`, `MHz`, `W`, `GiB`, `Jnc`).
-            let mut stack =
-                v_flex()
-                    .min_w(rems(19. * scale))
-                    .gap(if c.hud_compact { px(1.) } else { px(2.) });
-            for row in &c.grid_rows {
-                let col1 = div()
+            let rows = c.grid_rows.iter().map(|row| {
+                let lbl = bold_line(14. * scale, row.label_color, row.label.clone())
                     .w(rems(7.2 * scale))
                     .max_w(rems(11. * scale))
-                    .truncate()
-                    .text_size(px(14. * scale))
-                    .font_bold()
+                    .truncate();
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .gap_1p5()
+                    .child(lbl)
+                    .child(render_grid_col(row.col2.as_ref(), scale))
+                    .child(render_grid_col(row.col3.as_ref(), scale))
+            });
+            let graph = c.show_frametime_graph.then(|| {
+                let cap_px = (10.0 * scale).max(8.5);
+                let minmax = div()
+                    .text_size(px(cap_px))
+                    .font_semibold()
                     .line_height(gpui_kit::relative(1.05))
-                    .text_color(row.label_color)
-                    .child(row.label.clone());
-
-                let col2 = h_flex()
-                    .w(rems(5.6 * scale))
-                    .justify_end()
-                    .when_some(row.col2.as_ref(), |el, cell| {
-                        el.child(render_metric_cell(cell, false, scale))
-                    });
-
-                let col3 = h_flex()
-                    .w(rems(5.6 * scale))
-                    .justify_end()
-                    .when_some(row.col3.as_ref(), |el, cell| {
-                        el.child(render_metric_cell(cell, false, scale))
-                    });
-
-                stack = stack.child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .gap_1p5()
-                        .child(col1)
-                        .child(col2)
-                        .child(col3),
-                );
-            }
-            if !c.extras.is_empty() {
-                let mut extra_row = h_flex().flex_wrap().gap_2().pt_1();
-                for chip in &c.extras {
-                    extra_row = extra_row.child(
-                        div()
-                            .text_size(px((11.5 * scale).max(9.)))
-                            .font_semibold()
-                            .text_color(chip.color)
-                            .child(chip.value.clone()),
-                    );
-                }
-                stack = stack.child(extra_row);
-            }
-            if c.show_frametime_graph {
-                stack = stack.child(render_frametime_graph_block(
-                    c.palette.engine,
-                    c.palette.text,
-                    c.palette.frametime,
-                    c.frametime_minmax.clone(),
-                    c.show_histogram,
-                    scale,
-                ));
-            }
-            stack
+                    .text_color(c.text_color)
+                    .child(c.frametime_minmax.clone());
+                let hdr = h_flex()
+                    .w_full()
+                    .justify_between()
+                    .items_center()
+                    .gap_3()
+                    .child(bold_line(
+                        cap_px,
+                        c.engine_color,
+                        SharedString::new_static("Frametime"),
+                    ))
+                    .child(minmax);
+                v_flex()
+                    .w_full()
+                    .pt_1()
+                    .gap_1()
+                    .child(hdr)
+                    .child(render_frametime_plot(
+                        c.frametime_color,
+                        c.show_histogram,
+                        38,
+                        None,
+                        18.0,
+                        0.0,
+                    ))
+            });
+            v_flex()
+                .min_w(rems(19. * scale))
+                .gap(if c.hud_compact { px(1.) } else { px(2.) })
+                .children(rows)
+                .when(!c.extras.is_empty(), |stack| {
+                    stack.child(
+                        h_flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .pt_1()
+                            .children(render_extra_chips(&c.extras, scale)),
+                    )
+                })
+                .children(graph)
         };
 
-        card = card.child(inner.opacity(c.alpha));
-        card
+        div()
+            .bg(c.bg_color)
+            .rounded(px(f32::from(c.round_corners)))
+            .px(if c.hud_compact { px(6.) } else { px(10.) })
+            .py(if c.hud_compact { px(5.) } else { px(8.) })
+            .font_family(cx.theme().mono_font_family.clone())
+            .when(c.round_corners > 0, |d| {
+                d.border_1().border_color(gpui_kit::hsla(0., 0., 1., 0.06))
+            })
+            .child(inner.opacity(c.alpha))
     }
 
     pub(super) fn render_metal_card(&self, cx: &Context<Self>) -> impl IntoElement {
-        let mono = cx.theme().mono_font_family.clone();
-        let bg = gpui_kit::hsla(0., 0., 0.06, 0.84);
         let text = gpui_kit::hsla(0., 0., 0.96, 1.0);
         let dim = gpui_kit::hsla(0., 0., 0.72, 1.0);
         let accent = gpui_kit::hsla(0.38, 0.72, 0.56, 1.0);
         v_flex()
-            .bg(bg)
+            .bg(gpui_kit::hsla(0., 0., 0.06, 0.84))
             .rounded(px(8.))
             .px_3()
             .py_2()
             .gap_1()
-            .font_family(mono)
+            .font_family(cx.theme().mono_font_family.clone())
             .text_xs()
             .border_1()
             .border_color(gpui_kit::hsla(0., 0., 1., 0.14))
@@ -185,45 +222,29 @@ impl HudPreview {
                 h_flex()
                     .justify_between()
                     .gap_4()
-                    .child(
-                        div()
-                            .font_semibold()
-                            .text_color(text)
-                            .child(SharedString::new_static("Metal")),
-                    )
-                    .child(
-                        div()
-                            .text_color(dim)
-                            .child(SharedString::new_static("2560x1440")),
-                    ),
+                    .child(div().font_semibold().text_color(text).child("Metal"))
+                    .child(div().text_color(dim).child("2560x1440")),
             )
             .child(
                 h_flex()
                     .gap_3()
-                    .child(
-                        div()
-                            .font_bold()
-                            .text_color(accent)
-                            .child(SharedString::new_static("120.0 FPS")),
-                    )
-                    .child(
-                        div()
-                            .text_color(text)
-                            .child(SharedString::new_static("8.3 ms")),
-                    ),
+                    .child(div().font_bold().text_color(accent).child("120.0 FPS"))
+                    .child(div().text_color(text).child("8.3 ms")),
             )
             .child(
                 h_flex()
                     .gap_3()
                     .text_color(dim)
-                    .child(SharedString::new_static("GPU 6.1 ms"))
-                    .child(SharedString::new_static("MEM 4.2 GB")),
+                    .child("GPU 6.1 ms")
+                    .child("MEM 4.2 GB"),
             )
-            .child(render_metal_bars(accent))
+            .child(h_flex().items_end().gap(px(2.)).h(px(10.)).children(
+                METAL_BARS_PX.map(|h| div().w(px(3.)).h(px(h)).rounded(px(1.)).bg(accent)),
+            ))
     }
 }
 
-pub(super) fn render_metric_cell(cell: &PreviewCell, large: bool, scale: f32) -> gpui_kit::Div {
+pub(super) fn render_metric_cell(cell: &PreviewCell, large: bool, scale: f32) -> Div {
     let val_px = (if large { 18.0 } else { 14.0 }) * scale;
     let unit_px = ((if large { 10.0 } else { 8.5 }) * scale).max(7.5);
     h_flex()
@@ -249,7 +270,7 @@ pub(super) fn render_metric_cell(cell: &PreviewCell, large: bool, scale: f32) ->
         })
 }
 
-pub(super) fn align_mangohud(stage: gpui_kit::Div, pos: HudPosition) -> gpui_kit::Div {
+pub(super) fn align_mangohud(stage: Div, pos: HudPosition) -> Div {
     match pos {
         HudPosition::TopLeft => stage.justify_start().items_start(),
         HudPosition::TopCenter => stage.justify_start().items_center(),
@@ -262,105 +283,11 @@ pub(super) fn align_mangohud(stage: gpui_kit::Div, pos: HudPosition) -> gpui_kit
     }
 }
 
-pub(super) fn align_metal(stage: gpui_kit::Div, align: MetalHudAlignment) -> gpui_kit::Div {
+pub(super) fn align_metal(stage: Div, align: MetalHudAlignment) -> Div {
     match align {
         MetalHudAlignment::TopLeft => stage.justify_start().items_start(),
         MetalHudAlignment::TopRight => stage.justify_start().items_end(),
         MetalHudAlignment::BottomLeft => stage.justify_end().items_start(),
         MetalHudAlignment::BottomRight => stage.justify_end().items_end(),
     }
-}
-
-pub(super) fn render_frametime_graph_block(
-    engine_color: Hsla,
-    text_color: Hsla,
-    line_color: Hsla,
-    minmax: SharedString,
-    histogram: bool,
-    scale: f32,
-) -> impl IntoElement {
-    let caption_px = (10.0 * scale).max(8.5);
-    let plot = if histogram {
-        h_flex()
-            .w_full()
-            .h(px(18.))
-            .items_end()
-            .gap(px(1.))
-            .children(FRAMETIME_WAVE_TOP_PX.iter().map(|&top| {
-                let h = (18.0 - top).clamp(3.0, 16.0);
-                div().flex_1().h(px(h)).rounded_t(px(1.)).bg(line_color)
-            }))
-    } else {
-        h_flex()
-            .w_full()
-            .h(px(18.))
-            .items_start()
-            .children(FRAMETIME_WAVE_TOP_PX.iter().map(|&top| {
-                div()
-                    .flex_1()
-                    .h_full()
-                    .pt(px(top))
-                    .child(div().w_full().h(px(1.5)).bg(line_color))
-            }))
-    };
-    v_flex()
-        .w_full()
-        .pt_1()
-        .gap_1()
-        .child(
-            h_flex()
-                .w_full()
-                .justify_between()
-                .items_center()
-                .gap_3()
-                .child(
-                    div()
-                        .text_size(px(caption_px))
-                        .font_bold()
-                        .line_height(gpui_kit::relative(1.05))
-                        .text_color(engine_color)
-                        .child(SharedString::new_static("Frametime")),
-                )
-                .child(
-                    div()
-                        .text_size(px(caption_px))
-                        .font_semibold()
-                        .line_height(gpui_kit::relative(1.05))
-                        .text_color(text_color)
-                        .child(minmax),
-                ),
-        )
-        .child(plot)
-}
-
-pub(super) fn render_frametime_wave_compact(color: Hsla, histogram: bool) -> impl IntoElement {
-    if histogram {
-        h_flex()
-            .w(px(48.))
-            .h(px(14.))
-            .items_end()
-            .gap(px(1.))
-            .children(FRAMETIME_WAVE_TOP_PX.iter().take(16).map(|&top| {
-                let h = (14.0 - (top - 2.0).max(1.0)).clamp(3.0, 12.0);
-                div().flex_1().h(px(h)).rounded_t(px(1.)).bg(color)
-            }))
-    } else {
-        h_flex().w(px(48.)).h(px(14.)).items_start().children(
-            FRAMETIME_WAVE_TOP_PX.iter().take(16).map(|&top| {
-                div()
-                    .flex_1()
-                    .h_full()
-                    .pt(px((top - 2.0).max(1.0)))
-                    .child(div().w_full().h(px(1.5)).bg(color))
-            }),
-        )
-    }
-}
-
-pub(super) fn render_metal_bars(color: Hsla) -> impl IntoElement {
-    h_flex().items_end().gap(px(2.)).h(px(10.)).children(
-        METAL_BARS_PX
-            .iter()
-            .map(|&h| div().w(px(3.)).h(px(h)).rounded(px(1.)).bg(color)),
-    )
 }

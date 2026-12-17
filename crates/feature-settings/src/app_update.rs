@@ -23,7 +23,7 @@ use irori_ui::components::BrandMark;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models::models;
 use irori_ui::style::{TEXT_CONTRAST, legible};
-use irori_ui::surface::{hairline_color, hairline_strong};
+use irori_ui::theme::UiColors;
 
 pub use irori_ui::app_update::{
     can_install, can_run_in_terminal, install_update, restart_into_update, run_update_in_terminal,
@@ -260,6 +260,18 @@ fn notes_url(status: &AppUpdateStatus) -> Option<String> {
 }
 
 impl AppUpdatePanel {
+    fn restart_btn(&self, restarting: bool, cx: &mut Context<Self>) -> Button {
+        Button::new("app-update-restart")
+            .primary()
+            .small()
+            .rounded(CAPSULE_RADIUS)
+            .icon(IconName::RotateCw)
+            .label(t("settings.about.update.restart"))
+            .loading(restarting)
+            .disabled(restarting)
+            .on_click(cx.listener(|this, _, window, cx| this.restart(window, cx)))
+    }
+
     fn command_pill(
         &self,
         command: &'static str,
@@ -267,7 +279,7 @@ impl AppUpdatePanel {
         run_in_terminal: bool,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
-        let th = cx.theme();
+        let c = UiColors::of(cx);
         let (icon, key) = if self.copied {
             (IconName::Check, "settings.common.copied")
         } else {
@@ -289,49 +301,38 @@ impl AppUpdatePanel {
                 .tooltip(t(key))
         }
         .on_click(on_copy);
-        let fg = if big {
-            th.foreground
-        } else {
-            th.muted_foreground
-        };
         let code = div()
             .min_w_0()
             .truncate()
-            .font_family(th.mono_font_family.clone())
+            .font_family(cx.theme().mono_font_family.clone())
             .text_xs()
-            .text_color(fg);
-        let code = if big { code.flex_1() } else { code }.child(command);
-        let bar = h_flex()
+            .text_color(if big { c.fg } else { c.muted })
+            .when(big, |d| d.flex_1())
+            .child(command);
+        h_flex()
             .items_center()
             .rounded_full()
-            .bg(th.background)
+            .bg(c.bg)
             .border_1()
-            .border_color(hairline_strong(cx));
-        let bar = if big {
-            bar.w_full()
-                .justify_between()
-                .gap_2()
-                .pl_3()
-                .pr_1p5()
-                .py_1p5()
-        } else {
-            bar.max_w_full().gap_2().pl_2p5().pr_1().py_0p5()
-        }
-        .child(code)
-        .child(copy_btn);
-        if big && run_in_terminal {
-            bar.child(
-                Button::new("app-update-run-terminal")
-                    .xsmall()
-                    .primary()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::Terminal)
-                    .label(t("settings.about.update.run_in_terminal"))
-                    .on_click(|_, window, cx| run_update_in_terminal(window, cx)),
-            )
-        } else {
-            bar
-        }
+            .border_color(irori_ui::surface::hairline_strong(cx))
+            .gap_2()
+            .when(big, |b| {
+                b.w_full().justify_between().pl_3().pr_1p5().py_1p5()
+            })
+            .when(!big, |b| b.max_w_full().pl_2p5().pr_1().py_0p5())
+            .child(code)
+            .child(copy_btn)
+            .when(big && run_in_terminal, |b| {
+                b.child(
+                    Button::new("app-update-run-terminal")
+                        .xsmall()
+                        .primary()
+                        .rounded(CAPSULE_RADIUS)
+                        .icon(IconName::Terminal)
+                        .label(t("settings.about.update.run_in_terminal"))
+                        .on_click(|_, window, cx| run_update_in_terminal(window, cx)),
+                )
+            })
     }
 }
 
@@ -362,17 +363,9 @@ impl Render for AppUpdatePanel {
             let url = release.url.clone();
             let installable = can_install(&status);
             actions = match &status.install {
-                SelfInstall::Ready { .. } if installable => actions.child(
-                    Button::new("app-update-restart")
-                        .primary()
-                        .small()
-                        .rounded(CAPSULE_RADIUS)
-                        .icon(IconName::RotateCw)
-                        .label(t("settings.about.update.restart"))
-                        .loading(restarting)
-                        .disabled(restarting)
-                        .on_click(cx.listener(|this, _, window, cx| this.restart(window, cx))),
-                ),
+                SelfInstall::Ready { .. } if installable => {
+                    actions.child(self.restart_btn(restarting, cx))
+                }
                 install if installable => {
                     let downloading = matches!(install, SelfInstall::Downloading { .. });
                     actions.child(
@@ -401,17 +394,7 @@ impl Render for AppUpdatePanel {
                 download.primary()
             });
         } else if matches!(status.install, SelfInstall::Ready { .. }) {
-            actions = actions.child(
-                Button::new("app-update-restart")
-                    .primary()
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::RotateCw)
-                    .label(t("settings.about.update.restart"))
-                    .loading(restarting)
-                    .disabled(restarting)
-                    .on_click(cx.listener(|this, _, window, cx| this.restart(window, cx))),
-            );
+            actions = actions.child(self.restart_btn(restarting, cx));
         }
         let run_in_terminal = can_run_in_terminal(&status);
         if let Some(cmd) = command.filter(|_| show_command_strip && status.available.is_none()) {
@@ -479,32 +462,24 @@ impl Render for AppUpdatePanel {
             .tooltip(t(v_tip))
             .on_click(copy_v);
 
-        let theme = cx.theme();
-        let hairline = hairline_color(cx);
+        let c = UiColors::of(cx);
         let text_color = match tone {
-            StatusTone::Danger => legible(
-                theme.danger,
-                &[theme.muted, theme.secondary],
-                TEXT_CONTRAST,
-                cx,
-            ),
-            StatusTone::Warning => legible(
-                theme.warning,
-                &[theme.muted, theme.secondary],
-                TEXT_CONTRAST,
-                cx,
-            ),
-            StatusTone::Normal => theme.foreground,
+            StatusTone::Danger => legible(c.danger, &[c.muted_bg, c.secondary], TEXT_CONTRAST, cx),
+            StatusTone::Warning => {
+                legible(c.warning, &[c.muted_bg, c.secondary], TEXT_CONTRAST, cx)
+            }
+            StatusTone::Normal => c.fg,
         };
-        let muted = theme.muted_foreground;
         let last_checked = status
             .kind
             .can_check_manually()
             .then_some(())
             .and_then(|()| {
                 status.checked_at.map(|at| {
-                    let when = irori_ui::dates::relative_time(at, unix_now());
-                    t_args("settings.about.update.last_checked", &[("when", &when)])
+                    t_args(
+                        "settings.about.update.last_checked",
+                        &[("when", &irori_ui::dates::relative_time(at, unix_now()))],
+                    )
                 })
             });
 
@@ -513,26 +488,26 @@ impl Render for AppUpdatePanel {
         let up_to_date =
             status.available.is_none() && status.checked_at.is_some() && tone == StatusTone::Normal;
         let dot_color = match tone {
-            StatusTone::Danger => theme.danger,
-            StatusTone::Warning => theme.warning,
-            StatusTone::Normal if is_ready || up_to_date => theme.success,
-            StatusTone::Normal if is_avail || downloading_percent.is_some() => theme.primary,
-            StatusTone::Normal => muted,
+            StatusTone::Danger => c.danger,
+            StatusTone::Warning => c.warning,
+            StatusTone::Normal if is_ready || up_to_date => c.success,
+            StatusTone::Normal if is_avail || downloading_percent.is_some() => c.primary,
+            StatusTone::Normal => c.muted,
         };
         let (strip_bg, strip_bdr) = match tone {
-            StatusTone::Danger => (theme.danger.opacity(0.08), theme.danger.opacity(0.28)),
-            StatusTone::Warning => (theme.warning.opacity(0.08), theme.warning.opacity(0.28)),
-            StatusTone::Normal if is_ready => {
-                (theme.success.opacity(0.10), theme.success.opacity(0.32))
-            }
+            StatusTone::Danger => (c.danger.opacity(0.08), c.danger.opacity(0.28)),
+            StatusTone::Warning => (c.warning.opacity(0.08), c.warning.opacity(0.28)),
+            StatusTone::Normal if is_ready => (c.success.opacity(0.10), c.success.opacity(0.32)),
             StatusTone::Normal if is_avail || downloading_percent.is_some() => {
-                (theme.primary.opacity(0.10), theme.primary.opacity(0.32))
+                (c.primary.opacity(0.10), c.primary.opacity(0.32))
             }
             StatusTone::Normal => (
-                theme
-                    .background
-                    .opacity(if theme.mode.is_dark() { 0.52 } else { 0.58 }),
-                hairline,
+                c.bg.opacity(if cx.theme().mode.is_dark() {
+                    0.52
+                } else {
+                    0.58
+                }),
+                c.hairline,
             ),
         };
         let channel_pill = h_flex()
@@ -541,33 +516,13 @@ impl Render for AppUpdatePanel {
             .px_2()
             .py_0p5()
             .rounded_full()
-            .bg(theme.background)
+            .bg(c.bg)
             .border_1()
-            .border_color(hairline)
+            .border_color(c.hairline)
             .text_xs()
-            .text_color(muted)
+            .text_color(c.muted)
             .child(Icon::new(IconName::Package).xsmall())
             .child(channel);
-        let license_pill = neutral_pill_tag("GPL-3.0-or-later", cx);
-        let title_row = h_flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .child(div().text_base().font_semibold().child("Irori"))
-            .child(version_btn)
-            .child(channel_pill)
-            .child(license_pill);
-        let identity = v_flex()
-            .flex_1()
-            .min_w_0()
-            .gap_0p5()
-            .child(title_row)
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(t("settings.about.tagline")),
-            );
         let hero_top = h_flex()
             .flex_wrap()
             .items_center()
@@ -582,7 +537,28 @@ impl Render for AppUpdatePanel {
                     .items_center()
                     .gap_3()
                     .child(BrandMark::new(rems(2.5)))
-                    .child(identity),
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(
+                                h_flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(div().text_base().font_semibold().child("Irori"))
+                                    .child(version_btn)
+                                    .child(channel_pill)
+                                    .child(neutral_pill_tag("GPL-3.0-or-later", cx)),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(c.muted)
+                                    .child(t("settings.about.tagline")),
+                            ),
+                    ),
             )
             .child(header_actions);
         let status_row = h_flex()
@@ -612,7 +588,7 @@ impl Render for AppUpdatePanel {
                 row.child(
                     div()
                         .text_xs()
-                        .text_color(muted)
+                        .text_color(c.muted)
                         .child(format!("· {checked}")),
                 )
             });
@@ -641,7 +617,7 @@ impl Render for AppUpdatePanel {
                 })
                 .into_any_element()
         });
-        let auto_check_row = div().w_full().border_t_1().border_color(hairline).child(
+        let auto_check_row = div().w_full().border_t_1().border_color(c.hairline).child(
             field_row(
                 RowState {
                     label: t("settings.field.check_for_app_updates.label"),

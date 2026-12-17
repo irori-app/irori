@@ -1,79 +1,86 @@
 //! Sequential 17-button physical controller calibration spotlight modal.
-//!
-//! Opens a centered modal over a dimmed backdrop where the unified controller
-//! diagram rises into focus, blinks the expected button (including visible
-//! LT/RT triggers right above LB/RB), locks all controller navigation via raw
-//! [`gamepad::ButtonCapture`], auto-advances after a brief confirmation beat,
-//! blocks duplicate physical assignments, and finishes with an atomic review
-//! and save screen.
 
-#[path = "wizard_stage.rs"]
-mod stage;
-
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, AppContext as _, Context, ElementId, Entity,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, rems,
+    Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
+    img, rems,
 };
 use irori_bigpicture::gamepad::bindings::{ButtonMap, CALIBRATION_ORDER};
-use irori_bigpicture::gamepad::{self, ControllerInfo, ControllerKind, PadButton};
+use irori_bigpicture::gamepad::drawing::{self, Colours, Part, Shape};
+use irori_bigpicture::gamepad::{
+    self, ControllerInfo, ControllerKind,
+    PadButton::{self, *},
+};
 use irori_ui::art::LruImageCache;
+use irori_ui::components::CapsuleBtnVariant as V;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::motion;
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
-use crate::widgets::CAPSULE_RADIUS;
+use crate::appearance::hex;
 
 use super::{
-    ButtonMapPanel, guide_label, is_round_button, render_keycap, sync_profile_files_async,
+    ButtonMapPanel, abs_center, abs_rect, btn_ic, btn_sm, card_box, col, dot, guide_label,
+    is_round_button, layout_family_name, render_keycap, row, row_between, sync_profile_files_async,
+    txt_xs,
 };
 
-/// Brief confirmation beat before advancing to the next button (ignores bounce).
 pub(super) const ADVANCE_DELAY: Duration = Duration::from_millis(160);
+const STAGE_WIDTH_REM: f32 = 28.0;
+const SPOT_LABELS: &[PadButton] = &[
+    LeftTrigger,
+    RightTrigger,
+    LeftShoulder,
+    RightShoulder,
+    South,
+    East,
+    West,
+    North,
+    LeftStickClick,
+    RightStickClick,
+];
 
-/// Short keycap label for any of the 17 calibrated buttons.
 pub(super) fn calibration_cap_label(button: PadButton, shown: ControllerKind) -> SharedString {
     match button {
-        PadButton::DPadUp => "↑".into(),
-        PadButton::DPadDown => "↓".into(),
-        PadButton::DPadLeft => "←".into(),
-        PadButton::DPadRight => "→".into(),
-        PadButton::Guide => guide_label(shown).into(),
+        DPadUp => "↑".into(),
+        DPadDown => "↓".into(),
+        DPadLeft => "←".into(),
+        DPadRight => "→".into(),
+        Guide => guide_label(shown).into(),
         other => shown.button_label(other).into(),
     }
 }
 
-/// Descriptive button name shown in prompts and duplicate warnings.
 pub(super) fn calibration_button_name(button: PadButton, shown: ControllerKind) -> SharedString {
     match button {
-        PadButton::DPadUp => t("settings.controller_map.wizard.button.dpad_up"),
-        PadButton::DPadDown => t("settings.controller_map.wizard.button.dpad_down"),
-        PadButton::DPadLeft => t("settings.controller_map.wizard.button.dpad_left"),
-        PadButton::DPadRight => t("settings.controller_map.wizard.button.dpad_right"),
-        PadButton::LeftStickClick => t_args(
+        DPadUp => t("settings.controller_map.wizard.button.dpad_up"),
+        DPadDown => t("settings.controller_map.wizard.button.dpad_down"),
+        DPadLeft => t("settings.controller_map.wizard.button.dpad_left"),
+        DPadRight => t("settings.controller_map.wizard.button.dpad_right"),
+        LeftStickClick => t_args(
             "settings.controller_map.wizard.button.left_stick_click",
             &[("label", shown.button_label(button))],
         ),
-        PadButton::RightStickClick => t_args(
+        RightStickClick => t_args(
             "settings.controller_map.wizard.button.right_stick_click",
             &[("label", shown.button_label(button))],
         ),
-        PadButton::Guide => guide_label(shown).into(),
+        Guide => guide_label(shown).into(),
         other => shown.button_label(other).into(),
     }
 }
 
-/// Open the centered spotlight calibration modal for `target`, saving into
-/// the default hardware calibration profile.
 #[cfg(test)]
 pub(crate) fn open_calibration_wizard(
     target: ControllerInfo,
@@ -83,9 +90,6 @@ pub(crate) fn open_calibration_wizard(
     open_calibration_wizard_for_profile(target, None, window, cx)
 }
 
-/// Open the centered spotlight calibration modal for `target`, optionally saving
-/// into a specific named game remap `profile_id` (`None` uses the default
-/// calibration profile).
 pub(crate) fn open_calibration_wizard_for_profile(
     target: ControllerInfo,
     profile_id: Option<String>,
@@ -94,26 +98,24 @@ pub(crate) fn open_calibration_wizard_for_profile(
 ) -> Entity<CalibrationWizard> {
     let view = cx.new(|cx| CalibrationWizard::new(target, profile_id, window, cx));
     let rem = window.rem_size();
-    let max_dialog = (irori_ui::style::visible_size(window).width - rem * 4.0).max(rem * 32.0);
-    let width = (rem * 48.0).min(max_dialog);
-    let on_close_view = view.downgrade();
-    let dialog_view = view.clone();
+    let width =
+        (rem * 48.0).min((irori_ui::style::visible_size(window).width - rem * 4.0).max(rem * 32.0));
+    let (on_close, dlg_view) = (view.downgrade(), view.clone());
     window.open_dialog(cx, move |dialog, _, _| {
-        let on_close_view = on_close_view.clone();
+        let on_close = on_close.clone();
         dialog
             .w(width)
             .overlay(true)
             .overlay_closable(false)
             .keyboard(true)
             .on_close(move |_, _, cx| {
-                let _ = on_close_view.update(cx, |this, cx| this.release_capture(cx));
+                let _ = on_close.update(cx, |this, cx| this.release_capture(cx));
             })
-            .child(dialog_view.clone())
+            .child(dlg_view.clone())
     });
     view
 }
 
-/// Interactive sequential 17-button calibration wizard hosted inside a dialog.
 pub(crate) struct CalibrationWizard {
     target: ControllerInfo,
     profile_id: Option<String>,
@@ -124,9 +126,20 @@ pub(crate) struct CalibrationWizard {
     advance_task: Option<Task<()>>,
     capture: Option<gamepad::ButtonCapture>,
     images: Entity<LruImageCache>,
-    pub(super) stage_svg: Option<(String, std::sync::Arc<gpui_kit::Image>)>,
-    pub(super) window_handle: gpui_kit::AnyWindowHandle,
+    stage_svg: Option<(String, Arc<Image>)>,
+    window_handle: gpui_kit::AnyWindowHandle,
     _subscriptions: Vec<Subscription>,
+}
+
+fn wizard_footer(left: AnyElement, right: AnyElement, border: Hsla) -> AnyElement {
+    row_between()
+        .pt_2()
+        .border_t_1()
+        .border_color(border)
+        .gap_2()
+        .child(left)
+        .child(right)
+        .into_any_element()
 }
 
 impl CalibrationWizard {
@@ -137,21 +150,17 @@ impl CalibrationWizard {
         cx: &mut Context<Self>,
     ) -> Self {
         let settings = models(cx).settings.clone();
-        let handle = window.window_handle();
-        let view = cx.entity().downgrade();
+        let (window_handle, view) = (window.window_handle(), cx.entity().downgrade());
         let capture = gamepad::capture_buttons_raw(cx, move |button, _, _, cx| {
-            let _ = handle.update(cx, |_, _, cx| {
-                let _ = view.update(cx, |this, cx| {
-                    this.on_raw_button(button, cx);
-                });
+            let _ = window_handle.update(cx, |_, _, cx| {
+                let _ = view.update(cx, |this, cx| this.on_raw_button(button, cx));
             });
         });
-        let mut subscriptions = vec![cx.observe(&settings, |_, _, cx| cx.notify())];
+        let mut subs = vec![cx.observe(&settings, |_, _, cx| cx.notify())];
         if let Some(nav) = cx.try_global::<irori_ui::nav::NavigatorHandle>() {
             let nav = nav.0.clone();
-            subscriptions.push(cx.observe(&nav, |this, _, cx| this.release_capture(cx)));
+            subs.push(cx.observe(&nav, |this, _, cx| this.release_capture(cx)));
         }
-        let window_handle = window.window_handle();
         cx.on_release(move |this: &mut Self, cx| {
             if let Some((_, img)) = this.stage_svg.take() {
                 irori_ui::art::drop_image_asset_in(img, window_handle, cx);
@@ -170,12 +179,16 @@ impl CalibrationWizard {
             images: LruImageCache::new(12, cx),
             stage_svg: None,
             window_handle,
-            _subscriptions: subscriptions,
+            _subscriptions: subs,
         }
     }
 
-    fn set_step(&mut self, next_step: usize) {
-        self.step = next_step.min(CALIBRATION_ORDER.len());
+    fn goto_step(&mut self, next: usize, cx: &mut Context<Self>) {
+        self.advance_task = None;
+        self.confirmed = None;
+        self.warning = None;
+        self.step = next.min(CALIBRATION_ORDER.len());
+        cx.notify();
     }
 
     pub(crate) fn release_capture(&mut self, cx: &mut Context<Self>) {
@@ -189,23 +202,18 @@ impl CalibrationWizard {
     pub(crate) fn current_step(&self) -> usize {
         self.step
     }
-
     pub(crate) fn current_target(&self) -> Option<PadButton> {
         CALIBRATION_ORDER.get(self.step).copied()
     }
-
     pub(crate) fn is_review(&self) -> bool {
         self.step >= CALIBRATION_ORDER.len()
     }
-
     #[cfg(test)]
     pub(crate) fn warning(&self) -> Option<&SharedString> {
         self.warning.as_ref()
     }
-
     fn shown_kind(&self, cx: &App) -> ControllerKind {
-        let map = ButtonMap::from_prefs(&ButtonMapPanel::prefs(cx));
-        map.display_kind(self.target.kind)
+        ButtonMap::from_prefs(&ButtonMapPanel::prefs(cx)).display_kind(self.target.kind)
     }
 
     pub(crate) fn on_raw_button(&mut self, physical: PadButton, cx: &mut Context<Self>) {
@@ -213,22 +221,21 @@ impl CalibrationWizard {
             return;
         }
         let shown = self.shown_kind(cx);
-        if let Some(existing) = self
+        if let Some(ix) = self
             .assignments
             .iter()
-            .enumerate()
-            .find_map(|(ix, slot)| (ix != self.step && *slot == Some(physical)).then_some(ix))
+            .position(|&s| s == Some(physical))
+            .filter(|&ix| ix != self.step)
         {
-            if let Some(&other_btn) = CALIBRATION_ORDER.get(existing) {
+            if let Some(&other) = CALIBRATION_ORDER.get(ix) {
                 self.warning = Some(t_args(
                     "settings.controller_map.wizard.duplicate",
-                    &[("button", calibration_button_name(other_btn, shown).as_ref())],
+                    &[("button", calibration_button_name(other, shown).as_ref())],
                 ));
                 cx.notify();
             }
             return;
         }
-
         if let Some(slot) = self.assignments.get_mut(self.step) {
             *slot = Some(physical);
         }
@@ -237,81 +244,46 @@ impl CalibrationWizard {
         self.confirmed = Some((step_now, physical));
         self.advance_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(ADVANCE_DELAY).await;
-            let _ = this.update(cx, |this, cx| this.finish_advance(step_now, cx));
+            let _ = this.update(cx, |this, cx| {
+                this.advance_task = None;
+                if this.step == step_now {
+                    this.confirmed = None;
+                    this.step = (this.step + 1).min(CALIBRATION_ORDER.len());
+                    cx.notify();
+                }
+            });
         }));
         cx.notify();
     }
 
-    fn finish_advance(&mut self, expected_step: usize, cx: &mut Context<Self>) {
-        self.advance_task = None;
-        if self.step == expected_step {
-            self.confirmed = None;
-            self.set_step(self.step + 1);
-            cx.notify();
-        }
-    }
-
     pub(crate) fn go_back(&mut self, cx: &mut Context<Self>) {
-        self.advance_task = None;
-        self.confirmed = None;
-        self.warning = None;
-        if self.step > 0 {
-            self.set_step(self.step - 1);
-        }
-        cx.notify();
+        self.goto_step(self.step.saturating_sub(1), cx);
     }
-
     pub(crate) fn skip_step(&mut self, cx: &mut Context<Self>) {
-        self.advance_task = None;
-        self.confirmed = None;
-        self.warning = None;
         if let Some(slot) = self.assignments.get_mut(self.step) {
             *slot = None;
         }
-        if self.step < CALIBRATION_ORDER.len() {
-            self.set_step(self.step + 1);
-        }
-        cx.notify();
+        self.goto_step(self.step + 1, cx);
     }
-
     pub(crate) fn jump_to_step(&mut self, index: usize, cx: &mut Context<Self>) {
-        self.advance_task = None;
-        self.confirmed = None;
-        self.warning = None;
-        self.set_step(index);
-        cx.notify();
+        self.goto_step(index, cx);
     }
-
     pub(crate) fn start_over(&mut self, cx: &mut Context<Self>) {
-        self.advance_task = None;
-        self.confirmed = None;
-        self.warning = None;
         self.assignments = [None; CALIBRATION_ORDER.len()];
-        self.set_step(0);
-        cx.notify();
+        self.goto_step(0, cx);
     }
 
     pub(crate) fn save_and_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let pairs: Vec<(PadButton, PadButton)> = CALIBRATION_ORDER
+        let pairs: Vec<_> = CALIBRATION_ORDER
             .iter()
             .zip(self.assignments.iter())
-            .filter_map(|(&logical, physical)| physical.map(|p| (p, logical)))
+            .filter_map(|(&logical, phys)| phys.map(|p| (p, logical)))
             .collect();
         let prefs = ButtonMapPanel::prefs(cx);
+        let (id, sdl) = (self.target.identity(), Some(self.target.sdl_profile()));
         let next = match self.profile_id.as_deref() {
-            Some(profile_id) => ButtonMap::saving_game_profile(
-                &prefs,
-                profile_id,
-                &self.target.identity(),
-                Some(self.target.sdl_profile()),
-                &pairs,
-            ),
-            None => ButtonMap::saving_calibration_with_sdl(
-                &prefs,
-                &self.target.identity(),
-                Some(self.target.sdl_profile()),
-                &pairs,
-            ),
+            Some(pid) => ButtonMap::saving_game_profile(&prefs, pid, &id, sdl, &pairs),
+            None => ButtonMap::saving_calibration_with_sdl(&prefs, &id, sdl, &pairs),
         };
         sync_profile_files_async(next.clone(), cx);
         backend(cx).settings.update_app(|s| s.controller = next);
@@ -331,346 +303,399 @@ impl CalibrationWizard {
         window.close_dialog(cx);
     }
 
-    fn render_progress_strip(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let (primary, success, muted, border) =
-            (theme.primary, theme.success, theme.muted, theme.border);
-        CALIBRATION_ORDER
+    fn render_spotlight_stage(&mut self, target_btn: PadButton, cx: &mut App) -> AnyElement {
+        let (c, t) = (UiColors::of(cx), cx.theme());
+        let (fg_p, ring, radius_lg) = (t.primary_foreground, t.ring, t.radius_lg);
+        let colours = Colours {
+            body: hex(c.secondary),
+            outline: hex(c.border),
+            part: hex(c.muted_bg),
+            lit: hex(c.secondary.blend(c.primary.opacity(0.24))),
+            lit_stroke: hex(c.secondary.blend(c.primary.opacity(0.68))),
+            active: hex(c.primary),
+            ring: hex(ring),
+        };
+        let shown = self.shown_kind(cx);
+        let shape = Shape::of(shown);
+        let confirmed = self.confirmed.is_some_and(|(s, _)| s == self.step);
+        let lit: Vec<_> = CALIBRATION_ORDER
             .iter()
-            .enumerate()
-            .fold(h_flex().w_full().gap_1().items_center(), |row, (ix, _)| {
-                let assigned = self.assignments.get(ix).copied().flatten().is_some();
-                let is_current = ix == self.step;
-                let color = if is_current {
-                    primary
-                } else if assigned {
-                    success.opacity(0.88)
+            .zip(self.assignments.iter())
+            .filter_map(|(&b, a)| a.is_some().then_some(Part::Button(b)))
+            .collect();
+        let (bw, bh) = (
+            STAGE_WIDTH_REM,
+            STAGE_WIDTH_REM * drawing::HEIGHT / drawing::WIDTH,
+        );
+        let svg = drawing::svg(shape, &colours, &lit, &[Part::Button(target_btn)], false);
+        let (sx, sy) = drawing::spot(shape, Part::Button(target_btn));
+        let (pw, ph, round_pulse) = match target_btn {
+            LeftTrigger | RightTrigger => (5.2, 2.5, false),
+            LeftShoulder | RightShoulder => (6.0, 2.3, false),
+            LeftStickClick | RightStickClick => (4.0, 4.0, true),
+            Select | Start | DPadUp | DPadDown | DPadLeft | DPadRight => (2.4, 2.4, true),
+            _ => (3.1, 3.1, true),
+        };
+
+        let mut labels = Vec::with_capacity(13);
+        for &btn in SPOT_LABELS {
+            let (bx, by) = drawing::spot(shape, Part::Button(btn));
+            let col = if btn == target_btn { fg_p } else { c.muted };
+            labels.push(
+                abs_center(bw * bx - 1.5, bh * by - 0.75, 3.0, 1.5)
+                    .text_xs()
+                    .font_bold()
+                    .text_color(col)
+                    .child(shown.button_label(btn)),
+            );
+        }
+        for btn in [Select, Start, Guide] {
+            let (lx, ly) = drawing::label_spot(shape, Part::Button(btn));
+            let text = if btn == Guide {
+                guide_label(shown)
+            } else {
+                shown.button_label(btn)
+            };
+            let col = if btn == target_btn { c.fg } else { c.muted };
+            labels.push(
+                abs_center(bw * lx - 2.0, bh * ly - 0.6, 4.0, 1.2)
+                    .text_xs()
+                    .font_medium()
+                    .text_color(col)
+                    .child(text),
+            );
+        }
+
+        let image = match &self.stage_svg {
+            Some((cached, img)) if cached == &svg => Arc::clone(img),
+            _ => {
+                let next = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.as_bytes().to_vec()));
+                if let Some((_, old)) = self.stage_svg.replace((svg, Arc::clone(&next))) {
+                    let h = self.window_handle;
+                    cx.defer(move |cx| irori_ui::art::drop_image_asset_in(old, h, cx));
+                }
+                next
+            }
+        };
+
+        let pulse = abs_rect(bw * sx - pw * 0.5, bh * sy - ph * 0.5, pw, ph)
+            .id(("calibration-pulse-ring", self.step))
+            .rounded(if round_pulse { rems(999.0) } else { rems(0.75) })
+            .border_2()
+            .border_color(if confirmed { c.success } else { ring })
+            .bg(if confirmed { c.success } else { c.primary }.opacity(0.18))
+            .with_animation(
+                ("calibration-pulse-anim", self.step),
+                Animation::new(Duration::from_millis(850))
+                    .repeat()
+                    .with_easing(gpui_kit::pulsating_between(0.2, 1.0)),
+                |el, a| el.opacity(a),
+            );
+        let diagram = div()
+            .image_cache(self.images.clone())
+            .relative()
+            .mx_auto()
+            .flex_shrink_0()
+            .w(rems(bw))
+            .h(rems(bh))
+            .child(
+                abs_rect(0.0, 0.0, bw, bh)
+                    .child(img(image).size_full())
+                    .child(pulse)
+                    .children(labels),
+            );
+        let card = card_box(
+            radius_lg,
+            c.bg.opacity(0.62),
+            if confirmed { c.success } else { c.border },
+        )
+        .w_full()
+        .p_4()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .items_center()
+        .justify_center()
+        .child(
+            row_between()
+                .gap_2()
+                .child(txt_xs(layout_family_name(shown), c.muted).font_medium()),
+        )
+        .child(diagram);
+
+        motion::rise_in("calibration-stage-rise", card, 24.0)
+    }
+
+    fn render_progress_strip(&self, cx: &mut Context<Self>) -> AnyElement {
+        let c = UiColors::of(cx);
+        row()
+            .w_full()
+            .gap_1()
+            .children((0..CALIBRATION_ORDER.len()).map(|ix| {
+                let cur = ix == self.step;
+                let color = if cur {
+                    c.primary
+                } else if self.assignments.get(ix).copied().flatten().is_some() {
+                    c.success.opacity(0.88)
                 } else if ix < self.step {
-                    border
+                    c.border
                 } else {
-                    muted
+                    c.muted_bg
                 };
-                row.child(
-                    div()
-                        .id(ElementId::Name(format!("wizard-step-bar-{ix}").into()))
-                        .flex_1()
-                        .py_1()
-                        .cursor_pointer()
-                        .on_click(cx.listener(move |this, _, _, cx| this.jump_to_step(ix, cx)))
-                        .child(
-                            div()
-                                .w_full()
-                                .h(rems(if is_current { 0.42 } else { 0.28 }))
-                                .rounded_full()
-                                .bg(color),
-                        ),
-                )
-            })
+                div()
+                    .id(ElementId::Name(format!("wizard-step-bar-{ix}").into()))
+                    .flex_1()
+                    .py_1()
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| this.jump_to_step(ix, cx)))
+                    .child(
+                        div()
+                            .w_full()
+                            .h(rems(if cur { 0.42 } else { 0.28 }))
+                            .rounded_full()
+                            .bg(color),
+                    )
+            }))
             .into_any_element()
     }
 
     fn render_capturing(&mut self, target_btn: PadButton, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let (fg_main, fg_muted, primary, success, warning_color, border, bg, secondary, radius_lg) = (
-            theme.foreground,
-            theme.muted_foreground,
-            theme.primary,
-            theme.success,
-            theme.warning,
-            theme.border,
-            theme.background,
-            theme.secondary,
-            theme.radius_lg,
+        let (c, radius, radius_lg, shown) = (
+            UiColors::of(cx),
+            cx.theme().radius,
+            cx.theme().radius_lg,
+            self.shown_kind(cx),
         );
-        let radius = theme.radius;
-        let shown = self.shown_kind(cx);
-        let target_name = calibration_button_name(target_btn, shown);
-        let target_cap = calibration_cap_label(target_btn, shown);
 
-        let prompt_line = if let Some((_, captured)) = self.confirmed {
-            let captured_name = calibration_button_name(captured, shown);
-            h_flex()
+        let prompt_line = if let Some((_, cap_btn)) = self.confirmed {
+            let txt = t_args(
+                "settings.controller_map.wizard.captured",
+                &[("button", calibration_button_name(cap_btn, shown).as_ref())],
+            );
+            row()
                 .gap_2()
-                .items_center()
                 .justify_center()
-                .child(Icon::new(IconName::CircleCheck).small().text_color(success))
+                .child(
+                    Icon::new(IconName::CircleCheck)
+                        .small()
+                        .text_color(c.success),
+                )
                 .child(
                     div()
                         .text_base()
                         .font_semibold()
-                        .text_color(success)
-                        .child(t_args(
-                            "settings.controller_map.wizard.captured",
-                            &[("button", captured_name.as_ref())],
-                        )),
+                        .text_color(c.success)
+                        .child(txt),
                 )
-                .into_any_element()
         } else {
-            let live_dot = div()
+            let live_dot = dot(0.5, c.primary)
                 .id(("wizard-live-dot", self.step))
-                .size_2()
-                .rounded_full()
-                .bg(primary)
                 .with_animation(
                     ("wizard-live-dot-anim", self.step),
                     Animation::new(Duration::from_millis(950))
                         .repeat()
                         .with_easing(gpui_kit::pulsating_between(0.3, 1.0)),
-                    |el, alpha| el.opacity(alpha),
+                    |el, a| el.opacity(a),
                 );
-            h_flex()
+            let cap = render_keycap(
+                calibration_cap_label(target_btn, shown),
+                is_round_button(target_btn),
+                true,
+                cx,
+            );
+            let txt = t_args(
+                "settings.controller_map.wizard.press_prompt",
+                &[(
+                    "button",
+                    calibration_button_name(target_btn, shown).as_ref(),
+                )],
+            );
+            row()
                 .gap_2p5()
-                .items_center()
                 .justify_center()
                 .child(live_dot)
-                .child(render_keycap(
-                    target_cap,
-                    is_round_button(target_btn),
-                    true,
-                    cx,
-                ))
+                .child(cap)
                 .child(
                     div()
                         .text_base()
                         .font_semibold()
-                        .text_color(fg_main)
-                        .child(t_args(
-                            "settings.controller_map.wizard.press_prompt",
-                            &[("button", target_name.as_ref())],
-                        )),
+                        .text_color(c.fg)
+                        .child(txt),
                 )
-                .into_any_element()
         };
 
-        let warning_banner = self.warning.as_ref().map(|msg| {
-            h_flex()
+        let warning = self.warning.as_ref().map(|msg| {
+            card_box(radius, c.warning.opacity(0.14), c.warning.opacity(0.5))
                 .w_full()
                 .px_3()
                 .py_2()
-                .gap_2()
+                .flex()
                 .items_center()
-                .rounded(radius)
-                .bg(warning_color.opacity(0.14))
-                .border_1()
-                .border_color(warning_color.opacity(0.5))
+                .gap_2()
                 .child(
                     Icon::new(IconName::TriangleAlert)
                         .small()
-                        .text_color(warning_color),
+                        .text_color(c.warning),
                 )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_xs()
-                        .text_color(fg_main)
-                        .child(msg.clone()),
-                )
+                .child(txt_xs(msg.clone(), c.fg).flex_1().min_w_0())
         });
 
-        let footer = h_flex()
-            .w_full()
-            .pt_2()
-            .border_t_1()
-            .border_color(border)
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        Button::new("wizard-back")
-                            .outline()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .disabled(self.step == 0)
-                            .label(t("settings.controller_map.wizard.back"))
-                            .on_click(cx.listener(|this, _, _, cx| this.go_back(cx))),
-                    )
-                    .child(
-                        Button::new("wizard-skip")
-                            .ghost()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .label(t("settings.controller_map.wizard.skip"))
-                            .on_click(cx.listener(|this, _, _, cx| this.skip_step(cx))),
-                    ),
-            )
-            .child(
-                Button::new("wizard-cancel")
-                    .ghost()
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .label(t("settings.controller_map.wizard.cancel"))
-                    .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
-            );
+        let mut back = btn_sm(
+            "wizard-back",
+            V::Outline,
+            t("settings.controller_map.wizard.back"),
+            cx.listener(|this, _, _, cx| this.go_back(cx)),
+        );
+        back.disabled = self.step == 0;
+        let skip = btn_sm(
+            "wizard-skip",
+            V::Ghost,
+            t("settings.controller_map.wizard.skip"),
+            cx.listener(|this, _, _, cx| this.skip_step(cx)),
+        );
+        let cancel = btn_sm(
+            "wizard-cancel",
+            V::Ghost,
+            t("settings.controller_map.wizard.cancel"),
+            cx.listener(|this, _, w, cx| this.cancel(w, cx)),
+        );
+        let footer = wizard_footer(
+            h_flex().gap_2().child(back).child(skip).into_any_element(),
+            cancel.into_any_element(),
+            c.border,
+        );
 
-        let is_confirmed = self.confirmed.is_some();
-        let prompt_card = v_flex()
+        let (p_bg, p_bd) = if self.confirmed.is_some() {
+            (
+                c.secondary.blend(c.success.opacity(0.12)),
+                c.success.opacity(0.55),
+            )
+        } else {
+            (
+                c.secondary.blend(c.primary.opacity(0.08)),
+                c.primary.opacity(0.42),
+            )
+        };
+        let prompt_card = card_box(radius_lg, p_bg, p_bd)
             .w_full()
-            .gap_1p5()
-            .items_center()
             .px_4()
             .py_3()
-            .rounded(radius_lg)
-            .bg(if is_confirmed {
-                secondary.blend(success.opacity(0.12))
-            } else {
-                secondary.blend(primary.opacity(0.08))
-            })
-            .border_1()
-            .border_color(if is_confirmed {
-                success.opacity(0.55)
-            } else {
-                primary.opacity(0.42)
-            })
+            .flex()
+            .flex_col()
+            .gap_1p5()
+            .items_center()
             .child(prompt_line)
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(fg_muted)
-                    .child(t("settings.controller_map.wizard.lock_hint")),
-            );
-        let _ = bg;
+            .child(txt_xs(
+                t("settings.controller_map.wizard.lock_hint"),
+                c.muted,
+            ));
 
-        v_flex()
-            .w_full()
+        col()
             .gap_3()
             .child(self.render_spotlight_stage(target_btn, cx))
             .child(prompt_card)
-            .children(warning_banner)
+            .children(warning)
             .child(footer)
             .into_any_element()
     }
 
     fn render_review(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let (fg_main, fg_muted, border, bg, secondary, radius) = (
-            theme.foreground,
-            theme.muted_foreground,
-            theme.border,
-            theme.background,
-            theme.secondary,
-            theme.radius,
-        );
-        let shown = self.shown_kind(cx);
-
+        let (c, radius, shown) = (UiColors::of(cx), cx.theme().radius, self.shown_kind(cx));
         let mid = CALIBRATION_ORDER.len().div_ceil(2);
-        let render_column = |range: std::ops::Range<usize>, cx: &mut Context<Self>| {
-            let mut col = v_flex().flex_1().min_w_0().gap_1();
-            for ix in range {
-                let Some(&logical) = CALIBRATION_ORDER.get(ix) else {
-                    continue;
-                };
-                let assigned = self.assignments.get(ix).copied().flatten();
-                let target_name = calibration_button_name(logical, shown);
-                let value_el = match assigned {
-                    Some(physical) => render_keycap(
-                        calibration_cap_label(physical, shown),
-                        is_round_button(physical),
-                        true,
-                        cx,
-                    ),
-                    None => Tag::secondary()
-                        .xsmall()
-                        .outline()
-                        .child(t("settings.controller_map.wizard.default_skipped"))
-                        .into_any_element(),
-                };
-                col = col.child(
-                    h_flex()
-                        .id(ElementId::Name(format!("wizard-review-row-{ix}").into()))
-                        .w_full()
-                        .px_2p5()
-                        .py_1p5()
-                        .gap_2()
-                        .items_center()
-                        .justify_between()
-                        .rounded(radius)
-                        .bg(bg.opacity(0.45))
-                        .border_1()
-                        .border_color(border)
-                        .hover(move |s| s.bg(secondary))
-                        .cursor_pointer()
-                        .on_click(cx.listener(move |this, _, _, cx| this.jump_to_step(ix, cx)))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .font_medium()
-                                .text_color(fg_main)
-                                .child(target_name),
-                        )
-                        .child(value_el),
-                );
-            }
-            col
+        let column = |range: std::ops::Range<usize>, cx: &mut Context<Self>| {
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .children(range.filter_map(|ix| {
+                    let logical = *CALIBRATION_ORDER.get(ix)?;
+                    let val = match self.assignments.get(ix).copied().flatten() {
+                        Some(p) => render_keycap(
+                            calibration_cap_label(p, shown),
+                            is_round_button(p),
+                            true,
+                            cx,
+                        ),
+                        None => Tag::secondary()
+                            .xsmall()
+                            .outline()
+                            .child(t("settings.controller_map.wizard.default_skipped"))
+                            .into_any_element(),
+                    };
+                    Some(
+                        card_box(radius, c.bg.opacity(0.45), c.border)
+                            .id(ElementId::Name(format!("wizard-review-row-{ix}").into()))
+                            .w_full()
+                            .px_2p5()
+                            .py_1p5()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .hover(move |s| s.bg(c.secondary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| this.jump_to_step(ix, cx)))
+                            .child(
+                                txt_xs(calibration_button_name(logical, shown), c.fg)
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_medium(),
+                            )
+                            .child(val),
+                    )
+                }))
         };
-
-        let left_col = render_column(0..mid, cx);
-        let right_col = render_column(mid..CALIBRATION_ORDER.len(), cx);
-
-        let footer = h_flex()
-            .w_full()
-            .pt_2()
-            .border_t_1()
-            .border_color(border)
-            .items_center()
-            .justify_between()
-            .gap_2()
+        let (left_col, right_col) = (column(0..mid, cx), column(mid..CALIBRATION_ORDER.len(), cx));
+        let start_over = btn_ic(
+            "wizard-start-over",
+            V::Outline,
+            Size::Small,
+            IconName::RotateCcw,
+            Some(t("settings.controller_map.wizard.start_over")),
+            cx.listener(|this, _, _, cx| this.start_over(cx)),
+        );
+        let cancel = btn_sm(
+            "wizard-review-cancel",
+            V::Ghost,
+            t("settings.controller_map.wizard.cancel"),
+            cx.listener(|this, _, w, cx| this.cancel(w, cx)),
+        );
+        let save = btn_sm(
+            "wizard-save",
+            V::Primary,
+            t("settings.controller_map.wizard.save"),
+            cx.listener(|this, _, w, cx| this.save_and_close(w, cx)),
+        );
+        let footer = wizard_footer(
+            start_over.into_any_element(),
+            h_flex()
+                .gap_2()
+                .child(cancel)
+                .child(save)
+                .into_any_element(),
+            c.border,
+        );
+        let heading = v_flex()
+            .gap_0p5()
             .child(
-                Button::new("wizard-start-over")
-                    .outline()
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::RotateCcw)
-                    .label(t("settings.controller_map.wizard.start_over"))
-                    .on_click(cx.listener(|this, _, _, cx| this.start_over(cx))),
+                div()
+                    .text_sm()
+                    .font_semibold()
+                    .text_color(c.fg)
+                    .child(t("settings.controller_map.wizard.review_title")),
             )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        Button::new("wizard-review-cancel")
-                            .ghost()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .label(t("settings.controller_map.wizard.cancel"))
-                            .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
-                    )
-                    .child(
-                        Button::new("wizard-save")
-                            .primary()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .label(t("settings.controller_map.wizard.save"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.save_and_close(window, cx)),
-                            ),
-                    ),
-            );
+            .child(txt_xs(
+                t_args(
+                    "settings.controller_map.wizard.review_subtitle",
+                    &[("controller", self.target.name.as_str())],
+                ),
+                c.muted,
+            ));
 
-        v_flex()
-            .w_full()
+        col()
             .gap_3()
-            .child(
-                v_flex()
-                    .gap_0p5()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_semibold()
-                            .text_color(fg_main)
-                            .child(t("settings.controller_map.wizard.review_title")),
-                    )
-                    .child(div().text_xs().text_color(fg_muted).child(t_args(
-                        "settings.controller_map.wizard.review_subtitle",
-                        &[("controller", self.target.name.as_str())],
-                    ))),
-            )
+            .child(heading)
             .child(
                 h_flex()
                     .w_full()
@@ -686,24 +711,20 @@ impl CalibrationWizard {
 
 impl Render for CalibrationWizard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (fg_main, fg_muted) = (theme.foreground, theme.muted_foreground);
-
-        let badge_text = if self.is_review() {
+        let c = UiColors::of(cx);
+        let badge = if self.is_review() {
             t("settings.controller_map.wizard.review_badge")
         } else {
-            let current = (self.step + 1).to_string();
-            let total = CALIBRATION_ORDER.len().to_string();
+            let (cur, tot) = (
+                (self.step + 1).to_string(),
+                CALIBRATION_ORDER.len().to_string(),
+            );
             t_args(
                 "settings.controller_map.wizard.step_progress",
-                &[("current", current.as_str()), ("total", total.as_str())],
+                &[("current", cur.as_str()), ("total", tot.as_str())],
             )
         };
-
-        let header = h_flex()
-            .w_full()
-            .items_center()
-            .justify_between()
+        let header = row_between()
             .gap_3()
             .child(
                 v_flex()
@@ -714,26 +735,17 @@ impl Render for CalibrationWizard {
                         div()
                             .text_base()
                             .font_semibold()
-                            .text_color(fg_main)
+                            .text_color(c.fg)
                             .child(t("settings.controller_map.wizard.title")),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(fg_muted)
-                            .truncate()
-                            .child(self.target.name.clone()),
-                    ),
+                    .child(txt_xs(self.target.name.clone(), c.muted).truncate()),
             )
-            .child(Tag::primary().xsmall().outline().child(badge_text));
-
+            .child(Tag::primary().xsmall().outline().child(badge));
         let body = match self.current_target() {
             Some(target_btn) => self.render_capturing(target_btn, cx),
             None => self.render_review(cx),
         };
-
-        v_flex()
-            .w_full()
+        col()
             .gap_3()
             .child(header)
             .child(self.render_progress_strip(cx))

@@ -4,80 +4,82 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
+    AnyElement, App, ClickEvent, Context, ElementId, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    rems,
 };
 use irori_services::hex_patch::{HexMatch, HexPattern, format_hex_bytes};
+use irori_ui::UiColors;
+use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, max_h_scroll};
 use irori_ui::surface::surface_inset;
 
-use crate::widgets::{CAPSULE_RADIUS, plain_tooltip, semantic_pill_tag};
+use crate::widgets::{CAPSULE_RADIUS, plain_tooltip};
 
 use super::{CustomMode, HexPatchesPanel, OffsetPreviewState, ScanState};
 
-#[derive(Clone)]
-pub(super) struct MatchRowStyle {
-    pub border: gpui_kit::Hsla,
-    pub primary: gpui_kit::Hsla,
-    pub danger: gpui_kit::Hsla,
-    pub warning: gpui_kit::Hsla,
-    pub muted_fg: gpui_kit::Hsla,
-    pub mono_font: SharedString,
+fn status_note(text: SharedString, color: Hsla) -> AnyElement {
+    div()
+        .text_xs()
+        .text_color(color)
+        .child(text)
+        .into_any_element()
+}
+
+fn byte_line(
+    sign: Option<(&'static str, Hsla)>,
+    before: String,
+    mid: AnyElement,
+    after: String,
+    mono: SharedString,
+    muted: Hsla,
+) -> gpui_kit::Div {
+    h_flex()
+        .whitespace_nowrap()
+        .items_center()
+        .gap_1p5()
+        .text_xs()
+        .font_family(mono)
+        .when_some(sign, |r, (ch, col)| {
+            r.child(div().w(rems(0.75)).text_color(col).child(ch))
+        })
+        .when(!before.is_empty(), |r| {
+            r.child(div().text_color(muted).child(before))
+        })
+        .child(mid)
+        .when(!after.is_empty(), |r| {
+            r.child(div().text_color(muted).child(after))
+        })
 }
 
 impl HexPatchesPanel {
     pub(super) fn render_preview_block(
         &self,
         rep_pat: Option<&HexPattern>,
-        style: MatchRowStyle,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let MatchRowStyle {
-            muted_fg,
-            danger,
-            primary,
-            warning,
-            ..
-        } = style;
+        let c = UiColors::of(cx);
         match self.custom_mode {
             CustomMode::FindReplace => match &self.custom_scan {
                 ScanState::Idle => None,
-                ScanState::Scanning => Some(
-                    div()
-                        .text_xs()
-                        .text_color(muted_fg)
-                        .child(t("settings.hex.scan.scanning"))
-                        .into_any_element(),
-                ),
-                ScanState::Failed(err) => Some(
-                    div()
-                        .text_xs()
-                        .text_color(danger)
-                        .child(err.clone())
-                        .into_any_element(),
-                ),
-                ScanState::Ready(scan) if scan.total_matches == 0 => Some(
-                    div()
-                        .text_xs()
-                        .text_color(muted_fg)
-                        .child(t("settings.hex.scan.none"))
-                        .into_any_element(),
-                ),
+                ScanState::Scanning => Some(status_note(t("settings.hex.scan.scanning"), c.muted)),
+                ScanState::Failed(err) => Some(status_note(err.clone(), c.danger)),
+                ScanState::Ready(scan) if scan.total_matches == 0 => {
+                    Some(status_note(t("settings.hex.scan.none"), c.muted))
+                }
                 ScanState::Ready(scan) => {
                     let truncated = scan.total_matches > scan.matches.len();
                     let rows = scan.matches.iter().enumerate().map(|(ix, m)| {
                         let off = m.offset;
-                        let selected = self.selected_offsets.contains(&off);
                         render_match_row(
                             m,
                             rep_pat,
                             ix > 0,
-                            Some(selected),
-                            style.clone(),
+                            Some(self.selected_offsets.contains(&off)),
                             cx.listener(move |this, _, _, cx| this.toggle_offset(off, cx)),
                             cx,
                         )
@@ -104,9 +106,9 @@ impl HexPatchesPanel {
                                                     .font_medium()
                                                     .text_color(
                                                         if self.selected_offsets.is_empty() {
-                                                            muted_fg
+                                                            c.muted
                                                         } else {
-                                                            primary
+                                                            c.primary
                                                         },
                                                     )
                                                     .child(t_args(
@@ -135,7 +137,7 @@ impl HexPatchesPanel {
                                                         .tooltip(move |window, cx| {
                                                             plain_tooltip(tip.clone(), window, cx)
                                                         })
-                                                        .child(semantic_pill_tag(
+                                                        .child(Pill::tonal(
                                                             t_args(
                                                                 "settings.hex.scan.truncated_short",
                                                                 &[
@@ -154,8 +156,7 @@ impl HexPatchesPanel {
                                                                     ),
                                                                 ],
                                                             ),
-                                                            warning,
-                                                            cx,
+                                                            PillTone::Warning,
                                                         )),
                                                 )
                                             }),
@@ -200,35 +201,17 @@ impl HexPatchesPanel {
             },
             CustomMode::AtOffset => match &self.offset_preview {
                 OffsetPreviewState::Idle => None,
-                OffsetPreviewState::Loading => Some(
-                    div()
-                        .text_xs()
-                        .text_color(muted_fg)
-                        .child(t("settings.hex.scan.scanning"))
-                        .into_any_element(),
-                ),
-                OffsetPreviewState::Failed(err) => Some(
-                    div()
-                        .text_xs()
-                        .text_color(danger)
-                        .child(err.clone())
-                        .into_any_element(),
-                ),
+                OffsetPreviewState::Loading => {
+                    Some(status_note(t("settings.hex.scan.scanning"), c.muted))
+                }
+                OffsetPreviewState::Failed(err) => Some(status_note(err.clone(), c.danger)),
                 OffsetPreviewState::Ready(m) => Some(
                     surface_inset(cx)
                         .w_full()
                         .flex()
                         .flex_col()
                         .overflow_hidden()
-                        .child(render_match_row(
-                            m,
-                            rep_pat,
-                            false,
-                            None,
-                            style,
-                            |_, _, _| {},
-                            cx,
-                        ))
+                        .child(render_match_row(m, rep_pat, false, None, |_, _, _| {}, cx))
                         .into_any_element(),
                 ),
             },
@@ -241,130 +224,92 @@ fn render_match_row(
     rep_pat: Option<&HexPattern>,
     with_top_divider: bool,
     selected: Option<bool>,
-    style: MatchRowStyle,
-    on_toggle: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
-    cx: &gpui_kit::App,
+    on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
 ) -> AnyElement {
-    let MatchRowStyle {
-        border,
-        primary,
-        danger,
-        muted_fg,
-        mono_font,
-        ..
-    } = style;
+    let c = UiColors::of(cx);
+    let mono_font = cx.theme().mono_font_family.clone();
     let off = m.offset;
     let before = format_hex_bytes(&m.before);
     let matched = format_hex_bytes(&m.matched);
     let after = format_hex_bytes(&m.after);
     let ascii = m.ascii_preview();
     let is_selected = selected.unwrap_or(true);
-    let has_diff = rep_pat.is_some_and(|r| r.len() == m.matched.len());
 
-    let bytes_block: AnyElement = if let Some(rep) = rep_pat.filter(|_| has_diff) {
+    let bytes_block: AnyElement = if let Some(rep) = rep_pat.filter(|r| r.len() == m.matched.len())
+    {
         let new_tokens =
             rep.bytes
                 .iter()
                 .zip(m.matched.iter())
                 .enumerate()
                 .map(|(i, (rb, &orig))| {
-                    let text = match rb {
-                        Some(v) => format!("{v:02X}"),
-                        None => format!("{orig:02X}"),
-                    };
-                    let preserved = rb.is_none();
+                    let text = format!("{:02X}", rb.unwrap_or(orig));
                     div()
                         .when(i > 0, |d| d.pl_1())
-                        .when(preserved, |d| d.text_color(muted_fg))
-                        .when(!preserved, |d| d.font_semibold().text_color(primary))
+                        .when(rb.is_none(), |d| d.text_color(c.muted))
+                        .when(rb.is_some(), |d| d.font_semibold().text_color(c.primary))
                         .child(text)
                 });
-
+        let removed = div()
+            .px_1()
+            .rounded_sm()
+            .bg(c.danger.opacity(0.12))
+            .text_color(c.muted)
+            .line_through()
+            .child(matched)
+            .into_any_element();
+        let added = h_flex()
+            .px_1()
+            .rounded_sm()
+            .bg(c.primary.opacity(0.14))
+            .children(new_tokens)
+            .into_any_element();
         v_flex()
             .id(ElementId::Name(format!("hex-diff-{off:X}").into()))
             .w_full()
             .gap_0p5()
             .overflow_x_scrollbar()
-            .child(
-                h_flex()
-                    .whitespace_nowrap()
-                    .items_center()
-                    .gap_1p5()
-                    .text_xs()
-                    .font_family(mono_font.clone())
-                    .child(div().w(rems(0.75)).text_color(danger).child("-"))
-                    .when(!before.is_empty(), |r| {
-                        r.child(div().text_color(muted_fg).child(before.clone()))
-                    })
-                    .child(
-                        div()
-                            .px_1()
-                            .rounded_sm()
-                            .bg(danger.opacity(0.12))
-                            .text_color(muted_fg)
-                            .line_through()
-                            .child(matched),
-                    )
-                    .when(!after.is_empty(), |r| {
-                        r.child(div().text_color(muted_fg).child(after.clone()))
-                    }),
-            )
-            .child(
-                h_flex()
-                    .whitespace_nowrap()
-                    .items_center()
-                    .gap_1p5()
-                    .text_xs()
-                    .font_family(mono_font.clone())
-                    .child(div().w(rems(0.75)).text_color(primary).child("+"))
-                    .when(!before.is_empty(), |r| {
-                        r.child(div().text_color(muted_fg).child(before))
-                    })
-                    .child(
-                        h_flex()
-                            .px_1()
-                            .rounded_sm()
-                            .bg(primary.opacity(0.14))
-                            .children(new_tokens),
-                    )
-                    .when(!after.is_empty(), |r| {
-                        r.child(div().text_color(muted_fg).child(after))
-                    }),
-            )
+            .child(byte_line(
+                Some(("-", c.danger)),
+                before.clone(),
+                removed,
+                after.clone(),
+                mono_font.clone(),
+                c.muted,
+            ))
+            .child(byte_line(
+                Some(("+", c.primary)),
+                before,
+                added,
+                after,
+                mono_font.clone(),
+                c.muted,
+            ))
             .into_any_element()
     } else {
-        h_flex()
+        let mid = div()
+            .px_1()
+            .rounded_sm()
+            .bg(c.primary.opacity(0.14))
+            .font_semibold()
+            .text_color(c.primary)
+            .child(matched)
+            .into_any_element();
+        byte_line(None, before, mid, after, mono_font.clone(), c.muted)
             .id(ElementId::Name(format!("hex-bytes-{off:X}").into()))
             .w_full()
             .overflow_x_scrollbar()
-            .whitespace_nowrap()
-            .items_center()
-            .gap_1p5()
-            .text_xs()
-            .font_family(mono_font.clone())
-            .when(!before.is_empty(), |r| {
-                r.child(div().text_color(muted_fg).child(before))
-            })
-            .child(
-                div()
-                    .px_1()
-                    .rounded_sm()
-                    .bg(primary.opacity(0.14))
-                    .font_semibold()
-                    .text_color(primary)
-                    .child(matched),
-            )
-            .when(!after.is_empty(), |r| {
-                r.child(div().text_color(muted_fg).child(after))
-            })
             .into_any_element()
     };
 
     let mut row = div()
         .id(ElementId::Name(format!("hex-match-{off:X}").into()))
         .w_full()
-        .when(with_top_divider, |r| r.border_t_1().border_color(border))
-        .when(is_selected, |r| r.bg(primary.opacity(0.08)))
+        .when(with_top_divider, |r| {
+            r.border_t_1().border_color(c.hairline)
+        })
+        .when(is_selected, |r| r.bg(c.primary.opacity(0.08)))
         .px_3()
         .py_2();
     if selected.is_some() {
@@ -399,9 +344,9 @@ fn render_match_row(
                             })
                             .xsmall()
                             .text_color(if sel {
-                                primary
+                                c.primary
                             } else {
-                                muted_fg
+                                c.muted
                             }),
                         )
                     }),
@@ -413,7 +358,7 @@ fn render_match_row(
                     .truncate()
                     .text_xs()
                     .font_family(mono_font)
-                    .text_color(muted_fg)
+                    .text_color(c.muted)
                     .child(ascii),
             ),
     )

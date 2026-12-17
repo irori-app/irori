@@ -2,25 +2,23 @@
 //! and cross-tab OptiFG conflict banner for [`FrameGenPanel`].
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Rems,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
 };
 use irori_core::{AfmfSettings, LsfgSettings};
 use irori_runtime::frame_gen_install::FrameGenTool;
 use irori_runtime::graphics::{LsfgBlocker, SmoothMotionBlocker};
+use irori_ui::UiColors;
+use irori_ui::components::{CapsuleBtn, PillTone, status_banner};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::perf::perf_domain::visible_frame_gen_methods;
-use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, caption, legible};
-use irori_ui::surface::{hairline_color, hairline_strong, hover_wash};
+use irori_ui::style::{KeyboardFocusable as _, caption};
+use irori_ui::surface::{hairline_strong, hover_wash};
 
 use crate::optiscaler::fg_output_display;
-use crate::widgets::CAPSULE_RADIUS;
 
 use super::logos::{afmf_logo, logo_img_sized, lsfg_logo, mako_logo, nvidia_logo};
 use super::{FrameGenPanel, Method, OpenOptiscalerFgRequested};
@@ -30,6 +28,17 @@ pub(super) fn method_display_name(method: Method) -> SharedString {
         .brand_name()
         .map(SharedString::new_static)
         .unwrap_or_else(|| t("settings.framegen.method.none"))
+}
+
+pub(super) fn method_logo(method: Method, size: Rems) -> Option<AnyElement> {
+    let img = match method {
+        Method::Off => return None,
+        Method::LsfgVk => lsfg_logo(),
+        Method::Mako => mako_logo(),
+        Method::Afmf => afmf_logo(),
+        Method::SmoothMotion => nvidia_logo(),
+    };
+    Some(logo_img_sized(img, size).into_any_element())
 }
 
 impl FrameGenPanel {
@@ -63,8 +72,7 @@ impl FrameGenPanel {
         method: Method,
         cx: &Context<Self>,
     ) -> (Option<gpui_kit::Hsla>, SharedString) {
-        let theme = cx.theme();
-        let (success, warning, primary) = (theme.success, theme.warning, theme.primary);
+        let c = UiColors::of(cx);
         if method == Method::Off {
             return (None, t("settings.framegen.engine.native"));
         }
@@ -75,7 +83,7 @@ impl FrameGenPanel {
                 | (Method::Afmf, Some(FrameGenTool::Afmf))
         );
         if installing_this {
-            return (Some(primary), t("settings.reshade.step.writing"));
+            return (Some(c.primary), t("settings.reshade.step.writing"));
         }
         let Some(g) = self.graphics() else {
             return (None, SharedString::new_static(""));
@@ -83,38 +91,31 @@ impl FrameGenPanel {
         match method {
             Method::Off => (None, t("settings.framegen.engine.native")),
             Method::LsfgVk => match g.lsfg_blocker() {
-                None => (Some(success), t("settings.framegen.engine.ready")),
+                None => (Some(c.success), t("settings.framegen.engine.ready")),
                 Some(LsfgBlocker::NotInstalled) => {
-                    (Some(warning), t("settings.framegen.engine.not_installed"))
+                    (Some(c.warning), t("settings.framegen.engine.not_installed"))
                 }
                 Some(LsfgBlocker::Outdated) => {
-                    (Some(warning), t("settings.framegen.engine.outdated"))
+                    (Some(c.warning), t("settings.framegen.engine.outdated"))
                 }
                 Some(LsfgBlocker::NoLosslessScaling) => {
-                    (Some(warning), t("settings.framegen.engine.needs_dll"))
+                    (Some(c.warning), t("settings.framegen.engine.needs_dll"))
                 }
             },
-            Method::Mako => {
-                if g.mako.is_some() {
-                    (Some(success), t("settings.framegen.engine.ready"))
-                } else {
-                    (Some(warning), t("settings.framegen.engine.not_installed"))
-                }
+            Method::Mako if g.mako.is_some() => {
+                (Some(c.success), t("settings.framegen.engine.ready"))
             }
-            Method::Afmf => {
-                if g.afmf {
-                    (Some(success), t("settings.framegen.engine.ready"))
-                } else {
-                    (Some(warning), t("settings.framegen.engine.not_installed"))
-                }
+            Method::Afmf if g.afmf => (Some(c.success), t("settings.framegen.engine.ready")),
+            Method::Mako | Method::Afmf => {
+                (Some(c.warning), t("settings.framegen.engine.not_installed"))
             }
             Method::SmoothMotion => match g.smooth_motion_blocker() {
-                None => (Some(success), t("settings.framegen.engine.ready")),
+                None => (Some(c.success), t("settings.framegen.engine.ready")),
                 Some(SmoothMotionBlocker::OldDriver) => {
-                    (Some(warning), t("settings.framegen.engine.needs_driver"))
+                    (Some(c.warning), t("settings.framegen.engine.needs_driver"))
                 }
                 Some(SmoothMotionBlocker::NoNvidia | SmoothMotionBlocker::OldCard) => {
-                    (Some(warning), t("settings.framegen.engine.needs_rtx40"))
+                    (Some(c.warning), t("settings.framegen.engine.needs_rtx40"))
                 }
             },
         }
@@ -127,18 +128,6 @@ impl FrameGenPanel {
     ) -> AnyElement {
         let methods =
             visible_frame_gen_methods(self.has_amd_gpu(), self.has_nvidia_gpu(), true, current);
-
-        let tiles = h_flex()
-            .w_full()
-            .flex_wrap()
-            .gap_2p5()
-            .items_stretch()
-            .children(
-                methods
-                    .into_iter()
-                    .map(|target| self.render_engine_tile(target, current == target, cx)),
-            );
-
         v_flex()
             .w_full()
             .gap_2()
@@ -147,7 +136,18 @@ impl FrameGenPanel {
                     .px_1()
                     .child(caption(t("settings.framegen.engine.heading"), cx)),
             )
-            .child(tiles)
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .gap_2p5()
+                    .items_stretch()
+                    .children(
+                        methods
+                            .into_iter()
+                            .map(|target| self.render_engine_tile(target, current == target, cx)),
+                    ),
+            )
             .into_any_element()
     }
 
@@ -157,15 +157,8 @@ impl FrameGenPanel {
         active: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let (primary, primary_fg, fg, muted_fg, secondary) = (
-            theme.primary,
-            theme.primary_foreground,
-            theme.foreground,
-            theme.muted_foreground,
-            theme.secondary,
-        );
-        let border = hairline_color(cx);
+        let c = UiColors::of(cx);
+        let primary_fg = cx.theme().primary_foreground;
         let strong_border = hairline_strong(cx);
         let hover = hover_wash(cx);
 
@@ -176,24 +169,20 @@ impl FrameGenPanel {
             Method::Afmf => "fg-method-afmf",
             Method::SmoothMotion => "fg-method-smooth",
         };
-        let emblem: AnyElement = match target {
-            Method::Off => div()
+        let emblem = method_logo(target, rems(2.0)).unwrap_or_else(|| {
+            div()
                 .size(rems(2.0))
                 .rounded_lg()
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(secondary)
+                .bg(c.secondary)
                 .border_1()
                 .border_color(strong_border)
-                .text_color(muted_fg)
+                .text_color(c.muted)
                 .child(Icon::new(IconName::Power).small())
-                .into_any_element(),
-            Method::LsfgVk => logo_img_sized(lsfg_logo(), rems(2.0)).into_any_element(),
-            Method::Mako => logo_img_sized(mako_logo(), rems(2.0)).into_any_element(),
-            Method::Afmf => logo_img_sized(afmf_logo(), rems(2.0)).into_any_element(),
-            Method::SmoothMotion => logo_img_sized(nvidia_logo(), rems(2.0)).into_any_element(),
-        };
+                .into_any_element()
+        });
         let (dot_color, status_text) = self.engine_status_label(target, cx);
 
         v_flex()
@@ -204,19 +193,19 @@ impl FrameGenPanel {
             .min_h(rems(6.0))
             .p_3()
             .gap_2p5()
-            .rounded(theme.radius_lg)
+            .rounded(cx.theme().radius_lg)
             .border_1()
             .cursor_pointer()
             .keyboard_focusable(cx)
             .bg(if active {
-                primary.opacity(0.08)
+                c.primary.opacity(0.08)
             } else {
-                secondary.opacity(0.45)
+                c.secondary.opacity(0.45)
             })
             .border_color(if active {
-                primary.opacity(0.55)
+                c.primary.opacity(0.55)
             } else {
-                border
+                c.hairline
             })
             .when(!active, |d| {
                 d.hover(move |s| s.bg(hover).border_color(strong_border))
@@ -235,7 +224,7 @@ impl FrameGenPanel {
                                 .size(rems(1.25))
                                 .flex_shrink_0()
                                 .rounded_full()
-                                .bg(primary)
+                                .bg(c.primary)
                                 .text_color(primary_fg)
                                 .flex()
                                 .items_center()
@@ -252,7 +241,7 @@ impl FrameGenPanel {
                         div()
                             .text_sm()
                             .font_semibold()
-                            .text_color(fg)
+                            .text_color(c.fg)
                             .truncate()
                             .child(method_display_name(target)),
                     )
@@ -275,7 +264,7 @@ impl FrameGenPanel {
                                     .min_w_0()
                                     .truncate()
                                     .text_xs()
-                                    .text_color(muted_fg)
+                                    .text_color(c.muted)
                                     .child(status_text),
                             ),
                     ),
@@ -291,81 +280,52 @@ impl FrameGenPanel {
         let fg_out = self.optiscaler_fg_conflict(method, cx)?;
         let output_name = fg_output_display(fg_out);
         let engine_name = method_display_name(method);
-        let theme = cx.theme();
-        let warning = theme.warning;
-        let warn_fg = legible(
-            warning,
-            &[theme.background, theme.secondary],
-            TEXT_CONTRAST,
-            cx,
-        );
-
         let message = t_args(
             "settings.framegen.optifg_conflict",
             &[("output", output_name.as_ref())],
         );
-        let turn_off_label = t_args(
-            "settings.framegen.turn_off_engine",
-            &[("engine", engine_name.as_ref())],
+
+        let mut turn_off = CapsuleBtn::ghost(
+            "fg-conflict-turn-off",
+            t_args(
+                "settings.framegen.turn_off_engine",
+                &[("engine", engine_name.as_ref())],
+            ),
         );
+        turn_off.on_click = Some(Box::new(cx.listener(|this, _, _, cx| {
+            this.set_method(Method::Off, cx);
+        })));
+
+        let mut open_opti = CapsuleBtn::outline(
+            "fg-conflict-open-optiscaler",
+            t("settings.framegen.open_optiscaler"),
+        );
+        open_opti.icon = Some(IconName::ArrowRight);
+        open_opti.on_click = Some(Box::new(cx.listener(|_, _, _, cx| {
+            cx.emit(OpenOptiscalerFgRequested);
+        })));
+
+        let actions = h_flex()
+            .flex_shrink_0()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(turn_off)
+            .child(open_opti)
+            .into_any_element();
 
         Some(
-            h_flex()
-                .id("fg-optifg-conflict")
-                .debug_selector(|| "fg-optifg-conflict".into())
+            div()
                 .w_full()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .px_4()
-                .py_3()
-                .rounded(theme.radius_lg)
-                .bg(warning.opacity(0.10))
-                .border_1()
-                .border_color(warning.opacity(0.42))
-                .child(
-                    h_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .items_center()
-                        .gap_2p5()
-                        .child(
-                            Icon::new(IconName::TriangleAlert)
-                                .small()
-                                .flex_shrink_0()
-                                .text_color(warn_fg),
-                        )
-                        .child(div().min_w_0().text_sm().font_medium().child(message)),
-                )
-                .child(
-                    h_flex()
-                        .flex_shrink_0()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            Button::new("fg-conflict-turn-off")
-                                .ghost()
-                                .small()
-                                .rounded(CAPSULE_RADIUS)
-                                .label(turn_off_label)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.set_method(Method::Off, cx);
-                                })),
-                        )
-                        .child(
-                            Button::new("fg-conflict-open-optiscaler")
-                                .outline()
-                                .small()
-                                .rounded(CAPSULE_RADIUS)
-                                .icon(IconName::ArrowRight)
-                                .label(t("settings.framegen.open_optiscaler"))
-                                .on_click(cx.listener(|_, _, _, cx| {
-                                    cx.emit(OpenOptiscalerFgRequested);
-                                })),
-                        ),
-                )
+                .debug_selector(|| "fg-optifg-conflict".into())
+                .child(status_banner(
+                    "fg-optifg-conflict".into(),
+                    IconName::TriangleAlert,
+                    PillTone::Warning,
+                    message,
+                    Some(actions),
+                    cx,
+                ))
                 .into_any_element(),
         )
     }
@@ -376,135 +336,81 @@ impl FrameGenPanel {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let g = self.graphics()?;
-        let (warning, bg, secondary, muted_fg, radius_lg) = {
-            let theme = cx.theme();
-            (
-                theme.warning,
-                theme.background,
-                theme.secondary,
-                theme.muted_foreground,
-                theme.radius_lg,
-            )
-        };
-        let warn_fg = legible(warning, &[bg, secondary], TEXT_CONTRAST, cx);
         let busy = self.installing.is_some();
 
-        let (text, detail, action): (SharedString, Option<SharedString>, Option<AnyElement>) =
-            match method {
-                Method::Off => return None,
-                Method::LsfgVk => match g.lsfg_blocker() {
-                    None => return None,
-                    Some(LsfgBlocker::NotInstalled) => (
-                        t("settings.framegen.status.lsfg_missing"),
-                        None,
-                        self.install_button(
-                            "fg-install-lsfg",
-                            FrameGenTool::LsfgVk,
-                            t("settings.framegen.install_lsfg"),
-                            busy,
-                            cx,
-                        ),
+        let (text, action): (SharedString, Option<AnyElement>) = match method {
+            Method::Off => return None,
+            Method::LsfgVk => match g.lsfg_blocker()? {
+                LsfgBlocker::NotInstalled => (
+                    t("settings.framegen.status.lsfg_missing"),
+                    self.install_button(
+                        "fg-install-lsfg",
+                        FrameGenTool::LsfgVk,
+                        t("settings.framegen.install_lsfg"),
+                        busy,
+                        cx,
                     ),
-                    Some(LsfgBlocker::Outdated) => (
-                        t("settings.framegen.status.lsfg_outdated"),
-                        None,
-                        self.install_button(
-                            "fg-install-lsfg",
-                            FrameGenTool::LsfgVk,
-                            t("settings.framegen.update_lsfg"),
-                            busy,
-                            cx,
-                        ),
+                ),
+                LsfgBlocker::Outdated => (
+                    t("settings.framegen.status.lsfg_outdated"),
+                    self.install_button(
+                        "fg-install-lsfg",
+                        FrameGenTool::LsfgVk,
+                        t("settings.framegen.update_lsfg"),
+                        busy,
+                        cx,
                     ),
-                    Some(LsfgBlocker::NoLosslessScaling) => (
+                ),
+                LsfgBlocker::NoLosslessScaling => (
+                    format!(
+                        "{} {}",
                         t("settings.framegen.status.lsfg_needs_dll"),
-                        Some(t("settings.needs.lossless_scaling")),
-                        None,
-                    ),
-                },
-                Method::Mako => {
-                    if g.mako.is_some() {
-                        return None;
-                    }
-                    (
-                        t("settings.framegen.status.mako_missing"),
-                        None,
-                        self.install_button(
-                            "fg-install-mako",
-                            FrameGenTool::Mako,
-                            t("settings.framegen.install_mako"),
-                            busy,
-                            cx,
-                        ),
+                        t("settings.needs.lossless_scaling")
                     )
+                    .into(),
+                    None,
+                ),
+            },
+            Method::Mako if g.mako.is_some() => return None,
+            Method::Mako => (
+                t("settings.framegen.status.mako_missing"),
+                self.install_button(
+                    "fg-install-mako",
+                    FrameGenTool::Mako,
+                    t("settings.framegen.install_mako"),
+                    busy,
+                    cx,
+                ),
+            ),
+            Method::Afmf if g.afmf => return None,
+            Method::Afmf => (
+                t("settings.framegen.status.afmf_missing"),
+                self.install_button(
+                    "fg-install-afmf",
+                    FrameGenTool::Afmf,
+                    t("settings.framegen.install_afmf"),
+                    busy,
+                    cx,
+                ),
+            ),
+            Method::SmoothMotion => match g.smooth_motion_blocker()? {
+                SmoothMotionBlocker::OldDriver => {
+                    (t("settings.framegen.status.smooth_old_driver"), None)
                 }
-                Method::Afmf => {
-                    if g.afmf {
-                        return None;
-                    }
-                    (
-                        t("settings.framegen.status.afmf_missing"),
-                        None,
-                        self.install_button(
-                            "fg-install-afmf",
-                            FrameGenTool::Afmf,
-                            t("settings.framegen.install_afmf"),
-                            busy,
-                            cx,
-                        ),
-                    )
+                SmoothMotionBlocker::NoNvidia | SmoothMotionBlocker::OldCard => {
+                    (t("settings.framegen.status.smooth_missing"), None)
                 }
-                Method::SmoothMotion => match g.smooth_motion_blocker() {
-                    None => return None,
-                    Some(SmoothMotionBlocker::OldDriver) => {
-                        (t("settings.framegen.status.smooth_old_driver"), None, None)
-                    }
-                    Some(SmoothMotionBlocker::NoNvidia | SmoothMotionBlocker::OldCard) => {
-                        (t("settings.framegen.status.smooth_missing"), None, None)
-                    }
-                },
-            };
+            },
+        };
 
-        Some(
-            h_flex()
-                .w_full()
-                .min_w_0()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .px_4()
-                .py_3()
-                .rounded(radius_lg)
-                .bg(warning.opacity(0.10))
-                .border_1()
-                .border_color(warning.opacity(0.42))
-                .child(
-                    h_flex()
-                        .min_w_0()
-                        .flex_1()
-                        .items_center()
-                        .gap_2p5()
-                        .child(
-                            Icon::new(IconName::TriangleAlert)
-                                .small()
-                                .flex_shrink_0()
-                                .text_color(warn_fg),
-                        )
-                        .child(
-                            v_flex()
-                                .min_w_0()
-                                .flex_1()
-                                .gap_0p5()
-                                .child(div().text_sm().font_medium().child(text))
-                                .when_some(detail, |col, sub| {
-                                    col.child(div().text_xs().text_color(muted_fg).child(sub))
-                                }),
-                        ),
-                )
-                .children(action)
-                .into_any_element(),
-        )
+        Some(status_banner(
+            "fg-blocker-banner".into(),
+            IconName::TriangleAlert,
+            PillTone::Warning,
+            text,
+            action,
+            cx,
+        ))
     }
 
     pub(super) fn method_is_modified(
@@ -525,19 +431,19 @@ impl FrameGenPanel {
                     || lsfg.preserve_swapchain_image_count != d.preserve_swapchain_image_count
             }
             Method::Mako => {
-                let baseline = LsfgSettings {
-                    enabled: lsfg.enabled,
-                    layer: lsfg.layer.clone(),
-                    ..Default::default()
-                };
-                *lsfg != baseline
+                *lsfg
+                    != LsfgSettings {
+                        enabled: lsfg.enabled,
+                        layer: lsfg.layer.clone(),
+                        ..Default::default()
+                    }
             }
             Method::Afmf => {
-                let baseline = AfmfSettings {
-                    enabled: afmf.enabled,
-                    ..Default::default()
-                };
-                *afmf != baseline
+                *afmf
+                    != AfmfSettings {
+                        enabled: afmf.enabled,
+                        ..Default::default()
+                    }
             }
             Method::SmoothMotion => smooth_graphics_queue,
         }
@@ -557,13 +463,11 @@ impl FrameGenPanel {
                     lsfg.multiplier.clamp(2, 20),
                     lsfg.flow_scale.clamp(25, 100)
                 );
-                if lsfg.performance_mode {
-                    Some(
-                        format!("{base} · {}", t("settings.framegen.afmf.mode_performance")).into(),
-                    )
+                Some(if lsfg.performance_mode {
+                    format!("{base} · {}", t("settings.framegen.afmf.mode_performance")).into()
                 } else {
-                    Some(base.into())
-                }
+                    base.into()
+                })
             }
             Method::Mako => {
                 let rate = if lsfg.adaptive_mode && lsfg.adaptive_target_refresh_rate {
@@ -596,19 +500,15 @@ impl FrameGenPanel {
                 };
                 Some(format!("2× · {mode} · {floor}").into())
             }
-            Method::SmoothMotion => {
-                if smooth_graphics_queue {
-                    Some(
-                        format!(
-                            "2× · {}",
-                            t("settings.framegen.smooth_motion.graphics_queue_short")
-                        )
-                        .into(),
-                    )
-                } else {
-                    Some(SharedString::new_static("2×"))
-                }
-            }
+            Method::SmoothMotion => Some(if smooth_graphics_queue {
+                format!(
+                    "2× · {}",
+                    t("settings.framegen.smooth_motion.graphics_queue_short")
+                )
+                .into()
+            } else {
+                SharedString::new_static("2×")
+            }),
         }
     }
 
@@ -621,18 +521,14 @@ impl FrameGenPanel {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         cfg!(target_arch = "x86_64").then(|| {
-            Button::new(id)
-                .primary()
-                .small()
-                .rounded(CAPSULE_RADIUS)
-                .icon(IconName::Download)
-                .loading(self.installing == Some(tool))
-                .disabled(busy)
-                .label(label)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.install_tool(tool, window, cx);
-                }))
-                .into_any_element()
+            let mut btn = CapsuleBtn::primary(id, label);
+            btn.icon = Some(IconName::Download);
+            btn.loading = self.installing == Some(tool);
+            btn.disabled = busy;
+            btn.on_click = Some(Box::new(cx.listener(move |this, _, window, cx| {
+                this.install_tool(tool, window, cx);
+            })));
+            btn.into_any_element()
         })
     }
 }

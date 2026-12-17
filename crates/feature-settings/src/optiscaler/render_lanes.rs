@@ -20,61 +20,70 @@ struct LaneTileSpec {
     busy: bool,
 }
 
+fn status_dot(id: String, color: gpui_kit::Hsla, tip: SharedString) -> AnyElement {
+    div()
+        .id(ElementId::Name(id.into()))
+        .size(rems(0.45))
+        .rounded_full()
+        .bg(color)
+        .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
+        .into_any_element()
+}
+
 impl OptiscalerPanel {
     pub(super) fn render_pipeline_lanes(&self, busy: bool, cx: &mut Context<Self>) -> AnyElement {
         let is_nvidia = self.config.gpu_driver == GpuDriverMode::Nvidia;
         let conflict = self.has_frame_gen_conflict(cx);
 
-        let up_value = upscaler_label(self.config.dx12_upscaler, &self.labels);
-        let dx11_str = upscaler_label(self.config.dx11_upscaler, &self.labels);
+        let up_value = upscaler_label(self.config.dx12_upscaler);
+        let dx11_label = t("settings.optiscaler.dx11_upscaler.label");
+        let dx11_str = upscaler_label(self.config.dx11_upscaler);
         let eff_fsr4 = self.config.effective_fsr4_mode();
         let up_detail: SharedString = if !is_nvidia && eff_fsr4 != Fsr4GpuMode::Auto {
             format!(
-                "{} {} · FSR 4 {}",
-                self.labels.dx11_upscaler_label,
-                dx11_str,
-                fsr4_mode_label(eff_fsr4, &self.labels)
+                "{dx11_label} {dx11_str} · FSR 4 {}",
+                fsr4_mode_label(eff_fsr4)
             )
             .into()
         } else {
-            format!("{} {}", self.labels.dx11_upscaler_label, dx11_str).into()
+            format!("{dx11_label} {dx11_str}").into()
         };
 
-        let fg_value = fg_output_label(self.config.fg_output, &self.labels);
+        let fg_value = fg_output_display(self.config.fg_output);
         let fg_detail: SharedString = format!(
             "{} {}",
-            self.labels.fg_input_label,
-            fg_input_label(self.config.fg_input, &self.labels)
+            t("settings.optiscaler.fg_input.label"),
+            fg_input_label(self.config.fg_input)
         )
         .into();
 
         let eff_ll = self.config.effective_low_latency();
-        let reflex_str = reflex_label(self.config.force_reflex, &self.labels);
+        let reflex_lbl = t("settings.optiscaler.reflex.label");
+        let reflex_str = reflex_label(self.config.force_reflex);
         let (lat_value, lat_detail): (SharedString, SharedString) = if is_nvidia {
             (
                 reflex_str,
                 format!(
-                    "{} · {}",
-                    self.labels.reflex_label, self.labels.ll_native_nvapi
+                    "{reflex_lbl} · {}",
+                    t("settings.optiscaler.ll.native_nvapi")
                 )
                 .into(),
             )
         } else {
-            let val = low_latency_label(eff_ll, &self.labels);
             let auto_suffix = (eff_ll == LowLatencyOutput::Auto)
                 .then(|| {
                     if cfg!(target_os = "linux") {
-                        host_has_amd_gpu().then(|| self.labels.ll_hint_auto_vk.as_ref())
+                        host_has_amd_gpu().then(|| t("settings.optiscaler.ll.hint_auto_vk"))
                     } else {
-                        Some(self.labels.ll_hint_auto_al2.as_ref())
+                        Some(t("settings.optiscaler.ll.hint_auto_al2"))
                     }
                 })
                 .flatten();
             let det = match auto_suffix {
-                Some(hint) => format!("{}: {} · {}", self.labels.reflex_label, reflex_str, hint),
-                None => format!("{}: {}", self.labels.reflex_label, reflex_str),
+                Some(hint) => format!("{reflex_lbl}: {reflex_str} · {hint}"),
+                None => format!("{reflex_lbl}: {reflex_str}"),
             };
-            (val, det.into())
+            (low_latency_label(eff_ll), det.into())
         };
 
         let conflict_tip = conflict.as_ref().map(|engine| {
@@ -89,7 +98,7 @@ impl OptiscalerPanel {
                 id: "optiscaler-lane-upscaling",
                 lane: OptiLane::Upscaling,
                 icon: IconName::Scaling,
-                title: self.labels.card_upscaling.clone(),
+                title: t("settings.optiscaler.card.upscaling"),
                 value: up_value,
                 detail: up_detail,
                 modified: self.lane_modified(OptiLane::Upscaling),
@@ -100,7 +109,7 @@ impl OptiscalerPanel {
                 id: "optiscaler-lane-framegen",
                 lane: OptiLane::FrameGen,
                 icon: IconName::FastForward,
-                title: self.labels.card_framegen.clone(),
+                title: t("settings.optiscaler.card.framegen"),
                 value: fg_value,
                 detail: fg_detail,
                 modified: self.lane_modified(OptiLane::FrameGen),
@@ -111,7 +120,7 @@ impl OptiscalerPanel {
                 id: "optiscaler-lane-latency",
                 lane: OptiLane::Latency,
                 icon: IconName::Gauge,
-                title: self.labels.card_latency.clone(),
+                title: t("settings.optiscaler.card.low_latency"),
                 value: lat_value,
                 detail: lat_detail,
                 modified: self.lane_modified(OptiLane::Latency),
@@ -120,11 +129,13 @@ impl OptiscalerPanel {
             },
         ];
 
-        let mut strip = h_flex().w_full().flex_wrap().gap_3().items_stretch();
-        for tile in tiles {
-            strip = strip.child(self.render_lane_tile(tile, cx));
-        }
-        strip.into_any_element()
+        h_flex()
+            .w_full()
+            .flex_wrap()
+            .gap_3()
+            .items_stretch()
+            .children(tiles.into_iter().map(|t| self.render_lane_tile(t, cx)))
+            .into_any_element()
     }
 
     fn render_lane_tile(&self, tile: LaneTileSpec, cx: &mut Context<Self>) -> AnyElement {
@@ -140,28 +151,19 @@ impl OptiscalerPanel {
             busy,
         } = tile;
         let selected = self.active_lane == Some(lane);
-        let theme = cx.theme();
-        let (primary, warning, fg, muted_fg, secondary) = (
-            theme.primary,
-            theme.warning,
-            theme.foreground,
-            theme.muted_foreground,
-            theme.secondary,
-        );
-        let border = hairline_color(cx);
+        let c = UiColors::of(cx);
         let strong_border = hairline_strong(cx);
         let hover = hover_wash(cx);
         let icon_fg = if selected {
             legible(
-                primary,
-                &[theme.background, secondary],
+                c.primary,
+                &[c.bg, c.secondary],
                 irori_ui::style::ICON_CONTRAST,
                 cx,
             )
         } else {
-            muted_fg
+            c.muted
         };
-        let changed_tip = self.labels.changed_tip.clone();
 
         let halo = div()
             .size(rems(1.75))
@@ -172,11 +174,11 @@ impl OptiscalerPanel {
             .rounded_full()
             .border_1()
             .when(selected, |d| {
-                d.bg(primary.opacity(0.14))
-                    .border_color(primary.opacity(0.45))
+                d.bg(c.primary.opacity(0.14))
+                    .border_color(c.primary.opacity(0.45))
             })
             .when(!selected, |d| {
-                d.bg(secondary.opacity(0.7)).border_color(strong_border)
+                d.bg(c.secondary.opacity(0.7)).border_color(strong_border)
             })
             .child(Icon::new(icon).xsmall().text_color(icon_fg));
 
@@ -188,17 +190,17 @@ impl OptiscalerPanel {
             .min_h(rems(6.25))
             .p_3p5()
             .gap_1()
-            .rounded(theme.radius_lg)
+            .rounded(cx.theme().radius_lg)
             .border_1()
             .bg(if selected {
-                primary.opacity(0.08)
+                c.primary.opacity(0.08)
             } else {
-                theme.secondary.opacity(0.45)
+                c.secondary.opacity(0.45)
             })
             .border_color(if selected {
-                primary.opacity(0.55)
+                c.primary.opacity(0.55)
             } else {
-                border
+                c.hairline
             })
             .when(!busy, |d| {
                 d.cursor_pointer()
@@ -207,11 +209,7 @@ impl OptiscalerPanel {
                         d.hover(move |s| s.bg(hover).border_color(strong_border))
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.active_lane = if this.active_lane == Some(lane) {
-                            None
-                        } else {
-                            Some(lane)
-                        };
+                        this.active_lane = (this.active_lane != Some(lane)).then_some(lane);
                         cx.notify();
                     }))
             })
@@ -234,7 +232,7 @@ impl OptiscalerPanel {
                                     .truncate()
                                     .text_xs()
                                     .font_semibold()
-                                    .text_color(if selected { fg } else { muted_fg })
+                                    .text_color(if selected { c.fg } else { c.muted })
                                     .child(title),
                             ),
                     )
@@ -244,32 +242,14 @@ impl OptiscalerPanel {
                             .items_center()
                             .gap_1()
                             .when_some(conflict_tip, |row, tip| {
-                                row.child(
-                                    div()
-                                        .id(ElementId::Name(format!("{id}-conflict").into()))
-                                        .size(rems(0.45))
-                                        .rounded_full()
-                                        .bg(warning)
-                                        .tooltip(move |window, cx| {
-                                            irori_ui::tooltip::plain(tip.clone(), window, cx)
-                                        }),
-                                )
+                                row.child(status_dot(format!("{id}-conflict"), c.warning, tip))
                             })
                             .when(modified, |row| {
-                                row.child(
-                                    div()
-                                        .id(ElementId::Name(format!("{id}-modified").into()))
-                                        .size(rems(0.45))
-                                        .rounded_full()
-                                        .bg(primary)
-                                        .tooltip(move |window, cx| {
-                                            irori_ui::tooltip::plain(
-                                                changed_tip.clone(),
-                                                window,
-                                                cx,
-                                            )
-                                        }),
-                                )
+                                row.child(status_dot(
+                                    format!("{id}-modified"),
+                                    c.primary,
+                                    t("settings.optiscaler.pipeline.changed_tip"),
+                                ))
                             }),
                     ),
             )
@@ -281,13 +261,7 @@ impl OptiscalerPanel {
                     .truncate()
                     .child(value),
             )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted_fg)
-                    .truncate()
-                    .child(detail),
-            )
+            .child(div().text_xs().text_color(c.muted).truncate().child(detail))
             .into_any_element()
     }
 
@@ -298,50 +272,49 @@ impl OptiscalerPanel {
     ) -> Option<AnyElement> {
         let lane = self.active_lane?;
         let is_nvidia = self.config.gpu_driver == GpuDriverMode::Nvidia;
-        let primary = cx.theme().primary;
-        let border = hairline_color(cx);
+        let c = UiColors::of(cx);
 
         let (title, stack_tag, body) = match lane {
             OptiLane::Upscaling => (
-                self.labels.card_upscaling.clone(),
+                t("settings.optiscaler.card.upscaling"),
                 Some(if is_nvidia {
-                    self.labels.driver_nvidia.clone()
+                    t("settings.optiscaler.gpu_driver.nvidia")
                 } else {
-                    self.labels.driver_mesa_auto.clone()
+                    t("settings.optiscaler.gpu_driver.mesa_auto")
                 }),
                 self.render_upscaling_editor(busy, cx),
             ),
             OptiLane::FrameGen => (
-                self.labels.card_framegen.clone(),
+                t("settings.optiscaler.card.framegen"),
                 None,
                 self.render_framegen_editor(busy, cx),
             ),
             OptiLane::Latency => (
-                self.labels.card_latency.clone(),
+                t("settings.optiscaler.card.low_latency"),
                 Some(if is_nvidia {
-                    self.labels.ll_native_nvapi.clone()
+                    t("settings.optiscaler.ll.native_nvapi")
                 } else {
-                    self.labels.ll_via_fakenvapi.clone()
+                    t("settings.optiscaler.ll.via_fakenvapi")
                 }),
                 self.render_latency_editor(busy, cx),
             ),
         };
 
         let reset_btn = self.lane_modified(lane).then(|| {
-            Button::new("optiscaler-lane-reset")
-                .ghost()
-                .xsmall()
-                .rounded(CAPSULE_RADIUS)
-                .icon(IconName::RotateCcw)
-                .label(self.labels.reset.clone())
-                .disabled(busy)
-                .on_click(cx.listener(move |this, _, _, cx| this.reset_lane(lane, cx)))
+            let mut btn = CapsuleBtn::ghost("optiscaler-lane-reset", t("settings.framegen.reset"));
+            btn.size = gpui_kit::component::Size::XSmall;
+            btn.icon = Some(IconName::RotateCcw);
+            btn.disabled = busy;
+            btn.on_click = Some(Box::new(
+                cx.listener(move |this, _, _, cx| this.reset_lane(lane, cx)),
+            ));
+            btn
         });
 
         Some(
             group_panel(cx)
                 .overflow_hidden()
-                .border_color(primary.opacity(0.45))
+                .border_color(c.primary.opacity(0.45))
                 .child(
                     h_flex()
                         .w_full()
@@ -351,15 +324,13 @@ impl OptiscalerPanel {
                         .px_4()
                         .py_3()
                         .border_b_1()
-                        .border_color(border)
+                        .border_color(c.hairline)
                         .child(
                             h_flex()
                                 .items_center()
                                 .gap_2()
                                 .child(div().text_sm().font_semibold().child(title))
-                                .when_some(stack_tag, |row, tag| {
-                                    row.child(neutral_pill_tag(tag, cx))
-                                }),
+                                .when_some(stack_tag, |row, tag| row.child(Pill::neutral(tag))),
                         )
                         .children(reset_btn),
                 )
@@ -386,16 +357,13 @@ impl OptiscalerPanel {
             .as_ref()
             .is_some_and(|inst| inst.channel != self.config.channel);
         let apply_label = if channel_changed {
-            let ch_label = match self.config.channel {
-                OptiscalerChannel::Stable => self.labels.channel_stable.as_ref(),
-                OptiscalerChannel::Nightly => self.labels.channel_nightly.as_ref(),
-            };
+            let ch_label = channel_label(self.config.channel);
             t_args(
                 "settings.optiscaler.switch_channel",
-                &[("channel", ch_label)],
+                &[("channel", ch_label.as_ref())],
             )
         } else {
-            self.labels.apply.clone()
+            t("settings.optiscaler.apply")
         };
 
         let count_str = count.to_string();
@@ -408,11 +376,24 @@ impl OptiscalerPanel {
             )
         };
 
-        let theme = cx.theme();
-        let (primary, warning, muted_fg) = (theme.primary, theme.warning, theme.muted_foreground);
-
+        let c = UiColors::of(cx);
         let discard_entity = entity.clone();
-        let apply_entity = entity;
+        let mut discard_btn =
+            CapsuleBtn::ghost("optiscaler-discard", t("settings.optiscaler.discard"));
+        discard_btn.on_click = Some(Box::new(move |_, w, cx| {
+            discard_entity.update(cx, |this, cx| this.discard_pending_changes(w, cx));
+        }));
+        let mut apply_btn = CapsuleBtn::primary("optiscaler-apply", apply_label);
+        apply_btn.icon = Some(IconName::Check);
+        apply_btn.on_click = Some(Box::new(move |_, w, cx| {
+            entity.update(cx, |this, cx| {
+                if channel_changed {
+                    this.install(w, cx);
+                } else {
+                    this.apply_config(w, cx);
+                }
+            });
+        }));
 
         Some(
             div()
@@ -421,8 +402,8 @@ impl OptiscalerPanel {
                 .px_5()
                 .py_3()
                 .border_t_1()
-                .border_color(primary.opacity(0.45))
-                .bg(theme.background)
+                .border_color(c.primary.opacity(0.45))
+                .bg(c.bg)
                 .child(
                     h_flex()
                         .id("optiscaler-save-bar")
@@ -437,46 +418,18 @@ impl OptiscalerPanel {
                             h_flex()
                                 .items_center()
                                 .gap_2p5()
-                                .child(semantic_pill_tag(
-                                    self.labels.status_unsaved.clone(),
-                                    warning,
-                                    cx,
+                                .child(Pill::tonal(
+                                    t("settings.optiscaler.status.unsaved"),
+                                    PillTone::Warning,
                                 ))
-                                .child(div().text_xs().text_color(muted_fg).child(detail)),
+                                .child(div().text_xs().text_color(c.muted).child(detail)),
                         )
                         .child(
                             h_flex()
                                 .items_center()
                                 .gap_2()
-                                .child(
-                                    Button::new("optiscaler-discard")
-                                        .ghost()
-                                        .small()
-                                        .rounded(CAPSULE_RADIUS)
-                                        .label(self.labels.discard.clone())
-                                        .on_click(move |_, window, cx| {
-                                            discard_entity.update(cx, |this, cx| {
-                                                this.discard_pending_changes(window, cx);
-                                            });
-                                        }),
-                                )
-                                .child(
-                                    Button::new("optiscaler-apply")
-                                        .primary()
-                                        .small()
-                                        .rounded(CAPSULE_RADIUS)
-                                        .icon(IconName::Check)
-                                        .label(apply_label)
-                                        .on_click(move |_, window, cx| {
-                                            apply_entity.update(cx, |this, cx| {
-                                                if channel_changed {
-                                                    this.install(window, cx);
-                                                } else {
-                                                    this.apply_config(window, cx);
-                                                }
-                                            });
-                                        }),
-                                ),
+                                .child(discard_btn)
+                                .child(apply_btn),
                         ),
                 )
                 .into_any_element(),
