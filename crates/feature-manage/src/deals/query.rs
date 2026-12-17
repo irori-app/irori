@@ -125,7 +125,9 @@ pub(super) fn deal_effective_steam_id<'a>(
 }
 
 fn product_is_dlc(p: &CatalogProduct) -> bool {
-    p.is_dlc || p.product_type.eq_ignore_ascii_case("dlc")
+    p.is_dlc
+        || p.product_type.eq_ignore_ascii_case("dlc")
+        || p.product_type.eq_ignore_ascii_case("pack")
 }
 
 /// SteamDB-style Bayesian review rating combining positive percentage and total
