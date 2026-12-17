@@ -358,7 +358,7 @@ impl DealsSection {
                 };
 
                 if show_side && let Some(sel) = selected.as_ref() {
-                    let side = self.render_comparison_panel(sel, region, window, cx);
+                    let side = self.render_comparison_panel(sel, region, false, window, cx);
                     h_flex()
                         .size_full()
                         .min_h_0()

@@ -16,7 +16,9 @@ use cache::{
     wishlist_entry_for_product,
 };
 #[cfg(test)]
-pub(crate) use cache::{interleave_featured, seed_deals_cache_for_test};
+pub(crate) use cache::{
+    interleave_featured, seed_deals_cache_for_test, seed_deals_cache_with_bundles_for_test,
+};
 pub(crate) use controls::{DealSort, DealsScopeTab};
 use controls::{SelectChoice, region_items, region_selected_index};
 #[cfg(test)]

@@ -38,7 +38,7 @@ pub(super) struct InstalledRowCtx<'a> {
     pub mod_config_file: Option<&'a ModConfigFileSummary>,
 }
 
-pub(super) fn open_dep_remove_dialog(
+pub(in crate::mod_store) fn open_dep_remove_dialog(
     sec: WeakEntity<ModStoreSection>,
     mod_id: String,
     mod_name: String,

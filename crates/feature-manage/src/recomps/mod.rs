@@ -50,6 +50,10 @@ pub(crate) use actions::{
     CardStatus, DisplayGroup, RecompSort, ViewMode, card_status, compat_tag, format_stars,
     host_playable, is_native_on_host, is_recomp_installed, recomp_store, trigger_one_click_install,
 };
+#[cfg(test)]
+pub(crate) use detail::open_detail_dialog;
+#[cfg(test)]
+pub(crate) use folders::open_recomp_folders_dialog;
 use query::{ShowcaseKind, StoreSnapshot};
 
 const PAGE: usize = 40;

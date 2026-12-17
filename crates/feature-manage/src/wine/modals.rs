@@ -26,7 +26,7 @@ use super::{WineManagerView, release_is_default};
 use crate::common::{notify_error, notify_success, notify_warning};
 use crate::format;
 
-pub(super) struct WineConfirmSpec {
+pub(crate) struct WineConfirmSpec {
     pub id_prefix: &'static str,
     pub icon: IconName,
     pub title: SharedString,
@@ -38,7 +38,7 @@ pub(super) struct WineConfirmSpec {
 
 /// Shared confirmation modal: semantic icon halo, description, optional monospace detail box,
 /// and capsule footer buttons invoking `on_confirm` via `window.defer`.
-pub(super) fn open_wine_confirm_dialog(
+pub(crate) fn open_wine_confirm_dialog(
     spec: WineConfirmSpec,
     on_confirm: impl Fn(&mut Window, &mut App) + 'static,
     window: &mut Window,

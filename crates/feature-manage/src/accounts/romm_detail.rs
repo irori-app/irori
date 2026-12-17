@@ -56,7 +56,7 @@ impl SelectItem for SystemChoice {
 
 /// Pending TLS trust confirmation surfaced by a failed `connect_romm` call.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum PendingTls {
+pub(crate) enum PendingTls {
     Untrusted { sha256: String },
     Changed { expected: String, actual: String },
 }
@@ -110,7 +110,7 @@ type SystemSelectState = Entity<SelectState<SearchableVec<SystemChoice>>>;
 type PlatformSelectEntry = (Option<String>, SystemSelectState, Subscription);
 
 /// Right-hand detail canvas for the opt-in RomM self-hosted library source.
-pub(super) struct RommDetailPanel {
+pub(crate) struct RommDetailPanel {
     pub(super) url_input: Entity<InputState>,
     pub(super) token_input: Entity<InputState>,
     pub(super) platform_selects: HashMap<u64, PlatformSelectEntry>,
@@ -129,7 +129,7 @@ pub(super) struct RommDetailPanel {
 }
 
 impl RommDetailPanel {
-    pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let initial_url = crate::emulation_store(cx)
             .map(|s| s.romm_status().server_url)
             .unwrap_or_default();
@@ -573,5 +573,31 @@ impl Render for RommDetailPanel {
             .child(folder_card)
             .children(platforms_card)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+impl RommDetailPanel {
+    pub(crate) fn set_pending_tls_for_test(
+        &mut self,
+        tls: Option<PendingTls>,
+        cx: &mut Context<Self>,
+    ) {
+        self.pending_tls = tls;
+        cx.notify();
+    }
+
+    pub(crate) fn set_pending_insecure_for_test(&mut self, pending: bool, cx: &mut Context<Self>) {
+        self.pending_insecure_remote = pending;
+        cx.notify();
+    }
+
+    pub(crate) fn set_inline_error_for_test(
+        &mut self,
+        err: Option<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        self.inline_error = err;
+        cx.notify();
     }
 }

@@ -26,6 +26,9 @@ use super::{CatalogLoad, ModStoreSection, ui};
 
 /// Max physical pixel width for the Hero backdrop so textures stay within 1024px atlas pages.
 const HERO_ART_MAX_PX: u32 = 960;
+/// Directional scrim end-stops keeping text/buttons legible while leaving center art clear.
+pub(crate) const HERO_LEFT_SCRIM_STOP: f32 = 0.42;
+pub(crate) const HERO_RIGHT_SCRIM_STOP: f32 = 0.34;
 
 impl ModStoreSection {
     pub(super) fn selected_game_info(&self) -> Option<Arc<GameInfo>> {
@@ -177,8 +180,18 @@ impl ModStoreSection {
                         .child(img.size_full().object_fit(ObjectFit::Cover)),
                 )
             })
-            .child(scrim_overlay(90., c.bg.opacity(0.84), c.bg.opacity(0.0)))
-            .child(scrim_overlay(270., c.bg.opacity(0.72), c.bg.opacity(0.0)))
+            .child(scrim_overlay(
+                90.,
+                c.bg.opacity(0.84),
+                c.bg.opacity(0.0),
+                HERO_LEFT_SCRIM_STOP,
+            ))
+            .child(scrim_overlay(
+                270.,
+                c.bg.opacity(0.72),
+                c.bg.opacity(0.0),
+                HERO_RIGHT_SCRIM_STOP,
+            ))
             .child(content)
     }
 
@@ -388,5 +401,113 @@ impl ModStoreSection {
             generation: self.detail_gen,
             installing_version: None,
         });
+    }
+
+    #[cfg(test)]
+    pub(crate) fn seed_catalog_for_test(
+        &mut self,
+        game: Arc<GameInfo>,
+        page: irori_services::ModStoreSearchPage,
+        cx: &mut Context<Self>,
+    ) {
+        let id = game.id();
+        self.catalog_gen = self.catalog_gen.wrapping_add(1);
+        self.games = vec![game];
+        self.rebuild_rail_games();
+        self.selected_game = Some(id);
+        self.detail_page = None;
+        self.sub_view = super::ModStoreSubView::Catalog;
+        self.selected_category = None;
+        self.catalog = CatalogLoad::Ready(page);
+        self.rebuild_catalog_cache();
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn seed_installed_for_test(
+        &mut self,
+        game: Arc<GameInfo>,
+        view: irori_services::ModsView,
+        cx: &mut Context<Self>,
+    ) {
+        let id = game.id();
+        self.installed_gen = self.installed_gen.wrapping_add(1);
+        self.games = vec![game];
+        self.rebuild_rail_games();
+        self.selected_game = Some(id);
+        self.detail_page = None;
+        self.sub_view = super::ModStoreSubView::Installed;
+        self.mods_view = Some(view);
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn select_category_for_test(
+        &mut self,
+        category: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.selected_category = category;
+        self.rebuild_filtered_cards();
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_view_mode_for_test(
+        &mut self,
+        mode: super::CatalogViewMode,
+        cx: &mut Context<Self>,
+    ) {
+        self.view_mode = mode;
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn view_mode_for_test(&self) -> super::CatalogViewMode {
+        self.view_mode
+    }
+
+    #[cfg(test)]
+    pub(crate) fn categories_for_test(&self) -> Vec<String> {
+        (*self.cached_catalog_categories).clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn filtered_card_count_for_test(&self) -> usize {
+        self.cached_filtered_cards.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_nexus_user_for_test(
+        &mut self,
+        user: Option<irori_services::StoreNexusUser>,
+        cx: &mut Context<Self>,
+    ) {
+        self.nexus_user = user;
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn open_nexus_connect_for_test(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_nexus_connect_dialog(window, cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn open_dep_remove_for_test(
+        &self,
+        mod_id: String,
+        mod_name: String,
+        deps: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        super::installed::open_dep_remove_for_test(
+            cx.entity().downgrade(),
+            mod_id,
+            mod_name,
+            deps,
+            window,
+            cx,
+        );
     }
 }

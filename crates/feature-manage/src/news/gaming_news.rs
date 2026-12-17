@@ -131,6 +131,11 @@ impl Default for GamingNewsState {
 }
 
 impl GamingNewsState {
+    #[cfg(test)]
+    pub(super) fn bump_load_gen_for_test(&mut self) {
+        self.cache.load_gen = self.cache.load_gen.wrapping_add(1);
+    }
+
     fn current_filter_key(&self) -> FilteredArticlesKey {
         FilteredArticlesKey {
             articles_ptr: self.articles.as_ptr() as usize,

@@ -47,6 +47,10 @@ mod importers;
 mod model;
 mod romm_detail;
 #[cfg(test)]
+pub(crate) use detail::aurelia::aurelia_ops;
+#[cfg(test)]
+pub(crate) use romm_detail::{PendingTls, RommDetailPanel};
+#[cfg(test)]
 mod tests;
 mod widgets;
 #[cfg(target_os = "linux")]

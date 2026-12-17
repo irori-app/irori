@@ -733,4 +733,24 @@ impl Render for OnboardingView {
 }
 
 #[cfg(test)]
+impl OnboardingView {
+    pub(crate) fn seed_drives_for_test(
+        &mut self,
+        drives: Vec<DriveChoice>,
+        cx: &mut Context<Self>,
+    ) {
+        self.drives = drives;
+        cx.notify();
+    }
+
+    pub(crate) fn step_for_test(&self) -> OnboardingStep {
+        self.step()
+    }
+
+    pub(crate) fn install_path_for_test(&self) -> &str {
+        &self.install_path
+    }
+}
+
+#[cfg(test)]
 mod tests;

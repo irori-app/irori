@@ -455,6 +455,7 @@ impl DealsSection {
         &self,
         p: &CatalogProduct,
         region: &'static DealsRegion,
+        in_modal: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -588,19 +589,14 @@ impl DealsSection {
                 .into_any_element()
         });
 
-        v_flex()
+        let panel = v_flex()
             .id("deals-comparison-panel")
-            .w(rems(20.5))
-            .flex_shrink_0()
-            .h_full()
-            .min_h_0()
             .rounded(cx.theme().radius_lg)
             .bg(cx.theme().popover)
             .border_1()
             .border_color(c.hairline)
             .p_3p5()
             .gap_3()
-            .overflow_y_scrollbar()
             .child(header)
             .child(Self::render_panel_hero(p, proton_badge, window, cx))
             .children(self.editing_alert.then(|| {
@@ -614,8 +610,18 @@ impl DealsSection {
                 )
             }))
             .child(offers)
-            .child(history_el)
-            .into_any_element()
+            .child(history_el);
+        if in_modal {
+            panel.w_full().into_any_element()
+        } else {
+            panel
+                .w(rems(20.5))
+                .flex_shrink_0()
+                .h_full()
+                .min_h_0()
+                .overflow_y_scrollbar()
+                .into_any_element()
+        }
     }
 
     pub(super) fn open_compact_comparison_dialog(
@@ -630,7 +636,7 @@ impl DealsSection {
             view.upgrade()
                 .map(|e| {
                     e.update(cx, |this, cx| {
-                        this.render_comparison_panel(&product, region, window, cx)
+                        this.render_comparison_panel(&product, region, true, window, cx)
                     })
                 })
                 .unwrap_or_else(|| div().into_any_element())
@@ -645,12 +651,10 @@ impl DealsSection {
                 cx,
             )
         });
-        open_modal_shell(
-            ModalShellSpec::new(p.title.clone().into(), 24.),
-            body,
-            Some(footer),
-            window,
-            cx,
-        );
+        let spec = ModalShellSpec {
+            scroll: Some(("deals-compact-scroll".into(), 32.0)),
+            ..ModalShellSpec::new(p.title.clone().into(), 24.)
+        };
+        open_modal_shell(spec, body, Some(footer), window, cx);
     }
 }

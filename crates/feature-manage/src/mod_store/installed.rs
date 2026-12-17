@@ -4,6 +4,8 @@
 
 mod drag;
 mod row;
+#[cfg(test)]
+pub(super) use row::open_dep_remove_dialog as open_dep_remove_for_test;
 
 use std::collections::HashMap;
 use std::path::PathBuf;

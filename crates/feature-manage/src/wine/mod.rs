@@ -10,6 +10,8 @@ mod installed;
 mod installed_pane;
 mod installed_rows;
 mod modals;
+#[cfg(test)]
+pub(crate) use modals::{WineConfirmSpec, open_wine_confirm_dialog};
 mod prefixes;
 mod release_card;
 mod settings_tab;

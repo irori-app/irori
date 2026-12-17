@@ -58,7 +58,7 @@ pub(crate) fn setup(cx: &mut TestAppContext) {
     setup_with(cx, Vec::new);
 }
 
-fn setup_with(cx: &mut TestAppContext, stores: impl FnOnce() -> Vec<DynStore>) {
+pub(crate) fn setup_with(cx: &mut TestAppContext, stores: impl FnOnce() -> Vec<DynStore>) {
     // This integration test receives events from the real Tokio backend.
     cx.executor().allow_parking();
     static PATHS: Once = Once::new();

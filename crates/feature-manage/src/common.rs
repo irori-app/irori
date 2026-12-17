@@ -440,12 +440,12 @@ pub(crate) fn title_sm(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-/// Full-bleed directional linear gradient scrim overlay.
-pub(crate) fn scrim_overlay(angle: f32, from: Hsla, to: Hsla) -> Div {
+/// Full-bleed directional linear gradient scrim overlay from stop `0.0` to `stop_end`.
+pub(crate) fn scrim_overlay(angle: f32, from: Hsla, to: Hsla, stop_end: f32) -> Div {
     div().absolute().inset_0().bg(linear_gradient(
         angle,
         linear_color_stop(from, 0.),
-        linear_color_stop(to, 1.),
+        linear_color_stop(to, stop_end),
     ))
 }
 

@@ -154,6 +154,16 @@ pub(crate) fn seed_deals_cache_for_test(
     products: Vec<CatalogProduct>,
     cx: &mut App,
 ) {
+    seed_deals_cache_with_bundles_for_test(free_games, products, Vec::new(), cx);
+}
+
+#[cfg(test)]
+pub(crate) fn seed_deals_cache_with_bundles_for_test(
+    free_games: Vec<FreeGame>,
+    products: Vec<CatalogProduct>,
+    bundles: Vec<DealBundle>,
+    cx: &mut App,
+) {
     let region_code = active_region(cx).code.to_string();
     cache(cx).update(cx, |c, cx| {
         c.region_code = region_code;
@@ -167,7 +177,7 @@ pub(crate) fn seed_deals_cache_for_test(
             free_games: Arc::new(free_games),
             products: Arc::new(products),
             wishlist_extra: Arc::default(),
-            bundles: Arc::default(),
+            bundles: Arc::new(bundles),
             failed: Vec::new(),
         };
         c.recompute_displayable_wishlist_counts();

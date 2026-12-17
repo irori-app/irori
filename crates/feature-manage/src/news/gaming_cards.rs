@@ -353,6 +353,7 @@ impl NewsSection {
                 180.,
                 scrim.opacity(0.16),
                 scrim.opacity(0.95),
+                1.0,
             ))
             .child(
                 v_flex()

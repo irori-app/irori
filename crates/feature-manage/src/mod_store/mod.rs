@@ -8,6 +8,8 @@ mod detail_page;
 mod fomod;
 mod game_rail;
 mod hero;
+#[cfg(test)]
+pub(crate) use hero::{HERO_LEFT_SCRIM_STOP, HERO_RIGHT_SCRIM_STOP};
 mod installed;
 mod nexus_connect;
 mod nexus_window;
@@ -65,7 +67,7 @@ pub(super) enum CatalogLoad {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(super) enum CatalogViewMode {
+pub(crate) enum CatalogViewMode {
     #[default]
     Grid,
     List,

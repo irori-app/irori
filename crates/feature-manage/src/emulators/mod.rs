@@ -36,12 +36,16 @@ use irori_services::EngineStatus;
 use irori_ui::i18n::{LanguageStamp, t};
 use irori_ui::{backend, models};
 
+#[cfg(test)]
+pub(crate) use bios_dialog::open_bios_dialog;
 pub use configure::open_engine_settings;
 pub use custom::open_custom_engine_dialog;
 pub use found::open_rom_sources_dialog;
 pub use open::{OpenableEngine, open_engine, openable_engines};
 use ops::{EngineOps, core_key, engine_key, engine_ops};
 pub use ops::{InstallTarget, has_active_engine_ops, start_install};
+#[cfg(test)]
+pub(crate) use platform_dialog::open_platform_dialog;
 pub use setup::open_emulation_setup;
 pub use ui::choice_name;
 #[cfg(test)]

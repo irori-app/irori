@@ -194,11 +194,16 @@ pub struct NewsSection {
 impl NewsSection {
     #[cfg(test)]
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::build(false, window, cx)
+        Self::build_inner(false, true, window, cx)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_offline_for_test(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build_inner(false, false, window, cx)
     }
 
     pub fn embedded(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::build(true, window, cx)
+        Self::build_inner(true, true, window, cx)
     }
 
     fn on_input_change(
@@ -214,7 +219,12 @@ impl NewsSection {
         })
     }
 
-    fn build(embedded: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn build_inner(
+        embedded: bool,
+        auto_load: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         crate::i18n::register();
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder(t("manage.news.filter_games")));
@@ -296,7 +306,9 @@ impl NewsSection {
             language: irori_ui::i18n::LanguageStamp::new(),
             _subscriptions: subscriptions,
         };
-        section.load_my_games(false, window, cx);
+        if auto_load {
+            section.load_my_games(false, window, cx);
+        }
         section
     }
 
@@ -647,5 +659,86 @@ impl Render for NewsSection {
             .image_cache(self.images.clone())
             .children(standalone_header)
             .child(div().flex_1().min_h_0().w_full().child(active_body))
+    }
+}
+
+#[cfg(test)]
+impl NewsSection {
+    pub(crate) fn subtab_for_test(&self) -> NewsSubTab {
+        self.subtab
+    }
+
+    pub(crate) fn select_subtab_offline_for_test(
+        &mut self,
+        target: NewsSubTab,
+        cx: &mut Context<Self>,
+    ) {
+        self.load_gen = self.load_gen.wrapping_add(1);
+        self.gaming.bump_load_gen_for_test();
+        self.releases.load_gen = self.releases.load_gen.wrapping_add(1);
+        self.subtab = target;
+        cx.notify();
+    }
+
+    pub(crate) fn seed_my_games_for_test(
+        &mut self,
+        entries: Vec<irori_services::GameNewsEntry>,
+        cx: &mut Context<Self>,
+    ) {
+        self.load_gen = self.load_gen.wrapping_add(1);
+        self.my_games.refreshing = false;
+        self.my_games.initial_loading = false;
+        self.my_games.loaded = true;
+        self.my_games.snapshot = NewsFeedSnapshot {
+            entries,
+            last_visited_at: 0,
+            offline: false,
+            rate_limited: false,
+            total_games: 1,
+            resolved_apps: 1,
+        };
+        self.my_games.sync_selection(&self.news_state);
+        cx.notify();
+    }
+
+    pub(crate) fn seed_gaming_news_for_test(
+        &mut self,
+        articles: Vec<irori_services::FeedArticle>,
+        selected: Option<(irori_services::FeedArticle, irori_services::ArticleContent)>,
+        cx: &mut Context<Self>,
+    ) {
+        self.gaming.loaded = true;
+        self.gaming.initial_loading = false;
+        self.gaming.refreshing = false;
+        self.gaming.articles = articles;
+        if let Some((article, content)) = selected {
+            self.gaming.selected_article = Some(article);
+            self.gaming.reader_content = Some(content);
+            self.gaming.reader_loading = false;
+        } else {
+            self.gaming.selected_article = None;
+            self.gaming.reader_content = None;
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn seed_releases_for_test(
+        &mut self,
+        snap: irori_services::ReleasesSnapshot,
+        cx: &mut Context<Self>,
+    ) {
+        self.releases.apply_snapshot(snap);
+        self.releases.loaded = true;
+        self.releases.initial_loading = false;
+        self.releases.refreshing = false;
+        cx.notify();
+    }
+
+    pub(crate) fn open_sources_dialog_for_test(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_sources_dialog(window, cx);
     }
 }

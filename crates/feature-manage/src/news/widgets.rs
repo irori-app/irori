@@ -339,6 +339,7 @@ pub(super) fn reader_hero_banner(
             180.,
             scrim.opacity(0.23),
             scrim.opacity(if dark { 0.95 } else { 0.88 }),
+            1.0,
         ));
     }
     hero.child(
