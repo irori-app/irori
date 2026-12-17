@@ -112,6 +112,62 @@ pub enum PanelKind {
     WebDebrid,
 }
 
+/// How [`SettingsForm`] lays out a [`PanelKind`] relative to surrounding group cards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PanelLayoutMode {
+    /// Mounted edge-to-edge without a group heading or enclosing card.
+    FullBleed,
+    /// Mounted inline inside the group card with horizontal/vertical padding.
+    Inline,
+    /// Mounted directly in the section column with its own heading when paired with other fields.
+    Standalone,
+    /// Rendered inside a normal labelled [`crate::widgets::field_row`].
+    Standard,
+}
+
+impl PanelKind {
+    pub(crate) const fn layout_mode(self) -> PanelLayoutMode {
+        match self {
+            Self::ButtonMap
+            | Self::GameRemaps
+            | Self::Controllers
+            | Self::ControllerTest
+            | Self::Overlay
+            | Self::Artwork => PanelLayoutMode::FullBleed,
+            Self::LibraryLookShortcut
+            | Self::LibraryFolders
+            | Self::QuickLaunch
+            | Self::Replay
+            | Self::Sunshine
+            | Self::AchievementDetails
+            | Self::LaunchPresets
+            | Self::LaunchPrograms
+            | Self::UserActions
+            | Self::Igdb
+            | Self::LaunchBox
+            | Self::WebDebrid => PanelLayoutMode::Inline,
+            Self::PerformanceHud | Self::Optiscaler => PanelLayoutMode::Standalone,
+            Self::SaveSync
+            | Self::Ludusavi
+            | Self::SaveBackups
+            | Self::SteamLaunchOptions
+            | Self::HowItStarts
+            | Self::Umu
+            | Self::WindowsSandbox
+            | Self::StoreSandbox => PanelLayoutMode::Standard,
+        }
+    }
+}
+
+impl FieldKind {
+    pub(crate) const fn panel_layout(self) -> Option<PanelLayoutMode> {
+        match self {
+            Self::Panel(kind) => Some(kind.layout_mode()),
+            _ => None,
+        }
+    }
+}
+
 /// One-shot maintenance commands listed alongside fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ActionKind {

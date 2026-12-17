@@ -20,12 +20,13 @@ use irori_core::{
 use irori_runtime::hud::hardware_linux::{LinuxHudEnv, default_gpu_vendor};
 use irori_runtime::hud::mangohud_conf::{ConfRenderContext, resolve_effective_colors};
 use irori_ui::backend;
+use irori_ui::components::SectionCard;
 use irori_ui::i18n::t_args;
 use irori_ui::theme::theme_hud_colors;
 
 use crate::hud::color_wheel::wcag_contrast_ratio;
 use crate::hud::shortcut_recorder::format_shortcut_display;
-use crate::widgets::{CAPSULE_RADIUS, RowState, field_row, group_heading, group_panel};
+use crate::widgets::{CAPSULE_RADIUS, RowState, field_row};
 
 use super::HudPanelScope;
 use super::labels::HudLabels;
@@ -237,24 +238,14 @@ pub(super) fn metric_switch_row(
     )
 }
 
-pub(super) fn render_divided_group<const N: usize>(
+pub(super) fn render_divided_group(
     heading: SharedString,
-    rows: [gpui_kit::Div; N],
-    border: Hsla,
-    cx: &App,
+    rows: Vec<AnyElement>,
+    _cx: &App,
 ) -> AnyElement {
-    let mut panel = group_panel(cx);
-    for (ix, row) in rows.into_iter().enumerate() {
-        panel = panel.child(
-            div()
-                .when(ix > 0, |d| d.border_t_1().border_color(border))
-                .child(row),
-        );
-    }
-    v_flex()
-        .w_full()
-        .child(group_heading(heading, cx))
-        .child(panel)
+    SectionCard::new()
+        .title(heading)
+        .rows(rows)
         .into_any_element()
 }
 

@@ -19,8 +19,55 @@ use crate::widgets::{
 };
 
 use super::helpers::{info_button, render_divided_group};
+use super::labels::HudLabels;
 use super::position_grid::render_metal_position_grid;
 use super::{HudPanel, HudPanelScope, HudTab};
+
+struct PresetSpec {
+    id: &'static str,
+    icon: IconName,
+    label: fn(&HudLabels) -> &SharedString,
+    preset: HudPreset,
+}
+
+const PRESET_SPECS: [PresetSpec; 6] = [
+    PresetSpec {
+        id: "hud-preset-minimal",
+        icon: IconName::Gauge,
+        label: |l| &l.preset_minimal_fps,
+        preset: HudPreset::MinimalFps,
+    },
+    PresetSpec {
+        id: "hud-preset-horizontal",
+        icon: IconName::PanelTop,
+        label: |l| &l.preset_horizontal_compact,
+        preset: HudPreset::HorizontalCompact,
+    },
+    PresetSpec {
+        id: "hud-preset-balanced",
+        icon: IconName::Gamepad2,
+        label: |l| &l.preset_balanced_gaming,
+        preset: HudPreset::BalancedGaming,
+    },
+    PresetSpec {
+        id: "hud-preset-full",
+        icon: IconName::Activity,
+        label: |l| &l.preset_full_diagnostics,
+        preset: HudPreset::FullDiagnostics,
+    },
+    PresetSpec {
+        id: "hud-preset-custom",
+        icon: IconName::SlidersVertical,
+        label: |l| &l.preset_custom,
+        preset: HudPreset::Custom,
+    },
+    PresetSpec {
+        id: "hud-preset-custom-horizontal",
+        icon: IconName::SlidersHorizontal,
+        label: |l| &l.preset_custom_horizontal,
+        preset: HudPreset::CustomHorizontal,
+    },
+];
 
 impl HudPanel {
     fn render_mode_group(&self, _id: &'static str, cx: &mut Context<Self>) -> AnyElement {
@@ -32,80 +79,66 @@ impl HudPanel {
                 } else {
                     self.labels.mode_irori_profile.clone()
                 };
-                let mut options = vec![
-                    SegmentedOption {
-                        id: ElementId::Name("hud-mode-off".into()),
-                        debug_id: "hud-mode-off".into(),
-                        label: self.labels.mode_off.clone(),
-                        tooltip: None,
-                        selected: current == GlobalHudMode::Off,
-                        on_click: Box::new(cx.listener(|this, _, window, cx| {
-                            this.set_global_mode(GlobalHudMode::Off, window, cx);
-                        })),
-                    },
-                    SegmentedOption {
-                        id: ElementId::Name("hud-mode-irori".into()),
-                        debug_id: "hud-mode-irori".into(),
-                        label: irori_label,
-                        tooltip: None,
-                        selected: current == GlobalHudMode::IroriProfile,
-                        on_click: Box::new(cx.listener(|this, _, window, cx| {
-                            this.set_global_mode(GlobalHudMode::IroriProfile, window, cx);
-                        })),
-                    },
+                let mut entries: Vec<(&'static str, SharedString, GlobalHudMode)> = vec![
+                    (
+                        "hud-mode-off",
+                        self.labels.mode_off.clone(),
+                        GlobalHudMode::Off,
+                    ),
+                    ("hud-mode-irori", irori_label, GlobalHudMode::IroriProfile),
                 ];
                 if self.backend == HudBackend::MangoHud {
-                    options.push(SegmentedOption {
-                        id: ElementId::Name("hud-mode-user-config".into()),
-                        debug_id: "hud-mode-user-config".into(),
-                        label: self.labels.mode_user_config.clone(),
-                        tooltip: None,
-                        selected: current == GlobalHudMode::MangoHudUserConfig,
-                        on_click: Box::new(cx.listener(|this, _, window, cx| {
-                            this.set_global_mode(GlobalHudMode::MangoHudUserConfig, window, cx);
-                        })),
-                    });
+                    entries.push((
+                        "hud-mode-user-config",
+                        self.labels.mode_user_config.clone(),
+                        GlobalHudMode::MangoHudUserConfig,
+                    ));
                 }
+                let options = entries
+                    .into_iter()
+                    .map(|(id, label, mode)| SegmentedOption {
+                        id: ElementId::Name(id.into()),
+                        debug_id: id.into(),
+                        label,
+                        tooltip: None,
+                        selected: current == mode,
+                        on_click: Box::new(cx.listener(move |this, _, window, cx| {
+                            this.set_global_mode(mode, window, cx);
+                        })),
+                    })
+                    .collect::<Vec<_>>();
                 capsule_choice(options, false, cx)
             }
             HudPanelScope::PerGame { .. } => {
                 let current = self.game.mode;
-                capsule_choice(
-                    [
-                        SegmentedOption {
-                            id: ElementId::Name("hud-game-mode-inherit".into()),
-                            debug_id: "hud-game-mode-inherit".into(),
-                            label: self.labels.mode_inherit_global.clone(),
-                            tooltip: None,
-                            selected: current == GameHudMode::InheritGlobal,
-                            on_click: Box::new(cx.listener(|this, _, window, cx| {
-                                this.set_game_mode(GameHudMode::InheritGlobal, window, cx);
-                            })),
-                        },
-                        SegmentedOption {
-                            id: ElementId::Name("hud-game-mode-custom".into()),
-                            debug_id: "hud-game-mode-custom".into(),
-                            label: self.labels.mode_custom.clone(),
-                            tooltip: None,
-                            selected: current == GameHudMode::Custom,
-                            on_click: Box::new(cx.listener(|this, _, window, cx| {
-                                this.set_game_mode(GameHudMode::Custom, window, cx);
-                            })),
-                        },
-                        SegmentedOption {
-                            id: ElementId::Name("hud-game-mode-disabled".into()),
-                            debug_id: "hud-game-mode-disabled".into(),
-                            label: self.labels.mode_disabled.clone(),
-                            tooltip: None,
-                            selected: current == GameHudMode::Disabled,
-                            on_click: Box::new(cx.listener(|this, _, window, cx| {
-                                this.set_game_mode(GameHudMode::Disabled, window, cx);
-                            })),
-                        },
-                    ],
-                    false,
-                    cx,
-                )
+                let entries: [(&'static str, &SharedString, GameHudMode); 3] = [
+                    (
+                        "hud-game-mode-inherit",
+                        &self.labels.mode_inherit_global,
+                        GameHudMode::InheritGlobal,
+                    ),
+                    (
+                        "hud-game-mode-custom",
+                        &self.labels.mode_custom,
+                        GameHudMode::Custom,
+                    ),
+                    (
+                        "hud-game-mode-disabled",
+                        &self.labels.mode_disabled,
+                        GameHudMode::Disabled,
+                    ),
+                ];
+                let options = entries.map(|(id, label, mode)| SegmentedOption {
+                    id: ElementId::Name(id.into()),
+                    debug_id: id.into(),
+                    label: label.clone(),
+                    tooltip: None,
+                    selected: current == mode,
+                    on_click: Box::new(cx.listener(move |this, _, window, cx| {
+                        this.set_game_mode(mode, window, cx);
+                    })),
+                });
+                capsule_choice(options, false, cx)
             }
         }
     }
@@ -335,81 +368,33 @@ impl HudPanel {
         let current_preset = p.preset;
         let has_custom_v = p.has_custom_preset();
         let has_custom_h = p.has_custom_horizontal_preset();
-        let preset_btn = |id: &'static str,
-                          icon: IconName,
-                          label: SharedString,
-                          preset: HudPreset,
-                          saved_dot: bool,
-                          cx: &mut Context<Self>| {
-            let active = current_preset == preset;
-            Button::new(id)
-                .outline()
-                .selected(active)
-                .small()
-                .compact()
-                .rounded(CAPSULE_RADIUS)
-                .icon(icon)
-                .label(label)
-                .when(saved_dot, |b| {
-                    b.child(div().size(rems(0.35)).rounded_full().bg(primary))
-                })
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| p.apply_preset(preset));
-                }))
-        };
-
-        let preset_buttons = h_flex()
-            .w_full()
-            .flex_wrap()
-            .gap_1p5()
-            .child(preset_btn(
-                "hud-preset-minimal",
-                IconName::Gauge,
-                self.labels.preset_minimal_fps.clone(),
-                HudPreset::MinimalFps,
-                false,
-                cx,
-            ))
-            .child(preset_btn(
-                "hud-preset-horizontal",
-                IconName::PanelTop,
-                self.labels.preset_horizontal_compact.clone(),
-                HudPreset::HorizontalCompact,
-                false,
-                cx,
-            ))
-            .child(preset_btn(
-                "hud-preset-balanced",
-                IconName::Gamepad2,
-                self.labels.preset_balanced_gaming.clone(),
-                HudPreset::BalancedGaming,
-                false,
-                cx,
-            ))
-            .child(preset_btn(
-                "hud-preset-full",
-                IconName::Activity,
-                self.labels.preset_full_diagnostics.clone(),
-                HudPreset::FullDiagnostics,
-                false,
-                cx,
-            ))
-            .child(preset_btn(
-                "hud-preset-custom",
-                IconName::SlidersVertical,
-                self.labels.preset_custom.clone(),
-                HudPreset::Custom,
-                has_custom_v,
-                cx,
-            ))
-            .child(preset_btn(
-                "hud-preset-custom-horizontal",
-                IconName::SlidersHorizontal,
-                self.labels.preset_custom_horizontal.clone(),
-                HudPreset::CustomHorizontal,
-                has_custom_h,
-                cx,
-            ));
+        let preset_buttons =
+            h_flex()
+                .w_full()
+                .flex_wrap()
+                .gap_1p5()
+                .children(PRESET_SPECS.iter().map(|spec| {
+                    let preset = spec.preset;
+                    let saved_dot = match preset {
+                        HudPreset::Custom => has_custom_v,
+                        HudPreset::CustomHorizontal => has_custom_h,
+                        _ => false,
+                    };
+                    Button::new(spec.id)
+                        .outline()
+                        .selected(current_preset == preset)
+                        .small()
+                        .compact()
+                        .rounded(CAPSULE_RADIUS)
+                        .icon(spec.icon)
+                        .label((spec.label)(&self.labels).clone())
+                        .when(saved_dot, |b| {
+                            b.child(div().size(rems(0.35)).rounded_full().bg(primary))
+                        })
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.edit_mangohud(window, cx, |p| p.apply_preset(preset));
+                        }))
+                }));
 
         let preset_section = v_flex()
             .w_full()
@@ -522,11 +507,10 @@ impl HudPanel {
         if self.game.mode == GameHudMode::Disabled {
             return None;
         }
-        let border = irori_ui::surface::hairline_color(cx);
         let p = self.active_mangohud();
         let wrapper_enabled = p.uses_opengl_wrapper();
 
-        let rows = [
+        let rows = vec![
             field_row(
                 RowState {
                     label: self.labels.opengl_wrapper_label.clone(),
@@ -544,7 +528,8 @@ impl HudPanel {
                     }))
                     .into_any_element(),
                 cx,
-            ),
+            )
+            .into_any_element(),
             field_row(
                 RowState {
                     label: self.labels.mangohud_dlsym_label.clone(),
@@ -563,13 +548,13 @@ impl HudPanel {
                     }))
                     .into_any_element(),
                 cx,
-            ),
+            )
+            .into_any_element(),
         ];
 
         Some(render_divided_group(
             self.labels.group_opengl.clone(),
             rows,
-            border,
             cx,
         ))
     }

@@ -3,10 +3,22 @@
 //! Apply/Discard save bar for [`OptiscalerPanel`].
 
 use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _};
-use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::style::{KeyboardFocusable as _, legible};
 use irori_ui::surface::{hairline_strong, hover_wash};
 
 use super::*;
+
+struct LaneTileSpec {
+    id: &'static str,
+    lane: OptiLane,
+    icon: IconName,
+    title: SharedString,
+    value: SharedString,
+    detail: SharedString,
+    modified: bool,
+    conflict_tip: Option<SharedString>,
+    busy: bool,
+}
 
 impl OptiscalerPanel {
     pub(super) fn render_pipeline_lanes(&self, busy: bool, cx: &mut Context<Self>) -> AnyElement {
@@ -72,64 +84,61 @@ impl OptiscalerPanel {
             )
         });
 
-        h_flex()
-            .w_full()
-            .flex_wrap()
-            .gap_3()
-            .items_stretch()
-            .child(self.render_lane_tile(
-                "optiscaler-lane-upscaling",
-                OptiLane::Upscaling,
-                IconName::Scaling,
-                self.labels.card_upscaling.clone(),
-                up_value,
-                up_detail,
-                self.lane_modified(OptiLane::Upscaling),
-                None,
+        let tiles = [
+            LaneTileSpec {
+                id: "optiscaler-lane-upscaling",
+                lane: OptiLane::Upscaling,
+                icon: IconName::Scaling,
+                title: self.labels.card_upscaling.clone(),
+                value: up_value,
+                detail: up_detail,
+                modified: self.lane_modified(OptiLane::Upscaling),
+                conflict_tip: None,
                 busy,
-                cx,
-            ))
-            .child(self.render_lane_tile(
-                "optiscaler-lane-framegen",
-                OptiLane::FrameGen,
-                IconName::FastForward,
-                self.labels.card_framegen.clone(),
-                fg_value,
-                fg_detail,
-                self.lane_modified(OptiLane::FrameGen),
+            },
+            LaneTileSpec {
+                id: "optiscaler-lane-framegen",
+                lane: OptiLane::FrameGen,
+                icon: IconName::FastForward,
+                title: self.labels.card_framegen.clone(),
+                value: fg_value,
+                detail: fg_detail,
+                modified: self.lane_modified(OptiLane::FrameGen),
                 conflict_tip,
                 busy,
-                cx,
-            ))
-            .child(self.render_lane_tile(
-                "optiscaler-lane-latency",
-                OptiLane::Latency,
-                IconName::Gauge,
-                self.labels.card_latency.clone(),
-                lat_value,
-                lat_detail,
-                self.lane_modified(OptiLane::Latency),
-                None,
+            },
+            LaneTileSpec {
+                id: "optiscaler-lane-latency",
+                lane: OptiLane::Latency,
+                icon: IconName::Gauge,
+                title: self.labels.card_latency.clone(),
+                value: lat_value,
+                detail: lat_detail,
+                modified: self.lane_modified(OptiLane::Latency),
+                conflict_tip: None,
                 busy,
-                cx,
-            ))
-            .into_any_element()
+            },
+        ];
+
+        let mut strip = h_flex().w_full().flex_wrap().gap_3().items_stretch();
+        for tile in tiles {
+            strip = strip.child(self.render_lane_tile(tile, cx));
+        }
+        strip.into_any_element()
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn render_lane_tile(
-        &self,
-        id: &'static str,
-        lane: OptiLane,
-        icon: IconName,
-        title: SharedString,
-        value: SharedString,
-        detail: SharedString,
-        modified: bool,
-        conflict_tip: Option<SharedString>,
-        busy: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn render_lane_tile(&self, tile: LaneTileSpec, cx: &mut Context<Self>) -> AnyElement {
+        let LaneTileSpec {
+            id,
+            lane,
+            icon,
+            title,
+            value,
+            detail,
+            modified,
+            conflict_tip,
+            busy,
+        } = tile;
         let selected = self.active_lane == Some(lane);
         let theme = cx.theme();
         let (primary, warning, fg, muted_fg, secondary) = (
@@ -401,12 +410,6 @@ impl OptiscalerPanel {
 
         let theme = cx.theme();
         let (primary, warning, muted_fg) = (theme.primary, theme.warning, theme.muted_foreground);
-        let _ = legible(
-            warning,
-            &[theme.background, theme.secondary],
-            TEXT_CONTRAST,
-            cx,
-        );
 
         let discard_entity = entity.clone();
         let apply_entity = entity;

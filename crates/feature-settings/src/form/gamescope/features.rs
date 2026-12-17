@@ -7,9 +7,13 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{Context, Div, Hsla, ParentElement as _, SharedString, Styled as _, rems};
+use gpui_kit::{
+    AnyElement, Context, Div, Hsla, IntoElement as _, ParentElement as _, SharedString,
+    Styled as _, rems,
+};
 use irori_core::settings::GamescopeSettings;
 use irori_services::displays::Display;
+use irori_ui::components::divided_stack;
 use irori_ui::i18n::{t, t_args};
 use serde_json::Value;
 
@@ -20,12 +24,57 @@ use crate::widgets::{
     neutral_pill_tag, semantic_pill_tag,
 };
 
+struct GamescopeSwitch {
+    path: &'static str,
+    switch_id: &'static str,
+    label_key: &'static str,
+    tip_key: &'static str,
+    checked: bool,
+    badge: Option<AnyElement>,
+}
+
 impl SettingsForm {
+    fn gamescope_switch_row(&self, spec: GamescopeSwitch, cx: &mut Context<Self>) -> AnyElement {
+        let muted_fg = cx.theme().muted_foreground;
+        let path = spec.path;
+        let label = label_with_tooltip(
+            t(spec.label_key),
+            Some((path.into(), t(spec.tip_key))),
+            muted_fg,
+        );
+        let leading = match spec.badge {
+            Some(pill) => v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .child(label)
+                .child(h_flex().child(pill))
+                .into_any_element(),
+            None => label,
+        };
+        h_flex()
+            .w_full()
+            .px_4()
+            .py_3()
+            .gap_3()
+            .items_center()
+            .justify_between()
+            .child(leading)
+            .child(
+                Switch::new(spec.switch_id)
+                    .checked(spec.checked)
+                    .on_click(cx.listener(move |this, on: &bool, window, cx| {
+                        this.write(path, Value::Bool(*on), window, cx);
+                    })),
+            )
+            .into_any_element()
+    }
+
     pub(super) fn render_gamescope_features_column(
         &self,
         gs: &GamescopeSettings,
         active_display: Option<&Display>,
-        border: Hsla,
+        _border: Hsla,
         cx: &mut Context<Self>,
     ) -> Div {
         let theme = cx.theme();
@@ -35,7 +84,7 @@ impl SettingsForm {
                 CapabilityTone::Capable => theme.warning,
                 CapabilityTone::Muted => theme.muted_foreground,
             };
-            semantic_pill_tag(label, color, cx)
+            semantic_pill_tag(label, color, cx).into_any_element()
         });
         let vrr_pill = active_display.and_then(vrr_badge).map(|(label, tone)| {
             let color = match tone {
@@ -43,115 +92,47 @@ impl SettingsForm {
                 CapabilityTone::Capable => theme.info,
                 CapabilityTone::Muted => theme.muted_foreground,
             };
-            semantic_pill_tag(label, color, cx)
+            semantic_pill_tag(label, color, cx).into_any_element()
         });
 
-        let features_card = group_panel(cx)
-            .child(
-                h_flex()
-                    .w_full()
-                    .px_4()
-                    .py_3()
-                    .gap_3()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_1()
-                            .child(label_with_tooltip(
-                                t("settings.field.gamescope_enable_hdr.label"),
-                                Some((
-                                    "gamescope.enableHdr".into(),
-                                    t("settings.field.gamescope_enable_hdr.help"),
-                                )),
-                                cx.theme().muted_foreground,
-                            ))
-                            .when_some(hdr_pill, |col, pill| col.child(h_flex().child(pill))),
-                    )
-                    .child(
-                        Switch::new("gs-hdr-switch")
-                            .checked(gs.enable_hdr)
-                            .on_click(cx.listener(|this, checked: &bool, window, cx| {
-                                this.write(
-                                    "gamescope.enableHdr",
-                                    Value::Bool(*checked),
-                                    window,
-                                    cx,
-                                );
-                            })),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .w_full()
-                    .border_t_1()
-                    .border_color(border)
-                    .px_4()
-                    .py_3()
-                    .gap_3()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_1()
-                            .child(label_with_tooltip(
-                                t("settings.field.gamescope_adaptive_sync.label"),
-                                Some((
-                                    "gamescope.enableAdaptiveSync".into(),
-                                    t("settings.field.gamescope_adaptive_sync.tip"),
-                                )),
-                                cx.theme().muted_foreground,
-                            ))
-                            .when_some(vrr_pill, |col, pill| col.child(h_flex().child(pill))),
-                    )
-                    .child(
-                        Switch::new("gs-vrr-switch")
-                            .checked(gs.enable_adaptive_sync)
-                            .on_click(cx.listener(|this, checked: &bool, window, cx| {
-                                this.write(
-                                    "gamescope.enableAdaptiveSync",
-                                    Value::Bool(*checked),
-                                    window,
-                                    cx,
-                                );
-                            })),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .w_full()
-                    .border_t_1()
-                    .border_color(border)
-                    .px_4()
-                    .py_3()
-                    .gap_3()
-                    .items_center()
-                    .justify_between()
-                    .child(label_with_tooltip(
-                        t("settings.field.gamescope_enable_force_grab_cursor.label"),
-                        Some((
-                            "gamescope.enableForceGrabCursor".into(),
-                            t("settings.field.gamescope_enable_force_grab_cursor.tip"),
-                        )),
-                        cx.theme().muted_foreground,
-                    ))
-                    .child(
-                        Switch::new("gs-grab-switch")
-                            .checked(gs.enable_force_grab_cursor)
-                            .on_click(cx.listener(|this, checked: &bool, window, cx| {
-                                this.write(
-                                    "gamescope.enableForceGrabCursor",
-                                    Value::Bool(*checked),
-                                    window,
-                                    cx,
-                                );
-                            })),
-                    ),
-            );
+        let features_card = group_panel(cx).child(divided_stack(
+            vec![
+                self.gamescope_switch_row(
+                    GamescopeSwitch {
+                        path: "gamescope.enableHdr",
+                        switch_id: "gs-hdr-switch",
+                        label_key: "settings.field.gamescope_enable_hdr.label",
+                        tip_key: "settings.field.gamescope_enable_hdr.help",
+                        checked: gs.enable_hdr,
+                        badge: hdr_pill,
+                    },
+                    cx,
+                ),
+                self.gamescope_switch_row(
+                    GamescopeSwitch {
+                        path: "gamescope.enableAdaptiveSync",
+                        switch_id: "gs-vrr-switch",
+                        label_key: "settings.field.gamescope_adaptive_sync.label",
+                        tip_key: "settings.field.gamescope_adaptive_sync.tip",
+                        checked: gs.enable_adaptive_sync,
+                        badge: vrr_pill,
+                    },
+                    cx,
+                ),
+                self.gamescope_switch_row(
+                    GamescopeSwitch {
+                        path: "gamescope.enableForceGrabCursor",
+                        switch_id: "gs-grab-switch",
+                        label_key: "settings.field.gamescope_enable_force_grab_cursor.label",
+                        tip_key: "settings.field.gamescope_enable_force_grab_cursor.tip",
+                        checked: gs.enable_force_grab_cursor,
+                        badge: None,
+                    },
+                    cx,
+                ),
+            ],
+            cx,
+        ));
 
         // Frame pacing card: Active FPS limit (+ Match VRR chip) + Unfocused limit.
         let active_cap = self
@@ -222,8 +203,8 @@ impl SettingsForm {
             }),
         );
 
-        let pacing_card = group_panel(cx)
-            .child(
+        let pacing_card = group_panel(cx).child(divided_stack(
+            vec![
                 v_flex()
                     .w_full()
                     .px_4()
@@ -253,13 +234,10 @@ impl SettingsForm {
                             )
                             .child(neutral_pill_tag(active_fps_label, cx)),
                     )
-                    .when_some(vrr_chip, |col, chip| col.child(h_flex().child(chip))),
-            )
-            .child(
+                    .when_some(vrr_chip, |col, chip| col.child(h_flex().child(chip)))
+                    .into_any_element(),
                 v_flex()
                     .w_full()
-                    .border_t_1()
-                    .border_color(border)
                     .px_4()
                     .py_3()
                     .gap_2()
@@ -280,8 +258,11 @@ impl SettingsForm {
                             ))
                             .children(unfocused_input),
                     )
-                    .child(unfocused_chips),
-            );
+                    .child(unfocused_chips)
+                    .into_any_element(),
+            ],
+            cx,
+        ));
 
         // Collapsible Advanced disclosure (Expose Wayland, Steam integration, Extra flags).
         let adv_active = usize::from(gs.expose_wayland)
@@ -295,7 +276,7 @@ impl SettingsForm {
                 .child(Input::new(state).appearance(false))
         });
 
-        let mut adv_card = group_panel(cx).child(disclosure_row(
+        let mut adv_rows = vec![disclosure_row(
             "gs-advanced-disclosure",
             Some(IconName::SlidersHorizontal),
             t("settings.page.advanced"),
@@ -306,90 +287,49 @@ impl SettingsForm {
                 this.gamescope_advanced_expanded = !expanded;
                 cx.notify();
             }),
-        ));
+        )];
         if expanded {
-            adv_card = adv_card
-                .child(
-                    h_flex()
-                        .w_full()
-                        .border_t_1()
-                        .border_color(border)
-                        .px_4()
-                        .py_3()
-                        .gap_3()
-                        .items_center()
-                        .justify_between()
-                        .child(label_with_tooltip(
-                            t("settings.field.gamescope_expose_wayland.label"),
-                            Some((
-                                "gamescope.exposeWayland".into(),
-                                t("settings.field.gamescope_expose_wayland.tip"),
-                            )),
-                            cx.theme().muted_foreground,
-                        ))
-                        .child(
-                            Switch::new("gs-wayland-switch")
-                                .checked(gs.expose_wayland)
-                                .on_click(cx.listener(|this, checked: &bool, window, cx| {
-                                    this.write(
-                                        "gamescope.exposeWayland",
-                                        Value::Bool(*checked),
-                                        window,
-                                        cx,
-                                    );
-                                })),
-                        ),
-                )
-                .child(
-                    h_flex()
-                        .w_full()
-                        .border_t_1()
-                        .border_color(border)
-                        .px_4()
-                        .py_3()
-                        .gap_3()
-                        .items_center()
-                        .justify_between()
-                        .child(label_with_tooltip(
-                            t("settings.field.gamescope_steam_integration.label"),
-                            Some((
-                                "gamescope.steamIntegration".into(),
-                                t("settings.field.gamescope_steam_integration.tip"),
-                            )),
-                            cx.theme().muted_foreground,
-                        ))
-                        .child(
-                            Switch::new("gs-steam-switch")
-                                .checked(gs.steam_integration)
-                                .on_click(cx.listener(|this, checked: &bool, window, cx| {
-                                    this.write(
-                                        "gamescope.steamIntegration",
-                                        Value::Bool(*checked),
-                                        window,
-                                        cx,
-                                    );
-                                })),
-                        ),
-                )
-                .child(
-                    v_flex()
-                        .w_full()
-                        .border_t_1()
-                        .border_color(border)
-                        .px_4()
-                        .py_3()
-                        .gap_2()
-                        .child(label_with_tooltip(
-                            t("settings.field.gamescope_additional_options.label"),
-                            Some((
-                                "gamescope.additionalOptions".into(),
-                                t("settings.field.gamescope_additional_options.tip"),
-                            )),
-                            cx.theme().muted_foreground,
-                        ))
-                        .children(extra_input),
-                );
+            adv_rows.push(self.gamescope_switch_row(
+                GamescopeSwitch {
+                    path: "gamescope.exposeWayland",
+                    switch_id: "gs-wayland-switch",
+                    label_key: "settings.field.gamescope_expose_wayland.label",
+                    tip_key: "settings.field.gamescope_expose_wayland.tip",
+                    checked: gs.expose_wayland,
+                    badge: None,
+                },
+                cx,
+            ));
+            adv_rows.push(self.gamescope_switch_row(
+                GamescopeSwitch {
+                    path: "gamescope.steamIntegration",
+                    switch_id: "gs-steam-switch",
+                    label_key: "settings.field.gamescope_steam_integration.label",
+                    tip_key: "settings.field.gamescope_steam_integration.tip",
+                    checked: gs.steam_integration,
+                    badge: None,
+                },
+                cx,
+            ));
+            adv_rows.push(
+                v_flex()
+                    .w_full()
+                    .px_4()
+                    .py_3()
+                    .gap_2()
+                    .child(label_with_tooltip(
+                        t("settings.field.gamescope_additional_options.label"),
+                        Some((
+                            "gamescope.additionalOptions".into(),
+                            t("settings.field.gamescope_additional_options.tip"),
+                        )),
+                        cx.theme().muted_foreground,
+                    ))
+                    .children(extra_input)
+                    .into_any_element(),
+            );
         }
+        let adv_card = group_panel(cx).child(divided_stack(adv_rows, cx));
 
         v_flex()
             .w_full()
