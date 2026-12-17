@@ -6,15 +6,41 @@
 //! `IconMenuItem`) never fall back to inconsistent OS theme icons.
 
 use std::path::Path;
+use std::sync::OnceLock;
 
 use gpui_kit::AssetSource as _;
 use gpui_kit::assets::IconName;
+use image::GenericImageView as _;
 use image::imageops::FilterType;
 
 use crate::icons::IroriAssets;
 
 /// Pixel size of tray menu item icons (24x24 scales crisply at 1x and 2x DPI).
 pub const TRAY_MENU_ICON_SIZE: u32 = 24;
+const ICON_PIXELS: usize = (TRAY_MENU_ICON_SIZE * TRAY_MENU_ICON_SIZE) as usize;
+const ICON_CORNER_RADIUS: f32 = 5.0;
+
+/// Precomputed rounded-square SDF coverage mask for the 24x24 tray menu icon.
+fn rounded_mask() -> &'static [f32; ICON_PIXELS] {
+    static MASK: OnceLock<[f32; ICON_PIXELS]> = OnceLock::new();
+    MASK.get_or_init(|| {
+        let mut table = [0.0f32; ICON_PIXELS];
+        let size = TRAY_MENU_ICON_SIZE;
+        for y in 0..size {
+            for x in 0..size {
+                let ix = (y * size + x) as usize;
+                table[ix] = rounded_rect_coverage(
+                    x as f32 + 0.5,
+                    y as f32 + 0.5,
+                    size as f32,
+                    size as f32,
+                    ICON_CORNER_RADIUS,
+                );
+            }
+        }
+        table
+    })
+}
 
 /// Pre-encoded 24x24 icon bitmap ready for `ksni` (PNG on Linux) or `muda`
 /// (straight RGBA on Windows/macOS).
@@ -42,7 +68,8 @@ pub struct TrayMenuIcons {
 }
 
 impl TrayMenuIcons {
-    /// Rasterize all static menu icons for either a dark or light menu surface.
+    /// Rasterize all static menu icons for either a dark or light menu surface,
+    /// reusing one scratch pixmap, SVG parser options, and string buffer.
     pub fn for_theme(dark: bool) -> Self {
         let (ink, accent, heart, danger, badge_bg) = if dark {
             (
@@ -55,14 +82,70 @@ impl TrayMenuIcons {
         } else {
             ("#1f2937", "#dc2626", "#d92d3a", "#dc2626", [15, 23, 42, 18])
         };
+        let Some(mut pixmap) =
+            resvg::tiny_skia::Pixmap::new(TRAY_MENU_ICON_SIZE, TRAY_MENU_ICON_SIZE)
+        else {
+            return Self::default();
+        };
+        let usvg_opts = resvg::usvg::Options::default();
+        let mut svg_buf = String::with_capacity(1024);
         Self {
-            library: render_lucide(IconName::LibraryBig, ink, None),
-            settings: render_lucide(IconName::Settings, ink, None),
-            big_picture: render_lucide(IconName::Gamepad2, ink, None),
-            save_clip: render_lucide(IconName::Clapperboard, accent, None),
-            favorites: render_lucide(IconName::Heart, heart, None),
-            exit: render_lucide(IconName::LogOut, danger, None),
-            game_fallback: render_lucide(IconName::Gamepad2, ink, Some(badge_bg)),
+            library: render_lucide(
+                IconName::LibraryBig,
+                ink,
+                None,
+                &mut pixmap,
+                &usvg_opts,
+                &mut svg_buf,
+            ),
+            settings: render_lucide(
+                IconName::Settings,
+                ink,
+                None,
+                &mut pixmap,
+                &usvg_opts,
+                &mut svg_buf,
+            ),
+            big_picture: render_lucide(
+                IconName::Gamepad2,
+                ink,
+                None,
+                &mut pixmap,
+                &usvg_opts,
+                &mut svg_buf,
+            ),
+            save_clip: render_lucide(
+                IconName::Clapperboard,
+                accent,
+                None,
+                &mut pixmap,
+                &usvg_opts,
+                &mut svg_buf,
+            ),
+            favorites: render_lucide(
+                IconName::Heart,
+                heart,
+                None,
+                &mut pixmap,
+                &usvg_opts,
+                &mut svg_buf,
+            ),
+            exit: render_lucide(
+                IconName::LogOut,
+                danger,
+                None,
+                &mut pixmap,
+                &usvg_opts,
+                &mut svg_buf,
+            ),
+            game_fallback: render_lucide(
+                IconName::Gamepad2,
+                ink,
+                Some(badge_bg),
+                &mut pixmap,
+                &usvg_opts,
+                &mut svg_buf,
+            ),
         }
     }
 }
@@ -85,25 +168,46 @@ fn bitmap_from_pixmap(pixmap: &resvg::tiny_skia::Pixmap) -> TrayIconBitmap {
     }
 }
 
-/// Rasterize one bundled Lucide `IconName` into a crisp 24x24 bitmap.
-fn render_lucide(icon: IconName, stroke_hex: &str, badge_bg: Option<[u8; 4]>) -> TrayIconBitmap {
+/// Replace `currentColor` with `stroke_hex` into `out` without allocating a new
+/// `String` per icon.
+fn recolor_svg(svg: &str, stroke_hex: &str, out: &mut String) {
+    out.clear();
+    let mut rest = svg;
+    while let Some(pos) = rest.find("currentColor") {
+        if let Some(prefix) = rest.get(..pos) {
+            out.push_str(prefix);
+        }
+        out.push_str(stroke_hex);
+        rest = rest.get(pos + "currentColor".len()..).unwrap_or("");
+    }
+    out.push_str(rest);
+}
+
+/// Rasterize one bundled Lucide `IconName` into a crisp 24x24 bitmap using
+/// caller-owned scratch buffers.
+fn render_lucide(
+    icon: IconName,
+    stroke_hex: &str,
+    badge_bg: Option<[u8; 4]>,
+    pixmap: &mut resvg::tiny_skia::Pixmap,
+    usvg_opts: &resvg::usvg::Options<'_>,
+    svg_buf: &mut String,
+) -> TrayIconBitmap {
     let size = TRAY_MENU_ICON_SIZE;
-    let Some(mut pixmap) = resvg::tiny_skia::Pixmap::new(size, size) else {
-        return TrayIconBitmap::default();
-    };
+    pixmap.fill(resvg::tiny_skia::Color::TRANSPARENT);
     if let Some([r, g, b, a]) = badge_bg {
-        fill_rounded_rect(&mut pixmap, 5.0, [r, g, b, a]);
+        fill_rounded_rect(pixmap, [r, g, b, a]);
     }
     let path = icon.path();
     let Ok(Some(raw)) = IroriAssets.load(path.as_ref()) else {
-        return bitmap_from_pixmap(&pixmap);
+        return bitmap_from_pixmap(pixmap);
     };
     let Ok(svg) = std::str::from_utf8(raw.as_ref()) else {
-        return bitmap_from_pixmap(&pixmap);
+        return bitmap_from_pixmap(pixmap);
     };
-    let colored = svg.replace("currentColor", stroke_hex);
-    let Ok(tree) = resvg::usvg::Tree::from_str(&colored, &Default::default()) else {
-        return bitmap_from_pixmap(&pixmap);
+    recolor_svg(svg, stroke_hex, svg_buf);
+    let Ok(tree) = resvg::usvg::Tree::from_str(svg_buf, usvg_opts) else {
+        return bitmap_from_pixmap(pixmap);
     };
     let inset = if badge_bg.is_some() { 4.0 } else { 2.5 };
     let inner = size as f32 - inset * 2.0;
@@ -111,29 +215,26 @@ fn render_lucide(icon: IconName, stroke_hex: &str, badge_bg: Option<[u8; 4]>) ->
     let sy = inner / tree.size().height().max(1.0);
     let transform = resvg::tiny_skia::Transform::from_scale(sx, sy).post_translate(inset, inset);
     resvg::render(&tree, transform, &mut pixmap.as_mut());
-    bitmap_from_pixmap(&pixmap)
+    bitmap_from_pixmap(pixmap)
 }
 
 /// Fill `pixmap` with an anti-aliased rounded rectangle of straight RGBA `color`.
-fn fill_rounded_rect(pixmap: &mut resvg::tiny_skia::Pixmap, radius: f32, color: [u8; 4]) {
-    let w = pixmap.width();
-    let h = pixmap.height();
+fn fill_rounded_rect(pixmap: &mut resvg::tiny_skia::Pixmap, color: [u8; 4]) {
+    let mask = rounded_mask();
     let data = pixmap.data_mut();
     let [r, g, b, base_a] = color;
-    for y in 0..h {
-        for x in 0..w {
-            let cov =
-                rounded_rect_coverage(x as f32 + 0.5, y as f32 + 0.5, w as f32, h as f32, radius);
-            if cov <= 0.0 {
-                continue;
-            }
-            let a = ((base_a as f32) * cov).round().clamp(0.0, 255.0) as u8;
-            let af = a as f32 / 255.0;
-            let ix = ((y * w + x) * 4) as usize;
-            data[ix] = (r as f32 * af).round() as u8;
-            data[ix + 1] = (g as f32 * af).round() as u8;
-            data[ix + 2] = (b as f32 * af).round() as u8;
-            data[ix + 3] = a;
+    for (pixel_ix, &cov) in mask.iter().enumerate() {
+        if cov <= 0.0 {
+            continue;
+        }
+        let a = ((base_a as f32) * cov).round().clamp(0.0, 255.0) as u8;
+        let af = a as f32 / 255.0;
+        let ix = pixel_ix * 4;
+        if let Some(px) = data.get_mut(ix..ix + 4) {
+            px[0] = (r as f32 * af).round() as u8;
+            px[1] = (g as f32 * af).round() as u8;
+            px[2] = (b as f32 * af).round() as u8;
+            px[3] = a;
         }
     }
 }
@@ -159,7 +260,7 @@ pub fn render_game_icon(path: &Path) -> Option<TrayIconBitmap> {
         && let Ok(guessed) = reader.with_guessed_format()
         && let Ok(decoded) = guessed.decode()
     {
-        return render_rgba_icon(&decoded.into_rgba8());
+        return render_dynamic_icon(&decoded);
     }
     let bytes = std::fs::read(path).ok()?;
     render_svg_game_icon(&bytes)
@@ -169,7 +270,7 @@ pub fn render_game_icon(path: &Path) -> Option<TrayIconBitmap> {
 /// into a center-cropped, rounded 24x24 tray icon.
 pub fn render_game_icon_bytes(bytes: &[u8]) -> Option<TrayIconBitmap> {
     if let Ok(decoded) = image::load_from_memory(bytes) {
-        return render_rgba_icon(&decoded.into_rgba8());
+        return render_dynamic_icon(&decoded);
     }
     render_svg_game_icon(bytes)
 }
@@ -188,7 +289,10 @@ fn render_svg_game_icon(bytes: &[u8]) -> Option<TrayIconBitmap> {
     Some(bitmap_from_pixmap(&pixmap))
 }
 
-fn render_rgba_icon(img: &image::RgbaImage) -> Option<TrayIconBitmap> {
+/// Center-crop and downscale `img` directly from its decoded buffer via a
+/// zero-copy `SubImage` view, avoiding full-resolution `into_rgba8()` and
+/// cropped-image clones (an 8+ MB peak hotspot on 1080p covers).
+fn render_dynamic_icon(img: &image::DynamicImage) -> Option<TrayIconBitmap> {
     let (w, h) = img.dimensions();
     if w == 0 || h == 0 {
         return None;
@@ -196,10 +300,10 @@ fn render_rgba_icon(img: &image::RgbaImage) -> Option<TrayIconBitmap> {
     let side = w.min(h);
     let x0 = (w - side) / 2;
     let y0 = (h - side) / 2;
-    let cropped = image::imageops::crop_imm(img, x0, y0, side, side).to_image();
+    let cropped = image::imageops::crop_imm(img, x0, y0, side, side);
     let size = TRAY_MENU_ICON_SIZE;
-    let resized = image::imageops::resize(&cropped, size, size, FilterType::Triangle);
-    let radius = 5.0;
+    let resized = image::imageops::resize(&*cropped, size, size, FilterType::Triangle);
+    let mask = rounded_mask();
 
     #[cfg(target_os = "linux")]
     {
@@ -208,16 +312,11 @@ fn render_rgba_icon(img: &image::RgbaImage) -> Option<TrayIconBitmap> {
         for y in 0..size {
             for x in 0..size {
                 let p = resized.get_pixel(x, y).0;
-                let cov = rounded_rect_coverage(
-                    x as f32 + 0.5,
-                    y as f32 + 0.5,
-                    size as f32,
-                    size as f32,
-                    radius,
-                );
+                let pixel_ix = (y * size + x) as usize;
+                let cov = mask.get(pixel_ix).copied().unwrap_or(0.0);
                 let a = ((p[3] as f32) * cov).round().clamp(0.0, 255.0) as u8;
                 let af = a as f32 / 255.0;
-                let ix = ((y * size + x) * 4) as usize;
+                let ix = pixel_ix * 4;
                 if let Some(px) = dst.get_mut(ix..ix + 4) {
                     px[0] = (p[0] as f32 * af).round() as u8;
                     px[1] = (p[1] as f32 * af).round() as u8;
@@ -235,13 +334,8 @@ fn render_rgba_icon(img: &image::RgbaImage) -> Option<TrayIconBitmap> {
         for y in 0..size {
             for x in 0..size {
                 let p = resized.get_pixel(x, y).0;
-                let cov = rounded_rect_coverage(
-                    x as f32 + 0.5,
-                    y as f32 + 0.5,
-                    size as f32,
-                    size as f32,
-                    radius,
-                );
+                let pixel_ix = (y * size + x) as usize;
+                let cov = mask.get(pixel_ix).copied().unwrap_or(0.0);
                 let a = ((p[3] as f32) * cov).round().clamp(0.0, 255.0) as u8;
                 rgba.extend_from_slice(&[p[0], p[1], p[2], a]);
             }

@@ -7,28 +7,28 @@ use gpui_kit::StatefulInteractiveElement as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _};
-use gpui_kit::component::select::Select;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
     h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, BoxShadow, Context, Div, Hsla, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement, Pixels, Role, SharedString, Styled, StyledImage as _, Window, canvas, div,
-    linear_color_stop, linear_gradient, point, px, rems,
+    AnyElement, BoxShadow, Context, Hsla, InteractiveElement as _, IntoElement, ObjectFit,
+    ParentElement, SharedString, Styled, StyledImage as _, Window, canvas, div, linear_color_stop,
+    linear_gradient, point, px, rems,
 };
-use irori_core::{GameInfo, StatusKind};
-use irori_services::LaunchParams;
+use irori_core::GameInfo;
 use irori_services::userdata::MAX_RATING;
-use irori_ui::components::{ArtImage, GameCover, StoreLogo, art_image, art_img};
+use irori_ui::components::{
+    ArtImage, CAPSULE_RADIUS as PILL, GameCover, StoreLogo, art_image, art_img,
+};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, art_tint, legible};
+use irori_ui::style::{ICON_CONTRAST, art_tint, legible};
 use irori_ui::{backend, models};
 
 use super::GamePage;
 use crate::state::PrimaryAction;
-use crate::{manage, ops, saves};
+use crate::{ops, saves};
 
 /// How far the sticky bar slides down as it appears, in pixels.
 const STICKY_DROP_PX: f32 = 24.0;
@@ -43,9 +43,6 @@ const FOCUS_HERO_BANNER_WIDTH: u32 = 960;
 /// collapses the KPI strip to 2x2.
 const HERO_COMPACT_REM: f32 = 45.;
 
-/// Radius that turns a button into a pill.
-const PILL: Pixels = px(999.);
-
 /// "Rate 3 stars", for a star button and the rating menu.
 pub(super) fn rate_label(stars: u8) -> SharedString {
     let key = if stars == 1 {
@@ -56,14 +53,27 @@ pub(super) fn rate_label(stars: u8) -> SharedString {
     t_args(key, &[("count", &stars.to_string())])
 }
 
+/// Non-generic outline capsule icon button shared by the hero tools row and
+/// the sticky scroll bar.
+fn hero_icon_button(
+    id: &'static str,
+    icon: Icon,
+    label: SharedString,
+    tooltip: Option<SharedString>,
+) -> Button {
+    Button::new(id)
+        .outline()
+        .rounded(PILL)
+        .icon(icon)
+        .accessibility_label(label)
+        .when_some(tooltip, |btn, tip| btn.tooltip(tip))
+}
+
 impl GamePage {
     /// The colour of the game's backdrop art, once known.
     fn art_tint(&self, game: &GameInfo, cx: &mut Context<Self>) -> Option<Hsla> {
-        let url = game
-            .hero_art()
-            .or_else(|| game.wide_cover_art())?
-            .to_owned();
-        irori_ui::art::ambient(&url, cx).map(|a| art_tint(a.rgb, cx))
+        let url = game.hero_art().or_else(|| game.wide_cover_art())?;
+        irori_ui::art::ambient(url, cx).map(|a| art_tint(a.rgb, cx))
     }
 
     /// Full-bleed Hero banner with fluid adaptive content, action bar, and KPI strip.
@@ -328,13 +338,38 @@ impl GamePage {
         (!parts.is_empty()).then(|| parts.join(" · "))
     }
 
+    fn render_favourite_button(
+        &self,
+        id: &'static str,
+        with_tooltip: bool,
+        cx: &mut Context<Self>,
+    ) -> Button {
+        let fav = models(cx).library.read(cx).is_favourite(&self.id);
+        let fav_color = legible(
+            cx.theme().warning,
+            &[cx.theme().secondary],
+            ICON_CONTRAST,
+            cx,
+        );
+        let label = if fav {
+            t("game.hero.favourite")
+        } else {
+            t("game.hero.add_favourite")
+        };
+        let icon = if fav {
+            Icon::new(IconName::StarFill).text_color(fav_color)
+        } else {
+            Icon::new(IconName::Star)
+        };
+        hero_icon_button(id, icon, label.clone(), with_tooltip.then_some(label))
+            .selected(fav)
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_favourite(cx)))
+    }
+
     /// Favourite, settings, cloud saves, save backups and more actions,
     /// grouped so they never strand one behind the primary button.
     pub(super) fn render_tools(&self, game: &Arc<GameInfo>, cx: &mut Context<Self>) -> AnyElement {
-        let fav = models(cx).library.read(cx).is_favourite(&self.id);
-        let settings_id = self.id.clone();
-        let saves_id = self.id.clone();
-        let menu_id = self.id.clone();
+        let id = Arc::new(self.id.clone());
         let shortcuts = self.shortcuts_exist;
         let store_url = self.store_url(game);
         let page = cx.entity().downgrade();
@@ -342,12 +377,6 @@ impl GamePage {
             .store(self.id.runner)
             .is_some_and(|s| s.supports_cloud_saves());
         let cloud = saves::CloudSupport::of(game, store_supports);
-        let fav_color = legible(
-            cx.theme().warning,
-            &[cx.theme().secondary],
-            ICON_CONTRAST,
-            cx,
-        );
         let show_left_off = self.panel != Some(super::GamePanel::Drawer);
         let has_note = models(cx)
             .library
@@ -355,8 +384,7 @@ impl GamePage {
             .user
             .left_off
             .contains_key(&self.id.key());
-        let (lo_id, lo_title) = (self.id.clone(), game.title.clone());
-        let tool_radius = PILL;
+        let lo_title = game.title.clone();
         h_flex()
             .gap_2()
             .items_center()
@@ -366,75 +394,65 @@ impl GamePage {
                 &self.id,
                 cx,
             ))
-            .child(
-                Button::new("game-favourite")
-                    .outline()
-                    .rounded(tool_radius)
-                    .icon(if fav {
-                        Icon::new(IconName::StarFill).text_color(fav_color)
-                    } else {
-                        Icon::new(IconName::Star)
-                    })
-                    .accessibility_label(if fav {
-                        t("game.hero.favourite")
-                    } else {
-                        t("game.hero.add_favourite")
-                    })
-                    .tooltip(if fav {
-                        t("game.hero.favourite")
-                    } else {
-                        t("game.hero.add_favourite")
-                    })
-                    .selected(fav)
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_favourite(cx))),
-            )
+            .child(self.render_favourite_button("game-favourite", true, cx))
             .when_some(ops::settings_section(&self.id), |row, section| {
+                let settings_id = Arc::clone(&id);
+                let label = t("game.hero.settings");
                 row.child(
-                    Button::new("game-settings")
-                        .outline()
-                        .rounded(tool_radius)
-                        .icon(IconName::Settings2)
-                        .accessibility_label(t("game.hero.settings"))
-                        .tooltip(t("game.hero.settings"))
-                        .on_click(move |_, _, cx| ops::open_settings(&settings_id, section, cx)),
+                    hero_icon_button(
+                        "game-settings",
+                        Icon::new(IconName::Settings2),
+                        label.clone(),
+                        Some(label),
+                    )
+                    .on_click(move |_, _, cx| ops::open_settings(&settings_id, section, cx)),
                 )
             })
             .when(cloud.offers_sheet(), |row| {
-                let tooltip = cloud
-                    .explanation(game)
-                    .unwrap_or_else(|| t("game.hero.cloud_saves").to_string());
+                let saves_id = Arc::clone(&id);
+                let tooltip = SharedString::from(
+                    cloud
+                        .explanation(game)
+                        .unwrap_or_else(|| t("game.hero.cloud_saves").to_string()),
+                );
                 row.child(
-                    Button::new("game-cloud-saves")
-                        .outline()
-                        .rounded(tool_radius)
-                        .icon(IconName::Cloud)
-                        .accessibility_label(t("game.hero.cloud_saves"))
-                        .tooltip(tooltip)
-                        .disabled(cloud != saves::CloudSupport::Supported)
-                        .on_click(move |_, window, cx| {
-                            saves::open_cloud_saves_sheet(saves_id.clone(), window, cx)
-                        }),
+                    hero_icon_button(
+                        "game-cloud-saves",
+                        Icon::new(IconName::Cloud),
+                        t("game.hero.cloud_saves"),
+                        Some(tooltip),
+                    )
+                    .disabled(cloud != saves::CloudSupport::Supported)
+                    .on_click(move |_, window, cx| {
+                        saves::open_cloud_saves_sheet((*saves_id).clone(), window, cx)
+                    }),
                 )
             })
             .when(irori_ui::save_backups::offers_backups(game), |row| {
-                let id = self.id.clone();
+                let backup_id = Arc::clone(&id);
+                let label = t("game.hero.save_backups");
                 row.child(
-                    Button::new("game-save-backups")
-                        .outline()
-                        .rounded(tool_radius)
-                        .icon(IconName::DatabaseBackup)
-                        .accessibility_label(t("game.hero.save_backups"))
-                        .tooltip(t("game.hero.save_backups"))
-                        .on_click(move |_, window, cx| {
-                            irori_ui::save_backups::open_save_backups_sheet(id.clone(), window, cx)
-                        }),
+                    hero_icon_button(
+                        "game-save-backups",
+                        Icon::new(IconName::DatabaseBackup),
+                        label.clone(),
+                        Some(label),
+                    )
+                    .on_click(move |_, window, cx| {
+                        irori_ui::save_backups::open_save_backups_sheet(
+                            (*backup_id).clone(),
+                            window,
+                            cx,
+                        )
+                    }),
                 )
             })
             .when(show_left_off, |row| {
+                let lo_id = Arc::clone(&id);
                 let mut b = Button::new("game-left-off")
                     .outline()
                     .small()
-                    .rounded(tool_radius)
+                    .rounded(PILL)
                     .selected(has_note);
                 b = b
                     .icon(IconName::Bookmark)
@@ -445,10 +463,11 @@ impl GamePage {
                         t("game.left_off.title")
                     });
                 row.child(b.on_click(move |_, w, cx| {
-                    irori_ui::journal::open_left_off_editor(lo_id.clone(), &lo_title, w, cx);
+                    irori_ui::journal::open_left_off_editor((*lo_id).clone(), &lo_title, w, cx);
                 }))
             })
             .when(!self.primary_hosts_game_menu(cx), |row| {
+                let menu_id = Arc::clone(&id);
                 let anchor_bottom = self.more_anchor_bottom.clone();
                 let measure_anchor = self.more_anchor_bottom.clone();
                 let anchor_measure = canvas(
@@ -461,32 +480,33 @@ impl GamePage {
                 .top_0()
                 .left_0()
                 .size_full();
+                let more_label = t("game.hero.more_actions");
                 row.child(
                     div()
                         .relative()
                         .debug_selector(|| "game-more-trigger".into())
                         .child(anchor_measure)
                         .child(
-                            Button::new("game-more")
-                                .outline()
-                                .rounded(tool_radius)
-                                .icon(IconName::Ellipsis)
-                                .accessibility_label(t("game.hero.more_actions"))
-                                .tooltip(t("game.hero.more_actions"))
-                                .dropdown_menu(move |menu, window, cx| {
-                                    super::menu::build_menu(
-                                        menu,
-                                        &menu_id,
-                                        super::menu::MenuOptions {
-                                            shortcuts_exist: shortcuts,
-                                            store_url: store_url.clone(),
-                                            page: Some(page.clone()),
-                                            anchor_bottom: anchor_bottom.get(),
-                                        },
-                                        window,
-                                        cx,
-                                    )
-                                }),
+                            hero_icon_button(
+                                "game-more",
+                                Icon::new(IconName::Ellipsis),
+                                more_label.clone(),
+                                Some(more_label),
+                            )
+                            .dropdown_menu(move |menu, window, cx| {
+                                super::menu::build_menu(
+                                    menu,
+                                    &menu_id,
+                                    super::menu::MenuOptions {
+                                        shortcuts_exist: shortcuts,
+                                        store_url: store_url.clone(),
+                                        page: Some(page.clone()),
+                                        anchor_bottom: anchor_bottom.get(),
+                                    },
+                                    window,
+                                    cx,
+                                )
+                            }),
                         ),
                 )
             })
@@ -503,9 +523,10 @@ impl GamePage {
         let current = models(cx).library.read(cx).rating(&self.id).unwrap_or(0);
         let lit = legible(cx.theme().warning, surfaces, ICON_CONTRAST, cx);
         let unlit = legible(cx.theme().muted_foreground, surfaces, ICON_CONTRAST, cx);
-        let stars = (1..=MAX_RATING).map(|stars| {
+        let id = Arc::new(self.id.clone());
+        let stars = (1..=MAX_RATING).map(move |stars| {
             let on = stars <= current;
-            let id = self.id.clone();
+            let id = Arc::clone(&id);
             Button::new((prefix, stars as usize))
                 .ghost()
                 .xsmall()
@@ -549,22 +570,12 @@ impl GamePage {
                 other => self.render_primary(other, game, false, cx),
             });
         let thumb = game.cover_art().and_then(|u| art_img(u, 96, false, cx));
-        let fav = models(cx).library.read(cx).is_favourite(&self.id);
-        let th = cx.theme();
-        let (bg, border) = (th.background, th.border);
-        let fc = legible(th.warning, &[th.secondary], ICON_CONTRAST, cx);
-        let (sid, sub) = (self.id.clone(), self.sticky_subtitle(game, cx));
-        let (on_k, off_k) = ("game.hero.favourite", "game.hero.add_favourite");
-        let fk = if fav { on_k } else { off_k };
-        let fi = if fav {
-            IconName::StarFill
-        } else {
-            IconName::Star
+        let (bg, border) = {
+            let th = cx.theme();
+            (th.background, th.border)
         };
-        let fi = Icon::new(fi).when(fav, |i| i.text_color(fc));
-        let mut fav_btn = Button::new("sticky-favourite").outline().rounded(PILL);
-        fav_btn = fav_btn.icon(fi).accessibility_label(t(fk)).selected(fav);
-        let fav_btn = fav_btn.on_click(cx.listener(|this, _, _, cx| this.toggle_favourite(cx)));
+        let sub = self.sticky_subtitle(game, cx);
+        let fav_btn = self.render_favourite_button("sticky-favourite", false, cx);
         let mut title = div().min_w_0().truncate().text_sm().font_semibold();
         title = title.child(game.title.clone());
         let mut meta = v_flex().flex_1().min_w_0().child(title);
@@ -574,9 +585,13 @@ impl GamePage {
         let mut acts = h_flex().flex_shrink_0().items_center().gap_2();
         acts = acts.child(fav_btn);
         if let Some(sec) = ops::settings_section(&self.id) {
-            let mut b = Button::new("sticky-settings").outline().rounded(PILL);
-            b = b.icon(IconName::Settings2);
-            b = b.accessibility_label(t("game.hero.settings"));
+            let sid = self.id.clone();
+            let b = hero_icon_button(
+                "sticky-settings",
+                Icon::new(IconName::Settings2),
+                t("game.hero.settings"),
+                None,
+            );
             acts = acts.child(b.on_click(move |_, _, cx| ops::open_settings(&sid, sec, cx)));
         }
         let page_rem = self
@@ -629,335 +644,11 @@ impl GamePage {
         Some(row.into_any_element())
     }
 
-    fn store_url(&self, game: &GameInfo) -> Option<String> {
+    pub(super) fn store_url(&self, game: &GameInfo) -> Option<String> {
         self.extra
             .ready()
             .and_then(|e| e.store_url.clone())
             .or_else(|| game.store_url.clone())
-    }
-
-    /// The primary action and its companions, side by side or, `stacked`,
-    /// one above the other at the column's width.
-    pub(super) fn render_primary(
-        &mut self,
-        action: PrimaryAction,
-        game: &GameInfo,
-        stacked: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        if irori_ui::models::viewer_mode(cx) && !matches!(action, PrimaryAction::Stop) {
-            return gpui_kit::Empty.into_any_element();
-        }
-        let id = self.id.clone();
-        let row: Div = if stacked {
-            v_flex().gap_2()
-        } else {
-            h_flex().gap_2().flex_wrap()
-        };
-        match action {
-            PrimaryAction::Install => {
-                let show_bottle = super::prepare_strip::can_install_in_windows_bottle(
-                    cfg!(target_os = "macos"),
-                    game,
-                    self.extra.ready(),
-                    super::prepare_strip::bottle_is_active(cx),
-                );
-                let bottle_id = id.clone();
-                row.child(self.render_install_button(game, stacked, cx))
-                    .when(show_bottle, |r| {
-                        r.child(
-                            Button::new("install-in-windows-bottle")
-                                .large()
-                                .outline()
-                                .rounded(PILL)
-                                .icon(IconName::Package)
-                                .label(t("game.hero.install_in_bottle"))
-                                .tooltip(t("game.hero.install_in_bottle.tip"))
-                                .on_click(move |_, window, cx| {
-                                    ops::install_in_bottle(&bottle_id, window, cx)
-                                }),
-                        )
-                    })
-                    .into_any_element()
-            }
-            PrimaryAction::Play => row
-                .child(self.render_play_button(game, stacked, cx))
-                .when(stacked && self.launch_options.len() > 1, |r| {
-                    r.child(
-                        Select::new(&self.launch_select)
-                            .placeholder(t("game.hero.launch_option_placeholder")),
-                    )
-                })
-                .into_any_element(),
-            PrimaryAction::Update => row
-                .child(
-                    Button::new("primary-action")
-                        .primary()
-                        .large()
-                        .rounded(PILL)
-                        .icon(IconName::CloudDownload)
-                        .label(t("game.action.update"))
-                        .on_click(cx.listener(|this, _, window, cx| this.run_primary(window, cx))),
-                )
-                .child(
-                    Button::new("play-without-update")
-                        .large()
-                        .outline()
-                        .rounded(PILL)
-                        .icon(IconName::Play)
-                        .label(t("game.action.play"))
-                        .tooltip(t("game.hero.play_without_update"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            let params = LaunchParams {
-                                option: this.selected_option.clone(),
-                                skip_version_check: true,
-                                ..Default::default()
-                            };
-                            this.play_with(params, window, cx);
-                        })),
-                )
-                .into_any_element(),
-            PrimaryAction::Stop => row
-                .child({
-                    let id = id.clone();
-                    Button::new("back-to-game")
-                        .debug_selector(|| "back-to-game".into())
-                        .primary()
-                        .large()
-                        .rounded(PILL)
-                        .icon(IconName::AppWindow)
-                        .label(t("game.hero.back_to_game"))
-                        .tooltip(t("game.hero.back_to_game_tooltip"))
-                        .on_click(move |_, window, cx| {
-                            irori_ui::game_window::back_to_game(id.clone(), window, cx)
-                        })
-                })
-                .child(
-                    Button::new("primary-action")
-                        .large()
-                        .rounded(PILL)
-                        .icon(IconName::Square)
-                        .label(t("game.action.stop"))
-                        .loading(self.pending.contains("stop"))
-                        .on_click(cx.listener(|this, _, window, cx| this.run_primary(window, cx))),
-                )
-                .child(
-                    Button::new("running-log")
-                        .large()
-                        .ghost()
-                        .rounded(PILL)
-                        .icon(IconName::Stethoscope)
-                        .label(t("game.menu.diagnostics"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            crate::open_diagnostics(this.id.clone(), window, cx)
-                        })),
-                )
-                .into_any_element(),
-            PrimaryAction::Launching => row
-                .child(
-                    Button::new("primary-action")
-                        .primary()
-                        .large()
-                        .rounded(PILL)
-                        .label(t("game.action.launching"))
-                        .loading(true)
-                        .disabled(true),
-                )
-                .child(
-                    Button::new("cancel-launch")
-                        .debug_selector(|| "cancel-launch".into())
-                        .large()
-                        .ghost()
-                        .rounded(PILL)
-                        .icon(IconName::X)
-                        .label(t("game.hero.cancel_launch"))
-                        .tooltip(t("game.hero.cancel_launch_tooltip"))
-                        .on_click(move |_, _, cx| ops::cancel_launch(&id, cx)),
-                )
-                .into_any_element(),
-            PrimaryAction::Downloading { update } => row
-                .child(
-                    Button::new("primary-action")
-                        .large()
-                        .outline()
-                        .rounded(PILL)
-                        .icon(IconName::Pause)
-                        .label(t("game.hero.pause"))
-                        .tooltip(t("game.hero.pause_tooltip"))
-                        .on_click(|_, _, cx| ops::pause_downloads(cx)),
-                )
-                .child(
-                    Button::new("cancel-download")
-                        .large()
-                        .ghost()
-                        .rounded(PILL)
-                        .icon(IconName::X)
-                        .label(if update {
-                            t("game.hero.cancel_update")
-                        } else {
-                            t("game.hero.cancel_install")
-                        })
-                        .on_click(move |_, window, cx| {
-                            if update {
-                                ops::cancel_download(&id, true, cx);
-                            } else {
-                                manage::open_cancel_download_dialog(id.clone(), window, cx);
-                            }
-                        }),
-                )
-                .into_any_element(),
-            PrimaryAction::Resume => {
-                let installed = game.is_installed;
-                row.child(
-                    Button::new("primary-action")
-                        .primary()
-                        .large()
-                        .rounded(PILL)
-                        .icon(IconName::Play)
-                        .label(t("game.action.resume"))
-                        .on_click(cx.listener(|this, _, window, cx| this.run_primary(window, cx))),
-                )
-                .child(
-                    Button::new("cancel-download")
-                        .large()
-                        .ghost()
-                        .rounded(PILL)
-                        .icon(IconName::X)
-                        .label(t("game.hero.cancel_install"))
-                        .on_click(move |_, window, cx| {
-                            if installed {
-                                ops::cancel_download(&id, true, cx);
-                            } else {
-                                manage::open_cancel_download_dialog(id.clone(), window, cx);
-                            }
-                        }),
-                )
-                .into_any_element()
-            }
-            PrimaryAction::Queued => {
-                let position = models(cx)
-                    .downloads
-                    .read(cx)
-                    .queue
-                    .active
-                    .iter()
-                    .position(|i| i.id == self.id);
-                row.child(
-                    Button::new("primary-action")
-                        .large()
-                        .outline()
-                        .rounded(PILL)
-                        .icon(IconName::X)
-                        .label(t("game.action.remove_from_queue"))
-                        .on_click(cx.listener(|this, _, window, cx| this.run_primary(window, cx))),
-                )
-                .when_some(position, |r, p| {
-                    r.child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(t_args(
-                                "game.hero.queue_position",
-                                &[("position", &(p + 1).to_string())],
-                            )),
-                    )
-                })
-                .into_any_element()
-            }
-            PrimaryAction::Busy(StatusKind::Redist) if backend(cx).is_preparing(&self.id) => row
-                .child(
-                    Button::new("primary-action")
-                        .primary()
-                        .large()
-                        .rounded(PILL)
-                        .icon(IconName::Play)
-                        .label(t("game.prepare.start_when_ready"))
-                        .on_click(cx.listener(|this, _, window, cx| this.play(None, window, cx))),
-                )
-                .child(
-                    Button::new("cancel-prepare")
-                        .large()
-                        .ghost()
-                        .rounded(PILL)
-                        .icon(IconName::X)
-                        .label(t("game.common.cancel"))
-                        .on_click(move |_, _, cx| ops::cancel_prepare(&id, cx)),
-                )
-                .into_any_element(),
-            PrimaryAction::Busy(kind) => row
-                .child(
-                    Button::new("primary-action")
-                        .large()
-                        .rounded(PILL)
-                        .label(crate::i18n::status_label(kind))
-                        .loading(true)
-                        .disabled(true),
-                )
-                .into_any_element(),
-            PrimaryAction::Missing => row
-                .child(
-                    Button::new("primary-action")
-                        .primary()
-                        .large()
-                        .rounded(PILL)
-                        .icon(IconName::FolderSearch)
-                        .label(t("game.action.locate_files"))
-                        .on_click(cx.listener(|this, _, window, cx| this.run_primary(window, cx))),
-                )
-                .into_any_element(),
-            PrimaryAction::NotInstallable | PrimaryAction::Unsupported => row
-                .child(
-                    Button::new("primary-action")
-                        .large()
-                        .rounded(PILL)
-                        .icon(IconName::Ban)
-                        .label(action.label())
-                        .disabled(true),
-                )
-                .into_any_element(),
-            PrimaryAction::ReadOnly => div().into_any_element(),
-        }
-    }
-
-    /// Play as a signature primary capsule (or left half of the split capsule
-    /// when `has_menu` is true).
-    fn render_play_pill(
-        &self,
-        stacked: bool,
-        compact: bool,
-        has_menu: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let theme = cx.theme();
-        let (fill, ink) = (theme.primary, theme.primary_foreground);
-        let label = t("game.action.play");
-        div()
-            .id("primary-action")
-            .role(Role::Button)
-            .aria_label(label.clone())
-            .keyboard_focusable(cx)
-            .when_else(stacked, |d| d.flex_1().min_w_0(), |d| d.flex_shrink_0())
-            .h(rems(if compact { 2.25 } else { 2.75 }))
-            .when_else(compact, |d| d.px_4().text_sm(), |d| d.px_6())
-            .flex()
-            .items_center()
-            .justify_center()
-            .gap_2()
-            .when_else(
-                has_menu,
-                |d| d.rounded_l_full().rounded_r(px(0.)),
-                |d| d.rounded(PILL).shadow_md(),
-            )
-            .bg(fill)
-            .text_color(ink)
-            .font_extrabold()
-            .cursor_pointer()
-            .hover(|s| s.bg(fill.opacity(0.88)))
-            .active(|s| s.bg(fill.opacity(0.76)))
-            .child(Icon::new(IconName::Play).text_color(ink))
-            .child(div().min_w_0().truncate().child(label))
-            .on_click(cx.listener(|this, _, window, cx| this.run_primary(window, cx)))
-            .into_any_element()
     }
 }
 

@@ -2,6 +2,7 @@
 //! with both the library model and settings (including Viewer mode) across all
 //! desktop OSes.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -170,14 +171,24 @@ pub(crate) fn tray_game_specs(b: &Backend) -> (Vec<TrayGameSpec>, Vec<TrayGameSp
 
 /// Decode local game art off the UI thread into rounded 24x24 tray icons,
 /// falling back to the game's own `.exe` icon when no local art decodes.
-pub(crate) fn resolve_tray_entries(specs: Vec<TrayGameSpec>) -> Vec<TrayGameEntry> {
+/// Reuses `cache` across entries so games appearing in both Recent and
+/// Favorites never decode the same artwork file twice.
+fn resolve_tray_entries_cached(
+    specs: Vec<TrayGameSpec>,
+    cache: &mut HashMap<PathBuf, Option<TrayIconBitmap>>,
+) -> Vec<TrayGameEntry> {
     specs
         .into_iter()
         .map(|spec| {
             let icon = spec
                 .art_candidates
                 .iter()
-                .find_map(|path| render_game_icon(path))
+                .find_map(|path| {
+                    cache
+                        .entry(path.clone())
+                        .or_insert_with(|| render_game_icon(path))
+                        .clone()
+                })
                 .or_else(|| {
                     spec.exe_fallback
                         .as_deref()
@@ -192,6 +203,18 @@ pub(crate) fn resolve_tray_entries(specs: Vec<TrayGameSpec>) -> Vec<TrayGameEntr
             }
         })
         .collect()
+}
+
+/// Resolve both recent and favorite tray game lists sharing one decode cache.
+pub(crate) fn resolve_tray_pair(
+    recent_specs: Vec<TrayGameSpec>,
+    fav_specs: Vec<TrayGameSpec>,
+) -> (Vec<TrayGameEntry>, Vec<TrayGameEntry>) {
+    let mut cache = HashMap::new();
+    (
+        resolve_tray_entries_cached(recent_specs, &mut cache),
+        resolve_tray_entries_cached(fav_specs, &mut cache),
+    )
 }
 
 type TrayMenuKey = (Vec<TrayGameSpec>, Vec<TrayGameSpec>);
@@ -209,10 +232,7 @@ fn dedup_and_resolve(
         *prev = specs.clone();
     }
     let (recent_specs, fav_specs) = specs;
-    Some((
-        resolve_tray_entries(recent_specs),
-        resolve_tray_entries(fav_specs),
-    ))
+    Some(resolve_tray_pair(recent_specs, fav_specs))
 }
 
 /// Compute tray game specs and decode icons off the GPUI UI thread, returning
@@ -232,10 +252,7 @@ pub(crate) fn push_initial_tray_games(handle: tray::TrayHandle, cx: &mut App) {
     let task = irori_ui::state::run_infallible(cx, async move {
         irori_core::task::spawn_blocking(move || {
             let (recent_specs, fav_specs) = tray_game_specs(&b);
-            (
-                resolve_tray_entries(recent_specs),
-                resolve_tray_entries(fav_specs),
-            )
+            resolve_tray_pair(recent_specs, fav_specs)
         })
         .await
         .unwrap_or_default()

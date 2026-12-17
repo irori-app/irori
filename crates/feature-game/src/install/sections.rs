@@ -1,6 +1,6 @@
-//! Body section renderers for [`InstallSheet`]: notices, platform, account,
-//! install location, optional components, DLCs, and collapsible advanced
-//! options.
+//! Body section renderers for [`InstallSheet`]: notices, install location,
+//! optional components, and DLCs. Collapsible advanced options live in
+//! [`super::options`].
 
 use std::collections::BTreeSet;
 
@@ -10,9 +10,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::Confirm;
 use gpui_kit::component::input::Input;
-use gpui_kit::component::select::Select;
 use gpui_kit::component::skeleton::Skeleton;
-use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _,
@@ -20,22 +18,67 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, BoxShadow, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement,
-    Role, SharedString, Styled, div, point, px, relative, rems,
+    AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement, Role,
+    SharedString, Styled, div, px, relative, rems,
 };
+use irori_core::InstallInfo;
 use irori_core::util::format_bytes;
-use irori_core::{InstallInfo, Runner};
 use irori_extras::anticheat::InstallGate;
+use irori_ui::components::divided_stack;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::{Route, navigate};
 
-use super::proton::ProtonDownload;
 use super::{InstallSheet, nothing_to_install_text};
-use crate::hooks::{self, AnticheatStatus};
-use crate::load::{Load, language_name};
+use crate::hooks::AnticheatStatus;
+use crate::load::Load;
 use crate::sizes::{DiskVerdict, bar_summary, disk_bar_fractions, drive_label, same_dir};
 use crate::state::is_unsupported_third_party;
+
+/// Shared card layout for checkbox lists (optional SDL components and DLCs)
+/// using Wave 3's non-generic [`divided_stack`].
+fn checkbox_list_card(
+    icon: IconName,
+    title: SharedString,
+    selected_count: usize,
+    total_count: usize,
+    header_trailing: Option<AnyElement>,
+    rows: Vec<AnyElement>,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let border = theme.border;
+    let muted = theme.muted_foreground;
+    InstallSheet::card(cx)
+        .child(
+            h_flex()
+                .w_full()
+                .px_3p5()
+                .py_2p5()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .flex_wrap()
+                .border_b_1()
+                .border_color(border)
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_2()
+                        .child(Icon::new(icon).small().text_color(muted))
+                        .child(div().text_sm().font_semibold().child(title))
+                        .child(
+                            Tag::secondary()
+                                .xsmall()
+                                .outline()
+                                .child(format!("{selected_count} / {total_count}")),
+                        ),
+                )
+                .when_some(header_trailing, |row, trailing| row.child(trailing)),
+        )
+        .child(divided_stack(rows, cx))
+        .into_any_element()
+}
 
 impl InstallSheet {
     pub(super) fn card(cx: &App) -> gpui_kit::Div {
@@ -49,7 +92,7 @@ impl InstallSheet {
             .overflow_hidden()
     }
 
-    fn field_label(label: SharedString, cx: &App) -> AnyElement {
+    pub(super) fn field_label(label: SharedString, cx: &App) -> AnyElement {
         div()
             .text_xs()
             .font_medium()
@@ -207,18 +250,35 @@ impl InstallSheet {
         let chip_idle_bg = theme.background.opacity(0.55);
         let chip_hover_bg = theme.secondary;
 
-        let app = irori_ui::models(cx).settings.read(cx).app.clone();
-        let chips = (self.install_targets.len() > 1).then(|| {
-            h_flex().items_center().gap_1p5().flex_wrap().children(
-                self.install_targets.iter().enumerate().map(|(ix, target)| {
-                    let resolved = irori_core::paths::expand_home(
-                        &app.install_folder_in(&target.base_path, self.id.runner),
-                    );
-                    let active = same_dir(&resolved, &dir);
-                    let name = target.label.clone();
-                    let free_text = target.free.map(|free| {
-                        t_args("game.disk.chip_free", &[("free", &format_bytes(free))])
-                    });
+        // Borrow `AppSettings` rather than cloning the whole struct on every render.
+        let chip_specs: Vec<(usize, SharedString, Option<SharedString>, bool)> =
+            if self.install_targets.len() > 1 {
+                let settings = irori_ui::models(cx).settings.read(cx);
+                let app = &settings.app;
+                self.install_targets
+                    .iter()
+                    .enumerate()
+                    .map(|(ix, target)| {
+                        let resolved = irori_core::paths::expand_home(
+                            &app.install_folder_in(&target.base_path, self.id.runner),
+                        );
+                        let active = same_dir(&resolved, &dir);
+                        let free_text = target.free.map(|free| {
+                            t_args("game.disk.chip_free", &[("free", &format_bytes(free))])
+                        });
+                        (ix, target.label.clone(), free_text, active)
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+
+        let chips = (!chip_specs.is_empty()).then(|| {
+            h_flex()
+                .items_center()
+                .gap_1p5()
+                .flex_wrap()
+                .children(chip_specs.into_iter().map(|(ix, name, free_text, active)| {
                     h_flex()
                         .id(("library-folder-chip", ix))
                         .debug_selector(move || format!("library-folder-chip-{ix}"))
@@ -259,8 +319,7 @@ impl InstallSheet {
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.select_install_target(ix, window, cx);
                         }))
-                }),
-            )
+                }))
         });
 
         let bar: AnyElement = match space {
@@ -446,24 +505,20 @@ impl InstallSheet {
         if info.sdl.is_empty() || self.is_modify() {
             return None;
         }
-        let theme = cx.theme();
-        let border = theme.border;
-        let muted = theme.muted_foreground;
         let selected_count = info
             .sdl
             .iter()
             .filter(|o| o.mandatory || self.sdl.contains(&o.id))
             .count();
-        let total_count = info.sdl.len();
-        let mut rows = v_flex();
-        for (ix, opt) in info.sdl.iter().enumerate() {
-            let id = opt.id.clone();
-            rows = rows.child(
+        let rows: Vec<AnyElement> = info
+            .sdl
+            .iter()
+            .map(|opt| {
+                let id = opt.id.clone();
                 h_flex()
                     .w_full()
                     .px_3p5()
                     .py_2()
-                    .when(ix > 0, |r| r.border_t_1().border_color(border.opacity(0.5)))
                     .child(
                         Checkbox::new(SharedString::from(format!("sdl-{}", opt.id)))
                             .label(opt.name.clone())
@@ -477,43 +532,19 @@ impl InstallSheet {
                                 }
                                 cx.notify();
                             })),
-                    ),
-            );
-        }
-        Some(
-            Self::card(cx)
-                .child(
-                    h_flex()
-                        .w_full()
-                        .px_3p5()
-                        .py_2p5()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .border_b_1()
-                        .border_color(border)
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap_2()
-                                .child(Icon::new(IconName::Layers).small().text_color(muted))
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .font_semibold()
-                                        .child(t("game.install.optional_components")),
-                                )
-                                .child(
-                                    Tag::secondary()
-                                        .xsmall()
-                                        .outline()
-                                        .child(format!("{selected_count} / {total_count}")),
-                                ),
-                        ),
-                )
-                .child(rows)
-                .into_any_element(),
-        )
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        Some(checkbox_list_card(
+            IconName::Layers,
+            t("game.install.optional_components"),
+            selected_count,
+            info.sdl.len(),
+            None,
+            rows,
+            cx,
+        ))
     }
 
     pub(super) fn render_dlcs(
@@ -524,9 +555,7 @@ impl InstallSheet {
         if info.dlcs.is_empty() {
             return None;
         }
-        let theme = cx.theme();
-        let border = theme.border;
-        let muted = theme.muted_foreground;
+        let muted = cx.theme().muted_foreground;
         let all: BTreeSet<String> = info.dlcs.iter().map(|d| d.app_name.clone()).collect();
         let all_selected = all.is_subset(&self.selected_dlcs);
         let selected_count = info
@@ -534,17 +563,17 @@ impl InstallSheet {
             .iter()
             .filter(|d| self.selected_dlcs.contains(&d.app_name))
             .count();
-        let total_count = info.dlcs.len();
 
-        let mut rows = v_flex();
-        for (ix, dlc) in info.dlcs.iter().enumerate() {
-            let app = dlc.app_name.clone();
-            let size = self
-                .dlc_sizes
-                .get(&dlc.app_name)
-                .map(|s| format_bytes(s.download))
-                .unwrap_or_default();
-            rows = rows.child(
+        let rows: Vec<AnyElement> = info
+            .dlcs
+            .iter()
+            .map(|dlc| {
+                let app = dlc.app_name.clone();
+                let size = self
+                    .dlc_sizes
+                    .get(&dlc.app_name)
+                    .map(|s| format_bytes(s.download))
+                    .unwrap_or_default();
                 h_flex()
                     .w_full()
                     .px_3p5()
@@ -552,7 +581,6 @@ impl InstallSheet {
                     .gap_3()
                     .items_center()
                     .justify_between()
-                    .when(ix > 0, |r| r.border_t_1().border_color(border.opacity(0.5)))
                     .child(
                         div().flex_1().min_w_0().child(
                             Checkbox::new(SharedString::from(format!("dlc-{}", dlc.app_name)))
@@ -576,406 +604,33 @@ impl InstallSheet {
                                 .text_color(muted)
                                 .child(size),
                         )
-                    }),
-            );
-        }
-
-        Some(
-            Self::card(cx)
-                .child(
-                    h_flex()
-                        .w_full()
-                        .px_3p5()
-                        .py_2p5()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .flex_wrap()
-                        .border_b_1()
-                        .border_color(border)
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap_2()
-                                .child(Icon::new(IconName::Package).small().text_color(muted))
-                                .child(div().text_sm().font_semibold().child(t("game.install.dlc")))
-                                .child(
-                                    Tag::secondary()
-                                        .xsmall()
-                                        .outline()
-                                        .child(format!("{selected_count} / {total_count}")),
-                                ),
-                        )
-                        .child(
-                            Checkbox::new("dlc-all")
-                                .label(t("game.install.dlc_all"))
-                                .checked(all_selected)
-                                .on_change(cx.listener(move |this, v: &bool, _, cx| {
-                                    if *v {
-                                        this.selected_dlcs.extend(all.iter().cloned());
-                                    } else {
-                                        this.selected_dlcs.clear();
-                                    }
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .child(rows)
-                .into_any_element(),
-        )
-    }
-
-    fn options_summary(&self, cx: &App) -> Option<String> {
-        let mut parts: Vec<String> = Vec::new();
-        if let Some(info) = self.info.ready() {
-            if info.languages.len() > 1
-                && let Some(lang) = &self.language
-            {
-                parts.push(language_name(lang));
-            }
-            let has_branches = !info.branches.is_empty();
-            let builds = info
-                .builds
-                .iter()
-                .filter(|b| b.branch == self.branch)
-                .count();
-            if self.package_choice() {
-                if let Some(name) = self.selected_build_name(info) {
-                    parts.push(name);
-                }
-            } else if has_branches || builds > 0 {
-                if let Some(branch) = &self.branch {
-                    parts.push(branch.clone());
-                } else if has_branches {
-                    parts.push(t("game.install.branch_default").to_string());
-                }
-                if self.pin_build {
-                    if let Some(name) = self.selected_build_name(info) {
-                        parts.push(name);
-                    }
-                } else if builds > 0 && !has_branches {
-                    parts.push(t("game.install.version_latest").to_string());
-                }
-            } else if self.is_modify()
-                && matches!(
-                    self.id.runner,
-                    Runner::Legendary | Runner::Itch | Runner::GameJolt
-                )
-            {
-                let label = if self.pin_build {
-                    t("game.install.skip_updates")
-                } else {
-                    t("game.install.version_latest")
-                };
-                parts.push(label.to_string());
-            }
-        }
-        if !self.is_modify()
-            && self.uses_wine()
-            && let Some(wine) = &self.wine
-            && !wine.name.trim().is_empty()
-        {
-            parts.push(wine.name.clone());
-        }
-        let _ = cx;
-        (!parts.is_empty()).then(|| parts.join(" · "))
-    }
-
-    fn selected_build_name(&self, info: &InstallInfo) -> Option<String> {
-        let id = self.build.as_deref()?;
-        info.builds
-            .iter()
-            .find(|b| b.build_id == id)
-            .map(|b| b.version_name.clone())
-    }
-
-    pub(super) fn render_more_options(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let info = self.info.ready();
-        let has_language = info.is_some_and(|i| i.languages.len() > 1);
-        let has_branches = info.is_some_and(|i| !i.branches.is_empty());
-        let builds = info.map_or(0, |i| {
-            i.builds.iter().filter(|b| b.branch == self.branch).count()
-        });
-        let has_password =
-            info.is_some() && hooks::has_branch_password(cx) && self.id.runner == Runner::Gog;
-        let has_package = self.package_choice() && builds > 0;
-        let has_version = !self.package_choice() && (has_branches || builds > 0 || has_password);
-        let has_skip_updates = info.is_some()
-            && !self.package_choice()
-            && !has_version
-            && self.is_modify()
-            && matches!(
-                self.id.runner,
-                Runner::Legendary | Runner::Itch | Runner::GameJolt
-            );
-        let has_wine = !self.is_modify() && self.uses_wine();
-
-        if !(has_language || has_package || has_version || has_skip_updates || has_wine) {
-            return None;
-        }
-
-        let theme = cx.theme();
-        let border = theme.border;
-        let muted = theme.muted_foreground;
-        let hover_bg = theme.secondary.opacity(0.75);
-        let summary = self.options_summary(cx);
-        let chevron = if self.options_expanded {
-            IconName::ChevronUp
-        } else {
-            IconName::ChevronDown
-        };
-
-        let ring = theme.ring;
-        let header = h_flex()
-            .id("more-options-toggle")
-            .debug_selector(|| "more-options-toggle".into())
-            .role(Role::Button)
-            // Inside `Self::card` (which clips with `overflow_hidden`), draw an
-            // inset focus ring so keyboard focus stays visible on every edge.
-            .tab_index(0)
-            .focus_visible(move |style| {
-                style.shadow(vec![BoxShadow {
-                    color: ring,
-                    offset: point(px(0.), px(0.)),
-                    blur_radius: px(0.),
-                    spread_radius: px(2.),
-                    inset: true,
-                }])
+                    })
+                    .into_any_element()
             })
-            .cursor_pointer()
-            .w_full()
-            .px_3p5()
-            .py_2p5()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .hover(move |s| s.bg(hover_bg))
-            .on_action(cx.listener(|this, _: &Confirm, _, cx| {
-                this.options_expanded = !this.options_expanded;
+            .collect();
+
+        let select_all = Checkbox::new("dlc-all")
+            .label(t("game.install.dlc_all"))
+            .checked(all_selected)
+            .on_change(cx.listener(move |this, v: &bool, _, cx| {
+                if *v {
+                    this.selected_dlcs.extend(all.iter().cloned());
+                } else {
+                    this.selected_dlcs.clear();
+                }
                 cx.notify();
             }))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.options_expanded = !this.options_expanded;
-                cx.notify();
-            }))
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_2()
-                    .flex_shrink_0()
-                    .child(
-                        Icon::new(IconName::SlidersHorizontal)
-                            .small()
-                            .text_color(muted),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_semibold()
-                            .child(t("game.install.more_options")),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .min_w_0()
-                    .items_center()
-                    .gap_2()
-                    .when_some(summary, |row, text| {
-                        row.child(
-                            Tag::secondary()
-                                .xsmall()
-                                .outline()
-                                .max_w(rems(18.))
-                                .child(div().min_w_0().truncate().child(text)),
-                        )
-                    })
-                    .child(Icon::new(chevron).small().text_color(muted)),
-            );
+            .into_any_element();
 
-        let mut card = Self::card(cx).child(header);
-        if self.options_expanded {
-            let mut body = v_flex()
-                .debug_selector(|| "more-options-body".into())
-                .w_full()
-                .px_3p5()
-                .pt_3()
-                .pb_3p5()
-                .gap_3()
-                .border_t_1()
-                .border_color(border);
-
-            // Language & Branch sit side-by-side when both are available.
-            if has_language && has_version && has_branches {
-                body = body.child(
-                    h_flex()
-                        .w_full()
-                        .gap_3()
-                        .items_start()
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_1p5()
-                                .child(Self::field_label(t("game.common.language"), cx))
-                                .child(
-                                    Select::new(&self.language_select)
-                                        .placeholder(t("game.common.language")),
-                                ),
-                        )
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_1p5()
-                                .child(Self::field_label(t("game.install.branch"), cx))
-                                .child(
-                                    Select::new(&self.branch_select)
-                                        .placeholder(t("game.install.branch")),
-                                ),
-                        ),
-                );
-            } else {
-                if has_language {
-                    body = body.child(
-                        v_flex()
-                            .w_full()
-                            .gap_1p5()
-                            .child(Self::field_label(t("game.common.language"), cx))
-                            .child(
-                                Select::new(&self.language_select)
-                                    .placeholder(t("game.common.language")),
-                            ),
-                    );
-                }
-                if has_version && has_branches {
-                    body = body.child(
-                        v_flex()
-                            .w_full()
-                            .gap_1p5()
-                            .child(Self::field_label(t("game.install.branch"), cx))
-                            .child(
-                                Select::new(&self.branch_select)
-                                    .placeholder(t("game.install.branch")),
-                            ),
-                    );
-                }
-            }
-
-            if has_package {
-                body = body.child(
-                    v_flex()
-                        .w_full()
-                        .gap_1p5()
-                        .child(Self::field_label(t("game.install.package"), cx))
-                        .child(
-                            Select::new(&self.build_select)
-                                .placeholder(t("game.install.package"))
-                                .disabled(builds < 2),
-                        ),
-                );
-            } else if has_version {
-                if builds > 0 {
-                    body = body
-                        .child(
-                            Checkbox::new("pin-build")
-                                .label(t("game.install.pin"))
-                                .checked(self.pin_build)
-                                .on_change(cx.listener(|this, v: &bool, window, cx| {
-                                    this.pin_build = *v;
-                                    this.fetch_info(window, cx);
-                                })),
-                        )
-                        .when(self.pin_build, |c| {
-                            c.child(
-                                Select::new(&self.build_select)
-                                    .placeholder(t("game.common.version"))
-                                    .disabled(builds < 2),
-                            )
-                        });
-                }
-                if has_password {
-                    body = body.child(
-                        h_flex()
-                            .w_full()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(Input::new(&self.password).mask_toggle()),
-                            )
-                            .child(
-                                Button::new("apply-branch-password")
-                                    .outline()
-                                    .label(t("game.install.unlock"))
-                                    .loading(self.password_busy)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.apply_password(window, cx)
-                                    })),
-                            ),
-                    );
-                }
-            } else if has_skip_updates {
-                body = body.child(
-                    Checkbox::new("skip-updates")
-                        .label(t("game.install.skip_updates"))
-                        .checked(self.pin_build)
-                        .on_change(cx.listener(|this, v: &bool, _, cx| {
-                            this.pin_build = *v;
-                            cx.notify();
-                        })),
-                );
-            }
-
-            if has_wine {
-                let has_above = has_language || has_package || has_version || has_skip_updates;
-                let empty = self.wines.ready().is_some_and(|w| w.is_empty());
-                let wine_block = v_flex()
-                    .w_full()
-                    .gap_2()
-                    .when(has_above, |b| b.pt_3().border_t_1().border_color(border))
-                    .child(Self::field_label(t("game.install.compatibility_tool"), cx))
-                    .map(|col| {
-                        if self.wines.is_loading() {
-                            col.child(
-                                h_flex()
-                                    .gap_2()
-                                    .text_sm()
-                                    .child(Spinner::new().small())
-                                    .child(t("game.install.looking_for_wine")),
-                            )
-                        } else if empty || matches!(self.proton, ProtonDownload::Running(_)) {
-                            col.child(self.render_proton(cx))
-                        } else {
-                            col.child(
-                                Select::new(&self.wine_select)
-                                    .placeholder(t("game.install.wine_version")),
-                            )
-                        }
-                    })
-                    .child(Self::field_label(t("game.install.wine_folder"), cx))
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .gap_2()
-                            .child(div().flex_1().min_w_0().child(Input::new(&self.prefix)))
-                            .child(
-                                Button::new("browse-prefix")
-                                    .outline()
-                                    .icon(IconName::FolderOpen)
-                                    .label(t("game.common.browse"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.browse_prefix(window, cx)
-                                    })),
-                            ),
-                    );
-                body = body.child(wine_block);
-            }
-
-            card = card.child(body);
-        }
-
-        Some(card.into_any_element())
+        Some(checkbox_list_card(
+            IconName::Package,
+            t("game.install.dlc"),
+            selected_count,
+            info.dlcs.len(),
+            Some(select_all),
+            rows,
+            cx,
+        ))
     }
 }
 

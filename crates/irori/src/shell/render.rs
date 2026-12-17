@@ -1,0 +1,447 @@
+//! Rendering for [`AppShell`]: title bar, sidebar rail, keyboard/mouse route
+//! bindings, and routed content pane.
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{ActiveTheme as _, TitleBar, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, Context, Decorations, Hsla, InteractiveElement, IntoElement, MouseButton,
+    NavigationDirection, ParentElement as _, PathBuilder, Rems, Render,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px, rems,
+};
+use irori_ui::glass;
+use irori_ui::i18n::t;
+use irori_ui::models::models;
+use irori_ui::nav::{self, Route, navigator};
+
+use super::{AppShell, PAGE_RISE_PX, page_transition_key};
+use crate::actions::*;
+use crate::sidebar;
+
+/// Fills the concave top-left spandrel outside the rounded main content pane
+/// with the chrome surface color so translucent window backdrops (such as
+/// Windows 11 Mica) never leak through the corner triangle between the title
+/// bar, sidebar, and rounded page curve.
+fn content_corner_spandrel(radius: Rems, color: Hsla) -> AnyElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let ox = bounds.origin.x;
+            let oy = bounds.origin.y;
+            let r = bounds.size.width.min(bounds.size.height);
+            if r <= px(0.) {
+                return;
+            }
+            let r_ext = r + px(0.5);
+            let k = r * 0.552_284_8;
+            let mut pb = PathBuilder::fill();
+            pb.move_to(point(ox, oy));
+            pb.line_to(point(ox + r_ext, oy));
+            pb.cubic_bezier_to(
+                point(ox, oy + r_ext),
+                point(ox + r_ext - k, oy),
+                point(ox, oy + r_ext - k),
+            );
+            pb.close();
+            if let Ok(path) = pb.build() {
+                window.paint_path(path, color);
+            }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size(radius)
+    .into_any_element()
+}
+
+/// Bind hardware mouse back/forward buttons to window navigation history.
+pub(super) fn bind_mouse_navigation<E: InteractiveElement>(el: E, enabled: bool) -> E {
+    if !enabled {
+        return el;
+    }
+    el.on_mouse_down(
+        MouseButton::Navigate(NavigationDirection::Back),
+        |_, _, cx| {
+            nav::go_back(cx);
+            cx.stop_propagation();
+        },
+    )
+    .on_mouse_down(
+        MouseButton::Navigate(NavigationDirection::Forward),
+        |_, _, cx| {
+            nav::go_forward(cx);
+            cx.stop_propagation();
+        },
+    )
+}
+
+/// Run `f` only when the shell is not on the first-run Onboarding route.
+fn when_not_onboarding(cx: &mut App, f: impl FnOnce(&mut App)) {
+    if *navigator(cx).read(cx).current() != Route::Onboarding {
+        f(cx);
+    }
+}
+
+/// Navigate to `route` when not on the Onboarding route.
+fn nav_if_not_onboarding(route: Route, cx: &mut App) {
+    when_not_onboarding(cx, |cx| nav::navigate(route, cx));
+}
+
+impl AppShell {
+    fn render_title_bar(
+        &self,
+        show_sidebar: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let chrome_bg = glass::chrome(cx.theme().title_bar, cx);
+        let collapsed = self.sidebar_collapsed_now(window, cx);
+        let is_client_decorated = matches!(window.window_decorations(), Decorations::Client { .. });
+        let desktop = crate::title_bar::desktop_layout(cx, is_client_decorated);
+        let left_buttons = desktop
+            .as_ref()
+            .map(|layout| crate::title_bar::shown(&layout.left, window.window_controls()).len())
+            .unwrap_or(0);
+        let rem_px = f32::from(window.rem_size());
+        let left_inset_px = crate::title_bar::title_bar_left_inset_px(
+            cfg!(target_os = "macos"),
+            window.is_fullscreen(),
+            desktop.is_none(),
+            left_buttons,
+            rem_px,
+        );
+        let rail = crate::title_bar::RailConfig {
+            show: show_sidebar,
+            collapsed,
+            left_inset_px,
+        };
+        let on_toggle_sidebar = cx.listener(|this, _, window, cx| {
+            this.toggle_sidebar(window, cx);
+        });
+        let open_palette = cx.listener(|this, _, window, cx| {
+            this.palette.open(window, cx);
+        });
+        let onboarding = *navigator(cx).read(cx).current() == Route::Onboarding;
+        let content = crate::title_bar::content(
+            window,
+            cx,
+            rail,
+            on_toggle_sidebar,
+            open_palette,
+            Some(self.media_pill.clone().into_any_element()),
+            self.downloads_pill.clone().into_any_element(),
+        );
+        if let Some(layout) = desktop {
+            return crate::title_bar::DesktopTitleBar::new(layout, content)
+                .flat(chrome_bg)
+                .divider(!onboarding)
+                .into_any_element();
+        }
+        let show_right_divider = !onboarding
+            && crate::title_bar::has_kit_right_controls(
+                cfg!(target_os = "macos"),
+                cfg!(target_os = "linux"),
+                is_client_decorated,
+            );
+        let mut title_bar = TitleBar::new()
+            .h(rems(crate::title_bar::BAR_HEIGHT_REM))
+            .min_h(gpui_kit::component::TITLE_BAR_HEIGHT)
+            .bg(chrome_bg);
+        if !cfg!(target_os = "macos") || window.is_fullscreen() {
+            title_bar = title_bar.pl_0();
+        }
+        title_bar
+            .child(content)
+            .when(show_right_divider, |bar| {
+                bar.child(crate::title_bar::vertical_divider(cx))
+            })
+            .into_any_element()
+    }
+
+    fn render_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let section = navigator(cx).read(cx).current().section();
+        let downloads = {
+            let d = models(cx).downloads.read(cx);
+            d.queue.active.len() + d.web.active.len()
+        };
+        let updates = models(cx).library.read(cx).updates.len()
+            + models(cx).components.read(cx).report.pending().count()
+            + usize::from(models(cx).app_update.read(cx).status.has_update());
+        let collapsed = self.sidebar_collapsed_now(window, cx);
+        self.getting_started_badge
+            .update(cx, |b, _| b.set_collapsed(collapsed));
+        let accounts_expired = models(cx).accounts.read(cx).any_expired();
+        let theme = cx.theme();
+        let item = |id, label, icon, key: &str, route, suffix, cx: &App| {
+            sidebar::nav_item(
+                sidebar::NavItem {
+                    id,
+                    label,
+                    icon,
+                    route,
+                    active: section == key,
+                    suffix,
+                },
+                collapsed,
+                cx,
+            )
+        };
+        // Active download percent, else queue count, else pending updates count.
+        let download_count =
+            (downloads > 0 || updates > 0).then(|| self.downloads_badge.clone().into_any_element());
+        let stores_dot = accounts_expired.then(|| {
+            div()
+                .flex_none()
+                .size_2()
+                .rounded_full()
+                .bg(theme.warning)
+                .into_any_element()
+        });
+
+        v_flex()
+            .id("main-sidebar")
+            .debug_selector(|| "main-sidebar".into())
+            .track_focus(&self.sidebar_focus)
+            .relative()
+            .h_full()
+            .w(rems(if collapsed {
+                sidebar::COLLAPSED_REM
+            } else {
+                sidebar::WIDTH_REM
+            }))
+            .flex_shrink_0()
+            .px_2p5()
+            .py_3()
+            .gap_1()
+            .bg(glass::chrome(theme.sidebar, cx))
+            .child(item(
+                "nav-library",
+                t("shell.nav.library"),
+                IconName::LibraryBig,
+                "library",
+                Route::Library,
+                None,
+                cx,
+            ))
+            .child(item(
+                "nav-downloads",
+                t("shell.nav.downloads"),
+                IconName::Download,
+                "downloads",
+                Route::Downloads,
+                download_count,
+                cx,
+            ))
+            .child(item(
+                "nav-stores",
+                t("shell.nav.stores"),
+                IconName::Store,
+                "stores",
+                Route::Stores,
+                stores_dot,
+                cx,
+            ))
+            .child(item(
+                "nav-stats",
+                t("shell.nav.stats"),
+                IconName::ChartColumn,
+                "stats",
+                Route::Stats,
+                None,
+                cx,
+            ))
+            .when(!collapsed, |d| {
+                d.child(
+                    v_flex()
+                        .id("sidebar-scroll")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(self.saved_views.clone())
+                        .child(self.recent.clone()),
+                )
+            })
+            .when(collapsed, |d| d.child(div().flex_1()))
+            .child(self.getting_started_badge.clone())
+            .child(item(
+                "nav-settings",
+                t("shell.nav.settings"),
+                IconName::Settings,
+                "settings",
+                Route::Settings("general".into()),
+                None,
+                cx,
+            ))
+            .child(sidebar::footer(collapsed, cx))
+            .child(irori_ui::tour::mark(irori_ui::tour::anchors::SIDEBAR))
+    }
+}
+
+impl Render for AppShell {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !Self::auto_collapse_sidebar(window, cx) {
+            self.narrow_expanded = false;
+        }
+        let route = navigator(cx).read(cx).current().clone();
+        let onboarding = matches!(route, Route::Onboarding);
+        let fullscreen_mode = matches!(route, Route::BigPicture);
+        let show_sidebar = !matches!(
+            route,
+            Route::BigPicture | Route::Onboarding | Route::YearInReview(_)
+        );
+        // Clear any stale sub-navigation zone (e.g. Settings category rail)
+        // before the active page renders and registers its own zones.
+        irori_ui::focus_zones::clear_sub_nav(window, cx);
+        if show_sidebar {
+            irori_ui::focus_zones::register_zone(
+                irori_ui::focus_zones::ZoneSlot::Sidebar,
+                &self.sidebar_focus,
+                window,
+                cx,
+            );
+        }
+        irori_ui::focus_zones::register_zone(
+            irori_ui::focus_zones::ZoneSlot::Content,
+            &self.content_focus,
+            window,
+            cx,
+        );
+        let content_tl = show_sidebar.then_some(rems(0.95));
+        irori_ui::surface::set_content_top_left_radius(content_tl, cx);
+        let content = self.pages.view(&route, window, cx);
+        // Each new page settles in from just below; its id changes with the route.
+        let content = irori_ui::motion::rise_in(
+            page_transition_key(&route),
+            div().size_full().child(content),
+            PAGE_RISE_PX,
+        );
+        let modal_dim = irori_ui::theme::modal_dim(window, cx);
+        // Big Picture has its own scrolling and no pointer to speak of.
+        let middle_scroll =
+            !fullscreen_mode && models(cx).settings.read(cx).app.ui.middle_click_scroll;
+
+        v_flex()
+            .image_cache(self.images.clone())
+            .id("irori-shell")
+            .key_context(SHELL_CONTEXT)
+            .track_focus(&self.focus)
+            .relative()
+            .size_full()
+            // Translucent, the shell leaves the window clear and each region
+            // paints its own surface over the backdrop.
+            .when(!glass::current(cx).is_translucent(), |this| {
+                this.bg(cx.theme().sidebar)
+            })
+            .text_color(cx.theme().foreground)
+            .on_action(cx.listener(|_, _: &GoBack, _, cx| {
+                when_not_onboarding(cx, nav::go_back);
+            }))
+            .on_action(cx.listener(|_, _: &GoForward, _, cx| {
+                when_not_onboarding(cx, nav::go_forward);
+            }))
+            .map(|this| bind_mouse_navigation(this, !fullscreen_mode && !onboarding))
+            .on_action(cx.listener(|this, _: &OpenPalette, window, cx| {
+                if *navigator(cx).read(cx).current() != Route::Onboarding {
+                    this.palette.open(window, cx);
+                }
+            }))
+            .on_action(cx.listener(|_, _: &GoLibrary, _, cx| {
+                nav_if_not_onboarding(Route::Library, cx);
+            }))
+            .on_action(cx.listener(|_, _: &GoDownloads, _, cx| {
+                nav_if_not_onboarding(Route::Downloads, cx);
+            }))
+            .on_action(cx.listener(|_, _: &GoStores, _, cx| {
+                nav_if_not_onboarding(Route::Stores, cx);
+            }))
+            .on_action(cx.listener(|_, _: &GoStats, _, cx| {
+                nav_if_not_onboarding(Route::Stats, cx);
+            }))
+            .on_action(cx.listener(|_, _: &GoWine, _, cx| {
+                nav_if_not_onboarding(Route::WineManager, cx);
+            }))
+            .on_action(cx.listener(|_, _: &GoEmulators, _, cx| {
+                nav_if_not_onboarding(Route::Emulators, cx);
+            }))
+            .on_action(cx.listener(|_, _: &GoAccounts, _, cx| {
+                when_not_onboarding(cx, |cx| {
+                    irori_manage::request_stores_tab("stores", cx);
+                    nav::navigate(Route::Stores, cx);
+                });
+            }))
+            .on_action(cx.listener(|_, _: &GoSettings, _, cx| {
+                nav_if_not_onboarding(Route::Settings("general".into()), cx);
+            }))
+            .on_action(cx.listener(|_, _: &RefreshLibrary, _, cx| {
+                irori_ui::models::refresh_library(false, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &ToggleSidebar, window, cx| this.toggle_sidebar(window, cx)),
+            )
+            .on_action(cx.listener(|_, _: &ToggleFullscreen, window, _| {
+                if !irori_core::platform::in_standalone_session() {
+                    window.toggle_fullscreen();
+                }
+            }))
+            .on_action(cx.listener(|_, _: &EnterBigPicture, _, cx| {
+                nav_if_not_onboarding(Route::BigPicture, cx);
+            }))
+            .on_action(cx.listener(|_, _: &PickRandomGame, window, cx| {
+                if *navigator(cx).read(cx).current() != Route::Onboarding {
+                    irori_library::open_random_game(window, cx);
+                }
+            }))
+            .when(!fullscreen_mode, |this| {
+                this.child(self.render_title_bar(show_sidebar, window, cx))
+            })
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .items_stretch()
+                    .when(show_sidebar, |this| {
+                        this.child(self.render_sidebar(window, cx))
+                    })
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .when_some(content_tl, |d, r| {
+                                d.child(content_corner_spandrel(
+                                    r,
+                                    glass::chrome(cx.theme().sidebar, cx),
+                                ))
+                            })
+                            .child(
+                                div()
+                                    .track_focus(&self.content_focus)
+                                    .size_full()
+                                    .when_some(content_tl, |d, r| d.rounded_tl(r).overflow_hidden())
+                                    .bg(gpui_kit::linear_gradient(
+                                        180.,
+                                        gpui_kit::linear_color_stop(
+                                            glass::page(cx.theme().secondary, cx),
+                                            0.,
+                                        ),
+                                        gpui_kit::linear_color_stop(
+                                            glass::page(cx.theme().background, cx),
+                                            0.45,
+                                        ),
+                                    ))
+                                    .child(content),
+                            ),
+                    ),
+            )
+            .when_some(modal_dim, |this, dim| {
+                this.child(div().absolute().inset_0().bg(dim))
+            })
+            .child(self.hold_hint.clone())
+            .child(self.middle_scroll.element(middle_scroll))
+            .when(irori_ui::tour::running(cx), |this| {
+                this.child(irori_ui::tour::tour(cx))
+            })
+    }
+}

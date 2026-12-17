@@ -2,6 +2,7 @@
 
 use super::*;
 use gpui_kit::KeyDownEvent;
+use irori_ui::i18n::t_args;
 
 impl Render for PaletteView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
