@@ -15,8 +15,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, IntoElement as _, ObjectFit, ParentElement as _, SharedString,
-    Styled as _, StyledImage as _, Window, div, linear_color_stop, linear_gradient, rems,
+    AnyElement, App, Context, Div, InteractiveElement as _, IntoElement as _, ObjectFit,
+    ParentElement as _, SharedString, Styled as _, StyledImage as _, Window, div,
+    linear_color_stop, linear_gradient, rems,
 };
 use irori_core::GameInfo;
 use irori_services::{ModStoreCard, format_compact_count};
@@ -193,6 +194,55 @@ impl ModStoreSection {
             .into_any_element()
     }
 
+    /// Wrap a header row in the selected game's banner frame (`hero_art()` /
+    /// `wide_cover_art()` / `art_cover` backdrop + directional scrims), shared
+    /// by the Mod Store hero and the Mod Detail header.
+    pub(super) fn render_game_banner_shell(&self, content: AnyElement, cx: &mut App) -> Div {
+        let backdrop = self.selected_game_info().and_then(|game| {
+            game.hero_art()
+                .or_else(|| game.wide_cover_art())
+                .or_else(|| game.art_cover.as_deref().filter(|s| !s.is_empty()))
+                .and_then(|u| art_img(u, HERO_ART_MAX_PX, false, cx))
+        });
+        let (bg, radius_lg, secondary) = {
+            let theme = cx.theme();
+            (theme.background, theme.radius_lg, theme.secondary)
+        };
+        let hairline = hairline_color(cx);
+
+        div()
+            .relative()
+            .w_full()
+            .flex_shrink_0()
+            .min_h(rems(7.25))
+            .rounded(radius_lg)
+            .overflow_hidden()
+            .bg(secondary)
+            .border_1()
+            .border_color(hairline)
+            .when_some(backdrop, |box_el, img| {
+                box_el.child(
+                    div()
+                        .debug_selector(|| "mod-hero-backdrop".into())
+                        .absolute()
+                        .inset_0()
+                        .child(img.size_full().object_fit(ObjectFit::Cover)),
+                )
+            })
+            // Directional left & right scrims keep text/buttons WCAG-legible while letting center art show.
+            .child(div().absolute().inset_0().bg(linear_gradient(
+                90.,
+                linear_color_stop(bg.opacity(0.84), 0.0),
+                linear_color_stop(bg.opacity(0.0), 0.42),
+            )))
+            .child(div().absolute().inset_0().bg(linear_gradient(
+                270.,
+                linear_color_stop(bg.opacity(0.72), 0.0),
+                linear_color_stop(bg.opacity(0.0), 0.34),
+            )))
+            .child(content)
+    }
+
     pub(super) fn render_game_hero(
         &self,
         window: &Window,
@@ -213,13 +263,7 @@ impl ModStoreSection {
             .or_else(|| game.art_square.as_deref().filter(|s| !s.is_empty()))
             .and_then(|u| art_img(u, cover_w, false, cx));
 
-        let backdrop = game
-            .hero_art()
-            .or_else(|| game.wide_cover_art())
-            .or_else(|| game.art_cover.as_deref().filter(|s| !s.is_empty()))
-            .and_then(|u| art_img(u, HERO_ART_MAX_PX, false, cx));
-
-        let (bg, fg, muted, muted_bg, success, radius, radius_lg, secondary) = {
+        let (bg, fg, muted, muted_bg, success, radius) = {
             let theme = cx.theme();
             (
                 theme.background,
@@ -228,8 +272,6 @@ impl ModStoreSection {
                 theme.muted,
                 theme.success,
                 theme.radius,
-                theme.radius_lg,
-                theme.secondary,
             )
         };
         let hairline = hairline_color(cx);
@@ -325,110 +367,74 @@ impl ModStoreSection {
                 .into_any_element()
         };
 
-        Some(
-            div()
-                .relative()
-                .w_full()
-                .flex_shrink_0()
-                .min_h(rems(7.25))
-                .rounded(radius_lg)
-                .overflow_hidden()
-                .bg(secondary)
-                .border_1()
-                .border_color(hairline)
-                .when_some(backdrop, |box_el, img| {
-                    box_el.child(
+        let inner = h_flex()
+            .relative()
+            .w_full()
+            .min_h(rems(7.25))
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .px_5()
+            .py_4()
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .gap_3p5()
+                    .child(
                         div()
-                            .absolute()
-                            .inset_0()
-                            .child(img.size_full().object_fit(ObjectFit::Cover)),
+                            .w(rems(3.4))
+                            .h(rems(4.5))
+                            .flex_shrink_0()
+                            .rounded(radius)
+                            .overflow_hidden()
+                            .bg(muted_bg)
+                            .border_1()
+                            .border_color(hairline)
+                            .child(match cover_art {
+                                Some(img) => img
+                                    .size_full()
+                                    .object_fit(ObjectFit::Cover)
+                                    .into_any_element(),
+                                None => div()
+                                    .size_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_color(muted)
+                                    .child(Icon::new(IconName::Gamepad2).small())
+                                    .into_any_element(),
+                            }),
                     )
-                })
-                // Directional left & right scrims keep text/buttons WCAG-legible while letting center art show.
-                .child(div().absolute().inset_0().bg(linear_gradient(
-                    90.,
-                    linear_color_stop(bg.opacity(0.84), 0.0),
-                    linear_color_stop(bg.opacity(0.0), 0.42),
-                )))
-                .child(div().absolute().inset_0().bg(linear_gradient(
-                    270.,
-                    linear_color_stop(bg.opacity(0.72), 0.0),
-                    linear_color_stop(bg.opacity(0.0), 0.34),
-                )))
-                .child(
-                    h_flex()
-                        .relative()
-                        .w_full()
-                        .min_h(rems(7.25))
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .px_5()
-                        .py_4()
-                        .child(
-                            h_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .items_center()
-                                .gap_3p5()
-                                .child(
-                                    div()
-                                        .w(rems(3.4))
-                                        .h(rems(4.5))
-                                        .flex_shrink_0()
-                                        .rounded(radius)
-                                        .overflow_hidden()
-                                        .bg(muted_bg)
-                                        .border_1()
-                                        .border_color(hairline)
-                                        .child(match cover_art {
-                                            Some(img) => img
-                                                .size_full()
-                                                .object_fit(ObjectFit::Cover)
-                                                .into_any_element(),
-                                            None => div()
-                                                .size_full()
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .text_color(muted)
-                                                .child(Icon::new(IconName::Gamepad2).small())
-                                                .into_any_element(),
-                                        }),
-                                )
-                                .child(
-                                    v_flex()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .gap_1()
-                                        .child(
-                                            div()
-                                                .text_lg()
-                                                .font_bold()
-                                                .text_color(fg)
-                                                .truncate()
-                                                .child(SharedString::from(game.title.clone())),
-                                        )
-                                        .child(
-                                            h_flex()
-                                                .flex_wrap()
-                                                .items_center()
-                                                .gap_2()
-                                                .child(
-                                                    div()
-                                                        .text_xs()
-                                                        .text_color(muted)
-                                                        .child(meta_line),
-                                                )
-                                                .children(loader_badge),
-                                        ),
-                                ),
-                        )
-                        .child(right_actions),
-                )
-                .into_any_element(),
-        )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_lg()
+                                    .font_bold()
+                                    .text_color(fg)
+                                    .truncate()
+                                    .child(SharedString::from(game.title.clone())),
+                            )
+                            .child(
+                                h_flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(div().text_xs().text_color(muted).child(meta_line))
+                                    .children(loader_badge),
+                            ),
+                    ),
+            )
+            .child(right_actions)
+            .into_any_element();
+
+        Some(self.render_game_banner_shell(inner, cx).into_any_element())
     }
 
     pub(super) fn render_missing_loader_banner(
@@ -472,5 +478,20 @@ impl ModStoreSection {
             Some(install_btn),
             cx,
         ))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn seed_detail_for_test(&mut self, game: Arc<GameInfo>, card: ModStoreCard) {
+        let id = game.id();
+        self.games = vec![game];
+        self.selected_game = Some(id);
+        self.detail_page = Some(super::detail_page::ModDetailState {
+            card,
+            load: super::detail_page::DetailLoad::Loading,
+            tab: super::detail_page::ModDetailTab::Overview,
+            gallery_idx: 0,
+            generation: self.detail_gen,
+            installing_version: None,
+        });
     }
 }

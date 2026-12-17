@@ -3868,7 +3868,7 @@ fn deals_free_claim_and_store_deals_open_default_browser(cx: &mut TestAppContext
 fn news_section_caps_reader_width_and_collapses_empty_release_days(cx: &mut TestAppContext) {
     use chrono::{Datelike as _, Duration, Utc};
     use irori_services::{
-        GameNewsEntry, NewsFeedSnapshot, NewsKind, ReleasesSnapshot, SteamNewsItem,
+        FeedArticle, GameNewsEntry, NewsFeedSnapshot, NewsKind, ReleasesSnapshot, SteamNewsItem,
         StoreReleaseItem,
     };
 
@@ -3992,14 +3992,34 @@ fn news_section_caps_reader_width_and_collapses_empty_release_days(cx: &mut Test
         let _ = window.draw(cx);
     });
 
-    assert!(vcx.debug_bounds("news-releases-toolbar").is_some());
+    let releases_toolbar = vcx
+        .debug_bounds("news-releases-toolbar")
+        .expect("releases toolbar renders");
+    let day_strip = vcx
+        .debug_bounds("releases-day-strip")
+        .expect("releases should render the Week + 7-day strip");
+    let releases_body = vcx
+        .debug_bounds("releases-body-viewport")
+        .expect("releases body viewport renders");
+    let highlights = vcx
+        .debug_bounds("releases-highlights")
+        .expect("releases Week view should render the Highlights Bento when releases exist");
     assert!(
-        vcx.debug_bounds("releases-day-strip").is_some(),
-        "releases should render the Week + 7-day strip"
+        day_strip.size.height < px(64.),
+        "releases day strip must keep compact row height instead of filling the viewport: {day_strip:?}"
     );
     assert!(
-        vcx.debug_bounds("releases-highlights").is_some(),
-        "releases Week view should render the Highlights Bento when releases exist"
+        day_strip.top() >= releases_toolbar.bottom()
+            && day_strip.top() - releases_toolbar.bottom() < px(32.),
+        "releases day strip must sit directly below the toolbar: toolbar={releases_toolbar:?}, strip={day_strip:?}"
+    );
+    assert!(
+        releases_body.size.height > px(600.),
+        "releases scrollable body must occupy the remaining viewport below the day strip: {releases_body:?}"
+    );
+    assert!(
+        highlights.top() >= releases_body.top() && highlights.top() < releases_body.top() + px(32.),
+        "releases Highlights Bento must start inside the visible body viewport: body={releases_body:?}, highlights={highlights:?}"
     );
 
     // Selecting a specific day hides Highlights and shows that day's grid directly.
@@ -4015,6 +4035,203 @@ fn news_section_caps_reader_width_and_collapses_empty_release_days(cx: &mut Test
     assert!(
         vcx.debug_bounds("releases-highlights").is_none(),
         "selecting a single day should hide the Week Highlights Bento"
+    );
+
+    // Switch to Press (GamingNews) with 24 articles (4 Bento + 20 grid) and
+    // verify variable-height rows place "Latest stories" and the first grid row
+    // tightly below the Bento with no empty gap.
+    let sources = [
+        ("polygon", "Polygon"),
+        ("rps", "Rock Paper Shotgun"),
+        ("eurogamer", "Eurogamer"),
+        ("gamingonlinux", "GamingOnLinux"),
+    ];
+    let articles: Vec<FeedArticle> = (0..24)
+        .map(|ix| {
+            let (source_id, source_name) = sources[ix % sources.len()];
+            FeedArticle {
+                id: format!("press-{ix}"),
+                source_id: source_id.into(),
+                source_name: source_name.into(),
+                title: format!("Press Story #{ix}"),
+                summary: format!("Summary for story {ix}."),
+                url: format!("https://example.com/press/{ix}"),
+                published_at: now_ts.saturating_sub((ix as u64 + 1) * 600),
+                ..Default::default()
+            }
+        })
+        .collect();
+    vcx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.subtab = NewsSubTab::GamingNews;
+            this.gaming.loaded = true;
+            this.gaming.initial_loading = false;
+            this.gaming.articles = articles;
+            this.gaming.reset_pagination();
+            cx.notify();
+        });
+    });
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+
+    let gaming_toolbar = vcx
+        .debug_bounds("news-gaming-toolbar")
+        .expect("gaming toolbar renders");
+    let gaming_viewport = vcx
+        .debug_bounds("gaming-list-viewport")
+        .expect("gaming list viewport renders");
+    let bento = vcx
+        .debug_bounds("gaming-press-bento")
+        .expect("gaming press bento renders");
+    let latest_heading = vcx
+        .debug_bounds("gaming-latest-stories-heading")
+        .expect("gaming Latest stories heading renders");
+    let first_grid_row = vcx
+        .debug_bounds("gaming-first-grid-row")
+        .expect("gaming first grid row renders");
+    assert!(
+        gaming_toolbar.size.height < px(64.),
+        "gaming toolbar must keep compact height: {gaming_toolbar:?}"
+    );
+    assert!(
+        gaming_viewport.size.height > px(600.),
+        "gaming list viewport must fill remaining height: {gaming_viewport:?}"
+    );
+    assert!(
+        latest_heading.size.height < px(48.),
+        "Latest stories heading must keep compact height instead of inheriting Bento height: {latest_heading:?}"
+    );
+    assert!(
+        latest_heading.top() >= bento.bottom() - px(1.)
+            && latest_heading.top() - bento.bottom() < px(16.),
+        "Latest stories heading must sit directly below Bento: bento={bento:?}, heading={latest_heading:?}"
+    );
+    assert!(
+        first_grid_row.top() >= latest_heading.bottom() - px(1.)
+            && first_grid_row.top() - latest_heading.bottom() < px(16.),
+        "first Press grid row must sit immediately below Latest stories without a gap: heading={latest_heading:?}, row={first_grid_row:?}"
+    );
+    assert!(
+        first_grid_row.bottom() <= gaming_viewport.bottom(),
+        "first Press grid row must be fully visible inside the viewport: viewport={gaming_viewport:?}, row={first_grid_row:?}"
+    );
+
+    // Scrolling down in Press moves the Bento upward smoothly.
+    let initial_bento_top = bento.top();
+    vcx.simulate_event(gpui_kit::ScrollWheelEvent {
+        position: gaming_viewport.center(),
+        delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-160.))),
+        ..Default::default()
+    });
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+    let scrolled_bento = vcx
+        .debug_bounds("gaming-press-bento")
+        .expect("bento still mounted after small scroll");
+    assert!(
+        scrolled_bento.top() < initial_bento_top,
+        "Press list must scroll smoothly: before={initial_bento_top:?}, after={:?}",
+        scrolled_bento.top()
+    );
+}
+
+#[gpui_kit::test]
+fn mod_detail_header_renders_selected_game_banner_backdrop(cx: &mut TestAppContext) {
+    use irori_services::{ModStoreAction, ModStoreCard, StoreModProviderKind};
+
+    setup(cx);
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let hero_path = tmp.path().join("hero.png");
+    let img = image::RgbaImage::from_pixel(64, 32, image::Rgba([24, 96, 180, 255]));
+    img.save(&hero_path).expect("write test hero png");
+    let hero_str = hero_path.to_string_lossy().into_owned();
+
+    let game = GameInfo {
+        app_name: "3241660".into(),
+        title: "R.E.P.O.".into(),
+        runner: Some(Runner::Steam),
+        is_installed: true,
+        art_background: Some(hero_str),
+        ..GameInfo::default()
+    };
+
+    let card = ModStoreCard {
+        id: "ts:Zehs-REPOLib".into(),
+        name: "REPOLib".into(),
+        author: "Zehs".into(),
+        summary: "Library for adding content to R.E.P.O.".into(),
+        version: Some("4.5.1".into()),
+        downloads: 12_800_000,
+        likes: 150,
+        icon_url: None,
+        page_url: None,
+        updated_at: None,
+        categories: vec!["Mods".into(), "Libraries".into()],
+        dependencies: Vec::new(),
+        provider: StoreModProviderKind::Thunderstore,
+        action: ModStoreAction::DirectThunderstore {
+            community: "repo".into(),
+            namespace: "Zehs".into(),
+            name: "REPOLib".into(),
+            version: "4.5.1".into(),
+            dep_count: 0,
+        },
+        installed_mod_id: Some("repolib".into()),
+        installed_version: Some("4.5.1".into()),
+        has_update: false,
+    };
+
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1440.), px(900.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| crate::mod_store::ModStoreSection::new(None, window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.seed_detail_for_test(Arc::new(game), card);
+            cx.notify();
+        });
+    });
+
+    // Draw once to kick off local hero decode, then settle and redraw.
+    for _ in 0..4 {
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        vcx.run_until_parked();
+        if vcx.debug_bounds("mod-hero-backdrop").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+
+    let header = vcx
+        .debug_bounds("mod-detail-header")
+        .expect("mod detail header renders");
+    let backdrop = vcx
+        .debug_bounds("mod-hero-backdrop")
+        .expect("mod detail header renders the selected game's banner backdrop");
+    assert!(
+        backdrop.size.width >= header.size.width - px(4.)
+            && backdrop.size.height >= header.size.height - px(4.),
+        "mod detail backdrop must fill the header banner: header={header:?}, backdrop={backdrop:?}"
     );
 }
 

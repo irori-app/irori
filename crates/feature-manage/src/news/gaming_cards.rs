@@ -19,8 +19,8 @@ use irori_ui::components::{ArtImage, art_image};
 use irori_ui::dates::relative_time;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::rich_text::estimate_read_minutes;
-use irori_ui::style::KeyboardFocusable as _;
-use irori_ui::surface::{hairline_color, hairline_strong};
+use irori_ui::style::{KeyboardFocusable as _, panel};
+use irori_ui::surface::{hairline_color, hairline_strong, icon_halo};
 use irori_ui::{Route, navigate};
 
 use super::NewsSection;
@@ -675,6 +675,91 @@ impl NewsSection {
                             cx,
                         ))
                     }),
+            )
+            .into_any_element()
+    }
+
+    pub(super) fn render_gaming_empty(
+        &self,
+        filtered_only: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme();
+        if !filtered_only {
+            let muted = theme.muted_foreground;
+            return panel(cx)
+                .w_full()
+                .p_6()
+                .gap_3()
+                .items_start()
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_2p5()
+                        .child(icon_halo(IconName::Radio, theme.primary, rems(2.), cx))
+                        .child(
+                            v_flex()
+                                .gap_0p5()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_medium()
+                                        .child(t("manage.news.gaming.empty")),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child(t("manage.news.gaming.empty_hint")),
+                                ),
+                        ),
+                )
+                .child(
+                    Button::new("gaming-empty-sources")
+                        .small()
+                        .outline()
+                        .rounded_full()
+                        .icon(IconName::Radio)
+                        .label(t("manage.news.gaming.sources"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_sources_dialog(window, cx);
+                        })),
+                )
+                .into_any_element();
+        }
+        panel(cx)
+            .w_full()
+            .p_6()
+            .gap_3()
+            .items_start()
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2p5()
+                    .child(icon_halo(IconName::SearchX, theme.info, rems(2.), cx))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_medium()
+                            .child(t("manage.news.gaming.no_match")),
+                    ),
+            )
+            .child(
+                Button::new("gaming-clear-filters")
+                    .small()
+                    .outline()
+                    .rounded_full()
+                    .icon(IconName::RotateCcw)
+                    .label(t("manage.news.clear_filters"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.gaming.selected_source = None;
+                        this.gaming.query.clear();
+                        this.gaming.reset_pagination();
+                        this.gaming_search.update(cx, |input, cx| {
+                            input.set_value("", window, cx);
+                        });
+                        cx.notify();
+                    })),
             )
             .into_any_element()
     }

@@ -10,7 +10,7 @@ mod body;
 mod sidebar;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
@@ -343,7 +343,19 @@ impl ModStoreSection {
             .as_deref()
             .and_then(|u| art_img(u, physical_width(rems(4.5), window).min(256), false, cx));
 
-        let (primary, fg, muted, muted_bg, radius, radius_lg, secondary, success, info, mono) = {
+        let (
+            primary,
+            fg,
+            muted,
+            muted_bg,
+            radius,
+            secondary,
+            secondary_hover,
+            secondary_active,
+            success,
+            info,
+            mono,
+        ) = {
             let theme = cx.theme();
             (
                 theme.primary,
@@ -351,8 +363,9 @@ impl ModStoreSection {
                 theme.muted_foreground,
                 theme.muted,
                 theme.radius,
-                theme.radius_lg,
                 theme.secondary,
+                theme.secondary_hover,
+                theme.secondary_active,
                 theme.success,
                 theme.info,
                 theme.mono_font_family.clone(),
@@ -466,9 +479,16 @@ impl ModStoreSection {
 
         let open_folder_btn = card.installed_mod_id.clone().map(|mid| {
             let gid = self.selected_game.clone();
+            let variant = ButtonCustomVariant::new(cx)
+                .color(secondary.opacity(0.85))
+                .foreground(fg)
+                .hover(secondary_hover)
+                .active(secondary_active);
             Button::new("mod-detail-open-folder")
-                .outline()
                 .small()
+                .custom(variant)
+                .border_1()
+                .border_color(hairline)
                 .rounded_full()
                 .icon(IconName::FolderOpen)
                 .label(t("manage.mod_store.config.open_folder"))
@@ -487,23 +507,21 @@ impl ModStoreSection {
             .and_then(|d| d.size_bytes)
             .map(irori_core::util::format_bytes);
 
-        let header_card = h_flex()
+        let header_inner = h_flex()
+            .relative()
             .w_full()
-            .flex_shrink_0()
+            .min_h(rems(7.25))
             .flex_wrap()
-            .items_start()
+            .items_center()
             .justify_between()
             .gap_4()
-            .p_4()
-            .rounded(radius_lg)
-            .bg(secondary)
-            .border_1()
-            .border_color(hairline)
+            .px_5()
+            .py_4()
             .child(
                 h_flex()
                     .flex_1()
                     .min_w_0()
-                    .items_start()
+                    .items_center()
                     .gap_3p5()
                     .child(
                         div()
@@ -603,7 +621,11 @@ impl ModStoreSection {
                     .gap_2()
                     .child(primary_cta)
                     .children(open_folder_btn),
-            );
+            )
+            .into_any_element();
+        let header_card = self
+            .render_game_banner_shell(header_inner, cx)
+            .debug_selector(|| "mod-detail-header".into());
 
         let gallery_count = loaded.map_or(0, |d| d.gallery_urls.len());
         let deps_count = loaded.map_or(0, |d| d.dependencies.len());
