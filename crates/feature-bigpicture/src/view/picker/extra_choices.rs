@@ -16,6 +16,36 @@ use crate::theme::{ShelfKind, gallery};
 
 use super::*;
 
+const NAV_SOUNDS_ALL: [NavSounds; 3] = [NavSounds::Off, NavSounds::Soft, NavSounds::Classic];
+const STARTUP_INTRO_ALL: [StartupIntroMode; 4] = [
+    StartupIntroMode::VoiceAndChime,
+    StartupIntroMode::ChimeOnly,
+    StartupIntroMode::VisualOnly,
+    StartupIntroMode::Off,
+];
+const GLYPH_STYLE_ALL: [GlyphStyle; 4] = [
+    GlyphStyle::Auto,
+    GlyphStyle::Xbox,
+    GlyphStyle::PlayStation,
+    GlyphStyle::Nintendo,
+];
+const CONFIRM_BUTTON_ALL: [ConfirmButton; 3] = [
+    ConfirmButton::Auto,
+    ConfirmButton::South,
+    ConfirmButton::East,
+];
+
+fn simple_option(label: SharedString, selected: bool) -> PickerOption {
+    PickerOption {
+        label,
+        subtitle: None,
+        badge: None,
+        dot: None,
+        selected,
+        locked: false,
+    }
+}
+
 impl BigPictureView {
     pub(super) fn quick_choice_title(row: QuickChoiceRow) -> SharedString {
         match row {
@@ -58,36 +88,22 @@ impl BigPictureView {
                         .unwrap_or(slots.len().saturating_sub(1)),
                 }
             }
-            QuickChoiceRow::NavSounds => [NavSounds::Off, NavSounds::Soft, NavSounds::Classic]
+            QuickChoiceRow::NavSounds => NAV_SOUNDS_ALL
                 .iter()
                 .position(|s| *s == app.big_picture.sounds)
                 .unwrap_or(0),
-            QuickChoiceRow::StartupIntro => [
-                StartupIntroMode::VoiceAndChime,
-                StartupIntroMode::ChimeOnly,
-                StartupIntroMode::VisualOnly,
-                StartupIntroMode::Off,
-            ]
-            .iter()
-            .position(|m| *m == app.big_picture.startup_intro)
-            .unwrap_or(0),
-            QuickChoiceRow::GlyphStyle => [
-                GlyphStyle::Auto,
-                GlyphStyle::Xbox,
-                GlyphStyle::PlayStation,
-                GlyphStyle::Nintendo,
-            ]
-            .iter()
-            .position(|g| *g == app.controller.glyphs)
-            .unwrap_or(0),
-            QuickChoiceRow::ConfirmButton => [
-                ConfirmButton::Auto,
-                ConfirmButton::South,
-                ConfirmButton::East,
-            ]
-            .iter()
-            .position(|c| *c == app.controller.confirm_button)
-            .unwrap_or(0),
+            QuickChoiceRow::StartupIntro => STARTUP_INTRO_ALL
+                .iter()
+                .position(|m| *m == app.big_picture.startup_intro)
+                .unwrap_or(0),
+            QuickChoiceRow::GlyphStyle => GLYPH_STYLE_ALL
+                .iter()
+                .position(|g| *g == app.controller.glyphs)
+                .unwrap_or(0),
+            QuickChoiceRow::ConfirmButton => CONFIRM_BUTTON_ALL
+                .iter()
+                .position(|c| *c == app.controller.confirm_button)
+                .unwrap_or(0),
             QuickChoiceRow::GameRemapProfile => {
                 let cur = match app.controller.active_game_profile.as_deref() {
                     None | Some("") | Some(DEFAULT_GAME_PROFILE_ID) => None,
@@ -112,14 +128,7 @@ impl BigPictureView {
 
     pub(super) fn quick_choice_options(&self, row: QuickChoiceRow, cx: &App) -> Vec<PickerOption> {
         let cur_ix = self.quick_choice_initial_index(row, cx);
-        let simple = |ix: usize, label: SharedString| PickerOption {
-            label,
-            subtitle: None,
-            badge: None,
-            dot: None,
-            selected: ix == cur_ix,
-            locked: false,
-        };
+        let simple = |ix: usize, label: SharedString| simple_option(label, ix == cur_ix);
         match row {
             QuickChoiceRow::AudioOutput => match &self.outputs {
                 Outputs::Ready(list) => list
@@ -149,16 +158,11 @@ impl BigPictureView {
             .enumerate()
             .map(|(ix, l)| simple(ix, l))
             .collect(),
-            QuickChoiceRow::StartupIntro => [
-                StartupIntroMode::VoiceAndChime,
-                StartupIntroMode::ChimeOnly,
-                StartupIntroMode::VisualOnly,
-                StartupIntroMode::Off,
-            ]
-            .into_iter()
-            .enumerate()
-            .map(|(ix, mode)| simple(ix, t(startup_intro_value_key(mode))))
-            .collect(),
+            QuickChoiceRow::StartupIntro => STARTUP_INTRO_ALL
+                .into_iter()
+                .enumerate()
+                .map(|(ix, mode)| simple(ix, t(startup_intro_value_key(mode))))
+                .collect(),
             QuickChoiceRow::GlyphStyle => [
                 t("bigpicture.quick.glyph_auto"),
                 SharedString::new_static("Xbox"),
@@ -225,40 +229,22 @@ impl BigPictureView {
                 }
             }
             QuickChoiceRow::NavSounds => {
-                const ALL: [NavSounds; 3] = [NavSounds::Off, NavSounds::Soft, NavSounds::Classic];
-                if let Some(&next) = ALL.get(ix) {
+                if let Some(&next) = NAV_SOUNDS_ALL.get(ix) {
                     self.update_app_settings(move |app| app.big_picture.sounds = next, cx);
                 }
             }
             QuickChoiceRow::StartupIntro => {
-                const ALL: [StartupIntroMode; 4] = [
-                    StartupIntroMode::VoiceAndChime,
-                    StartupIntroMode::ChimeOnly,
-                    StartupIntroMode::VisualOnly,
-                    StartupIntroMode::Off,
-                ];
-                if let Some(&next) = ALL.get(ix) {
+                if let Some(&next) = STARTUP_INTRO_ALL.get(ix) {
                     self.update_app_settings(move |app| app.big_picture.startup_intro = next, cx);
                 }
             }
             QuickChoiceRow::GlyphStyle => {
-                const ALL: [GlyphStyle; 4] = [
-                    GlyphStyle::Auto,
-                    GlyphStyle::Xbox,
-                    GlyphStyle::PlayStation,
-                    GlyphStyle::Nintendo,
-                ];
-                if let Some(&next) = ALL.get(ix) {
+                if let Some(&next) = GLYPH_STYLE_ALL.get(ix) {
                     self.update_app_settings(move |app| app.controller.glyphs = next, cx);
                 }
             }
             QuickChoiceRow::ConfirmButton => {
-                const ALL: [ConfirmButton; 3] = [
-                    ConfirmButton::Auto,
-                    ConfirmButton::South,
-                    ConfirmButton::East,
-                ];
-                if let Some(&next) = ALL.get(ix) {
+                if let Some(&next) = CONFIRM_BUTTON_ALL.get(ix) {
                     self.update_app_settings(move |app| app.controller.confirm_button = next, cx);
                 }
             }
@@ -473,14 +459,7 @@ impl BigPictureView {
             return Vec::new();
         };
         let cur_ix = self.install_choice_initial_index(row);
-        let simple = |ix: usize, label: SharedString| PickerOption {
-            label,
-            subtitle: None,
-            badge: None,
-            dot: None,
-            selected: ix == cur_ix,
-            locked: false,
-        };
+        let simple = |ix: usize, label: SharedString| simple_option(label, ix == cur_ix);
         match row {
             InstallChoiceRow::Platform => sheet
                 .platforms

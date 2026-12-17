@@ -3,12 +3,12 @@
 use gpui_kit::Context;
 use irori_core::{HudOrientation, HudPreset};
 
+use super::super::descriptors::{find_percent_slider, find_str_choice};
 use super::super::{
-    AFMF_MIN_FPS, AFMF_MODES, AFMF_SEARCH, GAMESCOPE_RESOLUTIONS, GAMESCOPE_SCALERS,
-    GAMESCOPE_WINDOWS, MAKO_SCALERS, MAKO_TARGET_FPS, OPTI_DX11_UPSCALERS, OPTI_DX12_UPSCALERS,
-    OPTI_FG_INPUTS, OPTI_FG_OUTPUTS, OPTI_LOW_LATENCY, OPTI_PROXY_DLLS, OPTI_SPOOF_STATES,
-    OptiFsr4Mode, STUDIO_HUD_POSITIONS, STUDIO_HUD_PRESETS, active_frame_gen_method,
-    apply_frame_gen_method, apply_opti_fsr4, visible_frame_gen_methods,
+    AFMF_MIN_FPS, GAMESCOPE_RESOLUTIONS, GAMESCOPE_SCALERS, LSFG_MULTIPLIERS, MAKO_TARGET_FPS,
+    OPTI_LATENCY_FLEX_SLOTS, OPTI_SPOOF_STATES, OptiFsr4Mode, STUDIO_HUD_POSITIONS,
+    STUDIO_HUD_PRESETS, active_frame_gen_method, apply_frame_gen_method, apply_opti_fsr4,
+    fps_cap_options, visible_frame_gen_methods,
 };
 use crate::quick_access::BG_FPS_CAPS;
 use crate::view::BigPictureView;
@@ -26,23 +26,13 @@ impl BigPictureView {
     ) {
         let (min, max) = row.bounds();
         let clamped = pct.clamp(min, max);
+        if let Some(spec) = find_percent_slider(row) {
+            let v = clamped as u8;
+            let set = spec.set;
+            self.mutate_game_perf(true, spec.sync_vkbasalt, move |g| set(g, v), cx);
+            return;
+        }
         match row {
-            PerfSliderRow::VkCas => {
-                let v = clamped as u8;
-                self.mutate_game_perf(true, true, move |g| g.vkbasalt.cas = v, cx);
-            }
-            PerfSliderRow::VkFxaa => {
-                let v = clamped as u8;
-                self.mutate_game_perf(true, true, move |g| g.vkbasalt.fxaa = v, cx);
-            }
-            PerfSliderRow::VkSmaa => {
-                let v = clamped as u8;
-                self.mutate_game_perf(true, true, move |g| g.vkbasalt.smaa = v, cx);
-            }
-            PerfSliderRow::VkDls => {
-                let v = clamped as u8;
-                self.mutate_game_perf(true, true, move |g| g.vkbasalt.dls = v, cx);
-            }
             PerfSliderRow::FontScale => {
                 let scale = (clamped as f32) / 100.0;
                 self.mutate_hud_profile(false, None, move |p| p.font_scale = scale, false, cx);
@@ -56,14 +46,6 @@ impl BigPictureView {
                     false,
                     cx,
                 );
-            }
-            PerfSliderRow::LsfgFlowScale => {
-                let v = clamped as u8;
-                self.mutate_game_perf(true, false, move |g| g.lsfg.flow_scale = v, cx);
-            }
-            PerfSliderRow::MakoScalingSharpness => {
-                let v = clamped as u8;
-                self.mutate_game_perf(true, false, move |g| g.lsfg.scaling_sharpness = v, cx);
             }
             PerfSliderRow::MediaVolume => {
                 let cur = irori_ui::models(cx)
@@ -81,6 +63,12 @@ impl BigPictureView {
                         .detach();
                 }
             }
+            PerfSliderRow::VkCas
+            | PerfSliderRow::VkFxaa
+            | PerfSliderRow::VkSmaa
+            | PerfSliderRow::VkDls
+            | PerfSliderRow::LsfgFlowScale
+            | PerfSliderRow::MakoScalingSharpness => {}
         }
     }
 
@@ -91,10 +79,22 @@ impl BigPictureView {
         ix: usize,
         cx: &mut Context<Self>,
     ) {
+        if let Some(spec) = find_str_choice(row) {
+            if let Some(&val) = spec.options.get(ix) {
+                let set = spec.set;
+                if spec.sync_opti {
+                    self.mutate_optiscaler_game(move |g| set(g, val), cx);
+                } else {
+                    self.mutate_game_perf(true, false, move |g| set(g, val), cx);
+                }
+            }
+            return;
+        }
+
         match row {
             PerfChoiceRow::FpsLimit => {
                 let cur = self.perf_snapshot(cx).hud_profile.fps_limit;
-                if let Some(&cap) = super::super::fps_cap_options(cur).get(ix) {
+                if let Some(&cap) = fps_cap_options(cur).get(ix) {
                     self.set_unified_fps_limit(cap, cx);
                 }
             }
@@ -165,43 +165,13 @@ impl BigPictureView {
                 }
             }
             PerfChoiceRow::LsfgMultiplier => {
-                if let Some(&mult) = [2u8, 3, 4].get(ix) {
+                if let Some(&mult) = LSFG_MULTIPLIERS.get(ix) {
                     self.mutate_game_perf(true, false, move |g| g.lsfg.multiplier = mult, cx);
                 }
             }
             PerfChoiceRow::MakoTargetFps => {
                 if let Some(&fps) = MAKO_TARGET_FPS.get(ix) {
                     self.mutate_game_perf(true, false, move |g| g.lsfg.target_fps = fps, cx);
-                }
-            }
-            PerfChoiceRow::MakoScalingMethod => {
-                if let Some(&method) = MAKO_SCALERS.get(ix) {
-                    self.mutate_game_perf(
-                        true,
-                        false,
-                        move |g| g.lsfg.scaling_method = method.into(),
-                        cx,
-                    );
-                }
-            }
-            PerfChoiceRow::AfmfMode => {
-                if let Some(&mode) = AFMF_MODES.get(ix) {
-                    self.mutate_game_perf(
-                        true,
-                        false,
-                        move |g| g.afmf.performance_mode = mode.into(),
-                        cx,
-                    );
-                }
-            }
-            PerfChoiceRow::AfmfSearch => {
-                if let Some(&search) = AFMF_SEARCH.get(ix) {
-                    self.mutate_game_perf(
-                        true,
-                        false,
-                        move |g| g.afmf.search_mode = search.into(),
-                        cx,
-                    );
                 }
             }
             PerfChoiceRow::AfmfMinFps => {
@@ -239,37 +209,6 @@ impl BigPictureView {
                     );
                 }
             }
-            PerfChoiceRow::GamescopeWindow => {
-                if let Some(&win) = GAMESCOPE_WINDOWS.get(ix) {
-                    self.mutate_game_perf(
-                        true,
-                        false,
-                        move |g| g.gamescope.window_type = win.into(),
-                        cx,
-                    );
-                }
-            }
-            PerfChoiceRow::OptiProxyDll => {
-                if let Some(&val) = OPTI_PROXY_DLLS.get(ix) {
-                    self.mutate_optiscaler_game(move |g| g.optiscaler.proxy_dll = val.into(), cx);
-                }
-            }
-            PerfChoiceRow::OptiDx12Upscaler => {
-                if let Some(&val) = OPTI_DX12_UPSCALERS.get(ix) {
-                    self.mutate_optiscaler_game(
-                        move |g| g.optiscaler.dx12_upscaler = val.into(),
-                        cx,
-                    );
-                }
-            }
-            PerfChoiceRow::OptiDx11Upscaler => {
-                if let Some(&val) = OPTI_DX11_UPSCALERS.get(ix) {
-                    self.mutate_optiscaler_game(
-                        move |g| g.optiscaler.dx11_upscaler = val.into(),
-                        cx,
-                    );
-                }
-            }
             PerfChoiceRow::OptiFsr4Mode => {
                 if let Some(&mode) = OptiFsr4Mode::ALL.get(ix) {
                     self.mutate_optiscaler_game(
@@ -293,18 +232,8 @@ impl BigPictureView {
                     self.mutate_optiscaler_game(move |g| g.optiscaler.force_reflex = val, cx);
                 }
             }
-            PerfChoiceRow::OptiLowLatency => {
-                if let Some(&val) = OPTI_LOW_LATENCY.get(ix) {
-                    let stored = if val == "auto" { "" } else { val };
-                    self.mutate_optiscaler_game(
-                        move |g| g.optiscaler.low_latency_output = stored.into(),
-                        cx,
-                    );
-                }
-            }
             PerfChoiceRow::OptiLatencyFlex => {
-                const SLOTS: [(bool, u8); 3] = [(false, 0), (true, 0), (true, 1)];
-                if let Some(&(en, mode)) = SLOTS.get(ix) {
+                if let Some(&(en, mode)) = OPTI_LATENCY_FLEX_SLOTS.get(ix) {
                     self.mutate_optiscaler_game(
                         move |g| {
                             g.optiscaler.force_latency_flex = en;
@@ -327,16 +256,6 @@ impl BigPictureView {
                     );
                 }
             }
-            PerfChoiceRow::OptiFgInput => {
-                if let Some(&val) = OPTI_FG_INPUTS.get(ix) {
-                    self.mutate_optiscaler_game(move |g| g.optiscaler.fg_input = val.into(), cx);
-                }
-            }
-            PerfChoiceRow::OptiFgOutput => {
-                if let Some(&val) = OPTI_FG_OUTPUTS.get(ix) {
-                    self.mutate_optiscaler_game(move |g| g.optiscaler.fg_output = val.into(), cx);
-                }
-            }
             PerfChoiceRow::BgFpsCap => {
                 if let Some(&cap) = BG_FPS_CAPS.get(ix) {
                     self.update_app_settings(
@@ -345,6 +264,16 @@ impl BigPictureView {
                     );
                 }
             }
+            PerfChoiceRow::MakoScalingMethod
+            | PerfChoiceRow::AfmfMode
+            | PerfChoiceRow::AfmfSearch
+            | PerfChoiceRow::GamescopeWindow
+            | PerfChoiceRow::OptiProxyDll
+            | PerfChoiceRow::OptiDx12Upscaler
+            | PerfChoiceRow::OptiDx11Upscaler
+            | PerfChoiceRow::OptiLowLatency
+            | PerfChoiceRow::OptiFgInput
+            | PerfChoiceRow::OptiFgOutput => {}
         }
     }
 }

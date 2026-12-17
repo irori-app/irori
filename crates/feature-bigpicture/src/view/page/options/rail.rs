@@ -576,7 +576,7 @@ impl BigPictureView {
                     chips.push(SharedString::new_static("FSR 4"));
                 }
                 if fg_method != FrameGenMethod::Off {
-                    chips.push(fg_method.label());
+                    chips.push(crate::view::perf_studio::frame_gen_method_label(fg_method));
                 }
                 if optifg_active {
                     chips.push(SharedString::new_static("OptiFG"));

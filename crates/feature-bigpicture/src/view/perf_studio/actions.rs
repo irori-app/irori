@@ -6,12 +6,13 @@ mod mutate;
 
 use gpui_kit::{App, Context, Window};
 use irori_core::{
-    AfmfSettings, GameHudMode, GameId, GlobalHudMode, LsfgSettings, MangoHudProfile,
-    OptiscalerDefaults, VkBasaltSettings,
+    AfmfSettings, GameHudMode, GameId, LsfgSettings, MangoHudProfile, OptiscalerDefaults,
+    VkBasaltSettings,
 };
 use irori_services::vkbasalt::SHADER_PACKS;
 use irori_ui::i18n::t;
 use irori_ui::models;
+pub(crate) use irori_ui::perf::PerfSnapshot;
 
 use super::{
     PerfRow, PerfScope, PerfStudioState, PerfTab, frame_gen_rows, has_gamescope_bin,
@@ -19,26 +20,6 @@ use super::{
 };
 use crate::gamepad::GamepadInput;
 use crate::view::{BigPictureView, OptionsTab, Overlay};
-
-/// Effective read-only snapshot of all settings rendered by the Studio.
-pub(crate) struct PerfSnapshot {
-    pub(crate) hud_enabled: bool,
-    pub(crate) hud_profile: MangoHudProfile,
-    pub(crate) lsfg: LsfgSettings,
-    pub(crate) afmf: AfmfSettings,
-    pub(crate) vkbasalt: VkBasaltSettings,
-    pub(crate) gamescope: irori_core::GamescopeSettings,
-    pub(crate) optiscaler: OptiscalerDefaults,
-    pub(crate) fsr4_upgrade: bool,
-    pub(crate) fsr4_rdna3_upgrade: bool,
-    pub(crate) xess_upgrade: bool,
-    pub(crate) amd_anti_lag: bool,
-    pub(crate) mesa_glthread: bool,
-    pub(crate) game_mode: bool,
-    pub(crate) bg_mute: bool,
-    pub(crate) bg_fps_cap: u32,
-    pub(crate) bg_pause_playtime: bool,
-}
 
 impl BigPictureView {
     /// Open the 10-foot Performance Studio modal on `tab`.
@@ -134,84 +115,9 @@ impl BigPictureView {
 
     /// Snapshot effective settings for the Studio's active scope (`Global` or `Game`).
     pub(crate) fn perf_snapshot(&self, cx: &App) -> PerfSnapshot {
-        let app = &models(cx).settings.read(cx).app;
-        let scoped_game = self
-            .perf_studio
-            .as_ref()
-            .and_then(|st| st.scope.game_id().and(st.game_settings.as_ref()));
-        match scoped_game {
-            Some(gs) => {
-                let (hud_enabled, mut hud_profile) = match gs.game_hud.mode {
-                    GameHudMode::Disabled => (
-                        false,
-                        gs.game_hud.custom_mangohud.clone().unwrap_or_default(),
-                    ),
-                    GameHudMode::InheritGlobal => (
-                        app.hud.mode == GlobalHudMode::IroriProfile,
-                        app.hud.mangohud.clone(),
-                    ),
-                    GameHudMode::Custom => (
-                        true,
-                        gs.game_hud
-                            .custom_mangohud
-                            .clone()
-                            .unwrap_or_else(|| app.hud.mangohud.clone()),
-                    ),
-                };
-                app.hud.hydrate_profile(&mut hud_profile);
-                // Unified FPS cap parity: honor Desktop's `enable_dxvk_fps_limit` + `dxvk_fps_cap`
-                // so Big Picture always inherits and displays the exact same frame rate limit.
-                if gs.enable_dxvk_fps_limit
-                    && let Some(cap) = gs
-                        .dxvk_fps_cap
-                        .trim()
-                        .parse::<u32>()
-                        .ok()
-                        .filter(|&n| n > 0)
-                {
-                    hud_profile.fps_limit = Some(cap);
-                }
-                PerfSnapshot {
-                    hud_enabled,
-                    hud_profile,
-                    lsfg: gs.lsfg.clone(),
-                    afmf: gs.afmf.clone(),
-                    vkbasalt: gs.vkbasalt.clone(),
-                    gamescope: gs.gamescope.clone(),
-                    optiscaler: gs.optiscaler.clone(),
-                    fsr4_upgrade: gs.fsr4_upgrade,
-                    fsr4_rdna3_upgrade: gs.fsr4_rdna3_upgrade,
-                    xess_upgrade: gs.xess_upgrade,
-                    amd_anti_lag: gs.amd_anti_lag,
-                    mesa_glthread: gs.mesa_glthread,
-                    game_mode: gs.use_game_mode,
-                    bg_mute: app.big_picture.mute_background_game,
-                    bg_fps_cap: app.big_picture.background_fps_cap,
-                    bg_pause_playtime: app.big_picture.pause_playtime_when_minimized,
-                }
-            }
-            None => {
-                let mut hud_profile = app.hud.mangohud.clone();
-                app.hud.hydrate_profile(&mut hud_profile);
-                PerfSnapshot {
-                    hud_enabled: app.hud.mode == GlobalHudMode::IroriProfile,
-                    hud_profile,
-                    lsfg: app.game.lsfg.clone(),
-                    afmf: app.game.afmf.clone(),
-                    vkbasalt: app.game.vkbasalt.clone(),
-                    gamescope: app.game.gamescope.clone(),
-                    optiscaler: app.game.optiscaler.clone(),
-                    fsr4_upgrade: app.game.fsr4_upgrade,
-                    fsr4_rdna3_upgrade: app.game.fsr4_rdna3_upgrade,
-                    xess_upgrade: app.game.xess_upgrade,
-                    amd_anti_lag: app.game.amd_anti_lag,
-                    mesa_glthread: app.game.mesa_glthread,
-                    game_mode: app.game.use_game_mode,
-                    bg_mute: app.big_picture.mute_background_game,
-                    bg_fps_cap: app.big_picture.background_fps_cap,
-                    bg_pause_playtime: app.big_picture.pause_playtime_when_minimized,
-                }
-            }
+        match self.perf_studio.as_ref() {
+            Some(st) => PerfSnapshot::read(&st.scope, st.game_settings.as_ref(), cx),
+            None => PerfSnapshot::read(&PerfScope::Global, None, cx),
         }
     }
 

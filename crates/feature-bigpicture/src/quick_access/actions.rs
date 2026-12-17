@@ -456,21 +456,4 @@ impl BigPictureView {
         .detach();
         cx.notify();
     }
-
-    pub(crate) fn update_app_settings_and_sync_hud(
-        &self,
-        mutate: impl FnOnce(&mut irori_core::AppSettings) + Send + 'static,
-        fps_limit_update: Option<Option<u32>>,
-        no_display_update: Option<bool>,
-        cx: &mut Context<Self>,
-    ) {
-        let b = irori_ui::backend(cx);
-        irori_ui::run(cx, async move {
-            b.settings.update_app(mutate);
-            b.schedule_global_mangohud_live(fps_limit_update, no_display_update);
-            Ok::<_, anyhow::Error>(())
-        })
-        .detach();
-        cx.notify();
-    }
 }

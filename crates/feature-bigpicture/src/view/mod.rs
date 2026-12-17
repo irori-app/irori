@@ -49,6 +49,7 @@ mod power_menu;
 mod sound;
 mod spotlight;
 mod system;
+pub(crate) mod tab_rail;
 mod tile;
 mod uninstall_sheet;
 mod wall;

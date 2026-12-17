@@ -68,6 +68,178 @@ fn render_switch(on: bool, c: Colors) -> AnyElement {
         .into_any_element()
 }
 
+fn render_ludusavi_banner(c: Colors) -> AnyElement {
+    h_flex()
+        .w_full()
+        .flex_shrink_0()
+        .p_3p5()
+        .gap_3()
+        .items_center()
+        .rounded(rems(0.85))
+        .bg(c.danger.opacity(0.12))
+        .border_1()
+        .border_color(c.danger.opacity(0.38))
+        .child(
+            Icon::new(IconName::TriangleAlert)
+                .flex_shrink_0()
+                .text_color(c.danger),
+        )
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_0p5()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_bold()
+                        .text_color(c.foreground)
+                        .child(t("bigpicture.options.ludusavi_missing_title")),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(c.muted_foreground)
+                        .child(t("bigpicture.options.ludusavi_missing_desc")),
+                ),
+        )
+        .into_any_element()
+}
+
+fn render_option_control(
+    control: ControlDisplay,
+    focused: bool,
+    is_dark: bool,
+    c: Colors,
+) -> AnyElement {
+    match control {
+        ControlDisplay::Switch(on) => render_switch(on, c),
+        ControlDisplay::DisabledSwitch { on, reason } => h_flex()
+            .items_center()
+            .gap_2()
+            .child(div().text_xs().text_color(c.muted_foreground).child(reason))
+            .child(div().opacity(0.45).child(render_switch(on, c)))
+            .into_any_element(),
+        ControlDisplay::ModalLink(badge_text) => h_flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .px_2p5()
+                    .py_1()
+                    .rounded_full()
+                    .bg(c.primary.opacity(0.14))
+                    .border_1()
+                    .border_color(c.primary.opacity(if focused { 0.55 } else { 0.30 }))
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(c.primary)
+                    .child(badge_text),
+            )
+            .child(
+                Icon::new(IconName::ChevronRight)
+                    .small()
+                    .flex_shrink_0()
+                    .text_color(if focused {
+                        c.primary
+                    } else {
+                        c.muted_foreground
+                    }),
+            )
+            .into_any_element(),
+        ControlDisplay::Picker { label: val, fill } => h_flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_2()
+            .when_some(fill, |d, pct| {
+                let frac = pct.clamp(0.0, 1.0);
+                d.child(
+                    div()
+                        .w(rems(5.2))
+                        .h(px(6.0))
+                        .rounded_full()
+                        .bg(c.foreground.opacity(if is_dark { 0.14 } else { 0.12 }))
+                        .child(
+                            div()
+                                .w(rems(5.2 * frac))
+                                .h_full()
+                                .rounded_full()
+                                .bg(c.primary),
+                        ),
+                )
+            })
+            .child(
+                h_flex()
+                    .px_3()
+                    .py_1()
+                    .gap_1p5()
+                    .items_center()
+                    .rounded(rems(0.55))
+                    .bg(c.foreground.opacity(0.10))
+                    .border_1()
+                    .border_color(if focused {
+                        c.primary.opacity(0.55)
+                    } else {
+                        c.foreground.opacity(0.14)
+                    })
+                    .text_sm()
+                    .font_semibold()
+                    .text_color(c.foreground)
+                    .child(val)
+                    .child(
+                        Icon::new(IconName::ChevronDown)
+                            .xsmall()
+                            .text_color(c.muted_foreground),
+                    ),
+            )
+            .into_any_element(),
+        ControlDisplay::Action {
+            danger,
+            busy,
+            badge,
+        } => {
+            if busy {
+                Spinner::new().into_any_element()
+            } else if let Some((badge_label, installed)) = badge {
+                let (tone, icon) = if installed {
+                    (c.green, IconName::Check)
+                } else {
+                    (c.primary, IconName::Download)
+                };
+                h_flex()
+                    .flex_shrink_0()
+                    .px_3()
+                    .py_1()
+                    .gap_1p5()
+                    .items_center()
+                    .rounded_full()
+                    .border_1()
+                    .bg(tone.opacity(if installed { 0.16 } else { 0.18 }))
+                    .border_color(tone.opacity(if installed { 0.45 } else { 0.50 }))
+                    .text_xs()
+                    .font_bold()
+                    .text_color(tone)
+                    .child(Icon::new(icon).xsmall().text_color(tone))
+                    .child(badge_label)
+                    .into_any_element()
+            } else {
+                Icon::new(IconName::ChevronRight)
+                    .small()
+                    .flex_shrink_0()
+                    .text_color(if danger {
+                        c.danger
+                    } else if focused {
+                        c.primary
+                    } else {
+                        c.muted_foreground
+                    })
+                    .into_any_element()
+            }
+        }
+    }
+}
+
 impl BigPictureView {
     pub(crate) fn render_options_view(
         &self,
@@ -124,47 +296,10 @@ impl BigPictureView {
 
         // Keep exactly 1 direct child per `OptionItem` so `page.opt_scroll.scroll_to_item(page.opt_ix)`
         // always maps 1:1 to every navigable row, even with section headings or banners above it.
-        let ludusavi_banner: Option<AnyElement> =
-            (active_tab == OptionsTab::Saves && ludusavi_missing).then(|| {
-                h_flex()
-                    .w_full()
-                    .flex_shrink_0()
-                    .p_3p5()
-                    .gap_3()
-                    .items_center()
-                    .rounded(rems(0.85))
-                    .bg(c.danger.opacity(0.12))
-                    .border_1()
-                    .border_color(c.danger.opacity(0.38))
-                    .child(
-                        Icon::new(IconName::TriangleAlert)
-                            .flex_shrink_0()
-                            .text_color(c.danger),
-                    )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_0p5()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_bold()
-                                    .text_color(c.foreground)
-                                    .child(t("bigpicture.options.ludusavi_missing_title")),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(c.muted_foreground)
-                                    .child(t("bigpicture.options.ludusavi_missing_desc")),
-                            ),
-                    )
-                    .into_any_element()
-            });
-
+        let mut pending_banner: Option<AnyElement> = (active_tab == OptionsTab::Saves
+            && ludusavi_missing)
+            .then(|| render_ludusavi_banner(c));
         let mut list_children: Vec<AnyElement> = Vec::with_capacity(items.len());
-        let mut pending_banner = ludusavi_banner;
         let item_count = items.len();
 
         for (ix, item) in items.iter().enumerate() {
@@ -185,147 +320,7 @@ impl BigPictureView {
             let is_danger = matches!(rv.control, ControlDisplay::Action { danger: true, .. });
             let click_item = item.clone();
             let click_game = game.clone();
-
-            let right_control: AnyElement = match rv.control {
-                ControlDisplay::Switch(on) => render_switch(on, c),
-                ControlDisplay::DisabledSwitch { on, reason } => h_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(div().text_xs().text_color(c.muted_foreground).child(reason))
-                    .child(div().opacity(0.45).child(render_switch(on, c)))
-                    .into_any_element(),
-                ControlDisplay::ModalLink(badge_text) => h_flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .px_2p5()
-                            .py_1()
-                            .rounded_full()
-                            .bg(c.primary.opacity(0.14))
-                            .border_1()
-                            .border_color(if focused {
-                                c.primary.opacity(0.55)
-                            } else {
-                                c.primary.opacity(0.30)
-                            })
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(c.primary)
-                            .child(badge_text),
-                    )
-                    .child(
-                        Icon::new(IconName::ChevronRight)
-                            .small()
-                            .flex_shrink_0()
-                            .text_color(if focused {
-                                c.primary
-                            } else {
-                                c.muted_foreground
-                            }),
-                    )
-                    .into_any_element(),
-                ControlDisplay::Picker { label: val, fill } => h_flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .gap_2()
-                    .when_some(fill, |d, pct| {
-                        let frac = pct.clamp(0.0, 1.0);
-                        d.child(
-                            div()
-                                .w(rems(5.2))
-                                .h(px(6.0))
-                                .rounded_full()
-                                .bg(c.foreground.opacity(if is_dark { 0.14 } else { 0.12 }))
-                                .child(
-                                    div()
-                                        .w(rems(5.2 * frac))
-                                        .h_full()
-                                        .rounded_full()
-                                        .bg(c.primary),
-                                ),
-                        )
-                    })
-                    .child(
-                        h_flex()
-                            .px_3()
-                            .py_1()
-                            .gap_1p5()
-                            .items_center()
-                            .rounded(rems(0.55))
-                            .bg(c.foreground.opacity(0.10))
-                            .border_1()
-                            .border_color(if focused {
-                                c.primary.opacity(0.55)
-                            } else {
-                                c.foreground.opacity(0.14)
-                            })
-                            .text_sm()
-                            .font_semibold()
-                            .text_color(c.foreground)
-                            .child(val)
-                            .child(
-                                Icon::new(IconName::ChevronDown)
-                                    .xsmall()
-                                    .text_color(c.muted_foreground),
-                            ),
-                    )
-                    .into_any_element(),
-                ControlDisplay::Action {
-                    danger,
-                    busy,
-                    badge,
-                } => {
-                    if busy {
-                        Spinner::new().into_any_element()
-                    } else if let Some((badge_label, installed)) = badge {
-                        h_flex()
-                            .flex_shrink_0()
-                            .px_3()
-                            .py_1()
-                            .gap_1p5()
-                            .items_center()
-                            .rounded_full()
-                            .border_1()
-                            .text_xs()
-                            .font_bold()
-                            .map(|d| {
-                                if installed {
-                                    d.bg(c.green.opacity(0.16))
-                                        .border_color(c.green.opacity(0.45))
-                                        .text_color(c.green)
-                                        .child(
-                                            Icon::new(IconName::Check).xsmall().text_color(c.green),
-                                        )
-                                } else {
-                                    d.bg(c.primary.opacity(0.18))
-                                        .border_color(c.primary.opacity(0.50))
-                                        .text_color(c.primary)
-                                        .child(
-                                            Icon::new(IconName::Download)
-                                                .xsmall()
-                                                .text_color(c.primary),
-                                        )
-                                }
-                            })
-                            .child(badge_label)
-                            .into_any_element()
-                    } else {
-                        Icon::new(IconName::ChevronRight)
-                            .small()
-                            .flex_shrink_0()
-                            .text_color(if danger {
-                                c.danger
-                            } else if focused {
-                                c.primary
-                            } else {
-                                c.muted_foreground
-                            })
-                            .into_any_element()
-                    }
-                }
-            };
+            let right_control = render_option_control(rv.control, focused, is_dark, c);
 
             let row_el = h_flex()
                 .id(("bp-opt-row", ix))

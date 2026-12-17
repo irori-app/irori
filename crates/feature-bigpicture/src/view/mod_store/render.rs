@@ -20,6 +20,7 @@ use crate::osk::OskState;
 use crate::text::store_name;
 use crate::theme::CoverShape;
 use crate::view::glyphs::{active_kind, glyph};
+use crate::view::tab_rail::{TabRailItem, bp_toolbar_chip, render_tab_rail};
 use crate::view::{BigPictureView, Colors};
 
 impl BigPictureView {
@@ -123,33 +124,22 @@ impl BigPictureView {
                     .items_center()
                     .gap_2p5()
                     .when(m.compact, |d| {
-                        d.child(
-                            h_flex()
-                                .id("bp-mods-change-game-btn")
-                                .role(Role::Button)
-                                .h(rems(2.1))
-                                .px_2p5()
-                                .gap_1()
-                                .items_center()
-                                .rounded(rems(0.55))
-                                .bg(c.foreground.opacity(0.08))
-                                .border_1()
-                                .border_color(c.border)
-                                .cursor_pointer()
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(c.foreground)
-                                .child(Icon::new(IconName::ArrowLeft).xsmall())
-                                .child(t("bigpicture.mods.change_game"))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    if let Some(ms) = &mut this.mod_store {
-                                        ms.focus = ModStoreFocus::Games;
-                                    }
-                                    this.emit_cue(Cue::Back, cx);
-                                    this.focus.focus(window, cx);
-                                    cx.notify();
-                                })),
-                        )
+                        d.child(bp_toolbar_chip(
+                            "bp-mods-change-game-btn",
+                            IconName::ArrowLeft,
+                            t("bigpicture.mods.change_game"),
+                            false,
+                            None,
+                            c,
+                            Box::new(cx.listener(|this, _, window, cx| {
+                                if let Some(ms) = &mut this.mod_store {
+                                    ms.focus = ModStoreFocus::Games;
+                                }
+                                this.emit_cue(Cue::Back, cx);
+                                this.focus.focus(window, cx);
+                                cx.notify();
+                            })),
+                        ))
                     })
                     .when_some(game_cover, |d, img| {
                         d.child(
@@ -202,158 +192,76 @@ impl BigPictureView {
                     .gap_2()
                     .items_center()
                     .when(ms.tab != ModSourceTab::Installed, |d| {
-                        d.child(
-                            h_flex()
-                                .id("bp-mods-sort-btn")
-                                .role(Role::Button)
-                                .h(rems(2.1))
-                                .px_2p5()
-                                .gap_1p5()
-                                .items_center()
-                                .rounded(rems(0.6))
-                                .bg(c.foreground.opacity(0.07))
-                                .border_1()
-                                .border_color(c.foreground.opacity(0.10))
-                                .cursor_pointer()
-                                .hover(|s| s.bg(c.foreground.opacity(0.12)))
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(c.foreground)
-                                .child(Icon::new(IconName::ArrowDownUp).xsmall())
-                                .child(sort_label(ms.sort))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.cycle_mod_store_sort(cx);
-                                    this.focus.focus(window, cx);
-                                })),
-                        )
-                    })
-                    .child(
-                        h_flex()
-                            .id("bp-mods-search-btn")
-                            .role(Role::Button)
-                            .h(rems(2.1))
-                            .px_2p5()
-                            .gap_1p5()
-                            .items_center()
-                            .rounded(rems(0.6))
-                            .bg(if ms.query.is_empty() {
-                                c.foreground.opacity(0.07)
-                            } else {
-                                c.primary.opacity(0.22)
-                            })
-                            .border_1()
-                            .border_color(if ms.query.is_empty() {
-                                c.foreground.opacity(0.10)
-                            } else {
-                                c.primary.opacity(0.65)
-                            })
-                            .cursor_pointer()
-                            .hover(|s| s.bg(c.foreground.opacity(0.12)))
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(c.foreground)
-                            .when(mods_focused, |d| {
-                                d.child(glyph(GamepadInput::Search, kind, c, cx))
-                            })
-                            .child(Icon::new(IconName::Search).xsmall())
-                            .child(if ms.query.is_empty() {
-                                t("bigpicture.hint.search")
-                            } else {
-                                SharedString::from(format!("\"{}\"", ms.query))
-                            })
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                if let Some(ms) = &mut this.mod_store {
-                                    ms.focus = ModStoreFocus::Mods;
-                                    ms.osk_for_games = false;
-                                    ms.osk = Some(OskState::default());
-                                }
-                                this.emit_cue(Cue::KeyboardOpen, cx);
+                        d.child(bp_toolbar_chip(
+                            "bp-mods-sort-btn",
+                            IconName::ArrowDownUp,
+                            sort_label(ms.sort),
+                            false,
+                            None,
+                            c,
+                            Box::new(cx.listener(|this, _, window, cx| {
+                                this.cycle_mod_store_sort(cx);
                                 this.focus.focus(window, cx);
-                                cx.notify();
                             })),
-                    )
+                        ))
+                    })
+                    .child(bp_toolbar_chip(
+                        "bp-mods-search-btn",
+                        IconName::Search,
+                        if ms.query.is_empty() {
+                            t("bigpicture.hint.search")
+                        } else {
+                            SharedString::from(format!("\"{}\"", ms.query))
+                        },
+                        !ms.query.is_empty(),
+                        mods_focused.then(|| glyph(GamepadInput::Search, kind, c, cx)),
+                        c,
+                        Box::new(cx.listener(|this, _, window, cx| {
+                            if let Some(ms) = &mut this.mod_store {
+                                ms.focus = ModStoreFocus::Mods;
+                                ms.osk_for_games = false;
+                                ms.osk = Some(OskState::default());
+                            }
+                            this.emit_cue(Cue::KeyboardOpen, cx);
+                            this.focus.focus(window, cx);
+                            cx.notify();
+                        })),
+                    ))
                     .when(ms.loading, |d| d.child(Spinner::new())),
             );
 
         let tabs = ModSourceTab::visible_for_game(is_steam);
-        let tab_rail = h_flex()
-            .id("bp-mods-tabs")
-            .role(Role::TabList)
-            .w_full()
-            .p_1()
-            .gap_1()
-            .items_center()
-            .rounded(rems(0.75))
-            .bg(c.foreground.opacity(if is_dark { 0.055 } else { 0.045 }))
-            .border_1()
-            .border_color(c.foreground.opacity(0.08))
-            .child(
-                div()
-                    .px_1()
-                    .flex_shrink_0()
-                    .child(glyph(GamepadInput::PrevPage, kind, c, cx)),
-            )
-            .children(tabs.iter().copied().map(|tab| {
-                let active = ms.tab == tab;
-                let badge = (tab == ModSourceTab::Installed && installed_count > 0)
-                    .then_some(installed_count);
-                h_flex()
-                    .id(SharedString::from(format!("bp-mod-tab-{tab:?}")))
-                    .role(Role::Tab)
-                    .aria_selected(active)
-                    .flex_1()
-                    .w_0()
-                    .h(rems(2.05))
-                    .px_2()
-                    .gap_1p5()
-                    .justify_center()
-                    .items_center()
-                    .rounded(rems(0.55))
-                    .border_1()
-                    .cursor_pointer()
-                    .text_sm()
-                    .map(|d| {
-                        if active {
-                            d.bg(c.primary.opacity(if is_dark { 0.24 } else { 0.18 }))
-                                .border_color(c.primary.opacity(0.65))
-                                .font_semibold()
-                                .text_color(c.foreground)
-                        } else {
-                            d.border_color(gpui_kit::transparent_black())
-                                .text_color(c.muted_foreground)
-                                .hover(|s| s.bg(c.foreground.opacity(0.08)))
-                        }
-                    })
-                    .child(div().min_w_0().truncate().child(tab.label()))
-                    .when_some(badge, |d, count| {
-                        d.child(
-                            div()
-                                .px_1p5()
-                                .rounded(rems(0.4))
-                                .bg(c.primary.opacity(0.24))
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(c.foreground)
-                                .child(count.to_string()),
-                        )
-                    })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if let Some(ms) = &mut this.mod_store {
-                            ms.tab = tab;
-                            ms.focus = ModStoreFocus::Mods;
-                        }
-                        this.emit_cue(Cue::Tab, cx);
-                        this.reload_mod_store(cx);
-                        this.focus.focus(window, cx);
-                        cx.notify();
-                    }))
-            }))
-            .child(
-                div()
-                    .px_1()
-                    .flex_shrink_0()
-                    .child(glyph(GamepadInput::NextPage, kind, c, cx)),
-            );
+        let tab_items: Vec<TabRailItem> = tabs
+            .iter()
+            .copied()
+            .map(|tab| TabRailItem {
+                id: SharedString::from(format!("bp-mod-tab-{tab:?}")),
+                label: tab.label(),
+                icon: None,
+                badge: (tab == ModSourceTab::Installed && installed_count > 0)
+                    .then(|| SharedString::from(installed_count.to_string())),
+                active: ms.tab == tab,
+                on_click: Box::new(cx.listener(move |this, _, window, cx| {
+                    if let Some(ms) = &mut this.mod_store {
+                        ms.tab = tab;
+                        ms.focus = ModStoreFocus::Mods;
+                    }
+                    this.emit_cue(Cue::Tab, cx);
+                    this.reload_mod_store(cx);
+                    this.focus.focus(window, cx);
+                    cx.notify();
+                })),
+            })
+            .collect();
+        let tab_rail = render_tab_rail(
+            "bp-mods-tabs",
+            tab_items,
+            2.05,
+            c.foreground.opacity(if is_dark { 0.055 } else { 0.045 }),
+            kind,
+            c,
+            cx,
+        );
 
         let content = self.render_mod_grid_content(ms, c, m, cx);
 

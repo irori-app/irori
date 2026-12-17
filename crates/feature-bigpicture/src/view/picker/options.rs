@@ -468,7 +468,7 @@ impl BigPictureView {
                     visible_frame_gen_methods(&fg_status, cur)
                         .into_iter()
                         .map(|m| PickerOption {
-                            label: m.label(),
+                            label: super::super::perf_studio::frame_gen_method_label(m),
                             subtitle: None,
                             badge: None,
                             dot: None,

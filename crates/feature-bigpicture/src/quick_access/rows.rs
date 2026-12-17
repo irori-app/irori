@@ -166,6 +166,7 @@ impl BigPictureView {
                         }
                     }
                     FrameGenMethod::Afmf => "AFMF".into(),
+                    FrameGenMethod::SmoothMotion => "Smooth Motion".into(),
                 };
                 simple(
                     "bp-qa-perf-fg",
