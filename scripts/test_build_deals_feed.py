@@ -281,6 +281,77 @@ class BuildDealsFeedTests(unittest.TestCase):
         )
         self.assertEqual([g["title"] for g in active], ["Full Base Game"])
 
+    def test_fetch_deals_paginates_with_next_offset(self) -> None:
+        client = bdf.ItadClient("test-key")
+        calls: list[dict[str, object]] = []
+
+        def fake_request(path: str, params=None, body=None):
+            calls.append(dict(params or {}))
+            offset = int((params or {}).get("offset", 0))
+            if offset == 0:
+                return {"nextOffset": 200, "hasMore": True, "list": [{"id": f"g{i}"} for i in range(200)]}
+            if offset == 200:
+                return {"nextOffset": 350, "hasMore": False, "list": [{"id": f"g{i}"} for i in range(200, 350)]}
+            return {"nextOffset": offset, "hasMore": False, "list": []}
+
+        client._request_json = fake_request  # type: ignore[method-assign]
+        items = client.fetch_deals("BR", limit=400, sort="-hot")
+        self.assertEqual(len(items), 350)
+        self.assertEqual([c["offset"] for c in calls], [0, 200])
+        self.assertEqual([c["limit"] for c in calls], [200, 200])
+
+    def test_build_region_snapshot_drops_items_without_image_or_steam_id(self) -> None:
+        class FakeClient:
+            def fetch_deals(self, country: str, limit: int = 400, sort: str = "-hot"):
+                if sort == "-hot":
+                    return [
+                        {
+                            "id": "no-art",
+                            "title": "Obscure Pack",
+                            "assets": {},
+                            "deal": {
+                                "shop": {"id": 61, "name": "Steam"},
+                                "price": {"amountInt": 500, "currency": "BRL"},
+                                "regular": {"amountInt": 5000, "currency": "BRL"},
+                                "cut": 90,
+                                "url": "https://example.com/1",
+                            },
+                        },
+                        {
+                            "id": "with-art",
+                            "title": "Real Game",
+                            "assets": {"banner300": "https://example.com/b.jpg"},
+                            "deal": {
+                                "shop": {"id": 35, "name": "GOG"},
+                                "price": {"amountInt": 1500, "currency": "BRL"},
+                                "regular": {"amountInt": 3000, "currency": "BRL"},
+                                "cut": 50,
+                                "url": "https://example.com/2",
+                            },
+                        },
+                    ]
+                return []
+
+            def fetch_prices(self, ids, country):
+                return []
+
+            def fetch_steam_app_ids(self, ids):
+                return {gid: None for gid in ids}
+
+            def fetch_history(self, game_id, country, since_iso):
+                return []
+
+        deals_doc, _ = bdf.build_region_snapshot(
+            FakeClient(),  # type: ignore[arg-type]
+            bdf.RegionSpec("BR", "BR", "BRL"),
+            self.now,
+            deal_limit=10,
+            history_refresh_budget=0,
+            steam_id_cache={},
+            review_cache={},
+        )
+        self.assertEqual([d["id"] for d in deals_doc["deals"]], ["with-art"])
+
 
 if __name__ == "__main__":
     unittest.main()
