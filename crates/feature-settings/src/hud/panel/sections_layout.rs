@@ -2,6 +2,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::select::Select;
+use gpui_kit::component::slider::SliderState;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
@@ -12,9 +13,11 @@ use gpui_kit::{
     Styled as _, Window, div, rems,
 };
 use irori_core::hud::{DEFAULT_TOGGLE_HUD, DEFAULT_TOGGLE_LOGGING, DEFAULT_TOGGLE_PRESET};
-use irori_core::{GpuSelection, HudOrientation};
+use irori_core::{GpuSelection, HudOrientation, MangoHudProfile};
+use irori_ui::components::divided_stack;
 use irori_ui::surface::hairline_color;
 
+use crate::hud::shortcut_recorder::ShortcutRecorder;
 use crate::widgets::{
     CAPSULE_RADIUS, RowState, SegmentedOption, capsule_choice, capsule_input_shell, field_row,
     group_heading, group_panel,
@@ -22,9 +25,77 @@ use crate::widgets::{
 
 use super::HudPanel;
 use super::helpers::{compact_slider_cell, info_button, metric_chip, metric_switch_row};
+use super::labels::HudLabels;
 use super::position_grid::{position_label_index, render_mangohud_position_grid};
 
 type ClickAction = Box<dyn Fn(&gpui_kit::ClickEvent, &mut Window, &mut App)>;
+
+struct SliderCellSpec {
+    label: fn(&HudLabels) -> &SharedString,
+    value: fn(&HudPanel) -> &SharedString,
+    slider: fn(&HudPanel) -> &Entity<SliderState>,
+    is_default: fn(&MangoHudProfile) -> bool,
+    reset_id: &'static str,
+    reset: fn(&mut MangoHudProfile),
+}
+
+const SLIDER_ROWS: [[SliderCellSpec; 2]; 2] = [
+    [
+        SliderCellSpec {
+            label: |l| &l.font_scale_label,
+            value: |p| &p.display.font_scale,
+            slider: |p| &p.font_scale_slider,
+            is_default: |p| (p.font_scale - 1.0).abs() < 0.01,
+            reset_id: "hud-slider-reset-font-scale",
+            reset: |p| p.font_scale = 1.0,
+        },
+        SliderCellSpec {
+            label: |l| &l.round_corners_label,
+            value: |p| &p.display.round_corners,
+            slider: |p| &p.round_corners_slider,
+            is_default: |p| p.round_corners == 8,
+            reset_id: "hud-slider-reset-round-corners",
+            reset: |p| p.round_corners = 8,
+        },
+    ],
+    [
+        SliderCellSpec {
+            label: |l| &l.background_alpha_label,
+            value: |p| &p.display.background_alpha,
+            slider: |p| &p.bg_alpha_slider,
+            is_default: |p| (p.background_alpha - 0.5).abs() < 0.01,
+            reset_id: "hud-slider-reset-bg-alpha",
+            reset: |p| p.background_alpha = 0.5,
+        },
+        SliderCellSpec {
+            label: |l| &l.alpha_label,
+            value: |p| &p.display.alpha,
+            slider: |p| &p.alpha_slider,
+            is_default: |p| (p.alpha - 1.0).abs() < 0.01,
+            reset_id: "hud-slider-reset-alpha",
+            reset: |p| p.alpha = 1.0,
+        },
+    ],
+];
+
+fn shortcut_field_row(
+    label: SharedString,
+    tip_id: &'static str,
+    help: SharedString,
+    recorder: &Entity<ShortcutRecorder>,
+    cx: &App,
+) -> AnyElement {
+    field_row(
+        RowState {
+            label,
+            tooltip: Some((SharedString::new_static(tip_id), help)),
+            ..Default::default()
+        },
+        recorder.clone().into_any_element(),
+        cx,
+    )
+    .into_any_element()
+}
 
 impl HudPanel {
     pub(super) fn has_shortcut_conflict(&self) -> bool {
@@ -59,12 +130,12 @@ impl HudPanel {
         };
         let border = hairline_color(cx);
         let p = self.active_mangohud();
-        let font_def = (p.font_scale - 1.0).abs() < 0.01;
-        let corner_def = p.round_corners == 8;
-        let bg_def = (p.background_alpha - 0.5).abs() < 0.01;
-        let alpha_def = (p.alpha - 1.0).abs() < 0.01;
-        let layout_def =
-            font_def && corner_def && bg_def && alpha_def && !p.hud_compact && !p.hud_no_margin;
+        let layout_def = SLIDER_ROWS
+            .iter()
+            .flatten()
+            .all(|spec| (spec.is_default)(p))
+            && !p.hud_compact
+            && !p.hud_no_margin;
 
         let pos_name = self.labels.position_labels[position_label_index(p.position)].clone();
         let weak_pos = cx.entity().downgrade();
@@ -206,71 +277,24 @@ impl HudPanel {
             );
 
         let rst_tip = self.labels.layout_reset_slider.clone();
-        let sliders_grid = v_flex()
-            .w_full()
-            .px_4()
-            .py_3p5()
-            .gap_4()
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .gap_x_8()
-                    .gap_y_3()
-                    .child(compact_slider_cell(
-                        self.labels.font_scale_label.clone(),
-                        self.display.font_scale.clone(),
-                        &self.font_scale_slider,
-                        font_def,
-                        "hud-slider-reset-font-scale",
-                        rst_tip.clone(),
-                        cx.listener(|this, _, w, cx| {
-                            this.edit_mangohud(w, cx, |p| p.font_scale = 1.0)
-                        }),
-                        cx,
-                    ))
-                    .child(compact_slider_cell(
-                        self.labels.round_corners_label.clone(),
-                        self.display.round_corners.clone(),
-                        &self.round_corners_slider,
-                        corner_def,
-                        "hud-slider-reset-round-corners",
-                        rst_tip.clone(),
-                        cx.listener(|this, _, w, cx| {
-                            this.edit_mangohud(w, cx, |p| p.round_corners = 8)
-                        }),
-                        cx,
-                    )),
-            )
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .gap_x_8()
-                    .gap_y_3()
-                    .child(compact_slider_cell(
-                        self.labels.background_alpha_label.clone(),
-                        self.display.background_alpha.clone(),
-                        &self.bg_alpha_slider,
-                        bg_def,
-                        "hud-slider-reset-bg-alpha",
-                        rst_tip.clone(),
-                        cx.listener(|this, _, w, cx| {
-                            this.edit_mangohud(w, cx, |p| p.background_alpha = 0.5)
-                        }),
-                        cx,
-                    ))
-                    .child(compact_slider_cell(
-                        self.labels.alpha_label.clone(),
-                        self.display.alpha.clone(),
-                        &self.alpha_slider,
-                        alpha_def,
-                        "hud-slider-reset-alpha",
-                        rst_tip,
-                        cx.listener(|this, _, w, cx| this.edit_mangohud(w, cx, |p| p.alpha = 1.0)),
-                        cx,
-                    )),
-            );
+        let mut sliders_grid = v_flex().w_full().px_4().py_3p5().gap_4();
+        for pair in &SLIDER_ROWS {
+            let mut row = h_flex().w_full().flex_wrap().gap_x_8().gap_y_3();
+            for spec in pair {
+                let reset = spec.reset;
+                row = row.child(compact_slider_cell(
+                    (spec.label)(&self.labels).clone(),
+                    (spec.value)(self).clone(),
+                    (spec.slider)(self),
+                    (spec.is_default)(p),
+                    spec.reset_id,
+                    rst_tip.clone(),
+                    cx.listener(move |this, _, w, cx| this.edit_mangohud(w, cx, reset)),
+                    cx,
+                ));
+            }
+            sliders_grid = sliders_grid.child(row);
+        }
 
         let layout_section = v_flex()
             .w_full()
@@ -305,16 +329,11 @@ impl HudPanel {
             );
 
         // Card 2: SHORTCUTS
-        let shortcut_row = field_row(
-            RowState {
-                label: self.labels.toggle_hud_label.clone(),
-                tooltip: Some((
-                    SharedString::new_static("hud-toggle-shortcut-tip"),
-                    self.labels.toggle_hud_help.clone(),
-                )),
-                ..Default::default()
-            },
-            self.shortcut.clone().into_any_element(),
+        let shortcut_row = shortcut_field_row(
+            self.labels.toggle_hud_label.clone(),
+            "hud-toggle-shortcut-tip",
+            self.labels.toggle_hud_help.clone(),
+            &self.shortcut,
             cx,
         );
         let start_hidden_row = metric_switch_row(
@@ -325,17 +344,13 @@ impl HudPanel {
             p.no_display,
             cx.listener(|this, on: &bool, w, cx| this.edit_mangohud(w, cx, |p| p.no_display = *on)),
             cx,
-        );
-        let preset_shortcut_row = field_row(
-            RowState {
-                label: self.labels.toggle_preset_label.clone(),
-                tooltip: Some((
-                    SharedString::new_static("hud-preset-shortcut-tip"),
-                    self.labels.toggle_preset_help.clone(),
-                )),
-                ..Default::default()
-            },
-            self.preset_shortcut.clone().into_any_element(),
+        )
+        .into_any_element();
+        let preset_shortcut_row = shortcut_field_row(
+            self.labels.toggle_preset_label.clone(),
+            "hud-preset-shortcut-tip",
+            self.labels.toggle_preset_help.clone(),
+            &self.preset_shortcut,
             cx,
         );
 
@@ -369,19 +384,10 @@ impl HudPanel {
             ))
             .child(
                 group_panel(cx)
-                    .child(shortcut_row)
-                    .child(
-                        div()
-                            .border_t_1()
-                            .border_color(border)
-                            .child(start_hidden_row),
-                    )
-                    .child(
-                        div()
-                            .border_t_1()
-                            .border_color(border)
-                            .child(preset_shortcut_row),
-                    )
+                    .child(divided_stack(
+                        vec![shortcut_row, start_hidden_row, preset_shortcut_row],
+                        cx,
+                    ))
                     .children(conflict_banner),
             );
 
@@ -395,17 +401,13 @@ impl HudPanel {
                 this.edit_mangohud(w, cx, |p| p.benchmark_logging = *on);
             }),
             cx,
-        );
-        let logging_shortcut_row = field_row(
-            RowState {
-                label: self.labels.logging_shortcut_label.clone(),
-                tooltip: Some((
-                    SharedString::new_static("hud-logging-shortcut-tip"),
-                    self.labels.logging_shortcut_help.clone(),
-                )),
-                ..Default::default()
-            },
-            self.logging_shortcut.clone().into_any_element(),
+        )
+        .into_any_element();
+        let logging_shortcut_row = shortcut_field_row(
+            self.labels.logging_shortcut_label.clone(),
+            "hud-logging-shortcut-tip",
+            self.labels.logging_shortcut_help.clone(),
+            &self.logging_shortcut,
             cx,
         );
         let has_custom_log_dir = !p.log_output_folder.trim().is_empty();
@@ -457,28 +459,15 @@ impl HudPanel {
             logging_folder_controls.into_any_element(),
             cx,
         );
+        let mut logging_rows = vec![logging_enable_row];
+        if p.benchmark_logging {
+            logging_rows.push(logging_shortcut_row);
+            logging_rows.push(logging_folder_row.into_any_element());
+        }
         let logging_section = v_flex()
             .w_full()
             .child(group_heading(self.labels.group_logging.clone(), cx))
-            .child(
-                group_panel(cx)
-                    .child(logging_enable_row)
-                    .when(p.benchmark_logging, |panel| {
-                        panel
-                            .child(
-                                div()
-                                    .border_t_1()
-                                    .border_color(border)
-                                    .child(logging_shortcut_row),
-                            )
-                            .child(
-                                div()
-                                    .border_t_1()
-                                    .border_color(border)
-                                    .child(logging_folder_row),
-                            )
-                    }),
-            );
+            .child(group_panel(cx).child(divided_stack(logging_rows, cx)));
 
         v_flex()
             .w_full()

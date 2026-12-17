@@ -32,6 +32,7 @@ mod types;
 mod tests;
 
 pub(crate) use options::NETWORK_MODE;
+pub(crate) use types::PanelLayoutMode;
 pub use types::{
     ActionKind, ChoiceOption, ChoiceValue, Condition, CustomKind, FieldKind, FieldSection,
     FieldSpec, Label, Need, NeedContext, PanelKind, Scope, TextKind,

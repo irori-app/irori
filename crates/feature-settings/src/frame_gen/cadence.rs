@@ -15,6 +15,7 @@ use irori_ui::surface::hairline_strong;
 
 use crate::widgets::{CAPSULE_RADIUS, group_panel, neutral_pill_tag, semantic_pill_tag};
 
+use super::hero::method_display_name;
 use super::logos::{afmf_logo, logo_img_sized, lsfg_logo, mako_logo, nvidia_logo};
 use super::{FrameGenPanel, Method};
 
@@ -35,7 +36,7 @@ impl FrameGenPanel {
             theme.secondary,
         );
 
-        if method == Method::None {
+        if method == Method::Off {
             let subtitle: SharedString = self
                 .ready_engines_summary()
                 .unwrap_or_else(|| t("settings.framegen.status.none_ready"));
@@ -79,7 +80,7 @@ impl FrameGenPanel {
         }
 
         let logo: AnyElement = match method {
-            Method::None => div().into_any_element(),
+            Method::Off => div().into_any_element(),
             Method::LsfgVk => logo_img_sized(lsfg_logo(), rems(2.5)).into_any_element(),
             Method::Mako => logo_img_sized(mako_logo(), rems(2.5)).into_any_element(),
             Method::Afmf => logo_img_sized(afmf_logo(), rems(2.5)).into_any_element(),
@@ -107,7 +108,7 @@ impl FrameGenPanel {
         });
 
         let (fixed_mult, adaptive_max) = match method {
-            Method::None => (1usize, 0usize),
+            Method::Off => (1usize, 0usize),
             Method::LsfgVk => (lsfg.multiplier.clamp(2, 8) as usize, 0),
             Method::Mako if lsfg.adaptive_mode => {
                 (0, lsfg.adaptive_max_multiplier.clamp(2, 5) as usize)
@@ -175,7 +176,7 @@ impl FrameGenPanel {
                                                 div()
                                                     .text_base()
                                                     .font_semibold()
-                                                    .child(method.display_name()),
+                                                    .child(method_display_name(method)),
                                             )
                                             .children(summary_pill),
                                     )

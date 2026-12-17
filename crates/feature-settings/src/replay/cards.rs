@@ -9,16 +9,193 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, IntoElement, ParentElement as _, SharedString, Styled as _,
-    Window, div, px,
+    AnyElement, App, Context, ElementId, IntoElement, ParentElement as _, SharedString,
+    Styled as _, Window, div, px,
 };
 use irori_core::settings::ReplaySettings;
 use irori_ui::i18n::t;
 use irori_ui::surface::hairline_color;
 
-use crate::widgets::{CAPSULE_RADIUS, group_panel, label_with_tooltip, muted};
+use crate::widgets::{
+    CAPSULE_RADIUS, ClickHandler, ToggleHandler, group_panel, label_with_tooltip, muted,
+};
 
 use super::{ReplayPanel, inset_bg};
+
+struct FieldHeaderSpec {
+    id: &'static str,
+    label: SharedString,
+    tip: Option<SharedString>,
+    show_override: bool,
+    global_highlight: bool,
+    right_note: Option<SharedString>,
+    on_reset: ClickHandler,
+}
+
+struct ToggleRowSpec {
+    id: &'static str,
+    label: SharedString,
+    tip: Option<SharedString>,
+    checked: bool,
+    disabled: bool,
+    note: Option<SharedString>,
+    show_override: bool,
+    global_highlight: bool,
+    on_toggle: ToggleHandler,
+    on_reset: ClickHandler,
+}
+
+fn render_field_header(spec: FieldHeaderSpec, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let tip_pair = spec.tip.map(|t| (SharedString::from(spec.id), t));
+    let on_reset = spec.on_reset;
+
+    h_flex()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .when(spec.global_highlight, |d| {
+            d.px_2()
+                .py_1()
+                .rounded(theme.radius)
+                .bg(theme.warning.opacity(0.08))
+                .border_l_2()
+                .border_color(theme.warning)
+        })
+        .child(
+            h_flex()
+                .items_center()
+                .gap_1p5()
+                .min_w_0()
+                .child(label_with_tooltip(
+                    spec.label,
+                    tip_pair,
+                    theme.muted_foreground,
+                ))
+                .when(spec.show_override, |r| {
+                    r.child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(theme.warning))
+                        .child(
+                            Button::new(ElementId::Name(
+                                format!("replay-reset-{}", spec.id).into(),
+                            ))
+                            .ghost()
+                            .xsmall()
+                            .rounded(CAPSULE_RADIUS)
+                            .icon(IconName::RotateCcw)
+                            .tooltip(t("settings.field.use_default"))
+                            .on_click(move |ev, window, cx| on_reset(ev, window, cx)),
+                        )
+                }),
+        )
+        .when_some(spec.right_note, |row, note| {
+            row.child(
+                div()
+                    .text_xs()
+                    .font_family(theme.mono_font_family.clone())
+                    .text_color(theme.muted_foreground)
+                    .flex_shrink_0()
+                    .child(note),
+            )
+        })
+        .into_any_element()
+}
+
+fn render_pill_rail(
+    id_prefix: &'static str,
+    options: Vec<(SharedString, bool, ClickHandler)>,
+    cx: &App,
+) -> AnyElement {
+    let mut rail = h_flex()
+        .w_full()
+        .flex_wrap()
+        .gap_0p5()
+        .p(px(2.0))
+        .rounded(cx.theme().radius_lg)
+        .bg(inset_bg(cx))
+        .border_1()
+        .border_color(hairline_color(cx));
+
+    for (ix, (label, active, on_click)) in options.into_iter().enumerate() {
+        rail = rail.child(
+            div().flex_1().min_w(px(48.0)).child(
+                Button::new(ElementId::Name(format!("{id_prefix}-{ix}").into()))
+                    .w_full()
+                    .ghost()
+                    .xsmall()
+                    .rounded(CAPSULE_RADIUS)
+                    .selected(active)
+                    .label(label)
+                    .on_click(move |ev, window, cx| on_click(ev, window, cx)),
+            ),
+        );
+    }
+    rail.into_any_element()
+}
+
+fn render_toggle_row(spec: ToggleRowSpec, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let tip_pair = spec.tip.map(|t| (SharedString::from(spec.id), t));
+    let on_reset = spec.on_reset;
+    let on_toggle = spec.on_toggle;
+
+    h_flex()
+        .w_full()
+        .pt_2p5()
+        .border_t_1()
+        .border_color(hairline_color(cx))
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .when(spec.global_highlight, |d| {
+            d.px_2()
+                .pb_1p5()
+                .rounded(theme.radius)
+                .bg(theme.warning.opacity(0.08))
+                .border_l_2()
+                .border_color(theme.warning)
+        })
+        .when(spec.disabled, |d| d.opacity(0.55))
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_0p5()
+                .child(
+                    h_flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_1p5()
+                        .child(label_with_tooltip(
+                            spec.label,
+                            tip_pair,
+                            theme.muted_foreground,
+                        ))
+                        .when(spec.show_override, |r| {
+                            r.child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(theme.warning))
+                                .child(
+                                    Button::new(ElementId::Name(
+                                        format!("replay-reset-{}", spec.id).into(),
+                                    ))
+                                    .ghost()
+                                    .xsmall()
+                                    .rounded(CAPSULE_RADIUS)
+                                    .icon(IconName::RotateCcw)
+                                    .tooltip(t("settings.field.use_default"))
+                                    .on_click(move |ev, window, cx| on_reset(ev, window, cx)),
+                                )
+                        }),
+                )
+                .when_some(spec.note, |col, text| col.child(muted(text, cx).text_xs())),
+        )
+        .child(
+            Switch::new(ElementId::Name(format!("replay-sw-{}", spec.id).into()))
+                .checked(spec.checked && !spec.disabled)
+                .disabled(spec.disabled)
+                .on_click(move |next, window, cx| on_toggle(next, window, cx)),
+        )
+        .into_any_element()
+}
 
 impl ReplayPanel {
     pub(super) fn card_title(title: SharedString, cx: &Context<Self>) -> AnyElement {
@@ -63,56 +240,22 @@ impl ReplayPanel {
         on_reset: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
         let show_override = self.show_changed_markers(cx) && overridden;
         let global_highlight = self.game.is_none() && show_override;
-        let tip_pair = tip.map(|t| (SharedString::from(id), t));
-
-        h_flex()
-            .w_full()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .when(global_highlight, |d| {
-                d.px_2()
-                    .py_1()
-                    .rounded(theme.radius)
-                    .bg(theme.warning.opacity(0.08))
-                    .border_l_2()
-                    .border_color(theme.warning)
-            })
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_1p5()
-                    .min_w_0()
-                    .child(label_with_tooltip(label, tip_pair, theme.muted_foreground))
-                    .when(show_override, |r| {
-                        r.child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(theme.warning))
-                            .child(
-                                Button::new(ElementId::Name(format!("replay-reset-{id}").into()))
-                                    .ghost()
-                                    .xsmall()
-                                    .rounded(CAPSULE_RADIUS)
-                                    .icon(IconName::RotateCcw)
-                                    .tooltip(t("settings.field.use_default"))
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        on_reset(this, window, cx)
-                                    })),
-                            )
-                    }),
-            )
-            .when_some(right_note, |row, note| {
-                row.child(
-                    div()
-                        .text_xs()
-                        .font_family(theme.mono_font_family.clone())
-                        .text_color(theme.muted_foreground)
-                        .flex_shrink_0()
-                        .child(note),
-                )
-            })
-            .into_any_element()
+        render_field_header(
+            FieldHeaderSpec {
+                id,
+                label,
+                tip,
+                show_override,
+                global_highlight,
+                right_note,
+                on_reset: Box::new(
+                    cx.listener(move |this, _, window, cx| on_reset(this, window, cx)),
+                ),
+            },
+            cx,
+        )
     }
 
     pub(super) fn pill_rail<T: Clone + PartialEq + 'static>(
@@ -123,33 +266,17 @@ impl ReplayPanel {
         on_pick: impl Fn(&mut Self, T, &mut Context<Self>) + Clone + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mut rail = h_flex()
-            .w_full()
-            .flex_wrap()
-            .gap_0p5()
-            .p(px(2.0))
-            .rounded(cx.theme().radius_lg)
-            .bg(inset_bg(cx))
-            .border_1()
-            .border_color(hairline_color(cx));
-
-        for (ix, (val, label)) in options.into_iter().enumerate() {
-            let active = *current == val;
-            let cb = on_pick.clone();
-            rail = rail.child(
-                div().flex_1().min_w(px(48.0)).child(
-                    Button::new(ElementId::Name(format!("{id_prefix}-{ix}").into()))
-                        .w_full()
-                        .ghost()
-                        .xsmall()
-                        .rounded(CAPSULE_RADIUS)
-                        .selected(active)
-                        .label(label)
-                        .on_click(cx.listener(move |this, _, _, cx| cb(this, val.clone(), cx))),
-                ),
-            );
-        }
-        rail.into_any_element()
+        let items = options
+            .into_iter()
+            .map(|(val, label)| {
+                let active = *current == val;
+                let cb = on_pick.clone();
+                let click: ClickHandler =
+                    Box::new(cx.listener(move |this, _, _, cx| cb(this, val.clone(), cx)));
+                (label, active, click)
+            })
+            .collect();
+        render_pill_rail(id_prefix, items, cx)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -166,69 +293,25 @@ impl ReplayPanel {
         on_reset: impl Fn(&mut Self, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
         let show_override = self.show_changed_markers(cx) && overridden;
         let global_highlight = self.game.is_none() && show_override;
-        let tip_pair = tip.map(|t| (SharedString::from(id), t));
-
-        h_flex()
-            .w_full()
-            .pt_2p5()
-            .border_t_1()
-            .border_color(hairline_color(cx))
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .when(global_highlight, |d| {
-                d.px_2()
-                    .pb_1p5()
-                    .rounded(theme.radius)
-                    .bg(theme.warning.opacity(0.08))
-                    .border_l_2()
-                    .border_color(theme.warning)
-            })
-            .when(disabled, |d| d.opacity(0.55))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_0p5()
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_1p5()
-                            .child(label_with_tooltip(label, tip_pair, theme.muted_foreground))
-                            .when(show_override, |r| {
-                                r.child(
-                                    div().w(px(6.0)).h(px(6.0)).rounded_full().bg(theme.warning),
-                                )
-                                .child(
-                                    Button::new(ElementId::Name(
-                                        format!("replay-reset-{id}").into(),
-                                    ))
-                                    .ghost()
-                                    .xsmall()
-                                    .rounded(CAPSULE_RADIUS)
-                                    .icon(IconName::RotateCcw)
-                                    .tooltip(t("settings.field.use_default"))
-                                    .on_click(
-                                        cx.listener(move |this, _, _, cx| on_reset(this, cx)),
-                                    ),
-                                )
-                            }),
-                    )
-                    .when_some(note, |col, text| col.child(muted(text, cx).text_xs())),
-            )
-            .child(
-                Switch::new(ElementId::Name(format!("replay-sw-{id}").into()))
-                    .checked(checked && !disabled)
-                    .disabled(disabled)
-                    .on_click(cx.listener(move |this, next: &bool, _, cx| {
-                        on_toggle(this, *next, cx);
-                    })),
-            )
-            .into_any_element()
+        render_toggle_row(
+            ToggleRowSpec {
+                id,
+                label,
+                tip,
+                checked,
+                disabled,
+                note,
+                show_override,
+                global_highlight,
+                on_toggle: Box::new(
+                    cx.listener(move |this, next: &bool, _, cx| on_toggle(this, *next, cx)),
+                ),
+                on_reset: Box::new(cx.listener(move |this, _, _, cx| on_reset(this, cx))),
+            },
+            cx,
+        )
     }
 
     pub(super) fn render_video_buffer_card(

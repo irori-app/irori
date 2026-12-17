@@ -15,6 +15,7 @@ use irori_core::{AfmfSettings, LsfgSettings};
 use irori_runtime::frame_gen_install::FrameGenTool;
 use irori_runtime::graphics::{LsfgBlocker, SmoothMotionBlocker};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::perf::perf_domain::visible_frame_gen_methods;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, caption, legible};
 use irori_ui::surface::{hairline_color, hairline_strong, hover_wash};
 
@@ -24,23 +25,18 @@ use crate::widgets::CAPSULE_RADIUS;
 use super::logos::{afmf_logo, logo_img_sized, lsfg_logo, mako_logo, nvidia_logo};
 use super::{FrameGenPanel, Method, OpenOptiscalerFgRequested};
 
-impl Method {
-    pub(super) fn display_name(self) -> SharedString {
-        match self {
-            Method::None => t("settings.framegen.method.none"),
-            Method::LsfgVk => SharedString::new_static("LSFG-VK"),
-            Method::Mako => SharedString::new_static("MAKO"),
-            Method::Afmf => SharedString::new_static("AFMF"),
-            Method::SmoothMotion => SharedString::new_static("Smooth Motion"),
-        }
-    }
+pub(super) fn method_display_name(method: Method) -> SharedString {
+    method
+        .brand_name()
+        .map(SharedString::new_static)
+        .unwrap_or_else(|| t("settings.framegen.method.none"))
 }
 
 impl FrameGenPanel {
     pub(super) fn method_ready(&self, method: Method) -> Option<bool> {
         let g = self.graphics()?;
         Some(match method {
-            Method::None => true,
+            Method::Off => true,
             Method::LsfgVk => g.lsfg_blocker().is_none(),
             Method::Mako => g.mako.is_some(),
             Method::Afmf => g.afmf,
@@ -69,7 +65,7 @@ impl FrameGenPanel {
     ) -> (Option<gpui_kit::Hsla>, SharedString) {
         let theme = cx.theme();
         let (success, warning, primary) = (theme.success, theme.warning, theme.primary);
-        if method == Method::None {
+        if method == Method::Off {
             return (None, t("settings.framegen.engine.native"));
         }
         let installing_this = matches!(
@@ -85,7 +81,7 @@ impl FrameGenPanel {
             return (None, SharedString::new_static(""));
         };
         match method {
-            Method::None => (None, t("settings.framegen.engine.native")),
+            Method::Off => (None, t("settings.framegen.engine.native")),
             Method::LsfgVk => match g.lsfg_blocker() {
                 None => (Some(success), t("settings.framegen.engine.ready")),
                 Some(LsfgBlocker::NotInstalled) => {
@@ -129,16 +125,8 @@ impl FrameGenPanel {
         current: Method,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let show_afmf = current == Method::Afmf || self.has_amd_gpu();
-        let show_smooth = current == Method::SmoothMotion || self.has_nvidia_gpu();
-
-        let mut methods = vec![Method::None, Method::LsfgVk, Method::Mako];
-        if show_afmf {
-            methods.push(Method::Afmf);
-        }
-        if show_smooth {
-            methods.push(Method::SmoothMotion);
-        }
+        let methods =
+            visible_frame_gen_methods(self.has_amd_gpu(), self.has_nvidia_gpu(), true, current);
 
         let tiles = h_flex()
             .w_full()
@@ -182,14 +170,14 @@ impl FrameGenPanel {
         let hover = hover_wash(cx);
 
         let id = match target {
-            Method::None => "fg-method-none",
+            Method::Off => "fg-method-none",
             Method::LsfgVk => "fg-method-lsfg",
             Method::Mako => "fg-method-mako",
             Method::Afmf => "fg-method-afmf",
             Method::SmoothMotion => "fg-method-smooth",
         };
         let emblem: AnyElement = match target {
-            Method::None => div()
+            Method::Off => div()
                 .size(rems(2.0))
                 .rounded_lg()
                 .flex()
@@ -266,7 +254,7 @@ impl FrameGenPanel {
                             .font_semibold()
                             .text_color(fg)
                             .truncate()
-                            .child(target.display_name()),
+                            .child(method_display_name(target)),
                     )
                     .child(
                         h_flex()
@@ -302,7 +290,7 @@ impl FrameGenPanel {
     ) -> Option<AnyElement> {
         let fg_out = self.optiscaler_fg_conflict(method, cx)?;
         let output_name = fg_output_display(fg_out);
-        let engine_name = method.display_name();
+        let engine_name = method_display_name(method);
         let theme = cx.theme();
         let warning = theme.warning;
         let warn_fg = legible(
@@ -363,7 +351,7 @@ impl FrameGenPanel {
                                 .rounded(CAPSULE_RADIUS)
                                 .label(turn_off_label)
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.set_method(Method::None, cx);
+                                    this.set_method(Method::Off, cx);
                                 })),
                         )
                         .child(
@@ -403,7 +391,7 @@ impl FrameGenPanel {
 
         let (text, detail, action): (SharedString, Option<SharedString>, Option<AnyElement>) =
             match method {
-                Method::None => return None,
+                Method::Off => return None,
                 Method::LsfgVk => match g.lsfg_blocker() {
                     None => return None,
                     Some(LsfgBlocker::NotInstalled) => (
@@ -526,7 +514,7 @@ impl FrameGenPanel {
         smooth_graphics_queue: bool,
     ) -> bool {
         match method {
-            Method::None => false,
+            Method::Off => false,
             Method::LsfgVk => {
                 let d = LsfgSettings::default();
                 lsfg.multiplier != d.multiplier
@@ -562,7 +550,7 @@ impl FrameGenPanel {
         smooth_graphics_queue: bool,
     ) -> Option<SharedString> {
         match method {
-            Method::None => None,
+            Method::Off => None,
             Method::LsfgVk => {
                 let base = format!(
                     "{}× · {}%",

@@ -12,7 +12,6 @@ use std::time::Duration;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::collapsible::Collapsible;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -379,10 +378,10 @@ pub(super) fn action_btn(id: impl Into<ElementId>, icon: IconName, key: &str) ->
         .icon(icon)
         .label(t(key))
 }
-pub(super) fn muted_tag(label: impl Into<SharedString>, cx: &App) -> Tag {
+pub(super) fn muted_tag(label: impl Into<SharedString>, cx: &App) -> Div {
     neutral_pill_tag(label, cx)
 }
-pub(super) fn info_tag(label: impl Into<SharedString>, cx: &App) -> Tag {
+pub(super) fn info_tag(label: impl Into<SharedString>, cx: &App) -> Div {
     semantic_pill_tag(label, cx.theme().info, cx)
 }
 pub(super) fn xs_muted(text: impl IntoElement, cx: &App) -> Div {

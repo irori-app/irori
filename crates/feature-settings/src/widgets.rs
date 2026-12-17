@@ -1,24 +1,29 @@
 //! Presentational pieces shared by the settings screens.
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Selectable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Icon, Selectable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, ClickEvent, Div, ElementId, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px, rems, transparent_black,
+    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, rems, transparent_black,
+};
+use irori_ui::components::{
+    ConfirmModalSpec, DisclosureRow, PairedSettingRow, PillTone, SettingRow, open_confirm_modal,
+    pill_div,
 };
 use irori_ui::i18n::t;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 
 /// Full-capsule corner radius used across settings chips, segmented options, and action buttons.
-pub(crate) const CAPSULE_RADIUS: Pixels = px(999.);
+pub(crate) use irori_ui::components::CAPSULE_RADIUS;
+/// Capsule hairline shell for `Input::appearance(false)` and `Select::appearance(false)`.
+pub(crate) use irori_ui::components::capsule_input_shell;
 
 /// Decorations of one field row besides its control.
 #[derive(Default)]
@@ -93,34 +98,7 @@ pub(crate) fn label_with_tooltip(
 /// Standalone focusable `(i)` info icon button with wrapped `plain_tooltip`,
 /// for pairing with uppercase section captions.
 pub(crate) fn info_tip_icon(key: &'static str, tip: SharedString, cx: &App) -> AnyElement {
-    let hover_tip = tip.clone();
-    let muted = cx.theme().muted_foreground;
-    h_flex()
-        .id(ElementId::Name(format!("tip-{key}").into()))
-        .flex_shrink_0()
-        .items_center()
-        .tooltip(move |window, cx| plain_tooltip(hover_tip.clone(), window, cx))
-        .child(
-            Button::new(ElementId::Name(format!("tip-icon-{key}").into()))
-                .ghost()
-                .xsmall()
-                .compact()
-                .rounded(CAPSULE_RADIUS)
-                .icon(IconName::Info)
-                .text_color(muted)
-                .accessibility_label(tip),
-        )
-        .into_any_element()
-}
-
-/// Capsule hairline shell for `Input::appearance(false)` and `Select::appearance(false)`.
-pub(crate) fn capsule_input_shell(cx: &App) -> Div {
-    div()
-        .px_2()
-        .rounded_full()
-        .bg(cx.theme().background)
-        .border_1()
-        .border_color(irori_ui::surface::hairline_strong(cx))
+    irori_ui::tooltip::info_tip(key, tip, cx)
 }
 
 /// Translucent semantic capsule pill tag (no stark solid fill).
@@ -128,130 +106,37 @@ pub(crate) fn semantic_pill_tag(
     label: impl Into<SharedString>,
     tone: gpui_kit::Hsla,
     cx: &App,
-) -> Tag {
-    let theme = cx.theme();
-    let fg = legible(
-        tone,
-        &[theme.secondary, theme.background],
-        TEXT_CONTRAST,
-        cx,
-    );
-    Tag::custom(tone.opacity(0.14), fg, tone.opacity(0.35))
-        .xsmall()
-        .rounded_full()
-        .flex_shrink_0()
-        .whitespace_nowrap()
-        .child(label.into())
+) -> Div {
+    pill_div(label.into(), PillTone::Custom(tone), None, false, cx)
 }
 
 /// Neutral hairline capsule qualifier tag (e.g. `Epic`, `Not set`).
-pub(crate) fn neutral_pill_tag(label: impl Into<SharedString>, cx: &App) -> Tag {
-    let theme = cx.theme();
-    Tag::custom(
-        theme.background,
-        theme.muted_foreground,
-        irori_ui::surface::hairline_color(cx),
-    )
-    .xsmall()
-    .rounded_full()
-    .flex_shrink_0()
-    .whitespace_nowrap()
-    .child(label.into())
+pub(crate) fn neutral_pill_tag(label: impl Into<SharedString>, cx: &App) -> Div {
+    pill_div(label.into(), PillTone::Neutral, None, false, cx)
 }
 
 /// A labelled settings row: label, qualifiers and help on the leading side,
 /// the control on the trailing side (or below for stacked editors).
-pub(crate) fn field_row(state: RowState, control: AnyElement, cx: &App) -> Div {
-    let theme = cx.theme();
-    let muted = theme.muted_foreground;
-    let danger = theme.danger;
-    let warning = theme.warning;
-    let info = theme.info;
-    let label = h_flex()
-        .gap_2()
-        .items_center()
-        .flex_wrap()
-        .child(label_with_tooltip(state.label, state.tooltip, muted))
-        .when_some(state.tag, |this, tag| this.child(neutral_pill_tag(tag, cx)))
-        .when_some(state.status, |this, status| this.child(status))
-        .when(
-            state.reset.is_some() && !state.changed_from_default && !state.hide_overridden_pill,
-            |this| this.child(semantic_pill_tag(t("settings.field.overridden"), info, cx)),
-        );
-    let text = v_flex()
-        .gap_0p5()
-        .min_w_0()
-        .flex_1()
-        .child(label)
-        .when(!state.help.is_empty(), |this| {
-            this.child(
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .text_xs()
-                    .text_color(muted)
-                    .debug_selector(|| "field-row-help".into())
-                    .child(state.help),
-            )
-        })
-        .when_some(state.help_link, |this, link| {
-            this.child(h_flex().w_full().min_w_0().items_center().child(link))
-        })
-        .when_some(state.disabled_reason, |this, reason| {
-            this.child(
-                h_flex()
-                    .gap_1()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(Icon::new(IconName::Info).xsmall())
-                    .child(reason),
-            )
-        });
-    let error = state.error.map(|e| {
-        h_flex()
-            .gap_1()
-            .text_xs()
-            .text_color(danger)
-            .child(Icon::new(IconName::CircleAlert).xsmall())
-            .child(e)
-    });
-    let trailing = h_flex()
-        .gap_2()
-        .flex_shrink_0()
-        .when_some(state.reset, |this, reset| this.child(reset));
-    let row = if state.stacked {
-        v_flex()
-            .w_full()
-            .gap_2()
-            .px_4()
-            .py_2()
-            .child(h_flex().gap_4().items_start().child(text).child(trailing))
-            .child(control)
-            .children(error)
-    } else {
-        v_flex()
-            .w_full()
-            .gap_1()
-            .px_4()
-            .py_2()
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_x_4()
-                    .gap_y_2()
-                    .justify_between()
-                    .child(text.min_w(rems(12.)))
-                    .child(trailing.child(div().flex_shrink_0().child(control))),
-            )
-            .children(error)
+pub(crate) fn field_row(state: RowState, control: AnyElement, _cx: &App) -> Div {
+    let row = SettingRow {
+        id: None,
+        debug_id: None,
+        label: state.label,
+        help: (!state.help.is_empty()).then_some(state.help),
+        help_link: state.help_link,
+        tooltip: state.tooltip,
+        tag: state.tag,
+        status: state.status,
+        overridden_label: (!state.hide_overridden_pill).then(|| t("settings.field.overridden")),
+        reset: state.reset,
+        changed_from_default: state.changed_from_default,
+        highlighted: false,
+        disabled_reason: state.disabled_reason,
+        error: state.error,
+        stacked: state.stacked,
+        control,
     };
-    row.when(state.changed_from_default, |d| {
-        d.bg(warning.opacity(0.08))
-            .border_l_2()
-            .border_color(warning)
-    })
+    div().w_full().child(row)
 }
 
 /// Two closely related controls laid out side by side on a single row.
@@ -272,65 +157,21 @@ pub(crate) struct PairedRow {
 
 /// Two closely related controls (such as width and height, or start and end
 /// hours) laid out side by side on a single compact settings row.
-pub(crate) fn paired_field_row(pair: PairedRow, cx: &App) -> Div {
-    let theme = cx.theme();
-    let muted_fg = theme.muted_foreground;
-    let danger = theme.danger;
-    let warning = theme.warning;
-    let text = v_flex()
-        .gap_0p5()
-        .min_w_0()
-        .flex_1()
-        .child(label_with_tooltip(pair.label, pair.tooltip, muted_fg))
-        .when(!pair.help.is_empty(), |this| {
-            this.child(div().text_xs().text_color(muted_fg).child(pair.help))
-        });
-    let labeled = |sublabel: SharedString, ctrl: AnyElement| {
-        v_flex()
-            .gap_0p5()
-            .child(div().text_xs().text_color(muted_fg).child(sublabel))
-            .child(ctrl)
+pub(crate) fn paired_field_row(pair: PairedRow, _cx: &App) -> Div {
+    let row = PairedSettingRow {
+        label: pair.label,
+        help: (!pair.help.is_empty()).then_some(pair.help),
+        tooltip: pair.tooltip,
+        first_sublabel: pair.first_sublabel,
+        first_ctrl: pair.first_ctrl,
+        separator: pair.separator,
+        second_sublabel: pair.second_sublabel,
+        second_ctrl: pair.second_ctrl,
+        reset: pair.reset,
+        changed_from_default: pair.changed_from_default,
+        error: pair.error,
     };
-    let controls = h_flex()
-        .gap_2()
-        .items_end()
-        .flex_shrink_0()
-        .flex_wrap()
-        .when_some(pair.reset, |row, reset| row.child(reset))
-        .child(labeled(pair.first_sublabel, pair.first_ctrl))
-        .when_some(pair.separator, |row, sep| {
-            row.child(div().pb_1p5().text_sm().text_color(muted_fg).child(sep))
-        })
-        .child(labeled(pair.second_sublabel, pair.second_ctrl));
-    let error = pair.error.map(|e| {
-        h_flex()
-            .gap_1()
-            .text_xs()
-            .text_color(danger)
-            .child(Icon::new(IconName::CircleAlert).xsmall())
-            .child(e)
-    });
-    v_flex()
-        .w_full()
-        .gap_1()
-        .px_4()
-        .py_2()
-        .when(pair.changed_from_default, |d| {
-            d.bg(warning.opacity(0.08))
-                .border_l_2()
-                .border_color(warning)
-        })
-        .child(
-            h_flex()
-                .w_full()
-                .gap_x_4()
-                .gap_y_2()
-                .flex_wrap()
-                .justify_between()
-                .child(text)
-                .child(controls),
-        )
-        .children(error)
+    div().w_full().child(row)
 }
 
 /// Compact sub-heading inside a section, with an optional one-line summary.
@@ -400,71 +241,20 @@ pub(crate) fn open_confirm_dialog(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let on_confirm = std::rc::Rc::new(on_confirm);
-    let width = window.rem_size() * 28.;
-    window.open_dialog(cx, move |dialog, _, cx| {
-        let theme = cx.theme();
-        let tone = if spec.danger {
-            theme.danger
-        } else {
-            theme.primary
-        };
-        let muted_fg = theme.muted_foreground;
-        let on_confirm = on_confirm.clone();
-        let title_el = h_flex()
-            .items_center()
-            .gap_2p5()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .flex_shrink_0()
-                    .size(rems(1.9))
-                    .rounded_full()
-                    .bg(tone.opacity(0.14))
-                    .border_1()
-                    .border_color(tone.opacity(0.35))
-                    .child(Icon::new(spec.icon).small().text_color(tone)),
-            )
-            .child(spec.title.clone());
-        let cancel_id = ElementId::Name(format!("{}-cancel", spec.id_prefix).into());
-        let confirm_id = ElementId::Name(format!("{}-confirm", spec.id_prefix).into());
-        let confirm_btn = Button::new(confirm_id)
-            .rounded(CAPSULE_RADIUS)
-            .icon(spec.icon)
-            .label(spec.confirm_label.clone())
-            .when(spec.danger, |b| b.danger())
-            .when(!spec.danger, |b| b.primary())
-            .on_click(move |_, window, cx| {
-                window.close_dialog(cx);
-                let cb = on_confirm.clone();
-                window.defer(cx, move |window, cx| cb(window, cx));
-            });
-        dialog.title(title_el).w(width).child(
-            v_flex()
-                .w_full()
-                .gap_3()
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(muted_fg)
-                        .child(spec.description.clone()),
-                )
-                .child(
-                    DialogFooter::new()
-                        .child(
-                            Button::new(cancel_id)
-                                .ghost()
-                                .rounded(CAPSULE_RADIUS)
-                                .label(t("settings.common.cancel"))
-                                .on_click(|_, window, cx| window.close_dialog(cx)),
-                        )
-                        .child(confirm_btn),
-                )
-                .into_any_element(),
+    open_confirm_modal(
+        ConfirmModalSpec::new(
+            spec.id_prefix,
+            spec.icon,
+            spec.title,
+            spec.description,
+            t("settings.common.cancel"),
+            spec.confirm_label,
         )
-    });
+        .danger(spec.danger),
+        Rc::new(on_confirm),
+        window,
+        cx,
+    );
 }
 
 /// Clickable progressive-disclosure row (icon + title + optional summary +
@@ -476,59 +266,12 @@ pub(crate) fn disclosure_row(
     label: impl Into<SharedString>,
     summary: Option<SharedString>,
     expanded: bool,
-    cx: &App,
+    _cx: &App,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let hover = irori_ui::surface::hover_wash(cx);
-    let muted_fg = theme.muted_foreground;
-    let fg = theme.foreground;
-    let chevron = if expanded {
-        IconName::ChevronUp
-    } else {
-        IconName::ChevronDown
-    };
-    h_flex()
-        .id(id)
-        .keyboard_focusable(cx)
-        .w_full()
-        .px_4()
-        .py_2p5()
-        .items_center()
-        .justify_between()
-        .gap_3()
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .on_click(on_click)
-        .child(
-            h_flex()
-                .flex_1()
-                .min_w_0()
-                .items_center()
-                .gap_2()
-                .when_some(icon, |row, ic| {
-                    row.child(Icon::new(ic).small().flex_shrink_0().text_color(muted_fg))
-                })
-                .child(
-                    div()
-                        .min_w_0()
-                        .text_sm()
-                        .font_medium()
-                        .text_color(fg)
-                        .truncate()
-                        .child(label.into()),
-                ),
-        )
-        .child(
-            h_flex()
-                .flex_shrink_0()
-                .items_center()
-                .gap_2()
-                .when_some(summary, |row, sum| {
-                    row.child(div().text_xs().text_color(muted_fg).child(sum))
-                })
-                .child(Icon::new(chevron).small().text_color(muted_fg)),
-        )
+    DisclosureRow::new(id.into(), label.into(), expanded, Box::new(on_click))
+        .opt_icon(icon)
+        .opt_summary(summary)
         .into_any_element()
 }
 
@@ -561,7 +304,26 @@ pub(crate) fn nav_button_with_dot(
     cx: &App,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
-    let label = label.into();
+    render_nav_button(
+        id.into(),
+        icon,
+        label.into(),
+        selected,
+        dot,
+        cx,
+        Box::new(on_click),
+    )
+}
+
+fn render_nav_button(
+    id: ElementId,
+    icon: IconName,
+    label: SharedString,
+    selected: bool,
+    dot: Option<gpui_kit::Hsla>,
+    cx: &App,
+    on_click: ClickHandler,
+) -> Button {
     let theme = cx.theme();
     let halo_bg = theme
         .primary
@@ -608,7 +370,7 @@ pub(crate) fn nav_button_with_dot(
                 }),
         )
         .selected(selected)
-        .on_click(on_click)
+        .on_click(move |ev, window, cx| on_click(ev, window, cx))
 }
 
 /// Bordered list surface for row editors and panels.
@@ -630,6 +392,9 @@ pub(crate) fn muted(text: impl Into<SharedString>, cx: &App) -> Div {
 
 /// Click callback stored by [`SegmentedOption`].
 pub(crate) type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// Switch toggle callback used by non-generic row helpers.
+pub(crate) type ToggleHandler = Box<dyn Fn(&bool, &mut Window, &mut App)>;
 
 /// One option in [`segmented_choice`].
 pub(crate) struct SegmentedOption {
@@ -663,6 +428,14 @@ pub(crate) fn capsule_choice(
 /// backends stay visible with an explanatory tooltip instead of appearing active.
 pub(crate) fn capsule_choice_gated(
     options: impl IntoIterator<Item = (SegmentedOption, bool)>,
+    disabled: bool,
+    cx: &App,
+) -> AnyElement {
+    render_capsule_choice_gated(options.into_iter().collect(), disabled, cx)
+}
+
+fn render_capsule_choice_gated(
+    options: Vec<(SegmentedOption, bool)>,
     disabled: bool,
     cx: &App,
 ) -> AnyElement {

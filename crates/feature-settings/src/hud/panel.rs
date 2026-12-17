@@ -33,7 +33,6 @@ use gpui_kit::{
 use irori_core::hud::{
     DEFAULT_FPS_COLOR_HIGH, DEFAULT_FPS_COLOR_LOW, DEFAULT_TOGGLE_HUD, DEFAULT_TOGGLE_LOGGING,
     DEFAULT_TOGGLE_PRESET, MAX_FPS_COLOR_THRESHOLD, MIN_FPS_COLOR_THRESHOLD, sanitize_hex6,
-    sanitize_hud_label,
 };
 use irori_core::{
     GameHudMode, GameHudSettings, GameId, GlobalHudMode, GlobalHudSettings, HudBackend,
@@ -41,11 +40,8 @@ use irori_core::{
 };
 use irori_runtime::hud::hardware_linux::{
     LinuxHudEnv, cached_linux_hud_env_effective, default_gpu_short_label,
-    detect_linux_hud_env_effective,
 };
-use irori_services::mangohud::install::{
-    MangoHudInstallPlan, cached_install_plan, detect_install_plan,
-};
+use irori_services::mangohud::install::{MangoHudInstallPlan, cached_install_plan};
 use irori_ui::models;
 
 use crate::hud::color_wheel::{ColorWheelLabels, HudColorWheel};
@@ -62,6 +58,10 @@ use self::helpers::{
 };
 use self::labels::HudLabels;
 use self::missing_banner::MangoHudInstallState;
+use self::state::{
+    detect_env_and_plan, make_shortcut_recorder, make_slider, make_text_input,
+    subscribe_f32_slider, subscribe_label_input,
+};
 
 fn color_pair_hex(slot: ColorSlot, colors: &ThemeHudColors) -> Option<String> {
     match slot {
@@ -189,62 +189,30 @@ impl HudPanel {
             )
         });
 
-        let weak = cx.entity().downgrade();
-        let shortcut = cx.new(|cx| {
-            ShortcutRecorder::with_options(
-                "hud-shortcut",
-                DEFAULT_TOGGLE_HUD,
-                active_profile.toggle_hud.clone(),
-                false,
-                move |combo, window, cx| {
-                    let _ = weak.update(cx, |this, cx| {
-                        this.edit_mangohud(window, cx, |p| {
-                            p.toggle_hud = combo.to_string();
-                        });
-                    });
-                },
-                window,
-                cx,
-            )
-        });
-
-        let weak_preset = cx.entity().downgrade();
-        let preset_shortcut = cx.new(|cx| {
-            ShortcutRecorder::with_options(
-                "hud-preset-shortcut",
-                DEFAULT_TOGGLE_PRESET,
-                active_profile.toggle_preset.clone(),
-                false,
-                move |combo, window, cx| {
-                    let _ = weak_preset.update(cx, |this, cx| {
-                        this.edit_mangohud(window, cx, |p| {
-                            p.toggle_preset = combo.to_string();
-                        });
-                    });
-                },
-                window,
-                cx,
-            )
-        });
-
-        let weak_logging = cx.entity().downgrade();
-        let logging_shortcut = cx.new(|cx| {
-            ShortcutRecorder::with_options(
-                "hud-logging-shortcut",
-                DEFAULT_TOGGLE_LOGGING,
-                active_profile.toggle_logging.clone(),
-                false,
-                move |combo, window, cx| {
-                    let _ = weak_logging.update(cx, |this, cx| {
-                        this.edit_mangohud(window, cx, |p| {
-                            p.toggle_logging = combo.to_string();
-                        });
-                    });
-                },
-                window,
-                cx,
-            )
-        });
+        let shortcut = make_shortcut_recorder(
+            "hud-shortcut",
+            DEFAULT_TOGGLE_HUD,
+            active_profile.toggle_hud.clone(),
+            |p, v| p.toggle_hud = v,
+            window,
+            cx,
+        );
+        let preset_shortcut = make_shortcut_recorder(
+            "hud-preset-shortcut",
+            DEFAULT_TOGGLE_PRESET,
+            active_profile.toggle_preset.clone(),
+            |p, v| p.toggle_preset = v,
+            window,
+            cx,
+        );
+        let logging_shortcut = make_shortcut_recorder(
+            "hud-logging-shortcut",
+            DEFAULT_TOGGLE_LOGGING,
+            active_profile.toggle_logging.clone(),
+            |p, v| p.toggle_logging = v,
+            window,
+            cx,
+        );
 
         let gpu_items = build_gpu_options(&labels, &env, &active_profile.gpu_selection);
         let gpu_key = gpu_selection_key(&active_profile.gpu_selection, &env);
@@ -255,63 +223,43 @@ impl HudPanel {
         });
 
         let gpu_placeholder = default_gpu_short_label(&active_profile.gpu_selection, &env.gpus);
-        let gpu_label_input = cx.new(|cx| {
-            let mut s = InputState::new(window, cx).placeholder(gpu_placeholder);
-            s.set_value(active_profile.gpu_label_override.clone(), window, cx);
-            s
-        });
-
+        let gpu_label_input = make_text_input(
+            gpu_placeholder,
+            active_profile.gpu_label_override.clone(),
+            window,
+            cx,
+        );
         let cpu_placeholder = if env.cpu_label.trim().is_empty() {
             "CPU".to_string()
         } else {
             env.cpu_label.clone()
         };
-        let cpu_label_input = cx.new(|cx| {
-            let mut s = InputState::new(window, cx).placeholder(cpu_placeholder);
-            s.set_value(active_profile.cpu_label_override.clone(), window, cx);
-            s
-        });
+        let cpu_label_input = make_text_input(
+            cpu_placeholder,
+            active_profile.cpu_label_override.clone(),
+            window,
+            cx,
+        );
 
         let (fps_low, fps_high) = active_profile.effective_fps_color_thresholds();
-        let fps_threshold_low_input = cx.new(|cx| {
-            let mut s = InputState::new(window, cx).placeholder(DEFAULT_FPS_COLOR_LOW.to_string());
-            s.set_value(fps_low.to_string(), window, cx);
-            s
-        });
-        let fps_threshold_high_input = cx.new(|cx| {
-            let mut s = InputState::new(window, cx).placeholder(DEFAULT_FPS_COLOR_HIGH.to_string());
-            s.set_value(fps_high.to_string(), window, cx);
-            s
-        });
+        let fps_threshold_low_input = make_text_input(
+            DEFAULT_FPS_COLOR_LOW.to_string(),
+            fps_low.to_string(),
+            window,
+            cx,
+        );
+        let fps_threshold_high_input = make_text_input(
+            DEFAULT_FPS_COLOR_HIGH.to_string(),
+            fps_high.to_string(),
+            window,
+            cx,
+        );
 
-        let round_corners_slider = cx.new(|_| {
-            SliderState::new()
-                .min(0.)
-                .max(24.)
-                .step(1.)
-                .default_value(f32::from(active_profile.round_corners))
-        });
-        let font_scale_slider = cx.new(|_| {
-            SliderState::new()
-                .min(0.5)
-                .max(2.0)
-                .step(0.1)
-                .default_value(active_profile.font_scale.clamp(0.5, 2.0))
-        });
-        let bg_alpha_slider = cx.new(|_| {
-            SliderState::new()
-                .min(0.0)
-                .max(1.0)
-                .step(0.05)
-                .default_value(active_profile.background_alpha.clamp(0.0, 1.0))
-        });
-        let alpha_slider = cx.new(|_| {
-            SliderState::new()
-                .min(0.1)
-                .max(1.0)
-                .step(0.05)
-                .default_value(active_profile.alpha.clamp(0.1, 1.0))
-        });
+        let round_corners_slider =
+            make_slider(0.0, 24.0, 1.0, f32::from(active_profile.round_corners), cx);
+        let font_scale_slider = make_slider(0.5, 2.0, 0.1, active_profile.font_scale, cx);
+        let bg_alpha_slider = make_slider(0.0, 1.0, 0.05, active_profile.background_alpha, cx);
+        let alpha_slider = make_slider(0.1, 1.0, 0.05, active_profile.alpha, cx);
 
         let color_inputs: [Entity<InputState>; 10] = std::array::from_fn(|ix| {
             let slot = COLOR_SLOTS[ix];
@@ -371,46 +319,20 @@ impl HudPanel {
             },
         ));
 
-        subscriptions.push(cx.subscribe_in(
+        subscriptions.push(subscribe_label_input(
             &gpu_label_input,
+            |p| &p.gpu_label_override,
+            |p, v| p.gpu_label_override = v,
             window,
-            |this, state, event: &InputEvent, window, cx| {
-                if this.syncing_controls {
-                    return;
-                }
-                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                    let clean = sanitize_hud_label(state.read(cx).value().as_ref());
-                    if state.read(cx).value().as_ref() != clean {
-                        state.update(cx, |s, cx| s.set_value(clean.clone(), window, cx));
-                    }
-                    if clean != this.active_mangohud().gpu_label_override {
-                        this.edit_mangohud(window, cx, |p| p.gpu_label_override = clean);
-                    }
-                }
-            },
+            cx,
         ));
-
-        subscriptions.push(cx.subscribe_in(
+        subscriptions.push(subscribe_label_input(
             &cpu_label_input,
+            |p| &p.cpu_label_override,
+            |p, v| p.cpu_label_override = v,
             window,
-            |this, state, event: &InputEvent, window, cx| {
-                if this.syncing_controls {
-                    return;
-                }
-                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                    let clean = sanitize_hud_label(state.read(cx).value().as_ref());
-                    if state.read(cx).value().as_ref() != clean {
-                        state.update(cx, |s, cx| s.set_value(clean.clone(), window, cx));
-                    }
-                    if clean != this.active_mangohud().cpu_label_override {
-                        this.edit_mangohud(window, cx, |p| p.cpu_label_override = clean);
-                    }
-                }
-            },
+            cx,
         ));
-
-        let cpu_label_input_ref = cpu_label_input.clone();
-        let _ = cpu_label_input_ref;
 
         subscriptions.push(cx.subscribe_in(
             &fps_threshold_low_input,
@@ -485,47 +407,29 @@ impl HudPanel {
                 }
             },
         ));
-        subscriptions.push(cx.subscribe_in(
+        subscriptions.push(subscribe_f32_slider(
             &font_scale_slider,
+            (0.5, 2.0, 10.0),
+            |p| p.font_scale,
+            |p, v| p.font_scale = v,
             window,
-            |this, _, event: &SliderEvent, window, cx| {
-                if this.syncing_controls {
-                    return;
-                }
-                let (v, released) = slider_event_value(event);
-                let scaled = ((v.clamp(0.5, 2.0) * 10.0).round()) / 10.0;
-                if (scaled - this.active_mangohud().font_scale).abs() > 0.001 {
-                    this.edit_mangohud_slider(released, window, cx, |p| p.font_scale = scaled);
-                }
-            },
+            cx,
         ));
-        subscriptions.push(cx.subscribe_in(
+        subscriptions.push(subscribe_f32_slider(
             &bg_alpha_slider,
+            (0.0, 1.0, 20.0),
+            |p| p.background_alpha,
+            |p, v| p.background_alpha = v,
             window,
-            |this, _, event: &SliderEvent, window, cx| {
-                if this.syncing_controls {
-                    return;
-                }
-                let (v, released) = slider_event_value(event);
-                let alpha = ((v.clamp(0.0, 1.0) * 20.0).round()) / 20.0;
-                if (alpha - this.active_mangohud().background_alpha).abs() > 0.001 {
-                    this.edit_mangohud_slider(released, window, cx, |p| p.background_alpha = alpha);
-                }
-            },
+            cx,
         ));
-        subscriptions.push(cx.subscribe_in(
+        subscriptions.push(subscribe_f32_slider(
             &alpha_slider,
+            (0.1, 1.0, 20.0),
+            |p| p.alpha,
+            |p, v| p.alpha = v,
             window,
-            |this, _, event: &SliderEvent, window, cx| {
-                if this.syncing_controls {
-                    return;
-                }
-                let (v, released) = slider_event_value(event);
-                let alpha = ((v.clamp(0.1, 1.0) * 20.0).round()) / 20.0;
-                if (alpha - this.active_mangohud().alpha).abs() > 0.001 {
-                    this.edit_mangohud_slider(released, window, cx, |p| p.alpha = alpha);
-                }
-            },
+            cx,
         ));
 
         for slot in COLOR_SLOTS {
@@ -629,25 +533,9 @@ impl HudPanel {
 
         if plan_needed {
             let detect_task = irori_ui::state::run_infallible(cx, async {
-                tokio::task::spawn_blocking(|| {
-                    let env = detect_linux_hud_env_effective();
-                    let plan = if !env.has_vulkan_layer && env.mangohud_bin_path.is_none() {
-                        detect_install_plan().clone()
-                    } else {
-                        None
-                    };
-                    (env, plan)
-                })
-                .await
-                .unwrap_or_else(|_| {
-                    let env = detect_linux_hud_env_effective();
-                    let plan = if !env.has_vulkan_layer && env.mangohud_bin_path.is_none() {
-                        detect_install_plan().clone()
-                    } else {
-                        None
-                    };
-                    (env, plan)
-                })
+                tokio::task::spawn_blocking(detect_env_and_plan)
+                    .await
+                    .unwrap_or_else(|_| detect_env_and_plan())
             });
             cx.spawn_in(window, async move |this, cx| {
                 if let Some((env, plan)) = detect_task.await {

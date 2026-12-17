@@ -21,7 +21,7 @@ use gpui_kit::{
     div, rems,
 };
 use irori_core::process::CancellationToken;
-use irori_core::{FrameGenLayer, GameId, GameSettings, Runner};
+use irori_core::{GameId, GameSettings, Runner};
 use irori_reshade::optiscaler::{
     FgInput, FgOutput, Fsr4GpuMode, GpuDriverMode, LowLatencyOutput, OptiscalerChannel,
     OptiscalerConfig, ProxyDll, UpscalerChoice, default_shortcut_from,
@@ -125,20 +125,16 @@ fn resolve_default_config(defaults: &irori_core::OptiscalerDefaults) -> Optiscal
 
 /// Name of the active Linux frame generation engine in `settings`, if any.
 pub(crate) fn active_frame_gen_engine_name(settings: &GameSettings) -> Option<&'static str> {
-    if !cfg!(target_os = "linux") {
-        return None;
-    }
-    if settings.smooth_motion {
-        Some("Smooth Motion")
-    } else if settings.afmf.enabled {
-        Some("AFMF")
-    } else {
-        match settings.lsfg.active_layer() {
-            Some(FrameGenLayer::Mako) => Some("MAKO"),
-            Some(FrameGenLayer::LsfgVk) => Some("LSFG-VK"),
-            None => None,
-        }
-    }
+    cfg!(target_os = "linux")
+        .then(|| {
+            irori_ui::perf::perf_domain::active_frame_gen_method(
+                &settings.lsfg,
+                &settings.afmf,
+                settings.smooth_motion,
+            )
+            .brand_name()
+        })
+        .flatten()
 }
 
 /// Whether `out` actively generates frames inside OptiScaler.

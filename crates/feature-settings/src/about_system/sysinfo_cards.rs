@@ -4,7 +4,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::collapsible::Collapsible;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -329,7 +328,7 @@ impl AboutSystemPanel {
     }
 }
 
-fn vulkan_tag(vk: &VulkanInfo, cx: &App) -> Tag {
+fn vulkan_tag(vk: &VulkanInfo, cx: &App) -> Div {
     if !vk.available() {
         return semantic_pill_tag(
             format!("Vulkan · {}", t("settings.sysinfo.not_available")),

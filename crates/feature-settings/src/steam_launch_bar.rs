@@ -7,21 +7,21 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ClipboardItem, IntoElement as _, ParentElement as _, SharedString, Styled as _, Window,
-    div, rems,
+    AnyElement, App, ClipboardItem, IntoElement as _, ParentElement as _, SharedString,
+    Styled as _, Window, div, rems,
 };
 use irori_core::GameId;
 use irori_services::steam_launch_compose::{
     SteamGameLaunchExtras, SteamLaunchComposition, SteamLaunchFeature, SteamLaunchScope,
 };
 use irori_steam::SteamRunning;
-use irori_ui::components::StoreLogo;
+use irori_ui::components::{ModalShell, StoreLogo, clamped_modal_width};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::perf::perf_probes::has_mangohud_bin;
 use irori_ui::surface::{hairline_color, surface_inset};
 use irori_ui::{backend, models};
 
@@ -40,11 +40,9 @@ pub(crate) fn compose_for_ui_with_extras(
     extras: &SteamGameLaunchExtras,
     cx: &App,
 ) -> SteamLaunchComposition {
-    let has_mangohud_bin = irori_runtime::hud::hardware_linux::cached_linux_hud_env_effective()
-        .is_some_and(|e| e.mangohud_bin_path.is_some());
     backend(cx).compose_steam_launch_with_extras_sync(
         scope,
-        has_mangohud_bin,
+        has_mangohud_bin(),
         cached_mako_bin(),
         extras,
     )
@@ -57,11 +55,9 @@ pub(crate) fn compose_for_ui(
     extra_mod_args: &[String],
     cx: &App,
 ) -> SteamLaunchComposition {
-    let has_mangohud_bin = irori_runtime::hud::hardware_linux::cached_linux_hud_env_effective()
-        .is_some_and(|e| e.mangohud_bin_path.is_some());
     backend(cx).compose_steam_launch_sync(
         scope,
-        has_mangohud_bin,
+        has_mangohud_bin(),
         cached_mako_bin(),
         extra_mod_args,
     )
@@ -195,7 +191,7 @@ fn open_close_steam_confirm(
     cx: &mut App,
 ) {
     let title_dialog = title.clone();
-    let width = window.rem_size() * 32.;
+    let width = clamped_modal_width(32.0, window);
     window.open_dialog(cx, move |dialog, _, cx| {
         let (warning, fg, muted_fg, mono_font) = {
             let th = cx.theme();
@@ -311,26 +307,32 @@ fn open_close_steam_confirm(
                 })
         });
 
-        dialog.title(title_el).w(width).child(
-            v_flex()
-                .w_full()
-                .gap_3()
-                .child(div().text_sm().text_color(muted_fg).child(description))
-                .when_some(command_preview, |col, preview| col.child(preview))
-                .child(
-                    DialogFooter::new()
-                        .child(
-                            Button::new("steam-close-cancel")
-                                .ghost()
-                                .rounded(CAPSULE_RADIUS)
-                                .label(t("settings.common.cancel"))
-                                .on_click(|_, window, cx| window.close_dialog(cx)),
-                        )
-                        .children(copy_btn)
-                        .children(close_and_save_btn),
-                )
+        let mut footer: Vec<AnyElement> = vec![
+            Button::new("steam-close-cancel")
+                .ghost()
+                .rounded(CAPSULE_RADIUS)
+                .label(t("settings.common.cancel"))
+                .on_click(|_, window, cx| window.close_dialog(cx))
                 .into_any_element(),
-        )
+        ];
+        if let Some(btn) = copy_btn {
+            footer.push(btn.into_any_element());
+        }
+        if let Some(btn) = close_and_save_btn {
+            footer.push(btn.into_any_element());
+        }
+
+        let body = v_flex()
+            .w_full()
+            .gap_3()
+            .child(div().text_sm().text_color(muted_fg).child(description))
+            .when_some(command_preview, |col, preview| col.child(preview))
+            .into_any_element();
+
+        dialog
+            .title(title_el)
+            .w(width)
+            .child(ModalShell::new(body).footer_actions(footer))
     });
 }
 

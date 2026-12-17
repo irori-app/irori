@@ -11,13 +11,14 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, ElementId, InteractiveElement as _, ParentElement as _, SharedString, Styled as _,
     Window, div,
 };
 use irori_ui::backend;
+use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
 use serde_json::Value;
 
@@ -159,15 +160,6 @@ impl SettingsForm {
         let theme = cx.theme();
         let border = irori_ui::surface::hairline_color(cx);
         let muted_fg = theme.muted_foreground;
-        let mono_font = theme.mono_font_family.clone();
-        let accent = irori_ui::style::legible(
-            theme.primary,
-            &[theme.secondary],
-            irori_ui::style::TEXT_CONTRAST,
-            cx,
-        );
-        let accent_bg = theme.primary.opacity(0.14);
-        let accent_border = theme.primary.opacity(0.32);
 
         let limit_on = self.bool_value("enableDXVKFpsLimit");
         let cap_str = self
@@ -312,18 +304,7 @@ impl SettingsForm {
             } else {
                 SharedString::new_static(resolved.label())
             };
-            div()
-                .px_2()
-                .py_0p5()
-                .rounded_full()
-                .bg(accent_bg)
-                .border_1()
-                .border_color(accent_border)
-                .font_family(mono_font.clone())
-                .text_xs()
-                .font_medium()
-                .text_color(accent)
-                .child(text)
+            Pill::tonal(text, PillTone::Primary).mono()
         });
 
         let reset_btn = (any_overridden || any_changed_default).then(|| {

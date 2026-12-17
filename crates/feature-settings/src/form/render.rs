@@ -8,9 +8,10 @@ use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div,
 };
+use irori_ui::components::divided_stack;
 use irori_ui::i18n::t;
 
-use crate::registry::{CustomKind, FieldKind, FieldSpec, PanelKind};
+use crate::registry::{CustomKind, FieldKind, FieldSpec, PanelKind, PanelLayoutMode};
 use crate::widgets::{
     CAPSULE_RADIUS, PairedRow, RowState, disclosure_row, field_row, group_header, group_panel,
     paired_field_row, section_heading,
@@ -27,37 +28,11 @@ pub(super) struct GroupLayout {
 }
 
 fn is_full_bleed_panel(kind: FieldKind) -> bool {
-    matches!(
-        kind,
-        FieldKind::Panel(
-            PanelKind::ButtonMap
-                | PanelKind::GameRemaps
-                | PanelKind::Controllers
-                | PanelKind::ControllerTest
-                | PanelKind::Overlay
-                | PanelKind::Artwork
-        )
-    )
+    kind.panel_layout() == Some(PanelLayoutMode::FullBleed)
 }
 
 fn is_inline_panel(kind: FieldKind) -> bool {
-    matches!(
-        kind,
-        FieldKind::Panel(
-            PanelKind::LibraryLookShortcut
-                | PanelKind::LibraryFolders
-                | PanelKind::QuickLaunch
-                | PanelKind::Replay
-                | PanelKind::Sunshine
-                | PanelKind::AchievementDetails
-                | PanelKind::LaunchPresets
-                | PanelKind::LaunchPrograms
-                | PanelKind::UserActions
-                | PanelKind::Igdb
-                | PanelKind::LaunchBox
-                | PanelKind::WebDebrid
-        )
-    )
+    kind.panel_layout() == Some(PanelLayoutMode::Inline)
 }
 
 impl SettingsForm {
@@ -475,16 +450,7 @@ impl SettingsForm {
                     })),
             )
         } else {
-            rendered_rows
-                .into_iter()
-                .enumerate()
-                .fold(group_panel(cx), |panel, (ix, el)| {
-                    panel.child(
-                        div()
-                            .when(ix > 0, |d| d.border_t_1().border_color(border))
-                            .child(el),
-                    )
-                })
+            group_panel(cx).child(divided_stack(rendered_rows, cx))
         };
 
         Some(card)
@@ -597,10 +563,7 @@ impl SettingsForm {
                 i += 1;
                 continue;
             }
-            if matches!(
-                spec.kind,
-                FieldKind::Panel(PanelKind::PerformanceHud | PanelKind::Optiscaler)
-            ) {
+            if spec.kind.panel_layout() == Some(PanelLayoutMode::Standalone) {
                 body = body.children(rows.take());
                 if fields.len() > 1 {
                     body = body.child(section_heading(spec.group_text()));

@@ -1,14 +1,61 @@
 //! Upscaling lane editor, collapsible `Setup & integration` disclosure, and
 //! `Render` implementation for [`OptiscalerPanel`].
 
+use irori_ui::components::divided_stack;
+
 use crate::widgets::disclosure_row;
 
 use super::*;
 
+pub(super) fn opti_inline_row(
+    label: SharedString,
+    tip_id: &'static str,
+    tip: SharedString,
+    control: AnyElement,
+    cx: &App,
+) -> AnyElement {
+    let muted_fg = cx.theme().muted_foreground;
+    h_flex()
+        .w_full()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .px_4()
+        .py_3()
+        .child(label_with_tooltip(
+            label,
+            Some((SharedString::new_static(tip_id), tip)),
+            muted_fg,
+        ))
+        .child(div().flex_shrink_0().child(control))
+        .into_any_element()
+}
+
+pub(super) fn opti_stacked_row(
+    label: SharedString,
+    tip_id: &'static str,
+    tip: SharedString,
+    control: AnyElement,
+    cx: &App,
+) -> AnyElement {
+    let muted_fg = cx.theme().muted_foreground;
+    v_flex()
+        .w_full()
+        .px_4()
+        .py_3()
+        .gap_2()
+        .child(label_with_tooltip(
+            label,
+            Some((SharedString::new_static(tip_id), tip)),
+            muted_fg,
+        ))
+        .child(control)
+        .into_any_element()
+}
+
 impl OptiscalerPanel {
     pub(super) fn render_upscaling_editor(&self, busy: bool, cx: &mut Context<Self>) -> AnyElement {
-        let muted_fg = cx.theme().muted_foreground;
-        let border = hairline_color(cx);
         let is_nvidia = self.config.gpu_driver == GpuDriverMode::Nvidia;
         let show_spoof_dxgi = !is_nvidia || self.config.spoof_dxgi.is_some();
         let eff_fsr4 = self.config.effective_fsr4_mode();
@@ -54,438 +101,296 @@ impl OptiscalerPanel {
             cx,
         );
 
+        let fsr4_entries = [
+            (
+                "optiscaler-fsr4-auto",
+                &self.labels.tri_auto,
+                Fsr4GpuMode::Auto,
+                false,
+            ),
+            (
+                "optiscaler-fsr4-fp8",
+                &self.labels.fsr4_mode_fp8,
+                Fsr4GpuMode::Fp8,
+                false,
+            ),
+            (
+                "optiscaler-fsr4-int8",
+                &self.labels.fsr4_mode_int8,
+                Fsr4GpuMode::Int8,
+                true,
+            ),
+            (
+                "optiscaler-fsr4-lite",
+                &self.labels.fsr4_mode_lite,
+                Fsr4GpuMode::Int8Lite,
+                true,
+            ),
+        ];
         let fsr4_mode_group = capsule_choice(
-            [
-                SegmentedOption {
-                    id: ElementId::Name("optiscaler-fsr4-auto".into()),
-                    debug_id: "optiscaler-fsr4-auto".into(),
-                    label: self.labels.tri_auto.clone(),
-                    tooltip: None,
-                    selected: eff_fsr4 == Fsr4GpuMode::Auto,
-                    on_click: Box::new(cx.listener(|this, _, _, cx| {
-                        this.config.fsr4_gpu_mode = Fsr4GpuMode::Auto;
-                        this.config.force_fsr4_i8 = false;
-                        this.config_initialized = true;
-                        cx.notify();
-                    })),
-                },
-                SegmentedOption {
-                    id: ElementId::Name("optiscaler-fsr4-fp8".into()),
-                    debug_id: "optiscaler-fsr4-fp8".into(),
-                    label: self.labels.fsr4_mode_fp8.clone(),
-                    tooltip: None,
-                    selected: eff_fsr4 == Fsr4GpuMode::Fp8,
-                    on_click: Box::new(cx.listener(|this, _, _, cx| {
-                        this.config.fsr4_gpu_mode = Fsr4GpuMode::Fp8;
-                        this.config.force_fsr4_i8 = false;
-                        this.config_initialized = true;
-                        cx.notify();
-                    })),
-                },
-                SegmentedOption {
-                    id: ElementId::Name("optiscaler-fsr4-int8".into()),
-                    debug_id: "optiscaler-fsr4-int8".into(),
-                    label: self.labels.fsr4_mode_int8.clone(),
-                    tooltip: None,
-                    selected: eff_fsr4 == Fsr4GpuMode::Int8,
-                    on_click: Box::new(cx.listener(|this, _, _, cx| {
-                        this.config.fsr4_gpu_mode = Fsr4GpuMode::Int8;
-                        this.config.force_fsr4_i8 = true;
-                        this.config_initialized = true;
-                        cx.notify();
-                    })),
-                },
-                SegmentedOption {
-                    id: ElementId::Name("optiscaler-fsr4-lite".into()),
-                    debug_id: "optiscaler-fsr4-lite".into(),
-                    label: self.labels.fsr4_mode_lite.clone(),
-                    tooltip: None,
-                    selected: eff_fsr4 == Fsr4GpuMode::Int8Lite,
-                    on_click: Box::new(cx.listener(|this, _, _, cx| {
-                        this.config.fsr4_gpu_mode = Fsr4GpuMode::Int8Lite;
-                        this.config.force_fsr4_i8 = true;
-                        this.config_initialized = true;
-                        cx.notify();
-                    })),
-                },
-            ],
+            fsr4_entries.map(|(id, label, mode, force_i8)| SegmentedOption {
+                id: ElementId::Name(id.into()),
+                debug_id: id.into(),
+                label: label.clone(),
+                tooltip: None,
+                selected: eff_fsr4 == mode,
+                on_click: Box::new(cx.listener(move |this, _, _, cx| {
+                    this.config.fsr4_gpu_mode = mode;
+                    this.config.force_fsr4_i8 = force_i8;
+                    this.config_initialized = true;
+                    cx.notify();
+                })),
+            }),
             busy,
             cx,
         );
 
+        let spoof_entries = [
+            ("optiscaler-spoof-dxgi-auto", &self.labels.tri_auto, None),
+            ("optiscaler-spoof-dxgi-on", &self.labels.tri_on, Some(true)),
+            (
+                "optiscaler-spoof-dxgi-off",
+                &self.labels.tri_off,
+                Some(false),
+            ),
+        ];
         let spoof_dxgi_group = capsule_choice(
-            [
-                SegmentedOption {
-                    id: ElementId::Name("optiscaler-spoof-dxgi-auto".into()),
-                    debug_id: "optiscaler-spoof-dxgi-auto".into(),
-                    label: self.labels.tri_auto.clone(),
-                    tooltip: None,
-                    selected: self.config.spoof_dxgi.is_none(),
-                    on_click: Box::new(cx.listener(|this, _, _, cx| {
-                        this.config.spoof_dxgi = None;
-                        this.config_initialized = true;
-                        cx.notify();
-                    })),
-                },
-                SegmentedOption {
-                    id: ElementId::Name("optiscaler-spoof-dxgi-on".into()),
-                    debug_id: "optiscaler-spoof-dxgi-on".into(),
-                    label: self.labels.tri_on.clone(),
-                    tooltip: None,
-                    selected: self.config.spoof_dxgi == Some(true),
-                    on_click: Box::new(cx.listener(|this, _, _, cx| {
-                        this.config.spoof_dxgi = Some(true);
-                        this.config_initialized = true;
-                        cx.notify();
-                    })),
-                },
-                SegmentedOption {
-                    id: ElementId::Name("optiscaler-spoof-dxgi-off".into()),
-                    debug_id: "optiscaler-spoof-dxgi-off".into(),
-                    label: self.labels.tri_off.clone(),
-                    tooltip: None,
-                    selected: self.config.spoof_dxgi == Some(false),
-                    on_click: Box::new(cx.listener(|this, _, _, cx| {
-                        this.config.spoof_dxgi = Some(false);
-                        this.config_initialized = true;
-                        cx.notify();
-                    })),
-                },
-            ],
+            spoof_entries.map(|(id, label, val)| SegmentedOption {
+                id: ElementId::Name(id.into()),
+                debug_id: id.into(),
+                label: label.clone(),
+                tooltip: None,
+                selected: self.config.spoof_dxgi == val,
+                on_click: Box::new(cx.listener(move |this, _, _, cx| {
+                    this.config.spoof_dxgi = val;
+                    this.config_initialized = true;
+                    cx.notify();
+                })),
+            }),
             busy,
             cx,
         );
 
-        v_flex()
-            .w_full()
-            .child(
-                v_flex()
-                    .w_full()
-                    .px_4()
-                    .py_3()
-                    .gap_2()
-                    .child(label_with_tooltip(
-                        self.labels.dx12_upscaler_label.clone(),
-                        Some((
-                            SharedString::new_static("opti-dx12"),
-                            self.labels.dx12_upscaler_help.clone(),
-                        )),
-                        muted_fg,
-                    ))
-                    .child(dx12_chips),
-            )
-            .child(
-                v_flex()
-                    .w_full()
-                    .px_4()
-                    .py_3()
-                    .gap_2()
-                    .border_t_1()
-                    .border_color(border)
-                    .child(label_with_tooltip(
-                        self.labels.dx11_upscaler_label.clone(),
-                        Some((
-                            SharedString::new_static("opti-dx11"),
-                            self.labels.dx11_upscaler_help.clone(),
-                        )),
-                        muted_fg,
-                    ))
-                    .child(dx11_chips),
-            )
-            .when(show_fsr4_mode, |col| {
-                col.child(
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .px_4()
-                        .py_3()
-                        .border_t_1()
-                        .border_color(border)
-                        .child(label_with_tooltip(
-                            self.labels.fsr4_mode_label.clone(),
-                            Some((
-                                SharedString::new_static("opti-fsr4-mode"),
-                                self.labels.fsr4_mode_help.clone(),
-                            )),
-                            muted_fg,
-                        ))
-                        .child(div().flex_shrink_0().child(fsr4_mode_group)),
-                )
-            })
-            .when(show_spoof_dxgi, |col| {
-                col.child(
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .px_4()
-                        .py_3()
-                        .border_t_1()
-                        .border_color(border)
-                        .child(label_with_tooltip(
-                            self.labels.spoof_dxgi_label.clone(),
-                            Some((
-                                SharedString::new_static("opti-spoof-dxgi"),
-                                self.labels.spoof_dxgi_help.clone(),
-                            )),
-                            muted_fg,
-                        ))
-                        .child(div().flex_shrink_0().child(spoof_dxgi_group)),
-                )
-            })
-            .into_any_element()
+        let mut rows = vec![
+            opti_stacked_row(
+                self.labels.dx12_upscaler_label.clone(),
+                "opti-dx12",
+                self.labels.dx12_upscaler_help.clone(),
+                dx12_chips,
+                cx,
+            ),
+            opti_stacked_row(
+                self.labels.dx11_upscaler_label.clone(),
+                "opti-dx11",
+                self.labels.dx11_upscaler_help.clone(),
+                dx11_chips,
+                cx,
+            ),
+        ];
+        if show_fsr4_mode {
+            rows.push(opti_inline_row(
+                self.labels.fsr4_mode_label.clone(),
+                "opti-fsr4-mode",
+                self.labels.fsr4_mode_help.clone(),
+                fsr4_mode_group,
+                cx,
+            ));
+        }
+        if show_spoof_dxgi {
+            rows.push(opti_inline_row(
+                self.labels.spoof_dxgi_label.clone(),
+                "opti-spoof-dxgi",
+                self.labels.spoof_dxgi_help.clone(),
+                spoof_dxgi_group,
+                cx,
+            ));
+        }
+        divided_stack(rows, cx)
     }
 
     fn render_setup_disclosure(&self, busy: bool, cx: &mut Context<Self>) -> AnyElement {
         let muted_fg = cx.theme().muted_foreground;
-        let border = hairline_color(cx);
         let summary = setup_summary(&self.config, self.global_shortcut.as_deref(), &self.labels);
 
-        let body = self.setup_open.then(|| {
+        let mut card_rows = vec![disclosure_row(
+            "optiscaler-setup-disclosure",
+            Some(IconName::SlidersHorizontal),
+            self.labels.card_setup.clone(),
+            Some(summary),
+            self.setup_open,
+            cx,
+            cx.listener(|this, _, _, cx| {
+                this.setup_open = !this.setup_open;
+                cx.notify();
+            }),
+        )];
+
+        if self.setup_open {
             let channel_rail = capsule_choice(
                 [
-                    SegmentedOption {
-                        id: ElementId::Name("optiscaler-channel-stable".into()),
-                        debug_id: "optiscaler-channel-stable".into(),
-                        label: self.labels.channel_stable.clone(),
-                        tooltip: None,
-                        selected: self.config.channel == OptiscalerChannel::Stable,
-                        on_click: Box::new(cx.listener(|this, _, window, cx| {
-                            this.set_channel(OptiscalerChannel::Stable, window, cx)
-                        })),
-                    },
-                    SegmentedOption {
-                        id: ElementId::Name("optiscaler-channel-nightly".into()),
-                        debug_id: "optiscaler-channel-nightly".into(),
-                        label: self.labels.channel_nightly.clone(),
-                        tooltip: None,
-                        selected: self.config.channel == OptiscalerChannel::Nightly,
-                        on_click: Box::new(cx.listener(|this, _, window, cx| {
-                            this.set_channel(OptiscalerChannel::Nightly, window, cx)
-                        })),
-                    },
-                ],
+                    (
+                        "optiscaler-channel-stable",
+                        &self.labels.channel_stable,
+                        OptiscalerChannel::Stable,
+                    ),
+                    (
+                        "optiscaler-channel-nightly",
+                        &self.labels.channel_nightly,
+                        OptiscalerChannel::Nightly,
+                    ),
+                ]
+                .map(|(id, label, ch)| SegmentedOption {
+                    id: ElementId::Name(id.into()),
+                    debug_id: id.into(),
+                    label: label.clone(),
+                    tooltip: None,
+                    selected: self.config.channel == ch,
+                    on_click: Box::new(
+                        cx.listener(move |this, _, window, cx| this.set_channel(ch, window, cx)),
+                    ),
+                }),
                 busy,
                 cx,
             );
-            let driver_rail =
-                capsule_choice(
-                    [
-                        SegmentedOption {
-                            id: ElementId::Name("optiscaler-driver-mesa".into()),
-                            debug_id: "optiscaler-driver-mesa".into(),
-                            label: self.labels.driver_mesa_auto.clone(),
-                            tooltip: None,
-                            selected: self.config.gpu_driver == GpuDriverMode::MesaAuto,
-                            on_click: Box::new(cx.listener(|this, _, _, cx| {
-                                this.set_driver(GpuDriverMode::MesaAuto, cx)
-                            })),
-                        },
-                        SegmentedOption {
-                            id: ElementId::Name("optiscaler-driver-nvidia".into()),
-                            debug_id: "optiscaler-driver-nvidia".into(),
-                            label: self.labels.driver_nvidia.clone(),
-                            tooltip: None,
-                            selected: self.config.gpu_driver == GpuDriverMode::Nvidia,
-                            on_click: Box::new(cx.listener(|this, _, _, cx| {
-                                this.set_driver(GpuDriverMode::Nvidia, cx)
-                            })),
-                        },
-                    ],
-                    busy,
-                    cx,
-                );
+            let driver_rail = capsule_choice(
+                [
+                    (
+                        "optiscaler-driver-mesa",
+                        &self.labels.driver_mesa_auto,
+                        GpuDriverMode::MesaAuto,
+                    ),
+                    (
+                        "optiscaler-driver-nvidia",
+                        &self.labels.driver_nvidia,
+                        GpuDriverMode::Nvidia,
+                    ),
+                ]
+                .map(|(id, label, drv)| SegmentedOption {
+                    id: ElementId::Name(id.into()),
+                    debug_id: id.into(),
+                    label: label.clone(),
+                    tooltip: None,
+                    selected: self.config.gpu_driver == drv,
+                    on_click: Box::new(cx.listener(move |this, _, _, cx| this.set_driver(drv, cx))),
+                }),
+                busy,
+                cx,
+            );
             let can_apply_all = self.config.shortcut_key != self.global_shortcut;
 
-            v_flex()
-                .w_full()
-                .border_t_1()
-                .border_color(border)
-                .child(
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .px_4()
-                        .py_3()
-                        .child(label_with_tooltip(
-                            self.labels.channel_label.clone(),
-                            Some((
-                                SharedString::new_static("opti-channel"),
-                                self.labels.channel_help.clone(),
-                            )),
-                            muted_fg,
-                        ))
-                        .child(div().flex_shrink_0().child(channel_rail)),
-                )
-                .child(
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .px_4()
-                        .py_3()
-                        .border_t_1()
-                        .border_color(border)
-                        .child(label_with_tooltip(
-                            self.labels.driver_label.clone(),
-                            Some((
-                                SharedString::new_static("opti-driver"),
-                                self.labels.driver_help.clone(),
-                            )),
-                            muted_fg,
-                        ))
-                        .child(div().flex_shrink_0().child(driver_rail)),
-                )
-                .child(
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .px_4()
-                        .py_3()
-                        .border_t_1()
-                        .border_color(border)
-                        .child(label_with_tooltip(
-                            self.labels.proxy_label.clone(),
-                            Some((
-                                SharedString::new_static("opti-proxy"),
-                                self.labels.proxy_help.clone(),
-                            )),
-                            muted_fg,
-                        ))
+            card_rows.extend([
+                opti_inline_row(
+                    self.labels.channel_label.clone(),
+                    "opti-channel",
+                    self.labels.channel_help.clone(),
+                    channel_rail,
+                    cx,
+                ),
+                opti_inline_row(
+                    self.labels.driver_label.clone(),
+                    "opti-driver",
+                    self.labels.driver_help.clone(),
+                    driver_rail,
+                    cx,
+                ),
+                opti_inline_row(
+                    self.labels.proxy_label.clone(),
+                    "opti-proxy",
+                    self.labels.proxy_help.clone(),
+                    capsule_input_shell(cx)
+                        .w(rems(13.))
                         .child(
-                            capsule_input_shell(cx).w(rems(13.)).child(
-                                Select::new(&self.proxy_select)
-                                    .id("optiscaler-proxy-dll")
-                                    .appearance(false)
-                                    .accessibility_label(self.labels.proxy_label.clone())
-                                    .disabled(busy)
-                                    .w_full(),
-                            ),
-                        ),
-                )
-                .child(
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .px_4()
-                        .py_3()
-                        .border_t_1()
-                        .border_color(border)
-                        .child(label_with_tooltip(
-                            self.labels.shortcut_label.clone(),
-                            Some((
-                                SharedString::new_static("opti-shortcut"),
-                                self.labels.shortcut_help.clone(),
-                            )),
-                            muted_fg,
-                        ))
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap_2()
-                                .when(can_apply_all, |row| {
-                                    row.child(
-                                        Button::new("optiscaler-shortcut-apply-all")
-                                            .ghost()
-                                            .xsmall()
-                                            .rounded(CAPSULE_RADIUS)
-                                            .label(self.labels.shortcut_apply_all.clone())
-                                            .tooltip(self.labels.shortcut_apply_all_tip.clone())
-                                            .disabled(busy)
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.apply_shortcut_to_all_games(window, cx)
-                                            })),
-                                    )
-                                })
-                                .child(self.key_capture.clone()),
-                        ),
-                )
-                .child(
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .px_4()
-                        .py_3()
-                        .border_t_1()
-                        .border_color(border)
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap_1()
-                                .min_w_0()
-                                .child(label_with_tooltip(
-                                    self.labels.optipatcher_label.clone(),
-                                    Some((
-                                        SharedString::new_static("opti-patcher"),
-                                        self.labels.optipatcher_help.clone(),
-                                    )),
-                                    muted_fg,
-                                ))
-                                .child(
-                                    Button::new("optiscaler-optipatcher-games")
-                                        .ghost()
-                                        .xsmall()
-                                        .rounded(CAPSULE_RADIUS)
-                                        .icon(IconName::ExternalLink)
-                                        .accessibility_label(
-                                            self.labels.optipatcher_supported_games.clone(),
-                                        )
-                                        .tooltip(self.labels.optipatcher_supported_games.clone())
-                                        .on_click(|_, _, cx| {
-                                            cx.open_url(OPTIPATCHER_SUPPORTED_GAMES_URL);
-                                        }),
-                                ),
+                            Select::new(&self.proxy_select)
+                                .id("optiscaler-proxy-dll")
+                                .appearance(false)
+                                .accessibility_label(self.labels.proxy_label.clone())
+                                .disabled(busy)
+                                .w_full(),
                         )
-                        .child(
-                            div().flex_shrink_0().child(
-                                Switch::new("optiscaler-optipatcher")
-                                    .checked(self.config.enable_optipatcher)
+                        .into_any_element(),
+                    cx,
+                ),
+                opti_inline_row(
+                    self.labels.shortcut_label.clone(),
+                    "opti-shortcut",
+                    self.labels.shortcut_help.clone(),
+                    h_flex()
+                        .items_center()
+                        .gap_2()
+                        .when(can_apply_all, |row| {
+                            row.child(
+                                Button::new("optiscaler-shortcut-apply-all")
+                                    .ghost()
+                                    .xsmall()
+                                    .rounded(CAPSULE_RADIUS)
+                                    .label(self.labels.shortcut_apply_all.clone())
+                                    .tooltip(self.labels.shortcut_apply_all_tip.clone())
                                     .disabled(busy)
-                                    .accessibility_label(self.labels.optipatcher_label.clone())
-                                    .on_change(cx.listener(|this, on: &bool, _, cx| {
-                                        this.config.enable_optipatcher = *on;
-                                        this.config_initialized = true;
-                                        cx.notify();
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.apply_shortcut_to_all_games(window, cx)
                                     })),
+                            )
+                        })
+                        .child(self.key_capture.clone())
+                        .into_any_element(),
+                    cx,
+                ),
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .px_4()
+                    .py_3()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1()
+                            .min_w_0()
+                            .child(label_with_tooltip(
+                                self.labels.optipatcher_label.clone(),
+                                Some((
+                                    SharedString::new_static("opti-patcher"),
+                                    self.labels.optipatcher_help.clone(),
+                                )),
+                                muted_fg,
+                            ))
+                            .child(
+                                Button::new("optiscaler-optipatcher-games")
+                                    .ghost()
+                                    .xsmall()
+                                    .rounded(CAPSULE_RADIUS)
+                                    .icon(IconName::ExternalLink)
+                                    .accessibility_label(
+                                        self.labels.optipatcher_supported_games.clone(),
+                                    )
+                                    .tooltip(self.labels.optipatcher_supported_games.clone())
+                                    .on_click(|_, _, cx| {
+                                        cx.open_url(OPTIPATCHER_SUPPORTED_GAMES_URL);
+                                    }),
                             ),
+                    )
+                    .child(
+                        div().flex_shrink_0().child(
+                            Switch::new("optiscaler-optipatcher")
+                                .checked(self.config.enable_optipatcher)
+                                .disabled(busy)
+                                .accessibility_label(self.labels.optipatcher_label.clone())
+                                .on_change(cx.listener(|this, on: &bool, _, cx| {
+                                    this.config.enable_optipatcher = *on;
+                                    this.config_initialized = true;
+                                    cx.notify();
+                                })),
                         ),
-                )
-        });
+                    )
+                    .into_any_element(),
+            ]);
+        }
 
         group_panel(cx)
             .overflow_hidden()
-            .child(disclosure_row(
-                "optiscaler-setup-disclosure",
-                Some(IconName::SlidersHorizontal),
-                self.labels.card_setup.clone(),
-                Some(summary),
-                self.setup_open,
-                cx,
-                cx.listener(|this, _, _, cx| {
-                    this.setup_open = !this.setup_open;
-                    cx.notify();
-                }),
-            ))
-            .children(body)
+            .child(divided_stack(card_rows, cx))
             .into_any_element()
     }
 
