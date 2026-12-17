@@ -2,14 +2,14 @@
 
 The SVG files in this folder are vector marks for the consoles and platforms listed in `assets/engines/systems.json`. They belong to their respective trademark owners; showing them identifies each emulated platform inside Irori and implies no endorsement.
 
-All files except `scummvm.svg`, `apple2gs.svg`, `dreamm.svg`, `if.svg`, and `win9x.svg` were sourced from [Wikimedia Commons](https://commons.wikimedia.org) under Public Domain (`PD-textlogo` / `PD-shape`). `scummvm.svg` comes from the official [ScummVM](https://github.com/scummvm/scummvm) repository (`icons/scummvm.svg`, GPL-3.0-or-later). `apple2gs.svg`, `dreamm.svg`, `if.svg`, and `win9x.svg` are original monochrome vector glyphs created for Irori (GPL-3.0-or-later).
+All files except `scummvm.svg`, `dreamm.svg`, `if.svg`, `naomi.svg`, `odyssey2.svg`, and `x68000.svg` were sourced from [Wikimedia Commons](https://commons.wikimedia.org) under Public Domain (`PD-textlogo` / `PD-shape`) or CC0 (`ngp.svg`, `pcecd.svg`). `scummvm.svg` comes from the official [ScummVM](https://github.com/scummvm/scummvm) repository (`icons/scummvm.svg`, GPL-3.0-or-later). `dreamm.svg`, `if.svg`, `naomi.svg`, `odyssey2.svg`, and `x68000.svg` are original monochrome vector glyphs created for Irori (GPL-3.0-or-later), because Commons has no public-domain mark for them.
 
 Each file has its root `viewBox` and intrinsic raster dimensions normalized for crisp GPUI rendering, and monochrome dark lettering is mapped to `currentColor` so marks remain legible across both light and dark themes.
 
 | File | Platform | Source | License |
 | --- | --- | --- | --- |
 | `3ds.svg` | Nintendo 3DS | Wikimedia Commons (`File:Nintendo_3DS_logo.svg`) | Public domain |
-| `apple2gs.svg` | Apple IIGS | Original Irori vector mark | GPL-3.0-or-later |
+| `apple2gs.svg` | Apple IIGS | Wikimedia Commons (`File:Apple_IIGS_logo.svg`) | Public domain |
 | `arcade.svg` | Arcade (MAME) | Wikimedia Commons (`File:MAMELogo.svg`) | Public domain |
 | `doom.svg` | DOOM | Wikimedia Commons (`File:Doom_–_Game’s_logo.svg`) | Public domain |
 | `dos.svg` | MS-DOS | Wikimedia Commons (`File:MS-DOS_logo.svg`) | Public domain |
@@ -41,36 +41,36 @@ Each file has its root `viewBox` and intrinsic raster dimensions normalized for 
 | `wii.svg` | Wii | Wikimedia Commons (`File:Wii.svg`) | Public domain |
 | `wiiu.svg` | Wii U | Wikimedia Commons (`File:WiiU.svg`) | Public domain |
 | `win3x.svg` | Windows 3.x | Wikimedia Commons (`File:Windows_logo_-_1992.svg`) | Public domain |
-| `win9x.svg` | Windows 9x | Original Irori vector mark | GPL-3.0-or-later |
+| `win9x.svg` | Windows 9x | Wikimedia Commons (`File:Microsoft_Windows_95_logo_with_wordmark.svg`) | Public domain |
 | `xbox.svg` | Xbox | Wikimedia Commons (`File:Xbox_Logo.svg`) | Public domain |
-| `32x.svg` | Sega 32X | Original Irori vector mark | GPL-3.0-or-later |
-| `3do.svg` | 3DO Interactive Multiplayer | Original Irori vector mark | GPL-3.0-or-later |
-| `atari2600.svg` | Atari 2600 | Original Irori vector mark | GPL-3.0-or-later |
-| `atari7800.svg` | Atari 7800 | Original Irori vector mark | GPL-3.0-or-later |
-| `cdi.svg` | Philips CD-i | Original Irori vector mark | GPL-3.0-or-later |
-| `coleco.svg` | ColecoVision | Original Irori vector mark | GPL-3.0-or-later |
-| `jaguar.svg` | Atari Jaguar | Original Irori vector mark | GPL-3.0-or-later |
-| `lynx.svg` | Atari Lynx | Original Irori vector mark | GPL-3.0-or-later |
-| `msx.svg` | MSX / MSX2 | Original Irori vector mark | GPL-3.0-or-later |
-| `neogeocd.svg` | Neo Geo CD | Original Irori vector mark | GPL-3.0-or-later |
-| `ngp.svg` | Neo Geo Pocket / Color | Original Irori vector mark | GPL-3.0-or-later |
-| `pcecd.svg` | PC Engine CD / TurboGrafx-CD | Original Irori vector mark | GPL-3.0-or-later |
-| `saturn.svg` | Sega Saturn | Original Irori vector mark | GPL-3.0-or-later |
-| `sg1000.svg` | Sega SG-1000 | Original Irori vector mark | GPL-3.0-or-later |
-| `virtualboy.svg` | Virtual Boy | Original Irori vector mark | GPL-3.0-or-later |
-| `wonderswan.svg` | WonderSwan / Color | Original Irori vector mark | GPL-3.0-or-later |
-| `amstradcpc.svg` | Amstrad CPC / GX4000 | Original Irori vector mark | GPL-3.0-or-later |
-| `atari5200.svg` | Atari 5200 | Original Irori vector mark | GPL-3.0-or-later |
+| `32x.svg` | Sega 32X | Wikimedia Commons (`File:Sega_32X_logo.svg`) | Public domain |
+| `3do.svg` | 3DO Interactive Multiplayer | Wikimedia Commons (`File:3DO_Logo.svg`) | Public domain |
+| `atari2600.svg` | Atari 2600 | Wikimedia Commons (`File:Atari_2600_logo.svg`) | Public domain |
+| `atari7800.svg` | Atari 7800 | Wikimedia Commons (`File:Atari_7800_logo-09.svg`) | Public domain |
+| `cdi.svg` | Philips CD-i | Wikimedia Commons (`File:Philips_CD-i_logo.svg`) | Public domain |
+| `coleco.svg` | ColecoVision | Wikimedia Commons (`File:COLECO_VISION_LOGO_(SINGLE_LINE).svg`) | Public domain |
+| `jaguar.svg` | Atari Jaguar | Wikimedia Commons (`File:Atari_Jaguar_logo.svg`) | Public domain |
+| `lynx.svg` | Atari Lynx | Wikimedia Commons (`File:Atari_Lynx_logo.svg`) | Public domain |
+| `msx.svg` | MSX / MSX2 | Wikimedia Commons (`File:MSX-Logo.svg`) | Public domain |
+| `neogeocd.svg` | Neo Geo CD | Wikimedia Commons (`File:NEOGEO_CD_logo.svg`) | Public domain |
+| `ngp.svg` | Neo Geo Pocket / Color | Wikimedia Commons (`File:Neo_Geo_Pocket_logo.svg`) | CC0-1.0 |
+| `pcecd.svg` | PC Engine CD / TurboGrafx-CD | Wikimedia Commons (`File:SUPER_CD-ROM2_System_Logo.svg`) | CC0-1.0 |
+| `saturn.svg` | Sega Saturn | Wikimedia Commons (`File:Sega_Saturn_Black_Logo.svg`) | Public domain |
+| `sg1000.svg` | Sega SG-1000 | Wikimedia Commons (`File:SG-1000_Logo.svg`) | Public domain |
+| `virtualboy.svg` | Virtual Boy | Wikimedia Commons (`File:Virtualboy_logo.svg`) | Public domain |
+| `wonderswan.svg` | WonderSwan / Color | Wikimedia Commons (`File:WonderSwan_logo.svg`) | Public domain |
+| `amstradcpc.svg` | Amstrad CPC / GX4000 | Wikimedia Commons (`File:Amstrad_CPC_logo.svg`) | Public domain |
+| `atari5200.svg` | Atari 5200 | Wikimedia Commons (`File:Atari_5200_logo.svg`) | Public domain |
 | `naomi.svg` | NAOMI / Atomiswave | Original Irori vector mark | GPL-3.0-or-later |
-| `vectrex.svg` | Vectrex | Original Irori vector mark | GPL-3.0-or-later |
+| `vectrex.svg` | Vectrex | Wikimedia Commons (`File:Vectrex_vector_logo.svg`) | Public domain |
 | `x68000.svg` | Sharp X68000 | Original Irori vector mark | GPL-3.0-or-later |
-| `xbox360.svg` | Xbox 360 | Original Irori vector mark | GPL-3.0-or-later |
-| `zxspectrum.svg` | ZX Spectrum | Original Irori vector mark | GPL-3.0-or-later |
-| `amiga.svg` | Commodore Amiga | Original Irori vector mark | GPL-3.0-or-later |
-| `atari800.svg` | Atari 8-bit (400/800/XL/XE) | Original Irori vector mark | GPL-3.0-or-later |
-| `atarist.svg` | Atari ST | Original Irori vector mark | GPL-3.0-or-later |
-| `c64.svg` | Commodore 64 | Original Irori vector mark | GPL-3.0-or-later |
-| `intellivision.svg` | Mattel Intellivision | Original Irori vector mark | GPL-3.0-or-later |
+| `xbox360.svg` | Xbox 360 | Wikimedia Commons (`File:X_Box_360_logo.svg`) | Public domain |
+| `zxspectrum.svg` | ZX Spectrum | Wikimedia Commons (`File:Sinclair_ZX_Spectrum-03.svg`) | Public domain |
+| `amiga.svg` | Commodore Amiga | Wikimedia Commons (`File:Commodore_Amiga_logo-03.svg`) | Public domain |
+| `atari800.svg` | Atari 8-bit (400/800/XL/XE) | Wikimedia Commons (`File:Atari_800_logo-09.svg`) | Public domain |
+| `atarist.svg` | Atari ST | Wikimedia Commons (`File:Atari_ST_logo-01.svg`) | Public domain |
+| `c64.svg` | Commodore 64 | Wikimedia Commons (`File:Commodore_64_logo-05.svg`) | Public domain |
+| `intellivision.svg` | Mattel Intellivision | Wikimedia Commons (`File:Intellivision-logo.svg`) | Public domain |
 | `odyssey2.svg` | Magnavox Odyssey² | Original Irori vector mark | GPL-3.0-or-later |
-| `pcfx.svg` | NEC PC-FX | Original Irori vector mark | GPL-3.0-or-later |
-| `pokemini.svg` | Nintendo Pokémon mini | Original Irori vector mark | GPL-3.0-or-later |
+| `pcfx.svg` | NEC PC-FX | Wikimedia Commons (`File:PC-FX_textlogo.svg`) | Public domain |
+| `pokemini.svg` | Nintendo Pokémon mini | Wikimedia Commons (`File:Pokemon_mini_logo.svg`) | Public domain |
