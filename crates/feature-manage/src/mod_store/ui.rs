@@ -2,16 +2,15 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, Hsla, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, Styled as _, Window, div, rems,
+    AnyElement, App, Div, ElementId, Hsla, IntoElement as _, ParentElement as _, SharedString,
+    Styled as _, Window, div, rems,
 };
 use irori_services::RemovedModUndo;
+use irori_ui::components::{PillTone, pill_div, status_banner as ui_status_banner};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{TEXT_CONTRAST, legible};
-use irori_ui::surface::{hairline_strong, icon_halo};
+use irori_ui::surface::icon_halo;
 use irori_ui::toast::Toast;
 use irori_ui::{backend, run};
 
@@ -59,37 +58,14 @@ pub(super) fn push_undo_remove_toast(undo: RemovedModUndo, window: &mut Window, 
 }
 
 /// Compact `rounded_full()` translucent tonal pill badge (`tone.opacity(0.15)`
-/// fill, `tone.opacity(0.45)` border, contrast-checked ink).
+/// fill, `tone.opacity(0.42)` border, contrast-checked ink).
 pub(super) fn tonal_badge(
     label: impl Into<SharedString>,
     tone: Hsla,
     icon: Option<IconName>,
     cx: &App,
 ) -> Div {
-    let theme = cx.theme();
-    let fg = legible(
-        tone,
-        &[theme.background, theme.secondary],
-        TEXT_CONTRAST,
-        cx,
-    );
-    h_flex()
-        .flex_shrink_0()
-        .items_center()
-        .gap_1()
-        .px_2()
-        .py_0p5()
-        .rounded_full()
-        .bg(tone.opacity(0.15))
-        .border_1()
-        .border_color(tone.opacity(0.45))
-        .text_xs()
-        .font_semibold()
-        .text_color(fg)
-        .when_some(icon, |row, name| {
-            row.child(Icon::new(name).xsmall().text_color(fg))
-        })
-        .child(label.into())
+    pill_div(label.into(), PillTone::Custom(tone), icon, false, cx)
 }
 
 /// Compact `rounded_full()` neutral hairline badge for versions, providers,
@@ -100,27 +76,7 @@ pub(super) fn neutral_badge(
     mono: bool,
     cx: &App,
 ) -> Div {
-    let theme = cx.theme();
-    let muted = theme.muted_foreground;
-    let family = theme.mono_font_family.clone();
-    h_flex()
-        .flex_shrink_0()
-        .items_center()
-        .gap_1()
-        .px_2()
-        .py_0p5()
-        .rounded_full()
-        .bg(theme.muted.opacity(0.48))
-        .border_1()
-        .border_color(hairline_strong(cx))
-        .text_xs()
-        .font_medium()
-        .text_color(muted)
-        .when(mono, |el| el.font_family(family))
-        .when_some(icon, |row, name| {
-            row.child(Icon::new(name).xsmall().text_color(muted))
-        })
-        .child(label.into())
+    pill_div(label.into(), PillTone::Neutral, icon, mono, cx)
 }
 
 /// Translucent hairline status banner with a circular [`icon_halo`] and
@@ -133,45 +89,14 @@ pub(super) fn status_banner(
     trailing: Option<AnyElement>,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let fg = legible(
-        tone,
-        &[theme.background, theme.secondary],
-        TEXT_CONTRAST,
+    ui_status_banner(
+        id.into(),
+        icon,
+        PillTone::Custom(tone),
+        message.into(),
+        trailing,
         cx,
-    );
-    h_flex()
-        .id(id)
-        .w_full()
-        .items_center()
-        .justify_between()
-        .gap_3()
-        .px_3p5()
-        .py_2p5()
-        .rounded(theme.radius_lg)
-        .bg(tone.opacity(0.10))
-        .border_1()
-        .border_color(tone.opacity(0.32))
-        .child(
-            h_flex()
-                .flex_1()
-                .min_w_0()
-                .items_center()
-                .gap_2p5()
-                .child(icon_halo(icon, tone, rems(1.5), cx))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_xs()
-                        .font_medium()
-                        .text_color(fg)
-                        .whitespace_normal()
-                        .child(message.into()),
-                ),
-        )
-        .children(trailing)
-        .into_any_element()
+    )
 }
 
 /// Pinned Nexus in-app download progress banner with determinate bar.

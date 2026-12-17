@@ -1,10 +1,103 @@
 //! Steam store detail panel body.
 
+use gpui_kit::{App, SharedString};
 use irori_ui::backend;
+use irori_ui::components::{Pill, divided_stack};
 
 use crate::common::{notify_error, notify_info, notify_success, notify_warning};
 
 use super::*;
+
+fn steam_card_header(leading: AnyElement, trailing: Option<AnyElement>) -> AnyElement {
+    h_flex()
+        .w_full()
+        .min_h(rems(1.6))
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(leading)
+        .children(trailing)
+        .into_any_element()
+}
+
+fn steam_info_box(
+    leading: AnyElement,
+    body: AnyElement,
+    trailing: Option<AnyElement>,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    h_flex()
+        .w_full()
+        .flex_1()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .px_3p5()
+        .py_3()
+        .rounded(theme.radius)
+        .bg(theme.background)
+        .border_1()
+        .border_color(irori_ui::surface::hairline_color(cx))
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap_2p5()
+                .child(leading)
+                .child(body),
+        )
+        .when_some(trailing, |row, el| {
+            row.child(div().flex_shrink_0().child(el))
+        })
+        .into_any_element()
+}
+
+fn steam_toggle_row(
+    switch_id: &'static str,
+    title: SharedString,
+    tip_id: &'static str,
+    tip: SharedString,
+    checked: bool,
+    on_toggle: impl Fn(bool, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    h_flex()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .px_3p5()
+        .py_3()
+        .rounded(theme.radius)
+        .bg(theme.background)
+        .border_1()
+        .border_color(irori_ui::surface::hairline_color(cx))
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap_1p5()
+                .child(div().text_xs().font_medium().child(title))
+                .child(info_tip(tip_id, tip, cx)),
+        )
+        .child(
+            div()
+                .debug_selector(move || switch_id.into())
+                .flex_shrink_0()
+                .child(
+                    Switch::new(switch_id)
+                        .checked(checked)
+                        .on_click(move |checked, _, cx| on_toggle(*checked, cx)),
+                ),
+        )
+        .into_any_element()
+}
 
 impl AccountsView {
     /// Refresh Steam (local files and signed-in accounts) and immediately pull
@@ -73,14 +166,13 @@ impl AccountsView {
         app: &irori_core::AppSettings,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (muted, radius, bg, info_color, muted_bg) = {
+        let (muted, radius, bg, info_color) = {
             let theme = cx.theme();
             (
                 theme.muted_foreground,
                 theme.radius,
                 theme.background,
                 theme.info,
-                theme.muted.opacity(0.45),
             )
         };
         let border = irori_ui::surface::hairline_color(cx);
@@ -112,23 +204,17 @@ impl AccountsView {
         let effective_default = explicit_default.or(first_signed_in);
 
         let steam_accounts_body: AnyElement = if !card_data.accounts.is_empty() {
-            let mut list = v_flex();
-            for (idx, account) in card_data.accounts.iter().enumerate() {
-                if idx > 0 {
-                    list = list.child(irori_ui::surface::hairline(cx));
-                }
-                let is_default = effective_default == Some(account.account_id.as_str());
-                let auto_switch = several.then(|| remembered.contains(&account.account_id));
-                list = list.child(self.render_account(
-                    runner,
-                    account,
-                    several,
-                    is_default,
-                    auto_switch,
-                    cx,
-                ));
-            }
-            list.into_any_element()
+            let rows: Vec<AnyElement> = card_data
+                .accounts
+                .iter()
+                .map(|account| {
+                    let is_default = effective_default == Some(account.account_id.as_str());
+                    let auto_switch = several.then(|| remembered.contains(&account.account_id));
+                    self.render_account(runner, account, several, is_default, auto_switch, cx)
+                        .into_any_element()
+                })
+                .collect();
+            divided_stack(rows, cx)
         } else {
             h_flex()
                 .w_full()
@@ -192,6 +278,7 @@ impl AccountsView {
                 .on_click(|_, window, cx| {
                     open_account_login_dialog(Runner::Steam, None, window, cx)
                 })
+                .into_any_element()
         });
 
         let steam_accounts_card = card(cx)
@@ -199,33 +286,25 @@ impl AccountsView {
             .h_full()
             .p_4()
             .gap_3()
-            .child(
+            .child(steam_card_header(
                 h_flex()
-                    .w_full()
-                    .min_h(rems(1.6))
-                    .flex_wrap()
                     .items_center()
-                    .justify_between()
-                    .gap_2()
+                    .gap_1p5()
                     .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1p5()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(muted)
-                                    .child(t("manage.accounts.steam_account_title")),
-                            )
-                            .child(info_tip(
-                                "steam-account-tip",
-                                t("manage.accounts.steam_account_tip"),
-                                cx,
-                            )),
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(muted)
+                            .child(t("manage.accounts.steam_account_title")),
                     )
-                    .children(add_steam_account_btn),
-            )
+                    .child(info_tip(
+                        "steam-account-tip",
+                        t("manage.accounts.steam_account_tip"),
+                        cx,
+                    ))
+                    .into_any_element(),
+                add_steam_account_btn,
+            ))
             .child(
                 v_flex()
                     .w_full()
@@ -248,115 +327,64 @@ impl AccountsView {
             .h_full()
             .p_4()
             .gap_3()
-            .child(
-                h_flex()
-                    .w_full()
-                    .min_h(rems(1.6))
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
+            .child(steam_card_header(
+                div()
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(muted)
+                    .child(t("manage.accounts.folder.steam_title"))
+                    .into_any_element(),
+                Some(
+                    Button::new("steam-folder-open")
+                        .xsmall()
+                        .outline()
+                        .rounded_full()
+                        .icon(IconName::FolderOpen)
+                        .label(t("manage.accounts.folder.open"))
+                        .on_click(move |_, _, cx| cx.reveal_path(&steam_dir_for_open))
+                        .into_any_element(),
+                ),
+            ))
+            .child(steam_info_box(
+                Icon::new(IconName::FolderOpen)
+                    .small()
+                    .text_color(muted)
+                    .flex_shrink_0()
+                    .into_any_element(),
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_medium()
+                            .truncate()
+                            .child(shorten_home_path(&steam_dir)),
+                    )
                     .child(
                         div()
                             .text_xs()
-                            .font_semibold()
                             .text_color(muted)
-                            .child(t("manage.accounts.folder.steam_title")),
+                            .child(t("manage.accounts.folder.steam_source")),
                     )
-                    .child(
-                        Button::new("steam-folder-open")
-                            .xsmall()
-                            .outline()
-                            .rounded_full()
-                            .icon(IconName::FolderOpen)
-                            .label(t("manage.accounts.folder.open"))
-                            .on_click(move |_, _, cx| cx.reveal_path(&steam_dir_for_open)),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_1()
-                    .items_center()
-                    .gap_2p5()
-                    .px_3p5()
-                    .py_3()
-                    .rounded(radius)
-                    .bg(bg)
-                    .border_1()
-                    .border_color(border)
-                    .child(
-                        Icon::new(IconName::FolderOpen)
-                            .small()
-                            .text_color(muted)
-                            .flex_shrink_0(),
-                    )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_0p5()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_medium()
-                                    .truncate()
-                                    .child(shorten_home_path(&steam_dir)),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(t("manage.accounts.folder.steam_source")),
-                            ),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .px_3p5()
-                    .py_3()
-                    .rounded(radius)
-                    .bg(bg)
-                    .border_1()
-                    .border_color(border)
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .items_center()
-                            .gap_1p5()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_medium()
-                                    .child(t("manage.steam.silent_launch.title")),
-                            )
-                            .child(info_tip(
-                                "steam-silent-launch-tip",
-                                t("manage.steam.silent_launch.tip"),
-                                cx,
-                            )),
-                    )
-                    .child(
-                        div()
-                            .debug_selector(|| "steam-silent-launch-switch".into())
-                            .flex_shrink_0()
-                            .child(
-                                Switch::new("steam-silent-launch-switch")
-                                    .checked(app.steam_silent_launch)
-                                    .on_click(|checked, _, cx| {
-                                        let on = *checked;
-                                        backend_op(cx, move |b| {
-                                            b.settings.update_app(|s| s.steam_silent_launch = on);
-                                        });
-                                    }),
-                            ),
-                    ),
-            );
+                    .into_any_element(),
+                None,
+                cx,
+            ))
+            .child(steam_toggle_row(
+                "steam-silent-launch-switch",
+                t("manage.steam.silent_launch.title"),
+                "steam-silent-launch-tip",
+                t("manage.steam.silent_launch.tip"),
+                app.steam_silent_launch,
+                |on, cx| {
+                    backend_op(cx, move |b| {
+                        b.settings.update_app(|s| s.steam_silent_launch = on);
+                    });
+                },
+                cx,
+            ));
 
         // Local installs source row + hidden chip + Steam client library row.
         let local_count_label = found.then(|| match card_data.installed {
@@ -386,21 +414,8 @@ impl AccountsView {
                 .id(ElementId::Name("steam-hidden-note".into()))
                 .debug_selector(|| "steam-hidden-note".into())
                 .tooltip(move |window, cx| plain_tooltip(full_text.clone(), window, cx))
-                .child(
-                    h_flex()
-                        .gap_1p5()
-                        .items_center()
-                        .px_2p5()
-                        .py_1()
-                        .rounded_full()
-                        .bg(muted_bg)
-                        .border_1()
-                        .border_color(border)
-                        .text_xs()
-                        .text_color(muted)
-                        .child(Icon::new(IconName::Info).xsmall())
-                        .child(chip_label),
-                )
+                .child(Pill::neutral(chip_label).icon(IconName::Info))
+                .into_any_element()
         });
 
         let rescan_btn = div()
@@ -422,45 +437,27 @@ impl AccountsView {
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.refresh(runner, STORE_WIDE.to_string(), window, cx)
                     })),
-            );
-
-        let local_row = h_flex()
-            .w_full()
-            .flex_1()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .px_3p5()
-            .py_3()
-            .rounded(radius)
-            .bg(bg)
-            .border_1()
-            .border_color(border)
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .items_center()
-                    .gap_2p5()
-                    .child(icon_halo(
-                        IconName::HardDrive,
-                        if found { info_color } else { muted },
-                        rems(1.85),
-                        cx,
-                    ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(local_subtitle),
-                    ),
             )
-            .when_some(hidden_chip, |row, chip| {
-                row.child(div().flex_shrink_0().child(chip))
-            });
+            .into_any_element();
+
+        let local_row = steam_info_box(
+            icon_halo(
+                IconName::HardDrive,
+                if found { info_color } else { muted },
+                rems(1.85),
+                cx,
+            )
+            .into_any_element(),
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_xs()
+                .text_color(muted)
+                .child(local_subtitle)
+                .into_any_element(),
+            hidden_chip,
+            cx,
+        );
 
         let reading = self.steam_ops.read(cx).reading;
         let client_row = card_data
@@ -479,157 +476,99 @@ impl AccountsView {
             .h_full()
             .p_4()
             .gap_3()
-            .child(
+            .child(steam_card_header(
                 h_flex()
-                    .w_full()
-                    .min_h(rems(1.6))
-                    .flex_wrap()
                     .items_center()
-                    .justify_between()
-                    .gap_2()
+                    .gap_1p5()
                     .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1p5()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(muted)
-                                    .child(t("manage.steam_collections.title")),
-                            )
-                            .child(info_tip(
-                                "steam-collections-tip",
-                                t("manage.steam_collections.tip"),
-                                cx,
-                            )),
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(muted)
+                            .child(t("manage.steam_collections.title")),
                     )
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1p5()
-                            .children(crate::steam_collections_popover::render_remove_popover(cx))
-                            .child(crate::steam_collections_popover::render_import_popover(
-                                &collections_info,
-                                importing_collections,
-                                cx,
-                            )),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_1()
-                    .items_center()
-                    .gap_2p5()
-                    .px_3p5()
-                    .py_3()
-                    .rounded(radius)
-                    .bg(bg)
-                    .border_1()
-                    .border_color(border)
-                    .child(icon_halo(
-                        IconName::Star,
-                        if collections_info.known {
-                            info_color
-                        } else {
-                            muted
-                        },
-                        rems(1.85),
+                    .child(info_tip(
+                        "steam-collections-tip",
+                        t("manage.steam_collections.tip"),
                         cx,
                     ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(collections_summary),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .px_3p5()
-                    .py_3()
-                    .rounded(radius)
-                    .bg(bg)
-                    .border_1()
-                    .border_color(border)
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .items_center()
-                            .gap_1p5()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_medium()
-                                    .child(t("manage.steam_collections.auto_sync.title")),
-                            )
-                            .child(info_tip(
-                                "steam-collections-auto-sync-tip",
-                                t("manage.steam_collections.auto_sync.tip"),
-                                cx,
-                            )),
-                    )
-                    .child(
-                        div()
-                            .debug_selector(|| "steam-collections-auto-sync-switch".into())
-                            .flex_shrink_0()
-                            .child(
-                                Switch::new("steam-collections-auto-sync-switch")
-                                    .checked(app.steam_sync_collections)
-                                    .on_click(|checked, _, cx| {
-                                        let on = *checked;
-                                        backend_op(cx, move |b| {
-                                            b.settings
-                                                .update_app(|s| s.steam_sync_collections = on);
-                                        });
-                                    }),
-                            ),
-                    ),
-            );
+                    .into_any_element(),
+                Some(
+                    h_flex()
+                        .items_center()
+                        .gap_1p5()
+                        .children(crate::steam_collections_popover::render_remove_popover(cx))
+                        .child(crate::steam_collections_popover::render_import_popover(
+                            &collections_info,
+                            importing_collections,
+                            cx,
+                        ))
+                        .into_any_element(),
+                ),
+            ))
+            .child(steam_info_box(
+                icon_halo(
+                    IconName::Star,
+                    if collections_info.known {
+                        info_color
+                    } else {
+                        muted
+                    },
+                    rems(1.85),
+                    cx,
+                )
+                .into_any_element(),
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(collections_summary)
+                    .into_any_element(),
+                None,
+                cx,
+            ))
+            .child(steam_toggle_row(
+                "steam-collections-auto-sync-switch",
+                t("manage.steam_collections.auto_sync.title"),
+                "steam-collections-auto-sync-tip",
+                t("manage.steam_collections.auto_sync.tip"),
+                app.steam_sync_collections,
+                |on, cx| {
+                    backend_op(cx, move |b| {
+                        b.settings.update_app(|s| s.steam_sync_collections = on);
+                    });
+                },
+                cx,
+            ));
 
         let local_card = card(cx)
             .h_full()
             .p_4()
             .gap_3()
-            .child(
+            .child(steam_card_header(
                 h_flex()
-                    .w_full()
-                    .min_h(rems(1.6))
-                    .flex_wrap()
                     .items_center()
-                    .justify_between()
                     .gap_2()
                     .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(muted)
-                                    .child(t("manage.accounts.local_source_title")),
-                            )
-                            .when_some(local_count_label, |row, count| {
-                                row.child(
-                                    div()
-                                        .text_xs()
-                                        .font_medium()
-                                        .text_color(info_color)
-                                        .child(count),
-                                )
-                            }),
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(muted)
+                            .child(t("manage.accounts.local_source_title")),
                     )
-                    .child(rescan_btn),
-            )
+                    .when_some(local_count_label, |row, count| {
+                        row.child(
+                            div()
+                                .text_xs()
+                                .font_medium()
+                                .text_color(info_color)
+                                .child(count),
+                        )
+                    })
+                    .into_any_element(),
+                Some(rescan_btn),
+            ))
             .children(card_data.steam_waiting.clone().map(|text| {
                 h_flex()
                     .debug_selector(|| "steam-shortcuts-waiting".into())

@@ -1,5 +1,8 @@
 use super::*;
-use irori_extras::discounts::CatalogPrice;
+use irori_core::sort_key;
+use irori_extras::discounts::{CatalogPrice, DEALS_REGIONS};
+use irori_extras::wiki::ProtonDbTier;
+use irori_services::deals_wishlist::WishlistEntry;
 
 fn deal(title: &str, store: DealStore, discount: &str, final_amt: &str) -> CatalogProduct {
     CatalogProduct {

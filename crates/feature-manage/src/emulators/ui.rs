@@ -7,9 +7,7 @@ use std::rc::Rc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::progress::Progress;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
@@ -23,12 +21,10 @@ use irori_engines::bios::{FileState, SystemBios, SystemState};
 use irori_engines::releases::{self, Release};
 use irori_engines::{EngineManifest, EngineRef, Host, Origin};
 use irori_services::EngineStatus;
-use irori_ui::components::SystemLogo;
+use irori_ui::components::{ModalShell, PillTone, SystemLogo, pill_div};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{
-    ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, legible, visible_size,
-};
-use irori_ui::surface::{hairline_color, hover_wash};
+use irori_ui::style::{KeyboardFocusable as _, visible_size};
+use irori_ui::surface::{hairline_color, hover_wash, icon_halo};
 
 use super::ops::{InstallTarget, OpLive, start_install};
 use crate::common::{PILL, info_tip, plain_tooltip};
@@ -188,25 +184,11 @@ pub(super) fn dialog_title(
     tip: Option<(&'static str, SharedString)>,
     cx: &App,
 ) -> Div {
-    let theme = cx.theme();
-    let fg = legible(tone, &[theme.popover, theme.secondary], ICON_CONTRAST, cx);
     h_flex()
         .items_center()
         .gap_2p5()
         .min_w_0()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_center()
-                .flex_shrink_0()
-                .size(rems(1.9))
-                .rounded_full()
-                .bg(tone.opacity(0.14))
-                .border_1()
-                .border_color(tone.opacity(0.35))
-                .child(Icon::new(icon).small().text_color(fg)),
-        )
+        .child(icon_halo(icon, tone, rems(1.9), cx))
         .child(div().min_w_0().truncate().child(title.into()))
         .when_some(tip, |row, (key, text)| row.child(info_tip(key, text, cx)))
 }
@@ -232,61 +214,46 @@ pub(super) fn confirm_danger_dialog(
         let title_el = dialog_title(IconName::Trash, danger, title.clone(), None, cx);
         let cancel_id = ElementId::Name(format!("{id_prefix}-cancel").into());
         let confirm_id = ElementId::Name(format!("{id_prefix}-confirm").into());
-        dialog
-            .title(title_el)
-            .width(width)
-            .child(div().text_sm().text_color(muted).child(description.clone()))
-            .footer(
-                DialogFooter::new()
-                    .child(
-                        Button::new(cancel_id)
-                            .ghost()
-                            .rounded(PILL)
-                            .label(t("manage.emulators.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new(confirm_id)
-                            .danger()
-                            .rounded(PILL)
-                            .icon(IconName::Trash)
-                            .label(confirm_label.clone())
-                            .on_click(move |_, window, cx| {
-                                window.close_dialog(cx);
-                                let cb = on_confirm.clone();
-                                window.defer(cx, move |window, cx| cb(window, cx));
-                            }),
-                    ),
-            )
+        let shell = ModalShell::new(
+            div()
+                .text_sm()
+                .text_color(muted)
+                .child(description.clone())
+                .into_any_element(),
+        )
+        .footer_action(
+            Button::new(cancel_id)
+                .ghost()
+                .rounded(PILL)
+                .label(t("manage.emulators.cancel"))
+                .on_click(|_, window, cx| window.close_dialog(cx))
+                .into_any_element(),
+        )
+        .footer_action(
+            Button::new(confirm_id)
+                .danger()
+                .rounded(PILL)
+                .icon(IconName::Trash)
+                .label(confirm_label.clone())
+                .on_click(move |_, window, cx| {
+                    window.close_dialog(cx);
+                    let cb = on_confirm.clone();
+                    window.defer(cx, move |window, cx| cb(window, cx));
+                })
+                .into_any_element(),
+        );
+        dialog.title(title_el).width(width).child(shell)
     });
 }
 
 /// Translucent semantic capsule pill tag (no stark solid fill).
-pub(super) fn semantic_pill(label: impl Into<SharedString>, tone: Hsla, cx: &App) -> Tag {
-    let theme = cx.theme();
-    let fg = legible(
-        tone,
-        &[theme.secondary, theme.background],
-        TEXT_CONTRAST,
-        cx,
-    );
-    Tag::custom(tone.opacity(0.14), fg, tone.opacity(0.35))
-        .xsmall()
-        .rounded_full()
-        .flex_shrink_0()
-        .whitespace_nowrap()
-        .child(label.into())
+pub(super) fn semantic_pill(label: impl Into<SharedString>, tone: Hsla, cx: &App) -> Div {
+    pill_div(label.into(), PillTone::Custom(tone), None, false, cx)
 }
 
 /// Neutral hairline capsule qualifier tag.
-pub(super) fn neutral_pill(label: impl Into<SharedString>, cx: &App) -> Tag {
-    let theme = cx.theme();
-    Tag::custom(theme.background, theme.muted_foreground, hairline_color(cx))
-        .xsmall()
-        .rounded_full()
-        .flex_shrink_0()
-        .whitespace_nowrap()
-        .child(label.into())
+pub(super) fn neutral_pill(label: impl Into<SharedString>, cx: &App) -> Div {
+    pill_div(label.into(), PillTone::Neutral, None, false, cx)
 }
 
 /// Discrete capsule link button for cross-section shortcuts (e.g. `LaunchBox`
