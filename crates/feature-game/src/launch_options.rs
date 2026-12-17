@@ -23,7 +23,7 @@ const ARGS_KEY: &str = "launcherArgs";
 pub fn open_launch_options_dialog(id: GameId, window: &mut Window, cx: &mut App) {
     let title = title_of(&id, cx);
     let form = cx.new(|cx| LaunchOptionsForm::new(id, window, cx));
-    form.read(cx).input.focus_handle(cx).focus(window, cx);
+    let focus = form.read(cx).input.focus_handle(cx);
     open_entity_modal(
         t_args("game.launch_options.title", &[("title", &title)]),
         30.0,
@@ -31,6 +31,7 @@ pub fn open_launch_options_dialog(id: GameId, window: &mut Window, cx: &mut App)
         window,
         cx,
     );
+    window.defer(cx, move |w, cx| focus.focus(w, cx));
 }
 
 struct LaunchOptionsForm {

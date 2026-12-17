@@ -29,6 +29,8 @@ mod lutris;
 mod menu_theme;
 mod pages;
 mod palette;
+#[cfg(test)]
+mod pass2_ui_tests;
 mod placement;
 mod playing;
 mod playnite;

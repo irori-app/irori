@@ -48,6 +48,7 @@ pub fn open_playtime_dialog(id: GameId, window: &mut Window, cx: &mut App) {
     let counted = library.user.counted_seconds(&key);
     let edited = library.user.playtime_adjust.contains_key(&key);
     let dialog = cx.new(|cx| PlaytimeDialog::new(id, total, counted, edited, window, cx));
+    let focus = dialog.read(cx).hours.focus_handle(cx);
     open_entity_modal(
         t_args("game.playtime_edit.title", &[("title", &title)]),
         26.0,
@@ -55,6 +56,7 @@ pub fn open_playtime_dialog(id: GameId, window: &mut Window, cx: &mut App) {
         window,
         cx,
     );
+    window.defer(cx, move |w, cx| focus.focus(w, cx));
 }
 
 struct PlaytimeDialog {
@@ -102,7 +104,6 @@ impl PlaytimeDialog {
                 enter(this, e, window, cx)
             }),
         ];
-        hours.focus_handle(cx).focus(window, cx);
         Self {
             id,
             counted,
