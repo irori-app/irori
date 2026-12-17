@@ -588,12 +588,8 @@ fn perf_studio_tabs_sliders_steppers_toggles_and_apply(cx: &mut TestAppContext) 
         cx.dispatch_action(handle, gamepad::Down);
     }
     cx.dispatch_action(handle, gamepad::Confirm);
-    cx.read(|cx| {
-        assert_eq!(
-            view.read(cx).perf_snapshot(cx).bg_mute,
-            !bg_mute_before,
-            "BgMute toggle must flip snapshot value"
-        );
+    wait_for(cx, |cx| {
+        view.read(cx).perf_snapshot(cx).bg_mute != bg_mute_before
     });
 
     // Return to Hud tab and ensure HUD is enabled so sliders, presets, and toggles appear.
@@ -608,8 +604,8 @@ fn perf_studio_tabs_sliders_steppers_toggles_and_apply(cx: &mut TestAppContext) 
     if !hud_on {
         cx.dispatch_action(handle, gamepad::Confirm);
     }
+    wait_for(cx, |cx| view.read(cx).perf_snapshot(cx).hud_enabled);
     draw_window(cx, handle);
-    cx.read(|cx| assert!(view.read(cx).perf_snapshot(cx).hud_enabled));
 
     // Stepper/Choice picker: select FpsLimit row -> Confirm opens PerfChoice -> pick next -> apply.
     let fps_ix = cx.read(|cx| {
@@ -638,16 +634,13 @@ fn perf_studio_tabs_sliders_steppers_toggles_and_apply(cx: &mut TestAppContext) 
     });
     cx.dispatch_action(handle, gamepad::Down);
     cx.dispatch_action(handle, gamepad::Confirm);
-    cx.read(|cx| {
-        assert_eq!(view.read(cx).overlay, Some(Overlay::PerfStudio));
-        assert!(
-            view.read(cx)
-                .perf_snapshot(cx)
-                .hud_profile
-                .fps_limit
-                .is_some(),
-            "applying FpsLimit choice must persist a cap"
-        );
+    cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::PerfStudio)));
+    wait_for(cx, |cx| {
+        view.read(cx)
+            .perf_snapshot(cx)
+            .hud_profile
+            .fps_limit
+            .is_some()
     });
 
     // Slider modal: open FontScale slider, step coarse (+5 / -5) and fine (+1 / -1), then Confirm.
@@ -681,12 +674,11 @@ fn perf_studio_tabs_sliders_steppers_toggles_and_apply(cx: &mut TestAppContext) 
     cx.dispatch_action(handle, gamepad::NextPage); // +1
     draw_window(cx, handle);
     cx.dispatch_action(handle, gamepad::Confirm);
-    cx.read(|cx| {
-        assert_eq!(view.read(cx).overlay, Some(Overlay::PerfStudio));
-        let updated = PerfSliderRow::FontScale.current_value(&view.read(cx).perf_snapshot(cx));
-        let (min, max) = PerfSliderRow::FontScale.bounds();
-        let expected = (initial_font_scale + 6).clamp(min, max);
-        assert_eq!(updated, expected);
+    cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::PerfStudio)));
+    let (min, max) = PerfSliderRow::FontScale.bounds();
+    let expected = (initial_font_scale + 6).clamp(min, max);
+    wait_for(cx, |cx| {
+        PerfSliderRow::FontScale.current_value(&view.read(cx).perf_snapshot(cx)) == expected
     });
 
     // Slider cancel restores original BgAlpha value.
@@ -710,13 +702,9 @@ fn perf_studio_tabs_sliders_steppers_toggles_and_apply(cx: &mut TestAppContext) 
     cx.dispatch_action(handle, gamepad::PrevPage); // -1
     draw_window(cx, handle);
     cx.dispatch_action(handle, gamepad::Back); // cancel restores initial
-    cx.read(|cx| {
-        assert_eq!(view.read(cx).overlay, Some(Overlay::PerfStudio));
-        assert_eq!(
-            PerfSliderRow::BgAlpha.current_value(&view.read(cx).perf_snapshot(cx)),
-            initial_alpha,
-            "canceling slider must restore initial value"
-        );
+    cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::PerfStudio)));
+    wait_for(cx, |cx| {
+        PerfSliderRow::BgAlpha.current_value(&view.read(cx).perf_snapshot(cx)) == initial_alpha
     });
 
     // HudPreset wide preview renders cleanly on 1920x1080 and closes on Back.
@@ -769,12 +757,9 @@ fn picker_cycling_and_empty_or_missing_item_edge_cases(cx: &mut TestAppContext) 
     cx.dispatch_action(handle, gamepad::Down); // ix = 1 -> PlayStatus::ALL[0]
     cx.read(|cx| assert_eq!(view.read(cx).picker.as_ref().map(|p| p.ix), Some(1)));
     cx.dispatch_action(handle, gamepad::Confirm);
-    cx.read(|cx| {
-        assert_eq!(view.read(cx).overlay, None);
-        assert_eq!(
-            models(cx).library.read(cx).user.play_status(&alpha.key()),
-            Some(PlayStatus::ALL[0])
-        );
+    cx.read(|cx| assert_eq!(view.read(cx).overlay, None));
+    wait_for(cx, |cx| {
+        models(cx).library.read(cx).user.play_status(&alpha.key()) == Some(PlayStatus::ALL[0])
     });
     // Reset Alpha's play status synchronously through the backend so later tests see None.
     cx.update(|cx| irori_ui::play_status::set(&alpha, None, cx));
@@ -1243,11 +1228,8 @@ fn quick_access_and_overlay_media_controls_and_a11y(cx: &mut TestAppContext) {
         cx.notify();
     });
     cx.dispatch_action(handle, gamepad::Confirm);
-    cx.read(|cx| {
-        assert_eq!(
-            models(cx).settings.read(cx).app.controller.hide_pointer,
-            !hide_before
-        );
+    wait_for(cx, |cx| {
+        models(cx).settings.read(cx).app.controller.hide_pointer != hide_before
     });
 
     // Overlay dialogs: Power confirm_dialog + ChooseExecutable render and navigate cleanly.
