@@ -313,3 +313,35 @@ pub(crate) fn feature_badge_label(feat: &SteamLaunchFeature) -> SharedString {
         SteamLaunchFeature::ModArgs => t("settings.steam_bar.badge_args"),
     }
 }
+
+#[cfg(test)]
+pub(crate) fn open_close_steam_confirm_for_test(
+    line: Option<String>,
+    can_close_steam: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let tmp = tempfile::tempdir().expect("temp dir").keep();
+    let data = tmp.join("irori");
+    let b = backend(cx);
+    let settings = b.settings.clone();
+    let steam = SteamStore::with_layout(
+        b.bus.clone(),
+        Arc::new(move || settings.app()),
+        tmp,
+        &data,
+        irori_steam_api::Endpoints::default(),
+    );
+    open_close_steam_confirm(
+        SteamSaveReq {
+            steam,
+            app_id: "620".into(),
+            title: SharedString::new_static("Portal 2"),
+            line,
+            can_close_steam,
+            on_saved: None,
+        },
+        window,
+        cx,
+    );
+}

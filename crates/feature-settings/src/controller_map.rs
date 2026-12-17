@@ -755,3 +755,32 @@ impl Render for ButtonMapPanel {
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+impl ButtonMapPanel {
+    pub(crate) fn absorb_calibrate_for_test(
+        &mut self,
+        snap: &gamepad::LivePadSnapshot,
+        cx: &mut Context<Self>,
+    ) {
+        self.calibrate.absorb(snap);
+        cx.notify();
+    }
+
+    pub(crate) fn calibrate_triggers_full_travel_for_test(&self) -> bool {
+        self.calibrate.triggers_full_travel()
+    }
+
+    pub(crate) fn calibrate_left_trigger_peak_for_test(&self) -> f32 {
+        self.calibrate.left_trigger_peak()
+    }
+
+    pub(crate) fn calibrate_tested_count_for_test(&self) -> usize {
+        self.calibrate.tested_count()
+    }
+
+    pub(crate) fn reset_calibrate_for_test(&mut self, cx: &mut Context<Self>) {
+        self.calibrate.reset_measurements();
+        cx.notify();
+    }
+}

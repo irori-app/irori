@@ -505,6 +505,51 @@ impl OptiscalerPanel {
             .or_else(|| status.target_dir().map(Path::to_path_buf))
             .or_else(|| backend(cx).game(&self.id).and_then(|g| g.install_path()))
     }
+
+    #[cfg(test)]
+    pub(crate) fn set_status_for_test(
+        &mut self,
+        status: OptiscalerStatus,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(installed) = status.installed_config().cloned() {
+            self.config = installed;
+            self.config_initialized = true;
+            self.sync_selects(window, cx);
+        }
+        self.local_manifest = status.manifest.clone();
+        self.load = Load::Ready(Box::new(status));
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_installing_for_test(&mut self, percent: Option<f32>, cx: &mut Context<Self>) {
+        self.busy = Some(Busy::Installing);
+        self.step = None;
+        self.percent = percent;
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn clear_busy_for_test(&mut self, cx: &mut Context<Self>) {
+        self.busy = None;
+        self.step = None;
+        self.percent = None;
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_fg_output_for_test(&mut self, out: FgOutput, cx: &mut Context<Self>) {
+        self.config.fg_output = out;
+        self.config_initialized = true;
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn active_lane_for_test(&self) -> Option<OptiLane> {
+        self.active_lane
+    }
 }
 
 mod actions;

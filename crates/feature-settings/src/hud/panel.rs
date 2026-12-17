@@ -460,4 +460,24 @@ impl HudPanel {
             self.game.ensure_custom_from(&self.global);
         }
     }
+
+    #[cfg(test)]
+    pub(crate) fn set_global_mode_for_test(
+        &mut self,
+        mode: GlobalHudMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.set_global_mode(mode, window, cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn edit_mangohud_for_test(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut MangoHudProfile),
+    ) {
+        self.edit_mangohud(window, cx, f);
+    }
 }
