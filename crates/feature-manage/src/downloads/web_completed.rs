@@ -12,12 +12,13 @@ use gpui_kit::{
 };
 use irori_core::StatusKind;
 use irori_services::{PostAction, WebDownload, WebDownloadId, WebDownloadKind, WebDownloadState};
-use irori_ui::components::GameCover;
+use irori_ui::components::{GameCover, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::theme::UiColors;
 use irori_ui::{Route, backend, models, navigate};
 
-use super::DownloadsView;
 use super::web_section::web_icon;
+use super::{DownloadsView, list_row};
 use crate::common::notify_error;
 use crate::format;
 
@@ -40,13 +41,8 @@ impl DownloadsView {
         now: u64,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let border = irori_ui::surface::hairline_color(cx);
-        let muted = theme.muted_foreground;
-        let muted_bg = theme.muted;
-        let hover_bg = theme.muted.opacity(0.35);
-        let radius_lg = theme.radius_lg;
-        let danger = theme.danger;
+        let c = UiColors::of(cx);
+        let radius_lg = cx.theme().radius_lg;
         let id = item.id.clone();
         let key = id.as_str().to_string();
         let reveal_path = item.reveal_path();
@@ -82,18 +78,11 @@ impl DownloadsView {
 
         let status_badge = match item.state {
             WebDownloadState::Done => None,
-            WebDownloadState::Failed => Some((
-                IconName::CircleX,
-                danger,
-                danger.opacity(0.14),
-                t("manage.downloads.history.failed"),
-            )),
-            _ => Some((
-                IconName::Ban,
-                muted,
-                muted_bg,
-                t("manage.downloads.history.canceled"),
-            )),
+            WebDownloadState::Failed => Some(
+                Pill::tonal(t("manage.downloads.history.failed"), PillTone::Danger)
+                    .icon(IconName::CircleX),
+            ),
+            _ => Some(Pill::neutral(t("manage.downloads.history.canceled")).icon(IconName::Ban)),
         };
 
         let thumb: AnyElement = match (&item.post_action, library_game) {
@@ -116,11 +105,11 @@ impl DownloadsView {
                     .size(rems(2.5))
                     .flex_shrink_0()
                     .rounded(radius_lg)
-                    .bg(muted_bg)
+                    .bg(c.muted_bg)
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(Icon::new(icon).small().text_color(muted))
+                    .child(Icon::new(icon).small().text_color(c.muted))
                     .into_any_element()
             }
         };
@@ -247,15 +236,8 @@ impl DownloadsView {
         let menu_trash_id = id.clone();
         let offer_add_to_library = item.state == WebDownloadState::Done;
 
-        h_flex()
-            .id(ElementId::Name(format!("web-history-{key}").into()))
+        list_row(ElementId::Name(format!("web-history-{key}").into()), ix, &c)
             .debug_selector(move || format!("web-history-{key}"))
-            .gap_3()
-            .px_4()
-            .py_3()
-            .items_center()
-            .when(ix > 0, |d| d.border_t_1().border_color(border))
-            .hover(move |s| s.bg(hover_bg))
             .child(thumb)
             .child(
                 v_flex()
@@ -268,30 +250,26 @@ impl DownloadsView {
                             .gap_2()
                             .items_center()
                             .min_w_0()
-                            .when_some(status_badge, |row, (icon, color, pill_bg, label)| {
-                                row.child(
-                                    h_flex()
-                                        .gap_1()
-                                        .items_center()
-                                        .flex_shrink_0()
-                                        .px_2()
-                                        .py_0p5()
-                                        .rounded_full()
-                                        .bg(pill_bg)
-                                        .text_xs()
-                                        .font_medium()
-                                        .text_color(color)
-                                        .child(Icon::new(icon).xsmall().text_color(color))
-                                        .child(label),
-                                )
-                            })
-                            .child(div().text_sm().text_color(muted).truncate().child(meta)),
+                            .children(status_badge)
+                            .child(div().text_sm().text_color(c.muted).truncate().child(meta)),
                     )
                     .when_some(item.status_note.clone(), |col, note| {
-                        col.child(div().text_xs().text_color(muted).line_clamp(2).child(note))
+                        col.child(
+                            div()
+                                .text_xs()
+                                .text_color(c.muted)
+                                .line_clamp(2)
+                                .child(note),
+                        )
                     })
                     .when_some(item.error.clone(), |col, err| {
-                        col.child(div().text_xs().text_color(danger).line_clamp(2).child(err))
+                        col.child(
+                            div()
+                                .text_xs()
+                                .text_color(c.danger)
+                                .line_clamp(2)
+                                .child(err),
+                        )
                     }),
             )
             .child(

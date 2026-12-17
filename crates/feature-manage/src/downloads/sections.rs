@@ -2,10 +2,9 @@
 //! for [`DownloadsView`].
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -18,13 +17,15 @@ use irori_core::{GameId, GameStatus, InstallProgress, StatusKind};
 use irori_services::{DownloadKind, DownloadState};
 use irori_ui::art::ambient;
 use irori_ui::components::{
-    ArtBackdrop, BackdropInk, BrandMark, GameCover, ProgressSummary, SectionTitle, StoreBadge,
+    ArtBackdrop, BackdropInk, BrandMark, CapsuleBtn, CapsuleBtnVariant, GameCover, ProgressSummary,
+    SectionTitle, StoreBadge,
 };
 use irori_ui::i18n::{t, t_args};
+use irori_ui::theme::UiColors;
 use irori_ui::{Route, models, navigate};
 
-use super::{DownloadsView, Step, list_card, queue, space};
-use crate::common::{backend_op, card};
+use super::{DownloadsView, Step, game_row_body, list_card, list_row, queue, space};
+use crate::common::{backend_op, cap_btn, cap_icon_btn, card};
 use crate::format;
 
 impl DownloadsView {
@@ -329,61 +330,47 @@ impl DownloadsView {
                                                     .flex_shrink_0()
                                                     .gap_1p5()
                                                     .when(!paused, |row| {
-                                                        row.child(
-                                                            Button::new("hero-toggle-pause")
-                                                                .outline()
-                                                                .small()
-                                                                .rounded_full()
-                                                                .icon(IconName::Pause)
-                                                                .tooltip(t(
-                                                                    "manage.downloads.pause",
-                                                                ))
-                                                                .on_click(cx.listener(
-                                                                    |this, _, _, cx| {
-                                                                        this.toggle_pause(cx)
-                                                                    },
-                                                                )),
-                                                        )
-                                                        .child(
-                                                            Button::new("cancel-current")
-                                                                .outline()
-                                                                .small()
-                                                                .rounded_full()
-                                                                .icon(IconName::X)
-                                                                .tooltip(t(
-                                                                    "manage.downloads.cancel",
-                                                                ))
-                                                                .accessibility_label(t(
-                                                                    "manage.downloads.cancel",
-                                                                ))
-                                                                .on_click(cx.listener(
+                                                        row.child(CapsuleBtn {
+                                                            variant: CapsuleBtnVariant::Outline,
+                                                            ..cap_icon_btn(
+                                                                "hero-toggle-pause",
+                                                                Size::Small,
+                                                                IconName::Pause,
+                                                                t("manage.downloads.pause"),
+                                                                cx.listener(|this, _, _, cx| {
+                                                                    this.toggle_pause(cx)
+                                                                }),
+                                                            )
+                                                        })
+                                                        .child(CapsuleBtn {
+                                                            variant: CapsuleBtnVariant::Outline,
+                                                            ..cap_icon_btn(
+                                                                "cancel-current",
+                                                                Size::Small,
+                                                                IconName::X,
+                                                                t("manage.downloads.cancel"),
+                                                                cx.listener(
                                                                     |this, _, window, cx| {
                                                                         this.confirm_cancel(
                                                                             window, cx,
                                                                         )
                                                                     },
-                                                                )),
-                                                        )
+                                                                ),
+                                                            )
+                                                        })
                                                     })
-                                                    .child(
-                                                        Button::new("open-current")
-                                                            .ghost()
-                                                            .small()
-                                                            .rounded_full()
-                                                            .icon(IconName::ExternalLink)
-                                                            .tooltip(t(
-                                                                "manage.downloads.game_page",
-                                                            ))
-                                                            .accessibility_label(t(
-                                                                "manage.downloads.game_page",
-                                                            ))
-                                                            .on_click(move |_, _, cx| {
-                                                                navigate(
-                                                                    Route::Game(game_id.clone()),
-                                                                    cx,
-                                                                )
-                                                            }),
-                                                    ),
+                                                    .child(cap_icon_btn(
+                                                        "open-current",
+                                                        Size::Small,
+                                                        IconName::ExternalLink,
+                                                        t("manage.downloads.game_page"),
+                                                        move |_, _, cx| {
+                                                            navigate(
+                                                                Route::Game(game_id.clone()),
+                                                                cx,
+                                                            )
+                                                        },
+                                                    )),
                                             ),
                                     )
                                     .child(progress_block)
@@ -402,28 +389,30 @@ impl DownloadsView {
                                                 .pt_1()
                                                 .items_center()
                                                 .gap_2()
-                                                .child(
-                                                    Button::new("hero-toggle-pause")
-                                                        .primary()
-                                                        .rounded_full()
-                                                        .icon(IconName::Play)
-                                                        .label(t("manage.downloads.resume"))
-                                                        .on_click(cx.listener(|this, _, _, cx| {
+                                                .child(CapsuleBtn {
+                                                    size: Size::Medium,
+                                                    ..cap_btn(
+                                                        "hero-toggle-pause",
+                                                        CapsuleBtnVariant::Primary,
+                                                        Some(IconName::Play),
+                                                        t("manage.downloads.resume"),
+                                                        cx.listener(|this, _, _, cx| {
                                                             this.toggle_pause(cx)
-                                                        })),
-                                                )
-                                                .child(
-                                                    Button::new("cancel-current")
-                                                        .outline()
-                                                        .rounded_full()
-                                                        .icon(IconName::X)
-                                                        .label(t("manage.downloads.cancel"))
-                                                        .on_click(cx.listener(
-                                                            |this, _, window, cx| {
-                                                                this.confirm_cancel(window, cx)
-                                                            },
-                                                        )),
-                                                ),
+                                                        }),
+                                                    )
+                                                })
+                                                .child(CapsuleBtn {
+                                                    size: Size::Medium,
+                                                    ..cap_btn(
+                                                        "cancel-current",
+                                                        CapsuleBtnVariant::Outline,
+                                                        Some(IconName::X),
+                                                        t("manage.downloads.cancel"),
+                                                        cx.listener(|this, _, window, cx| {
+                                                            this.confirm_cancel(window, cx)
+                                                        }),
+                                                    )
+                                                }),
                                         )
                                     }),
                             ),
@@ -494,9 +483,8 @@ impl DownloadsView {
 
     pub(super) fn render_queue(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let now = unix_now();
+        let c = UiColors::of(cx);
         let rows = self.queue.waiting.iter().enumerate().map(|(ix, row)| {
-            let theme = cx.theme();
-            let border = irori_ui::surface::hairline_color(cx);
             let id = row.item.id.clone();
             let key = id.key();
             let starts = self
@@ -547,14 +535,8 @@ impl DownloadsView {
                 id.clone(),
                 id.clone(),
             );
-            h_flex()
-                .id(ElementId::Name(format!("queue-{key}").into()))
+            list_row(ElementId::Name(format!("queue-{key}").into()), ix, &c)
                 .debug_selector(|| format!("queue-{key}"))
-                .gap_3()
-                .px_4()
-                .py_3()
-                .when(ix > 0, |d| d.border_t_1().border_color(border))
-                .hover(|s| s.bg(theme.muted.opacity(0.35)))
                 .on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
                 .drag_over::<DraggedDownload>(|style, _, _, cx| style.bg(cx.theme().drop_target))
                 .on_drop(cx.listener(move |this, d: &DraggedDownload, _, cx| {
@@ -563,98 +545,69 @@ impl DownloadsView {
                 .child(
                     Icon::new(IconName::GripVertical)
                         .small()
-                        .text_color(theme.muted_foreground),
+                        .text_color(c.muted),
                 )
-                .child(
-                    h_flex()
-                        .id(ElementId::Name(format!("queue-open-{key}").into()))
-                        .flex_1()
-                        .min_w_0()
-                        .items_center()
-                        .gap_3()
-                        .cursor_pointer()
-                        .on_click(move |_, _, cx| navigate(Route::Game(page_id.clone()), cx))
-                        .child(GameCover::new(row.game.clone()).width(rems(3.5)))
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_1()
-                                .child(
-                                    h_flex()
-                                        .gap_2()
-                                        .items_center()
-                                        .min_w_0()
-                                        .child(
-                                            div()
-                                                .text_base()
-                                                .font_semibold()
-                                                .truncate()
-                                                .child(row.item.title.clone()),
-                                        )
-                                        .child(StoreBadge::new(id.runner).medium()),
-                                )
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .text_color(theme.muted_foreground)
-                                        .truncate()
-                                        .child(meta),
-                                ),
-                        ),
-                )
+                .child(game_row_body(
+                    ElementId::Name(format!("queue-open-{key}").into()),
+                    None,
+                    page_id,
+                    row.game.clone(),
+                    row.item.title.clone(),
+                    div()
+                        .text_sm()
+                        .text_color(c.muted)
+                        .truncate()
+                        .child(meta)
+                        .into_any_element(),
+                    None,
+                ))
                 .child(
                     h_flex()
                         .gap_1()
                         .flex_shrink_0()
-                        .child(
-                            Button::new("download-now")
-                                .ghost()
-                                .small()
-                                .rounded_full()
-                                .icon(IconName::Play)
-                                .tooltip(t("manage.downloads.queue.download_now"))
-                                .accessibility_label(t("manage.downloads.queue.download_now"))
-                                .on_click(move |_, _, cx| {
-                                    let id = prioritize_id.clone();
-                                    backend_op(cx, move |b| b.prioritize_download(&id));
-                                }),
-                        )
-                        .child(
-                            Button::new("move-up")
-                                .ghost()
-                                .small()
-                                .rounded_full()
-                                .icon(IconName::ArrowUp)
-                                .tooltip(t("manage.downloads.queue.move_up"))
-                                .disabled(row.is_first)
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                        .child(cap_icon_btn(
+                            "download-now",
+                            Size::Small,
+                            IconName::Play,
+                            t("manage.downloads.queue.download_now"),
+                            move |_, _, cx| {
+                                let id = prioritize_id.clone();
+                                backend_op(cx, move |b| b.prioritize_download(&id));
+                            },
+                        ))
+                        .child(CapsuleBtn {
+                            disabled: row.is_first,
+                            ..cap_icon_btn(
+                                "move-up",
+                                Size::Small,
+                                IconName::ArrowUp,
+                                t("manage.downloads.queue.move_up"),
+                                cx.listener(move |this, _, _, cx| {
                                     this.move_item(&up_id, Step::Up, cx)
-                                })),
-                        )
-                        .child(
-                            Button::new("move-down")
-                                .ghost()
-                                .small()
-                                .rounded_full()
-                                .icon(IconName::ArrowDown)
-                                .tooltip(t("manage.downloads.queue.move_down"))
-                                .disabled(row.is_last)
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                                }),
+                            )
+                        })
+                        .child(CapsuleBtn {
+                            disabled: row.is_last,
+                            ..cap_icon_btn(
+                                "move-down",
+                                Size::Small,
+                                IconName::ArrowDown,
+                                t("manage.downloads.queue.move_down"),
+                                cx.listener(move |this, _, _, cx| {
                                     this.move_item(&down_id, Step::Down, cx)
-                                })),
-                        )
-                        .child(
-                            Button::new("remove")
-                                .ghost()
-                                .small()
-                                .rounded_full()
-                                .icon(IconName::X)
-                                .tooltip(t("manage.downloads.queue.remove"))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.remove_item(&remove_id, window, cx)
-                                })),
-                        ),
+                                }),
+                            )
+                        })
+                        .child(cap_icon_btn(
+                            "remove",
+                            Size::Small,
+                            IconName::X,
+                            t("manage.downloads.queue.remove"),
+                            cx.listener(move |this, _, window, cx| {
+                                this.remove_item(&remove_id, window, cx)
+                            }),
+                        )),
                 )
         });
         v_flex()

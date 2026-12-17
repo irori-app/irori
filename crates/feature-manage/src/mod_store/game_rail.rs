@@ -1,34 +1,30 @@
 //! Left Game Rail and Row 1 hub controls for `Stores > Mods`.
-//!
-//! - `render_hub_actions`: places the `Catalog | My mods (N) | Config editor | Workshop`
-//!   sub-tabs (honoring Aurelia + Steam Workshop support) and the `Nexus` status
-//!   pill directly in Row 1 of the Stores hub bar.
-//! - `render_game_rail`: compact left sidebar listing games with modded titles
-//!   pinned first, hiding `0` mod-count badges, with scope selector and quick
-//!   game search.
 
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, rems, uniform_list,
+    AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    rems, uniform_list,
 };
 use irori_core::GameInfo;
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
-use irori_ui::surface::{hairline_color, hairline_strong, hover_wash};
+use irori_ui::surface::{hairline_strong, hover_wash};
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, run};
 
 use crate::common::{capsule_input, segmented_pill, segmented_track};
 
-use super::{CatalogLoad, ModStoreSection, ModStoreSubView};
+use super::{CatalogLoad, ModStoreSection, ModStoreSubView, ui};
 
 /// Width (in rem) reserved for the Left Game Rail in `Stores > Mods`.
 pub(super) const GAME_RAIL_WIDTH_REM: f32 = 16.5;
@@ -38,9 +34,7 @@ impl ModStoreSection {
     /// plus `Nexus` connection pill).
     pub(crate) fn render_hub_actions(entity: &Entity<Self>, cx: &App) -> Vec<AnyElement> {
         let this = entity.read(cx);
-        let theme = cx.theme();
-        let primary = theme.primary;
-        let success = theme.success;
+        let c = UiColors::of(cx);
         let installed_count = this.mods_view.as_ref().map_or(0, |v| v.list.mods.len());
         let show_workshop = this
             .selected_game
@@ -57,81 +51,51 @@ impl ModStoreSection {
             None => t("manage.mod_store.nexus.connect_short"),
         };
 
-        let weak_cat = entity.downgrade();
-        let weak_inst = entity.downgrade();
-        let weak_cfg = entity.downgrade();
-        let weak_ws = entity.downgrade();
-        let weak_nexus = entity.downgrade();
-
-        let mut track = segmented_track(cx)
-            .id("mod-store-sub-tabs")
-            .child(
-                segmented_pill(
-                    "mod-store-sub-tab-catalog",
-                    effective_view == ModStoreSubView::Catalog,
-                    primary,
-                    cx,
-                )
-                .child(Icon::new(IconName::Store).xsmall())
-                .child(t("manage.mod_store.tab.catalog"))
-                .on_click(move |_, w, cx| {
-                    let _ = weak_cat.update(cx, |this, cx| {
-                        this.select_sub_view(ModStoreSubView::Catalog, w, cx);
-                    });
-                }),
-            )
-            .child(
-                segmented_pill(
-                    "mod-store-sub-tab-installed",
-                    effective_view == ModStoreSubView::Installed,
-                    primary,
-                    cx,
-                )
-                .child(Icon::new(IconName::Layers).xsmall())
-                .child(t_args(
+        let mut tabs = vec![
+            (
+                "mod-store-sub-tab-catalog",
+                ModStoreSubView::Catalog,
+                IconName::Store,
+                t("manage.mod_store.tab.catalog"),
+            ),
+            (
+                "mod-store-sub-tab-installed",
+                ModStoreSubView::Installed,
+                IconName::Layers,
+                t_args(
                     "manage.mod_store.tab.installed",
                     &[("count", &installed_count.to_string())],
-                ))
-                .on_click(move |_, w, cx| {
-                    let _ = weak_inst.update(cx, |this, cx| {
-                        this.select_sub_view(ModStoreSubView::Installed, w, cx);
-                    });
-                }),
-            )
-            .child(
-                segmented_pill(
-                    "mod-store-sub-tab-config",
-                    effective_view == ModStoreSubView::Config,
-                    primary,
-                    cx,
-                )
-                .child(Icon::new(IconName::SlidersHorizontal).xsmall())
-                .child(t("manage.mod_store.tab.config"))
-                .on_click(move |_, w, cx| {
-                    let _ = weak_cfg.update(cx, |this, cx| {
-                        this.select_sub_view(ModStoreSubView::Config, w, cx);
-                    });
-                }),
-            );
-
+                ),
+            ),
+            (
+                "mod-store-sub-tab-config",
+                ModStoreSubView::Config,
+                IconName::SlidersHorizontal,
+                t("manage.mod_store.tab.config"),
+            ),
+        ];
         if show_workshop {
-            track = track.child(
-                segmented_pill(
-                    "mod-store-sub-tab-workshop",
-                    effective_view == ModStoreSubView::Workshop,
-                    primary,
-                    cx,
-                )
-                .child(Icon::new(IconName::Puzzle).xsmall())
-                .child(t("manage.mod_store.tab.workshop"))
-                .on_click(move |_, w, cx| {
-                    let _ = weak_ws.update(cx, |this, cx| {
-                        this.select_sub_view(ModStoreSubView::Workshop, w, cx);
-                    });
-                }),
-            );
+            tabs.push((
+                "mod-store-sub-tab-workshop",
+                ModStoreSubView::Workshop,
+                IconName::Puzzle,
+                t("manage.mod_store.tab.workshop"),
+            ));
         }
 
+        let track = segmented_track(cx)
+            .id("mod-store-sub-tabs")
+            .children(tabs.into_iter().map(|(id, target, icon, label)| {
+                let weak = entity.downgrade();
+                segmented_pill(id, effective_view == target, c.primary, cx)
+                    .child(Icon::new(icon).xsmall())
+                    .child(label)
+                    .on_click(move |_, w, cx| {
+                        let _ = weak.update(cx, |this, cx| this.select_sub_view(target, w, cx));
+                    })
+            }));
+
+        let weak_nexus = entity.downgrade();
         let nexus_btn = Button::new("mod-store-connect-nexus")
             .small()
             .outline()
@@ -141,15 +105,13 @@ impl ModStoreSection {
             .icon(if nexus_connected {
                 Icon::new(IconName::CircleCheck)
                     .xsmall()
-                    .text_color(success)
+                    .text_color(c.success)
             } else {
                 Icon::new(IconName::Link).xsmall()
             })
             .label(nexus_label)
             .on_click(move |_, w, cx| {
-                let _ = weak_nexus.update(cx, |this, cx| {
-                    this.open_nexus_connect_dialog(w, cx);
-                });
+                let _ = weak_nexus.update(cx, |this, cx| this.open_nexus_connect_dialog(w, cx));
             });
 
         vec![track.into_any_element(), nexus_btn.into_any_element()]
@@ -170,8 +132,7 @@ impl ModStoreSection {
     pub(super) fn sync_game_mod_counts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.mod_counts_gen = self.mod_counts_gen.wrapping_add(1);
         let generation = self.mod_counts_gen;
-        let games = self.games.clone();
-        let b = backend(cx).clone();
+        let (games, b) = (self.games.clone(), backend(cx).clone());
         let worker = b.clone();
         let task = run(cx, async move {
             b.spawn_blocking(move || worker.installed_mod_counts(&games))
@@ -191,8 +152,7 @@ impl ModStoreSection {
                         && *top_count > 0
                         && this.selected_game.as_ref() != Some(&top_game.id())
                     {
-                        let top_id = top_game.id();
-                        this.select_game_internal(top_id, false, w, cx);
+                        this.select_game_internal(top_game.id(), false, w, cx);
                         return;
                     }
                     cx.notify();
@@ -202,8 +162,7 @@ impl ModStoreSection {
         .detach();
     }
 
-    /// Switch Mods sub-views while flushing GPU images and heavy outgoing
-    /// payloads (`Config editor` input entities and `Workshop` pages).
+    /// Switch Mods sub-views while flushing GPU images and heavy outgoing payloads.
     pub(super) fn select_sub_view(
         &mut self,
         target: ModStoreSubView,
@@ -217,28 +176,23 @@ impl ModStoreSection {
             }
             return;
         }
-        let prev = self.sub_view;
-        self.sub_view = target;
+        let prev = std::mem::replace(&mut self.sub_view, target);
         match prev {
             ModStoreSubView::Config => self.clear_config_state(),
             ModStoreSubView::Workshop => {
                 self.workshop.update(cx, |w, cx| w.clear_cache(cx));
-                self.images
-                    .update(cx, |images, cx| images.clear(Some(window), cx));
+                self.clear_catalog_images(window, cx);
             }
-            ModStoreSubView::Catalog => {
-                self.images
-                    .update(cx, |images, cx| images.clear(Some(window), cx));
-            }
+            ModStoreSubView::Catalog => self.clear_catalog_images(window, cx),
             ModStoreSubView::Installed => {}
         }
         irori_ui::rich_text::clear_caches();
         irori_core::util::release_freed_memory();
         match target {
-            ModStoreSubView::Catalog => {
-                if matches!(self.catalog, CatalogLoad::Idle) && self.selected_game.is_some() {
-                    self.load_catalog(1, false, window, cx);
-                }
+            ModStoreSubView::Catalog
+                if matches!(self.catalog, CatalogLoad::Idle) && self.selected_game.is_some() =>
+            {
+                self.load_catalog(1, false, window, cx);
             }
             ModStoreSubView::Installed => {
                 self.load_installed(window, cx);
@@ -251,13 +205,12 @@ impl ModStoreSection {
                 self.workshop
                     .update(cx, |ws, cx| ws.ensure_loaded(window, cx));
             }
+            ModStoreSubView::Catalog => {}
         }
         cx.notify();
     }
 
-    /// Rebuild the cached modded-first, A-Z sorted rail list once per input
-    /// change (precomputing lowercase keys so scrolling and hover frames do
-    /// zero sorting and zero per-frame allocations even on 1,500+ games).
+    /// Rebuild the cached modded-first, A-Z sorted rail list once per input change.
     pub(super) fn rebuild_rail_games(&mut self) {
         let q = self.game_filter.trim().to_lowercase();
         let mut keyed: Vec<(Arc<GameInfo>, usize, String)> = self
@@ -277,46 +230,24 @@ impl ModStoreSection {
                 .then_with(|| b.is_installed.cmp(&a.is_installed))
                 .then_with(|| la.cmp(lb))
         });
-        let rows: Vec<(Arc<GameInfo>, usize)> = keyed.into_iter().map(|(g, c, _)| (g, c)).collect();
-        self.sorted_rail_games = Rc::new(rows);
+        self.sorted_rail_games = Rc::new(keyed.into_iter().map(|(g, c, _)| (g, c)).collect());
     }
 
     /// Compact Left Game Rail showing the scope selector, quick search, and
     /// scrollable modded-first game list (hiding `0` count badges).
     pub(super) fn render_game_rail(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let primary = theme.primary;
-        let warning = theme.warning;
-        let fg = theme.foreground;
-        let muted = theme.muted_foreground;
-        let rail_bg = theme.secondary.opacity(0.65);
-        let radius_lg = theme.radius_lg;
-        let radius = theme.radius;
-        let muted_bg = theme.muted;
-        let mono = theme.mono_font_family.clone();
-        let hairline = hairline_color(cx);
+        let c = UiColors::of(cx);
+        let (radius_lg, radius, mono) = {
+            let t = cx.theme();
+            (t.radius_lg, t.radius, t.mono_font_family.clone())
+        };
         let hover = hover_wash(cx);
-        let active_fg = legible(
-            primary,
-            &[theme.secondary, theme.background],
-            TEXT_CONTRAST,
-            cx,
-        );
-        let warning_fg = legible(
-            warning,
-            &[theme.secondary, theme.background],
-            TEXT_CONTRAST,
-            cx,
-        );
+        let active_fg = legible(c.primary, &[c.secondary, c.bg], TEXT_CONTRAST, cx);
 
         let scope_toggle = self.render_scope_toggle(cx);
-        let search_icon = Icon::new(IconName::Search)
-            .xsmall()
-            .text_color(muted)
-            .into_any_element();
         let filter_box = capsule_input(
             &self.game_filter_input,
-            Some(search_icon),
+            Some(ui::search_icon(cx)),
             true,
             true,
             window,
@@ -325,11 +256,9 @@ impl ModStoreSection {
 
         let thumb_w = physical_width(rems(2.0), window);
         let rows = Rc::clone(&self.sorted_rail_games);
-        let row_count = rows.len();
-
         let list = uniform_list(
             "mod-store-rail-list",
-            row_count,
+            rows.len(),
             cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
                 range
                     .filter_map(|ix| {
@@ -342,40 +271,33 @@ impl ModStoreSection {
                             .filter(|s| !s.is_empty())
                             .or_else(|| game.art_square.as_deref().filter(|s| !s.is_empty()))
                             .and_then(|url| art_img(url, thumb_w, false, cx));
-                        let title = SharedString::from(game.title.clone());
-                        let badge_bg = if selected {
-                            primary.opacity(0.22)
-                        } else {
-                            primary.opacity(0.14)
-                        };
                         let mod_count = *mod_count;
                         let update_count = this.game_update_counts.get(&gid).copied().unwrap_or(0);
-                        let sub_mods = if mod_count == 1 {
-                            Some(t("manage.mod_store.rail.mods_one"))
-                        } else if mod_count > 1 {
-                            Some(t_args(
+                        let sub_mods = match mod_count {
+                            0 => None,
+                            1 => Some(t("manage.mod_store.rail.mods_one")),
+                            n => Some(t_args(
                                 "manage.mod_store.rail.mods_other",
-                                &[("count", &mod_count.to_string())],
-                            ))
-                        } else {
-                            None
+                                &[("count", &n.to_string())],
+                            )),
                         };
-                        let sub_updates = if update_count == 1 {
-                            Some(t("manage.mod_store.rail.updates_one"))
-                        } else if update_count > 1 {
-                            Some(t_args(
+                        let sub_updates = match update_count {
+                            0 => None,
+                            1 => Some(t("manage.mod_store.rail.updates_one")),
+                            n => Some(t_args(
                                 "manage.mod_store.rail.updates_other",
-                                &[("count", &update_count.to_string())],
-                            ))
-                        } else {
-                            None
+                                &[("count", &n.to_string())],
+                            )),
                         };
-                        let version_sub = game
-                            .version
-                            .as_deref()
-                            .map(str::trim)
-                            .filter(|v| !v.is_empty())
-                            .map(str::to_string);
+                        let version_sub = (update_count == 0)
+                            .then(|| {
+                                game.version
+                                    .as_deref()
+                                    .map(str::trim)
+                                    .filter(|v| !v.is_empty())
+                                    .map(str::to_string)
+                            })
+                            .flatten();
                         let has_sub =
                             sub_mods.is_some() || sub_updates.is_some() || version_sub.is_some();
 
@@ -397,8 +319,8 @@ impl ModStoreSection {
                                         .border_1()
                                         .cursor_pointer()
                                         .when(selected, |el| {
-                                            el.bg(primary.opacity(0.14))
-                                                .border_color(primary.opacity(0.55))
+                                            el.bg(c.primary.opacity(0.14))
+                                                .border_color(c.primary.opacity(0.55))
                                         })
                                         .when(!selected, |el| {
                                             el.border_color(gpui_kit::transparent_black())
@@ -408,31 +330,15 @@ impl ModStoreSection {
                                             this.select_game(gid.clone(), w, cx);
                                         }))
                                         .child(
-                                            div()
-                                                .w(rems(1.8))
-                                                .h(rems(2.35))
-                                                .flex_shrink_0()
-                                                .rounded(rems(0.28))
-                                                .overflow_hidden()
-                                                .bg(muted_bg)
-                                                .border_1()
-                                                .border_color(hairline)
-                                                .child(match cover {
-                                                    Some(img) => img
-                                                        .size_full()
-                                                        .object_fit(ObjectFit::Cover)
-                                                        .into_any_element(),
-                                                    None => div()
-                                                        .size_full()
-                                                        .flex()
-                                                        .items_center()
-                                                        .justify_center()
-                                                        .text_color(muted)
-                                                        .child(
-                                                            Icon::new(IconName::Gamepad2).xsmall(),
-                                                        )
-                                                        .into_any_element(),
-                                                }),
+                                            ui::sized_art_frame(
+                                                cover,
+                                                rems(1.8),
+                                                rems(2.35),
+                                                IconName::Gamepad2,
+                                                Size::XSmall,
+                                                cx,
+                                            )
+                                            .rounded(rems(0.28)),
                                         )
                                         .child(
                                             v_flex()
@@ -446,54 +352,37 @@ impl ModStoreSection {
                                                             el.font_semibold().text_color(active_fg)
                                                         })
                                                         .when(!selected, |el| {
-                                                            el.font_medium().text_color(fg)
+                                                            el.font_medium().text_color(c.fg)
                                                         })
                                                         .truncate()
-                                                        .child(title),
+                                                        .child(SharedString::from(
+                                                            game.title.clone(),
+                                                        )),
                                                 )
                                                 .when(has_sub, |col| {
+                                                    let trunc = |s: SharedString| {
+                                                        div().min_w_0().truncate().child(s)
+                                                    };
                                                     col.child(
                                                         h_flex()
                                                             .items_center()
                                                             .gap_1()
                                                             .min_w_0()
                                                             .text_xs()
-                                                            .text_color(muted)
+                                                            .text_color(c.muted)
                                                             .when_some(sub_mods, |r, s| {
-                                                                r.child(
-                                                                    div()
-                                                                        .min_w_0()
-                                                                        .truncate()
-                                                                        .child(s),
-                                                                )
+                                                                r.child(trunc(s))
                                                             })
                                                             .when_some(sub_updates, |r, u| {
                                                                 r.child(
-                                                                    div()
-                                                                        .min_w_0()
+                                                                    trunc(u)
                                                                         .font_semibold()
-                                                                        .text_color(warning_fg)
-                                                                        .truncate()
-                                                                        .child(u),
+                                                                        .text_color(c.warn_fg),
                                                                 )
                                                             })
-                                                            .when(
-                                                                update_count == 0
-                                                                    && version_sub.is_some(),
-                                                                |r| {
-                                                                    r.when_some(
-                                                                        version_sub,
-                                                                        |r, v| {
-                                                                            r.child(
-                                                                                div()
-                                                                                    .min_w_0()
-                                                                                    .truncate()
-                                                                                    .child(v),
-                                                                            )
-                                                                        },
-                                                                    )
-                                                                },
-                                                            ),
+                                                            .when_some(version_sub, |r, v| {
+                                                                r.child(trunc(v.into()))
+                                                            }),
                                                     )
                                                 }),
                                         )
@@ -504,7 +393,11 @@ impl ModStoreSection {
                                                     .px_1p5()
                                                     .py_0p5()
                                                     .rounded_full()
-                                                    .bg(badge_bg)
+                                                    .bg(c.primary.opacity(if selected {
+                                                        0.22
+                                                    } else {
+                                                        0.14
+                                                    }))
                                                     .font_family(mono.clone())
                                                     .text_xs()
                                                     .font_semibold()
@@ -530,9 +423,9 @@ impl ModStoreSection {
             .h_full()
             .min_h_0()
             .rounded(radius_lg)
-            .bg(rail_bg)
+            .bg(c.secondary.opacity(0.65))
             .border_1()
-            .border_color(hairline)
+            .border_color(c.hairline)
             .overflow_hidden()
             .child(
                 v_flex()
@@ -541,7 +434,7 @@ impl ModStoreSection {
                     .gap_2()
                     .p_2p5()
                     .border_b_1()
-                    .border_color(hairline)
+                    .border_color(c.hairline)
                     .child(scope_toggle)
                     .child(filter_box),
             )

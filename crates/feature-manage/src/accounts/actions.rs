@@ -237,12 +237,10 @@ impl AccountsView {
         connected
     }
 
-    /// Reorder connected stores after dropping `from` onto `to` in the rail.
-    pub(crate) fn drop_connected_store(
-        &mut self,
-        from: Runner,
-        to: Runner,
+    fn apply_store_reorder(
+        &self,
         cx: &mut Context<Self>,
+        compute: impl FnOnce(&[Runner], &[Runner]) -> Option<Vec<Runner>>,
     ) {
         let full = models(cx)
             .settings
@@ -251,11 +249,22 @@ impl AccountsView {
             .ui
             .effective_store_priority();
         let visible = self.connected_runners_ordered(&full);
-        let Some(next) = reordered_after_drop(&full, &visible, from, to) else {
-            return;
-        };
-        backend_op(cx, move |b| {
-            b.settings.update_app(|s| s.ui.set_store_priority(next));
+        if let Some(next) = compute(&full, &visible) {
+            backend_op(cx, move |b| {
+                b.settings.update_app(|s| s.ui.set_store_priority(next));
+            });
+        }
+    }
+
+    /// Reorder connected stores after dropping `from` onto `to` in the rail.
+    pub(crate) fn drop_connected_store(
+        &mut self,
+        from: Runner,
+        to: Runner,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_store_reorder(cx, |full, visible| {
+            reordered_after_drop(full, visible, from, to)
         });
     }
 
@@ -266,38 +275,16 @@ impl AccountsView {
         delta: isize,
         cx: &mut Context<Self>,
     ) {
-        let full = models(cx)
-            .settings
-            .read(cx)
-            .app
-            .ui
-            .effective_store_priority();
-        let visible = self.connected_runners_ordered(&full);
-        let Some(next) = reordered_after_shift(&full, &visible, runner, delta) else {
-            return;
-        };
-        backend_op(cx, move |b| {
-            b.settings.update_app(|s| s.ui.set_store_priority(next));
+        self.apply_store_reorder(cx, |full, visible| {
+            reordered_after_shift(full, visible, runner, delta)
         });
     }
 
     /// Move `runner` to the top of connected stores (highest copy priority).
     pub(super) fn move_connected_store_to_top(&mut self, runner: Runner, cx: &mut Context<Self>) {
-        let full = models(cx)
-            .settings
-            .read(cx)
-            .app
-            .ui
-            .effective_store_priority();
-        let visible = self.connected_runners_ordered(&full);
-        let Some(&first) = visible.first() else {
-            return;
-        };
-        let Some(next) = reordered_after_drop(&full, &visible, runner, first) else {
-            return;
-        };
-        backend_op(cx, move |b| {
-            b.settings.update_app(|s| s.ui.set_store_priority(next));
+        self.apply_store_reorder(cx, |full, visible| {
+            let &first = visible.first()?;
+            reordered_after_drop(full, visible, runner, first)
         });
     }
 
@@ -514,6 +501,33 @@ impl AccountsView {
         .detach();
     }
 
+    fn confirm_danger(
+        &self,
+        title: gpui_kit::SharedString,
+        description: gpui_kit::SharedString,
+        ok_text: gpui_kit::SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        on_confirm: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let view = cx.entity().downgrade();
+        let on_confirm = std::rc::Rc::new(on_confirm);
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let view = view.clone();
+            let on_confirm = on_confirm.clone();
+            alert
+                .confirm()
+                .title(title.clone())
+                .description(description.clone())
+                .ok_text(ok_text.clone())
+                .ok_variant(ButtonVariant::Danger)
+                .on_ok(move |_, window, cx| {
+                    let _ = view.update(cx, |this, cx| on_confirm(this, window, cx));
+                    true
+                })
+        });
+    }
+
     /// Ask before logging out of `account`; with several accounts, name it.
     pub(super) fn confirm_logout(
         &mut self,
@@ -523,7 +537,6 @@ impl AccountsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let view = cx.entity().downgrade();
         let store = runner.store_name();
         let name = account_name(&account);
         let title = if several {
@@ -547,23 +560,16 @@ impl AccountsView {
             ),
             _ => t("manage.accounts.logout_confirm.description"),
         };
-        let slot = account.slot.clone();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let view = view.clone();
-            let slot = slot.clone();
-            let name = name.clone();
-            alert
-                .confirm()
-                .title(title.clone())
-                .description(description.clone())
-                .ok_text(t("manage.accounts.logout_confirm.ok"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    let (slot, name) = (slot.clone(), several.then(|| name.clone()));
-                    let _ = view.update(cx, |this, cx| this.logout(runner, slot, name, window, cx));
-                    true
-                })
-        });
+        let slot = account.slot;
+        let label = several.then_some(name);
+        self.confirm_danger(
+            title,
+            description,
+            t("manage.accounts.logout_confirm.ok"),
+            window,
+            cx,
+            move |this, window, cx| this.logout(runner, slot.clone(), label.clone(), window, cx),
+        );
     }
 
     /// Log out of the account in `slot`; `name` names it in the outcome.
@@ -625,7 +631,6 @@ impl AccountsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let view = cx.entity().downgrade();
         let store = runner.store_name();
         let title = t_args(
             "manage.accounts.disconnect_confirm.title",
@@ -639,19 +644,14 @@ impl AccountsView {
                 &[("store", store)],
             )
         };
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let view = view.clone();
-            alert
-                .confirm()
-                .title(title.clone())
-                .description(description.clone())
-                .ok_text(t("manage.accounts.disconnect"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    let _ = view.update(cx, |this, cx| this.disconnect(runner, window, cx));
-                    true
-                })
-        });
+        self.confirm_danger(
+            title,
+            description,
+            t("manage.accounts.disconnect"),
+            window,
+            cx,
+            move |this, window, cx| this.disconnect(runner, window, cx),
+        );
     }
 
     /// Disconnect a single store and return it to "Add a store".
@@ -719,22 +719,14 @@ impl AccountsView {
         if runners.is_empty() || self.disconnecting_all {
             return;
         }
-        let view = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let view = view.clone();
-            let runners = runners.clone();
-            alert
-                .confirm()
-                .title(t("manage.accounts.disconnect_all_confirm.title"))
-                .description(t("manage.accounts.disconnect_all_confirm.description"))
-                .ok_text(t("manage.accounts.disconnect_all"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    let runners = runners.clone();
-                    let _ = view.update(cx, |this, cx| this.disconnect_all(runners, window, cx));
-                    true
-                })
-        });
+        self.confirm_danger(
+            t("manage.accounts.disconnect_all_confirm.title"),
+            t("manage.accounts.disconnect_all_confirm.description"),
+            t("manage.accounts.disconnect_all"),
+            window,
+            cx,
+            move |this, window, cx| this.disconnect_all(runners.clone(), window, cx),
+        );
     }
 
     /// Disconnect every store in `runners` and return them to "Add a store".

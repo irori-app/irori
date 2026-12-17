@@ -3,52 +3,130 @@
 //! `After download` option switches.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
+    AnyElement, App, Context, ElementId, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
 };
 use irori_core::util::format_bytes;
 use irori_services::Aria2Status;
+use irori_ui::components::{CapsuleBtn, RowClickFn, ToggleFn, divided_stack};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::max_h_scroll;
+use irori_ui::surface::{icon_halo, surface_box};
+use irori_ui::theme::UiColors;
 
 use super::add_dialog::{AddDownloadDialog, PreviewState};
-use crate::common::PILL;
+
+struct OptionCardSpec {
+    id: &'static str,
+    switch_id: &'static str,
+    tip_id: &'static str,
+    icon: IconName,
+    tint: Hsla,
+    title: SharedString,
+    help: SharedString,
+    checked: bool,
+    disabled: bool,
+    on_switch: ToggleFn,
+    on_card_click: Option<RowClickFn>,
+}
+
+fn option_card(spec: OptionCardSpec, cx: &App) -> AnyElement {
+    let OptionCardSpec {
+        id,
+        switch_id,
+        tip_id,
+        icon,
+        tint,
+        title,
+        help,
+        checked,
+        disabled,
+        on_switch,
+        on_card_click,
+    } = spec;
+    let c = UiColors::of(cx);
+    let sw = Switch::new(switch_id)
+        .small()
+        .checked(checked)
+        .disabled(disabled)
+        .accessibility_label(title.clone())
+        .on_click(move |on, window, cx| on_switch(on, window, cx));
+    h_flex()
+        .id(id)
+        .debug_selector(move || id.to_string())
+        .flex_1()
+        .min_w(rems(10.))
+        .rounded(cx.theme().radius_lg)
+        .bg(c.secondary)
+        .border_1()
+        .border_color(c.hairline)
+        .px_2p5()
+        .py_2()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .when(disabled, |d| d.opacity(0.55))
+        .when(!disabled, |d| {
+            d.cursor_pointer()
+                .hover(move |s| s.border_color(c.primary.opacity(0.5)))
+        })
+        .when_some(on_card_click, |d, handler| {
+            d.on_click(move |ev, window, cx| handler(ev, window, cx))
+        })
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap_2()
+                .child(icon_halo(icon, tint, rems(1.5), cx))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_xs()
+                        .font_medium()
+                        .child(title),
+                )
+                .child(crate::common::info_tip(tip_id, help, cx)),
+        )
+        .child(
+            div()
+                .flex_shrink_0()
+                .debug_selector(move || switch_id.to_string())
+                .child(sw),
+        )
+        .into_any_element()
+}
 
 impl AddDownloadDialog {
     pub(super) fn render_bt_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.is_bt_source() || self.using_debrid() {
             return None;
         }
+        let c = UiColors::of(cx);
         let theme = cx.theme();
-        let radius_lg = theme.radius_lg;
-        let radius = theme.radius;
-        let bg = theme.background;
-        let border = irori_ui::surface::hairline_color(cx);
-        let muted = theme.muted_foreground;
-        let group_box = theme.secondary;
-        let fg = theme.foreground;
+        let (radius_lg, radius) = (theme.radius_lg, theme.radius);
+        let mono = theme.mono_font_family.clone();
 
         if !self.bittorrent_enabled(cx) {
             if self.active_debrid.is_none() {
                 return Some(self.render_bt_choice_tiles(cx));
             }
             return Some(
-                v_flex()
+                surface_box(cx)
+                    .flex()
+                    .flex_col()
                     .p_3()
                     .gap_2p5()
-                    .rounded(radius_lg)
-                    .bg(group_box)
-                    .border_1()
-                    .border_color(border)
                     .child(
                         h_flex()
                             .w_full()
@@ -70,7 +148,7 @@ impl AddDownloadDialog {
                                     .child(
                                         div()
                                             .text_xs()
-                                            .text_color(muted)
+                                            .text_color(c.muted)
                                             .child(t("manage.downloads.add.bt.consent")),
                                     ),
                             )
@@ -78,34 +156,27 @@ impl AddDownloadDialog {
                                 row.child(self.render_route_switcher(provider, cx))
                             }),
                     )
-                    .child(
-                        h_flex().justify_end().child(
-                            Button::new("add-bt-enable")
-                                .primary()
-                                .small()
-                                .rounded(PILL)
-                                .label(t("manage.downloads.add.bt.enable"))
-                                .on_click(cx.listener(|this, _, _, cx| this.enable_bittorrent(cx))),
-                        ),
-                    )
+                    .child(h_flex().justify_end().child(CapsuleBtn {
+                        on_click: Some(Box::new(
+                            cx.listener(|this, _, _, cx| this.enable_bittorrent(cx)),
+                        )),
+                        ..CapsuleBtn::primary("add-bt-enable", t("manage.downloads.add.bt.enable"))
+                    }))
                     .into_any_element(),
             );
         }
         if self.checking_aria2 {
             return Some(
-                h_flex()
+                surface_box(cx)
+                    .flex()
+                    .items_center()
                     .p_3()
                     .gap_2p5()
-                    .items_center()
-                    .rounded(radius_lg)
-                    .bg(group_box)
-                    .border_1()
-                    .border_color(border)
                     .child(Spinner::new().small())
                     .child(
                         div()
                             .text_xs()
-                            .text_color(muted)
+                            .text_color(c.muted)
                             .child(t("manage.downloads.add.bt.checking")),
                     )
                     .into_any_element(),
@@ -117,15 +188,12 @@ impl AddDownloadDialog {
         }) = &self.aria2_status
         {
             return Some(
-                h_flex()
-                    .p_3()
-                    .gap_3()
+                surface_box(cx)
+                    .flex()
                     .items_center()
                     .justify_between()
-                    .rounded(radius_lg)
-                    .bg(group_box)
-                    .border_1()
-                    .border_color(border)
+                    .p_3()
+                    .gap_3()
                     .child(
                         v_flex()
                             .flex_1()
@@ -140,22 +208,21 @@ impl AddDownloadDialog {
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(muted)
+                                    .text_color(c.muted)
                                     .child(t("manage.downloads.add.bt.aria2_update_body")),
                             ),
                     )
-                    .child(
-                        Button::new("add-aria2-update")
-                            .outline()
-                            .small()
-                            .rounded(PILL)
-                            .label(t("manage.downloads.add.bt.update_aria2"))
-                            .loading(self.installing_aria2)
-                            .disabled(self.installing_aria2)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.install_aria2(window, cx)),
-                            ),
-                    )
+                    .child(CapsuleBtn {
+                        loading: self.installing_aria2,
+                        disabled: self.installing_aria2,
+                        on_click: Some(Box::new(
+                            cx.listener(|this, _, window, cx| this.install_aria2(window, cx)),
+                        )),
+                        ..CapsuleBtn::outline(
+                            "add-aria2-update",
+                            t("manage.downloads.add.bt.update_aria2"),
+                        )
+                    })
                     .into_any_element(),
             );
         }
@@ -168,15 +235,10 @@ impl AddDownloadDialog {
         else {
             return None;
         };
-        let can_auto = *can_auto_install;
-        let can_terminal = *can_open_terminal;
+        let (can_auto, can_terminal, copied) =
+            (*can_auto_install, *can_open_terminal, self.aria2_copied);
         let command = install_command.clone();
         let hint = install_hint.clone();
-        let warning = theme.warning;
-        let primary = theme.primary;
-        let mono = theme.mono_font_family.clone();
-        let copied = self.aria2_copied;
-
         let generic_hint =
             irori_services::web_downloads::aria2_download::GENERIC_LINUX_INSTALL_HINT;
         let body: SharedString = if can_auto {
@@ -194,9 +256,9 @@ impl AddDownloadDialog {
                 .p_4()
                 .gap_3()
                 .rounded(radius_lg)
-                .bg(group_box)
+                .bg(c.secondary)
                 .border_1()
-                .border_color(warning.opacity(0.45))
+                .border_color(c.warning.opacity(0.45))
                 .child(
                     h_flex()
                         .items_start()
@@ -209,9 +271,13 @@ impl AddDownloadDialog {
                                 .min_w_0()
                                 .items_start()
                                 .gap_2p5()
-                                .child(div().pt_0p5().flex_shrink_0().child(
-                                    Icon::new(IconName::CircleAlert).small().text_color(warning),
-                                ))
+                                .child(
+                                    div().pt_0p5().flex_shrink_0().child(
+                                        Icon::new(IconName::CircleAlert)
+                                            .small()
+                                            .text_color(c.warning),
+                                    ),
+                                )
                                 .child(
                                     v_flex()
                                         .flex_1()
@@ -220,7 +286,7 @@ impl AddDownloadDialog {
                                         .child(div().text_xs().font_semibold().child(t(
                                             "manage.downloads.add.bt.aria2_missing_title",
                                         )))
-                                        .child(div().text_xs().text_color(muted).child(body)),
+                                        .child(div().text_xs().text_color(c.muted).child(body)),
                                 ),
                         )
                         .when_some(self.active_debrid, |row, provider| {
@@ -229,8 +295,7 @@ impl AddDownloadDialog {
                 )
                 .when(!can_auto, |box_el| {
                     box_el.when_some(command.clone(), |box_el, cmd| {
-                        let box_cmd = cmd.clone();
-                        let btn_cmd = cmd.clone();
+                        let (box_cmd, btn_cmd) = (cmd.clone(), cmd.clone());
                         box_el.child(
                             h_flex()
                                 .id("add-aria2-cmd-box")
@@ -242,10 +307,10 @@ impl AddDownloadDialog {
                                 .items_center()
                                 .justify_between()
                                 .rounded(radius)
-                                .bg(bg)
+                                .bg(c.bg)
                                 .border_1()
-                                .border_color(border)
-                                .hover(move |s| s.border_color(primary))
+                                .border_color(c.hairline)
+                                .hover(move |s| s.border_color(c.primary))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.copy_aria2_command(&box_cmd, window, cx);
                                 }))
@@ -256,29 +321,31 @@ impl AddDownloadDialog {
                                         .truncate()
                                         .text_xs()
                                         .font_family(mono.clone())
-                                        .text_color(fg)
+                                        .text_color(c.fg)
                                         .child(cmd),
                                 )
-                                .child(
-                                    Button::new("add-aria2-copy")
-                                        .debug_selector(|| "add-aria2-copy".into())
-                                        .outline()
-                                        .xsmall()
-                                        .rounded(PILL)
-                                        .icon(if copied {
-                                            IconName::Check
-                                        } else {
-                                            IconName::Copy
-                                        })
-                                        .label(if copied {
+                                .child(CapsuleBtn {
+                                    debug_id: Some("add-aria2-copy".into()),
+                                    size: Size::XSmall,
+                                    icon: Some(if copied {
+                                        IconName::Check
+                                    } else {
+                                        IconName::Copy
+                                    }),
+                                    on_click: Some(Box::new(cx.listener(
+                                        move |this, _, window, cx| {
+                                            this.copy_aria2_command(&btn_cmd, window, cx);
+                                        },
+                                    ))),
+                                    ..CapsuleBtn::outline(
+                                        "add-aria2-copy",
+                                        if copied {
                                             t("manage.updates.irori_copied")
                                         } else {
                                             t("manage.downloads.add.bt.copy")
-                                        })
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.copy_aria2_command(&btn_cmd, window, cx);
-                                        })),
-                                ),
+                                        },
+                                    )
+                                }),
                         )
                     })
                 })
@@ -288,58 +355,50 @@ impl AddDownloadDialog {
                         .flex_wrap()
                         .gap_2()
                         .when(can_auto, |row| {
-                            row.child(
-                                Button::new("add-aria2-install")
-                                    .primary()
-                                    .small()
-                                    .rounded(PILL)
-                                    .label(t("manage.downloads.add.bt.install_aria2"))
-                                    .loading(self.installing_aria2)
-                                    .disabled(self.installing_aria2)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.install_aria2(window, cx)
-                                    })),
-                            )
+                            row.child(CapsuleBtn {
+                                loading: self.installing_aria2,
+                                disabled: self.installing_aria2,
+                                on_click: Some(Box::new(cx.listener(|this, _, window, cx| {
+                                    this.install_aria2(window, cx)
+                                }))),
+                                ..CapsuleBtn::primary(
+                                    "add-aria2-install",
+                                    t("manage.downloads.add.bt.install_aria2"),
+                                )
+                            })
                         })
                         .when(!can_auto, |row| {
                             row.when_some(can_terminal.then_some(command).flatten(), |row, cmd| {
-                                row.child(
-                                    Button::new("add-aria2-open-terminal")
-                                        .debug_selector(|| "add-aria2-open-terminal".into())
-                                        .outline()
-                                        .small()
-                                        .rounded(PILL)
-                                        .icon(IconName::Terminal)
-                                        .label(t("manage.downloads.add.bt.open_terminal"))
-                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                row.child(CapsuleBtn {
+                                    debug_id: Some("add-aria2-open-terminal".into()),
+                                    icon: Some(IconName::Terminal),
+                                    on_click: Some(Box::new(cx.listener(
+                                        move |this, _, window, cx| {
                                             this.open_aria2_in_terminal(cmd.clone(), window, cx);
-                                        })),
+                                        },
+                                    ))),
+                                    ..CapsuleBtn::outline(
+                                        "add-aria2-open-terminal",
+                                        t("manage.downloads.add.bt.open_terminal"),
+                                    )
+                                })
+                            })
+                            .child(CapsuleBtn {
+                                on_click: Some(Box::new(cx.listener(|this, _, window, cx| {
+                                    this.check_aria2_status(window, cx)
+                                }))),
+                                ..CapsuleBtn::outline(
+                                    "add-aria2-recheck",
+                                    t("manage.downloads.add.bt.check_again"),
                                 )
                             })
-                            .child(
-                                Button::new("add-aria2-recheck")
-                                    .outline()
-                                    .small()
-                                    .rounded(PILL)
-                                    .label(t("manage.downloads.add.bt.check_again"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.check_aria2_status(window, cx)
-                                    })),
-                            )
                             .when_some(
                                 self.active_debrid,
                                 |row, provider| {
-                                    row.child(
-                                        Button::new("add-aria2-use-debrid")
-                                            .ghost()
-                                            .small()
-                                            .rounded(PILL)
-                                            .icon(IconName::CloudDownload)
-                                            .label(t_args(
-                                                "manage.downloads.add.debrid.use_provider",
-                                                &[("provider", provider.display_name())],
-                                            ))
-                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                    row.child(CapsuleBtn {
+                                        icon: Some(IconName::CloudDownload),
+                                        on_click: Some(Box::new(cx.listener(
+                                            move |this, _, window, cx| {
                                                 this.set_transport(
                                                     irori_services::WebDownloadTransport::Debrid(
                                                         provider,
@@ -347,8 +406,16 @@ impl AddDownloadDialog {
                                                     window,
                                                     cx,
                                                 );
-                                            })),
-                                    )
+                                            },
+                                        ))),
+                                        ..CapsuleBtn::ghost(
+                                            "add-aria2-use-debrid",
+                                            t_args(
+                                                "manage.downloads.add.debrid.use_provider",
+                                                &[("provider", provider.display_name())],
+                                            ),
+                                        )
+                                    })
                                 },
                             )
                         }),
@@ -358,81 +425,72 @@ impl AddDownloadDialog {
     }
 
     pub(super) fn render_preview(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let theme = cx.theme();
-        let radius_lg = theme.radius_lg;
-        let surface = theme.secondary;
-        let border = irori_ui::surface::hairline_color(cx);
-        let muted = theme.muted_foreground;
-        let danger = theme.danger;
-
+        let c = UiColors::of(cx);
+        let radius_lg = cx.theme().radius_lg;
         match &self.preview {
             PreviewState::Idle => None,
-            PreviewState::Loading { is_magnet, .. } => {
-                Some(
-                    h_flex()
-                        .p_3()
-                        .gap_3()
-                        .items_center()
-                        .justify_between()
-                        .rounded(radius_lg)
-                        .bg(surface)
-                        .border_1()
-                        .border_color(border)
-                        .child(
-                            h_flex()
-                                .gap_2p5()
-                                .items_center()
-                                .min_w_0()
-                                .child(Spinner::new().small())
-                                .child(div().text_xs().font_medium().truncate().child(
-                                    if *is_magnet {
-                                        t("manage.downloads.add.magnet.reading")
-                                    } else {
-                                        t("manage.downloads.add.torrent.reading")
-                                    },
-                                )),
-                        )
-                        .child(
-                            Button::new("add-preview-cancel")
-                                .outline()
-                                .xsmall()
-                                .rounded(PILL)
-                                .label(t("manage.downloads.cancel"))
-                                .on_click(cx.listener(|this, _, _, cx| this.cancel_preview(cx))),
-                        )
-                        .into_any_element(),
-                )
-            }
-            PreviewState::Error { message, .. } => Some(
-                h_flex()
+            PreviewState::Loading { is_magnet, .. } => Some(
+                surface_box(cx)
+                    .flex()
                     .p_3()
                     .gap_3()
                     .items_center()
                     .justify_between()
-                    .rounded(radius_lg)
-                    .bg(surface)
-                    .border_1()
-                    .border_color(danger.opacity(0.4))
+                    .child(
+                        h_flex()
+                            .gap_2p5()
+                            .items_center()
+                            .min_w_0()
+                            .child(Spinner::new().small())
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_medium()
+                                    .truncate()
+                                    .child(if *is_magnet {
+                                        t("manage.downloads.add.magnet.reading")
+                                    } else {
+                                        t("manage.downloads.add.torrent.reading")
+                                    }),
+                            ),
+                    )
+                    .child(CapsuleBtn {
+                        size: Size::XSmall,
+                        on_click: Some(Box::new(
+                            cx.listener(|this, _, _, cx| this.cancel_preview(cx)),
+                        )),
+                        ..CapsuleBtn::outline("add-preview-cancel", t("manage.downloads.cancel"))
+                    })
+                    .into_any_element(),
+            ),
+            PreviewState::Error { message, .. } => Some(
+                surface_box(cx)
+                    .flex()
+                    .p_3()
+                    .gap_3()
+                    .items_center()
+                    .justify_between()
+                    .border_color(c.danger.opacity(0.4))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .text_xs()
-                            .text_color(danger)
+                            .text_color(c.danger)
                             .line_clamp(2)
                             .child(message.clone()),
                     )
-                    .child(
-                        Button::new("add-preview-retry")
-                            .outline()
-                            .xsmall()
-                            .rounded(PILL)
-                            .label(t("manage.downloads.history.retry"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.preview = PreviewState::Idle;
-                                this.maybe_start_preview(true, window, cx);
-                            })),
-                    )
+                    .child(CapsuleBtn {
+                        size: Size::XSmall,
+                        on_click: Some(Box::new(cx.listener(|this, _, window, cx| {
+                            this.preview = PreviewState::Idle;
+                            this.maybe_start_preview(true, window, cx);
+                        }))),
+                        ..CapsuleBtn::outline(
+                            "add-preview-retry",
+                            t("manage.downloads.history.retry"),
+                        )
+                    })
                     .into_any_element(),
             ),
             PreviewState::Ready {
@@ -447,8 +505,7 @@ impl AddDownloadDialog {
                 let rows: Vec<AnyElement> = preview
                     .files
                     .iter()
-                    .enumerate()
-                    .map(|(ix, entry)| {
+                    .map(|entry| {
                         let index = entry.index;
                         let checked = selected.contains(&index);
                         h_flex()
@@ -458,7 +515,6 @@ impl AddDownloadDialog {
                             .gap_2()
                             .items_center()
                             .justify_between()
-                            .when(ix > 0, |d| d.border_t_1().border_color(border))
                             .child(
                                 Checkbox::new(SharedString::from(format!("torrent-check-{index}")))
                                     .checked(checked)
@@ -480,7 +536,7 @@ impl AddDownloadDialog {
                                 div()
                                     .flex_shrink_0()
                                     .text_xs()
-                                    .text_color(muted)
+                                    .text_color(c.muted)
                                     .child(format_bytes(entry.length)),
                             )
                             .into_any_element()
@@ -500,17 +556,14 @@ impl AddDownloadDialog {
                                     h_flex()
                                         .items_center()
                                         .gap_1p5()
-                                        .child(div().text_color(muted).child(t_args(
+                                        .child(div().text_color(c.muted).child(t_args(
                                             "manage.downloads.add.files_selected",
                                             &[("size", &format_bytes(selected_bytes))],
                                         )))
-                                        .child(
-                                            Button::new("add-files-all")
-                                                .outline()
-                                                .xsmall()
-                                                .rounded(PILL)
-                                                .label(t("manage.downloads.add.files_all"))
-                                                .on_click(cx.listener(|this, _, _, cx| {
+                                        .child(CapsuleBtn {
+                                            size: Size::XSmall,
+                                            on_click: Some(Box::new(cx.listener(
+                                                |this, _, _, cx| {
                                                     if let PreviewState::Ready {
                                                         preview,
                                                         selected,
@@ -524,15 +577,17 @@ impl AddDownloadDialog {
                                                             .collect();
                                                         cx.notify();
                                                     }
-                                                })),
-                                        )
-                                        .child(
-                                            Button::new("add-files-none")
-                                                .outline()
-                                                .xsmall()
-                                                .rounded(PILL)
-                                                .label(t("manage.downloads.add.files_none"))
-                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                },
+                                            ))),
+                                            ..CapsuleBtn::outline(
+                                                "add-files-all",
+                                                t("manage.downloads.add.files_all"),
+                                            )
+                                        })
+                                        .child(CapsuleBtn {
+                                            size: Size::XSmall,
+                                            on_click: Some(Box::new(cx.listener(
+                                                |this, _, _, cx| {
                                                     if let PreviewState::Ready {
                                                         selected, ..
                                                     } = &mut this.preview
@@ -540,8 +595,13 @@ impl AddDownloadDialog {
                                                         selected.clear();
                                                         cx.notify();
                                                     }
-                                                })),
-                                        ),
+                                                },
+                                            ))),
+                                            ..CapsuleBtn::outline(
+                                                "add-files-none",
+                                                t("manage.downloads.add.files_none"),
+                                            )
+                                        }),
                                 )
                                 .when_some(self.active_debrid, |row, provider| {
                                     row.child(self.render_route_switcher(provider, cx))
@@ -551,12 +611,12 @@ impl AddDownloadDialog {
                             max_h_scroll(
                                 "torrent-files-list",
                                 rems(10.5),
-                                v_flex().w_full().children(rows),
+                                div().w_full().child(divided_stack(rows, cx)),
                             )
                             .rounded(radius_lg)
-                            .bg(surface)
+                            .bg(c.secondary)
                             .border_1()
-                            .border_color(border),
+                            .border_color(c.hairline),
                         )
                         .into_any_element(),
                 )
@@ -565,105 +625,15 @@ impl AddDownloadDialog {
     }
 
     pub(super) fn render_after_download(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let radius_lg = theme.radius_lg;
-        let border = irori_ui::surface::hairline_color(cx);
-        let surface = theme.secondary;
-        let muted = theme.muted_foreground;
-        let primary = theme.primary;
-        let info = theme.info;
-        let warning = theme.warning;
-        let success = theme.success;
-        let bg = theme.background;
+        let c = UiColors::of(cx);
         let auto_extract = self.auto_extract;
-        let trash_after = self.delete_archive_after_extract;
-        let auto_add = self.auto_add_to_library;
-
-        type CardClickHandler =
-            Box<dyn Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App)>;
-
-        let option_card = |id: &'static str,
-                           switch_selector: &'static str,
-                           tip_id: &'static str,
-                           icon: IconName,
-                           tint: gpui_kit::Hsla,
-                           title: SharedString,
-                           help: SharedString,
-                           disabled: bool,
-                           switch: Switch,
-                           on_card_click: Option<CardClickHandler>,
-                           cx: &gpui_kit::App| {
-            let icon_ink =
-                irori_ui::style::legible(tint, &[bg, surface], irori_ui::style::ICON_CONTRAST, cx);
-            h_flex()
-                .id(id)
-                .debug_selector(move || id.to_string())
-                .flex_1()
-                .min_w(rems(10.))
-                .rounded(radius_lg)
-                .bg(surface)
-                .border_1()
-                .border_color(border)
-                .px_2p5()
-                .py_2()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .when(disabled, |d| d.opacity(0.55))
-                .when(!disabled, |d| {
-                    d.cursor_pointer()
-                        .hover(move |s| s.border_color(primary.opacity(0.5)))
-                })
-                .when_some(on_card_click, |d, handler| {
-                    d.on_click(move |ev, window, cx| handler(ev, window, cx))
-                })
-                .child(
-                    h_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .w(gpui_kit::px(24.))
-                                .h(gpui_kit::px(24.))
-                                .rounded_full()
-                                .bg(tint.opacity(0.16))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(Icon::new(icon).xsmall().text_color(icon_ink)),
-                        )
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .font_medium()
-                                .child(title),
-                        )
-                        .child(crate::common::info_tip(tip_id, help, cx)),
-                )
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .debug_selector(move || switch_selector.to_string())
-                        .child(switch),
-                )
-        };
-
-        let extract_title = t("manage.downloads.add.option.extract");
-        let trash_title = t("manage.downloads.add.option.trash_archive");
-        let library_title = t("manage.downloads.add.option.add_library");
-
         v_flex()
             .gap_2()
             .child(
                 div()
                     .text_xs()
                     .font_medium()
-                    .text_color(muted)
+                    .text_color(c.muted)
                     .child(t("manage.downloads.add.after_download")),
             )
             .child(
@@ -673,79 +643,75 @@ impl AddDownloadDialog {
                     .gap_2()
                     .items_stretch()
                     .child(option_card(
-                        "add-opt-extract-card",
-                        "add-opt-extract",
-                        "add-opt-extract-tip",
-                        IconName::PackageOpen,
-                        info,
-                        extract_title.clone(),
-                        t("manage.downloads.add.option.extract_help"),
-                        false,
-                        Switch::new("add-opt-extract")
-                            .small()
-                            .checked(auto_extract)
-                            .accessibility_label(extract_title)
-                            .on_click(cx.listener(|this, on: &bool, _, cx| {
+                        OptionCardSpec {
+                            id: "add-opt-extract-card",
+                            switch_id: "add-opt-extract",
+                            tip_id: "add-opt-extract-tip",
+                            icon: IconName::PackageOpen,
+                            tint: c.info,
+                            title: t("manage.downloads.add.option.extract"),
+                            help: t("manage.downloads.add.option.extract_help"),
+                            checked: auto_extract,
+                            disabled: false,
+                            on_switch: Box::new(cx.listener(|this, on: &bool, _, cx| {
                                 cx.stop_propagation();
                                 this.auto_extract = *on;
                                 cx.notify();
                             })),
-                        Some(Box::new(cx.listener(|this, _, _, cx| {
-                            this.auto_extract = !this.auto_extract;
-                            cx.notify();
-                        }))),
+                            on_card_click: Some(Box::new(cx.listener(|this, _, _, cx| {
+                                this.auto_extract = !this.auto_extract;
+                                cx.notify();
+                            }))),
+                        },
                         cx,
                     ))
                     .child(option_card(
-                        "add-opt-trash-card",
-                        "add-opt-trash",
-                        "add-opt-trash-tip",
-                        IconName::Trash,
-                        warning,
-                        trash_title.clone(),
-                        t("manage.downloads.add.option.trash_archive_help"),
-                        !auto_extract,
-                        Switch::new("add-opt-trash")
-                            .small()
-                            .checked(auto_extract && trash_after)
-                            .disabled(!auto_extract)
-                            .accessibility_label(trash_title)
-                            .on_click(cx.listener(|this, on: &bool, _, cx| {
+                        OptionCardSpec {
+                            id: "add-opt-trash-card",
+                            switch_id: "add-opt-trash",
+                            tip_id: "add-opt-trash-tip",
+                            icon: IconName::Trash,
+                            tint: c.warning,
+                            title: t("manage.downloads.add.option.trash_archive"),
+                            help: t("manage.downloads.add.option.trash_archive_help"),
+                            checked: auto_extract && self.delete_archive_after_extract,
+                            disabled: !auto_extract,
+                            on_switch: Box::new(cx.listener(|this, on: &bool, _, cx| {
                                 cx.stop_propagation();
                                 this.delete_archive_after_extract = *on;
                                 cx.notify();
                             })),
-                        auto_extract.then(|| {
-                            Box::new(cx.listener(|this, _, _, cx| {
-                                this.delete_archive_after_extract =
-                                    !this.delete_archive_after_extract;
-                                cx.notify();
-                            })) as CardClickHandler
-                        }),
+                            on_card_click: auto_extract.then(|| {
+                                Box::new(cx.listener(|this, _, _, cx| {
+                                    this.delete_archive_after_extract =
+                                        !this.delete_archive_after_extract;
+                                    cx.notify();
+                                })) as RowClickFn
+                            }),
+                        },
                         cx,
                     ))
                     .child(option_card(
-                        "add-opt-add-library-card",
-                        "add-opt-add-library",
-                        "add-opt-add-library-tip",
-                        IconName::LibraryBig,
-                        success,
-                        library_title.clone(),
-                        t("manage.downloads.add.option.add_library_help"),
-                        false,
-                        Switch::new("add-opt-add-library")
-                            .small()
-                            .checked(auto_add)
-                            .accessibility_label(library_title)
-                            .on_click(cx.listener(|this, on: &bool, _, cx| {
+                        OptionCardSpec {
+                            id: "add-opt-add-library-card",
+                            switch_id: "add-opt-add-library",
+                            tip_id: "add-opt-add-library-tip",
+                            icon: IconName::LibraryBig,
+                            tint: c.success,
+                            title: t("manage.downloads.add.option.add_library"),
+                            help: t("manage.downloads.add.option.add_library_help"),
+                            checked: self.auto_add_to_library,
+                            disabled: false,
+                            on_switch: Box::new(cx.listener(|this, on: &bool, _, cx| {
                                 cx.stop_propagation();
                                 this.auto_add_to_library = *on;
                                 cx.notify();
                             })),
-                        Some(Box::new(cx.listener(|this, _, _, cx| {
-                            this.auto_add_to_library = !this.auto_add_to_library;
-                            cx.notify();
-                        }))),
+                            on_card_click: Some(Box::new(cx.listener(|this, _, _, cx| {
+                                this.auto_add_to_library = !this.auto_add_to_library;
+                                cx.notify();
+                            }))),
+                        },
                         cx,
                     )),
             )

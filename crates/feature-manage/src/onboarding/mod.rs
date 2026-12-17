@@ -23,21 +23,94 @@ use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, PathPromptOptions,
-    Pixels, Render, SharedString, Styled as _, Subscription, Window, div, px, rems,
+    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FocusHandle,
+    Focusable, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
+    PathPromptOptions, Pixels, Rems, Render, SharedString, Styled as _, Subscription, Window, div,
+    px, rems,
 };
 use irori_core::{LauncherPaths, Paths, Runner, json_store};
 use irori_ui::components::{BrandMark, BrandWordmark};
+#[cfg(test)]
 use irori_ui::hooks::ImportSummary;
 use irori_ui::i18n::{LANGUAGES, Language, t, t_args};
-use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
+use irori_ui::theme::UiColors;
 use irori_ui::{Route, backend, models, navigate};
 
 use crate::accounts::{AccountSection, StoreCard, classify_card, store_cards};
-use crate::common::{PILL, backend_op, notify_error, notify_success};
+use crate::common::{PILL, backend_op, notify_error, notify_success, row_between};
 pub(crate) use folder::DriveChoice;
-use launchers::{ImportOutcome, Imports, Launcher};
+#[cfg(test)]
+use launchers::import_summary_lines;
+use launchers::{Imports, Launcher};
+
+pub(super) fn inset_bg(cx: &App) -> Hsla {
+    let t = cx.theme();
+    t.muted.opacity(if t.mode.is_dark() { 0.45 } else { 0.60 })
+}
+
+pub(super) fn icon_badge(
+    icon: Icon,
+    size: Rems,
+    tone: Option<Hsla>,
+    surface: Hsla,
+    cx: &App,
+) -> Div {
+    let c = UiColors::of(cx);
+    let (bg, border, fg) = match tone {
+        Some(t) => (
+            t.opacity(0.14),
+            t.opacity(0.32),
+            legible(t, &[surface], ICON_CONTRAST, cx),
+        ),
+        None => (c.muted_bg, c.hairline, c.fg),
+    };
+    h_flex()
+        .size(size)
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .flex_shrink_0()
+        .bg(bg)
+        .border_1()
+        .border_color(border)
+        .child(icon.text_color(fg))
+}
+
+pub(super) fn success_dot_pill(label: SharedString, surface: Hsla, cx: &App) -> Div {
+    let success = UiColors::of(cx).success;
+    let fg = legible(success, &[surface], TEXT_CONTRAST, cx);
+    h_flex()
+        .items_center()
+        .gap_1p5()
+        .px_2p5()
+        .py_0p5()
+        .rounded_full()
+        .bg(success.opacity(0.14))
+        .border_1()
+        .border_color(success.opacity(0.32))
+        .text_xs()
+        .font_semibold()
+        .text_color(fg)
+        .flex_shrink_0()
+        .child(div().size(rems(0.35)).rounded_full().bg(success))
+        .child(label)
+}
+
+pub(super) fn tonal_accent(btn: Button, surface: Hsla, cx: &App) -> Button {
+    let primary = UiColors::of(cx).primary;
+    let fg = legible(primary, &[surface], TEXT_CONTRAST, cx);
+    btn.ghost()
+        .bg(primary.opacity(0.15))
+        .border_1()
+        .border_color(primary.opacity(0.45))
+        .text_color(fg)
+        .font_semibold()
+}
+
+pub(super) fn outline_pill(id: impl Into<ElementId>, label: SharedString) -> Button {
+    Button::new(id).small().outline().rounded(PILL).label(label)
+}
 
 fn marker_file() -> PathBuf {
     Paths::get().state_dir().join("onboarding-done")
@@ -108,44 +181,6 @@ pub(super) fn signed_in_store_names(stores: &[StoreCard]) -> Vec<&'static str> {
         .collect()
 }
 
-/// One line per kind of data the import brought over; empty when nothing
-/// needed importing.
-pub(super) fn import_summary_lines(s: &ImportSummary) -> Vec<SharedString> {
-    let mut lines = Vec::new();
-    if !s.stores.is_empty() {
-        lines.push(t_args(
-            "manage.onboarding.import.summary.stores",
-            &[("stores", &s.stores.join(", "))],
-        ));
-    }
-    let count = |n: usize| n.to_string();
-    match s.games_with_settings {
-        0 => {}
-        1 => lines.push(t("manage.onboarding.import.summary.settings_one")),
-        n => lines.push(t_args(
-            "manage.onboarding.import.summary.settings_other",
-            &[("count", &count(n))],
-        )),
-    }
-    match s.favourites {
-        0 => {}
-        1 => lines.push(t("manage.onboarding.import.summary.favourites_one")),
-        n => lines.push(t_args(
-            "manage.onboarding.import.summary.favourites_other",
-            &[("count", &count(n))],
-        )),
-    }
-    match s.categories {
-        0 => {}
-        1 => lines.push(t("manage.onboarding.import.summary.categories_one")),
-        n => lines.push(t_args(
-            "manage.onboarding.import.summary.categories_other",
-            &[("count", &count(n))],
-        )),
-    }
-    lines
-}
-
 /// An interface language in the welcome step's picker.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct LanguageChoice(&'static Language);
@@ -207,15 +242,7 @@ impl OnboardingView {
         let default_path = this.install_path.clone();
         // Probe launchers independently of ROM folders and drives so detected
         // launchers appear immediately without blocking on slow mounts.
-        let found_launchers = launchers::detect_in_background(cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let found = found_launchers.await.unwrap_or_default();
-            let _ = this.update(cx, |this, cx| {
-                this.launchers.sync_detected(&found);
-                cx.notify();
-            });
-        })
-        .detach();
+        this.probe_launchers(window, cx);
         let b = backend(cx);
         let probe = irori_ui::run(cx, async move {
             let rom_systems = b.rom_sources().await.1.add.len();
@@ -235,6 +262,18 @@ impl OnboardingView {
         })
         .detach();
         this
+    }
+
+    fn probe_launchers(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let found_launchers = launchers::detect_in_background(cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let found = found_launchers.await.unwrap_or_default();
+            let _ = this.update(cx, |this, cx| {
+                this.launchers.sync_detected(&found);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Construct with an explicit Heroic availability (tests).
@@ -290,15 +329,7 @@ impl OnboardingView {
                 this.stores = store_cards(cx);
                 if app.launcher_paths != this.launcher_paths {
                     this.launcher_paths = app.launcher_paths.clone();
-                    let found_launchers = launchers::detect_in_background(cx);
-                    cx.spawn_in(window, async move |this, cx| {
-                        let found = found_launchers.await.unwrap_or_default();
-                        let _ = this.update(cx, |this, cx| {
-                            this.launchers.sync_detected(&found);
-                            cx.notify();
-                        });
-                    })
-                    .detach();
+                    this.probe_launchers(window, cx);
                 }
                 cx.notify();
             }),
@@ -384,6 +415,29 @@ impl OnboardingView {
         navigate(Route::Library, cx);
     }
 
+    fn finish_disconnect(
+        &mut self,
+        task: irori_ui::BackendTask<anyhow::Result<()>>,
+        ok_msg: SharedString,
+        err_msg: SharedString,
+        clear: impl FnOnce(&mut Self) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                clear(this);
+                match result {
+                    Ok(()) => notify_success(ok_msg, window, cx),
+                    Err(e) => notify_error(err_msg, &e, window, cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn disconnect_store(
         &mut self,
         runner: Runner,
@@ -396,33 +450,17 @@ impl OnboardingView {
         cx.notify();
         let b = backend(cx);
         let task = irori_ui::run(cx, async move { b.disconnect_store(runner).await });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+        let store = runner.store_name();
+        self.finish_disconnect(
+            task,
+            t_args("manage.accounts.disconnected", &[("store", store)]),
+            t_args("manage.accounts.disconnect_failed", &[("store", store)]),
+            move |this| {
                 this.disconnecting.remove(&runner);
-                match result {
-                    Ok(()) => notify_success(
-                        t_args(
-                            "manage.accounts.disconnected",
-                            &[("store", runner.store_name())],
-                        ),
-                        window,
-                        cx,
-                    ),
-                    Err(e) => notify_error(
-                        t_args(
-                            "manage.accounts.disconnect_failed",
-                            &[("store", runner.store_name())],
-                        ),
-                        &e,
-                        window,
-                        cx,
-                    ),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+            },
+            window,
+            cx,
+        );
     }
 
     pub(super) fn disconnect_all_stores(
@@ -438,20 +476,14 @@ impl OnboardingView {
         cx.notify();
         let b = backend(cx);
         let task = irori_ui::run(cx, async move { b.disconnect_all_stores(&runners).await });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.disconnecting_all = false;
-                match result {
-                    Ok(()) => notify_success(t("manage.accounts.disconnected_all"), window, cx),
-                    Err(e) => {
-                        notify_error(t("manage.accounts.disconnect_all_failed"), &e, window, cx)
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        self.finish_disconnect(
+            task,
+            t("manage.accounts.disconnected_all"),
+            t("manage.accounts.disconnect_all_failed"),
+            |this| this.disconnecting_all = false,
+            window,
+            cx,
+        );
     }
 
     pub(super) fn run_launcher_import(
@@ -460,24 +492,7 @@ impl OnboardingView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(task) = self.launchers.start(launcher, cx) else {
-            return;
-        };
-        cx.notify();
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                if let Ok(outcome) = &result {
-                    irori_ui::models::refresh_library(false, cx);
-                    if let ImportOutcome::Launcher(summary) = outcome {
-                        irori_ui::lutris_summary::open_lutris_summary(summary.clone(), window, cx);
-                    }
-                }
-                this.launchers.finish(launcher, result);
-                cx.notify();
-            });
-        })
-        .detach();
+        launchers::spawn_import(|v| &mut v.launchers, launcher, self, window, cx);
     }
 
     pub(super) fn locate_launcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -520,41 +535,12 @@ impl OnboardingView {
                     );
                     cx.notify();
                 }
-                None => {
-                    notify_error(
-                        t("manage.onboarding.launcher.locate_not_found"),
-                        &anyhow::anyhow!(""),
-                        window,
-                        cx,
-                    );
-                }
-            });
-        })
-        .detach();
-    }
-
-    pub(super) fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(t("manage.onboarding.folder.prompt")),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = paths.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
-            let path = path.to_string_lossy().into_owned();
-            let _ = this.update_in(cx, |this, _, cx| {
-                this.install_path = path.clone();
-                cx.notify();
-                backend_op(cx, move |b| {
-                    b.settings
-                        .update_app(|s| folder::update_onboarding_install_path(s, path))
-                });
+                None => notify_error(
+                    t("manage.onboarding.launcher.locate_not_found"),
+                    &anyhow::anyhow!(""),
+                    window,
+                    cx,
+                ),
             });
         })
         .detach();
@@ -568,16 +554,10 @@ impl OnboardingView {
     }
 
     fn render_top_bar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let (fg, muted, secondary) = (theme.foreground, theme.muted_foreground, theme.secondary);
-        let stepper = self.render_stepper(cx);
-        h_flex()
+        let c = UiColors::of(cx);
+        row_between()
             .flex_shrink_0()
-            .w_full()
             .flex_wrap()
-            .items_center()
-            .justify_between()
             .gap_3()
             .child(
                 h_flex()
@@ -585,9 +565,9 @@ impl OnboardingView {
                     .items_center()
                     .gap_2()
                     .child(BrandMark::new(rems(2.1)))
-                    .child(BrandWordmark::new(rems(1.2), fg)),
+                    .child(BrandWordmark::new(rems(1.2), c.fg)),
             )
-            .child(stepper)
+            .child(self.render_stepper(cx))
             .child(
                 h_flex()
                     .flex_shrink_0()
@@ -596,14 +576,14 @@ impl OnboardingView {
                     .pl_2p5()
                     .pr_1()
                     .rounded_full()
-                    .bg(secondary)
+                    .bg(c.secondary)
                     .border_1()
-                    .border_color(hairline)
+                    .border_color(c.hairline)
                     .child(
                         Icon::new(IconName::Globe)
                             .xsmall()
                             .flex_shrink_0()
-                            .text_color(muted),
+                            .text_color(c.muted),
                     )
                     .child(
                         div()
@@ -648,14 +628,18 @@ impl Render for OnboardingView {
                     &[("count", &n.to_string())],
                 ),
             });
-        let theme = cx.theme();
-        let success = theme.success;
-        let success_fg = legible(success, &[theme.background], TEXT_CONTRAST, cx);
+        let bg = UiColors::of(cx).bg;
         let rem = window.rem_size();
         let visible_h = irori_ui::style::visible_size(window).height;
         let title_bar = (rem * 2.55).max(TITLE_BAR_HEIGHT);
         let content_h = (visible_h - title_bar).max(px(160.));
         let max_body_h = max_body_height(visible_h, rem);
+        let nav_btn = |id: &'static str, label: SharedString| {
+            Button::new(id)
+                .debug_selector(move || id.into())
+                .rounded(PILL)
+                .label(label)
+        };
         let body_scroll = div()
             .id(("onboarding-body-scroll", self.ix))
             .size_full()
@@ -687,11 +671,8 @@ impl Render for OnboardingView {
                             .gap_3()
                             .child(top_bar)
                             .child(
-                                // Keep `max_h` outside `overflow_y_scrollbar()`: `Scrollable`
-                                // retains `max_size` on its inner content element, which caps
-                                // content height to the viewport and disables vertical scroll.
-                                // Keep `surface_box(cx)` outside the scroll container so its
-                                // rounded border stays intact while inner content scrolls.
+                                // Keep `max_h` outside `overflow_y_scrollbar()` and keep `surface_box`
+                                // outside the scroll container so its border stays intact while scrolling.
                                 v_flex()
                                     .debug_selector(|| "onboarding-body".into())
                                     .w_full()
@@ -720,11 +701,8 @@ impl Render for OnboardingView {
                                     .gap_2p5()
                                     .when(!last, |row| {
                                         row.child(
-                                            Button::new("onboarding-skip")
-                                                .debug_selector(|| "onboarding-skip".into())
+                                            nav_btn("onboarding-skip", t("manage.onboarding.skip"))
                                                 .ghost()
-                                                .rounded(PILL)
-                                                .label(t("manage.onboarding.skip"))
                                                 .on_click(
                                                     cx.listener(|this, _, _, cx| this.finish(cx)),
                                                 ),
@@ -732,51 +710,45 @@ impl Render for OnboardingView {
                                     })
                                     .child(div().flex_1())
                                     .when_some(footer_connected, |row, status| {
-                                        row.child(
-                                            h_flex()
-                                                .items_center()
-                                                .gap_1p5()
-                                                .px_2p5()
-                                                .py_0p5()
-                                                .rounded_full()
-                                                .bg(success.opacity(0.14))
-                                                .border_1()
-                                                .border_color(success.opacity(0.32))
-                                                .text_xs()
-                                                .font_semibold()
-                                                .text_color(success_fg)
-                                                .child(
-                                                    div()
-                                                        .size(rems(0.35))
-                                                        .rounded_full()
-                                                        .bg(success),
-                                                )
-                                                .child(status),
-                                        )
+                                        row.child(success_dot_pill(status, bg, cx))
                                     })
                                     .when(self.ix > 0, |this| {
                                         this.child(
-                                            Button::new("onboarding-back")
-                                                .debug_selector(|| "onboarding-back".into())
+                                            nav_btn("onboarding-back", t("manage.onboarding.back"))
                                                 .outline()
-                                                .rounded(PILL)
-                                                .label(t("manage.onboarding.back"))
                                                 .on_click(
                                                     cx.listener(|this, _, _, cx| this.back(cx)),
                                                 ),
                                         )
                                     })
                                     .child(
-                                        Button::new("onboarding-next")
-                                            .debug_selector(|| "onboarding-next".into())
+                                        nav_btn("onboarding-next", next_label)
                                             .primary()
-                                            .rounded(PILL)
-                                            .label(next_label)
                                             .on_click(cx.listener(|this, _, _, cx| this.next(cx))),
                                     ),
                             ),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+impl OnboardingView {
+    pub(crate) fn seed_drives_for_test(
+        &mut self,
+        drives: Vec<DriveChoice>,
+        cx: &mut Context<Self>,
+    ) {
+        self.drives = drives;
+        cx.notify();
+    }
+
+    pub(crate) fn step_for_test(&self) -> OnboardingStep {
+        self.step()
+    }
+
+    pub(crate) fn install_path_for_test(&self) -> &str {
+        &self.install_path
     }
 }
 

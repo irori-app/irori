@@ -25,10 +25,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::h_flex;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ListAlignment, ListState, ParentElement as _, Pixels, Render, SharedString, Styled as _,
@@ -36,20 +35,25 @@ use gpui_kit::{
 };
 use irori_core::settings::RecompStorePrefs;
 use irori_recomp::{CopyScanQuery, DetectedCopy, InstalledPcGame};
-use irori_recomp_api::{Catalog, CatalogEntry};
+use irori_recomp_api::Catalog;
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
+use irori_ui::components::{CapsuleBtnVariant, PillTone, status_banner};
 use irori_ui::i18n::t;
-use irori_ui::style::{TEXT_CONTRAST, legible};
 use irori_ui::surface::{icon_halo, surface};
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
-use crate::common::{backend_op, notify_error};
+use crate::common::{backend_op, cap_btn, muted_sm, notify_error};
 
 pub use actions::install_recomp_store;
 pub(crate) use actions::{
     CardStatus, DisplayGroup, RecompSort, ViewMode, card_status, compat_tag, format_stars,
     host_playable, is_native_on_host, is_recomp_installed, recomp_store, trigger_one_click_install,
 };
+#[cfg(test)]
+pub(crate) use detail::open_detail_dialog;
+#[cfg(test)]
+pub(crate) use folders::open_recomp_folders_dialog;
 use query::{ShowcaseKind, StoreSnapshot};
 
 const PAGE: usize = 40;
@@ -97,19 +101,19 @@ struct ReadyCacheKey {
     visible: usize,
 }
 
-struct CachedReadyView {
+pub(super) struct CachedReadyView {
     key: ReadyCacheKey,
-    snap: StoreSnapshot,
-    ready_uninstalled: usize,
-    fav_count: usize,
-    total: usize,
-    remaining: usize,
-    active_filters: bool,
-    dedupe_featured: bool,
-    showcase_kind: ShowcaseKind,
-    featured_total: usize,
-    visible_featured: Vec<DisplayGroup>,
-    shown: Vec<DisplayGroup>,
+    pub snap: StoreSnapshot,
+    pub ready_uninstalled: usize,
+    pub fav_count: usize,
+    pub total: usize,
+    pub remaining: usize,
+    pub active_filters: bool,
+    pub dedupe_featured: bool,
+    pub showcase_kind: ShowcaseKind,
+    pub featured_total: usize,
+    pub visible_featured: Vec<DisplayGroup>,
+    pub shown: Vec<DisplayGroup>,
 }
 
 /// Lazy storefront section rendered inside `Stores -> Recomp`.
@@ -139,7 +143,7 @@ pub(crate) struct RecompsSection {
     catalog_gen: u64,
     copies_gen: u64,
     favs_gen: u64,
-    ready_cache: Option<CachedReadyView>,
+    ready_cache: Option<Rc<CachedReadyView>>,
     discovered_rom_folders: Vec<PathBuf>,
     banner_dismissed: bool,
     last_rom_roots: (Vec<String>, Vec<String>),
@@ -177,17 +181,14 @@ impl RecompsSection {
             app_settings.recomp_sources.clone(),
         );
         let last_pc_fingerprint = pc_library_fingerprint(cx);
-        let initial_sort: RecompSort = saved.sort.into();
-        let initial_layout: ViewMode = saved.layout.into();
         let favorites: Arc<HashSet<String>> = Arc::new(saved.favorites.into_iter().collect());
-
         let search_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t("manage.recomps.search_placeholder"))
         });
 
         let m = models(cx).clone();
         let art = art_store(cx);
-        let mut subs = vec![
+        let subs = vec![
             cx.observe(&art, |_, _, cx| cx.notify()),
             cx.observe_in(&m.library, window, |this, _, window, cx| {
                 let fp = pc_library_fingerprint(cx);
@@ -206,13 +207,10 @@ impl RecompsSection {
                 window,
                 |this, input, event: &InputEvent, window, cx| {
                     if matches!(event, InputEvent::Change) {
-                        let next = input.read(cx).value().to_string();
-                        this.schedule_search(next, window, cx);
+                        this.schedule_search(input.read(cx).value().to_string(), window, cx);
                     }
                 },
             ),
-        ];
-        subs.push(
             cx.observe_in(&m.settings, window, |this, settings, window, cx| {
                 let app = &settings.read(cx).app;
                 let next_favs: HashSet<String> = app.ui.recomps.favorites.iter().cloned().collect();
@@ -227,16 +225,14 @@ impl RecompsSection {
                 }
                 cx.notify();
             }),
-        );
-
-        let initial_load = if recomp_store(cx).is_some() {
-            LoadState::Loading
-        } else {
-            LoadState::Unavailable
-        };
+        ];
 
         let mut this = Self {
-            load: initial_load,
+            load: if recomp_store(cx).is_some() {
+                LoadState::Loading
+            } else {
+                LoadState::Unavailable
+            },
             reloading: false,
             catalog_evicted: false,
             groups: Vec::new(),
@@ -245,14 +241,14 @@ impl RecompsSection {
             origin_counts: Vec::new(),
             selected_origin: None,
             query: String::new(),
-            sort: initial_sort,
+            sort: saved.sort,
             native_only: saved.native_only,
             ready_only: false,
             favorites_only: false,
             consoles_only: saved.consoles_only,
             coming_soon_only: false,
             featured_expanded: false,
-            layout: initial_layout,
+            layout: saved.layout,
             hovered_card: None,
             visible: PAGE,
             detected_copies: Arc::new(HashMap::new()),
@@ -299,10 +295,10 @@ impl RecompsSection {
     pub(crate) fn clear_image_cache(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.images
             .update(cx, |images, cx| images.clear(Some(window), cx));
-        self.groups = Vec::new();
-        self.soon_groups = Vec::new();
-        self.origin_names = HashMap::new();
-        self.origin_counts = Vec::new();
+        self.groups.clear();
+        self.soon_groups.clear();
+        self.origin_names.clear();
+        self.origin_counts.clear();
         if let Some(store) = recomp_store(cx) {
             store.clear_catalog_cache();
             self.load = LoadState::Loading;
@@ -386,13 +382,10 @@ impl RecompsSection {
                 this.reloading = false;
                 match result {
                     Ok(cat) => this.apply_catalog(cat, window, cx),
-                    Err(e) => {
-                        if !matches!(this.load, LoadState::Ready) {
-                            this.load = LoadState::Failed(format!("{e:#}").into());
-                        } else {
-                            notify_error(t("manage.recomps.reload_failed"), &e, window, cx);
-                        }
+                    Err(e) if !matches!(this.load, LoadState::Ready) => {
+                        this.load = LoadState::Failed(format!("{e:#}").into());
                     }
+                    Err(e) => notify_error(t("manage.recomps.reload_failed"), &e, window, cx),
                 }
                 cx.notify();
             });
@@ -416,7 +409,6 @@ impl RecompsSection {
             let Some(primary) = playable.next() else {
                 continue;
             };
-            let alternatives: Vec<Arc<CatalogEntry>> = playable.collect();
             if let Some(orig) = primary.origin.as_deref() {
                 *counts.entry(orig.to_ascii_lowercase()).or_insert(0) += 1;
             }
@@ -424,7 +416,7 @@ impl RecompsSection {
                 title: g.group_name,
                 why: g.why,
                 primary,
-                alternatives,
+                alternatives: playable.collect(),
             });
         }
 
@@ -473,26 +465,109 @@ impl RecompsSection {
     }
 
     fn set_hovered(&mut self, id: &str, hovered: bool, cx: &mut Context<Self>) {
-        if hovered {
-            if self.hovered_card.as_deref() != Some(id) {
-                self.hovered_card = Some(id.to_owned());
-                cx.notify();
-            }
-        } else if self.hovered_card.as_deref() == Some(id) {
-            self.hovered_card = None;
+        let next = hovered.then(|| id.to_owned());
+        if (hovered && self.hovered_card.as_deref() != Some(id))
+            || (!hovered && self.hovered_card.as_deref() == Some(id))
+        {
+            self.hovered_card = next;
             cx.notify();
         }
     }
 
     fn persist_prefs(&self, cx: &App) {
         let mut prefs: RecompStorePrefs = backend(cx).settings.app().ui.recomps.clone();
-        prefs.layout = self.layout.into();
-        prefs.sort = self.sort.into();
+        prefs.layout = self.layout;
+        prefs.sort = self.sort;
         prefs.native_only = self.native_only;
         prefs.consoles_only = self.consoles_only;
         backend_op(cx, move |b| {
             b.settings.update_app(|s| s.ui.recomps = prefs);
         });
+    }
+
+    fn ready_view(&mut self, cx: &App) -> Rc<CachedReadyView> {
+        let key = ReadyCacheKey {
+            library_rev: models(cx).library.read(cx).snapshot.revision,
+            downloads_gen: self.downloads_gen,
+            catalog_gen: self.catalog_gen,
+            copies_gen: self.copies_gen,
+            favs_gen: self.favs_gen,
+            selected_origin: self.selected_origin.clone(),
+            query: self.query.clone(),
+            sort: self.sort,
+            native_only: self.native_only,
+            ready_only: self.ready_only,
+            favorites_only: self.favorites_only,
+            consoles_only: self.consoles_only,
+            coming_soon_only: self.coming_soon_only,
+            featured_expanded: self.featured_expanded,
+            visible: self.visible,
+        };
+        if let Some(cached) = self.ready_cache.as_ref().filter(|c| c.key == key) {
+            return Rc::clone(cached);
+        }
+        let snap = StoreSnapshot::capture(cx, &self.detected_copies, &self.favorites);
+        let ready_uninstalled = self
+            .groups
+            .iter()
+            .filter(|g| !snap.group_has_installed(g) && snap.group_has_copy(g))
+            .count();
+        let fav_count = self
+            .groups
+            .iter()
+            .chain(self.soon_groups.iter())
+            .filter(|g| snap.group_is_favorite(g))
+            .count();
+        let active_filters = self.has_active_filters();
+        let (showcase_kind, all_featured) = if !active_filters && self.sort == RecompSort::Popular {
+            self.showcase_groups(&snap)
+        } else {
+            (ShowcaseKind::Popular, Vec::new())
+        };
+        let featured_total = all_featured.len();
+        let featured_limit = if self.featured_expanded {
+            featured_total
+        } else {
+            FEATURED_DEFAULT_VISIBLE.min(featured_total)
+        };
+        let visible_featured: Vec<DisplayGroup> = all_featured
+            .into_iter()
+            .take(featured_limit)
+            .cloned()
+            .collect();
+        let featured_ids: HashSet<&str> = visible_featured
+            .iter()
+            .map(|g| g.primary.id.as_str())
+            .collect();
+        let all_filtered = self.filtered_groups(&snap);
+        let dedupe_featured = !featured_ids.is_empty() && all_filtered.len() > featured_ids.len();
+        let filtered: Vec<&DisplayGroup> = if dedupe_featured {
+            all_filtered
+                .into_iter()
+                .filter(|g| !featured_ids.contains(g.primary.id.as_str()))
+                .collect()
+        } else {
+            all_filtered
+        };
+        let total = filtered.len();
+        let remaining = total.saturating_sub(self.visible);
+        let shown: Vec<DisplayGroup> = filtered.into_iter().take(self.visible).cloned().collect();
+        let built = Rc::new(CachedReadyView {
+            key,
+            snap,
+            ready_uninstalled,
+            fav_count,
+            total,
+            remaining,
+            active_filters,
+            dedupe_featured,
+            showcase_kind,
+            featured_total,
+            visible_featured,
+            shown,
+        });
+        self.ready_cache = Some(Rc::clone(&built));
+        built
     }
 }
 
@@ -506,16 +581,7 @@ impl Render for RecompsSection {
                 s.set_placeholder(t("manage.recomps.search_placeholder"), window, cx);
             });
         }
-        let (muted, info, danger, radius_lg) = {
-            let theme = cx.theme();
-            (
-                theme.muted_foreground,
-                theme.info,
-                theme.danger,
-                theme.radius_lg,
-            )
-        };
-
+        let c = UiColors::of(cx);
         let body: AnyElement = match &self.load {
             LoadState::Unavailable => surface(cx)
                 .id("recomps-unavailable")
@@ -524,14 +590,11 @@ impl Render for RecompsSection {
                     h_flex()
                         .items_center()
                         .gap_3()
-                        .child(icon_halo(IconName::Info, info, rems(1.75), cx))
+                        .child(icon_halo(IconName::Info, c.info, rems(1.75), cx))
                         .child(
-                            div()
+                            muted_sm(t("manage.recomps.unavailable"), cx)
                                 .flex_1()
-                                .min_w_0()
-                                .text_sm()
-                                .text_color(muted)
-                                .child(t("manage.recomps.unavailable")),
+                                .min_w_0(),
                         ),
                 )
                 .into_any_element(),
@@ -541,190 +604,28 @@ impl Render for RecompsSection {
                 .items_center()
                 .gap_3()
                 .child(Spinner::new())
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(muted)
-                        .child(t("manage.recomps.loading")),
-                )
+                .child(muted_sm(t("manage.recomps.loading"), cx))
                 .into_any_element(),
-            LoadState::Failed(msg) => {
-                let err_fg = legible(
-                    danger,
-                    &[cx.theme().background, cx.theme().secondary],
-                    TEXT_CONTRAST,
-                    cx,
-                );
-                h_flex()
-                    .id("recomps-load-failed")
-                    .w_full()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .px_3p5()
-                    .py_3()
-                    .rounded(radius_lg)
-                    .bg(danger.opacity(0.08))
-                    .border_1()
-                    .border_color(danger.opacity(0.32))
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .items_center()
-                            .gap_2p5()
-                            .child(icon_halo(IconName::CircleAlert, danger, rems(1.75), cx))
-                            .child(div().text_sm().text_color(err_fg).child(msg.clone())),
+            LoadState::Failed(msg) => status_banner(
+                "recomps-load-failed".into(),
+                IconName::CircleAlert,
+                PillTone::Danger,
+                msg.clone(),
+                Some(
+                    cap_btn(
+                        "recomps-retry",
+                        CapsuleBtnVariant::Outline,
+                        Some(IconName::RefreshCw),
+                        t("manage.recomps.action.retry"),
+                        cx.listener(|this, _, w, cx| this.fetch_catalog(true, w, cx)),
                     )
-                    .child(
-                        Button::new("recomps-retry")
-                            .outline()
-                            .small()
-                            .rounded_full()
-                            .icon(IconName::RefreshCw)
-                            .label(t("manage.recomps.action.retry"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.fetch_catalog(true, window, cx);
-                            })),
-                    )
-                    .into_any_element()
-            }
+                    .into_any_element(),
+                ),
+                cx,
+            ),
             LoadState::Ready => {
-                let library_rev = models(cx).library.read(cx).snapshot.revision;
-                let cache_hit = self.ready_cache.as_ref().is_some_and(|c| {
-                    c.key.library_rev == library_rev
-                        && c.key.downloads_gen == self.downloads_gen
-                        && c.key.catalog_gen == self.catalog_gen
-                        && c.key.copies_gen == self.copies_gen
-                        && c.key.favs_gen == self.favs_gen
-                        && c.key.selected_origin == self.selected_origin
-                        && c.key.query == self.query
-                        && c.key.sort == self.sort
-                        && c.key.native_only == self.native_only
-                        && c.key.ready_only == self.ready_only
-                        && c.key.favorites_only == self.favorites_only
-                        && c.key.consoles_only == self.consoles_only
-                        && c.key.coming_soon_only == self.coming_soon_only
-                        && c.key.featured_expanded == self.featured_expanded
-                        && c.key.visible == self.visible
-                });
-                if !cache_hit {
-                    let snap = StoreSnapshot::capture(cx, &self.detected_copies, &self.favorites);
-                    let ready_uninstalled = self
-                        .groups
-                        .iter()
-                        .filter(|g| !snap.group_has_installed(g) && snap.group_has_copy(g))
-                        .count();
-                    let fav_count = self
-                        .groups
-                        .iter()
-                        .chain(self.soon_groups.iter())
-                        .filter(|g| snap.group_is_favorite(g))
-                        .count();
-                    let active_filters = self.has_active_filters();
-                    let show_featured = !active_filters && self.sort == RecompSort::Popular;
-
-                    let (showcase_kind, all_featured) = if show_featured {
-                        self.showcase_groups(&snap)
-                    } else {
-                        (ShowcaseKind::Popular, Vec::new())
-                    };
-                    let featured_total = all_featured.len();
-                    let featured_limit = if self.featured_expanded {
-                        featured_total
-                    } else {
-                        FEATURED_DEFAULT_VISIBLE.min(featured_total)
-                    };
-                    let visible_featured: Vec<DisplayGroup> = all_featured
-                        .into_iter()
-                        .take(featured_limit)
-                        .cloned()
-                        .collect();
-                    let featured_ids: HashSet<&str> = visible_featured
-                        .iter()
-                        .map(|g| g.primary.id.as_str())
-                        .collect();
-
-                    // Exclude titles already displayed in the Hero showcase above so the
-                    // top row of Catalog never duplicates them (unless the whole catalog
-                    // fits inside the showcase).
-                    let all_filtered = self.filtered_groups(&snap);
-                    let dedupe_featured =
-                        !featured_ids.is_empty() && all_filtered.len() > featured_ids.len();
-                    let filtered: Vec<&DisplayGroup> = if dedupe_featured {
-                        all_filtered
-                            .into_iter()
-                            .filter(|g| !featured_ids.contains(g.primary.id.as_str()))
-                            .collect()
-                    } else {
-                        all_filtered
-                    };
-                    let total = filtered.len();
-                    let remaining = total.saturating_sub(self.visible);
-                    let shown: Vec<DisplayGroup> =
-                        filtered.into_iter().take(self.visible).cloned().collect();
-                    self.ready_cache = Some(CachedReadyView {
-                        key: ReadyCacheKey {
-                            library_rev,
-                            downloads_gen: self.downloads_gen,
-                            catalog_gen: self.catalog_gen,
-                            copies_gen: self.copies_gen,
-                            favs_gen: self.favs_gen,
-                            selected_origin: self.selected_origin.clone(),
-                            query: self.query.clone(),
-                            sort: self.sort,
-                            native_only: self.native_only,
-                            ready_only: self.ready_only,
-                            favorites_only: self.favorites_only,
-                            consoles_only: self.consoles_only,
-                            coming_soon_only: self.coming_soon_only,
-                            featured_expanded: self.featured_expanded,
-                            visible: self.visible,
-                        },
-                        snap,
-                        ready_uninstalled,
-                        fav_count,
-                        total,
-                        remaining,
-                        active_filters,
-                        dedupe_featured,
-                        showcase_kind,
-                        featured_total,
-                        visible_featured,
-                        shown,
-                    });
-                }
-                if let Some(cached) = self.ready_cache.as_ref() {
-                    let ready_uninstalled = cached.ready_uninstalled;
-                    let fav_count = cached.fav_count;
-                    let total = cached.total;
-                    let remaining = cached.remaining;
-                    let active_filters = cached.active_filters;
-                    let dedupe_featured = cached.dedupe_featured;
-                    let showcase_kind = cached.showcase_kind;
-                    let featured_total = cached.featured_total;
-                    let visible_featured = cached.visible_featured.clone();
-                    let shown = cached.shown.clone();
-                    let snap = cached.snap.clone();
-                    self.render_ready_body(
-                        ready_uninstalled,
-                        fav_count,
-                        total,
-                        remaining,
-                        active_filters,
-                        dedupe_featured,
-                        showcase_kind,
-                        featured_total,
-                        visible_featured,
-                        shown,
-                        snap,
-                        window,
-                        cx,
-                    )
-                } else {
-                    div().into_any_element()
-                }
+                let cached = self.ready_view(cx);
+                self.render_ready_body(cached, window, cx)
             }
         };
 

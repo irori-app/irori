@@ -18,7 +18,6 @@ use super::installed::{WineOrigin, exclude_managed, group, natural_desc, origin_
 use super::{DefaultBuildChoice, ListState, SystemState, WineManagerView, source_label};
 use crate::common::{backend_op, notify_error, notify_success};
 
-/// Why a check didn't reach GitHub, and in how long it can.
 fn rate_limited_text(limited: release_checks::RateLimited, now: u64) -> SharedString {
     t_args(
         "manage.wine.rate_limited",
@@ -138,8 +137,10 @@ impl WineManagerView {
                 manager::available_releases(kind).await
             }
             .await;
-            let now = irori_core::util::unix_now();
-            Ok((list, release_checks::exhausted_until(now)))
+            Ok((
+                list,
+                release_checks::exhausted_until(irori_core::util::unix_now()),
+            ))
         });
         let handle = cx.spawn_in(window, async move |this, cx| {
             let outcome = task.await;
@@ -159,8 +160,10 @@ impl WineManagerView {
                     }
                     Err(e) => {
                         let now = irori_core::util::unix_now();
-                        let limited = release_checks::rate_limited(&e);
-                        let bad_token = release_checks::invalid_token(&e);
+                        let (limited, bad_token) = (
+                            release_checks::rate_limited(&e),
+                            release_checks::invalid_token(&e),
+                        );
                         let message = match limited {
                             Some(l) => rate_limited_text(l, now),
                             None if bad_token => format!("{e:#}").into(),
@@ -171,16 +174,16 @@ impl WineManagerView {
                         if let Some(l) = limited {
                             this.limited_until = Some(l.reset);
                         }
+                        let refresh_title = t_args(
+                            "manage.wine.refresh_failed",
+                            &[("source", source_label(kind))],
+                        );
                         match this.lists.get(&kind) {
                             Some(ListState::Loaded(_)) if limited.is_some() || bad_token => {
-                                let title = t_args(
-                                    "manage.wine.refresh_failed",
-                                    &[("source", source_label(kind))],
-                                );
                                 let note = if bad_token {
-                                    Notification::error(message).title(title)
+                                    Notification::error(message).title(refresh_title)
                                 } else {
-                                    Notification::warning(message).title(title)
+                                    Notification::warning(message).title(refresh_title)
                                 }
                                 .action(|_, _, cx| {
                                     Button::new("wine-rate-limit-add-token")
@@ -195,15 +198,9 @@ impl WineManagerView {
                                 });
                                 window.push_notification(note, cx);
                             }
-                            Some(ListState::Loaded(_)) => notify_error(
-                                t_args(
-                                    "manage.wine.refresh_failed",
-                                    &[("source", source_label(kind))],
-                                ),
-                                &e,
-                                window,
-                                cx,
-                            ),
+                            Some(ListState::Loaded(_)) => {
+                                notify_error(refresh_title, &e, window, cx)
+                            }
                             _ => {
                                 this.lists.insert(
                                     kind,

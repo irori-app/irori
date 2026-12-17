@@ -5,13 +5,10 @@
 //! and laid over the game defaults, as a game's own settings are.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::IndexPath;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::select::{Select, SelectState};
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
     Window, div,
@@ -20,10 +17,10 @@ use irori_core::{EnvVar, WineInstallation};
 use irori_launchers::LauncherKind as Launcher;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::hairline_color;
+use irori_ui::theme::UiColors;
 
 use crate::common::{capsule_input, info_tip, notify_error, notify_success};
-use crate::launchers::{WineChoice, launchers_store};
+use crate::launchers::{WineChoice, launchers_store, wine_choices_from_found};
 
 /// Open the Wine settings of `launcher`.
 pub fn open_launcher_wine_dialog(launcher: Launcher, window: &mut Window, cx: &mut App) {
@@ -84,19 +81,8 @@ impl LauncherWine {
         cx.spawn_in(window, async move |this, cx| {
             let Ok(found) = task.await else { return };
             let _ = this.update_in(cx, |this, window, cx| {
-                let items: Vec<WineChoice> = found
-                    .iter()
-                    .map(|(w, source)| WineChoice {
-                        value: w.bin.clone().into(),
-                        title: irori_ui::wine_choice::build_label(w, *source),
-                    })
-                    .collect();
-                this.wines = found.into_iter().map(|(w, _)| w).collect();
-                let ix = this
-                    .wines
-                    .iter()
-                    .position(|w| w.bin == this.current.bin)
-                    .map(|row| IndexPath::default().row(row));
+                let (wines, items, ix) = wine_choices_from_found(found, &this.current.bin, false);
+                this.wines = wines;
                 this.select.update(cx, |s, cx| {
                     s.set_items(items, window, cx);
                     s.set_selected_index(ix, window, cx);
@@ -189,8 +175,7 @@ pub(crate) fn format_variables(variables: &[EnvVar]) -> String {
 
 impl Render for LauncherWine {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
-        let hairline = hairline_color(cx);
+        let c = UiColors::of(cx);
         v_flex()
             .gap_3p5()
             .child(
@@ -228,7 +213,7 @@ impl Render for LauncherWine {
                         Some(
                             Icon::new(IconName::Terminal)
                                 .xsmall()
-                                .text_color(muted)
+                                .text_color(c.muted)
                                 .into_any_element(),
                         ),
                         true,
@@ -243,7 +228,7 @@ impl Render for LauncherWine {
                     .gap_2()
                     .pt_3()
                     .border_t_1()
-                    .border_color(hairline)
+                    .border_color(c.hairline)
                     .child(
                         Button::new("launcher-wine-cancel")
                             .outline()
