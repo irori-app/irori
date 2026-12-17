@@ -341,7 +341,7 @@ impl ZoomStore {
 /// Whether `path` may be deleted as a game or staging folder: never a
 /// filesystem root, a top-level directory, the home directory or one of the
 /// `protected` folders (install base directories).
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn is_safe_to_delete(path: &Path, protected: &[PathBuf]) -> bool {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     path.is_absolute()
