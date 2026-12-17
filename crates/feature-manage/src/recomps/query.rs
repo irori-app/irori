@@ -43,6 +43,10 @@ pub(crate) struct GroupState<'a> {
     pub is_favorite: bool,
 }
 
+fn group_variants(group: &DisplayGroup) -> impl Iterator<Item = &Arc<CatalogEntry>> + Clone {
+    std::iter::once(&group.primary).chain(group.alternatives.iter())
+}
+
 impl StoreSnapshot {
     pub(crate) fn capture(
         cx: &App,
@@ -80,22 +84,11 @@ impl StoreSnapshot {
     }
 
     pub(crate) fn group_has_installed(&self, group: &DisplayGroup) -> bool {
-        self.installed.contains(group.primary.id.as_str())
-            || group
-                .alternatives
-                .iter()
-                .any(|alt| self.installed.contains(alt.id.as_str()))
+        group_variants(group).any(|e| self.installed.contains(e.id.as_str()))
     }
 
     pub(crate) fn group_detected_copy(&self, group: &DisplayGroup) -> Option<&DetectedCopy> {
-        self.detected_copies
-            .get(group.primary.id.as_str())
-            .or_else(|| {
-                group
-                    .alternatives
-                    .iter()
-                    .find_map(|alt| self.detected_copies.get(alt.id.as_str()))
-            })
+        group_variants(group).find_map(|e| self.detected_copies.get(e.id.as_str()))
     }
 
     pub(crate) fn group_has_copy(&self, group: &DisplayGroup) -> bool {
@@ -103,11 +96,7 @@ impl StoreSnapshot {
     }
 
     pub(crate) fn group_is_favorite(&self, group: &DisplayGroup) -> bool {
-        self.favorites.contains(group.primary.id.as_str())
-            || group
-                .alternatives
-                .iter()
-                .any(|alt| self.favorites.contains(alt.id.as_str()))
+        group_variants(group).any(|e| self.favorites.contains(e.id.as_str()))
     }
 
     /// Resolve the active status and target entry for a grouped title.
@@ -116,28 +105,30 @@ impl StoreSnapshot {
     pub(crate) fn resolve_group<'a>(&'a self, group: &'a DisplayGroup) -> GroupState<'a> {
         let detected_copy = self.group_detected_copy(group);
         let is_favorite = self.group_is_favorite(group);
-        let variants = std::iter::once(&group.primary).chain(group.alternatives.iter());
-        for entry in variants.clone() {
-            if self.active_downloads.contains(entry.id.as_str()) {
-                return GroupState {
-                    status: CardStatus::Busy,
-                    active_entry: entry,
-                    pending_setup: false,
-                    detected_copy,
-                    is_favorite,
-                };
-            }
+        let variants = group_variants(group);
+        if let Some(entry) = variants
+            .clone()
+            .find(|e| self.active_downloads.contains(e.id.as_str()))
+        {
+            return GroupState {
+                status: CardStatus::Busy,
+                active_entry: entry,
+                pending_setup: false,
+                detected_copy,
+                is_favorite,
+            };
         }
-        for entry in variants {
-            if self.installed.contains(entry.id.as_str()) {
-                return GroupState {
-                    status: CardStatus::Installed,
-                    active_entry: entry,
-                    pending_setup: self.pending_setup.contains(entry.id.as_str()),
-                    detected_copy,
-                    is_favorite,
-                };
-            }
+        if let Some(entry) = variants
+            .into_iter()
+            .find(|e| self.installed.contains(e.id.as_str()))
+        {
+            return GroupState {
+                status: CardStatus::Installed,
+                active_entry: entry,
+                pending_setup: self.pending_setup.contains(entry.id.as_str()),
+                detected_copy,
+                is_favorite,
+            };
         }
         GroupState {
             status: CardStatus::Available,
@@ -175,6 +166,46 @@ pub(crate) fn entry_rating(entry: &CatalogEntry) -> Option<u64> {
         .filter(|&r| (1..=100).contains(&r))
 }
 
+const SHORT_ORIGINS: &[(&str, &str)] = &[
+    ("pc", "PC"),
+    ("n64", "N64"),
+    ("gc", "GC"),
+    ("wii", "Wii"),
+    ("wiiu", "Wii U"),
+    ("switch", "Switch"),
+    ("switch2", "Switch 2"),
+    ("snes", "SNES"),
+    ("nes", "NES"),
+    ("gba", "GBA"),
+    ("gb", "GB"),
+    ("gbc", "GBC"),
+    ("ds", "DS"),
+    ("3ds", "3DS"),
+    ("vb", "VB"),
+    ("ps1", "PS1"),
+    ("ps2", "PS2"),
+    ("ps3", "PS3"),
+    ("ps4", "PS4"),
+    ("ps5", "PS5"),
+    ("psp", "PSP"),
+    ("vita", "Vita"),
+    ("xbox", "Xbox"),
+    ("x360", "X360"),
+    ("xone", "XOne"),
+    ("xseries", "XSX"),
+    ("dc", "DC"),
+    ("saturn", "Saturn"),
+    ("genesis", "Genesis"),
+    ("s32x", "32X"),
+    ("gg", "GG"),
+    ("arcade", "Arcade"),
+    ("amiga", "Amiga"),
+    ("cdi", "CD-i"),
+    ("atari2600", "2600"),
+    ("pce", "PCE"),
+    ("mobile", "Mobile"),
+];
+
 /// Compact platform pill label for covers and hero metadata (`"N64"`, `"GC"`,
 /// `"PS4"`, `"X360"`, `"Switch"`, `"PC"`), preventing long console names from
 /// crowding 2:3 poster covers while full names stay in Filters and Detail.
@@ -183,46 +214,12 @@ pub(crate) fn short_origin_label(
     full_fallback: Option<&str>,
 ) -> Option<String> {
     let raw = origin_id.map(str::trim).filter(|s| !s.is_empty());
-    let short = match raw.map(str::to_ascii_lowercase).as_deref() {
-        Some("pc") => Some("PC"),
-        Some("n64") => Some("N64"),
-        Some("gc") => Some("GC"),
-        Some("wii") => Some("Wii"),
-        Some("wiiu") => Some("Wii U"),
-        Some("switch") => Some("Switch"),
-        Some("switch2") => Some("Switch 2"),
-        Some("snes") => Some("SNES"),
-        Some("nes") => Some("NES"),
-        Some("gba") => Some("GBA"),
-        Some("gb") => Some("GB"),
-        Some("gbc") => Some("GBC"),
-        Some("ds") => Some("DS"),
-        Some("3ds") => Some("3DS"),
-        Some("vb") => Some("VB"),
-        Some("ps1") => Some("PS1"),
-        Some("ps2") => Some("PS2"),
-        Some("ps3") => Some("PS3"),
-        Some("ps4") => Some("PS4"),
-        Some("ps5") => Some("PS5"),
-        Some("psp") => Some("PSP"),
-        Some("vita") => Some("Vita"),
-        Some("xbox") => Some("Xbox"),
-        Some("x360") => Some("X360"),
-        Some("xone") => Some("XOne"),
-        Some("xseries") => Some("XSX"),
-        Some("dc") => Some("DC"),
-        Some("saturn") => Some("Saturn"),
-        Some("genesis") => Some("Genesis"),
-        Some("s32x") => Some("32X"),
-        Some("gg") => Some("GG"),
-        Some("arcade") => Some("Arcade"),
-        Some("amiga") => Some("Amiga"),
-        Some("cdi") => Some("CD-i"),
-        Some("atari2600") => Some("2600"),
-        Some("pce") => Some("PCE"),
-        Some("mobile") => Some("Mobile"),
-        _ => None,
-    };
+    let short = raw.and_then(|id| {
+        SHORT_ORIGINS
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(id))
+            .map(|(_, v)| *v)
+    });
     short
         .map(str::to_owned)
         .or_else(|| full_fallback.map(str::to_owned))
@@ -264,12 +261,14 @@ pub(crate) fn truncate_ellipsis(text: &str, max_chars: usize) -> (String, bool) 
         .nth(max_chars)
         .map(|(i, _)| i)
         .unwrap_or(trimmed.len());
-    let slice = &trimmed[..byte_limit];
+    let slice = trimmed.get(..byte_limit).unwrap_or(trimmed);
     let cut = slice
         .rfind(|c: char| c.is_whitespace())
         .filter(|&i| i >= byte_limit / 2)
         .unwrap_or(byte_limit);
-    let clean = slice[..cut]
+    let clean = slice
+        .get(..cut)
+        .unwrap_or(slice)
         .trim_end_matches(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | ':' | '-'));
     (format!("{clean}…"), true)
 }
@@ -300,23 +299,14 @@ pub(crate) fn collect_feature_chips(entry: &CatalogEntry) -> Vec<String> {
 /// Compact one-line summary of original game metadata and port author.
 pub(crate) fn build_facts_line(entry: &CatalogEntry) -> Option<SharedString> {
     let mut parts: Vec<String> = Vec::new();
+    let mut push_opt = |opt: Option<&str>| {
+        if let Some(s) = opt.map(str::trim).filter(|s| !s.is_empty()) {
+            parts.push(s.to_owned());
+        }
+    };
     if let Some(about) = entry.about.as_ref() {
-        if let Some(rel) = about
-            .released
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            parts.push(rel.to_owned());
-        }
-        if let Some(dev) = about
-            .developer
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            parts.push(dev.to_owned());
-        }
+        push_opt(about.released.as_deref());
+        push_opt(about.developer.as_deref());
         let genres: Vec<&str> = about
             .genres
             .iter()
@@ -345,8 +335,10 @@ fn contains_ci(haystack: &str, needle_lower: &str) -> bool {
     }
     if needle_lower.is_ascii() {
         let nb = needle_lower.as_bytes();
-        let hb = haystack.as_bytes();
-        return hb.windows(nb.len()).any(|w| w.eq_ignore_ascii_case(nb));
+        return haystack
+            .as_bytes()
+            .windows(nb.len())
+            .any(|w| w.eq_ignore_ascii_case(nb));
     }
     haystack.to_lowercase().contains(needle_lower)
 }
@@ -361,30 +353,28 @@ fn entry_matches_term(
         .as_deref()
         .and_then(|o| origin_names.get(&o.to_ascii_lowercase()))
         .map(String::as_str);
-
-    contains_ci(&entry.id, term)
-        || contains_ci(&entry.name, term)
-        || entry.game.as_deref().is_some_and(|s| contains_ci(s, term))
+    let about = entry.about.as_ref();
+    let fields = [
+        Some(entry.id.as_str()),
+        Some(entry.name.as_str()),
+        entry.game.as_deref(),
+        entry.author.as_deref(),
+        entry.repo.as_deref(),
+        entry.blurb.as_deref(),
+        entry.adds.as_deref(),
+        entry.origin.as_deref(),
+        origin_label,
+        entry.genre.as_deref(),
+        about.and_then(|a| a.series.as_deref()),
+        about.and_then(|a| a.developer.as_deref()),
+    ];
+    fields.into_iter().flatten().any(|s| contains_ci(s, term))
         || entry
-            .author
-            .as_deref()
-            .is_some_and(|s| contains_ci(s, term))
-        || entry.repo.as_deref().is_some_and(|s| contains_ci(s, term))
-        || entry.blurb.as_deref().is_some_and(|s| contains_ci(s, term))
-        || entry.adds.as_deref().is_some_and(|s| contains_ci(s, term))
-        || entry
-            .origin
-            .as_deref()
-            .is_some_and(|s| contains_ci(s, term))
-        || origin_label.is_some_and(|s| contains_ci(s, term))
-        || entry.genre.as_deref().is_some_and(|s| contains_ci(s, term))
-        || entry.tags.iter().any(|t| contains_ci(t, term))
-        || entry.features.iter().any(|f| contains_ci(f, term))
-        || entry.about.as_ref().is_some_and(|a| {
-            a.series.as_deref().is_some_and(|s| contains_ci(s, term))
-                || a.developer.as_deref().is_some_and(|s| contains_ci(s, term))
-                || a.genres.iter().any(|g| contains_ci(g, term))
-        })
+            .tags
+            .iter()
+            .chain(entry.features.iter())
+            .chain(about.into_iter().flat_map(|a| a.genres.iter()))
+            .any(|s| contains_ci(s, term))
 }
 
 fn group_matches_terms(
@@ -394,11 +384,7 @@ fn group_matches_terms(
 ) -> bool {
     terms.iter().all(|term| {
         contains_ci(&group.title, term)
-            || entry_matches_term(&group.primary, origin_names, term)
-            || group
-                .alternatives
-                .iter()
-                .any(|alt| entry_matches_term(alt, origin_names, term))
+            || group_variants(group).any(|e| entry_matches_term(e, origin_names, term))
     })
 }
 
@@ -439,43 +425,26 @@ pub(crate) fn filter_and_sort<'a>(
         })
         .collect();
 
+    let stars = |g: &DisplayGroup| g.primary.stars.unwrap_or(0);
+    let dls = |g: &DisplayGroup| g.primary.downloads.unwrap_or(0);
     match filter.sort {
         RecompSort::Popular => out.sort_by(|a, b| {
-            b.primary
-                .stars
-                .unwrap_or(0)
-                .cmp(&a.primary.stars.unwrap_or(0))
-                .then_with(|| {
-                    b.primary
-                        .downloads
-                        .unwrap_or(0)
-                        .cmp(&a.primary.downloads.unwrap_or(0))
-                })
+            stars(b)
+                .cmp(&stars(a))
+                .then_with(|| dls(b).cmp(&dls(a)))
                 .then_with(|| a.title.cmp(&b.title))
         }),
         RecompSort::Downloads => out.sort_by(|a, b| {
-            b.primary
-                .downloads
-                .unwrap_or(0)
-                .cmp(&a.primary.downloads.unwrap_or(0))
-                .then_with(|| {
-                    b.primary
-                        .stars
-                        .unwrap_or(0)
-                        .cmp(&a.primary.stars.unwrap_or(0))
-                })
+            dls(b)
+                .cmp(&dls(a))
+                .then_with(|| stars(b).cmp(&stars(a)))
                 .then_with(|| a.title.cmp(&b.title))
         }),
         RecompSort::Rating => out.sort_by(|a, b| {
             entry_rating(&b.primary)
                 .unwrap_or(0)
                 .cmp(&entry_rating(&a.primary).unwrap_or(0))
-                .then_with(|| {
-                    b.primary
-                        .stars
-                        .unwrap_or(0)
-                        .cmp(&a.primary.stars.unwrap_or(0))
-                })
+                .then_with(|| stars(b).cmp(&stars(a)))
                 .then_with(|| a.title.cmp(&b.title))
         }),
         RecompSort::Updated => out.sort_by(|a, b| {

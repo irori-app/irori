@@ -11,37 +11,32 @@ use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClipboardItem, Context, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    rems,
+    ParentElement as _, SharedString, Styled as _, Window, div,
 };
 use irori_core::{GameId, GameInfo, Runner};
 use irori_services::{AutoUpdateHold, ComponentKind, ComponentReport, ComponentUpdate};
 #[cfg(test)]
 use irori_ui::app_update::restart_into_update;
-use irori_ui::components::{GameCover, SectionTitle, StoreBadge};
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, SectionTitle};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::state::run_infallible;
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
-use super::{DownloadsView, list_card, queue};
-use crate::common::{card, notify_error};
+use super::{DownloadsView, game_row_body, list_card, list_row, queue};
+use crate::common::{cap_btn, cap_icon_btn, card, notify_error};
 
 /// Game update rows rendered per "Show more" step, as a library can hold hundreds.
 pub(super) const GAMES_PAGE: usize = 50;
-
-fn pill_btn(id: impl Into<ElementId>) -> Button {
-    Button::new(id).small().rounded_full()
-}
 
 /// Short label for a component's kind.
 pub(super) fn kind_label(kind: ComponentKind) -> SharedString {
@@ -235,8 +230,7 @@ impl DownloadsView {
             .active
             .iter()
             .any(|i| i.id == id);
-        let theme = cx.theme();
-        let border = irori_ui::surface::hairline_color(cx);
+        let c = UiColors::of(cx);
         let key = id.key();
         let open_key = format!("game-update-open-{key}");
         let open_id = id.clone();
@@ -245,7 +239,7 @@ impl DownloadsView {
             vec![
                 div()
                     .text_xs()
-                    .text_color(theme.muted_foreground)
+                    .text_color(c.muted)
                     .child(t("manage.updates.in_queue"))
                     .into_any_element(),
             ]
@@ -253,70 +247,49 @@ impl DownloadsView {
             let (update_id, update_title) = (id.clone(), title.clone());
             let (ignore_id, ignore_title) = (id.clone(), title.clone());
             vec![
-                pill_btn(ElementId::Name(format!("ignore-{key}").into()))
-                    .ghost()
-                    .label(t("manage.updates.ignore"))
-                    .tooltip(t("manage.updates.ignore_tooltip"))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.ignore_game(&ignore_id, &ignore_title, window, cx)
-                    }))
-                    .into_any_element(),
-                pill_btn(ElementId::Name(format!("queue-update-{key}").into()))
-                    .outline()
-                    .label(t("manage.updates.update"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                CapsuleBtn {
+                    tooltip: Some(t("manage.updates.ignore_tooltip")),
+                    ..cap_btn(
+                        ElementId::Name(format!("ignore-{key}").into()),
+                        CapsuleBtnVariant::Ghost,
+                        None,
+                        t("manage.updates.ignore"),
+                        cx.listener(move |this, _, window, cx| {
+                            this.ignore_game(&ignore_id, &ignore_title, window, cx)
+                        }),
+                    )
+                }
+                .into_any_element(),
+                cap_btn(
+                    ElementId::Name(format!("queue-update-{key}").into()),
+                    CapsuleBtnVariant::Outline,
+                    None,
+                    t("manage.updates.update"),
+                    cx.listener(move |this, _, _, cx| {
                         this.update_game(update_id.clone(), update_title.clone(), cx)
-                    }))
-                    .into_any_element(),
+                    }),
+                )
+                .into_any_element(),
             ]
         };
         let detail = queue::store_label(id.runner);
-        h_flex()
-            .id(ElementId::Name(format!("game-update-{key}").into()))
+        list_row(ElementId::Name(format!("game-update-{key}").into()), ix, &c)
             .debug_selector(move || format!("update-{key}"))
             .w_full()
-            .gap_3()
-            .px_4()
-            .py_3()
-            .items_center()
-            .when(ix > 0, |d| d.border_t_1().border_color(border))
-            .hover(|s| s.bg(theme.muted.opacity(0.35)))
-            .child(
-                h_flex()
-                    .id(ElementId::Name(open_key.into()))
-                    .flex_1()
-                    .min_w_0()
-                    .items_center()
-                    .gap_3()
-                    .cursor_pointer()
-                    .on_click(move |_, _, cx| {
-                        irori_ui::navigate(irori_ui::Route::Game(open_id.clone()), cx)
-                    })
-                    .child(GameCover::new(game).width(rems(3.5)))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_1()
-                            .child(
-                                h_flex()
-                                    .gap_2()
-                                    .items_center()
-                                    .min_w_0()
-                                    .child(
-                                        div().text_base().font_semibold().truncate().child(title),
-                                    )
-                                    .child(StoreBadge::new(id.runner).medium()),
-                            )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .truncate()
-                                    .text_color(theme.muted_foreground)
-                                    .child(detail),
-                            ),
-                    ),
-            )
+            .child(game_row_body(
+                ElementId::Name(open_key.into()),
+                None,
+                open_id,
+                game,
+                title,
+                div()
+                    .text_sm()
+                    .truncate()
+                    .text_color(c.muted)
+                    .child(detail)
+                    .into_any_element(),
+                None,
+            ))
             .child(h_flex().flex_shrink_0().gap_2().children(actions))
             .into_any_element()
     }
@@ -345,17 +318,13 @@ impl DownloadsView {
                 .child(super::section_header(SectionTitle::new(heading)))
                 .child(list_card(cx).children(rows))
                 .when(more, |this| {
-                    this.child(
-                        h_flex().justify_center().child(
-                            pill_btn("updates-more")
-                                .ghost()
-                                .label(t("manage.updates.show_more"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.games_shown += GAMES_PAGE;
-                                    cx.notify();
-                                })),
-                        ),
-                    )
+                    this.child(h_flex().justify_center().child(CapsuleBtn {
+                        on_click: Some(Box::new(cx.listener(|this, _, _, cx| {
+                            this.games_shown += GAMES_PAGE;
+                            cx.notify();
+                        }))),
+                        ..CapsuleBtn::ghost("updates-more", t("manage.updates.show_more"))
+                    }))
                 })
                 .into_any_element(),
         )
@@ -369,139 +338,128 @@ impl DownloadsView {
         error: Option<String>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
+        let c = UiColors::of(cx);
         let id = update.id.clone();
         let element = |name: &str| ElementId::Name(format!("{name}-{id}").into());
 
         let icon_box = div()
             .p_2()
-            .rounded(theme.radius)
-            .bg(theme.muted)
+            .rounded(cx.theme().radius)
+            .bg(c.muted_bg)
             .flex_shrink_0()
             .child(
                 Icon::new(kind_icon(update.kind))
                     .small()
-                    .text_color(theme.muted_foreground),
+                    .text_color(c.muted),
             );
 
-        if update.external {
-            let detail = format!(
+        let mut actions: Vec<AnyElement> = Vec::new();
+        let detail = if update.external {
+            format!(
                 "{} · {}",
                 t("manage.updates.updated_by_flatpak"),
                 update.latest
-            );
-            return h_flex()
-                .w_full()
-                .gap_3()
-                .items_center()
-                .child(icon_box)
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_0p5()
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .items_center()
-                                .min_w_0()
-                                .child(div().font_medium().truncate().child(update.name.clone()))
-                                .child(Tag::secondary().xsmall().child(kind_label(update.kind))),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .truncate()
-                                .text_color(theme.muted_foreground)
-                                .child(detail),
-                        ),
-                )
-                .into_any_element();
-        }
-
-        let mut actions: Vec<AnyElement> = Vec::new();
-        if let Some(url) = update.notes_url.clone() {
-            actions.push(
-                pill_btn(element("notes"))
-                    .ghost()
-                    .icon(IconName::ExternalLink)
-                    .tooltip(t("manage.updates.release_notes"))
-                    .accessibility_label(t("manage.updates.release_notes"))
-                    .on_click(move |_, _, cx| {
-                        if let Some(url) = irori_ui::web_url(&url) {
-                            cx.open_url(&url);
-                        }
-                    })
-                    .into_any_element(),
-            );
-        }
-        if running {
-            let target = id.clone();
-            actions.push(
-                pill_btn(element("cancel"))
-                    .ghost()
-                    .label(t("manage.updates.cancel"))
-                    .on_click(move |_, _, cx| backend(cx).cancel_component_update(&target))
-                    .into_any_element(),
-            );
-            actions.push(
-                pill_btn(element("updating"))
-                    .loading(true)
-                    .label(match percent {
-                        Some(p) => t_args(
-                            "manage.updates.updating_percent",
-                            &[("percent", &format!("{p:.0}"))],
-                        ),
-                        None => t("manage.updates.updating"),
-                    })
-                    .into_any_element(),
-            );
-        } else if update.skipped {
-            let target = id.clone();
-            actions.push(
-                pill_btn(element("unskip"))
-                    .ghost()
-                    .label(t("manage.updates.unskip"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.skip_component(target.clone(), false, cx)
-                    }))
-                    .into_any_element(),
-            );
+            )
         } else {
-            let (skip, install) = (id.clone(), id.clone());
-            actions.push(
-                pill_btn(element("skip"))
-                    .ghost()
-                    .label(t("manage.updates.skip"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.skip_component(skip.clone(), true, cx)
-                    }))
+            if let Some(url) = update.notes_url.clone() {
+                actions.push(
+                    cap_icon_btn(
+                        element("notes"),
+                        Size::Small,
+                        IconName::ExternalLink,
+                        t("manage.updates.release_notes"),
+                        move |_, _, cx| {
+                            if let Some(url) = irori_ui::web_url(&url) {
+                                cx.open_url(&url);
+                            }
+                        },
+                    )
                     .into_any_element(),
-            );
-            actions.push(
-                pill_btn(element("update"))
-                    .outline()
-                    .label(t("manage.updates.update"))
-                    .on_click(
+                );
+            }
+            if running {
+                let target = id.clone();
+                actions.push(
+                    cap_btn(
+                        element("cancel"),
+                        CapsuleBtnVariant::Ghost,
+                        None,
+                        t("manage.updates.cancel"),
+                        move |_, _, cx| backend(cx).cancel_component_update(&target),
+                    )
+                    .into_any_element(),
+                );
+                actions.push(
+                    CapsuleBtn {
+                        loading: true,
+                        label: Some(match percent {
+                            Some(p) => t_args(
+                                "manage.updates.updating_percent",
+                                &[("percent", &format!("{p:.0}"))],
+                            ),
+                            None => t("manage.updates.updating"),
+                        }),
+                        ..CapsuleBtn::new(element("updating"), CapsuleBtnVariant::Outline)
+                    }
+                    .into_any_element(),
+                );
+            } else if update.skipped {
+                let target = id.clone();
+                actions.push(
+                    cap_btn(
+                        element("unskip"),
+                        CapsuleBtnVariant::Ghost,
+                        None,
+                        t("manage.updates.unskip"),
+                        cx.listener(move |this, _, _, cx| {
+                            this.skip_component(target.clone(), false, cx)
+                        }),
+                    )
+                    .into_any_element(),
+                );
+            } else {
+                let (skip, install) = (id.clone(), id.clone());
+                actions.push(
+                    cap_btn(
+                        element("skip"),
+                        CapsuleBtnVariant::Ghost,
+                        None,
+                        t("manage.updates.skip"),
+                        cx.listener(move |this, _, _, cx| {
+                            this.skip_component(skip.clone(), true, cx)
+                        }),
+                    )
+                    .into_any_element(),
+                );
+                actions.push(
+                    cap_btn(
+                        element("update"),
+                        CapsuleBtnVariant::Outline,
+                        None,
+                        t("manage.updates.update"),
                         cx.listener(move |this, _, _, cx| {
                             this.update_component(install.clone(), cx)
                         }),
                     )
                     .into_any_element(),
-            );
-        }
+                );
+            }
 
-        let mut detail = format!("{} → {}", update.installed, update.latest);
-        if update.in_place {
-            detail = format!("{detail} · {}", t("manage.updates.replaces_build"));
-        }
-        if update.skipped {
-            detail = format!("{detail} · {}", t("manage.updates.skipped"));
-        }
+            let mut d = format!("{} → {}", update.installed, update.latest);
+            if update.in_place {
+                d = format!("{d} · {}", t("manage.updates.replaces_build"));
+            }
+            if update.skipped {
+                d = format!("{d} · {}", t("manage.updates.skipped"));
+            }
+            d
+        };
 
         let selector_id = id.clone();
         v_flex()
-            .debug_selector(move || format!("component-update-{selector_id}"))
+            .when(!update.external, |col| {
+                col.debug_selector(move || format!("component-update-{selector_id}"))
+            })
             .gap_2()
             .child(
                 h_flex()
@@ -526,22 +484,19 @@ impl DownloadsView {
                                         Tag::secondary().xsmall().child(kind_label(update.kind)),
                                     ),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .truncate()
-                                    .text_color(theme.muted_foreground)
-                                    .child(detail),
-                            )
-                            .when_some(error, |this, e| {
-                                this.child(div().text_xs().text_color(theme.danger).child(e))
+                            .child(div().text_xs().truncate().text_color(c.muted).child(detail))
+                            .when_some(error.filter(|_| !update.external), |this, e| {
+                                this.child(div().text_xs().text_color(c.danger).child(e))
                             }),
                     )
-                    .child(h_flex().flex_shrink_0().gap_2().children(actions)),
+                    .when(!actions.is_empty(), |row| {
+                        row.child(h_flex().flex_shrink_0().gap_2().children(actions))
+                    }),
             )
-            .when_some(percent.filter(|_| running), |this, p| {
-                this.child(Progress::new(element("progress")).value(p))
-            })
+            .when_some(
+                percent.filter(|_| running && !update.external),
+                |this, p| this.child(Progress::new(element("progress")).value(p)),
+            )
             .into_any_element()
     }
 

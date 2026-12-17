@@ -8,24 +8,19 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, rems,
+    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, rems,
 };
 use irori_core::Runner;
-use irori_ui::components::StoreLogo;
+use irori_ui::components::{CapsuleBtn, PillTone, StoreLogo, status_banner};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
-use irori_ui::style::{TEXT_CONTRAST, legible};
-use irori_ui::surface::{hairline_color, icon_halo};
+use irori_ui::theme::UiColors;
 
 /// Stores with an entry on the Stores Hub, in display order. Steam is
 /// detected on this computer and also supports optional multi-account sign-in.
@@ -53,6 +48,7 @@ mod model;
 mod romm_detail;
 #[cfg(test)]
 mod tests;
+mod widgets;
 #[cfg(target_os = "linux")]
 mod xbox_rows;
 
@@ -306,23 +302,8 @@ impl Render for AccountsView {
 
         let hidden_count =
             inactive_cards.len() + usize::from(romm_inactive) + undetected_importers.len();
-        let (muted, group_bg, summary_bg, warning, radius_lg) = {
-            let theme = cx.theme();
-            (
-                theme.muted_foreground,
-                theme.group_box,
-                theme.muted.opacity(0.55),
-                theme.warning,
-                theme.radius_lg,
-            )
-        };
-        let warning_fg = legible(
-            warning,
-            &[cx.theme().background, cx.theme().secondary],
-            TEXT_CONTRAST,
-            cx,
-        );
-        let hairline = hairline_color(cx);
+        let c = UiColors::of(cx);
+        let group_bg = cx.theme().group_box;
         let radius = rems(0.9);
 
         let rail = v_flex()
@@ -334,7 +315,7 @@ impl Render for AccountsView {
             .flex_shrink_0()
             .rounded(radius)
             .border_1()
-            .border_color(hairline)
+            .border_color(c.hairline)
             .bg(group_bg)
             .overflow_hidden()
             .child(
@@ -452,48 +433,31 @@ impl Render for AccountsView {
             .child(rail)
             .child(detail_pane);
 
-        let warning_banner = |id: &'static str, icon: IconName, text: SharedString| {
-            h_flex()
-                .id(id)
-                .w_full()
-                .items_center()
-                .gap_2p5()
-                .px_3()
-                .py_2()
-                .rounded(radius_lg)
-                .bg(warning.opacity(0.10))
-                .border_1()
-                .border_color(warning.opacity(0.32))
-                .child(icon_halo(icon, warning, rems(1.5), cx))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_xs()
-                        .font_medium()
-                        .text_color(warning_fg)
-                        .child(text),
-                )
-        };
         let banners = v_flex()
             .w_full()
             .flex_shrink_0()
             .gap_2()
             .when(!self.online, |this| {
-                this.child(warning_banner(
-                    "accounts-offline",
+                this.child(status_banner(
+                    "accounts-offline".into(),
                     IconName::WifiOff,
+                    PillTone::Warning,
                     t("manage.accounts.offline"),
+                    None,
+                    cx,
                 ))
             })
             .when(!expired_stores.is_empty(), |this| {
-                this.child(warning_banner(
-                    "accounts-expired-banner",
+                this.child(status_banner(
+                    "accounts-expired-banner".into(),
                     IconName::TriangleAlert,
+                    PillTone::Warning,
                     t_args(
                         "manage.accounts.expired_banner",
                         &[("stores", &expired_stores.join(", "))],
                     ),
+                    None,
+                    cx,
                 ))
             });
 
@@ -521,12 +485,12 @@ impl Render for AccountsView {
                     .px_2p5()
                     .py_1()
                     .rounded_full()
-                    .bg(summary_bg)
+                    .bg(c.muted_bg.opacity(0.55))
                     .border_1()
-                    .border_color(hairline)
+                    .border_color(c.hairline)
                     .text_xs()
                     .font_medium()
-                    .text_color(muted)
+                    .text_color(c.muted)
                     .child(summary)
                     .into_any_element(),
             );
@@ -534,32 +498,33 @@ impl Render for AccountsView {
         if has_connected {
             let runners_to_disconnect = connected_runners.clone();
             actions.push(
-                Button::new("accounts-sync-all")
-                    .debug_selector(|| "accounts-sync-all".into())
-                    .small()
-                    .outline()
-                    .rounded_full()
-                    .icon(IconName::RefreshCw)
-                    .label(t("manage.accounts.sync_all"))
-                    .loading(self.syncing_all)
-                    .disabled(!self.online || self.syncing_all)
-                    .on_click(cx.listener(|this, _, window, cx| this.refresh_all(window, cx)))
-                    .into_any_element(),
+                CapsuleBtn {
+                    debug_id: Some("accounts-sync-all".into()),
+                    icon: Some(IconName::RefreshCw),
+                    loading: self.syncing_all,
+                    disabled: !self.online || self.syncing_all,
+                    on_click: Some(Box::new(
+                        cx.listener(|this, _, window, cx| this.refresh_all(window, cx)),
+                    )),
+                    ..CapsuleBtn::outline("accounts-sync-all", t("manage.accounts.sync_all"))
+                }
+                .into_any_element(),
             );
             actions.push(
-                Button::new("accounts-disconnect-all")
-                    .debug_selector(|| "accounts-disconnect-all".into())
-                    .small()
-                    .ghost()
-                    .rounded_full()
-                    .icon(IconName::Unlink)
-                    .label(t("manage.accounts.disconnect_all"))
-                    .loading(self.disconnecting_all)
-                    .disabled(self.disconnecting_all)
-                    .on_click(cx.listener(move |this, _, window, cx| {
+                CapsuleBtn {
+                    debug_id: Some("accounts-disconnect-all".into()),
+                    icon: Some(IconName::Unlink),
+                    loading: self.disconnecting_all,
+                    disabled: self.disconnecting_all,
+                    on_click: Some(Box::new(cx.listener(move |this, _, window, cx| {
                         this.confirm_disconnect_all(runners_to_disconnect.clone(), window, cx)
-                    }))
-                    .into_any_element(),
+                    }))),
+                    ..CapsuleBtn::ghost(
+                        "accounts-disconnect-all",
+                        t("manage.accounts.disconnect_all"),
+                    )
+                }
+                .into_any_element(),
             );
         }
 

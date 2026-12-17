@@ -2,22 +2,19 @@
 //! helpers for the `Stores > Steam` Aurelia card.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::{
-    AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div, rems,
+    AnyElement, App, Entity, IntoElement, ParentElement as _, Styled as _, Window, div, rems,
 };
 use irori_steam::aurelia::{AureliaClient, AureliaSessionState};
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{TEXT_CONTRAST, legible};
-use irori_ui::surface::hairline_color;
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
-use crate::common::{notify_error, notify_success, plain_tooltip};
+use crate::common::{notify_error, notify_success};
 
+use super::super::widgets::tip_wrap;
 use super::aurelia::{AureliaOps, aurelia_ops};
 use super::aurelia_login::open_aurelia_login_dialog;
 
@@ -238,80 +235,17 @@ pub(crate) fn logout_aurelia(window: &mut Window, cx: &mut App) {
 }
 
 /// Render the header pill badge for `badge`.
-pub(super) fn render_status_badge(badge: AureliaBadgeState, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let muted = theme.muted_foreground;
-    let bg = theme.background;
-    let secondary = theme.secondary;
-    let warning = theme.warning;
-    let success = theme.success;
-    let border = hairline_color(cx);
-    let success_fg = legible(success, &[bg, secondary], TEXT_CONTRAST, cx);
-    let warning_fg = legible(warning, &[bg, secondary], TEXT_CONTRAST, cx);
-
+pub(super) fn render_status_badge(badge: AureliaBadgeState, _cx: &App) -> AnyElement {
     match badge {
-        AureliaBadgeState::Active => h_flex()
-            .items_center()
-            .gap_1()
-            .px_2p5()
-            .py_0p5()
-            .rounded_full()
-            .bg(success.opacity(0.16))
-            .border_1()
-            .border_color(success.opacity(0.45))
-            .text_xs()
-            .font_semibold()
-            .text_color(success_fg)
-            .child(t("manage.steam.aurelia.active")),
-        AureliaBadgeState::LoginNeeded => h_flex()
-            .items_center()
-            .gap_1()
-            .px_2p5()
-            .py_0p5()
-            .rounded_full()
-            .bg(warning.opacity(0.16))
-            .border_1()
-            .border_color(warning.opacity(0.45))
-            .text_xs()
-            .font_semibold()
-            .text_color(warning_fg)
-            .child(t("manage.steam.aurelia.login_needed")),
-        AureliaBadgeState::Checking => h_flex()
-            .items_center()
-            .px_2p5()
-            .py_0p5()
-            .rounded_full()
-            .bg(secondary.opacity(0.55))
-            .border_1()
-            .border_color(border)
-            .text_xs()
-            .font_medium()
-            .text_color(muted)
-            .child(t("manage.steam.aurelia.checking_session")),
-        AureliaBadgeState::Offline => h_flex()
-            .items_center()
-            .px_2p5()
-            .py_0p5()
-            .rounded_full()
-            .bg(secondary.opacity(0.55))
-            .border_1()
-            .border_color(border)
-            .text_xs()
-            .font_medium()
-            .text_color(muted)
-            .child(t("manage.steam.aurelia.offline")),
-        AureliaBadgeState::Optional => h_flex()
-            .items_center()
-            .px_2p5()
-            .py_0p5()
-            .rounded_full()
-            .bg(secondary.opacity(0.55))
-            .border_1()
-            .border_color(border)
-            .text_xs()
-            .font_medium()
-            .text_color(muted)
-            .child(t("manage.steam.aurelia.optional")),
+        AureliaBadgeState::Active => {
+            Pill::tonal(t("manage.steam.aurelia.active"), PillTone::Success)
+        }
+        AureliaBadgeState::LoginNeeded => {
+            Pill::tonal(t("manage.steam.aurelia.login_needed"), PillTone::Warning)
+        }
+        AureliaBadgeState::Checking => Pill::neutral(t("manage.steam.aurelia.checking_session")),
+        AureliaBadgeState::Offline => Pill::neutral(t("manage.steam.aurelia.offline")),
+        AureliaBadgeState::Optional => Pill::neutral(t("manage.steam.aurelia.optional")),
     }
     .into_any_element()
 }
@@ -324,15 +258,8 @@ pub(super) fn render_session_row(
     logging_out: bool,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let muted = theme.muted_foreground;
-    let fg = theme.foreground;
-    let radius = theme.radius;
-    let bg = theme.background;
-    let secondary = theme.secondary;
-    let warning_bg = theme.warning.opacity(0.09);
-    let warning_border = theme.warning.opacity(0.30);
-    let success_fg = legible(theme.success, &[bg, secondary], TEXT_CONTRAST, cx);
+    let c = UiColors::of(cx);
+    let radius = cx.theme().radius;
 
     match session {
         AureliaSessionState::LoggedIn { account, .. } => {
@@ -352,26 +279,25 @@ pub(super) fn render_session_row(
                         .min_w(rems(12.))
                         .items_center()
                         .gap_1p5()
-                        .child(Icon::new(IconName::Check).xsmall().text_color(success_fg))
+                        .child(Icon::new(IconName::Check).xsmall().text_color(c.success_fg))
                         .child(
                             div()
                                 .text_xs()
                                 .font_medium()
-                                .text_color(fg)
+                                .text_color(c.fg)
                                 .truncate()
                                 .child(label),
                         ),
                 )
-                .child(
-                    Button::new("steam-aurelia-logout")
-                        .small()
-                        .ghost()
-                        .rounded_full()
-                        .label(t("manage.steam.aurelia.logout_button"))
-                        .loading(logging_out)
-                        .disabled(logging_out || checking_session)
-                        .on_click(|_, window, cx| logout_aurelia(window, cx)),
-                )
+                .child(CapsuleBtn {
+                    loading: logging_out,
+                    disabled: logging_out || checking_session,
+                    on_click: Some(Box::new(|_, window, cx| logout_aurelia(window, cx))),
+                    ..CapsuleBtn::ghost(
+                        "steam-aurelia-logout",
+                        t("manage.steam.aurelia.logout_button"),
+                    )
+                })
                 .into_any_element()
         }
         AureliaSessionState::LoggedOut => h_flex()
@@ -382,15 +308,15 @@ pub(super) fn render_session_row(
             .gap_2p5()
             .p_2p5()
             .rounded(radius)
-            .bg(warning_bg)
+            .bg(c.warning.opacity(0.09))
             .border_1()
-            .border_color(warning_border)
+            .border_color(c.warning.opacity(0.30))
             .child(
                 div()
                     .flex_1()
                     .min_w(rems(12.))
                     .text_xs()
-                    .text_color(fg)
+                    .text_color(c.fg)
                     .child(t("manage.steam.aurelia.login_hint")),
             )
             .child(
@@ -398,33 +324,32 @@ pub(super) fn render_session_row(
                     .items_center()
                     .gap_1p5()
                     .flex_shrink_0()
-                    .child(
-                        Button::new("steam-aurelia-login")
-                            .small()
-                            .primary()
-                            .rounded_full()
-                            .icon(IconName::LogIn)
-                            .label(t("manage.steam.aurelia.login_button"))
-                            .disabled(!online || checking_session)
-                            .on_click(|_, window, cx| open_aurelia_login_dialog(window, cx)),
-                    )
-                    .child(
-                        div()
-                            .id("steam-aurelia-recheck-tip")
-                            .tooltip(|window, cx| {
-                                plain_tooltip(t("manage.steam.aurelia.check_again"), window, cx)
-                            })
-                            .child(
-                                Button::new("steam-aurelia-recheck")
-                                    .small()
-                                    .outline()
-                                    .rounded_full()
-                                    .icon(IconName::RefreshCw)
-                                    .loading(checking_session)
-                                    .disabled(checking_session || !online)
-                                    .on_click(|_, _, cx| refresh_session(cx)),
-                            ),
-                    ),
+                    .child(CapsuleBtn {
+                        icon: Some(IconName::LogIn),
+                        disabled: !online || checking_session,
+                        on_click: Some(Box::new(|_, window, cx| {
+                            open_aurelia_login_dialog(window, cx)
+                        })),
+                        ..CapsuleBtn::primary(
+                            "steam-aurelia-login",
+                            t("manage.steam.aurelia.login_button"),
+                        )
+                    })
+                    .child(tip_wrap(
+                        "steam-aurelia-recheck-tip".into(),
+                        t("manage.steam.aurelia.check_again"),
+                        CapsuleBtn {
+                            icon: Some(IconName::RefreshCw),
+                            loading: checking_session,
+                            disabled: checking_session || !online,
+                            on_click: Some(Box::new(|_, _, cx| refresh_session(cx))),
+                            ..CapsuleBtn::new(
+                                "steam-aurelia-recheck".into(),
+                                CapsuleBtnVariant::Outline,
+                            )
+                        }
+                        .into_any_element(),
+                    )),
             )
             .into_any_element(),
         AureliaSessionState::Offline => h_flex()
@@ -438,20 +363,19 @@ pub(super) fn render_session_row(
                     .flex_1()
                     .min_w(rems(12.))
                     .text_xs()
-                    .text_color(muted)
+                    .text_color(c.muted)
                     .child(t("manage.steam.aurelia.offline_hint")),
             )
-            .child(
-                Button::new("steam-aurelia-recheck-offline")
-                    .small()
-                    .outline()
-                    .rounded_full()
-                    .icon(IconName::RefreshCw)
-                    .label(t("manage.steam.aurelia.check_again"))
-                    .loading(checking_session)
-                    .disabled(checking_session || !online)
-                    .on_click(|_, _, cx| refresh_session(cx)),
-            )
+            .child(CapsuleBtn {
+                icon: Some(IconName::RefreshCw),
+                loading: checking_session,
+                disabled: checking_session || !online,
+                on_click: Some(Box::new(|_, _, cx| refresh_session(cx))),
+                ..CapsuleBtn::outline(
+                    "steam-aurelia-recheck-offline",
+                    t("manage.steam.aurelia.check_again"),
+                )
+            })
             .into_any_element(),
         AureliaSessionState::Unknown => h_flex()
             .w_full()
@@ -461,7 +385,7 @@ pub(super) fn render_session_row(
             .child(
                 div()
                     .text_xs()
-                    .text_color(muted)
+                    .text_color(c.muted)
                     .child(t("manage.steam.aurelia.checking_session")),
             )
             .into_any_element(),

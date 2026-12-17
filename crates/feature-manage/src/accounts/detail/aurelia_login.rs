@@ -5,12 +5,12 @@
 //! entire Steam sign-in flow and streams `qr_challenge` / `qr_scanned` events
 //! on stderr while keeping stdin open for cooperative cancellation.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use futures::StreamExt as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
@@ -23,7 +23,11 @@ use irori_core::Runner;
 use irori_core::process::CancellationToken;
 use irori_steam::aurelia::{AureliaClient, AureliaQrEvent, AureliaSessionState};
 use irori_ui::backend;
+use irori_ui::components::{
+    CapsuleBtn, ModalShellSpec, close_modal_button, modal_footer, open_modal_shell,
+};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::theme::UiColors;
 
 use crate::common::notify_success;
 
@@ -233,11 +237,8 @@ impl AureliaLoginDialog {
 
 impl Render for AureliaLoginDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let fg = theme.foreground;
-        let radius = theme.radius;
-        let border = irori_ui::surface::hairline_color(cx);
+        let c = UiColors::of(cx);
+        let radius = cx.theme().radius;
 
         let body: AnyElement = match &self.state {
             QrLoginState::Starting => v_flex()
@@ -249,7 +250,7 @@ impl Render for AureliaLoginDialog {
                 .child(
                     div()
                         .text_sm()
-                        .text_color(muted)
+                        .text_color(c.muted)
                         .child(t("manage.steam.aurelia.qr_connecting")),
                 )
                 .into_any_element(),
@@ -263,7 +264,7 @@ impl Render for AureliaLoginDialog {
                         .rounded(radius)
                         .bg(white())
                         .border_1()
-                        .border_color(border)
+                        .border_color(c.hairline)
                         .child(
                             div().size(px(224.)).child(
                                 img(qr_image.clone())
@@ -275,7 +276,7 @@ impl Render for AureliaLoginDialog {
                 .child(
                     div()
                         .text_sm()
-                        .text_color(fg)
+                        .text_color(c.fg)
                         .text_center()
                         .child(t("manage.steam.aurelia.qr_instructions")),
                 )
@@ -290,7 +291,7 @@ impl Render for AureliaLoginDialog {
                     div()
                         .text_sm()
                         .font_medium()
-                        .text_color(fg)
+                        .text_color(c.fg)
                         .text_center()
                         .child(t("manage.steam.aurelia.qr_scanned")),
                 )
@@ -299,19 +300,16 @@ impl Render for AureliaLoginDialog {
                 .w_full()
                 .gap_3()
                 .child(Alert::error("aurelia-qr-login-error", err.clone()))
-                .child(
-                    h_flex().w_full().justify_end().child(
-                        Button::new("aurelia-qr-login-retry")
-                            .small()
-                            .primary()
-                            .rounded_full()
-                            .icon(IconName::RefreshCw)
-                            .label(t("manage.steam.aurelia.qr_retry"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.start(window, cx);
-                            })),
-                    ),
-                )
+                .child(h_flex().w_full().justify_end().child(CapsuleBtn {
+                    icon: Some(IconName::RefreshCw),
+                    on_click: Some(Box::new(cx.listener(|this, _, window, cx| {
+                        this.start(window, cx);
+                    }))),
+                    ..CapsuleBtn::primary(
+                        "aurelia-qr-login-retry",
+                        t("manage.steam.aurelia.qr_retry"),
+                    )
+                }))
                 .into_any_element(),
         };
 
@@ -326,35 +324,22 @@ impl Render for AureliaLoginDialog {
                     .gap_2()
                     .p_2p5()
                     .rounded(radius)
-                    .bg(theme.secondary.opacity(0.45))
+                    .bg(c.secondary.opacity(0.45))
                     .border_1()
-                    .border_color(border)
+                    .border_color(c.hairline)
                     .child(
                         Icon::new(IconName::SquareTerminal)
                             .xsmall()
-                            .text_color(muted),
+                            .text_color(c.muted),
                     )
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .text_xs()
-                            .text_color(muted)
+                            .text_color(c.muted)
                             .child(t("manage.steam.aurelia.qr_terminal_hint")),
                     ),
-            )
-            .child(
-                h_flex().w_full().justify_end().child(
-                    Button::new("aurelia-qr-login-cancel")
-                        .small()
-                        .ghost()
-                        .rounded_full()
-                        .label(t("manage.login.cancel"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.close(cx);
-                            window.close_dialog(cx);
-                        })),
-                ),
             )
             .into_any_element()
     }
@@ -379,13 +364,27 @@ pub fn open_aurelia_login_dialog(window: &mut Window, cx: &mut App) {
         return;
     };
     let dialog = cx.new(|cx| AureliaLoginDialog::new(client, window, cx));
-    let width = window.rem_size() * 26.;
-    let title = t("manage.steam.aurelia.qr_title");
-    window.open_dialog(cx, move |d, _, _| {
-        let on_close = dialog.clone();
-        d.title(title.clone())
-            .width(width)
-            .child(dialog.clone())
-            .on_close(move |_, _, cx| on_close.update(cx, |d, cx| d.close(cx)))
-    });
+    let on_close_dialog = dialog.clone();
+    let spec = ModalShellSpec {
+        on_close: Some(Rc::new(move |_, cx| {
+            on_close_dialog.update(cx, |d, cx| d.close(cx));
+        })),
+        ..ModalShellSpec::new(t("manage.steam.aurelia.qr_title"), 26.0)
+    };
+    open_modal_shell(
+        spec,
+        Rc::new(move |_, _| dialog.clone().into_any_element()),
+        Some(Rc::new(|_, cx| {
+            modal_footer(
+                None,
+                vec![close_modal_button(
+                    "aurelia-qr-login-cancel",
+                    t("manage.login.cancel"),
+                )],
+                cx,
+            )
+        })),
+        window,
+        cx,
+    );
 }

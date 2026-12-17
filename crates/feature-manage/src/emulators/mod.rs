@@ -1,9 +1,6 @@
 //! The Emulators page ([`Route::Emulators`](irori_ui::Route::Emulators)):
 //! a visual platform-first showcase of every console and retro computer Irori
-//! supports. Clicking any platform opens a focused launcher picker modal
-//! ([`platform_dialog`]) with one-click installs, RetroArch cores, BIOS
-//! checks, and ROM folder shortcuts; Add games, BIOS, RetroArch cores, and
-//! RetroAchievements open in focused dialogs from the page header.
+//! supports.
 
 mod bios_dialog;
 mod card;
@@ -36,7 +33,7 @@ use irori_engines::bios::{SystemBios, SystemState};
 use irori_engines::releases::Release;
 use irori_engines::{EngineRef, systems};
 use irori_services::EngineStatus;
-use irori_ui::i18n::t;
+use irori_ui::i18n::{LanguageStamp, t};
 use irori_ui::{backend, models};
 
 pub use configure::open_engine_settings;
@@ -50,7 +47,6 @@ pub use ui::choice_name;
 #[cfg(test)]
 pub(crate) use ui::{MakerFilter, can_install_engine, system_needs_attention};
 
-/// Translation keys of the built-in emulators' options.
 #[cfg(test)]
 pub(crate) fn option_keys() -> Vec<String> {
     configure::required_keys()
@@ -76,7 +72,7 @@ pub struct EmulatorsView {
     retro: Entity<retro::RetroView>,
     seen_revision: u64,
     ticking: bool,
-    placeholder_language: String,
+    language: LanguageStamp,
     _ticker: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -86,9 +82,11 @@ impl EmulatorsView {
         crate::i18n::register();
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder(t("manage.emulators.search")));
-        let ops = engine_ops(cx);
-        let settings = models(cx).settings.clone();
-        let openable = open::openable(cx);
+        let (ops, settings, openable) = (
+            engine_ops(cx),
+            models(cx).settings.clone(),
+            open::openable(cx),
+        );
         let retro = cx.new(|cx| retro::RetroView::new(window, cx));
         let subscriptions = vec![
             cx.subscribe(&search, |_, _, event, cx| {
@@ -132,7 +130,7 @@ impl EmulatorsView {
             retro,
             seen_revision,
             ticking: false,
-            placeholder_language: irori_ui::i18n::language(),
+            language: LanguageStamp::new(),
             _ticker: None,
             _subscriptions: subscriptions,
         };
@@ -146,9 +144,7 @@ impl EmulatorsView {
         let b = backend(cx);
         self.counts = b.emulated_counts();
         let task = irori_ui::run(cx, async move {
-            let statuses = b.engine_statuses().await;
-            let bios = b.bios_statuses().await;
-            Ok((statuses, bios))
+            Ok((b.engine_statuses().await, b.bios_statuses().await))
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok((statuses, bios)) = task.await else {
@@ -192,20 +188,8 @@ impl EmulatorsView {
             return;
         }
         self.ticking = true;
-        self._ticker = Some(cx.spawn_in(window, async move |this, cx| {
-            loop {
-                cx.background_executor().timer(PROGRESS_TICK).await;
-                let Ok(running) = this.update(cx, |this, cx| {
-                    cx.notify();
-                    !this.ops.read(cx).running.is_empty()
-                }) else {
-                    return;
-                };
-                if !running {
-                    let _ = this.update(cx, |this, _| this.ticking = false);
-                    return;
-                }
-            }
+        self._ticker = Some(ui::spawn_ops_ticker(self.ops.clone(), window, cx, |this| {
+            this.ticking = false;
         }));
     }
 
@@ -229,13 +213,7 @@ impl EmulatorsView {
         let ready = irori_engines::choices_for(sys_id)
             .iter()
             .chain(chosen.iter())
-            .any(|c| {
-                statuses.iter().any(|st| {
-                    st.manifest.id == c.engine
-                        && st.is_installed()
-                        && c.core.as_deref().is_none_or(|core| st.has_core(core))
-                })
-            });
+            .any(|c| ui::choice_installed(c, statuses));
         let bios_warn = self
             .bios
             .get(sys_id)
@@ -302,11 +280,7 @@ impl EmulatorsView {
         all.sort_by_key(|sys| {
             let (count, _, ready, bios_warn) = self.system_standing(&sys.id, statuses, cx);
             let needs_att = ui::system_needs_attention(count, ready, bios_warn);
-            let showcase_ix = ui::SHOWCASE_ORDER
-                .iter()
-                .position(|id| *id == sys.id)
-                .unwrap_or(usize::MAX);
-            (!needs_att, showcase_ix)
+            (!needs_att, ui::showcase_rank(&sys.id))
         });
         all
     }
@@ -314,12 +288,10 @@ impl EmulatorsView {
 
 impl Render for EmulatorsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let language = irori_ui::i18n::language();
-        if language != self.placeholder_language {
-            self.placeholder_language = language;
-            let placeholder = t("manage.emulators.search");
+        if self.language.changed() {
+            let ph = t("manage.emulators.search");
             self.search
-                .update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
+                .update(cx, |s, cx| s.set_placeholder(ph, window, cx));
         }
 
         let metrics = self.compute_header_metrics(cx);

@@ -11,20 +11,21 @@ mod render;
 use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    App, AppContext as _, ClipboardItem, Context, Entity, Focusable as _, ParentElement as _,
-    PathPromptOptions, SharedString, Styled as _, Subscription, Task, Window,
+    App, AppContext as _, ClipboardItem, Context, Entity, Focusable as _, IntoElement as _,
+    PathPromptOptions, SharedString, Subscription, Task, Window,
 };
 use irori_core::{DebridProvider, process::CancellationToken, task::spawn_blocking};
 use irori_services::web_downloads::torrent_meta::classify_source;
 use irori_services::{
     Aria2Status, DownloadSource, TorrentPreview, WebDownloadRequest, WebDownloadTransport,
 };
-use irori_ui::components::clamped_modal_width;
+use irori_ui::components::{ModalShellSpec, open_modal_shell};
 use irori_ui::i18n::t;
 use irori_ui::{backend, models};
 
@@ -53,21 +54,27 @@ pub fn open_add_download_dialog(initial_input: Option<String>, window: &mut Wind
     });
     let dialog = cx.new(|cx| AddDownloadDialog::new(prefill, window, cx));
     let footer = cx.new(|cx| AddDownloadFooter::new(dialog.clone(), cx));
-    let width = clamped_modal_width(42., window);
     let focus = Cell::new(true);
-    window.open_dialog(cx, move |d, window, cx| {
-        if focus.replace(false) {
-            let input = dialog.read(cx).input.clone();
-            input.focus_handle(cx).focus(window, cx);
-        }
-        let on_close = dialog.clone();
-        d.title(t("manage.downloads.add.title"))
-            .width(width)
-            .p_6()
-            .child(dialog.clone())
-            .footer(footer.clone())
-            .on_close(move |_, _, cx| on_close.update(cx, |d, cx| d.cleanup(cx)))
-    });
+    let on_close_dialog = dialog.clone();
+    let spec = ModalShellSpec {
+        on_close: Some(Rc::new(move |_, cx| {
+            on_close_dialog.update(cx, |d, cx| d.cleanup(cx));
+        })),
+        ..ModalShellSpec::new(t("manage.downloads.add.title"), 42.0)
+    };
+    open_modal_shell(
+        spec,
+        Rc::new(move |window, cx| {
+            if focus.replace(false) {
+                let input = dialog.read(cx).input.clone();
+                input.focus_handle(cx).focus(window, cx);
+            }
+            dialog.clone().into_any_element()
+        }),
+        Some(Rc::new(move |_, _| footer.clone().into_any_element())),
+        window,
+        cx,
+    );
 }
 
 pub(super) enum PreviewState {

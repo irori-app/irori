@@ -28,18 +28,20 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
     v_virtual_list,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, Global, IntoElement, ParentElement as _,
-    Pixels, Render, SharedString, Size, Styled as _, Subscription, Task, Window, div, px, rems,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, Global, Hsla,
+    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Pixels, Render,
+    SharedString, Size, Styled as _, StyledImage as _, Subscription, Task, Window, div, px, rems,
     size,
 };
 use irori_launchers::{LaunchersStore, XboxFriends};
 use irori_steam::{FriendLink, Friends, SteamStore};
 use irori_ui::art::{LruImageCache, art_store};
+use irori_ui::components::{ModalShellSpec, art_img, open_modal_shell, physical_width};
 use irori_ui::i18n::{t, t_args};
 
 use crate::common::notify_error;
@@ -98,11 +100,13 @@ pub fn open_friends_dialog(source: FriendsSource, window: &mut Window, cx: &mut 
     let steam = steam_store(cx);
     let xbox = crate::launchers::launchers_store(cx);
     let view = cx.new(|cx| FriendsDialog::new(steam, xbox, source, window, cx));
-    let title = t("manage.friends.title");
-    let width = window.rem_size() * 34.;
-    window.open_dialog(cx, move |d, _, _| {
-        d.title(title.clone()).width(width).child(view.clone())
-    });
+    open_modal_shell(
+        ModalShellSpec::new(t("manage.friends.title"), 34.),
+        Rc::new(move |_, _| view.clone().into_any_element()),
+        None,
+        window,
+        cx,
+    );
 }
 
 /// The tabs for the stores Irori has: a store that can't show friends
@@ -342,6 +346,60 @@ impl FriendsDialog {
             )),
             _ => None,
         }
+    }
+
+    pub(super) fn render_friend_row(
+        &self,
+        row_id: String,
+        (avatar_url, name, status, dot): (&str, String, SharedString, Hsla),
+        trailing: Vec<AnyElement>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let avatar_size = rems(AVATAR_REMS);
+        let avatar = (!avatar_url.is_empty())
+            .then(|| art_img(avatar_url, physical_width(avatar_size, window), false, cx))
+            .flatten();
+        let theme = cx.theme();
+        let selector = row_id.clone();
+        h_flex()
+            .id(ElementId::Name(row_id.into()))
+            .debug_selector(move || selector.clone())
+            .h(rems(ROW_REMS))
+            .gap_3()
+            .px_2()
+            .items_center()
+            .child(
+                div()
+                    .relative()
+                    .size(avatar_size)
+                    .flex_shrink_0()
+                    .rounded(theme.radius)
+                    .overflow_hidden()
+                    .bg(theme.muted)
+                    .when_some(avatar, |d, img| {
+                        d.child(img.size_full().object_fit(ObjectFit::Cover))
+                    }),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_0p5()
+                    .child(div().min_w_0().truncate().font_medium().child(name))
+                    .child(
+                        h_flex()
+                            .min_w_0()
+                            .gap_1p5()
+                            .items_center()
+                            .text_sm()
+                            .text_color(theme.muted_foreground)
+                            .child(div().size_2().flex_shrink_0().rounded_full().bg(dot))
+                            .child(div().min_w_0().truncate().child(status)),
+                    ),
+            )
+            .children(trailing)
+            .into_any_element()
     }
 
     fn render_rows(

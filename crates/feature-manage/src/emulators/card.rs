@@ -2,8 +2,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -17,20 +16,18 @@ use irori_ui::backend;
 use irori_ui::components::EmptyState;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, caption};
-use irori_ui::surface::hairline_color;
+use irori_ui::theme::UiColors;
 
 use super::ui::{
-    MakerFilter, can_install_engine, choice_name, games_label, install_choice, neutral_pill,
-    parse_hex_color, semantic_pill, system_needs_attention, themed_system_logo,
+    MakerFilter, btn, can_install_choice, choice_name, games_label, install_choice, neutral_pill,
+    parse_hex_color, semantic_pill, spinner_center, system_needs_attention, themed_system_logo,
 };
 use super::{EmulatorsView, bios_dialog, platform_dialog};
-use crate::common::{PILL, card_grid, card_grid_columns, with_grid_arrows};
+use crate::common::{card_grid, card_grid_columns, with_grid_arrows};
 
 /// Narrowest a platform showcase card gets before dropping a column, in rem.
-/// Uncapped on wide and ultrawide displays so the grid fills the viewport proportionally.
 pub(super) const PLATFORM_CARD_REM: f32 = 11.8;
 
-/// Short display title for platform cards so long console names do not clip mid-word.
 fn platform_display_name(sys: &systems::System) -> SharedString {
     if sys.id == "nes" {
         SharedString::new_static("Nintendo (NES)")
@@ -39,7 +36,6 @@ fn platform_display_name(sys: &systems::System) -> SharedString {
     }
 }
 
-/// Balanced logo bounding box per console artwork aspect ratio.
 fn platform_logo_box(id: &str) -> (Rems, Rems) {
     match id {
         "psx" | "dreamcast" | "switch" | "switch2" | "xbox" | "gamegear" | "pce" | "dos"
@@ -56,29 +52,8 @@ impl EmulatorsView {
         handle: FocusHandle,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let (
-            radius,
-            primary,
-            muted,
-            foreground,
-            secondary,
-            secondary_hover,
-            info,
-            success,
-            warning,
-        ) = (
-            theme.radius_lg,
-            theme.primary,
-            theme.muted_foreground,
-            theme.foreground,
-            theme.secondary,
-            theme.secondary_hover,
-            theme.info,
-            theme.success,
-            theme.warning,
-        );
-        let hairline = hairline_color(cx);
+        let c = UiColors::of(cx);
+        let (radius, secondary_hover) = (cx.theme().radius_lg, cx.theme().secondary_hover);
         let (games, chosen, ready, bios_warn) = self.system_standing(&sys.id, statuses, cx);
         let needs_att = system_needs_attention(games, ready, bios_warn);
         let has_update = ready && self.system_has_update(&sys.id, statuses);
@@ -91,13 +66,13 @@ impl EmulatorsView {
             .or(recommended.as_ref())
             .or_else(|| choices.first());
         let lead_closed_source = lead_choice
-            .and_then(|c| irori_engines::engine(&c.engine))
+            .and_then(|ch| irori_engines::engine(&ch.engine))
             .is_some_and(|m| m.is_closed_source());
         let all_experimental = !choices.is_empty()
-            && choices.iter().all(|c| {
+            && choices.iter().all(|ch| {
                 statuses
                     .iter()
-                    .find(|s| s.manifest.id == c.engine)
+                    .find(|s| s.manifest.id == ch.engine)
                     .is_some_and(|s| s.manifest.experimental)
             });
 
@@ -105,11 +80,8 @@ impl EmulatorsView {
             .colors
             .first()
             .and_then(|hex| parse_hex_color(hex))
-            .unwrap_or(primary);
-        let stage_tint = accent.opacity(0.10);
-        let top_bar = accent.opacity(0.85);
+            .unwrap_or(c.primary);
 
-        // Single highest-priority badge per card so narrow Steam Deck cards stay clean.
         let badge: Option<AnyElement> = if let Some(pct) = dl_pct {
             Some(
                 semantic_pill(
@@ -117,22 +89,27 @@ impl EmulatorsView {
                         "manage.emulators.progress.percent",
                         &[("percent", &format!("{pct:.0}"))],
                     ),
-                    primary,
+                    c.primary,
                     cx,
                 )
                 .into_any_element(),
             )
         } else if needs_att {
-            let att_label = if bios_warn && ready {
+            let label = if bios_warn && ready {
                 t("manage.emulators.platform.missing_bios")
             } else {
                 t("manage.emulators.systems.needs_emulator")
             };
-            Some(semantic_pill(att_label, warning, cx).into_any_element())
+            Some(semantic_pill(label, c.warning, cx).into_any_element())
         } else if has_update {
-            Some(semantic_pill(t("manage.emulators.platform.update"), info, cx).into_any_element())
+            Some(
+                semantic_pill(t("manage.emulators.platform.update"), c.info, cx).into_any_element(),
+            )
         } else if ready {
-            Some(semantic_pill(t("manage.emulators.tag.installed"), success, cx).into_any_element())
+            Some(
+                semantic_pill(t("manage.emulators.tag.installed"), c.success, cx)
+                    .into_any_element(),
+            )
         } else if all_experimental {
             Some(neutral_pill(t("manage.emulators.tag.experimental"), cx).into_any_element())
         } else if lead_closed_source {
@@ -168,87 +145,76 @@ impl EmulatorsView {
             .then(|| {
                 let choice = recommended.as_ref().or_else(|| choices.first())?;
                 let st = statuses.iter().find(|s| s.manifest.id == choice.engine)?;
-                let can_dl = can_install_engine(&st.manifest, host, has_fp)
-                    || (choice.core.is_some() && st.is_installed());
-                can_dl.then(|| (choice.clone(), st.is_installed()))
+                can_install_choice(choice, st, host, has_fp)
+                    .then(|| (choice.clone(), st.is_installed()))
             })
             .flatten();
 
         let (logo_w, logo_h) = platform_logo_box(&sys.id);
         let logo = themed_system_logo(&sys.id, logo_w, logo_h, &sys.short, false, cx);
-
-        let sys_id = sys.id.clone();
         let selector = format!("platform-card-{}", sys.id);
         let click_id = sys.id.clone();
 
         let trailing_action: AnyElement = if needs_att && bios_warn && ready {
-            let bios_sel = format!("card-bios-{}", sys.id);
-            Button::new(ElementId::Name(format!("card-bios-{}", sys.id).into()))
-                .debug_selector(move || bios_sel.clone())
-                .outline()
-                .xsmall()
-                .rounded(PILL)
-                .icon(IconName::Cpu)
-                .label(t("manage.emulators.card.bios"))
-                .on_click(|_, window, cx| {
-                    cx.stop_propagation();
-                    bios_dialog::open_bios_dialog(window, cx);
-                })
-                .into_any_element()
+            let sel = format!("card-bios-{}", sys.id);
+            btn(
+                ElementId::Name(sel.clone().into()),
+                t("manage.emulators.card.bios"),
+            )
+            .debug_selector(move || sel.clone())
+            .outline()
+            .icon(IconName::Cpu)
+            .on_click(|_, window, cx| {
+                cx.stop_propagation();
+                bios_dialog::open_bios_dialog(window, cx);
+            })
+            .into_any_element()
         } else if let Some((choice, eng_inst)) = quick_install {
-            let install_sel = format!("card-install-{}", sys.id);
-            let default_sys = sys.id.clone();
-            let btn = Button::new(ElementId::Name(format!("card-install-{}", sys.id).into()))
-                .debug_selector(move || install_sel.clone())
-                .xsmall()
-                .rounded(PILL)
-                .icon(IconName::Download)
-                .label(t("manage.emulators.install"))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    install_choice(&choice, eng_inst, cx);
-                    let b = backend(cx);
-                    let sys_id = default_sys.clone();
-                    let chosen = choice.clone();
-                    let worker = b.clone();
-                    drop(
-                        worker.spawn_blocking(move || b.set_system_engine(&sys_id, Some(&chosen))),
-                    );
-                    this.ensure_ticker(window, cx);
-                }));
-            if needs_att {
-                btn.primary().into_any_element()
-            } else {
-                btn.outline().into_any_element()
-            }
+            let (default_sys, sel) = (sys.id.clone(), format!("card-install-{}", sys.id));
+            btn(
+                ElementId::Name(sel.clone().into()),
+                t("manage.emulators.install"),
+            )
+            .debug_selector(move || sel.clone())
+            .map(|b| if needs_att { b.primary() } else { b.outline() })
+            .icon(IconName::Download)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                install_choice(&choice, eng_inst, cx);
+                let (b, sys_id, chosen) = (backend(cx), default_sys.clone(), choice.clone());
+                let worker = b.clone();
+                drop(worker.spawn_blocking(move || b.set_system_engine(&sys_id, Some(&chosen))));
+                this.ensure_ticker(window, cx);
+            }))
+            .into_any_element()
         } else {
             Icon::new(IconName::ChevronRight)
                 .xsmall()
-                .text_color(muted)
+                .text_color(c.muted)
                 .flex_shrink_0()
                 .into_any_element()
         };
 
         v_flex()
-            .id(ElementId::Name(format!("platform-card-{sys_id}").into()))
+            .id(ElementId::Name(selector.clone().into()))
             .debug_selector(move || selector.clone())
             .track_focus(&handle)
             .keyboard_focusable(cx)
             .cursor_pointer()
             .overflow_hidden()
             .rounded(radius)
-            .bg(secondary)
+            .bg(c.secondary)
             .border_1()
             .border_color(if needs_att {
-                warning.opacity(0.55)
+                c.warning.opacity(0.55)
             } else {
-                hairline
+                c.hairline
             })
-            .hover(move |s| s.border_color(primary.opacity(0.55)).bg(secondary_hover))
+            .hover(move |s| s.border_color(c.primary.opacity(0.55)).bg(secondary_hover))
             .on_click(move |_, window, cx| {
                 platform_dialog::open_platform_dialog(click_id.clone(), window, cx);
             })
-            .child(div().w_full().h(px(2.)).bg(top_bar))
+            .child(div().w_full().h(px(2.)).bg(accent.opacity(0.85)))
             .child(
                 div()
                     .relative()
@@ -257,7 +223,7 @@ impl EmulatorsView {
                     .px_4()
                     .when(badge.is_none(), |d| d.py_2p5())
                     .when(badge.is_some(), |d| d.pt_6().pb_2())
-                    .bg(stage_tint)
+                    .bg(accent.opacity(0.10))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -283,14 +249,14 @@ impl EmulatorsView {
                                 div()
                                     .text_sm()
                                     .font_semibold()
-                                    .text_color(foreground)
+                                    .text_color(c.fg)
                                     .truncate()
                                     .child(platform_display_name(sys)),
                             )
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(if dl_pct.is_some() { primary } else { muted })
+                                    .text_color(if dl_pct.is_some() { c.primary } else { c.muted })
                                     .when(dl_pct.is_some(), |d| d.font_medium())
                                     .truncate()
                                     .child(subtitle),
@@ -300,15 +266,37 @@ impl EmulatorsView {
             )
             .when_some(dl_pct, |card, pct| {
                 card.child(
-                    div().w_full().h(px(3.)).bg(hairline).child(
+                    div().w_full().h(px(3.)).bg(c.hairline).child(
                         div()
                             .h_full()
                             .w(relative((pct / 100.).clamp(0.05, 1.0)))
-                            .bg(primary),
+                            .bg(c.primary),
                     ),
                 )
             })
             .into_any_element()
+    }
+
+    fn build_card_grid(
+        &self,
+        list: &[&'static systems::System],
+        handles: Vec<FocusHandle>,
+        statuses: &[EngineStatus],
+        cols: usize,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
+        let cards: Vec<AnyElement> = list
+            .iter()
+            .zip(handles.iter().cloned())
+            .map(|(sys, h)| self.render_platform_card(sys, statuses, h, cx))
+            .collect();
+        with_grid_arrows(
+            card_grid(&self.grid_width, PLATFORM_CARD_REM, cards, window),
+            handles,
+            cols,
+            false,
+        )
     }
 
     pub(super) fn render_grid_body(
@@ -317,12 +305,7 @@ impl EmulatorsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(statuses) = self.statuses.clone() else {
-            return h_flex()
-                .w_full()
-                .py_12()
-                .justify_center()
-                .child(Spinner::new())
-                .into_any_element();
+            return spinner_center().py_12().into_any_element();
         };
 
         let query = self.query(cx);
@@ -331,26 +314,21 @@ impl EmulatorsView {
             .into_iter()
             .filter(|sys| {
                 let (games, _, ready, bios_warn) = self.system_standing(&sys.id, &statuses, cx);
-                if self.attention_only && !system_needs_attention(games, ready, bios_warn) {
+                if self.attention_only {
+                    if !system_needs_attention(games, ready, bios_warn) {
+                        return false;
+                    }
+                } else if (self.installed_only && !ready) || !self.maker_filter.matches(&sys.maker)
+                {
                     return false;
                 }
-                if !self.attention_only {
-                    if self.installed_only && !ready {
-                        return false;
-                    }
-                    if !self.maker_filter.matches(&sys.maker) {
-                        return false;
-                    }
-                }
-                if query.is_empty() {
-                    return true;
-                }
-                sys.name.to_lowercase().contains(&query)
+                query.is_empty()
+                    || sys.name.to_lowercase().contains(&query)
                     || sys.short.to_lowercase().contains(&query)
                     || sys.maker.to_lowercase().contains(&query)
                     || irori_engines::choices_for(&sys.id)
                         .iter()
-                        .any(|c| choice_name(c).to_lowercase().contains(&query))
+                        .any(|ch| choice_name(ch).to_lowercase().contains(&query))
             })
             .collect();
 
@@ -363,101 +341,68 @@ impl EmulatorsView {
             && !self.installed_only
             && !self.attention_only
             && query.is_empty();
-        let (yours, rest): (Vec<&'static systems::System>, Vec<&'static systems::System>) =
-            if should_split {
-                visible.iter().copied().partition(|sys| {
-                    let (games, _, ready, _) = self.system_standing(&sys.id, &statuses, cx);
-                    ready || games > 0 || self.system_download_percent(&sys.id, cx).is_some()
-                })
-            } else {
-                (Vec::new(), visible)
-            };
+        let (yours, rest): (Vec<_>, Vec<_>) = if should_split {
+            visible.iter().copied().partition(|sys| {
+                let (games, _, ready, _) = self.system_standing(&sys.id, &statuses, cx);
+                ready || games > 0 || self.system_download_percent(&sys.id, cx).is_some()
+            })
+        } else {
+            (Vec::new(), visible)
+        };
 
-        let total_cards = yours.len() + rest.len();
         self.card_handles
-            .resize_with(total_cards, || cx.focus_handle());
+            .resize_with(yours.len() + rest.len(), || cx.focus_handle());
         let cols = card_grid_columns(&self.grid_width, PLATFORM_CARD_REM, u16::MAX, window);
 
+        let section = |title: SharedString, grid: gpui_kit::Div, cx: &Context<Self>| {
+            v_flex()
+                .w_full()
+                .gap_3()
+                .child(caption(title, cx))
+                .child(grid)
+        };
         if !yours.is_empty() && !rest.is_empty() {
-            let yours_handles: Vec<FocusHandle> = self
+            let yours_h = self
                 .card_handles
-                .iter()
-                .take(yours.len())
-                .cloned()
-                .collect();
-            let rest_handles: Vec<FocusHandle> = self
+                .get(..yours.len())
+                .unwrap_or_default()
+                .to_vec();
+            let rest_h = self
                 .card_handles
-                .iter()
-                .skip(yours.len())
-                .cloned()
-                .collect();
-            let yours_cards: Vec<AnyElement> = yours
-                .iter()
-                .zip(yours_handles.iter().cloned())
-                .map(|(sys, h)| self.render_platform_card(sys, &statuses, h, cx))
-                .collect();
-            let rest_cards: Vec<AnyElement> = rest
-                .iter()
-                .zip(rest_handles.iter().cloned())
-                .map(|(sys, h)| self.render_platform_card(sys, &statuses, h, cx))
-                .collect();
-            let yours_grid = with_grid_arrows(
-                card_grid(&self.grid_width, PLATFORM_CARD_REM, yours_cards, window),
-                yours_handles,
-                cols,
-                false,
-            );
-            let rest_grid = with_grid_arrows(
-                card_grid(&self.grid_width, PLATFORM_CARD_REM, rest_cards, window),
-                rest_handles,
-                cols,
-                false,
-            );
+                .get(yours.len()..)
+                .unwrap_or_default()
+                .to_vec();
+            let yours_grid = self.build_card_grid(&yours, yours_h, &statuses, cols, window, cx);
+            let rest_grid = self.build_card_grid(&rest, rest_h, &statuses, cols, window, cx);
             v_flex()
                 .w_full()
                 .gap_6()
-                .child(
-                    v_flex()
-                        .w_full()
-                        .gap_3()
-                        .child(caption(
-                            t_args(
-                                "manage.emulators.section.yours",
-                                &[("count", &yours.len().to_string())],
-                            ),
-                            cx,
-                        ))
-                        .child(yours_grid),
-                )
-                .child(
-                    v_flex()
-                        .w_full()
-                        .gap_3()
-                        .child(caption(
-                            t_args(
-                                "manage.emulators.section.all",
-                                &[("count", &rest.len().to_string())],
-                            ),
-                            cx,
-                        ))
-                        .child(rest_grid),
-                )
+                .child(section(
+                    t_args(
+                        "manage.emulators.section.yours",
+                        &[("count", &yours.len().to_string())],
+                    ),
+                    yours_grid,
+                    cx,
+                ))
+                .child(section(
+                    t_args(
+                        "manage.emulators.section.all",
+                        &[("count", &rest.len().to_string())],
+                    ),
+                    rest_grid,
+                    cx,
+                ))
                 .into_any_element()
         } else {
             let all_sys = if !yours.is_empty() { yours } else { rest };
-            let handles: Vec<FocusHandle> = self
+            let handles = self
                 .card_handles
-                .iter()
-                .take(all_sys.len())
-                .cloned()
-                .collect();
-            let cards: Vec<AnyElement> = all_sys
-                .into_iter()
-                .zip(handles.iter().cloned())
-                .map(|(sys, h)| self.render_platform_card(sys, &statuses, h, cx))
-                .collect();
-            let grid = card_grid(&self.grid_width, PLATFORM_CARD_REM, cards, window);
-            with_grid_arrows(grid, handles, cols, false).into_any_element()
+                .get(..all_sys.len())
+                .unwrap_or_default()
+                .to_vec();
+            self.build_card_grid(&all_sys, handles, &statuses, cols, window, cx)
+                .into_any_element()
         }
     }
 }

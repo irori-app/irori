@@ -10,10 +10,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::progress::Progress;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Global, InteractiveElement as _, IntoElement,
@@ -23,13 +20,16 @@ use gpui_kit::{
 use irori_core::process::CancellationToken;
 use irori_core::{OpContext, Outcome};
 use irori_epic::{EosOverlayStatus, EpicStore};
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{LanguageStamp, t, t_args};
+use irori_ui::theme::UiColors;
 use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
-use crate::common::{capsule_input, card, info_tip, notify_error, notify_success};
+use crate::common::{capsule_input, card, notify_error, notify_success};
 
 use super::model::{StatusTone, status_pill};
+use super::widgets::card_title;
 
 struct EpicHandle(Option<Arc<EpicStore>>);
 
@@ -310,44 +310,35 @@ impl Render for EosOverlayPanel {
                 )
                 .child(div().text_xs().flex_shrink_0().child(label))
                 .when(op != OverlayOp::Remove, |r| {
-                    r.child(
-                        Button::new("eos-overlay-cancel")
-                            .ghost()
-                            .small()
-                            .rounded_full()
-                            .label(t("manage.login.cancel"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if let Some(t) = &this.cancel {
-                                    t.cancel();
-                                }
-                                cx.notify();
-                            })),
-                    )
+                    r.child(CapsuleBtn {
+                        on_click: Some(Box::new(cx.listener(|this, _, _, cx| {
+                            if let Some(t) = &this.cancel {
+                                t.cancel();
+                            }
+                            cx.notify();
+                        }))),
+                        ..CapsuleBtn::ghost("eos-overlay-cancel", t("manage.login.cancel"))
+                    })
                 })
                 .into_any_element()
         } else if let Some(status) = &self.status {
             let update =
                 overlay_update_available(status.version.as_deref(), self.latest.as_deref());
             let installed = status.installed;
-            let pill = if !installed {
-                status_pill(
-                    t("manage.epic.eos.status.not_installed"),
-                    StatusTone::Muted,
-                    cx,
-                )
+            let (label, tone) = if !installed {
+                (t("manage.epic.eos.status.not_installed"), StatusTone::Muted)
             } else if update {
-                status_pill(
+                (
                     overlay_status_text(status, self.latest.as_deref()),
                     StatusTone::Warning,
-                    cx,
                 )
             } else {
-                status_pill(
+                (
                     overlay_status_text(status, self.latest.as_deref()),
                     StatusTone::Connected,
-                    cx,
                 )
             };
+            let pill = status_pill(label, tone, cx);
             let actions = if installed {
                 h_flex()
                     .flex_wrap()
@@ -355,30 +346,25 @@ impl Render for EosOverlayPanel {
                     .gap_1p5()
                     .flex_shrink_0()
                     .when(update, |r| {
-                        r.child(
-                            Button::new("eos-overlay-update")
-                                .primary()
-                                .small()
-                                .rounded_full()
-                                .label(t("manage.epic.eos.update"))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.start(OverlayOp::Update, window, cx)
-                                })),
+                        r.child(CapsuleBtn {
+                            on_click: Some(Box::new(cx.listener(|this, _, window, cx| {
+                                this.start(OverlayOp::Update, window, cx)
+                            }))),
+                            ..CapsuleBtn::primary("eos-overlay-update", t("manage.epic.eos.update"))
+                        })
+                    })
+                    .child(CapsuleBtn {
+                        icon: Some(IconName::RefreshCw),
+                        loading: self.checking,
+                        disabled: self.checking,
+                        on_click: Some(Box::new(
+                            cx.listener(|this, _, window, cx| this.load(true, window, cx)),
+                        )),
+                        ..CapsuleBtn::outline(
+                            "eos-overlay-check",
+                            t("manage.epic.eos.check_updates"),
                         )
                     })
-                    .child(
-                        Button::new("eos-overlay-check")
-                            .small()
-                            .outline()
-                            .rounded_full()
-                            .icon(IconName::RefreshCw)
-                            .label(t("manage.epic.eos.check_updates"))
-                            .loading(self.checking)
-                            .disabled(self.checking)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.load(true, window, cx)),
-                            ),
-                    )
                     .child(
                         Button::new("eos-overlay-remove")
                             .small()
@@ -391,17 +377,13 @@ impl Render for EosOverlayPanel {
                             ),
                     )
             } else {
-                h_flex().flex_shrink_0().child(
-                    Button::new("eos-overlay-install")
-                        .primary()
-                        .small()
-                        .rounded_full()
-                        .icon(IconName::Download)
-                        .label(t("manage.epic.eos.install"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.start(OverlayOp::Install, window, cx)
-                        })),
-                )
+                h_flex().flex_shrink_0().child(CapsuleBtn {
+                    icon: Some(IconName::Download),
+                    on_click: Some(Box::new(cx.listener(|this, _, window, cx| {
+                        this.start(OverlayOp::Install, window, cx)
+                    }))),
+                    ..CapsuleBtn::primary("eos-overlay-install", t("manage.epic.eos.install"))
+                })
             };
             h_flex()
                 .w_full()
@@ -434,19 +416,11 @@ impl Render for EosOverlayPanel {
             .overflow_hidden()
             .p_4()
             .gap_3()
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(muted)
-                            .child(t("manage.epic.eos.title")),
-                    )
-                    .child(info_tip("epic-eos-tip", eos_tip, cx)),
-            )
+            .child(card_title(
+                t("manage.epic.eos.title"),
+                Some(("epic-eos-tip".into(), eos_tip)),
+                cx,
+            ))
             .child(body)
     }
 }
@@ -619,8 +593,7 @@ impl Render for EglSyncPanel {
         }
         let linked = backend(cx).settings.app().egs_linked_path.clone();
         let is_linked = !linked.is_empty();
-        let danger = cx.theme().danger;
-        let muted = cx.theme().muted_foreground;
+        let c = UiColors::of(cx);
         let busy = self.busy;
         let (pill_label, pill_tone) = if is_linked {
             (t("manage.epic.egl.status_linked"), StatusTone::Connected)
@@ -635,7 +608,6 @@ impl Render for EglSyncPanel {
             t("manage.epic.egl.tip")
         )
         .into();
-        let egl_prefix_label = t("manage.epic.egl.prefix_label");
         card(cx)
             .id("store-epic-egl-sync")
             .debug_selector(|| "store-epic-egl-sync".into())
@@ -653,26 +625,18 @@ impl Render for EglSyncPanel {
                             .items_center()
                             .justify_between()
                             .gap_2()
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_semibold()
-                                            .text_color(muted)
-                                            .child(t("manage.epic.egl.title")),
-                                    )
-                                    .child(info_tip("epic-egl-tip", egl_tip, cx)),
-                            )
+                            .child(card_title(
+                                t("manage.epic.egl.title"),
+                                Some(("epic-egl-tip".into(), egl_tip)),
+                                cx,
+                            ))
                             .child(pill),
                     )
                     .when(is_linked, |col| {
                         col.child(
                             div()
                                 .text_xs()
-                                .text_color(muted)
+                                .text_color(c.muted)
                                 .truncate()
                                 .child(t_args("manage.epic.egl.linked", &[("path", &linked)])),
                         )
@@ -695,7 +659,7 @@ impl Render for EglSyncPanel {
                                 Some(
                                     Icon::new(IconName::Folder)
                                         .xsmall()
-                                        .text_color(muted)
+                                        .text_color(c.muted)
                                         .into_any_element(),
                                 ),
                                 true,
@@ -704,49 +668,43 @@ impl Render for EglSyncPanel {
                                 cx,
                             )),
                     )
-                    .child(
-                        Button::new("egl-sync-pick")
-                            .ghost()
-                            .small()
-                            .rounded_full()
-                            .icon(IconName::FolderOpen)
-                            .tooltip(t("manage.epic.egl.select_prefix"))
-                            .accessibility_label(egl_prefix_label)
-                            .disabled(busy)
-                            .on_click(cx.listener(|this, _, window, cx| this.pick(window, cx))),
-                    )
-                    .child(
-                        Button::new("egl-sync-link")
-                            .outline()
-                            .small()
-                            .rounded_full()
-                            .label(if linked.is_empty() {
+                    .child(CapsuleBtn {
+                        icon: Some(IconName::FolderOpen),
+                        tooltip: Some(t("manage.epic.egl.select_prefix")),
+                        a11y_label: Some(t("manage.epic.egl.prefix_label")),
+                        disabled: busy,
+                        on_click: Some(Box::new(
+                            cx.listener(|this, _, window, cx| this.pick(window, cx)),
+                        )),
+                        ..CapsuleBtn::new("egl-sync-pick".into(), CapsuleBtnVariant::Ghost)
+                    })
+                    .child(CapsuleBtn {
+                        loading: busy,
+                        disabled: busy,
+                        on_click: Some(Box::new(
+                            cx.listener(|this, _, window, cx| this.sync(true, window, cx)),
+                        )),
+                        ..CapsuleBtn::outline(
+                            "egl-sync-link",
+                            if linked.is_empty() {
                                 t("manage.epic.egl.sync")
                             } else {
                                 t("manage.epic.egl.sync_again")
-                            })
-                            .loading(busy)
-                            .disabled(busy)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.sync(true, window, cx)),
-                            ),
-                    )
-                    .when(!linked.is_empty(), |r| {
-                        r.child(
-                            Button::new("egl-sync-unlink")
-                                .ghost()
-                                .small()
-                                .rounded_full()
-                                .label(t("manage.epic.egl.unlink"))
-                                .disabled(busy)
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.sync(false, window, cx)),
-                                ),
+                            },
                         )
+                    })
+                    .when(!linked.is_empty(), |r| {
+                        r.child(CapsuleBtn {
+                            disabled: busy,
+                            on_click: Some(Box::new(
+                                cx.listener(|this, _, window, cx| this.sync(false, window, cx)),
+                            )),
+                            ..CapsuleBtn::ghost("egl-sync-unlink", t("manage.epic.egl.unlink"))
+                        })
                     }),
             )
             .when_some(self.error.clone(), |v, e| {
-                v.child(div().text_xs().text_color(danger).child(e))
+                v.child(div().text_xs().text_color(c.danger).child(e))
             })
     }
 }

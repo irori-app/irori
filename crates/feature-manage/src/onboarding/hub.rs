@@ -33,13 +33,16 @@ use gpui_kit::{
 };
 use irori_core::settings::{AppSettings, UiPrefs};
 use irori_core::{Paths, json_store};
+use irori_ui::components::{Pill, divided_stack};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible, visible_size};
+use irori_ui::style::{ICON_CONTRAST, legible, visible_size};
+use irori_ui::theme::UiColors;
 use irori_ui::{Route, models, navigate};
 use serde::{Deserialize, Serialize};
 
-use super::launchers::{self, Imports, Launcher, import_status_tonal, on_import_ok};
-use crate::common::{PILL, backend_op, info_tip};
+use super::launchers::{self, Imports, Launcher, import_status_tonal};
+use super::{icon_badge, inset_bg, outline_pill, tonal_accent};
+use crate::common::{PILL, backend_op, info_tip, row_between};
 
 /// What the user said in the checklist.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -250,21 +253,44 @@ impl GettingStarted {
     }
 
     fn run_import(&mut self, launcher: Launcher, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(task) = self.launchers.start(launcher, cx) else {
-            return;
-        };
-        cx.notify();
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                if let Ok(outcome) = &result {
-                    on_import_ok(outcome, window, cx);
-                }
-                this.launchers.finish(launcher, result);
-                cx.notify();
-            });
-        })
-        .detach();
+        launchers::spawn_import(|v| &mut v.launchers, launcher, self, window, cx);
+    }
+
+    fn action_btn(
+        &self,
+        id: &'static str,
+        icon: Option<IconName>,
+        label: SharedString,
+        mark: fn(&mut HubState),
+        go: impl Fn(&mut Window, &mut App) + 'static,
+        cx: &mut Context<Self>,
+    ) -> Button {
+        outline_pill(id, label)
+            .debug_selector(move || id.into())
+            .when_some(icon, |b, i| b.icon(i))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.remember(mark, cx);
+                window.close_dialog(cx);
+                go(window, cx);
+            }))
+    }
+
+    fn done_btn(
+        &self,
+        id: &'static str,
+        label: SharedString,
+        mark: fn(&mut HubState),
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        Button::new(id)
+            .debug_selector(move || id.into())
+            .outline()
+            .xsmall()
+            .rounded(PILL)
+            .icon(IconName::Check)
+            .label(label)
+            .on_click(cx.listener(move |this, _, _, cx| this.remember(mark, cx)))
+            .into_any_element()
     }
 
     fn step(
@@ -276,11 +302,8 @@ impl GettingStarted {
         body: AnyElement,
         cx: &App,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let muted = theme.muted_foreground;
-        let success = theme.success;
-        let success_fg = legible(success, &[theme.popover], ICON_CONTRAST, cx);
+        let c = UiColors::of(cx);
+        let success_fg = legible(c.success, &[cx.theme().popover], ICON_CONTRAST, cx);
         v_flex()
             .id(id)
             .debug_selector(move || id.into())
@@ -289,10 +312,7 @@ impl GettingStarted {
             .py_2p5()
             .gap_2()
             .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
+                row_between()
                     .gap_2()
                     .child(
                         h_flex()
@@ -301,24 +321,23 @@ impl GettingStarted {
                             .items_center()
                             .gap_2()
                             .child(
-                                div()
+                                h_flex()
                                     .size(rems(1.2))
-                                    .flex()
                                     .items_center()
                                     .justify_center()
                                     .rounded_full()
                                     .flex_shrink_0()
                                     .border_1()
                                     .when(done, |d| {
-                                        d.bg(success.opacity(0.16))
-                                            .border_color(success.opacity(0.42))
+                                        d.bg(c.success.opacity(0.16))
+                                            .border_color(c.success.opacity(0.42))
                                             .child(
                                                 Icon::new(IconName::Check)
                                                     .xsmall()
                                                     .text_color(success_fg),
                                             )
                                     })
-                                    .when(!done, |d| d.border_color(hairline)),
+                                    .when(!done, |d| d.border_color(c.hairline)),
                             )
                             .child(
                                 div()
@@ -326,7 +345,7 @@ impl GettingStarted {
                                     .min_w_0()
                                     .text_sm()
                                     .font_semibold()
-                                    .when(done, |d| d.text_color(muted))
+                                    .when(done, |d| d.text_color(c.muted))
                                     .child(title),
                             ),
                     )
@@ -337,15 +356,9 @@ impl GettingStarted {
     }
 
     fn render_games(&self, done: bool, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let (primary, popover, radius) = (theme.primary, theme.popover, theme.radius);
-        let inset_bg = theme
-            .muted
-            .opacity(if theme.mode.is_dark() { 0.45 } else { 0.60 });
-        let accent_fg = legible(primary, &[popover], TEXT_CONTRAST, cx);
-        let accent_icon = legible(primary, &[popover], ICON_CONTRAST, cx);
-        let imports = self
+        let c = UiColors::of(cx);
+        let (popover, radius, bg) = (cx.theme().popover, cx.theme().radius, inset_bg(cx));
+        let imports: Vec<AnyElement> = self
             .launchers
             .entries
             .clone()
@@ -355,36 +368,27 @@ impl GettingStarted {
                 let run = move |window: &mut Window, cx: &mut App| {
                     let _ = view.update(cx, |this, cx| this.run_import(launcher, window, cx));
                 };
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
+                row_between()
                     .gap_2p5()
                     .px_2p5()
                     .py_1p5()
                     .rounded(radius)
-                    .bg(inset_bg)
+                    .bg(bg)
                     .border_1()
-                    .border_color(hairline)
+                    .border_color(c.hairline)
                     .child(
                         h_flex()
                             .flex_1()
                             .min_w_0()
                             .items_center()
                             .gap_2()
-                            .child(
-                                div()
-                                    .size(rems(1.65))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded_full()
-                                    .flex_shrink_0()
-                                    .bg(primary.opacity(0.14))
-                                    .border_1()
-                                    .border_color(primary.opacity(0.32))
-                                    .child(launcher.icon().xsmall().text_color(accent_icon)),
-                            )
+                            .child(icon_badge(
+                                launcher.icon().xsmall(),
+                                rems(1.65),
+                                Some(c.primary),
+                                popover,
+                                cx,
+                            ))
                             .child(
                                 div()
                                     .flex_1()
@@ -397,50 +401,42 @@ impl GettingStarted {
                     )
                     .child(import_status_tonal(launcher, &state, run, cx))
                     .into_any_element()
-            });
+            })
+            .collect();
+        let accounts_btn = Button::new("hub-accounts")
+            .debug_selector(|| "hub-accounts".into())
+            .small()
+            .rounded(PILL)
+            .map(|b| {
+                if done {
+                    b.outline()
+                } else {
+                    tonal_accent(b, popover, cx)
+                }
+            })
+            .icon(IconName::LogIn)
+            .label(t("manage.hub.games.log_in"))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.remember(|s| s.games = true, cx);
+                window.close_dialog(cx);
+                crate::request_stores_tab("stores", cx);
+                navigate(Route::Stores, cx);
+            }));
         let body = v_flex()
             .gap_2()
             .child(
                 h_flex()
                     .gap_2()
                     .flex_wrap()
-                    .child(
-                        Button::new("hub-accounts")
-                            .debug_selector(|| "hub-accounts".into())
-                            .small()
-                            .rounded(PILL)
-                            .when(!done, |b| {
-                                b.ghost()
-                                    .bg(primary.opacity(0.15))
-                                    .border_1()
-                                    .border_color(primary.opacity(0.45))
-                                    .text_color(accent_fg)
-                                    .font_semibold()
-                            })
-                            .when(done, |b| b.outline())
-                            .icon(IconName::LogIn)
-                            .label(t("manage.hub.games.log_in"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.remember(|s| s.games = true, cx);
-                                window.close_dialog(cx);
-                                crate::request_stores_tab("stores", cx);
-                                navigate(Route::Stores, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("hub-emulation")
-                            .debug_selector(|| "hub-emulation".into())
-                            .small()
-                            .outline()
-                            .rounded(PILL)
-                            .icon(IconName::Gamepad2)
-                            .label(t("manage.hub.games.emulation"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.remember(|s| s.games = true, cx);
-                                window.close_dialog(cx);
-                                crate::open_emulation_setup(window, cx);
-                            })),
-                    ),
+                    .child(accounts_btn)
+                    .child(self.action_btn(
+                        "hub-emulation",
+                        Some(IconName::Gamepad2),
+                        t("manage.hub.games.emulation"),
+                        |s| s.games = true,
+                        crate::open_emulation_setup,
+                        cx,
+                    )),
             )
             .children(imports)
             .into_any_element();
@@ -456,48 +452,33 @@ impl GettingStarted {
 
     fn render_look(&self, done: bool, cx: &mut Context<Self>) -> AnyElement {
         let keep_btn = (!done).then(|| {
-            Button::new("hub-look-done")
-                .debug_selector(|| "hub-look-done".into())
-                .outline()
-                .xsmall()
-                .rounded(PILL)
-                .icon(IconName::Check)
-                .label(t("manage.hub.look.keep"))
-                .on_click(cx.listener(|this, _, _, cx| this.remember(|s| s.look = true, cx)))
-                .into_any_element()
+            self.done_btn(
+                "hub-look-done",
+                t("manage.hub.look.keep"),
+                |s| s.look = true,
+                cx,
+            )
         });
         let body = h_flex()
             .items_center()
             .gap_2()
             .flex_wrap()
-            .child(
-                Button::new("hub-open-view")
-                    .debug_selector(|| "hub-open-view".into())
-                    .outline()
-                    .small()
-                    .rounded(PILL)
-                    .icon(IconName::LayoutGrid)
-                    .label(t("manage.hub.look.open_view"))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.remember(|s| s.look = true, cx);
-                        window.close_dialog(cx);
-                        irori_ui::hooks::open_library_look(window, cx);
-                    })),
-            )
-            .child(
-                Button::new("hub-appearance")
-                    .debug_selector(|| "hub-appearance".into())
-                    .outline()
-                    .small()
-                    .rounded(PILL)
-                    .icon(IconName::Palette)
-                    .label(t("manage.hub.look.appearance"))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.remember(|s| s.look = true, cx);
-                        window.close_dialog(cx);
-                        navigate(Route::Settings("appearance".into()), cx);
-                    })),
-            )
+            .child(self.action_btn(
+                "hub-open-view",
+                Some(IconName::LayoutGrid),
+                t("manage.hub.look.open_view"),
+                |s| s.look = true,
+                irori_ui::hooks::open_library_look,
+                cx,
+            ))
+            .child(self.action_btn(
+                "hub-appearance",
+                Some(IconName::Palette),
+                t("manage.hub.look.appearance"),
+                |s| s.look = true,
+                |_, cx| navigate(Route::Settings("appearance".into()), cx),
+                cx,
+            ))
             .into_any_element();
         self.step(
             "hub-look",
@@ -511,137 +492,107 @@ impl GettingStarted {
 
     fn render_play(&self, done: bool, cx: &mut Context<Self>) -> AnyElement {
         let app = models(cx).settings.read(cx).app.clone();
-        let theme = cx.theme();
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let inset_bg = theme
-            .muted
-            .opacity(if theme.mode.is_dark() { 0.45 } else { 0.60 });
-        let radius = theme.radius;
+        let c = UiColors::of(cx);
         let none_btn = (!done).then(|| {
-            Button::new("hub-play-done")
-                .debug_selector(|| "hub-play-done".into())
-                .outline()
-                .xsmall()
-                .rounded(PILL)
-                .icon(IconName::Check)
-                .label(t("manage.hub.play.none"))
-                .on_click(cx.listener(|this, _, _, cx| this.remember(|s| s.play = true, cx)))
-                .into_any_element()
+            self.done_btn(
+                "hub-play-done",
+                t("manage.hub.play.none"),
+                |s| s.play = true,
+                cx,
+            )
         });
-        let switch_row = |id: &'static str,
-                          label: SharedString,
-                          tip: SharedString,
-                          checked: bool,
-                          set: fn(&mut AppSettings, bool),
-                          cx: &App| {
-            h_flex()
-                .w_full()
-                .px_3()
-                .py_1p5()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(
-                    h_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            div()
-                                .min_w_0()
-                                .text_xs()
-                                .font_medium()
-                                .truncate()
-                                .child(label),
-                        )
-                        .child(info_tip(id, tip, cx)),
-                )
-                .child(Switch::new(id).small().checked(checked).on_change(
-                    move |on: &bool, _, cx| {
-                        let on = *on;
-                        backend_op(cx, move |b| b.settings.update_app(|s| set(s, on)));
-                    },
-                ))
-                .into_any_element()
-        };
-        let mut rows: Vec<AnyElement> = vec![switch_row(
-            "hub-overlay",
-            t("manage.hub.play.overlay"),
-            t("manage.hub.play.overlay_tip"),
-            app.overlay.enabled,
-            |s, on| s.overlay.enabled = on,
-            cx,
-        )];
-        if cfg!(target_os = "linux") {
-            rows.push(switch_row(
+        type PlaySwitchSpec = (
+            bool,
+            &'static str,
+            SharedString,
+            SharedString,
+            bool,
+            fn(&mut AppSettings, bool),
+        );
+        let specs: [PlaySwitchSpec; 4] = [
+            (
+                true,
+                "hub-overlay",
+                t("manage.hub.play.overlay"),
+                t("manage.hub.play.overlay_tip"),
+                app.overlay.enabled,
+                |s, on| s.overlay.enabled = on,
+            ),
+            (
+                cfg!(target_os = "linux"),
                 "hub-replay",
                 t("manage.hub.play.replay"),
                 t("manage.hub.play.replay_tip"),
                 app.game.replay.enabled,
                 |s, on| s.game.replay.enabled = on,
-                cx,
-            ));
-        }
-        rows.push(switch_row(
-            "hub-tray",
-            t("manage.hub.play.tray"),
-            t("manage.hub.play.tray_tip"),
-            app.exit_to_tray,
-            |s, on| s.exit_to_tray = on,
-            cx,
-        ));
-        if self.ludusavi_installed || app.game.ludusavi_auto_backup {
-            rows.push(switch_row(
+            ),
+            (
+                true,
+                "hub-tray",
+                t("manage.hub.play.tray"),
+                t("manage.hub.play.tray_tip"),
+                app.exit_to_tray,
+                |s, on| s.exit_to_tray = on,
+            ),
+            (
+                self.ludusavi_installed || app.game.ludusavi_auto_backup,
                 "hub-backups",
                 t("manage.hub.play.backups"),
                 t("manage.hub.play.backups_tip"),
                 app.game.ludusavi_auto_backup,
                 |s, on| s.game.ludusavi_auto_backup = on,
-                cx,
-            ));
-        }
-        let mut switches = v_flex()
+            ),
+        ];
+        let rows: Vec<AnyElement> = specs
+            .into_iter()
+            .filter(|s| s.0)
+            .map(|(_, id, label, tip, checked, set)| {
+                row_between()
+                    .px_3()
+                    .py_1p5()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .text_xs()
+                                    .font_medium()
+                                    .truncate()
+                                    .child(label),
+                            )
+                            .child(info_tip(id, tip, cx)),
+                    )
+                    .child(Switch::new(id).small().checked(checked).on_change(
+                        move |on: &bool, _, cx| {
+                            let on = *on;
+                            backend_op(cx, move |b| b.settings.update_app(|s| set(s, on)));
+                        },
+                    ))
+                    .into_any_element()
+            })
+            .collect();
+        let switches = div()
             .w_full()
             .overflow_hidden()
-            .rounded(radius)
-            .bg(inset_bg)
+            .rounded(cx.theme().radius)
+            .bg(inset_bg(cx))
             .border_1()
-            .border_color(hairline);
-        for (idx, row) in rows.into_iter().enumerate() {
-            if idx > 0 {
-                switches = switches.child(irori_ui::surface::hairline(cx));
-            }
-            switches = switches.child(row);
-        }
+            .border_color(c.hairline)
+            .child(divided_stack(rows, cx));
         let hud_label = if cfg!(target_os = "macos") {
             t("manage.hub.play.hud_macos")
         } else {
             t("manage.hub.play.hud_linux")
         };
-        let saves_btn = if self.ludusavi_installed {
-            Button::new("hub-saves")
-                .outline()
-                .small()
-                .rounded(PILL)
-                .label(t("manage.hub.play.saves_settings"))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.remember(|s| s.play = true, cx);
-                    window.close_dialog(cx);
-                    navigate(Route::Settings("saves".into()), cx);
-                }))
+        let (saves_icon, saves_label) = if self.ludusavi_installed {
+            (None, t("manage.hub.play.saves_settings"))
         } else {
-            Button::new("hub-saves")
-                .outline()
-                .small()
-                .rounded(PILL)
-                .icon(IconName::HardDrive)
-                .label(t("manage.hub.play.setup_saves"))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.remember(|s| s.play = true, cx);
-                    window.close_dialog(cx);
-                    navigate(Route::Settings("saves".into()), cx);
-                }))
+            (Some(IconName::HardDrive), t("manage.hub.play.setup_saves"))
         };
         let body = v_flex()
             .gap_2p5()
@@ -652,21 +603,23 @@ impl GettingStarted {
                     .gap_2()
                     .flex_wrap()
                     .when(!cfg!(target_os = "windows"), |row| {
-                        row.child(
-                            Button::new("hub-hud")
-                                .outline()
-                                .small()
-                                .rounded(PILL)
-                                .icon(IconName::Gauge)
-                                .label(hud_label)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.remember(|s| s.play = true, cx);
-                                    window.close_dialog(cx);
-                                    navigate(Route::Settings("hud".into()), cx);
-                                })),
-                        )
+                        row.child(self.action_btn(
+                            "hub-hud",
+                            Some(IconName::Gauge),
+                            hud_label,
+                            |s| s.play = true,
+                            |_, cx| navigate(Route::Settings("hud".into()), cx),
+                            cx,
+                        ))
                     })
-                    .child(saves_btn),
+                    .child(self.action_btn(
+                        "hub-saves",
+                        saves_icon,
+                        saves_label,
+                        |s| s.play = true,
+                        |_, cx| navigate(Route::Settings("saves".into()), cx),
+                        cx,
+                    )),
             )
             .into_any_element();
         self.step(
@@ -686,17 +639,17 @@ impl Render for GettingStarted {
         let app = models(cx).settings.read(cx).app.clone();
         let state = self.hub.read(cx).state;
         let (done, total) = progress(has_games, &app, state);
-        let games_done = has_games || state.games;
-        let look = state.look || look_changed(&app.ui);
-        let play = state.play || play_switched(&app);
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let muted = cx.theme().muted_foreground;
+        let c = UiColors::of(cx);
         let max_steps_h = max_steps_height(
             visible_size(window).height,
             cx.theme().spacing_tokens().lg,
             window.rem_size(),
         );
-        let divider = || div().w_full().h(gpui_kit::px(1.)).bg(hairline);
+        let steps = vec![
+            self.render_games(has_games || state.games, cx),
+            self.render_look(state.look || look_changed(&app.ui), cx),
+            self.render_play(state.play || play_switched(&app), cx),
+        ];
         v_flex()
             .gap_3()
             .child(
@@ -707,23 +660,10 @@ impl Render for GettingStarted {
                     .child(div().flex_1().child(
                         Progress::new("hub-progress").value(done as f32 * 100. / total as f32),
                     ))
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .px_2()
-                            .py_0p5()
-                            .rounded_full()
-                            .bg(cx.theme().muted)
-                            .border_1()
-                            .border_color(hairline)
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(muted)
-                            .child(t_args(
-                                "manage.hub.sidebar.progress",
-                                &[("done", &done.to_string()), ("total", &total.to_string())],
-                            )),
-                    ),
+                    .child(Pill::neutral(t_args(
+                        "manage.hub.sidebar.progress",
+                        &[("done", &done.to_string()), ("total", &total.to_string())],
+                    ))),
             )
             .child(
                 // Keep `max_h` outside `overflow_y_scrollbar()`: `Scrollable`
@@ -741,32 +681,21 @@ impl Render for GettingStarted {
                                     .debug_selector(|| "hub-steps".into())
                                     .size_full()
                                     .overflow_y_scrollbar()
-                                    .child(self.render_games(games_done, cx))
-                                    .child(divider())
-                                    .child(self.render_look(look, cx))
-                                    .child(divider())
-                                    .child(self.render_play(play, cx)),
+                                    .child(divided_stack(steps, cx)),
                             ),
                         ),
                     ),
             )
             .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
+                row_between()
                     .gap_2()
                     .pt_3()
                     .border_t_1()
-                    .border_color(hairline)
+                    .border_color(c.hairline)
                     .child(
-                        Button::new("hub-tour")
+                        outline_pill("hub-tour", t("manage.hub.tour"))
                             .debug_selector(|| "hub-tour".into())
-                            .outline()
-                            .small()
-                            .rounded(PILL)
                             .icon(IconName::Compass)
-                            .label(t("manage.hub.tour"))
                             .on_click(|_, window, cx| {
                                 window.close_dialog(cx);
                                 irori_ui::tour::start(window, cx);

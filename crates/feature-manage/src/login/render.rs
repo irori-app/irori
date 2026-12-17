@@ -1,61 +1,25 @@
 //! Dialog rendering for store sign-in flows.
 
-use gpui_kit::{Hsla, InteractiveElement as _, rems};
+use gpui_kit::rems;
+use irori_ui::components::close_modal_button;
 use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
-use irori_ui::surface::{hairline_color, icon_halo};
+use irori_ui::theme::UiColors;
 
 use crate::accounts::store_icon;
+use crate::common::{info_tip, status_banner_card};
 
 use super::*;
 
-/// Hairline translucent semantic callout replacing legacy `Alert::*` boxes.
-fn login_callout(
-    id: &'static str,
-    icon: IconName,
-    tone: Hsla,
-    title: Option<SharedString>,
-    message: SharedString,
+/// One numbered step shared by the browser fallback and Steam API key flows.
+pub(super) fn numbered_step(
+    n: usize,
+    title: SharedString,
+    tip: Option<(&'static str, SharedString)>,
+    body: impl IntoElement,
     cx: &App,
-) -> AnyElement {
-    let theme = cx.theme();
-    let fg = legible(tone, &[theme.popover, theme.secondary], TEXT_CONTRAST, cx);
-    let muted = theme.muted_foreground;
-    let has_title = title.is_some();
-    h_flex()
-        .id(id)
-        .w_full()
-        .items_start()
-        .gap_2p5()
-        .px_3()
-        .py_2()
-        .rounded(theme.radius)
-        .bg(tone.opacity(0.10))
-        .border_1()
-        .border_color(tone.opacity(0.32))
-        .child(icon_halo(icon, tone, rems(1.5), cx))
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_0p5()
-                .when_some(title, |col, t| {
-                    col.child(div().text_xs().font_semibold().text_color(fg).child(t))
-                })
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(if has_title { muted } else { fg })
-                        .child(message),
-                ),
-        )
-        .into_any_element()
-}
-
-/// One numbered step of the browser fallback flow.
-fn step(n: usize, title: SharedString, body: impl IntoElement, cx: &App) -> impl IntoElement {
-    let theme = cx.theme();
-    let primary = theme.primary;
-    let badge_fg = legible(primary, &[theme.popover], TEXT_CONTRAST, cx);
+) -> impl IntoElement {
+    let c = UiColors::of(cx);
+    let badge_fg = legible(c.primary, &[cx.theme().popover], TEXT_CONTRAST, cx);
     h_flex()
         .items_start()
         .gap_3()
@@ -64,9 +28,9 @@ fn step(n: usize, title: SharedString, body: impl IntoElement, cx: &App) -> impl
                 .flex_shrink_0()
                 .size(rems(1.35))
                 .rounded_full()
-                .bg(primary.opacity(0.14))
+                .bg(c.primary.opacity(0.16))
                 .border_1()
-                .border_color(primary.opacity(0.32))
+                .border_color(c.primary.opacity(0.45))
                 .text_xs()
                 .font_bold()
                 .text_color(badge_fg)
@@ -79,8 +43,14 @@ fn step(n: usize, title: SharedString, body: impl IntoElement, cx: &App) -> impl
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_1()
-                .child(div().text_sm().font_semibold().child(title))
+                .gap_1p5()
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_1p5()
+                        .child(div().text_sm().font_semibold().child(title))
+                        .when_some(tip, |row, (id, text)| row.child(info_tip(id, text, cx))),
+                )
                 .child(body),
         )
 }
@@ -93,24 +63,18 @@ fn window_status_card(
     hint: Option<SharedString>,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let hairline = irori_ui::surface::hairline_color(cx);
-    let inset_bg = theme
-        .muted
-        .opacity(if theme.mode.is_dark() { 0.45 } else { 0.60 });
-    let tone = if active { theme.primary } else { theme.warning };
-    let icon_fg = legible(tone, &[theme.popover], ICON_CONTRAST, cx);
-    let muted = theme.muted_foreground;
-
+    let c = UiColors::of(cx);
+    let tone = if active { c.primary } else { c.warning };
+    let icon_fg = legible(tone, &[cx.theme().popover], ICON_CONTRAST, cx);
     h_flex()
         .gap_3()
         .items_center()
         .px_3p5()
         .py_3()
-        .rounded(theme.radius)
-        .bg(inset_bg)
+        .rounded(cx.theme().radius)
+        .bg(c.muted_bg)
         .border_1()
-        .border_color(hairline)
+        .border_color(c.hairline)
         .child(
             div()
                 .size(rems(2.35))
@@ -131,7 +95,7 @@ fn window_status_card(
                 .gap_1()
                 .child(div().text_sm().font_medium().child(status))
                 .when_some(hint, |col, text| {
-                    col.child(div().text_xs().text_color(muted).child(text))
+                    col.child(div().text_xs().text_color(c.muted).child(text))
                 }),
         )
         .when(active, |row| {
@@ -142,14 +106,8 @@ fn window_status_card(
 
 impl Render for LoginDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let info_tone = theme.info;
-        let danger_tone = theme.danger;
-        let hairline = hairline_color(cx);
-        let inset_bg = theme
-            .muted
-            .opacity(if theme.mode.is_dark() { 0.45 } else { 0.60 });
+        let c = UiColors::of(cx);
+        let open = matches!(self.window, SignInWindow::Open { .. });
 
         let body: AnyElement = match &self.flow {
             FlowState::Loading => h_flex()
@@ -157,12 +115,12 @@ impl Render for LoginDialog {
                 .items_center()
                 .px_3p5()
                 .py_3()
-                .rounded(theme.radius)
-                .bg(inset_bg)
+                .rounded(cx.theme().radius)
+                .bg(c.muted_bg)
                 .border_1()
-                .border_color(hairline)
+                .border_color(c.hairline)
                 .text_sm()
-                .text_color(muted)
+                .text_color(c.muted)
                 .child(Spinner::new().small())
                 .child(t("manage.login.preparing"))
                 .into_any_element(),
@@ -174,44 +132,47 @@ impl Render for LoginDialog {
                         h_flex()
                             .gap_2()
                             .text_sm()
-                            .text_color(muted)
+                            .text_color(c.muted)
                             .child(Spinner::new().small())
                             .child(t("manage.login.window.finishing")),
                     )
                 })
                 .into_any_element(),
-            FlowState::Unavailable { title, message } => login_callout(
+            FlowState::Unavailable { title, message } => status_banner_card(
                 "login-unavailable",
                 IconName::CircleX,
-                danger_tone,
+                c.danger,
                 title.clone(),
                 message.clone(),
+                None,
                 cx,
             ),
             FlowState::Microsoft { .. } => {
-                let open = matches!(self.window, SignInWindow::Open { .. });
-                let store = login_name(self.runner);
                 let status = if self.submitting {
                     t("manage.login.window.finishing")
                 } else if open && self.approval.is_some() {
                     t("manage.login.microsoft.approving")
                 } else if open {
-                    t_args("manage.login.window.waiting", &[("store", store)])
+                    t_args(
+                        "manage.login.window.waiting",
+                        &[("store", login_name(self.runner))],
+                    )
                 } else {
                     t("manage.login.window.closed")
                 };
                 window_status_card(self.runner, open || self.submitting, status, None, cx)
             }
             FlowState::Ready { .. } if !matches!(self.window, SignInWindow::None) => {
-                let open = matches!(self.window, SignInWindow::Open { .. });
-                let store = login_name(self.runner);
                 let hint = (open && !self.submitting)
                     .then(|| self.window_hint())
                     .flatten();
                 let status = if self.submitting {
                     t("manage.login.window.finishing")
                 } else if open {
-                    t_args("manage.login.window.waiting", &[("store", store)])
+                    t_args(
+                        "manage.login.window.waiting",
+                        &[("store", login_name(self.runner))],
+                    )
                 } else {
                     t("manage.login.window.closed")
                 };
@@ -224,39 +185,42 @@ impl Render for LoginDialog {
             } => v_flex()
                 .gap_3p5()
                 .when_some(self.fallback.clone(), |this, reason| {
-                    this.child(login_callout(
+                    this.child(status_banner_card(
                         "login-fallback",
                         IconName::Info,
-                        info_tone,
+                        c.info,
                         None,
                         reason,
+                        None,
                         cx,
                     ))
                 })
                 .when(self.adding, |this| {
                     // Unlike the sign-in window, the browser remembers who
                     // last signed in to the store.
-                    this.child(login_callout(
+                    this.child(status_banner_card(
                         "login-another",
                         IconName::Info,
-                        info_tone,
+                        c.info,
                         None,
                         t_args(
                             "manage.login.another_in_browser",
                             &[("store", login_name(self.runner))],
                         ),
+                        None,
                         cx,
                     ))
                 })
-                .child(step(
+                .child(numbered_step(
                     1,
                     t("manage.login.step.sign_in"),
+                    None,
                     v_flex()
                         .gap_2()
                         .child(
                             div()
                                 .text_xs()
-                                .text_color(muted)
+                                .text_color(c.muted)
                                 .child(t("manage.login.step.opened")),
                         )
                         .child(
@@ -283,18 +247,20 @@ impl Render for LoginDialog {
                         ),
                     cx,
                 ))
-                .child(step(
+                .child(numbered_step(
                     2,
                     t("manage.login.step.copy"),
+                    None,
                     div()
                         .text_xs()
-                        .text_color(muted)
+                        .text_color(c.muted)
                         .child(instructions.clone()),
                     cx,
                 ))
-                .child(step(
+                .child(numbered_step(
                     3,
                     t("manage.login.step.paste"),
+                    None,
                     v_flex()
                         .gap_1p5()
                         .child(
@@ -306,7 +272,7 @@ impl Render for LoginDialog {
                                     Some(
                                         Icon::new(IconName::KeyRound)
                                             .xsmall()
-                                            .text_color(muted)
+                                            .text_color(c.muted)
                                             .into_any_element(),
                                     ),
                                     true,
@@ -321,7 +287,7 @@ impl Render for LoginDialog {
                                     .gap_1p5()
                                     .items_center()
                                     .text_xs()
-                                    .text_color(muted)
+                                    .text_color(c.muted)
                                     .child(Icon::new(IconName::ClipboardPaste).xsmall())
                                     .child(
                                         div()
@@ -337,91 +303,77 @@ impl Render for LoginDialog {
         };
 
         let ready = matches!(self.flow, FlowState::Ready { .. });
-        let window_open = matches!(self.window, SignInWindow::Open { .. });
         let ready_in_window = ready && !matches!(self.window, SignInWindow::None);
         let microsoft_flow = matches!(self.flow, FlowState::Microsoft { .. });
         let browser = matches!(self.window, SignInWindow::None)
             && !matches!(self.flow, FlowState::InApp(_) | FlowState::Microsoft { .. });
         let has_input = !self.input.read(cx).value().trim().is_empty();
-        let show_reopen = (ready_in_window || microsoft_flow) && !window_open && !self.submitting;
+        let show_reopen = (ready_in_window || microsoft_flow) && !open && !self.submitting;
+
+        let left = ready_in_window.then(|| {
+            Button::new("use-browser")
+                .small()
+                .ghost()
+                .rounded_full()
+                .icon(IconName::ExternalLink)
+                .label(t("manage.login.use_browser"))
+                .disabled(self.submitting)
+                .on_click(cx.listener(|this, _, window, cx| this.use_browser(window, cx)))
+                .into_any_element()
+        });
+        let mut right = vec![close_modal_button("login-cancel", t("manage.login.cancel"))];
+        if show_reopen {
+            right.push(
+                Button::new("reopen-window")
+                    .small()
+                    .primary()
+                    .rounded_full()
+                    .label(t("manage.login.window.reopen"))
+                    .on_click(cx.listener(|this, _, window, cx| this.open_window(window, cx)))
+                    .into_any_element(),
+            );
+        }
+        if browser {
+            right.push(
+                Button::new("login-submit")
+                    .small()
+                    .primary()
+                    .rounded_full()
+                    .label(t("manage.login.submit"))
+                    .loading(self.submitting)
+                    .disabled(!ready || !has_input || self.submitting)
+                    .on_click(cx.listener(|this, _, window, cx| this.submit_input(window, cx)))
+                    .into_any_element(),
+            );
+        }
 
         v_flex()
             .gap_3p5()
             .w_full()
             .child(body)
             .when_some(self.error.clone(), |this, e| {
-                this.child(login_callout(
+                this.child(status_banner_card(
                     "login-error",
                     IconName::CircleX,
-                    danger_tone,
+                    c.danger,
                     Some(t("manage.login.failed")),
                     e,
+                    None,
                     cx,
                 ))
             })
             .child(
                 h_flex()
                     .w_full()
-                    .flex_wrap()
                     .items_center()
+                    .when(left.is_some(), |r| r.justify_between())
+                    .when(left.is_none(), |r| r.justify_end())
                     .gap_2()
                     .pt_3()
                     .border_t_1()
-                    .border_color(hairline)
-                    .when(ready_in_window, |row| {
-                        row.justify_between().child(
-                            Button::new("use-browser")
-                                .small()
-                                .ghost()
-                                .rounded_full()
-                                .icon(IconName::ExternalLink)
-                                .label(t("manage.login.use_browser"))
-                                .disabled(self.submitting)
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.use_browser(window, cx)),
-                                ),
-                        )
-                    })
-                    .when(!ready_in_window, |row| row.justify_end())
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                Button::new("login-cancel")
-                                    .small()
-                                    .outline()
-                                    .rounded_full()
-                                    .label(t("manage.login.cancel"))
-                                    .on_click(|_, window, cx| window.close_dialog(cx)),
-                            )
-                            .when(show_reopen, |right| {
-                                right.child(
-                                    Button::new("reopen-window")
-                                        .small()
-                                        .primary()
-                                        .rounded_full()
-                                        .label(t("manage.login.window.reopen"))
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.open_window(window, cx)
-                                        })),
-                                )
-                            })
-                            .when(browser, |right| {
-                                right.child(
-                                    Button::new("login-submit")
-                                        .small()
-                                        .primary()
-                                        .rounded_full()
-                                        .label(t("manage.login.submit"))
-                                        .loading(self.submitting)
-                                        .disabled(!ready || !has_input || self.submitting)
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.submit_input(window, cx)
-                                        })),
-                                )
-                            }),
-                    ),
+                    .border_color(c.hairline)
+                    .children(left)
+                    .child(h_flex().gap_2().items_center().children(right)),
             )
     }
 }

@@ -8,38 +8,35 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::skeleton::Skeleton;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ListAlignment, ListState,
-    ParentElement as _, Pixels, StatefulInteractiveElement as _, Styled as _, Window, canvas, div,
-    list, point, px, rems,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    StatefulInteractiveElement as _, Styled as _, Window, div, list, point, px, rems,
 };
 use irori_core::GameId;
 use irori_services::{ArticleContent, FeedArticle, NewsFeedsConfig, PRESET_FEEDS};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
+use irori_ui::theme::UiColors;
 
 use super::gaming_cards::{match_library_game, pick_bento_articles, source_dot_color};
-use super::{NewsSection, notice_strip, now_unix};
-use crate::common::{card_grid_capped, card_grid_columns, tonal_pill_surface};
+use super::widgets::{NewsListState, eid, is_wide, pill_btn, status_dot, width_tracked};
+use super::{NewsSection, notice_strip, now_unix, spawn_blocking_task};
+use crate::common::{
+    card_grid_capped, card_grid_columns, heading_xs, muted_xs, row_between, tonal_pill_surface,
+};
 
-/// Minimum card width (in rem) for the Press grid.
 const MIN_ARTICLE_CARD_REM: f32 = 16.5;
-/// Maximum columns in the Press grid on wide screens.
 const MAX_ARTICLE_COLUMNS: u16 = 4;
-/// Minimum viewport width (in rem) for the side-by-side Bento layout.
 const BENTO_WIDE_REM: f32 = 52.;
-/// Number of articles shown initially in `Press`.
 pub(crate) const GAMING_INITIAL_PAGE: usize = 20;
-/// Number of additional articles loaded each time the user reaches the bottom.
 pub(crate) const GAMING_PAGE_STEP: usize = 12;
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct FilteredArticlesKey {
     articles_ptr: usize,
     articles_len: usize,
@@ -50,17 +47,47 @@ struct FilteredArticlesKey {
 
 #[derive(PartialEq, Eq)]
 struct GamingListKey {
-    articles_ptr: usize,
-    articles_len: usize,
-    first_id: Option<String>,
-    selected_source: Option<String>,
-    query: String,
+    filtered: FilteredArticlesKey,
     cols: usize,
     wide_bento: bool,
     has_bento: bool,
 }
 
-/// UI state for the `Press` (`Gaming news`) sub-view.
+#[derive(Default)]
+struct GamingListCache {
+    load_gen: u64,
+    reader_gen: u64,
+    filtered_key: Option<FilteredArticlesKey>,
+    cached_filtered: Rc<Vec<usize>>,
+    list_state: NewsListState,
+    list_key: Option<GamingListKey>,
+    list_count: usize,
+    list_has_more: bool,
+}
+
+impl GamingListCache {
+    fn sync(&mut self, next_key: GamingListKey, item_count: usize, has_more: bool) {
+        if self.list_key.as_ref() != Some(&next_key) {
+            self.list_key = Some(next_key);
+            self.list_count = item_count;
+            self.list_has_more = has_more;
+            self.list_state.0.reset(item_count);
+        } else if self.list_count != item_count || self.list_has_more != has_more {
+            let old = self.list_count;
+            let splice_start = old.saturating_sub(usize::from(self.list_has_more));
+            self.list_count = item_count;
+            self.list_has_more = has_more;
+            if item_count >= splice_start {
+                self.list_state
+                    .0
+                    .splice(splice_start..old, item_count - splice_start);
+            } else {
+                self.list_state.0.reset(item_count);
+            }
+        }
+    }
+}
+
 pub(crate) struct GamingNewsState {
     pub config: NewsFeedsConfig,
     pub articles: Vec<FeedArticle>,
@@ -77,14 +104,7 @@ pub(crate) struct GamingNewsState {
     pub loaded: bool,
     pub initial_loading: bool,
     pub refreshing: bool,
-    load_gen: u64,
-    reader_gen: u64,
-    filtered_cache_key: Option<FilteredArticlesKey>,
-    cached_filtered: Rc<Vec<usize>>,
-    list_state: ListState,
-    list_key: Option<GamingListKey>,
-    list_count: usize,
-    list_has_more: bool,
+    cache: GamingListCache,
 }
 
 impl Default for GamingNewsState {
@@ -105,77 +125,63 @@ impl Default for GamingNewsState {
             loaded: false,
             initial_loading: false,
             refreshing: false,
-            load_gen: 0,
-            reader_gen: 0,
-            filtered_cache_key: None,
-            cached_filtered: Rc::default(),
-            list_state: ListState::new(0, ListAlignment::Top, px(240.)),
-            list_key: None,
-            list_count: 0,
-            list_has_more: false,
+            cache: GamingListCache::default(),
         }
     }
 }
 
 impl GamingNewsState {
-    fn filtered_indices(&mut self) -> Rc<Vec<usize>> {
-        let ptr = self.articles.as_ptr() as usize;
-        let len = self.articles.len();
-        let first_id = self.articles.first().map(|a| a.id.as_str());
-        let hit = self.filtered_cache_key.as_ref().is_some_and(|k| {
-            k.articles_ptr == ptr
-                && k.articles_len == len
-                && k.first_id.as_deref() == first_id
-                && k.selected_source.as_deref() == self.selected_source.as_deref()
-                && k.query == self.query
-        });
-        if !hit {
-            let indices =
-                filter_articles(&self.articles, self.selected_source.as_deref(), &self.query);
-            self.cached_filtered = Rc::new(indices);
-            self.filtered_cache_key = Some(FilteredArticlesKey {
-                articles_ptr: ptr,
-                articles_len: len,
-                first_id: first_id.map(str::to_owned),
-                selected_source: self.selected_source.clone(),
-                query: self.query.clone(),
-            });
+    fn current_filter_key(&self) -> FilteredArticlesKey {
+        FilteredArticlesKey {
+            articles_ptr: self.articles.as_ptr() as usize,
+            articles_len: self.articles.len(),
+            first_id: self.articles.first().map(|a| a.id.clone()),
+            selected_source: self.selected_source.clone(),
+            query: self.query.clone(),
         }
-        Rc::clone(&self.cached_filtered)
-    }
-    /// Return to the first page of 20 articles and scroll back to the top.
-    pub(crate) fn reset_pagination(&mut self) {
-        self.visible_count = GAMING_INITIAL_PAGE;
-        self.list_key = None;
-        self.list_state.scroll_to_reveal_item(0);
     }
 
-    /// Drop cached articles and reader content when leaving `Press`.
-    pub(crate) fn clear_cached_state(&mut self) {
-        self.load_gen = self.load_gen.wrapping_add(1);
-        self.reader_gen = self.reader_gen.wrapping_add(1);
-        self.articles = Vec::new();
-        self.failed_sources = Vec::new();
-        self.library_matches.clear();
-        self.selected_article = None;
-        self.reader_content = None;
-        self.reader_loading = false;
-        self.heading_offsets.borrow_mut().clear();
-        self.active_heading = None;
-        self.loaded = false;
-        self.initial_loading = false;
-        self.refreshing = false;
+    fn filtered_indices(&mut self) -> Rc<Vec<usize>> {
+        let key = self.current_filter_key();
+        if self.cache.filtered_key.as_ref() != Some(&key) {
+            self.cache.cached_filtered = Rc::new(filter_articles(
+                &self.articles,
+                self.selected_source.as_deref(),
+                &self.query,
+            ));
+            self.cache.filtered_key = Some(key);
+        }
+        Rc::clone(&self.cache.cached_filtered)
+    }
+
+    pub(crate) fn reset_pagination(&mut self) {
         self.visible_count = GAMING_INITIAL_PAGE;
-        self.filtered_cache_key = None;
-        self.cached_filtered = Rc::default();
-        self.list_state.reset(0);
-        self.list_key = None;
-        self.list_count = 0;
-        self.list_has_more = false;
+        self.cache.list_key = None;
+        self.cache.list_state.0.scroll_to_reveal_item(0);
+    }
+
+    pub(crate) fn clear_cached_state(&mut self) {
+        let (config, selected_source, query, load_gen, reader_gen) = (
+            std::mem::take(&mut self.config),
+            self.selected_source.take(),
+            std::mem::take(&mut self.query),
+            self.cache.load_gen.wrapping_add(1),
+            self.cache.reader_gen.wrapping_add(1),
+        );
+        *self = Self {
+            config,
+            selected_source,
+            query,
+            cache: GamingListCache {
+                load_gen,
+                reader_gen,
+                ..Default::default()
+            },
+            ..Self::default()
+        };
     }
 }
 
-/// Compute the next visible article count after loading one more page of 12.
 pub(crate) fn next_page_count(current: usize, total: usize) -> usize {
     if current >= total {
         current
@@ -184,14 +190,11 @@ pub(crate) fn next_page_count(current: usize, total: usize) -> usize {
     }
 }
 
-/// Whether a scroll container (`offset_y <= 0`, `max_offset_y >= 0`) is close
-/// enough to the bottom to trigger loading the next page.
 #[cfg(test)]
 pub(crate) fn should_load_more(offset_y: f32, max_offset_y: f32, threshold_px: f32) -> bool {
     max_offset_y > 0.0 && (max_offset_y + offset_y) <= threshold_px
 }
 
-/// Filter articles by selected source and case-insensitive title/summary search.
 pub(crate) fn filter_articles(
     articles: &[FeedArticle],
     source_id: Option<&str>,
@@ -213,8 +216,6 @@ pub(crate) fn filter_articles(
 }
 
 impl NewsSection {
-    /// Precompute word-boundary library matches whenever articles or the library
-    /// change (never inside `render()`).
     pub(crate) fn rebuild_gaming_library_matches(&mut self, cx: &gpui_kit::App) {
         if self.gaming.articles.is_empty() {
             self.gaming.library_matches.clear();
@@ -225,27 +226,23 @@ impl NewsSection {
             .read(cx)
             .snapshot
             .all_games()
-            .filter_map(|g| {
+            .filter(|g| g.title.trim().chars().count() >= 4)
+            .map(|g| {
                 let title = g.title.trim();
-                if title.chars().count() < 4 {
-                    return None;
-                }
-                Some((g.id(), title.to_owned(), title.to_lowercase()))
+                (g.id(), title.to_owned(), title.to_lowercase())
             })
             .collect();
-        // Match longer titles first ("Path of Exile 2" before "Path of Exile").
         games.sort_by_key(|b| std::cmp::Reverse(b.2.len()));
-
-        let mut matches = HashMap::new();
-        for article in &self.gaming.articles {
-            if let Some(hit) = match_library_game(article, &games) {
-                matches.insert(article.id.clone(), hit);
-            }
-        }
-        self.gaming.library_matches = matches;
+        self.gaming.library_matches = self
+            .gaming
+            .articles
+            .iter()
+            .filter_map(|article| {
+                match_library_game(article, &games).map(|hit| (article.id.clone(), hit))
+            })
+            .collect();
     }
 
-    /// Load cached gaming articles off-thread first, then refresh enabled RSS feeds.
     pub(crate) fn load_gaming_news(
         &mut self,
         force: bool,
@@ -255,12 +252,10 @@ impl NewsSection {
         if force {
             self.gaming.reset_pagination();
         }
-        self.gaming.load_gen = self.gaming.load_gen.wrapping_add(1);
-        let generation = self.gaming.load_gen;
+        self.gaming.cache.load_gen = self.gaming.cache.load_gen.wrapping_add(1);
+        let generation = self.gaming.cache.load_gen;
         self.gaming.refreshing = true;
-        if !self.gaming.loaded {
-            self.gaming.initial_loading = true;
-        }
+        self.gaming.initial_loading |= !self.gaming.loaded;
         cx.notify();
 
         let b_cfg = backend(cx);
@@ -270,49 +265,52 @@ impl NewsSection {
                 .spawn_blocking(move || worker.news_feeds_config())
                 .await
                 .map_err(anyhow::Error::from)?;
-            let cached = b_cfg.cached_gaming_news().await;
-            Ok((cfg, cached))
+            Ok((cfg, b_cfg.cached_gaming_news().await))
         });
-
         let b_refresh = backend(cx);
         let refresh_task =
             irori_ui::run(
                 cx,
                 async move { Ok(b_refresh.refresh_gaming_news(force).await) },
             );
-
         cx.spawn_in(window, async move |this, cx| {
             if let Ok((cfg, cached)) = cfg_task.await {
                 let _ = this.update(cx, |this, cx| {
-                    if this.gaming.load_gen != generation {
-                        return;
+                    if this.gaming.cache.load_gen == generation {
+                        this.gaming.config = cfg;
+                        if !cached.is_empty() {
+                            this.gaming.articles = cached;
+                            this.gaming.loaded = true;
+                            this.rebuild_gaming_library_matches(cx);
+                        }
+                        cx.notify();
                     }
-                    this.gaming.config = cfg;
-                    if !cached.is_empty() {
-                        this.gaming.articles = cached;
-                        this.gaming.loaded = true;
-                        this.rebuild_gaming_library_matches(cx);
-                    }
-                    cx.notify();
                 });
             }
-
             if let Ok(result) = refresh_task.await {
                 let _ = this.update(cx, |this, cx| {
-                    if this.gaming.load_gen != generation {
-                        return;
+                    if this.gaming.cache.load_gen == generation {
+                        this.gaming.refreshing = false;
+                        this.gaming.initial_loading = false;
+                        this.gaming.loaded = true;
+                        this.gaming.articles = result.articles;
+                        this.gaming.failed_sources = result.failed_sources;
+                        this.rebuild_gaming_library_matches(cx);
+                        cx.notify();
                     }
-                    this.gaming.refreshing = false;
-                    this.gaming.initial_loading = false;
-                    this.gaming.loaded = true;
-                    this.gaming.articles = result.articles;
-                    this.gaming.failed_sources = result.failed_sources;
-                    this.rebuild_gaming_library_matches(cx);
-                    cx.notify();
                 });
             }
         })
         .detach();
+    }
+
+    fn clear_gaming_reader_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.news_video
+            .update(cx, |host, cx| host.stop(Some(window), cx));
+        self.gaming.reader_content = None;
+        self.gaming.reader_loading = false;
+        self.gaming.heading_offsets.borrow_mut().clear();
+        self.gaming.active_heading = None;
     }
 
     pub(super) fn open_gaming_article(
@@ -321,15 +319,11 @@ impl NewsSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.news_video
-            .update(cx, |host, cx| host.stop(Some(window), cx));
-        self.gaming.reader_gen = self.gaming.reader_gen.wrapping_add(1);
-        let generation = self.gaming.reader_gen;
+        self.clear_gaming_reader_state(window, cx);
+        self.gaming.cache.reader_gen = self.gaming.cache.reader_gen.wrapping_add(1);
+        let generation = self.gaming.cache.reader_gen;
         self.gaming.selected_article = Some(article.clone());
-        self.gaming.reader_content = None;
         self.gaming.reader_loading = true;
-        self.gaming.heading_offsets.borrow_mut().clear();
-        self.gaming.active_heading = None;
         self.gaming_reader_scroll.set_offset(point(px(0.), px(0.)));
         self.focus_handle.focus(window, cx);
         cx.notify();
@@ -339,27 +333,20 @@ impl NewsSection {
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(content) = task.await {
                 let _ = this.update(cx, |this, cx| {
-                    if this.gaming.reader_gen != generation {
-                        return;
+                    if this.gaming.cache.reader_gen == generation {
+                        this.gaming.reader_loading = false;
+                        this.gaming.reader_content = Some(content);
+                        cx.notify();
                     }
-                    this.gaming.reader_loading = false;
-                    this.gaming.reader_content = Some(content);
-                    cx.notify();
                 });
             }
         })
         .detach();
     }
 
-    /// Close Reader Mode and return to the exact scroll position in the grid.
     pub(crate) fn close_gaming_article(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.news_video
-            .update(cx, |host, cx| host.stop(Some(window), cx));
+        self.clear_gaming_reader_state(window, cx);
         self.gaming.selected_article = None;
-        self.gaming.reader_content = None;
-        self.gaming.reader_loading = false;
-        self.gaming.heading_offsets.borrow_mut().clear();
-        self.gaming.active_heading = None;
         cx.notify();
     }
 
@@ -377,22 +364,26 @@ impl NewsSection {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let filtered = self.gaming.filtered_indices();
-
         if let Some(article) = self.gaming.selected_article.clone() {
+            let at = |i: usize| {
+                filtered
+                    .get(i)
+                    .and_then(|&idx| self.gaming.articles.get(idx))
+                    .cloned()
+            };
             let pos = filtered.iter().position(|&idx| {
                 self.gaming
                     .articles
                     .get(idx)
                     .is_some_and(|a| a.id == article.id)
             });
-            let prev = pos
-                .and_then(|p| p.checked_sub(1))
-                .and_then(|p| filtered.get(p))
-                .and_then(|&idx| self.gaming.articles.get(idx).cloned());
-            let next = pos
-                .and_then(|p| filtered.get(p + 1))
-                .and_then(|&idx| self.gaming.articles.get(idx).cloned());
-            return self.render_gaming_reader(&article, prev, next, window, cx);
+            return self.render_gaming_reader(
+                &article,
+                pos.and_then(|p| p.checked_sub(1)).and_then(&at),
+                pos.and_then(|p| at(p + 1)),
+                window,
+                cx,
+            );
         }
 
         let now_ts = now_unix();
@@ -412,7 +403,7 @@ impl NewsSection {
             let joined = self.gaming.failed_sources.join(", ");
             notice_strip(
                 IconName::CircleAlert,
-                cx.theme().warning,
+                UiColors::of(cx).warning,
                 t_args(
                     "manage.news.gaming.partial_failed",
                     &[("sources", joined.as_str())],
@@ -422,14 +413,14 @@ impl NewsSection {
         });
 
         let body: AnyElement = if self.gaming.initial_loading && self.gaming.articles.is_empty() {
-            let skeletons: Vec<AnyElement> = (0..6)
+            let skels = (0..6)
                 .map(|_| Skeleton::new().h(rems(16.)).w_full().into_any_element())
                 .collect();
             card_grid_capped(
                 &self.grid_width,
                 MIN_ARTICLE_CARD_REM,
                 MAX_ARTICLE_COLUMNS,
-                skeletons,
+                skels,
                 window,
             )
             .into_any_element()
@@ -438,217 +429,154 @@ impl NewsSection {
         } else if filtered.is_empty() {
             self.render_gaming_empty(true, cx)
         } else {
-            let show_bento =
-                self.gaming.selected_source.is_none() && self.gaming.query.trim().is_empty();
-            let bento = if show_bento {
+            let bento = (self.gaming.selected_source.is_none()
+                && self.gaming.query.trim().is_empty())
+            .then(|| {
                 pick_bento_articles(
                     &self.gaming.articles,
                     &filtered,
                     &self.gaming.library_matches,
                     now_ts,
                 )
-            } else {
-                None
-            };
-            let bento_set: Vec<usize> = bento
-                .as_ref()
-                .map(|(lead, side)| {
-                    let mut v = Vec::with_capacity(1 + side.len());
-                    v.push(*lead);
-                    v.extend(side.iter().copied());
-                    v
-                })
-                .unwrap_or_default();
-            let grid_limit = visible_len.saturating_sub(bento_set.len());
+            })
+            .flatten();
+            let bento_len = bento.as_ref().map_or(0, |(_, side)| 1 + side.len());
             let visible_indices: Vec<usize> = filtered
                 .iter()
                 .copied()
-                .filter(|idx| !bento_set.contains(idx))
-                .take(grid_limit)
+                .filter(|idx| {
+                    bento
+                        .as_ref()
+                        .is_none_or(|(l, s)| l != idx && !s.contains(idx))
+                })
+                .take(visible_len.saturating_sub(bento_len))
                 .collect();
-            let shown_total = (bento_set.len() + visible_indices.len()).min(total);
+            let shown_total = (bento_len + visible_indices.len()).min(total);
             let has_more = shown_total < total;
-
             let has_bento = bento.is_some();
             let header_rows = usize::from(has_bento && !visible_indices.is_empty());
-            let grid_rows = visible_indices.len().div_ceil(cols);
-            let content_rows = usize::from(has_bento) + header_rows + grid_rows;
+            let content_rows =
+                usize::from(has_bento) + header_rows + visible_indices.len().div_ceil(cols);
             let item_count = content_rows + usize::from(has_more);
 
-            let measured = self.grid_width.get();
-            let wide_bento = measured <= px(0.) || (measured / window.rem_size()) >= BENTO_WIDE_REM;
-            let next_key = GamingListKey {
-                articles_ptr: self.gaming.articles.as_ptr() as usize,
-                articles_len: self.gaming.articles.len(),
-                first_id: self.gaming.articles.first().map(|a| a.id.clone()),
-                selected_source: self.gaming.selected_source.clone(),
-                query: self.gaming.query.clone(),
-                cols,
-                wide_bento,
-                has_bento,
-            };
-            if self.gaming.list_key.as_ref() != Some(&next_key) {
-                self.gaming.list_key = Some(next_key);
-                self.gaming.list_count = item_count;
-                self.gaming.list_has_more = has_more;
-                self.gaming.list_state.reset(item_count);
-            } else if self.gaming.list_count != item_count || self.gaming.list_has_more != has_more
-            {
-                let old = self.gaming.list_count;
-                let splice_start = old.saturating_sub(usize::from(self.gaming.list_has_more));
-                self.gaming.list_count = item_count;
-                self.gaming.list_has_more = has_more;
-                if item_count >= splice_start {
-                    self.gaming
-                        .list_state
-                        .splice(splice_start..old, item_count - splice_start);
-                } else {
-                    self.gaming.list_state.reset(item_count);
-                }
-            }
+            let wide_bento = is_wide(&self.grid_width, BENTO_WIDE_REM, window);
+            self.gaming.cache.sync(
+                GamingListKey {
+                    filtered: self.gaming.current_filter_key(),
+                    cols,
+                    wide_bento,
+                    has_bento,
+                },
+                item_count,
+                has_more,
+            );
 
-            let width_tracker = self.grid_width.clone();
             let scheduled = Rc::new(Cell::new(false));
             let visible_indices = Rc::new(visible_indices);
-            let bento_clone = bento.clone();
             let weak_view = cx.entity().downgrade();
             let footer_ix = has_more.then_some(content_rows);
 
-            let list_el = list(self.gaming.list_state.clone(), move |row_ix, window, cx| {
-                let Some(view_entity) = weak_view.upgrade() else {
-                    return div().into_any_element();
-                };
-                if has_more && !scheduled.get() && row_ix >= content_rows.saturating_sub(1) {
-                    scheduled.set(true);
-                    let view = view_entity.downgrade();
-                    window.defer(cx, move |_, cx| {
-                        let _ = view.update(cx, |this, cx| {
-                            this.load_more_gaming_news(total, cx);
-                        });
-                    });
-                }
-                if has_bento && row_ix == 0 {
-                    let Some((lead_idx, side_indices)) = &bento_clone else {
+            let list_el = list(
+                self.gaming.cache.list_state.0.clone(),
+                move |row_ix, window, cx| {
+                    let Some(view) = weak_view.upgrade() else {
                         return div().into_any_element();
                     };
-                    return view_entity.update(cx, |this, cx| {
-                        let Some(lead) = this.gaming.articles.get(*lead_idx).cloned() else {
-                            return div().into_any_element();
-                        };
-                        let side: Vec<FeedArticle> = side_indices
+                    if has_more && !scheduled.get() && row_ix >= content_rows.saturating_sub(1) {
+                        scheduled.set(true);
+                        let wv = view.downgrade();
+                        window.defer(cx, move |_, cx| {
+                            let _ = wv.update(cx, |this, cx| this.load_more_gaming_news(total, cx));
+                        });
+                    }
+                    if let Some((lead_idx, side_indices)) = bento.as_ref().filter(|_| row_ix == 0) {
+                        return view.update(cx, |this, cx| {
+                            let Some(lead) = this.gaming.articles.get(*lead_idx).cloned() else {
+                                return div().into_any_element();
+                            };
+                            let side: Vec<FeedArticle> = side_indices
+                                .iter()
+                                .filter_map(|&idx| this.gaming.articles.get(idx).cloned())
+                                .collect();
+                            div()
+                                .debug_selector(|| "gaming-press-bento".into())
+                                .w_full()
+                                .pb_4()
+                                .pr_1()
+                                .child(
+                                    this.render_press_bento(&lead, &side, now_ts, wide_bento, cx),
+                                )
+                                .into_any_element()
+                        });
+                    }
+                    if header_rows == 1 && row_ix == 1 {
+                        return heading_xs(t("manage.news.gaming.latest_stories"), cx)
+                            .text_color(UiColors::of(cx).fg)
+                            .debug_selector(|| "gaming-latest-stories-heading".into())
+                            .w_full()
+                            .pb_2p5()
+                            .pr_1()
+                            .into_any_element();
+                    }
+                    if footer_ix == Some(row_ix) {
+                        let (shown_s, total_s) = (shown_total.to_string(), total.to_string());
+                        let more_btn = pill_btn(
+                            "gaming-load-more",
+                            IconName::ChevronDown,
+                            t("manage.news.gaming.load_more"),
+                            false,
+                        )
+                        .on_click(move |_, _, cx| {
+                            view.update(cx, |this, cx| this.load_more_gaming_news(total, cx));
+                        });
+                        let count_lbl = t_args(
+                            "manage.news.gaming.showing_count",
+                            &[("shown", shown_s.as_str()), ("total", total_s.as_str())],
+                        );
+                        return h_flex()
+                            .w_full()
+                            .justify_center()
+                            .items_center()
+                            .gap_3()
+                            .py_3()
+                            .child(muted_xs(count_lbl, cx).truncate())
+                            .child(more_btn)
+                            .into_any_element();
+                    }
+                    let grid_ix = row_ix - usize::from(has_bento) - header_rows;
+                    let start = grid_ix * cols;
+                    let end = (start + cols).min(visible_indices.len());
+                    let Some(slice) = visible_indices.get(start..end).filter(|s| !s.is_empty())
+                    else {
+                        return div().into_any_element();
+                    };
+                    let cards: Vec<AnyElement> = view.update(cx, |this, cx| {
+                        slice
                             .iter()
                             .filter_map(|&idx| this.gaming.articles.get(idx).cloned())
-                            .collect();
-                        div()
-                            .debug_selector(|| "gaming-press-bento".into())
-                            .w_full()
-                            .pb_4()
-                            .pr_1()
-                            .child(this.render_press_bento(&lead, &side, now_ts, wide_bento, cx))
-                            .into_any_element()
+                            .map(|article| this.render_article_card(&article, now_ts, cx))
+                            .collect()
                     });
-                }
-                if header_rows == 1 && row_ix == 1 {
-                    return div()
-                        .debug_selector(|| "gaming-latest-stories-heading".into())
+                    div()
+                        .when(grid_ix == 0, |d| {
+                            d.debug_selector(|| "gaming-first-grid-row".into())
+                        })
                         .w_full()
-                        .pb_2p5()
+                        .pb_3()
                         .pr_1()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(cx.theme().foreground)
-                        .child(t("manage.news.gaming.latest_stories"))
-                        .into_any_element();
-                }
-                if footer_ix == Some(row_ix) {
-                    let muted = cx.theme().muted_foreground;
-                    let shown_str = shown_total.to_string();
-                    let total_str = total.to_string();
-                    let view_for_more = view_entity.clone();
-                    return h_flex()
-                        .w_full()
-                        .justify_center()
-                        .items_center()
+                        .grid()
+                        .grid_cols(cols as u16)
                         .gap_3()
-                        .py_3()
-                        .child(div().text_xs().text_color(muted).child(t_args(
-                            "manage.news.gaming.showing_count",
-                            &[("shown", shown_str.as_str()), ("total", total_str.as_str())],
-                        )))
-                        .child(
-                            Button::new("gaming-load-more")
-                                .small()
-                                .outline()
-                                .rounded_full()
-                                .icon(IconName::ChevronDown)
-                                .label(t("manage.news.gaming.load_more"))
-                                .on_click(move |_, _, cx| {
-                                    view_for_more.update(cx, |this, cx| {
-                                        this.load_more_gaming_news(total, cx);
-                                    });
-                                }),
-                        )
-                        .into_any_element();
-                }
-                let grid_ix = row_ix - usize::from(has_bento) - header_rows;
-                let start = grid_ix * cols;
-                let end = (start + cols).min(visible_indices.len());
-                if start >= end {
-                    return div().into_any_element();
-                }
-                let cards: Vec<AnyElement> = view_entity.update(cx, |this, cx| {
-                    visible_indices[start..end]
-                        .iter()
-                        .filter_map(|&idx| this.gaming.articles.get(idx).cloned())
-                        .map(|article| this.render_article_card(&article, now_ts, cx))
-                        .collect()
-                });
-                div()
-                    .when(grid_ix == 0, |d| {
-                        d.debug_selector(|| "gaming-first-grid-row".into())
-                    })
-                    .w_full()
-                    .pb_3()
-                    .pr_1()
-                    .grid()
-                    .grid_cols(cols as u16)
-                    .gap_3()
-                    .children(cards)
-                    .into_any_element()
-            })
+                        .children(cards)
+                        .into_any_element()
+                },
+            )
             .size_full();
 
-            return v_flex()
-                .size_full()
-                .min_h_0()
-                .gap_3()
-                .child(div().flex_shrink_0().w_full().child(toolbar))
-                .children(partial_notice)
-                .child(
-                    div()
-                        .debug_selector(|| "gaming-list-viewport".into())
-                        .relative()
-                        .flex_1()
-                        .min_h_0()
-                        .w_full()
-                        .child(
-                            canvas(
-                                move |bounds, window, _| {
-                                    if width_tracker.replace(bounds.size.width) != bounds.size.width
-                                    {
-                                        window.refresh();
-                                    }
-                                },
-                                |_, _, _, _| {},
-                            )
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .size_full(),
-                        )
-                        .child(list_el),
-                )
-                .into_any_element();
+            width_tracked(self.grid_width.clone(), list_el)
+                .debug_selector(|| "gaming-list-viewport".into())
+                .h_full()
+                .into_any_element()
         };
 
         v_flex()
@@ -662,23 +590,22 @@ impl NewsSection {
     }
 
     fn render_gaming_toolbar(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let primary = cx.theme().primary;
-        let mut sources: Vec<(Option<String>, gpui_kit::SharedString)> =
-            vec![(None, t("manage.news.filter.all"))];
-        for preset in PRESET_FEEDS {
-            if !self
-                .gaming
-                .config
-                .disabled_presets
-                .iter()
-                .any(|d| d == preset.id)
-            {
-                sources.push((Some(preset.id.to_string()), preset.name.into()));
-            }
-        }
-        for custom in &self.gaming.config.custom_feeds {
-            sources.push((Some(custom.id.clone()), custom.name.clone().into()));
-        }
+        let primary = UiColors::of(cx).primary;
+        let disabled = &self.gaming.config.disabled_presets;
+        let sources = std::iter::once((None, t("manage.news.filter.all")))
+            .chain(
+                PRESET_FEEDS
+                    .iter()
+                    .filter(|p| !disabled.iter().any(|d| d == p.id))
+                    .map(|p| (Some(p.id.to_string()), p.name.into())),
+            )
+            .chain(
+                self.gaming
+                    .config
+                    .custom_feeds
+                    .iter()
+                    .map(|c| (Some(c.id.clone()), c.name.clone().into())),
+            );
 
         let pills = h_flex()
             .id("gaming-source-strip")
@@ -688,52 +615,41 @@ impl NewsSection {
             .overflow_x_scrollbar()
             .items_center()
             .gap_1p5()
-            .children(
-                sources
-                    .into_iter()
-                    .enumerate()
-                    .map(|(ix, (target, label))| {
-                        let active = self.gaming.selected_source.as_deref() == target.as_deref();
-                        let dot_color = target.as_deref().map(source_dot_color);
-                        tonal_pill_surface(
-                            ElementId::Name(format!("gaming-source-pill-{ix}").into()),
-                            active,
-                            primary,
-                            cx,
-                        )
-                        .flex_shrink_0()
-                        .when_some(dot_color, |pill, color| {
-                            pill.child(
-                                div()
-                                    .w(px(7.))
-                                    .h(px(7.))
-                                    .flex_shrink_0()
-                                    .rounded_full()
-                                    .bg(color),
-                            )
-                        })
-                        .child(label)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.gaming.selected_source != target {
-                                this.gaming.selected_source = target.clone();
-                                this.gaming.reset_pagination();
-                                cx.notify();
-                            }
-                        }))
-                    }),
-            );
+            .children(sources.enumerate().map(|(ix, (target, label))| {
+                let active = self.gaming.selected_source.as_deref() == target.as_deref();
+                let dot_color = target.as_deref().map(source_dot_color);
+                tonal_pill_surface(eid(format!("gaming-source-pill-{ix}")), active, primary, cx)
+                    .flex_shrink_0()
+                    .when_some(dot_color, |pill, color| pill.child(status_dot(7., color)))
+                    .child(label)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.gaming.selected_source != target {
+                            this.gaming.selected_source = target.clone();
+                            this.gaming.reset_pagination();
+                            cx.notify();
+                        }
+                    }))
+            }));
 
-        h_flex()
+        row_between()
             .debug_selector(|| "news-gaming-toolbar".into())
-            .w_full()
-            .items_center()
-            .justify_between()
             .gap_2()
             .child(pills)
             .when(self.embedded, |row| {
                 row.child(self.render_trailing_controls(window, cx))
             })
             .into_any_element()
+    }
+
+    pub(super) fn update_gaming_config(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut NewsFeedsConfig),
+    ) {
+        let mut next = self.gaming.config.clone();
+        f(&mut next);
+        self.save_config_and_reload(next, window, cx);
     }
 
     pub(super) fn save_config_and_reload(
@@ -744,15 +660,9 @@ impl NewsSection {
     ) {
         self.gaming.config = cfg.clone();
         self.gaming.reset_pagination();
-        let b = backend(cx);
-        let worker = b.clone();
-        let task = irori_ui::run(cx, async move {
-            b.spawn_blocking(move || worker.save_news_feeds_config(cfg))
-                .await
-                .map_err(anyhow::Error::from)?
-        });
+        let task = spawn_blocking_task(cx, move |b| b.save_news_feeds_config(cfg));
         cx.spawn_in(window, async move |this, cx| {
-            if task.await.is_ok() {
+            if let Ok(Ok(())) = task.await {
                 let _ = this.update_in(cx, |this, window, cx| {
                     this.load_gaming_news(false, window, cx);
                 });

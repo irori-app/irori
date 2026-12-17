@@ -25,7 +25,8 @@ use irori_ui::backend;
 use irori_ui::hooks::SteamCollectionsImportSummary;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{ICON_CONTRAST, danger_menu_item, legible};
-use irori_ui::surface::{hairline_color, icon_halo};
+use irori_ui::surface::icon_halo;
+use irori_ui::theme::UiColors;
 use irori_ui::toast::Toast;
 
 use crate::common::{info_tip, notify_error, notify_success};
@@ -116,6 +117,27 @@ pub fn steam_collections_available(cx: &App) -> bool {
     steam_collections_info(cx).is_some_and(|info| info.steam_found || info.signed_in)
 }
 
+pub(crate) fn fav_col_counts(
+    favourites: usize,
+    collections: usize,
+) -> (SharedString, SharedString) {
+    let fav = match favourites {
+        1 => t("manage.steam_collections.fav_one"),
+        n => t_args(
+            "manage.steam_collections.fav_other",
+            &[("count", &n.to_string())],
+        ),
+    };
+    let col = match collections {
+        1 => t("manage.steam_collections.col_one"),
+        n => t_args(
+            "manage.steam_collections.col_other",
+            &[("count", &n.to_string())],
+        ),
+    };
+    (fav, col)
+}
+
 /// Status line for the Stores > Steam "Favourites & collections" card.
 pub(crate) fn collections_summary_text(info: &SteamCollectionsInfo) -> SharedString {
     if !info.steam_found {
@@ -131,20 +153,7 @@ pub(crate) fn collections_summary_text(info: &SteamCollectionsInfo) -> SharedStr
     if info.favourites == 0 && info.collections == 0 {
         return t("manage.steam_collections.none_found");
     }
-    let fav = match info.favourites {
-        1 => t("manage.steam_collections.fav_one"),
-        n => t_args(
-            "manage.steam_collections.fav_other",
-            &[("count", &n.to_string())],
-        ),
-    };
-    let col = match info.collections {
-        1 => t("manage.steam_collections.col_one"),
-        n => t_args(
-            "manage.steam_collections.col_other",
-            &[("count", &n.to_string())],
-        ),
-    };
+    let (fav, col) = fav_col_counts(info.favourites, info.collections);
     t_args(
         "manage.steam_collections.detected",
         &[("favourites", fav.as_ref()), ("collections", col.as_ref())],
@@ -161,20 +170,7 @@ pub(crate) fn import_result_text(s: &SteamCollectionsImportSummary) -> (bool, Sh
     if s.favourites_added == 0 && collections_changed == 0 {
         return (false, t("manage.steam_collections.import_up_to_date"));
     }
-    let fav = match s.favourites_added {
-        1 => t("manage.steam_collections.fav_one"),
-        n => t_args(
-            "manage.steam_collections.fav_other",
-            &[("count", &n.to_string())],
-        ),
-    };
-    let col = match collections_changed {
-        1 => t("manage.steam_collections.col_one"),
-        n => t_args(
-            "manage.steam_collections.col_other",
-            &[("count", &n.to_string())],
-        ),
-    };
+    let (fav, col) = fav_col_counts(s.favourites_added, collections_changed);
     let mut text = t_args(
         "manage.steam_collections.import_done",
         &[("favourites", fav.as_ref()), ("collections", col.as_ref())],
@@ -490,12 +486,7 @@ pub(crate) fn status_text(state: &ClientLibraryState, now: u64) -> SharedString 
 /// The part of Steam's account card about reading the client, shown while
 /// no Steam account is signed in to Irori.
 pub(crate) fn render_section(state: &ClientLibraryState, reading: bool, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let muted = theme.muted_foreground;
-    let info_color = theme.info;
-    let border = hairline_color(cx);
-    let radius = theme.radius;
-    let background = theme.background;
+    let c = UiColors::of(cx);
     let now = irori_core::util::unix_now();
     let on = state.mode != ClientLibraryMode::Off;
     let has_read = state.read_at.is_some();
@@ -586,10 +577,10 @@ pub(crate) fn render_section(state: &ClientLibraryState, reading: bool, cx: &App
         .gap_3()
         .px_3p5()
         .py_3()
-        .rounded(radius)
-        .bg(background)
+        .rounded(cx.theme().radius)
+        .bg(c.bg)
         .border_1()
-        .border_color(border)
+        .border_color(c.hairline)
         .child(
             h_flex()
                 .flex_1()
@@ -598,7 +589,7 @@ pub(crate) fn render_section(state: &ClientLibraryState, reading: bool, cx: &App
                 .gap_3()
                 .child(icon_halo(
                     IconName::LibraryBig,
-                    if on || has_read { info_color } else { muted },
+                    if on || has_read { c.info } else { c.muted },
                     rems(2.0),
                     cx,
                 ))
@@ -623,7 +614,7 @@ pub(crate) fn render_section(state: &ClientLibraryState, reading: bool, cx: &App
                         .child(
                             div()
                                 .text_xs()
-                                .text_color(muted)
+                                .text_color(c.muted)
                                 .child(status_text(state, now)),
                         ),
                 ),

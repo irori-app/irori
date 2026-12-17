@@ -21,15 +21,35 @@ use gpui_kit::{
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, rems,
 };
 use irori_core::Runner;
-use irori_ui::components::{BrandMark, StoreLogo};
+use irori_ui::components::{BrandMark, SectionCard, StoreLogo};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::theme::UiColors;
 use irori_ui::{Route, models, navigate};
 
-use super::launchers::{self, ImportOutcome, Imports, Launcher, import_status};
+use super::launchers::{self, Imports, Launcher, import_status};
+use super::outline_pill;
 use crate::accounts::{StoreCard, set_store_enabled, store_cards, store_icon};
 use crate::common::{PILL, backend_op};
 use crate::login::open_login_dialog;
 
+fn found_icon_box(icon: impl Into<Icon>, cx: &App) -> gpui_kit::Div {
+    let c = UiColors::of(cx);
+    h_flex()
+        .w_8()
+        .h_8()
+        .rounded(cx.theme().radius)
+        .bg(c.bg)
+        .border_1()
+        .border_color(c.hairline)
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .child(icon.into().small().text_color(c.muted))
+}
+
+fn primary_pill(id: &'static str, label: SharedString) -> Button {
+    Button::new(id).small().primary().rounded(PILL).label(label)
+}
 /// What Steam needs, as the empty library tells it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SteamRow {
@@ -142,24 +162,7 @@ impl FoundSourcesView {
     }
 
     fn run_import(&mut self, launcher: Launcher, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(task) = self.launchers.start(launcher, cx) else {
-            return;
-        };
-        cx.notify();
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                if let Ok(outcome) = &result {
-                    irori_ui::models::refresh_library(false, cx);
-                    if let ImportOutcome::Launcher(summary) = outcome {
-                        irori_ui::lutris_summary::open_lutris_summary(summary.clone(), window, cx);
-                    }
-                }
-                this.launchers.finish(launcher, result);
-                cx.notify();
-            });
-        })
-        .detach();
+        launchers::spawn_import(|v| &mut v.launchers, launcher, self, window, cx);
     }
 
     fn row(
@@ -171,8 +174,7 @@ impl FoundSourcesView {
         action: Option<AnyElement>,
         cx: &App,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
+        let muted = UiColors::of(cx).muted;
         h_flex()
             .id(id)
             .w_full()
@@ -180,20 +182,7 @@ impl FoundSourcesView {
             .py_3p5()
             .gap_3()
             .items_center()
-            .child(
-                div()
-                    .w_8()
-                    .h_8()
-                    .rounded(theme.radius)
-                    .bg(theme.background)
-                    .border_1()
-                    .border_color(irori_ui::surface::hairline_color(cx))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .flex_shrink_0()
-                    .child(icon.into().small().text_color(muted)),
-            )
+            .child(found_icon_box(icon, cx))
             .child(
                 v_flex()
                     .flex_1()
@@ -205,6 +194,45 @@ impl FoundSourcesView {
                     }),
             )
             .when_some(action, |d, a| d.child(div().flex_shrink_0().child(a)))
+            .into_any_element()
+    }
+
+    fn chip_section(
+        &self,
+        id: &'static str,
+        icon: IconName,
+        title: SharedString,
+        subtitle: Option<SharedString>,
+        buttons: Vec<AnyElement>,
+        cx: &App,
+    ) -> AnyElement {
+        let muted = UiColors::of(cx).muted;
+        v_flex()
+            .id(id)
+            .w_full()
+            .px_4()
+            .py_3p5()
+            .gap_2p5()
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_3()
+                    .child(found_icon_box(icon, cx))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().text_sm().font_semibold().child(title))
+                            .when_some(subtitle, |col, text| {
+                                col.child(div().text_xs().text_color(muted).child(text))
+                            }),
+                    ),
+            )
+            .child(
+                div()
+                    .pl(rems(2.75))
+                    .child(h_flex().gap_1p5().flex_wrap().children(buttons)),
+            )
             .into_any_element()
     }
 
@@ -235,12 +263,8 @@ impl FoundSourcesView {
             SteamRow::Disconnected => (
                 Some(t("manage.found.steam.disconnected")),
                 Some(
-                    Button::new("found-steam-connect")
+                    primary_pill("found-steam-connect", t("manage.accounts.connect"))
                         .debug_selector(|| "found-steam-connect".into())
-                        .small()
-                        .primary()
-                        .rounded(PILL)
-                        .label(t("manage.accounts.connect"))
                         .on_click(|_, window, cx| crate::open_steam_library_dialog(window, cx))
                         .into_any_element(),
                 ),
@@ -254,20 +278,12 @@ impl FoundSourcesView {
                 Some(t("manage.found.steam.local")),
                 Some(
                     if client {
-                        Button::new("found-steam-client")
-                            .small()
-                            .outline()
-                            .rounded(PILL)
-                            .label(t("manage.found.steam.read_client"))
+                        outline_pill("found-steam-client", t("manage.found.steam.read_client"))
                             .on_click(|_, window, cx| crate::open_steam_library_dialog(window, cx))
                     } else {
-                        Button::new("found-steam-sign-in")
+                        primary_pill("found-steam-sign-in", t("manage.accounts.connect"))
                             .debug_selector(|| "found-steam-sign-in".into())
-                            .small()
-                            .primary()
-                            .rounded(PILL)
                             .icon(IconName::LogIn)
-                            .label(t("manage.accounts.connect"))
                             .disabled(!online)
                             .on_click(|_, window, cx| open_login_dialog(Runner::Steam, window, cx))
                     }
@@ -314,18 +330,10 @@ impl FoundSourcesView {
             )),
         }
         let action = if looked.rom_systems > 0 {
-            Button::new("found-roms")
-                .small()
-                .primary()
-                .rounded(PILL)
-                .label(t("manage.rom_sources.review"))
+            primary_pill("found-roms", t("manage.rom_sources.review"))
                 .on_click(|_, window, cx| crate::emulators::open_rom_sources_dialog(window, cx))
         } else {
-            Button::new("found-emulation-setup")
-                .small()
-                .outline()
-                .rounded(PILL)
-                .label(t("manage.found.emulation.set_up"))
+            outline_pill("found-emulation-setup", t("manage.found.emulation.set_up"))
                 .on_click(|_, window, cx| crate::open_emulation_setup(window, cx))
         };
         self.row(
@@ -351,137 +359,68 @@ impl FoundSourcesView {
             return None;
         }
         let online = models(cx).accounts.read(cx).online;
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let buttons = h_flex()
-            .gap_1p5()
-            .flex_wrap()
-            .children(stores.into_iter().map(|(runner, disabled)| {
-                let btn = Button::new(SharedString::from(format!("found-login-{}", runner.id())))
-                    .small()
-                    .outline()
-                    .rounded(PILL)
-                    .icon(store_icon(runner))
-                    .label(runner.store_name())
-                    .disabled(!online)
-                    .on_click(move |_, window, cx| {
-                        if disabled {
-                            backend_op(cx, move |b| {
-                                b.settings
-                                    .update_app(|s| set_store_enabled(s, runner, true));
-                            });
-                        }
-                        open_login_dialog(runner, window, cx);
-                    });
+        let buttons: Vec<AnyElement> = stores
+            .into_iter()
+            .map(|(runner, disabled)| {
+                let btn = outline_pill(
+                    SharedString::from(format!("found-login-{}", runner.id())),
+                    runner.store_name().into(),
+                )
+                .icon(store_icon(runner))
+                .disabled(!online)
+                .on_click(move |_, window, cx| {
+                    if disabled {
+                        backend_op(cx, move |b| {
+                            b.settings
+                                .update_app(|s| set_store_enabled(s, runner, true));
+                        });
+                    }
+                    open_login_dialog(runner, window, cx);
+                });
                 if disabled {
                     div().opacity(0.75).child(btn).into_any_element()
                 } else {
                     btn.into_any_element()
                 }
-            }));
-        Some(
-            v_flex()
-                .id("found-stores")
-                .w_full()
-                .px_4()
-                .py_3p5()
-                .gap_2p5()
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_3()
-                        .child(
-                            div()
-                                .w_8()
-                                .h_8()
-                                .rounded(theme.radius)
-                                .bg(theme.background)
-                                .border_1()
-                                .border_color(irori_ui::surface::hairline_color(cx))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .flex_shrink_0()
-                                .child(Icon::new(IconName::Store).small().text_color(muted)),
-                        )
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .font_semibold()
-                                        .child(t("manage.found.stores.title")),
-                                )
-                                .when(!online, |col| {
-                                    col.child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(muted)
-                                            .child(t("manage.onboarding.stores.offline")),
-                                    )
-                                }),
-                        ),
-                )
-                .child(div().pl(rems(2.75)).child(buttons))
-                .into_any_element(),
-        )
+            })
+            .collect();
+        Some(self.chip_section(
+            "found-stores",
+            IconName::Store,
+            t("manage.found.stores.title"),
+            (!online).then(|| t("manage.onboarding.stores.offline")),
+            buttons,
+            cx,
+        ))
     }
 
     fn render_pc_launchers(&self, cx: &App) -> AnyElement {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let buttons = h_flex().gap_1p5().flex_wrap().children(
-            irori_launchers::LauncherKind::ALL.into_iter().map(|kind| {
+        let buttons: Vec<AnyElement> = irori_launchers::LauncherKind::ALL
+            .into_iter()
+            .map(|kind| {
                 let icon = StoreLogo::of_launcher(kind.id())
                     .map(StoreLogo::icon)
                     .unwrap_or_else(|| Icon::new(IconName::Rocket));
-                Button::new(SharedString::from(format!("found-launcher-{}", kind.id())))
-                    .small()
-                    .outline()
-                    .rounded(PILL)
-                    .icon(icon)
-                    .label(kind.display_name())
-                    .on_click(move |_, _, cx| {
-                        crate::stores::request_store_launcher(kind, cx);
-                        navigate(Route::Stores, cx);
-                    })
-            }),
-        );
-        v_flex()
-            .id("found-pc-launchers")
-            .w_full()
-            .px_4()
-            .py_3p5()
-            .gap_2p5()
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_3()
-                    .child(
-                        div()
-                            .w_8()
-                            .h_8()
-                            .rounded(theme.radius)
-                            .bg(theme.background)
-                            .border_1()
-                            .border_color(irori_ui::surface::hairline_color(cx))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .flex_shrink_0()
-                            .child(Icon::new(IconName::Monitor).small().text_color(muted)),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_semibold()
-                            .child(t("manage.accounts.section.wine_launchers")),
-                    ),
-            )
-            .child(div().pl(rems(2.75)).child(buttons))
-            .into_any_element()
+                outline_pill(
+                    SharedString::from(format!("found-launcher-{}", kind.id())),
+                    kind.display_name().into(),
+                )
+                .icon(icon)
+                .on_click(move |_, _, cx| {
+                    crate::stores::request_store_launcher(kind, cx);
+                    navigate(Route::Stores, cx);
+                })
+                .into_any_element()
+            })
+            .collect();
+        self.chip_section(
+            "found-pc-launchers",
+            IconName::Monitor,
+            t("manage.accounts.section.wine_launchers"),
+            None,
+            buttons,
+            cx,
+        )
     }
 
     fn render_launchers(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -524,25 +463,7 @@ impl Render for FoundSourcesView {
         rows.push(self.render_emulation(cx));
         rows.extend(self.render_launchers(cx));
 
-        let theme = cx.theme();
-        let radius_lg = theme.radius_lg;
-        let secondary = theme.secondary;
-        let hairline = irori_ui::surface::hairline_color(cx);
-
-        let mut list = v_flex()
-            .w_full()
-            .overflow_hidden()
-            .rounded(radius_lg)
-            .border_1()
-            .border_color(hairline)
-            .bg(secondary);
-        for (idx, row) in rows.into_iter().enumerate() {
-            if idx > 0 {
-                list = list.child(irori_ui::surface::hairline(cx));
-            }
-            list = list.child(row);
-        }
-
+        let c = UiColors::of(cx);
         let signed_in = models(cx).accounts.read(cx).any_logged_in();
         v_flex()
             .w_full()
@@ -554,14 +475,13 @@ impl Render for FoundSourcesView {
                     .items_center()
                     .gap_3()
                     .child(
-                        div()
+                        h_flex()
                             .w(rems(3.5))
                             .h(rems(3.5))
                             .rounded_full()
-                            .bg(theme.secondary)
+                            .bg(c.secondary)
                             .border_1()
-                            .border_color(hairline)
-                            .flex()
+                            .border_color(c.hairline)
                             .items_center()
                             .justify_center()
                             .child(BrandMark::new(rems(2.35))),
@@ -575,7 +495,7 @@ impl Render for FoundSourcesView {
                         )
                     }),
             )
-            .child(list)
+            .child(SectionCard::new().first(true).rows(rows))
     }
 }
 

@@ -9,11 +9,8 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex, v_virtual_list,
-};
+use gpui_kit::component::menu::DropdownMenu as _;
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex, v_virtual_list};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
@@ -21,17 +18,17 @@ use gpui_kit::{
 };
 use irori_services::prefixes::PrefixEntry;
 use irori_ui::Route;
-use irori_ui::components::EmptyState;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::{hairline_color, hover_wash};
+use irori_ui::surface::hover_wash;
+use irori_ui::theme::UiColors;
 
 use super::WineManagerView;
 use super::installed::shorten_home;
 use super::ui::{
-    PillTone, circle_halo, danger_ghost_button, eid, muted_color, muted_xs, pill, seg_button,
-    seg_group, wine_capsule_input,
+    PillTone, add_game_menu_items, circle_halo, danger_ghost_button, eid, empty_state_box,
+    loading_row, muted_xs, no_match_row, pill, pill_btn, search_input, seg_button, seg_group,
 };
-use crate::common::{info_tip, plain_tooltip};
+use crate::common::{info_tip, plain_tooltip, row_between, title_sm};
 
 /// Height of one row in rem: name + status pills, path, and optional single-line game chips.
 const ROW_REMS: f32 = 5.75;
@@ -190,12 +187,7 @@ impl WineManagerView {
         let Some(PrefixState::Loaded { list, visible, .. }) = &self.prefixes else {
             return Vec::new();
         };
-        let measured = self.viewport_size.get().width;
-        let width = if measured > px(0.) {
-            measured
-        } else {
-            irori_ui::style::visible_size(window).width
-        };
+        let width = self.viewport_dims(window).width;
         let max_chips = if width > px(0.) && width / window.rem_size() < PREFIX_NARROW_WIDTH_REM {
             MAX_INLINE_GAME_CHIPS_NARROW
         } else {
@@ -216,20 +208,14 @@ impl WineManagerView {
         max_chips: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (primary, mono, hairline, hover) = (
-            cx.theme().primary,
-            cx.theme().mono_font_family.clone(),
-            hairline_color(cx),
-            hover_wash(cx),
-        );
+        let c = UiColors::of(cx);
+        let (mono, hover) = (cx.theme().mono_font_family.clone(), hover_wash(cx));
         let unused = entry.unused();
-        let path = entry.path.clone();
-        let trash_path = entry.path.clone();
-        let trash_name = entry.name();
+        let (path, trash_path, trash_name) = (entry.path.clone(), entry.path.clone(), entry.name());
         let full_path: SharedString = entry.path.display().to_string().into();
 
         let halo_tone = if entry.is_default {
-            Some(PillTone::Accent)
+            Some(PillTone::Primary)
         } else if unused {
             Some(PillTone::Warning)
         } else {
@@ -258,7 +244,9 @@ impl WineManagerView {
                                     .xsmall()
                                     .rounded_full()
                                     .icon(
-                                        Icon::new(IconName::Gamepad2).xsmall().text_color(primary),
+                                        Icon::new(IconName::Gamepad2)
+                                            .xsmall()
+                                            .text_color(c.primary),
                                     )
                                     .label(SharedString::from(title.clone()))
                                     .on_click(move |_, _, cx| {
@@ -276,21 +264,8 @@ impl WineManagerView {
                                     .xsmall()
                                     .rounded_full()
                                     .label(format!("+{extra}"))
-                                    .dropdown_menu(move |mut menu, _, _| {
-                                        for (game_id, title) in &overflow {
-                                            let game_id = game_id.clone();
-                                            menu = menu.item(
-                                                PopupMenuItem::new(title.clone())
-                                                    .icon(IconName::Gamepad2)
-                                                    .on_click(move |_, _, cx| {
-                                                        irori_ui::navigate(
-                                                            Route::Game(game_id.clone()),
-                                                            cx,
-                                                        )
-                                                    }),
-                                            );
-                                        }
-                                        menu
+                                    .dropdown_menu(move |menu, _, _| {
+                                        add_game_menu_items(menu, &overflow)
                                     }),
                             ),
                         )
@@ -309,7 +284,7 @@ impl WineManagerView {
             .gap_3()
             .px_4()
             .items_center()
-            .when(ix > 0, |r| r.border_t_1().border_color(hairline))
+            .when(ix > 0, |r| r.border_t_1().border_color(c.hairline))
             .hover(move |s| s.bg(hover))
             .child(circle_halo(IconName::Folder, halo_tone, rems(1.8), cx))
             .child(
@@ -322,18 +297,11 @@ impl WineManagerView {
                             .gap_1p5()
                             .min_w_0()
                             .items_center()
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .text_sm()
-                                    .font_semibold()
-                                    .truncate()
-                                    .child(entry.name()),
-                            )
+                            .child(title_sm(entry.name()).min_w_0())
                             .when(entry.is_default, |r| {
                                 r.child(pill(
                                     t("manage.wine.prefixes.default"),
-                                    PillTone::Accent,
+                                    PillTone::Primary,
                                     false,
                                     cx,
                                 ))
@@ -371,13 +339,13 @@ impl WineManagerView {
                     .items_center()
                     .flex_shrink_0()
                     .child(
-                        Button::new(eid("prefix-open", ix))
-                            .ghost()
-                            .small()
-                            .rounded_full()
-                            .icon(IconName::FolderOpen)
-                            .label(t("manage.wine.prefixes.open_folder"))
-                            .on_click(move |_, _, cx| cx.open_with_system(&path)),
+                        pill_btn(
+                            eid("prefix-open", ix),
+                            t("manage.wine.prefixes.open_folder"),
+                        )
+                        .ghost()
+                        .icon(IconName::FolderOpen)
+                        .on_click(move |_, _, cx| cx.open_with_system(&path)),
                     )
                     .when(unused, |row| {
                         row.child(
@@ -418,28 +386,12 @@ impl WineManagerView {
                 *sizes = Rc::new(vec![size(px(0.), target_height); visible.len()]);
             }
         }
-        let muted = muted_color(cx);
-        let (radius_lg, secondary, hairline) = (
-            cx.theme().radius_lg,
-            cx.theme().secondary,
-            hairline_color(cx),
-        );
         let body: AnyElement = match &self.prefixes {
-            None | Some(PrefixState::Loading) => h_flex()
-                .py_4()
-                .gap_2()
-                .text_sm()
-                .text_color(muted)
-                .child(Spinner::new().small())
-                .child(t("manage.wine.prefixes.loading"))
-                .into_any_element(),
-            Some(PrefixState::Loaded { list, .. }) if list.is_empty() => div()
-                .py_4()
-                .child(
-                    EmptyState::new(IconName::Wine, t("manage.wine.prefixes.empty.title"))
-                        .description(t("manage.wine.prefixes.empty.description")),
-                )
-                .into_any_element(),
+            None | Some(PrefixState::Loading) => loading_row(t("manage.wine.prefixes.loading"), cx),
+            Some(PrefixState::Loaded { list, .. }) if list.is_empty() => empty_state_box(
+                t("manage.wine.prefixes.empty.title"),
+                t("manage.wine.prefixes.empty.description"),
+            ),
             Some(PrefixState::Loaded {
                 list,
                 visible,
@@ -449,60 +401,54 @@ impl WineManagerView {
                 let total = list.len();
                 let unused = list.iter().filter(|e| e.unused()).count();
                 let in_use = total.saturating_sub(unused);
-                let filter_tab = |id: &'static str,
-                                  label: SharedString,
-                                  count: usize,
-                                  value: PrefixFilter,
-                                  cx: &mut Context<Self>| {
-                    seg_button(
-                        id,
-                        self.prefix_filter == value,
-                        cx,
-                        cx.listener(move |this, _, _, cx| {
-                            if this.prefix_filter != value {
-                                this.prefix_filter = value;
-                                this.refresh_prefix_filter(cx);
-                            }
-                        }),
-                    )
-                    .child(filter_tab_label(label, count))
-                };
-
-                let filters = seg_group(cx)
-                    .child(filter_tab(
+                let tabs = [
+                    (
+                        true,
                         "prefixes-filter-all",
                         t("manage.wine.prefixes.filter.all"),
                         total,
                         PrefixFilter::All,
-                        cx,
-                    ))
-                    .child(filter_tab(
+                    ),
+                    (
+                        true,
                         "prefixes-filter-in-use",
                         t("manage.wine.prefixes.filter.in_use"),
                         in_use,
                         PrefixFilter::InUse,
-                        cx,
-                    ))
-                    .when(unused > 0, |r| {
-                        r.child(filter_tab(
-                            "prefixes-filter-unused",
-                            t("manage.wine.prefixes.filter.unused"),
-                            unused,
-                            PrefixFilter::Unused,
+                    ),
+                    (
+                        unused > 0,
+                        "prefixes-filter-unused",
+                        t("manage.wine.prefixes.filter.unused"),
+                        unused,
+                        PrefixFilter::Unused,
+                    ),
+                ];
+                let filters = seg_group(cx).children(tabs.into_iter().filter(|t| t.0).map(
+                    |(_, id, label, count, value)| {
+                        seg_button(
+                            id,
+                            self.prefix_filter == value,
                             cx,
-                        ))
-                    });
+                            cx.listener(move |this, _, _, cx| {
+                                if this.prefix_filter != value {
+                                    this.prefix_filter = value;
+                                    this.refresh_prefix_filter(cx);
+                                }
+                            }),
+                        )
+                        .child(filter_tab_label(label, count))
+                    },
+                ));
 
                 v_flex()
                     .flex_1()
                     .min_h_0()
                     .gap_3()
                     .child(
-                        h_flex()
+                        row_between()
                             .gap_3()
                             .flex_wrap()
-                            .items_center()
-                            .justify_between()
                             .child(
                                 h_flex()
                                     .gap_2()
@@ -515,50 +461,34 @@ impl WineManagerView {
                                         cx,
                                     )),
                             )
-                            .child(div().w(rems(15.)).flex_shrink_0().child(wine_capsule_input(
+                            .child(div().w(rems(15.)).flex_shrink_0().child(search_input(
                                 &self.prefix_search,
-                                true,
-                                true,
-                                false,
                                 window,
                                 cx,
                             ))),
                     )
-                    .child(if visible.is_empty() {
-                        div()
+                    .child(
+                        irori_ui::surface::surface_box(cx)
                             .w_full()
-                            .p_6()
-                            .rounded(radius_lg)
-                            .border_1()
-                            .border_color(hairline)
-                            .bg(secondary)
-                            .text_sm()
-                            .text_color(muted)
-                            .child(t("manage.wine.prefixes.no_match"))
-                            .into_any_element()
-                    } else {
-                        div()
-                            .w_full()
-                            .flex_1()
-                            .min_h_0()
-                            .rounded(radius_lg)
-                            .border_1()
-                            .border_color(hairline)
-                            .bg(secondary)
                             .overflow_hidden()
-                            .child(
-                                v_virtual_list(
-                                    cx.entity(),
-                                    "wine-prefixes",
-                                    sizes.clone(),
-                                    |this, range, window, cx| {
-                                        this.render_prefix_rows(range, window, cx)
-                                    },
-                                )
-                                .size_full(),
-                            )
-                            .into_any_element()
-                    })
+                            .map(|b| {
+                                if visible.is_empty() {
+                                    b.child(no_match_row(t("manage.wine.prefixes.no_match"), cx))
+                                } else {
+                                    b.flex_1().min_h_0().child(
+                                        v_virtual_list(
+                                            cx.entity(),
+                                            "wine-prefixes",
+                                            sizes.clone(),
+                                            |this, range, window, cx| {
+                                                this.render_prefix_rows(range, window, cx)
+                                            },
+                                        )
+                                        .size_full(),
+                                    )
+                                }
+                            }),
+                    )
                     .into_any_element()
             }
         };

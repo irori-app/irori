@@ -14,10 +14,10 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, Focusable as _, Hsla,
+    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, rems,
 };
@@ -27,12 +27,13 @@ use irori_steam::signin::{
     detected_local_steamid, parse_steamid_input, validate_api_key, web_login_input,
 };
 use irori_ui::backend;
+use irori_ui::components::{Pill, capsule_input_shell};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{TEXT_CONTRAST, legible};
-use irori_ui::surface::{hairline_color, icon_halo};
+use irori_ui::theme::UiColors;
 
-use crate::common::{capsule_input, info_tip, segmented_pill, segmented_track};
+use crate::common::{capsule_input, segmented_pill, segmented_track, status_banner_card};
 
+use super::render::numbered_step;
 use super::window::{self, WindowOutcome};
 
 /// Steam finished connecting: payload accepted by [`irori_core::Store::login`].
@@ -240,18 +241,18 @@ impl SteamSignInView {
     }
 
     fn render_web_tab(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let info_tone = theme.info;
+        let c = UiColors::of(cx);
         let controls: AnyElement = if !self.has_helper {
             v_flex()
                 .gap_3()
                 .items_start()
-                .child(steam_callout(
+                .child(status_banner_card(
                     "steam-web-no-window",
                     IconName::Info,
-                    info_tone,
+                    c.info,
+                    None,
                     t("manage.steam.web.no_window"),
+                    None,
                     cx,
                 ))
                 .child(
@@ -300,7 +301,7 @@ impl SteamSignInView {
                     .child(
                         div()
                             .text_sm()
-                            .text_color(muted)
+                            .text_color(c.muted)
                             .child(t("manage.steam.web.closed")),
                     )
                     .child(
@@ -329,11 +330,13 @@ impl SteamSignInView {
                 ],
                 cx,
             ))
-            .child(steam_callout(
+            .child(status_banner_card(
                 "steam-web-vpn-notice",
                 IconName::Info,
-                info_tone,
+                c.info,
+                None,
                 t("manage.steam.web.vpn_notice"),
+                None,
                 cx,
             ))
             .child(controls)
@@ -341,25 +344,18 @@ impl SteamSignInView {
     }
 
     fn render_api_key_tab(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let api_focused = self.api_key.focus_handle(cx).is_focused(window);
-        let api_border = if api_focused {
-            theme.primary.opacity(0.65)
-        } else {
-            hairline_color(cx)
-        };
-        let api_key_capsule = h_flex()
+        let c = UiColors::of(cx);
+        let api_key_capsule = capsule_input_shell(cx)
+            .flex()
             .w_full()
             .h(rems(1.9))
             .px_3()
             .gap_2()
             .items_center()
-            .rounded_full()
-            .bg(theme.secondary.opacity(0.45))
-            .border_1()
-            .border_color(api_border)
-            .child(Icon::new(IconName::KeyRound).xsmall().text_color(muted))
+            .when(self.api_key.focus_handle(cx).is_focused(window), |el| {
+                el.border_color(c.primary.opacity(0.65))
+            })
+            .child(Icon::new(IconName::KeyRound).xsmall().text_color(c.muted))
             .child(
                 div().flex_1().min_w_0().child(
                     Input::new(&self.api_key)
@@ -381,7 +377,7 @@ impl SteamSignInView {
                 ],
                 cx,
             ))
-            .child(step(
+            .child(numbered_step(
                 1,
                 t("manage.steam.api.step1_title"),
                 Some(("steam-api-step1", t("manage.steam.api.step1_body"))),
@@ -395,7 +391,7 @@ impl SteamSignInView {
                     .on_click(|_, _, cx| cx.open_url(STEAM_API_KEY_URL)),
                 cx,
             ))
-            .child(step(
+            .child(numbered_step(
                 2,
                 t("manage.steam.api.step2_title"),
                 Some(("steam-api-step2", t("manage.steam.api.step2_body"))),
@@ -409,7 +405,7 @@ impl SteamSignInView {
                     .on_click(|_, _, cx| cx.open_url(STEAM_PRIVACY_URL)),
                 cx,
             ))
-            .child(step(
+            .child(numbered_step(
                 3,
                 t("manage.steam.api.step3_title"),
                 None,
@@ -420,7 +416,7 @@ impl SteamSignInView {
                         Some(
                             Icon::new(IconName::CircleUser)
                                 .xsmall()
-                                .text_color(muted)
+                                .text_color(c.muted)
                                 .into_any_element(),
                         ),
                         true,
@@ -433,7 +429,7 @@ impl SteamSignInView {
                             div()
                                 .id("steam-api-detected-hint")
                                 .text_xs()
-                                .text_color(muted)
+                                .text_color(c.muted)
                                 .child(t("manage.steam.api.steamid_detected")),
                         )
                     })
@@ -456,117 +452,22 @@ impl SteamSignInView {
     }
 }
 
-/// Hairline translucent callout for Steam sign-in notices and errors.
-fn steam_callout(
-    id: &'static str,
-    icon: IconName,
-    tone: Hsla,
-    message: SharedString,
-    cx: &App,
-) -> AnyElement {
-    let theme = cx.theme();
-    let fg = legible(tone, &[theme.popover, theme.secondary], TEXT_CONTRAST, cx);
-    h_flex()
-        .id(id)
-        .w_full()
-        .items_start()
-        .gap_2p5()
-        .px_3()
-        .py_2()
-        .rounded(theme.radius)
-        .bg(tone.opacity(0.10))
-        .border_1()
-        .border_color(tone.opacity(0.32))
-        .child(icon_halo(icon, tone, rems(1.45), cx))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_xs()
-                .text_color(fg)
-                .child(message),
-        )
-        .into_any_element()
-}
-
 /// Summary surface for a Steam connection method with concise capability tags.
 fn method_summary(summary: SharedString, tags: Vec<SharedString>, cx: &App) -> impl IntoElement {
-    let theme = cx.theme();
-    let hairline = hairline_color(cx);
-    let inset_bg = theme
-        .muted
-        .opacity(if theme.mode.is_dark() { 0.45 } else { 0.60 });
-    let muted = theme.muted_foreground;
+    let c = UiColors::of(cx);
     v_flex()
         .gap_2p5()
         .p_3()
-        .rounded(theme.radius)
-        .bg(inset_bg)
+        .rounded(cx.theme().radius)
+        .bg(c.muted_bg)
         .border_1()
-        .border_color(hairline)
-        .child(div().text_xs().text_color(muted).child(summary))
+        .border_color(c.hairline)
+        .child(div().text_xs().text_color(c.muted).child(summary))
         .child(
             h_flex()
                 .flex_wrap()
                 .gap_1p5()
-                .children(tags.into_iter().map(|label| {
-                    div()
-                        .px_2()
-                        .py_0p5()
-                        .rounded_full()
-                        .bg(theme.secondary)
-                        .border_1()
-                        .border_color(hairline)
-                        .text_xs()
-                        .text_color(muted)
-                        .child(label)
-                })),
-        )
-}
-
-/// One numbered step in the guided API key setup.
-fn step(
-    n: usize,
-    title: SharedString,
-    tip: Option<(&'static str, SharedString)>,
-    body: impl IntoElement,
-    cx: &App,
-) -> impl IntoElement {
-    let theme = cx.theme();
-    let primary = theme.primary;
-    let badge_fg = legible(primary, &[theme.popover], TEXT_CONTRAST, cx);
-    h_flex()
-        .items_start()
-        .gap_3()
-        .child(
-            div()
-                .flex_shrink_0()
-                .size(rems(1.35))
-                .rounded_full()
-                .bg(primary.opacity(0.16))
-                .border_1()
-                .border_color(primary.opacity(0.45))
-                .text_xs()
-                .font_bold()
-                .text_color(badge_fg)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(n.to_string()),
-        )
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_1p5()
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_1p5()
-                        .child(div().text_sm().font_semibold().child(title))
-                        .when_some(tip, |row, (id, text)| row.child(info_tip(id, text, cx))),
-                )
-                .child(body),
+                .children(tags.into_iter().map(Pill::neutral)),
         )
 }
 
@@ -593,16 +494,13 @@ impl SteamSignInView {
 impl Render for SteamSignInView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mode = self.mode;
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let primary = theme.primary;
-        let danger = theme.danger;
+        let c = UiColors::of(cx);
         v_flex()
             .gap_3p5()
             .child(
                 div()
                     .text_xs()
-                    .text_color(muted)
+                    .text_color(c.muted)
                     .child(t("manage.steam.intro")),
             )
             .child(
@@ -610,7 +508,7 @@ impl Render for SteamSignInView {
                     .w_full()
                     .debug_selector(|| "steam-sign-in-mode".into())
                     .child(
-                        segmented_pill("steam-tab-web", mode == Mode::Web, primary, cx)
+                        segmented_pill("steam-tab-web", mode == Mode::Web, c.primary, cx)
                             .debug_selector(|| "steam-tab-web".into())
                             .flex_1()
                             .py_1p5()
@@ -620,7 +518,7 @@ impl Render for SteamSignInView {
                             })),
                     )
                     .child(
-                        segmented_pill("steam-tab-api", mode == Mode::ApiKey, primary, cx)
+                        segmented_pill("steam-tab-api", mode == Mode::ApiKey, c.primary, cx)
                             .debug_selector(|| "steam-tab-api".into())
                             .flex_1()
                             .py_1p5()
@@ -635,11 +533,13 @@ impl Render for SteamSignInView {
                 Mode::ApiKey => self.render_api_key_tab(window, cx),
             })
             .when_some(self.error.clone(), |this, message| {
-                this.child(steam_callout(
+                this.child(status_banner_card(
                     "steam-error",
                     IconName::CircleX,
-                    danger,
+                    c.danger,
+                    None,
                     message,
+                    None,
                     cx,
                 ))
             })

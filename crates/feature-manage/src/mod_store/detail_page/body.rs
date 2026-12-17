@@ -2,21 +2,20 @@
 //! Changelog, Dependencies, Gallery, Configuration) for the Mod Detail page.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Size, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _, ObjectFit,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, rems,
+    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_services::ModRichBodyFormat;
-use irori_ui::components::{art_img, physical_width};
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, art_img, divided_stack, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
-use irori_ui::surface::hairline_color;
+use irori_ui::surface::surface;
+use irori_ui::theme::UiColors;
+
+use crate::common::{cap_btn, cap_btn_xs, muted_sm, muted_xs, row_between};
 
 use super::super::{ModStoreSection, ui};
 use super::{DetailLoad, ModDetailState, ModDetailTab};
@@ -29,83 +28,45 @@ impl ModStoreSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (fg, muted, muted_bg, radius, radius_lg, secondary, primary, mono) = {
-            let theme = cx.theme();
-            (
-                theme.foreground,
-                theme.muted_foreground,
-                theme.muted,
-                theme.radius,
-                theme.radius_lg,
-                theme.secondary,
-                theme.primary,
-                theme.mono_font_family.clone(),
-            )
-        };
-        let hairline = hairline_color(cx);
-        let card_shell = || {
-            v_flex()
-                .w_full()
-                .gap_3()
-                .p_4()
-                .rounded(radius_lg)
-                .bg(secondary)
-                .border_1()
-                .border_color(hairline)
-        };
-
         if active_tab == ModDetailTab::Configuration {
             return self.render_config_editor(window, cx);
         }
+        let c = UiColors::of(cx);
+        let mono = cx.theme().mono_font_family.clone();
+        let card_shell = |cx: &Context<Self>| surface(cx).w_full();
+        let summary_el = || {
+            (!detail.card.summary.is_empty()).then(|| {
+                div()
+                    .text_sm()
+                    .text_color(c.fg)
+                    .child(SharedString::from(detail.card.summary.clone()))
+            })
+        };
 
         match &detail.load {
             DetailLoad::Loading => {
-                let pulse = muted_bg.opacity(0.65);
-                let pulse_soft = muted_bg.opacity(0.40);
-                let mut box_el = card_shell();
-                if !detail.card.summary.is_empty() {
-                    box_el = box_el.child(
-                        div()
-                            .text_sm()
-                            .text_color(fg)
-                            .child(SharedString::from(detail.card.summary.clone())),
-                    );
-                }
-                box_el
+                let (pulse, soft) = (c.muted_bg.opacity(0.65), c.muted_bg.opacity(0.40));
+                card_shell(cx)
+                    .children(summary_el())
                     .child(div().w(rems(14.0)).h(rems(0.9)).rounded_sm().bg(pulse))
-                    .child(div().w_full().h(rems(0.75)).rounded_sm().bg(pulse_soft))
+                    .child(div().w_full().h(rems(0.75)).rounded_sm().bg(soft))
                     .child(
                         div()
                             .w(rems(28.0))
                             .max_w_full()
                             .h(rems(0.75))
                             .rounded_sm()
-                            .bg(pulse_soft),
+                            .bg(soft),
                     )
                     .into_any_element()
             }
-            DetailLoad::Failed => {
-                let mut box_el = card_shell();
-                if !detail.card.summary.is_empty() {
-                    box_el = box_el.child(
-                        div()
-                            .text_sm()
-                            .text_color(fg)
-                            .child(SharedString::from(detail.card.summary.clone())),
-                    );
-                }
-                box_el
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(t("manage.mod_store.detail.load_failed")),
-                    )
-                    .into_any_element()
-            }
+            DetailLoad::Failed => card_shell(cx)
+                .children(summary_el())
+                .child(muted_xs(t("manage.mod_store.detail.load_failed"), cx))
+                .into_any_element(),
             DetailLoad::Ready(loaded) => match active_tab {
                 ModDetailTab::Overview => {
-                    let mut box_el = card_shell();
+                    let mut box_el = card_shell(cx);
                     if loaded.gallery_urls.len() > 1 {
                         box_el = box_el.child(self.render_gallery_carousel(
                             &loaded.gallery_urls,
@@ -120,12 +81,7 @@ impl ModStoreSection {
                         loaded.body.as_str()
                     };
                     if body_text.trim().is_empty() {
-                        box_el = box_el.child(
-                            div()
-                                .text_sm()
-                                .text_color(muted)
-                                .child(t("manage.mod_store.no_description")),
-                        );
+                        box_el = box_el.child(muted_sm(t("manage.mod_store.no_description"), cx));
                     } else {
                         let key = format!("mod-detail-body:{}", detail.card.id);
                         let rich = match loaded.body_format {
@@ -144,66 +100,50 @@ impl ModStoreSection {
                     box_el.into_any_element()
                 }
                 ModDetailTab::Versions => {
-                    let running = self.is_selected_running(cx);
-                    let game_installed = self.selected_game_info().is_some_and(|g| g.is_installed);
-                    let any_busy = self.downloading_card_id.is_some();
-                    let mut box_el = card_shell();
+                    let disabled = !self.selected_game_info().is_some_and(|g| g.is_installed)
+                        || self.is_selected_running(cx)
+                        || self.downloading_card_id.is_some();
+                    let mut box_el = card_shell(cx);
                     if loaded.nexus_auth_required_for_files && loaded.versions.is_empty() {
                         box_el = box_el.child(
-                            h_flex()
-                                .w_full()
+                            row_between()
                                 .flex_wrap()
-                                .items_center()
-                                .justify_between()
                                 .gap_2()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(t("manage.mod_store.detail.nexus_files_hint")),
-                                )
-                                .child(
-                                    Button::new("mod-detail-connect-nexus")
-                                        .outline()
-                                        .small()
-                                        .rounded_full()
-                                        .icon(IconName::Link)
-                                        .label(t("manage.mod_store.nexus.connect_short"))
-                                        .on_click(cx.listener(|this, _, w, cx| {
-                                            this.open_nexus_connect_dialog(w, cx);
-                                        })),
-                                ),
+                                .child(muted_xs(t("manage.mod_store.detail.nexus_files_hint"), cx))
+                                .child(cap_btn(
+                                    "mod-detail-connect-nexus",
+                                    CapsuleBtnVariant::Outline,
+                                    Some(IconName::Link),
+                                    t("manage.mod_store.nexus.connect_short"),
+                                    cx.listener(|this, _, w, cx| {
+                                        this.open_nexus_connect_dialog(w, cx);
+                                    }),
+                                )),
                         );
                     } else if loaded.versions.is_empty() {
-                        box_el = box_el.child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(t("manage.mod_store.detail.no_versions")),
-                        );
+                        box_el =
+                            box_el.child(muted_xs(t("manage.mod_store.detail.no_versions"), cx));
                     } else {
-                        let mut rows = v_flex().w_full();
-                        for (ix, v) in loaded.versions.iter().enumerate() {
-                            let is_installing = detail.installing_version == Some(ix);
-                            let entry_clone = v.clone();
-                            let can_install = v.download_url.is_some() || v.file_id.is_some();
-                            let mut meta_parts = Vec::new();
-                            if let Some(d) = &v.published_at {
-                                meta_parts.push(d.clone());
-                            }
-                            if let Some(sz) = v.size_bytes {
-                                meta_parts.push(irori_core::util::format_bytes(sz));
-                            }
-                            let meta_str = meta_parts.join(" · ");
-                            rows = rows.child(
-                                h_flex()
-                                    .w_full()
+                        let rows: Vec<AnyElement> = loaded
+                            .versions
+                            .iter()
+                            .enumerate()
+                            .map(|(ix, v)| {
+                                let is_installing = detail.installing_version == Some(ix);
+                                let entry_clone = v.clone();
+                                let can_install = v.download_url.is_some() || v.file_id.is_some();
+                                let meta_str = [
+                                    v.published_at.clone(),
+                                    v.size_bytes.map(irori_core::util::format_bytes),
+                                ]
+                                .into_iter()
+                                .flatten()
+                                .collect::<Vec<_>>()
+                                .join(" · ");
+                                row_between()
                                     .flex_wrap()
-                                    .items_center()
-                                    .justify_between()
                                     .gap_2()
                                     .py_2p5()
-                                    .when(ix > 0, |r| r.border_t_1().border_color(hairline))
                                     .child(
                                         v_flex()
                                             .flex_1()
@@ -226,7 +166,7 @@ impl ModStoreSection {
                                                     .when(ix == 0, |r| {
                                                         r.child(ui::tonal_badge(
                                                             t("manage.mod_store.detail.latest"),
-                                                            primary,
+                                                            c.primary,
                                                             None,
                                                             cx,
                                                         ))
@@ -243,52 +183,44 @@ impl ModStoreSection {
                                                     }),
                                             )
                                             .when_some(v.notes.clone(), |col, note| {
-                                                col.child(
-                                                    div()
-                                                        .text_xs()
-                                                        .text_color(muted)
-                                                        .line_clamp(2)
-                                                        .child(note),
-                                                )
+                                                col.child(muted_xs(note, cx).line_clamp(2))
                                             })
                                             .when(!meta_str.is_empty(), |col| {
                                                 col.child(
-                                                    div()
-                                                        .text_xs()
-                                                        .font_family(mono.clone())
-                                                        .text_color(muted)
-                                                        .child(meta_str),
+                                                    muted_xs(meta_str, cx)
+                                                        .font_family(mono.clone()),
                                                 )
                                             }),
                                     )
                                     .when(can_install, |row| {
-                                        row.child(
-                                            Button::new(ElementId::Name(
-                                                format!("mod-ver-inst-{ix}").into(),
-                                            ))
-                                            .outline()
-                                            .xsmall()
-                                            .rounded_full()
-                                            .icon(IconName::Download)
-                                            .loading(is_installing)
-                                            .disabled(!game_installed || running || any_busy)
-                                            .label(t_args(
-                                                "manage.mod_store.detail.install_version",
-                                                &[("version", v.version.as_str())],
-                                            ))
-                                            .on_click(cx.listener(move |this, _, w, cx| {
-                                                this.install_detail_version(
-                                                    ix,
-                                                    entry_clone.clone(),
-                                                    w,
-                                                    cx,
-                                                );
-                                            })),
-                                        )
-                                    }),
-                            );
-                        }
-                        box_el = box_el.child(rows);
+                                        row.child(CapsuleBtn {
+                                            loading: is_installing,
+                                            disabled,
+                                            ..cap_btn_xs(
+                                                ElementId::Name(
+                                                    format!("mod-ver-inst-{ix}").into(),
+                                                ),
+                                                CapsuleBtnVariant::Outline,
+                                                Some(IconName::Download),
+                                                t_args(
+                                                    "manage.mod_store.detail.install_version",
+                                                    &[("version", v.version.as_str())],
+                                                ),
+                                                cx.listener(move |this, _, w, cx| {
+                                                    this.install_detail_version(
+                                                        ix,
+                                                        entry_clone.clone(),
+                                                        w,
+                                                        cx,
+                                                    );
+                                                }),
+                                            )
+                                        })
+                                    })
+                                    .into_any_element()
+                            })
+                            .collect();
+                        box_el = box_el.child(divided_stack(rows, cx));
                     }
 
                     if let Some(cl) = loaded.changelog.as_deref().filter(|s| !s.trim().is_empty()) {
@@ -299,12 +231,12 @@ impl ModStoreSection {
                                 .gap_2()
                                 .pt_3()
                                 .border_t_1()
-                                .border_color(hairline)
+                                .border_color(c.hairline)
                                 .child(
                                     div()
                                         .text_xs()
                                         .font_bold()
-                                        .text_color(fg)
+                                        .text_color(c.fg)
                                         .child(t("manage.mod_store.detail.changelog")),
                                 )
                                 .child(irori_ui::rich_text::rich_text_keyed(cl_key, cl)),
@@ -312,47 +244,37 @@ impl ModStoreSection {
                     }
                     box_el.into_any_element()
                 }
-                ModDetailTab::Dependencies => card_shell()
+                ModDetailTab::Dependencies => card_shell(cx)
                     .child(self.render_dependency_rows(&loaded.dependencies, "tab", cx))
                     .into_any_element(),
                 ModDetailTab::Gallery => {
-                    let thumbs = loaded.gallery_urls.iter().enumerate().map(|(ix, url)| {
-                        let img = art_img(url, 480, false, cx);
-                        let active = ix == detail.gallery_idx;
-                        div()
-                            .id(ElementId::Name(format!("mod-gal-thumb-{ix}").into()))
-                            .keyboard_focusable(cx)
-                            .w_full()
-                            .h(rems(9.5))
-                            .rounded(radius)
-                            .overflow_hidden()
-                            .bg(muted_bg)
-                            .border_1()
-                            .border_color(if active { primary } else { hairline })
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if let Some(d) = &mut this.detail_page {
-                                    d.gallery_idx = ix;
-                                    d.tab = ModDetailTab::Overview;
-                                    cx.notify();
-                                }
-                            }))
-                            .child(match img {
-                                Some(el) => el
-                                    .size_full()
-                                    .object_fit(ObjectFit::Cover)
-                                    .into_any_element(),
-                                None => div()
-                                    .size_full()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .text_color(muted)
-                                    .child(Icon::new(IconName::Images).small())
-                                    .into_any_element(),
-                            })
-                    });
-                    card_shell()
+                    let thumbs: Vec<_> = loaded
+                        .gallery_urls
+                        .iter()
+                        .enumerate()
+                        .map(|(ix, url)| {
+                            let img = art_img(url, 480, false, cx);
+                            ui::art_frame(img, IconName::Images, Size::Small, cx)
+                                .id(ElementId::Name(format!("mod-gal-thumb-{ix}").into()))
+                                .keyboard_focusable(cx)
+                                .w_full()
+                                .h(rems(9.5))
+                                .border_color(if ix == detail.gallery_idx {
+                                    c.primary
+                                } else {
+                                    c.hairline
+                                })
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Some(d) = &mut this.detail_page {
+                                        d.gallery_idx = ix;
+                                        d.tab = ModDetailTab::Overview;
+                                        cx.notify();
+                                    }
+                                }))
+                        })
+                        .collect();
+                    card_shell(cx)
                         .child(
                             div()
                                 .w_full()
@@ -380,32 +302,24 @@ impl ModStoreSection {
         let art = urls
             .get(idx)
             .and_then(|u| art_img(u, physical_width(rems(36.0), window).min(960), false, cx));
-        let theme = cx.theme();
-        let hairline = hairline_color(cx);
 
-        div()
+        let nav_btn =
+            |id: &'static str, icon: IconName, target: usize, cx: &mut Context<Self>| CapsuleBtn {
+                size: Size::XSmall,
+                icon: Some(icon),
+                on_click: Some(Box::new(cx.listener(move |this, _, _, cx| {
+                    if let Some(d) = &mut this.detail_page {
+                        d.gallery_idx = target;
+                        cx.notify();
+                    }
+                }))),
+                ..CapsuleBtn::new(id.into(), CapsuleBtnVariant::Outline)
+            };
+
+        ui::art_frame(art, IconName::Images, Size::Large, cx)
             .relative()
             .w_full()
             .h(rems(14.5))
-            .rounded(theme.radius)
-            .overflow_hidden()
-            .bg(theme.muted)
-            .border_1()
-            .border_color(hairline)
-            .child(match art {
-                Some(img) => img
-                    .size_full()
-                    .object_fit(ObjectFit::Cover)
-                    .into_any_element(),
-                None => div()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(theme.muted_foreground)
-                    .child(Icon::new(IconName::Images).large())
-                    .into_any_element(),
-            })
             .child(
                 h_flex()
                     .absolute()
@@ -414,38 +328,24 @@ impl ModStoreSection {
                     .right_2()
                     .items_center()
                     .justify_between()
-                    .child(
-                        Button::new("mod-gal-prev")
-                            .outline()
-                            .xsmall()
-                            .rounded_full()
-                            .icon(IconName::ChevronLeft)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if let Some(d) = &mut this.detail_page {
-                                    d.gallery_idx = (idx + len - 1) % len;
-                                    cx.notify();
-                                }
-                            })),
-                    )
+                    .child(nav_btn(
+                        "mod-gal-prev",
+                        IconName::ChevronLeft,
+                        (idx + len - 1) % len,
+                        cx,
+                    ))
                     .child(ui::neutral_badge(
                         format!("{} / {len}", idx + 1),
                         None,
                         true,
                         cx,
                     ))
-                    .child(
-                        Button::new("mod-gal-next")
-                            .outline()
-                            .xsmall()
-                            .rounded_full()
-                            .icon(IconName::ChevronRight)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if let Some(d) = &mut this.detail_page {
-                                    d.gallery_idx = (idx + 1) % len;
-                                    cx.notify();
-                                }
-                            })),
-                    ),
+                    .child(nav_btn(
+                        "mod-gal-next",
+                        IconName::ChevronRight,
+                        (idx + 1) % len,
+                        cx,
+                    )),
             )
             .into_any_element()
     }

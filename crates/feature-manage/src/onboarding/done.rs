@@ -5,32 +5,26 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, div, rems,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
 };
 use irori_core::settings::same_folder;
 use irori_core::util::format_bytes;
 use irori_ui::i18n::{LANGUAGES, t};
 use irori_ui::models;
 use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
+use irori_ui::theme::UiColors;
 
-use super::{OnboardingStep, OnboardingView, STEPS, hub, language_index};
+use super::{OnboardingStep, OnboardingView, STEPS, hub, icon_badge, inset_bg, language_index};
 
 impl OnboardingView {
     pub(super) fn render_stepper(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let hover_wash = irori_ui::surface::hover_wash(cx);
-        let (primary, primary_fg, success, secondary, muted_bg, fg, muted) = (
-            theme.primary,
-            theme.primary_foreground,
-            theme.success,
-            theme.secondary,
-            theme.muted,
-            theme.foreground,
-            theme.muted_foreground,
+        let c = UiColors::of(cx);
+        let (primary_fg, hover_wash) = (
+            cx.theme().primary_foreground,
+            irori_ui::surface::hover_wash(cx),
         );
-        let success_fg = legible(success, &[secondary], ICON_CONTRAST, cx);
+        let success_fg = legible(c.success, &[c.secondary], ICON_CONTRAST, cx);
 
         h_flex()
             .flex_1()
@@ -40,12 +34,11 @@ impl OnboardingView {
             .p_0p5()
             .gap_0p5()
             .rounded_full()
-            .bg(secondary)
+            .bg(c.secondary)
             .border_1()
-            .border_color(hairline)
+            .border_color(c.hairline)
             .children(STEPS.iter().enumerate().map(|(i, s)| {
-                let done = i < self.ix;
-                let active = i == self.ix;
+                let (done, active) = (i < self.ix, i == self.ix);
                 let label = match s {
                     OnboardingStep::Sources => t("manage.onboarding.steps.sources"),
                     OnboardingStep::InstallFolder => t("manage.onboarding.steps.folder"),
@@ -60,7 +53,7 @@ impl OnboardingView {
                     div()
                         .text_xs()
                         .font_bold()
-                        .text_color(if active { primary_fg } else { muted })
+                        .text_color(if active { primary_fg } else { c.muted })
                         .child((i + 1).to_string())
                         .into_any_element()
                 };
@@ -78,30 +71,29 @@ impl OnboardingView {
                     .rounded_full()
                     .border_1()
                     .border_color(if active {
-                        primary.opacity(0.50)
+                        c.primary.opacity(0.50)
                     } else {
                         gpui_kit::transparent_black()
                     })
-                    .when(active, |d| d.bg(primary.opacity(0.16)))
+                    .when(active, |d| d.bg(c.primary.opacity(0.16)))
                     .when(!active, |d| d.hover(move |s| s.bg(hover_wash)))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| this.go_to_step(i, cx)))
                     .child(
-                        div()
+                        h_flex()
                             .size(rems(1.15))
-                            .flex()
                             .items_center()
                             .justify_center()
                             .rounded_full()
                             .flex_shrink_0()
-                            .when(active, |d| d.bg(primary))
+                            .when(active, |d| d.bg(c.primary))
                             .when(done, |d| {
-                                d.bg(success.opacity(0.16))
+                                d.bg(c.success.opacity(0.16))
                                     .border_1()
-                                    .border_color(success.opacity(0.40))
+                                    .border_color(c.success.opacity(0.40))
                             })
                             .when(!done && !active, |d| {
-                                d.bg(muted_bg).border_1().border_color(hairline)
+                                d.bg(c.muted_bg).border_1().border_color(c.hairline)
                             })
                             .child(badge),
                     )
@@ -110,7 +102,7 @@ impl OnboardingView {
                             .min_w_0()
                             .text_xs()
                             .truncate()
-                            .text_color(if active || done { fg } else { muted })
+                            .text_color(if active || done { c.fg } else { c.muted })
                             .when(active, |d| d.font_semibold())
                             .child(label),
                     )
@@ -119,22 +111,14 @@ impl OnboardingView {
     }
 
     pub(super) fn render_done(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let hover_wash = irori_ui::surface::hover_wash(cx);
-        let (fg, muted, secondary, secondary_hover, primary, success, info, radius) = (
-            theme.foreground,
-            theme.muted_foreground,
-            theme.secondary,
-            theme.secondary_hover,
-            theme.primary,
-            theme.success,
-            theme.info,
-            theme.radius,
+        let c = UiColors::of(cx);
+        let (secondary_hover, radius, bg, hover_wash) = (
+            cx.theme().secondary_hover,
+            cx.theme().radius,
+            inset_bg(cx),
+            irori_ui::surface::hover_wash(cx),
         );
-        let success_fg = legible(success, &[secondary], ICON_CONTRAST, cx);
-        let primary_icon_fg = legible(primary, &[secondary], ICON_CONTRAST, cx);
-        let info_icon_fg = legible(info, &[secondary], ICON_CONTRAST, cx);
+        let edit_color = legible(c.muted, &[c.secondary], TEXT_CONTRAST, cx);
 
         let connected = self.connected_source_labels();
         let has_sources = !connected.is_empty();
@@ -158,8 +142,6 @@ impl OnboardingView {
                             dim_value: bool,
                             step_ix: Option<usize>,
                             cx: &mut Context<Self>| {
-            let value_color = if dim_value { muted } else { fg };
-            let edit_color = legible(muted, &[secondary], TEXT_CONTRAST, cx);
             v_flex()
                 .id(id)
                 .flex_1()
@@ -172,32 +154,23 @@ impl OnboardingView {
                         .hover(move |s| s.bg(hover_wash))
                         .on_click(cx.listener(move |this, _, _, cx| this.go_to_step(ix, cx)))
                 })
-                .child(
-                    h_flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_1()
-                        .child(div().text_xs().text_color(edit_color).child(label)),
-                )
+                .child(div().text_xs().text_color(edit_color).child(label))
                 .child(
                     div()
                         .text_xs()
                         .when(!dim_value, |d| d.font_semibold())
-                        .text_color(value_color)
+                        .text_color(if dim_value { c.muted } else { c.fg })
                         .truncate()
                         .child(value),
                 )
         };
 
-        let inset_bg = theme
-            .muted
-            .opacity(if theme.mode.is_dark() { 0.45 } else { 0.60 });
         let action_card = |id: &'static str,
                            icon: IconName,
-                           halo_tone: gpui_kit::Hsla,
-                           icon_fg: gpui_kit::Hsla,
+                           tone: gpui_kit::Hsla,
                            title: SharedString,
-                           desc: SharedString| {
+                           desc: SharedString,
+                           cx: &App| {
             h_flex()
                 .id(id)
                 .debug_selector(move || id.into())
@@ -208,36 +181,30 @@ impl OnboardingView {
                 .p_3p5()
                 .rounded(radius)
                 .border_1()
-                .border_color(hairline)
-                .bg(inset_bg)
+                .border_color(c.hairline)
+                .bg(bg)
                 .cursor_pointer()
-                .hover(move |s| s.bg(secondary_hover).border_color(primary.opacity(0.45)))
-                .child(
-                    div()
-                        .size(rems(2.1))
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .bg(halo_tone.opacity(0.14))
-                        .border_1()
-                        .border_color(halo_tone.opacity(0.32))
-                        .child(Icon::new(icon).small().text_color(icon_fg)),
-                )
+                .hover(move |s| s.bg(secondary_hover).border_color(c.primary.opacity(0.45)))
+                .child(icon_badge(
+                    Icon::new(icon).small(),
+                    rems(2.1),
+                    Some(tone),
+                    c.secondary,
+                    cx,
+                ))
                 .child(
                     v_flex()
                         .flex_1()
                         .min_w_0()
                         .gap_0p5()
                         .child(div().text_sm().font_semibold().truncate().child(title))
-                        .child(div().text_xs().text_color(muted).truncate().child(desc)),
+                        .child(div().text_xs().text_color(c.muted).truncate().child(desc)),
                 )
                 .child(
                     Icon::new(IconName::ChevronRight)
                         .small()
                         .flex_shrink_0()
-                        .text_color(muted),
+                        .text_color(c.muted),
                 )
         };
 
@@ -247,19 +214,13 @@ impl OnboardingView {
                 h_flex()
                     .items_center()
                     .gap_3()
-                    .child(
-                        div()
-                            .size(rems(2.25))
-                            .flex_shrink_0()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_full()
-                            .bg(success.opacity(0.14))
-                            .border_1()
-                            .border_color(success.opacity(0.34))
-                            .child(Icon::new(IconName::Check).small().text_color(success_fg)),
-                    )
+                    .child(icon_badge(
+                        Icon::new(IconName::Check).small(),
+                        rems(2.25),
+                        Some(c.success),
+                        c.secondary,
+                        cx,
+                    ))
                     .child(
                         div()
                             .text_xl()
@@ -273,8 +234,8 @@ impl OnboardingView {
                     .overflow_hidden()
                     .rounded(radius)
                     .border_1()
-                    .border_color(hairline)
-                    .bg(inset_bg)
+                    .border_color(c.hairline)
+                    .bg(bg)
                     .child(summary_cell(
                         "onboarding-summary-sources",
                         t("manage.onboarding.done.summary_sources"),
@@ -310,10 +271,10 @@ impl OnboardingView {
                         action_card(
                             "onboarding-take-tour",
                             IconName::Compass,
-                            primary,
-                            primary_icon_fg,
+                            c.primary,
                             t("manage.onboarding.done.take_tour"),
                             t("manage.onboarding.done.take_tour_desc"),
+                            cx,
                         )
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.finish(cx);
@@ -324,10 +285,10 @@ impl OnboardingView {
                         action_card(
                             "onboarding-getting-started",
                             IconName::Sparkles,
-                            info,
-                            info_icon_fg,
+                            c.info,
                             t("manage.onboarding.done.getting_started"),
                             t("manage.onboarding.done.getting_started_desc"),
+                            cx,
                         )
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.finish(cx);

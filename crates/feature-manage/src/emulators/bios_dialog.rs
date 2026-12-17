@@ -1,29 +1,28 @@
 //! Focused BIOS folders dialog: lets the user save a dedicated BIOS folder
-//! or import individual BIOS files per console (starting with consoles whose
-//! emulators are already installed), apply auto-detected BIOS folders in one
-//! click, or point at one optional shared BIOS folder for everything.
+//! or import individual BIOS files per console, apply auto-detected BIOS
+//! folders in one click, or point at one optional shared BIOS folder.
 
 mod render;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
 use gpui_kit::{
-    App, AppContext as _, Context, ElementId, ParentElement as _, PathPromptOptions, Styled as _,
+    App, AppContext as _, Context, ElementId, IntoElement as _, ParentElement as _, Styled as _,
     Subscription, Window,
 };
 use irori_engines::bios::{DetectedBiosFolder, SystemBios};
 use irori_services::EngineStatus;
+use irori_ui::components::PillTone;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
 use super::ops::engine_ops;
-use super::ui::{dialog_title, dialog_width, muted_xs};
-use crate::common::{PILL, notify_error};
+use super::ui::{TitledDialog, choice_installed, close_btn, open_titled_dialog, prompt_paths};
+use crate::common::{muted_xs, notify_error};
 
 pub(super) fn eid(prefix: &str, id: &str) -> ElementId {
     ElementId::Name(format!("{prefix}-{id}").into())
@@ -33,26 +32,24 @@ pub(super) fn eid(prefix: &str, id: &str) -> ElementId {
 pub(crate) fn open_bios_dialog(window: &mut Window, cx: &mut App) {
     crate::i18n::register();
     let dialog = cx.new(|cx| BiosDialog::new(window, cx));
-    let width = dialog_width(44., window);
-    window.open_dialog(cx, move |d, _, cx| {
-        let title = dialog_title(
-            IconName::Cpu,
-            cx.theme().warning,
-            t("manage.emulators.bios.dialog_title"),
-            Some(("bios-dialog-tip", t("manage.emulators.bios.description"))),
-            cx,
-        );
-        let hint = muted_xs(t("manage.emulators.bios.drop_hint"), cx).flex_1();
-        let close = Button::new("bios-dialog-close")
-            .outline()
-            .rounded(PILL)
-            .label(t("manage.emulators.close"))
-            .on_click(|_, window, cx| window.close_dialog(cx));
-        d.title(title)
-            .width(width)
-            .child(dialog.clone())
-            .footer(DialogFooter::new().child(hint).child(close))
-    });
+    open_titled_dialog(
+        TitledDialog {
+            width_rem: 44.,
+            icon: IconName::Cpu,
+            tone: PillTone::Warning,
+            title: t("manage.emulators.bios.dialog_title"),
+            tip: Some(("bios-dialog-tip", t("manage.emulators.bios.description"))),
+        },
+        Rc::new(move |_, _| dialog.clone().into_any_element()),
+        Some(Rc::new(|_, cx| {
+            DialogFooter::new()
+                .child(muted_xs(t("manage.emulators.bios.drop_hint"), cx).flex_1())
+                .child(close_btn("bios-dialog-close", t("manage.emulators.close")))
+                .into_any_element()
+        })),
+        window,
+        cx,
+    );
 }
 
 pub(super) struct BiosDialog {
@@ -140,13 +137,11 @@ impl BiosDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let b = backend(cx);
-        let path = detected.path;
+        let (b, path) = (backend(cx), detected.path);
         if detected.systems.len() == 1
             && let Some(sys_id) = detected.systems.into_iter().next()
         {
-            let key = sys_id.clone();
-            self.run_bios_op(key, window, cx, async move {
+            self.run_bios_op(sys_id.clone(), window, cx, async move {
                 b.set_system_bios_folder(sys_id, path).await.map(|_| ())
             });
         } else {
@@ -157,27 +152,23 @@ impl BiosDialog {
     }
 
     pub(super) fn pick_shared_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let prompt = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(t("manage.emulators.bios.choose")),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = prompt.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
-            let _ = this.update_in(cx, |this, window, cx| {
+        prompt_paths(
+            false,
+            true,
+            false,
+            t("manage.emulators.bios.choose"),
+            window,
+            cx,
+            |this, paths, window, cx| {
+                let Some(path) = paths.into_iter().next() else {
+                    return;
+                };
                 let b = backend(cx);
                 this.run_bios_op("shared".into(), window, cx, async move {
                     b.set_bios_folder(path).await.map(|_| ())
                 });
-            });
-        })
-        .detach();
+            },
+        );
     }
 
     pub(super) fn clear_shared_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -194,32 +185,26 @@ impl BiosDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let prompt = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(t_args(
+        prompt_paths(
+            false,
+            true,
+            false,
+            t_args(
                 "manage.emulators.bios.choose_for_system",
                 &[("system", &system_name)],
-            )),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = prompt.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
-            let _ = this.update_in(cx, |this, window, cx| {
-                let b = backend(cx);
-                let key = system_id.clone();
-                let id = system_id.clone();
+            ),
+            window,
+            cx,
+            move |this, paths, window, cx| {
+                let Some(path) = paths.into_iter().next() else {
+                    return;
+                };
+                let (b, key) = (backend(cx), system_id.clone());
                 this.run_bios_op(key, window, cx, async move {
-                    b.set_system_bios_folder(id, path).await.map(|_| ())
+                    b.set_system_bios_folder(system_id, path).await.map(|_| ())
                 });
-            });
-        })
-        .detach();
+            },
+        );
     }
 
     pub(super) fn pick_system_files(
@@ -229,32 +214,25 @@ impl BiosDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let prompt = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some(t_args(
+        prompt_paths(
+            true,
+            false,
+            true,
+            t_args(
                 "manage.emulators.bios.choose_file_for_system",
                 &[("system", &system_name)],
-            )),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = prompt.await else {
-                return;
-            };
-            if paths.is_empty() {
-                return;
-            }
-            let _ = this.update_in(cx, |this, window, cx| {
-                let b = backend(cx);
-                let key = system_id.clone();
-                let id = system_id.clone();
+            ),
+            window,
+            cx,
+            move |this, paths, window, cx| {
+                let (b, key) = (backend(cx), system_id.clone());
                 this.run_bios_op(key, window, cx, async move {
-                    b.import_system_bios_files(id, paths).await.map(|_| ())
+                    b.import_system_bios_files(system_id, paths)
+                        .await
+                        .map(|_| ())
                 });
-            });
-        })
-        .detach();
+            },
+        );
     }
 
     pub(super) fn handle_system_drop(
@@ -267,11 +245,8 @@ impl BiosDialog {
         if dropped.is_empty() || self.busy.is_some() {
             return;
         }
-        let b = backend(cx);
-        let key = system_id.clone();
-        let paths = dropped.to_vec();
-        // Inspect filesystem metadata off the GPUI UI thread so slow/FUSE drops
-        // never stall rendering.
+        let (b, key, paths) = (backend(cx), system_id.clone(), dropped.to_vec());
+        // Inspect filesystem metadata off the GPUI UI thread so slow/FUSE drops never stall rendering.
         self.run_bios_op(key, window, cx, async move {
             let single_dir = (paths.len() == 1)
                 .then(|| paths.first().cloned())
@@ -298,8 +273,7 @@ impl BiosDialog {
         cx: &mut Context<Self>,
     ) {
         let b = backend(cx);
-        let key = system_id.clone();
-        self.run_bios_op(key, window, cx, async move {
+        self.run_bios_op(system_id.clone(), window, cx, async move {
             b.clear_system_bios_folder(&system_id).await.map(|_| ())
         });
     }
@@ -315,12 +289,6 @@ impl BiosDialog {
             || irori_engines::choices_for(sys_id)
                 .iter()
                 .chain(chosen.iter())
-                .any(|c| {
-                    statuses.iter().any(|st| {
-                        st.manifest.id == c.engine
-                            && st.is_installed()
-                            && c.core.as_deref().is_none_or(|core| st.has_core(core))
-                    })
-                })
+                .any(|c| choice_installed(c, statuses))
     }
 }

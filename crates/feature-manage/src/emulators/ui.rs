@@ -7,27 +7,35 @@ use std::rc::Rc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::progress::Progress;
+use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Div, ElementId, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Rems, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, rems, rgb,
+    AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, Focusable as _, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Pixels, Rems,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Task, Window, div, rems,
+    rgb,
 };
-use irori_engines::bios::{FileState, SystemBios, SystemState};
+use irori_engines::bios::{DetectedBiosFolder, FileState, SystemBios, SystemState};
 use irori_engines::releases::{self, Release};
-use irori_engines::{EngineManifest, EngineRef, Host, Origin};
+use irori_engines::{EngineManifest, EngineRef, Host, Origin, systems};
 use irori_services::EngineStatus;
-use irori_ui::components::{ModalShell, PillTone, SystemLogo, pill_div};
+use irori_ui::components::{
+    ConfirmModalSpec, ModalBodyFn, ModalFooterFn, PillTone, SystemLogo, clamped_modal_width,
+    open_confirm_modal, pill_div,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, visible_size};
 use irori_ui::surface::{hairline_color, hover_wash, icon_halo};
+use irori_ui::theme::UiColors;
 
-use super::ops::{InstallTarget, OpLive, start_install};
-use crate::common::{PILL, info_tip, plain_tooltip};
+use super::PROGRESS_TICK;
+use super::ops::{EngineOps, InstallTarget, OpLive, start_install};
+use crate::common::{PILL, info_tip, muted_xs, plain_tooltip};
 use crate::format;
 
 /// Preferred showcase order for the platform grid (most popular consoles first).
@@ -68,6 +76,17 @@ pub(super) const SHOWCASE_ORDER: &[&str] = &[
     "if",
     "doom",
 ];
+
+pub(super) fn showcase_rank(id: &str) -> usize {
+    SHOWCASE_ORDER
+        .iter()
+        .position(|s| *s == id)
+        .unwrap_or(usize::MAX)
+}
+
+pub(super) fn system_name(id: &str) -> String {
+    systems::get(id).map_or_else(|| id.to_string(), |s| s.name.clone())
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MakerFilter {
@@ -137,26 +156,14 @@ pub(super) fn themed_system_logo(
         .unwrap_or_else(|| system_monogram(short, compact, cx).into_any_element())
 }
 
-/// Clamp a dialog's target rem width to the visible window bounds (subtracting
-/// Linux CSD margins via [`visible_size`]) so modals never overflow Steam Deck.
-pub(super) fn dialog_width(target_rem: f32, window: &Window) -> Pixels {
-    let rem = window.rem_size();
-    (rem * target_rem).min((visible_size(window).width - rem * 4.).max(rem * 20.))
-}
-
 /// Clamp a scrollable dialog body's target rem height against the visible
-/// window height (minus dialog header/footer/padding `chrome_rem`) so modals
-/// fit compact `800x540` and Steam Deck `1280x800` viewports without clipping.
+/// window height (minus dialog header/footer/padding `chrome_rem`).
 pub(super) fn dialog_scroll_height(target_rem: f32, chrome_rem: f32, window: &Window) -> Pixels {
     let rem = window.rem_size();
-    let available = (visible_size(window).height - rem * chrome_rem).max(rem * 8.);
-    (rem * target_rem).min(available)
+    (rem * target_rem).min((visible_size(window).height - rem * chrome_rem).max(rem * 8.))
 }
 
-/// Keep `max_h` outside `overflow_y_scrollbar()`: `gpui-component`'s
-/// `Scrollable` copies `max_size` onto its outer wrapper while keeping it on
-/// the inner content element, which otherwise caps content height to the
-/// viewport and disables vertical scrolling.
+/// Keep `max_h` outside `overflow_y_scrollbar()` so `Scrollable` scrolls vertically.
 pub(super) fn scrollable_viewport(
     debug_id: &'static str,
     max_h: Pixels,
@@ -175,26 +182,58 @@ pub(super) fn scrollable_viewport(
         )
 }
 
-/// Standardized dialog title row with a tinted circular icon halo and an
-/// optional `(i)` info tooltip (matches Settings confirmation dialogs).
-pub(super) fn dialog_title(
-    icon: IconName,
-    tone: Hsla,
-    title: impl Into<SharedString>,
-    tip: Option<(&'static str, SharedString)>,
-    cx: &App,
-) -> Div {
-    h_flex()
-        .items_center()
-        .gap_2p5()
-        .min_w_0()
-        .child(icon_halo(icon, tone, rems(1.9), cx))
-        .child(div().min_w_0().truncate().child(title.into()))
-        .when_some(tip, |row, (key, text)| row.child(info_tip(key, text, cx)))
+/// Close the current dialog and open a follow-up modal on the next tick.
+pub(super) fn close_then_open(
+    window: &mut Window,
+    cx: &mut App,
+    open: impl FnOnce(&mut Window, &mut App) + 'static,
+) {
+    let handle = window.window_handle();
+    window.close_dialog(cx);
+    cx.defer(move |cx| {
+        let _ = handle.update(cx, |_, window, cx| open(window, cx));
+    });
 }
 
-/// Styled destructive confirmation dialog with a circular danger icon halo and
-/// capsule footer buttons (matches Global Settings confirmation modals).
+/// Configuration for [`open_titled_dialog`].
+pub(super) struct TitledDialog {
+    pub width_rem: f32,
+    pub icon: IconName,
+    pub tone: PillTone,
+    pub title: SharedString,
+    pub tip: Option<(&'static str, SharedString)>,
+}
+
+/// Open a titled modal dialog with responsive width clamping, icon halo, optional tooltip, and optional footer.
+pub(super) fn open_titled_dialog(
+    spec: TitledDialog,
+    body: ModalBodyFn,
+    footer: Option<ModalFooterFn>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    crate::i18n::register();
+    let width = clamped_modal_width(spec.width_rem, window);
+    window.open_dialog(cx, move |d, window, cx| {
+        let accent = spec.tone.accent(cx).unwrap_or(cx.theme().primary);
+        let header = h_flex()
+            .items_center()
+            .gap_2p5()
+            .min_w_0()
+            .child(icon_halo(spec.icon, accent, rems(1.9), cx))
+            .child(div().min_w_0().truncate().child(spec.title.clone()))
+            .when_some(spec.tip.clone(), |row, (key, text)| {
+                row.child(info_tip(key, text, cx))
+            });
+        let d = d.title(header).width(width).child(body(window, cx));
+        match footer.as_ref() {
+            Some(f) => d.footer(f(window, cx)),
+            None => d,
+        }
+    });
+}
+
+/// Styled destructive confirmation dialog backed by [`open_confirm_modal`].
 pub(super) fn confirm_danger_dialog(
     id_prefix: &'static str,
     title: SharedString,
@@ -204,46 +243,210 @@ pub(super) fn confirm_danger_dialog(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let on_confirm = Rc::new(on_confirm);
-    let width = dialog_width(28., window);
-    window.open_dialog(cx, move |dialog, _, cx| {
-        let theme = cx.theme();
-        let danger = theme.danger;
-        let muted = theme.muted_foreground;
-        let on_confirm = on_confirm.clone();
-        let title_el = dialog_title(IconName::Trash, danger, title.clone(), None, cx);
-        let cancel_id = ElementId::Name(format!("{id_prefix}-cancel").into());
-        let confirm_id = ElementId::Name(format!("{id_prefix}-confirm").into());
-        let shell = ModalShell::new(
-            div()
-                .text_sm()
-                .text_color(muted)
-                .child(description.clone())
-                .into_any_element(),
-        )
-        .footer_action(
-            Button::new(cancel_id)
-                .ghost()
-                .rounded(PILL)
-                .label(t("manage.emulators.cancel"))
-                .on_click(|_, window, cx| window.close_dialog(cx))
-                .into_any_element(),
-        )
-        .footer_action(
-            Button::new(confirm_id)
-                .danger()
-                .rounded(PILL)
-                .icon(IconName::Trash)
-                .label(confirm_label.clone())
-                .on_click(move |_, window, cx| {
-                    window.close_dialog(cx);
-                    let cb = on_confirm.clone();
-                    window.defer(cx, move |window, cx| cb(window, cx));
-                })
-                .into_any_element(),
-        );
-        dialog.title(title_el).width(width).child(shell)
+    let spec = ConfirmModalSpec::new(
+        id_prefix,
+        IconName::Trash,
+        title,
+        description,
+        t("manage.emulators.cancel"),
+        confirm_label,
+    )
+    .danger(true);
+    open_confirm_modal(spec, Rc::new(on_confirm), window, cx);
+}
+
+/// Prompt for files or directories and invoke `on_pick` when non-empty paths are chosen.
+pub(super) fn prompt_paths<T: 'static>(
+    files: bool,
+    directories: bool,
+    multiple: bool,
+    prompt: SharedString,
+    window: &mut Window,
+    cx: &mut Context<T>,
+    on_pick: impl FnOnce(&mut T, Vec<std::path::PathBuf>, &mut Window, &mut Context<T>) + 'static,
+) {
+    let rx = cx.prompt_for_paths(PathPromptOptions {
+        files,
+        directories,
+        multiple,
+        prompt: Some(prompt),
     });
+    cx.spawn_in(window, async move |this, cx| {
+        if let Ok(Ok(Some(paths))) = rx.await
+            && !paths.is_empty()
+        {
+            let _ = this.update_in(cx, |this, window, cx| on_pick(this, paths, window, cx));
+        }
+    })
+    .detach();
+}
+
+/// Truncated extra-small semibold label.
+pub(super) fn label_xs(text: impl Into<SharedString>) -> Div {
+    div()
+        .text_xs()
+        .font_semibold()
+        .truncate()
+        .child(text.into())
+}
+
+/// Compact xsmall capsule button; callers chain variant (`.outline()`/`.primary()`/`.ghost()`), icon, size, or state.
+pub(super) fn btn(id: impl Into<ElementId>, label: SharedString) -> Button {
+    Button::new(id).xsmall().rounded(PILL).label(label)
+}
+
+/// Compact xsmall ghost icon-only capsule button with tooltip and accessibility label.
+pub(super) fn icon_btn(id: impl Into<ElementId>, icon: IconName, tip: SharedString) -> Button {
+    Button::new(id)
+        .ghost()
+        .xsmall()
+        .compact()
+        .rounded(PILL)
+        .icon(icon)
+        .tooltip(tip.clone())
+        .accessibility_label(tip)
+}
+
+/// Outline capsule button that closes the active dialog.
+pub(super) fn close_btn(id: &'static str, label: SharedString) -> Button {
+    Button::new(id)
+        .outline()
+        .rounded(PILL)
+        .label(label)
+        .on_click(|_, window, cx| window.close_dialog(cx))
+}
+
+/// Centered loading spinner for modal and panel initial states.
+pub(super) fn spinner_center() -> Div {
+    h_flex()
+        .w_full()
+        .py_8()
+        .justify_center()
+        .child(Spinner::new())
+}
+
+/// Surface-bordered rounded row container shared across platform, BIOS, and core lists.
+pub(super) fn surface_row(id: ElementId, border: Hsla, cx: &App) -> Stateful<Div> {
+    let c = UiColors::of(cx);
+    h_flex()
+        .id(id)
+        .w_full()
+        .px_3()
+        .py_2()
+        .gap_3()
+        .items_center()
+        .justify_between()
+        .rounded(cx.theme().radius)
+        .bg(c.secondary)
+        .border_1()
+        .border_color(border)
+}
+
+/// Framed console logo container shared by platform and BIOS dialogs.
+pub(super) fn logo_frame(w: Rems, h: Rems, logo: AnyElement, cx: &App) -> Div {
+    let c = UiColors::of(cx);
+    h_flex()
+        .w(w)
+        .h(h)
+        .px_1p5()
+        .rounded(cx.theme().radius)
+        .bg(c.bg)
+        .border_1()
+        .border_color(c.hairline)
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .child(logo)
+}
+
+/// Capsule-framed `Input::appearance(false)` on a `background` surface.
+pub(super) fn capsule_input_bg(
+    state: &Entity<InputState>,
+    masked: bool,
+    disabled: bool,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    let c = UiColors::of(cx);
+    let border = if state.focus_handle(cx).is_focused(window) {
+        c.primary.opacity(0.65)
+    } else {
+        c.hairline
+    };
+    let input = Input::new(state)
+        .appearance(false)
+        .small()
+        .disabled(disabled)
+        .when(masked, Input::mask_toggle);
+    h_flex()
+        .w_full()
+        .h(rems(2.0))
+        .px_3()
+        .items_center()
+        .rounded_full()
+        .bg(c.bg)
+        .border_1()
+        .border_color(border)
+        .child(div().flex_1().min_w_0().child(input))
+        .into_any_element()
+}
+
+/// Summary label for an auto-detected BIOS folder banner.
+pub(super) fn detected_bios_label(det: &DetectedBiosFolder, max_systems: usize) -> SharedString {
+    let sys_names: Vec<String> = det
+        .systems
+        .iter()
+        .take(max_systems)
+        .map(|id| systems::get(id).map_or_else(|| id.clone(), |s| s.short.clone()))
+        .collect();
+    t_args(
+        "manage.emulators.bios.detected_found",
+        &[("source", &det.label), ("systems", &sys_names.join(", "))],
+    )
+}
+
+/// Spawn a periodic UI-repaint ticker while `ops` has running installs.
+pub(super) fn spawn_ops_ticker<T: 'static>(
+    ops: Entity<EngineOps>,
+    window: &mut Window,
+    cx: &mut Context<T>,
+    on_stop: impl FnOnce(&mut T) + 'static,
+) -> Task<()> {
+    cx.spawn_in(window, async move |this, cx| {
+        loop {
+            cx.background_executor().timer(PROGRESS_TICK).await;
+            let Ok(running) = this.update(cx, |_, cx| {
+                cx.notify();
+                !ops.read(cx).running.is_empty()
+            }) else {
+                return;
+            };
+            if !running {
+                let _ = this.update(cx, |this, _| on_stop(this));
+                return;
+            }
+        }
+    })
+}
+
+/// Whether `choice` (engine and optional RetroArch core) is currently installed.
+pub(super) fn choice_installed(choice: &EngineRef, statuses: &[EngineStatus]) -> bool {
+    statuses
+        .iter()
+        .find(|s| s.manifest.id == choice.engine)
+        .is_some_and(|st| {
+            st.is_installed() && choice.core.as_deref().is_none_or(|c| st.has_core(c))
+        })
+}
+
+/// Whether `choice` can be installed in one click given `st`, `host`, and Flatpak availability.
+pub(super) fn can_install_choice(
+    choice: &EngineRef,
+    st: &EngineStatus,
+    host: Host,
+    has_fp: bool,
+) -> bool {
+    can_install_engine(&st.manifest, host, has_fp) || (choice.core.is_some() && st.is_installed())
 }
 
 /// Translucent semantic capsule pill tag (no stark solid fill).
@@ -256,8 +459,7 @@ pub(super) fn neutral_pill(label: impl Into<SharedString>, cx: &App) -> Div {
     pill_div(label.into(), PillTone::Neutral, None, false, cx)
 }
 
-/// Discrete capsule link button for cross-section shortcuts (e.g. `LaunchBox`
-/// in `Advanced -> Artwork`, or RetroAchievements notices in `General -> Integrations`).
+/// Discrete capsule link button for cross-section shortcuts.
 pub(super) fn discrete_link(
     id: &'static str,
     label: impl Into<SharedString>,
@@ -302,27 +504,7 @@ pub(crate) fn system_needs_attention(game_count: usize, ready: bool, bios_warn: 
 /// Parse a `#rrggbb` colour from `systems.json` into `Hsla`.
 pub(super) fn parse_hex_color(hex: &str) -> Option<Hsla> {
     let hex = hex.strip_prefix('#')?;
-    if hex.len() != 6 {
-        return None;
-    }
-    let value = u32::from_str_radix(hex, 16).ok()?;
-    Some(rgb(value).into())
-}
-
-pub(super) fn muted_xs(text: impl Into<SharedString>, cx: &App) -> Div {
-    div()
-        .text_xs()
-        .text_color(cx.theme().muted_foreground)
-        .child(text.into())
-}
-
-pub(super) fn row_between() -> Div {
-    h_flex()
-        .w_full()
-        .gap_3()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
+    (hex.len() == 6).then(|| u32::from_str_radix(hex, 16).ok().map(|v| rgb(v).into()))?
 }
 
 pub(super) fn install_engine_target(id: String) -> InstallTarget {
@@ -339,12 +521,7 @@ pub(super) fn install_choice(choice: &EngineRef, engine_installed: bool, cx: &mu
         start_install(install_engine_target(choice.engine.clone()), cx);
     }
     if let Some(core) = choice.core.as_deref() {
-        start_install(
-            InstallTarget::Core {
-                id: core.to_string(),
-            },
-            cx,
-        );
+        start_install(InstallTarget::Core { id: core.into() }, cx);
     }
 }
 
@@ -371,11 +548,7 @@ pub fn choice_name(choice: &EngineRef) -> String {
         return choice.to_string();
     };
     match choice.core.as_deref() {
-        Some(core) => format!(
-            "{} · {}",
-            m.name,
-            m.core(core).map_or(core, |c| c.name.as_str())
-        ),
+        Some(core) => format!("{} · {}", m.name, m.core(core).map_or(core, |c| &c.name)),
         None => m.name.clone(),
     }
 }
@@ -426,9 +599,8 @@ pub(super) fn preview_names(names: &[String], max: usize) -> String {
 
 pub(super) fn cheevos_badge(engine_id: &str, cx: &App) -> AnyElement {
     let tip = t("manage.emulators.cheevos_tooltip");
-    div()
+    h_flex()
         .id(ElementId::Name(format!("cheevos-tip-{engine_id}").into()))
-        .flex()
         .items_center()
         .justify_center()
         .size(rems(1.25))
@@ -439,7 +611,7 @@ pub(super) fn cheevos_badge(engine_id: &str, cx: &App) -> AnyElement {
         .child(
             Icon::new(IconName::Trophy)
                 .xsmall()
-                .text_color(cx.theme().muted_foreground),
+                .text_color(UiColors::of(cx).muted),
         )
         .into_any_element()
 }
@@ -455,7 +627,7 @@ pub(super) fn games_label(count: usize) -> SharedString {
     }
 }
 
-fn bios_files(status: &SystemBios, state: FileState) -> Vec<String> {
+fn bios_files(status: &SystemBios, state: FileState) -> String {
     status
         .files
         .iter()
@@ -464,7 +636,8 @@ fn bios_files(status: &SystemBios, state: FileState) -> Vec<String> {
             Some(r) => format!("{} ({r})", f.name),
             None => f.name.clone(),
         })
-        .collect()
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// The BIOS line of a system: whether it is a warning, and its text.
@@ -473,28 +646,27 @@ pub(crate) fn bios_line(status: &SystemBios) -> Option<(bool, SharedString)> {
     if status.files.is_empty() {
         return None;
     }
-    let names = |state: FileState| bios_files(status, state).join(", ");
     Some(match status.state {
         SystemState::Ready => (false, t("manage.emulators.bios.ready")),
         SystemState::Unrecognized => (
             true,
             t_args(
                 "manage.emulators.bios.unrecognized",
-                &[("files", &names(FileState::Unrecognized))],
+                &[("files", &bios_files(status, FileState::Unrecognized))],
             ),
         ),
         SystemState::Missing => (
             true,
             t_args(
                 "manage.emulators.bios.missing",
-                &[("files", &names(FileState::Missing))],
+                &[("files", &bios_files(status, FileState::Missing))],
             ),
         ),
         SystemState::Optional => (
             false,
             t_args(
                 "manage.emulators.bios.optional",
-                &[("files", &names(FileState::Missing))],
+                &[("files", &bios_files(status, FileState::Missing))],
             ),
         ),
     })
@@ -538,15 +710,15 @@ pub(super) fn render_op(live: &OpLive, cx: &App) -> Div {
                 .loading(unpacking || progress.percent.is_none()),
         )
         .child(
-            div()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .truncate()
-                .child(if detail.is_empty() {
+            muted_xs(
+                if detail.is_empty() {
                     t("manage.emulators.progress.starting").to_string()
                 } else {
                     detail
-                }),
+                },
+                cx,
+            )
+            .truncate(),
         )
 }
 

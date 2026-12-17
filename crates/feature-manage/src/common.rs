@@ -4,26 +4,34 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::select::{Select, SelectDelegate, SelectItem, SelectState};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyView, App, Div, ElementId, Entity, FocusHandle, Focusable as _, Hsla,
-    InteractiveElement as _, IntoElement as _, KeyDownEvent, ParentElement as _, Pixels,
-    SharedString, Stateful, Styled as _, Window, canvas, div, px, rems, transparent_black,
+    AnyElement, AnyView, App, ClickEvent, Div, ElementId, Entity, FocusHandle, Focusable as _,
+    Hsla, InteractiveElement as _, IntoElement as _, KeyDownEvent, ParentElement as _, Pixels,
+    Rems, SharedString, Stateful, Styled as _, Window, canvas, div, linear_color_stop,
+    linear_gradient, px, rems, transparent_black,
 };
 use irori_services::Backend;
 use irori_ui::backend;
-use irori_ui::components::{PageHeader, divided_stack};
+use irori_ui::components::{
+    CAPSULE_RADIUS, CapsuleBtn, CapsuleBtnVariant, PageHeader, divided_stack,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
-use irori_ui::surface::{hairline_color, hover_wash, icon_halo, surface_box};
+use irori_ui::surface::{
+    hairline_color, hairline_strong, hover_wash, icon_halo, surface, surface_box,
+};
+use irori_ui::theme::UiColors;
 use irori_ui::toast::Toast;
 
 /// Pill/capsule border radius for buttons and chips across management screens.
-pub(crate) const PILL: Pixels = px(999.);
+pub(crate) const PILL: Pixels = CAPSULE_RADIUS;
 
 /// Gap between cards in a [`card_grid`] (`gap_4`), in rem.
 const CARD_GAP_REM: f32 = 1.;
@@ -69,6 +77,21 @@ pub(crate) fn notify_warning(message: impl Into<SharedString>, window: &mut Wind
     Toast::warning(message).push(window, cx);
 }
 
+fn capsule_field_shell(focused: bool, h: Rems, cx: &App) -> Div {
+    let c = UiColors::of(cx);
+    h_flex()
+        .h(h)
+        .items_center()
+        .rounded_full()
+        .bg(c.secondary.opacity(0.45))
+        .border_1()
+        .border_color(if focused {
+            c.primary.opacity(0.65)
+        } else {
+            c.hairline
+        })
+}
+
 /// Clean tonal capsule input (`appearance(false)`) with a hairline border that
 /// shifts to accent on focus without clipped rectangular rings.
 pub(crate) fn capsule_input(
@@ -79,30 +102,21 @@ pub(crate) fn capsule_input(
     window: &Window,
     cx: &App,
 ) -> AnyElement {
-    let focused = state.focus_handle(cx).is_focused(window);
-    let theme = cx.theme();
-    let border = if focused {
-        theme.primary.opacity(0.65)
-    } else {
-        hairline_color(cx)
-    };
-    let mut input = Input::new(state).appearance(false).cleanable(cleanable);
-    if small {
-        input = input.small();
-    }
-    h_flex()
-        .w_full()
-        .h(if small { rems(1.9) } else { rems(2.35) })
-        .px_3()
-        .gap_2()
-        .items_center()
-        .rounded_full()
-        .bg(theme.secondary.opacity(0.45))
-        .border_1()
-        .border_color(border)
-        .children(prefix)
-        .child(div().flex_1().min_w_0().child(input))
-        .into_any_element()
+    let input = Input::new(state)
+        .appearance(false)
+        .cleanable(cleanable)
+        .when(small, |i| i.small());
+    capsule_field_shell(
+        state.focus_handle(cx).is_focused(window),
+        if small { rems(1.9) } else { rems(2.35) },
+        cx,
+    )
+    .w_full()
+    .px_3()
+    .gap_2()
+    .children(prefix)
+    .child(div().flex_1().min_w_0().child(input))
+    .into_any_element()
 }
 
 /// Clean tonal capsule select (`appearance(false)`) with a leading icon and
@@ -110,7 +124,7 @@ pub(crate) fn capsule_input(
 pub(crate) fn capsule_select<D>(
     state: &Entity<SelectState<D>>,
     icon: IconName,
-    width: Option<gpui_kit::Rems>,
+    width: Option<Rems>,
     window: &Window,
     cx: &App,
 ) -> AnyElement
@@ -118,26 +132,16 @@ where
     D: SelectDelegate + 'static,
     <D::Item as SelectItem>::Value: PartialEq + Clone,
 {
-    let focused = state.focus_handle(cx).is_focused(window);
-    let theme = cx.theme();
-    let border = if focused {
-        theme.primary.opacity(0.65)
-    } else {
-        hairline_color(cx)
-    };
-    let muted = theme.muted_foreground;
-    h_flex()
+    capsule_field_shell(state.focus_handle(cx).is_focused(window), rems(1.95), cx)
         .when_some(width, |el, w| el.w(w))
         .when(width.is_none(), |el| el.w_full())
-        .h(rems(1.95))
         .px_2p5()
         .gap_1p5()
-        .items_center()
-        .rounded_full()
-        .bg(theme.secondary.opacity(0.45))
-        .border_1()
-        .border_color(border)
-        .child(Icon::new(icon).xsmall().text_color(muted))
+        .child(
+            Icon::new(icon)
+                .xsmall()
+                .text_color(cx.theme().muted_foreground),
+        )
         .child(
             div()
                 .flex_1()
@@ -145,6 +149,44 @@ where
                 .child(Select::new(state).small().appearance(false)),
         )
         .into_any_element()
+}
+
+fn pill_surface(
+    id: impl Into<ElementId>,
+    active: bool,
+    tone: Hsla,
+    idle_bg: Hsla,
+    idle_border: Hsla,
+    cx: &App,
+) -> Stateful<Div> {
+    let c = UiColors::of(cx);
+    let active_fg = legible(tone, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
+    let hover = hover_wash(cx);
+    h_flex()
+        .id(id)
+        .items_center()
+        .justify_center()
+        .gap_1p5()
+        .px_2p5()
+        .py_1()
+        .rounded_full()
+        .border_1()
+        .text_xs()
+        .cursor_pointer()
+        .keyboard_focusable(cx)
+        .when(active, |el| {
+            el.bg(tone.opacity(0.16))
+                .border_color(tone.opacity(0.55))
+                .font_semibold()
+                .text_color(active_fg)
+        })
+        .when(!active, |el| {
+            el.bg(idle_bg)
+                .border_color(idle_border)
+                .font_medium()
+                .text_color(c.muted)
+                .hover(move |s| s.bg(hover).text_color(c.fg))
+        })
 }
 
 /// Interactive standalone capsule pill using translucent tonal active fills
@@ -156,60 +198,28 @@ pub(crate) fn tonal_pill_surface(
     tone: Hsla,
     cx: &App,
 ) -> Stateful<Div> {
-    let theme = cx.theme();
-    let active_bg = tone.opacity(0.16);
-    let active_border = tone.opacity(0.55);
-    let active_fg = legible(
+    pill_surface(
+        id,
+        active,
         tone,
-        &[theme.background, theme.secondary],
-        TEXT_CONTRAST,
+        cx.theme().secondary.opacity(0.45),
+        hairline_color(cx),
         cx,
-    );
-    let hairline = hairline_color(cx);
-    let idle_bg = theme.secondary.opacity(0.45);
-    let hover = hover_wash(cx);
-    let fg = theme.foreground;
-    let muted = theme.muted_foreground;
-
-    h_flex()
-        .id(id)
-        .items_center()
-        .justify_center()
-        .gap_1p5()
-        .px_2p5()
-        .py_1()
-        .rounded_full()
-        .border_1()
-        .text_xs()
-        .cursor_pointer()
-        .keyboard_focusable(cx)
-        .when(active, |el| {
-            el.bg(active_bg)
-                .border_color(active_border)
-                .font_semibold()
-                .text_color(active_fg)
-        })
-        .when(!active, |el| {
-            el.bg(idle_bg)
-                .border_color(hairline)
-                .font_medium()
-                .text_color(muted)
-                .hover(move |s| s.bg(hover).text_color(fg))
-        })
+    )
 }
 
 /// Hairline-bordered capsule track for grouped segmented controls.
 pub(crate) fn segmented_track(cx: &App) -> Div {
-    let theme = cx.theme();
+    let c = UiColors::of(cx);
     h_flex()
         .flex_shrink_0()
         .items_center()
         .p(rems(0.16))
         .gap(rems(0.14))
         .rounded_full()
-        .bg(theme.secondary.opacity(0.55))
+        .bg(c.secondary.opacity(0.55))
         .border_1()
-        .border_color(hairline_color(cx))
+        .border_color(c.hairline)
 }
 
 /// Interactive capsule item inside a [`segmented_track`] using translucent
@@ -221,44 +231,14 @@ pub(crate) fn segmented_pill(
     tone: Hsla,
     cx: &App,
 ) -> Stateful<Div> {
-    let theme = cx.theme();
-    let active_bg = tone.opacity(0.16);
-    let active_border = tone.opacity(0.55);
-    let active_fg = legible(
+    pill_surface(
+        id,
+        active,
         tone,
-        &[theme.background, theme.secondary],
-        TEXT_CONTRAST,
+        transparent_black(),
+        transparent_black(),
         cx,
-    );
-    let hover = hover_wash(cx);
-    let fg = theme.foreground;
-    let muted = theme.muted_foreground;
-
-    h_flex()
-        .id(id)
-        .items_center()
-        .justify_center()
-        .gap_1p5()
-        .px_2p5()
-        .py_1()
-        .rounded_full()
-        .border_1()
-        .text_xs()
-        .cursor_pointer()
-        .keyboard_focusable(cx)
-        .when(active, |el| {
-            el.bg(active_bg)
-                .border_color(active_border)
-                .font_semibold()
-                .text_color(active_fg)
-        })
-        .when(!active, |el| {
-            el.bg(transparent_black())
-                .border_color(transparent_black())
-                .font_medium()
-                .text_color(muted)
-                .hover(move |s| s.bg(hover).text_color(fg))
-        })
+    )
 }
 
 /// Navigate directly to the GitHub API token setting under Settings -> System -> Advanced.
@@ -277,15 +257,8 @@ pub(crate) fn status_banner_card(
     trailing: Option<AnyElement>,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let radius = theme.radius_lg;
-    let muted = theme.muted_foreground;
-    let title_fg = legible(
-        tone,
-        &[theme.background, theme.secondary],
-        TEXT_CONTRAST,
-        cx,
-    );
+    let c = UiColors::of(cx);
+    let title_fg = legible(tone, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
     let has_title = title.is_some();
     h_flex()
         .id(id)
@@ -294,7 +267,7 @@ pub(crate) fn status_banner_card(
         .gap_2p5()
         .px_3()
         .py_1p5()
-        .rounded(radius)
+        .rounded(cx.theme().radius_lg)
         .bg(tone.opacity(0.10))
         .border_1()
         .border_color(tone.opacity(0.32))
@@ -318,7 +291,7 @@ pub(crate) fn status_banner_card(
                     div()
                         .text_xs()
                         .when(!has_title, |el| el.font_medium())
-                        .text_color(if has_title { muted } else { title_fg })
+                        .text_color(if has_title { c.muted } else { title_fg })
                         .child(message),
                 ),
         )
@@ -344,8 +317,7 @@ pub(crate) fn responsive_page_header(
     actions: AnyElement,
     window: &Window,
 ) -> AnyElement {
-    let compact = width > px(0.) && width / window.rem_size() < min_inline_rem;
-    if compact {
+    if width > px(0.) && width / window.rem_size() < min_inline_rem {
         v_flex()
             .w_full()
             .gap_2()
@@ -359,7 +331,7 @@ pub(crate) fn responsive_page_header(
 
 /// Shared hairline-bordered tonal filter toolbar strip.
 pub(crate) fn filter_toolbar_bar(cx: &App) -> Div {
-    let theme = cx.theme();
+    let c = UiColors::of(cx);
     h_flex()
         .w_full()
         .flex_wrap()
@@ -367,10 +339,10 @@ pub(crate) fn filter_toolbar_bar(cx: &App) -> Div {
         .gap_2()
         .px_3()
         .py_2()
-        .rounded(theme.radius_lg)
-        .bg(theme.secondary.opacity(0.60))
+        .rounded(cx.theme().radius_lg)
+        .bg(c.secondary.opacity(0.60))
         .border_1()
-        .border_color(hairline_color(cx))
+        .border_color(c.hairline)
 }
 
 /// Warning banner for GitHub release-check rate limits with a 1-click shortcut
@@ -381,15 +353,14 @@ pub(crate) fn github_rate_limit_banner(
     message: SharedString,
     cx: &App,
 ) -> AnyElement {
-    let btn_id = ElementId::Name(format!("{id}-add-token").into());
-    let btn = Button::new(btn_id)
-        .outline()
-        .xsmall()
-        .rounded_full()
-        .icon(IconName::KeyRound)
-        .label(t("manage.github.add_token"))
-        .on_click(|_, _, cx| open_github_token_settings(cx))
-        .into_any_element();
+    let btn = cap_btn_xs(
+        ElementId::Name(format!("{id}-add-token").into()),
+        CapsuleBtnVariant::Outline,
+        Some(IconName::KeyRound),
+        t("manage.github.add_token"),
+        |_, _, cx| open_github_token_settings(cx),
+    )
+    .into_any_element();
     status_banner_card(
         id,
         IconName::Clock,
@@ -431,16 +402,137 @@ pub(crate) fn wrapped_tooltip(
 /// A flat hairline-bordered tonal surface for one object (a store, deal card,
 /// or active download), reserving elevation shadows for floating overlays.
 pub(crate) fn card(cx: &App) -> Div {
-    let theme = cx.theme();
-    v_flex()
-        .relative()
-        .overflow_hidden()
-        .p_4()
-        .gap_3()
-        .rounded(theme.radius_lg)
+    surface(cx).relative().overflow_hidden()
+}
+
+/// Full-width horizontal flex row with centered items and space-between layout.
+pub(crate) fn row_between() -> Div {
+    h_flex().w_full().items_center().justify_between()
+}
+
+/// Extra-small muted text element.
+pub(crate) fn muted_xs(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(text.into())
+}
+
+/// Small muted text element.
+pub(crate) fn muted_sm(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .text_sm()
+        .text_color(cx.theme().muted_foreground)
+        .child(text.into())
+}
+
+/// Extra-small semibold muted section heading.
+pub(crate) fn heading_xs(text: impl Into<SharedString>, cx: &App) -> Div {
+    muted_xs(text, cx).font_semibold()
+}
+
+/// Small semibold truncated title text.
+pub(crate) fn title_sm(text: impl Into<SharedString>) -> Div {
+    div()
+        .text_sm()
+        .font_semibold()
+        .truncate()
+        .child(text.into())
+}
+
+/// Full-bleed directional linear gradient scrim overlay.
+pub(crate) fn scrim_overlay(angle: f32, from: Hsla, to: Hsla) -> Div {
+    div().absolute().inset_0().bg(linear_gradient(
+        angle,
+        linear_color_stop(from, 0.),
+        linear_color_stop(to, 1.),
+    ))
+}
+
+/// Concise [`CapsuleBtn`] builder (default `Size::Small`).
+pub(crate) fn cap_btn(
+    id: impl Into<ElementId>,
+    variant: CapsuleBtnVariant,
+    icon: Option<IconName>,
+    label: SharedString,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> CapsuleBtn {
+    CapsuleBtn {
+        icon,
+        label: Some(label),
+        on_click: Some(Box::new(on_click)),
+        ..CapsuleBtn::new(id.into(), variant)
+    }
+}
+
+/// Concise extra-small [`CapsuleBtn`] builder.
+pub(crate) fn cap_btn_xs(
+    id: impl Into<ElementId>,
+    variant: CapsuleBtnVariant,
+    icon: Option<IconName>,
+    label: SharedString,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> CapsuleBtn {
+    CapsuleBtn {
+        size: Size::XSmall,
+        ..cap_btn(id, variant, icon, label, on_click)
+    }
+}
+
+/// Medium dialog close button (`Primary` for Done, `Outline` for Cancel).
+pub(crate) fn modal_close_btn(id: &'static str, label: SharedString, primary: bool) -> AnyElement {
+    let variant = if primary {
+        CapsuleBtnVariant::Primary
+    } else {
+        CapsuleBtnVariant::Outline
+    };
+    CapsuleBtn {
+        size: Size::Medium,
+        ..cap_btn(id, variant, None, label, |_, w, cx| w.close_dialog(cx))
+    }
+    .into_any_element()
+}
+
+/// Small tonal secondary capsule [`Button`] with strong hairline border (for dropdowns & actions).
+pub(crate) fn tonal_secondary_btn(
+    id: impl Into<ElementId>,
+    icon: IconName,
+    label: SharedString,
+    bg_alpha: f32,
+    cx: &App,
+) -> Button {
+    let t = cx.theme();
+    let variant = ButtonCustomVariant::new(cx)
+        .color(t.secondary.opacity(bg_alpha))
+        .foreground(t.foreground)
+        .hover(t.secondary_hover)
+        .active(t.secondary_active);
+    Button::new(id)
+        .small()
+        .custom(variant)
         .border_1()
-        .border_color(irori_ui::surface::hairline_color(cx))
-        .bg(theme.secondary)
+        .border_color(hairline_strong(cx))
+        .rounded_full()
+        .icon(icon)
+        .label(label)
+}
+
+/// Concise icon-only ghost [`CapsuleBtn`] with tooltip and accessibility label.
+pub(crate) fn cap_icon_btn(
+    id: impl Into<ElementId>,
+    size: Size,
+    icon: IconName,
+    tip: SharedString,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> CapsuleBtn {
+    CapsuleBtn {
+        size,
+        icon: Some(icon),
+        tooltip: Some(tip.clone()),
+        a11y_label: Some(tip),
+        on_click: Some(Box::new(on_click)),
+        ..CapsuleBtn::new(id.into(), CapsuleBtnVariant::Ghost)
+    }
 }
 
 /// Wrapped plain-language tooltip built lazily on hover.

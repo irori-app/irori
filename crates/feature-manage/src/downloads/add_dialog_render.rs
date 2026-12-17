@@ -2,24 +2,21 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, Entity, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, Styled as _, Subscription, Window, div, relative, rems,
 };
 use irori_core::util::format_bytes;
-use irori_ui::components::{Pill, PillTone};
+use irori_ui::components::{CapsuleBtn, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::{hairline_color, icon_halo};
+use irori_ui::surface::icon_halo;
+use irori_ui::theme::UiColors;
 
 use super::{AddDownloadDialog, PreviewState};
-use crate::common::{PILL, info_tip};
+use crate::common::info_tip;
 
 impl Render for AddDownloadDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -49,14 +46,9 @@ impl Render for AddDownloadDialog {
         let low_space = used_fraction.is_some_and(|used| used > 0.9)
             || (selected_bytes > 0 && self.free_space.is_some_and(|free| free < selected_bytes));
         let input_focused = self.input.focus_handle(cx).is_focused(window);
-        let hairline = hairline_color(cx);
+        let c = UiColors::of(cx);
         let theme = cx.theme();
         let radius_lg = theme.radius_lg;
-        let surface = theme.secondary;
-        let muted_fg = theme.muted_foreground;
-        let primary = theme.primary;
-        let info = theme.info;
-        let danger = theme.danger;
         let mono = theme.mono_font_family.clone();
 
         let source_capsule = h_flex()
@@ -66,12 +58,12 @@ impl Render for AddDownloadDialog {
             .gap_2()
             .items_center()
             .rounded_full()
-            .bg(surface.opacity(0.65))
+            .bg(c.secondary.opacity(0.65))
             .border_1()
             .border_color(if input_focused {
-                primary.opacity(0.65)
+                c.primary.opacity(0.65)
             } else {
-                hairline
+                c.hairline
             })
             .when_some(kind_pill, |row, pill| {
                 row.child(Pill::tonal(pill, PillTone::Primary))
@@ -113,18 +105,18 @@ impl Render for AddDownloadDialog {
                                         cx,
                                     )),
                             )
-                            .child(
-                                Button::new("add-pick-torrent")
-                                    .outline()
-                                    .xsmall()
-                                    .rounded(PILL)
-                                    .icon(IconName::FolderOpen)
-                                    .label(t("manage.downloads.add.browse_torrent"))
-                                    .tooltip(t("manage.downloads.add.pick_torrent"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.pick_torrent_file(window, cx)
-                                    })),
-                            ),
+                            .child(CapsuleBtn {
+                                size: Size::XSmall,
+                                icon: Some(IconName::FolderOpen),
+                                tooltip: Some(t("manage.downloads.add.pick_torrent")),
+                                on_click: Some(Box::new(cx.listener(|this, _, window, cx| {
+                                    this.pick_torrent_file(window, cx)
+                                }))),
+                                ..CapsuleBtn::outline(
+                                    "add-pick-torrent",
+                                    t("manage.downloads.add.browse_torrent"),
+                                )
+                            }),
                     )
                     .child(source_capsule),
             )
@@ -138,7 +130,7 @@ impl Render for AddDownloadDialog {
                         div()
                             .text_xs()
                             .font_medium()
-                            .text_color(muted_fg)
+                            .text_color(c.muted)
                             .child(t("manage.downloads.add.save_to")),
                     )
                     .child(
@@ -150,9 +142,9 @@ impl Render for AddDownloadDialog {
                             .py_2p5()
                             .gap_2()
                             .rounded(radius_lg)
-                            .bg(surface)
+                            .bg(c.secondary)
                             .border_1()
-                            .border_color(hairline)
+                            .border_color(c.hairline)
                             .child(
                                 h_flex()
                                     .w_full()
@@ -167,7 +159,7 @@ impl Render for AddDownloadDialog {
                                             .gap_2p5()
                                             .child(icon_halo(
                                                 IconName::HardDrive,
-                                                info,
+                                                c.info,
                                                 rems(1.5),
                                                 cx,
                                             ))
@@ -194,19 +186,18 @@ impl Render for AddDownloadDialog {
                                                 };
                                                 row.child(pill)
                                             })
-                                            .child(
-                                                Button::new("add-change-folder")
-                                                    .debug_selector(|| "add-change-folder".into())
-                                                    .outline()
-                                                    .small()
-                                                    .rounded(PILL)
-                                                    .label(t("manage.downloads.add.change_folder"))
-                                                    .on_click(cx.listener(
-                                                        |this, _, window, cx| {
-                                                            this.pick_destination(window, cx)
-                                                        },
-                                                    )),
-                                            ),
+                                            .child(CapsuleBtn {
+                                                debug_id: Some("add-change-folder".into()),
+                                                on_click: Some(Box::new(cx.listener(
+                                                    |this, _, window, cx| {
+                                                        this.pick_destination(window, cx)
+                                                    },
+                                                ))),
+                                                ..CapsuleBtn::outline(
+                                                    "add-change-folder",
+                                                    t("manage.downloads.add.change_folder"),
+                                                )
+                                            }),
                                     ),
                             )
                             .when_some(used_fraction, |card, used| {
@@ -217,15 +208,13 @@ impl Render for AddDownloadDialog {
                                         .w_full()
                                         .h_1p5()
                                         .rounded_full()
-                                        .bg(hairline)
+                                        .bg(c.hairline)
                                         .overflow_hidden()
                                         .when(used > 0.0, |bar| {
                                             bar.child(
-                                                div()
-                                                    .h_full()
-                                                    .w(relative(used))
-                                                    .rounded_full()
-                                                    .bg(if low_space { danger } else { primary }),
+                                                div().h_full().w(relative(used)).rounded_full().bg(
+                                                    if low_space { c.danger } else { c.primary },
+                                                ),
                                             )
                                         }),
                                 )
@@ -270,25 +259,24 @@ impl Render for AddDownloadFooter {
                     .w_full()
                     .justify_end()
                     .gap_2()
-                    .child(
-                        Button::new("add-download-cancel")
-                            .outline()
-                            .rounded(PILL)
-                            .label(t("manage.downloads.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("add-download-submit")
-                            .primary()
-                            .rounded(PILL)
-                            .icon(IconName::Download)
-                            .label(t("manage.downloads.add.submit"))
-                            .loading(submitting)
-                            .disabled(!ready)
-                            .on_click(move |_, window, cx| {
-                                dialog.update(cx, |d, cx| d.submit(window, cx));
-                            }),
-                    ),
+                    .child(CapsuleBtn {
+                        size: Size::Medium,
+                        on_click: Some(Box::new(|_, window, cx| window.close_dialog(cx))),
+                        ..CapsuleBtn::outline("add-download-cancel", t("manage.downloads.cancel"))
+                    })
+                    .child(CapsuleBtn {
+                        size: Size::Medium,
+                        icon: Some(IconName::Download),
+                        loading: submitting,
+                        disabled: !ready,
+                        on_click: Some(Box::new(move |_, window, cx| {
+                            dialog.update(cx, |d, cx| d.submit(window, cx));
+                        })),
+                        ..CapsuleBtn::primary(
+                            "add-download-submit",
+                            t("manage.downloads.add.submit"),
+                        )
+                    }),
             )
     }
 }

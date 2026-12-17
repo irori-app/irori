@@ -32,7 +32,7 @@ use gpui_kit::{
 use irori_core::{GameId, WineInstallation};
 use irori_runtime::manager::{Release, ReleaseKind};
 use irori_ui::focus_zones::{NextTab, PrevTab, ZoneSlot, register_zone};
-use irori_ui::i18n::t;
+use irori_ui::i18n::{LanguageStamp, t};
 use irori_ui::models;
 use irori_ui::wine_installs::{WineOps, wine_ops};
 
@@ -60,30 +60,21 @@ impl WineTab {
     const ALL: [Self; 3] = [Self::Builds, Self::Prefixes, Self::Settings];
 
     pub(super) fn index(self) -> usize {
-        match self {
-            Self::Builds => 0,
-            Self::Prefixes => 1,
-            Self::Settings => 2,
-        }
+        self as usize
     }
 
     pub(super) fn from_index(ix: usize) -> Self {
-        match ix {
-            0 => Self::Builds,
-            1 => Self::Prefixes,
-            _ => Self::Settings,
-        }
+        Self::ALL.get(ix).copied().unwrap_or(Self::Settings)
     }
 
     pub(super) fn stepped(self, delta: isize) -> Self {
         let len = Self::ALL.len();
-        let idx = self.index();
         let next = if delta >= 0 {
-            (idx + 1) % len
+            (self.index() + 1) % len
         } else {
-            (idx + len - 1) % len
+            (self.index() + len - 1) % len
         };
-        Self::ALL[next]
+        Self::from_index(next)
     }
 }
 
@@ -144,9 +135,6 @@ pub(super) fn pinned_games_for_release(
     release: &Release,
     pinned_games: &HashMap<String, Vec<(GameId, String)>>,
 ) -> Vec<(GameId, String)> {
-    if pinned_games.is_empty() {
-        return Vec::new();
-    }
     let mut out: Vec<(GameId, String)> = Vec::new();
     for (bin, games) in pinned_games {
         if release_is_default(release, bin) {
@@ -171,7 +159,6 @@ pub struct WineManagerView {
     show_older: HashSet<ReleaseKind>,
     lists: HashMap<ReleaseKind, ListState>,
     refreshing_kind: Option<ReleaseKind>,
-    /// GitHub's API budget is used up until this unix time.
     limited_until: Option<u64>,
     search: Entity<InputState>,
     installed_search: Entity<InputState>,
@@ -192,7 +179,7 @@ pub struct WineManagerView {
     ops: Entity<WineOps>,
     seen_revision: u64,
     ticking: bool,
-    placeholder_language: String,
+    language: LanguageStamp,
     _ticker: Option<Task<()>>,
     system_task: Option<Task<()>>,
     prefixes_task: Option<Task<()>>,
@@ -205,8 +192,6 @@ impl WineManagerView {
         Self::new_inner(None, window, cx)
     }
 
-    /// Switch the active Wine & Proton tab by route id (`"builds"`, `"prefixes"`,
-    /// `"settings"`).
     pub fn set_tab_by_id(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let next = match id {
             "prefixes" => WineTab::Prefixes,
@@ -232,13 +217,32 @@ impl WineManagerView {
         cx: &mut Context<Self>,
     ) -> Self {
         crate::i18n::register();
-        let focus_handle = cx.focus_handle();
         let app = models(cx).settings.read(cx).app.clone();
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(t("manage.wine.search")));
-        let installed_search =
-            cx.new(|cx| InputState::new(window, cx).placeholder(t("manage.wine.installed.search")));
-        let prefix_search =
-            cx.new(|cx| InputState::new(window, cx).placeholder(t("manage.wine.prefixes.search")));
+        let mut make_input = |ph: SharedString, def: String, cx: &mut Context<Self>| {
+            cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(ph)
+                    .default_value(def)
+            })
+        };
+        let search = make_input(t("manage.wine.search"), String::new(), cx);
+        let installed_search = make_input(t("manage.wine.installed.search"), String::new(), cx);
+        let prefix_search = make_input(t("manage.wine.prefixes.search"), String::new(), cx);
+        let compat_tools_input = make_input(
+            t("manage.wine.settings.download_folder_placeholder"),
+            app.compat_tools_path.clone(),
+            cx,
+        );
+        let prefix_dir_input = make_input(
+            t("manage.wine.settings.prefixes_folder_placeholder"),
+            app.default_wine_prefix_dir.clone(),
+            cx,
+        );
+        let crossover_bottles_input = make_input(
+            crossover_placeholder().into(),
+            app.crossover_bottles_path.clone(),
+            cx,
+        );
         let default_select =
             cx.new(|cx| SelectState::new(Vec::<DefaultBuildChoice>::new(), None, window, cx));
         let cpu_level_select = cx.new(|cx| {
@@ -249,71 +253,28 @@ impl WineManagerView {
                 cx,
             )
         });
-        let compat_tools_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t("manage.wine.settings.download_folder_placeholder"))
-                .default_value(app.compat_tools_path.clone())
-        });
-        let prefix_dir_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t("manage.wine.settings.prefixes_folder_placeholder"))
-                .default_value(app.default_wine_prefix_dir.clone())
-        });
-        let crossover_bottles_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(crossover_placeholder())
-                .default_value(app.crossover_bottles_path.clone())
-        });
-        let ops = wine_ops(cx);
-        let settings = models(cx).settings.clone();
-        let subscriptions = vec![
-            cx.subscribe(&search, |_, _, event, cx| {
-                if matches!(event, InputEvent::Change) {
+        let (ops, m) = (wine_ops(cx), models(cx).clone());
+        let mut subscriptions = vec![
+            cx.subscribe(&search, |_, _, e, cx| {
+                if matches!(e, InputEvent::Change) {
                     cx.notify();
                 }
             }),
-            cx.subscribe(&installed_search, |_, _, event, cx| {
-                if matches!(event, InputEvent::Change) {
+            cx.subscribe(&installed_search, |_, _, e, cx| {
+                if matches!(e, InputEvent::Change) {
                     cx.notify();
                 }
             }),
-            cx.subscribe(&prefix_search, |this, _, event, cx| {
-                if matches!(event, InputEvent::Change) {
+            cx.subscribe(&prefix_search, |this, _, e, cx| {
+                if matches!(e, InputEvent::Change) {
                     this.refresh_prefix_filter(cx);
                 }
             }),
-            cx.subscribe(&compat_tools_input, |this, input, event, cx| match event {
-                InputEvent::Blur | InputEvent::PressEnter { .. } => {
-                    let val = input.read(cx).value().to_string();
-                    this.commit_folder_field(FolderField::CompatTools, &val, cx);
-                }
-                InputEvent::Change => cx.notify(),
-                _ => {}
-            }),
-            cx.subscribe(&prefix_dir_input, |this, input, event, cx| match event {
-                InputEvent::Blur | InputEvent::PressEnter { .. } => {
-                    let val = input.read(cx).value().to_string();
-                    this.commit_folder_field(FolderField::PrefixDir, &val, cx);
-                }
-                InputEvent::Change => cx.notify(),
-                _ => {}
-            }),
-            cx.subscribe(
-                &crossover_bottles_input,
-                |this, input, event, cx| match event {
-                    InputEvent::Blur | InputEvent::PressEnter { .. } => {
-                        let val = input.read(cx).value().to_string();
-                        this.commit_folder_field(FolderField::CrossoverBottles, &val, cx);
-                    }
-                    InputEvent::Change => cx.notify(),
-                    _ => {}
-                },
-            ),
             cx.subscribe_in(
                 &default_select,
                 window,
-                |this, _, event: &SelectEvent<Vec<DefaultBuildChoice>>, window, cx| {
-                    if let SelectEvent::Confirm(Some(bin)) = event
+                |this, _, e: &SelectEvent<Vec<DefaultBuildChoice>>, window, cx| {
+                    if let SelectEvent::Confirm(Some(bin)) = e
                         && let Some(wine) = this.find_installation_by_bin(bin.as_ref())
                     {
                         this.set_default_wine(wine, window, cx);
@@ -323,14 +284,14 @@ impl WineManagerView {
             cx.subscribe_in(
                 &cpu_level_select,
                 window,
-                |_, _, event: &SelectEvent<Vec<CpuLevelChoice>>, _, cx| {
-                    if let SelectEvent::Confirm(Some(level)) = event {
+                |_, _, e: &SelectEvent<Vec<CpuLevelChoice>>, _, cx| {
+                    if let SelectEvent::Confirm(Some(level)) = e
+                        && models(cx).settings.read(cx).app.proton_cpu_level != *level
+                    {
                         let level = *level;
-                        if models(cx).settings.read(cx).app.proton_cpu_level != level {
-                            backend_op(cx, move |b| {
-                                b.settings.update_app(move |s| s.proton_cpu_level = level);
-                            });
-                        }
+                        backend_op(cx, move |b| {
+                            b.settings.update_app(move |s| s.proton_cpu_level = level);
+                        });
                     }
                 },
             ),
@@ -343,7 +304,7 @@ impl WineManagerView {
                 this.ensure_ticker(window, cx);
                 cx.notify();
             }),
-            cx.observe_in(&settings, window, |this, _, window, cx| {
+            cx.observe_in(&m.settings, window, |this, _, window, cx| {
                 this.sync_settings_controls(window, cx);
                 this.load_system(window, cx);
                 if this.prefixes.is_some() {
@@ -351,32 +312,44 @@ impl WineManagerView {
                 }
                 cx.notify();
             }),
-            cx.observe_in(
-                &models(cx).library.clone(),
-                window,
-                |this, _, window, cx| {
-                    if this.system.is_some() {
-                        this.load_system(window, cx);
-                    }
-                    if this.prefixes.is_some() {
-                        this.load_prefixes(window, cx);
-                    }
-                },
-            ),
-            cx.observe(&models(cx).components.clone(), |_, _, cx| cx.notify()),
+            cx.observe_in(&m.library, window, |this, _, window, cx| {
+                if this.system.is_some() {
+                    this.load_system(window, cx);
+                }
+                if this.prefixes.is_some() {
+                    this.load_prefixes(window, cx);
+                }
+            }),
+            cx.observe(&m.components, |_, _, cx| cx.notify()),
         ];
+        for (input, field) in [
+            (&compat_tools_input, FolderField::CompatTools),
+            (&prefix_dir_input, FolderField::PrefixDir),
+            (&crossover_bottles_input, FolderField::CrossoverBottles),
+        ] {
+            subscriptions.push(
+                cx.subscribe(input, move |this, input, event, cx| match event {
+                    InputEvent::Blur | InputEvent::PressEnter { .. } => {
+                        let val = input.read(cx).value().to_string();
+                        this.commit_folder_field(field, &val, cx);
+                    }
+                    InputEvent::Change => cx.notify(),
+                    _ => {}
+                }),
+            );
+        }
         let seen_revision = ops.read(cx).revision;
         let selected_source = initial_releases
             .as_ref()
             .map(|(k, _)| *k)
             .or_else(|| ReleaseKind::available().first().copied());
-        let mut lists = HashMap::new();
         let seeded = initial_releases.is_some();
+        let mut lists = HashMap::new();
         if let Some((kind, releases)) = initial_releases {
             lists.insert(kind, ListState::Loaded(releases));
         }
         let mut this = Self {
-            focus_handle,
+            focus_handle: cx.focus_handle(),
             active_tab: WineTab::Builds,
             narrow_pane: NarrowPane::Installed,
             selected_source,
@@ -404,7 +377,7 @@ impl WineManagerView {
             ops,
             seen_revision,
             ticking: false,
-            placeholder_language: irori_ui::i18n::language(),
+            language: LanguageStamp::new(),
             _ticker: None,
             system_task: None,
             prefixes_task: None,
@@ -487,7 +460,6 @@ impl WineManagerView {
         }
     }
 
-    /// Repaint while installs run so progress moves; stops when none is left.
     fn ensure_ticker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.ticking || self.ops.read(cx).running.is_empty() {
             return;
@@ -511,11 +483,24 @@ impl WineManagerView {
         }));
     }
 
+    pub(super) fn viewport_dims(&self, window: &Window) -> Size<Pixels> {
+        let m = self.viewport_size.get();
+        let f = irori_ui::style::visible_size(window);
+        gpui_kit::size(
+            if m.width > px(0.) { m.width } else { f.width },
+            if m.height > px(0.) {
+                m.height
+            } else {
+                f.height
+            },
+        )
+    }
+
     pub(super) fn managed_disk_bytes(&self) -> u64 {
-        let Some(SystemState::Loaded { managed, .. }) = &self.system else {
-            return 0;
-        };
-        managed.iter().map(|r| r.disksize).sum()
+        match &self.system {
+            Some(SystemState::Loaded { managed, .. }) => managed.iter().map(|r| r.disksize).sum(),
+            _ => 0,
+        }
     }
 
     pub(super) fn build_counts(&self) -> (usize, usize) {
@@ -534,34 +519,24 @@ impl WineManagerView {
     }
 
     fn sync_placeholders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let language = irori_ui::i18n::language();
-        if language == self.placeholder_language {
+        if !self.language.changed() {
             return;
         }
-        self.placeholder_language = language;
-        self.search.update(cx, |s, cx| {
-            s.set_placeholder(t("manage.wine.search"), window, cx)
-        });
-        self.installed_search.update(cx, |s, cx| {
-            s.set_placeholder(t("manage.wine.installed.search"), window, cx)
-        });
-        self.prefix_search.update(cx, |s, cx| {
-            s.set_placeholder(t("manage.wine.prefixes.search"), window, cx)
-        });
-        self.compat_tools_input.update(cx, |s, cx| {
-            s.set_placeholder(
+        for (input, ph) in [
+            (&self.search, t("manage.wine.search")),
+            (&self.installed_search, t("manage.wine.installed.search")),
+            (&self.prefix_search, t("manage.wine.prefixes.search")),
+            (
+                &self.compat_tools_input,
                 t("manage.wine.settings.download_folder_placeholder"),
-                window,
-                cx,
-            )
-        });
-        self.prefix_dir_input.update(cx, |s, cx| {
-            s.set_placeholder(
+            ),
+            (
+                &self.prefix_dir_input,
                 t("manage.wine.settings.prefixes_folder_placeholder"),
-                window,
-                cx,
-            )
-        });
+            ),
+        ] {
+            input.update(cx, |s, cx| s.set_placeholder(ph, window, cx));
+        }
         let level = models(cx).settings.read(cx).app.proton_cpu_level;
         self.cpu_level_select.update(cx, |sel, cx| {
             sel.set_items(cpu_level_choices(), window, cx);
@@ -582,7 +557,6 @@ impl Render for WineManagerView {
         self.sync_placeholders(window, cx);
         register_zone(ZoneSlot::Content, &self.focus_handle, window, cx);
         let header = self.render_header(window, cx);
-
         let body = match self.active_tab {
             WineTab::Builds => self.render_builds(window, cx),
             WineTab::Prefixes => self.render_prefixes(window, cx),

@@ -1,28 +1,28 @@
 //! Tactile popover controls for `Stores -> Recomp`:
-//! - Unified `Platforms & filters` popover (console platform chips with counts,
-//!   native-only Switch, Ready-now Switch, and Reset).
-//! - Semantic-icon `Sort` popover.
-//! - Single `Layout` popover opening 3 geometric wireframe miniature cards
-//!   (`Cover grid`, `Wide banner`, `List view`).
+//! Platforms & filters, semantic-icon Sort, and 3-card wireframe Layout.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::popover::Popover;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::popover::{Popover, PopoverState};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, Context, ElementId, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
+    Window, rems,
 };
 use irori_core::HostPlatform;
+use irori_ui::components::CapsuleBtnVariant;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::theme::UiColors;
 
-use crate::common::tonal_pill_surface;
+use crate::common::{cap_btn_xs, heading_xs, row_between, tonal_pill_surface};
 use crate::popovers::{
     LayoutPreviewKind, popover_switch_row, popover_trigger_pill, sort_popover_row,
     wireframe_layout_card,
 };
 
+use super::actions::{ALL_SORTS, layout_label, sort_label};
+use super::toolbar::count_chip;
 use super::{PAGE, RecompSort, RecompsSection, ViewMode};
 
 pub(super) fn native_filter_label() -> SharedString {
@@ -34,13 +34,13 @@ pub(super) fn native_filter_label() -> SharedString {
 }
 
 fn sort_icon_and_tone(sort: RecompSort, cx: &App) -> (IconName, Hsla) {
-    let theme = cx.theme();
+    let c = UiColors::of(cx);
     match sort {
-        RecompSort::Popular => (IconName::Flame, theme.warning),
-        RecompSort::Rating => (IconName::Star, theme.primary),
-        RecompSort::Downloads => (IconName::Download, theme.info),
-        RecompSort::Updated => (IconName::Clock, theme.success),
-        RecompSort::Alpha => (IconName::ArrowDownAZ, theme.muted_foreground),
+        RecompSort::Popular => (IconName::Flame, c.warning),
+        RecompSort::Rating => (IconName::Star, c.primary),
+        RecompSort::Downloads => (IconName::Download, c.info),
+        RecompSort::Updated => (IconName::Clock, c.success),
+        RecompSort::Alpha => (IconName::ArrowDownAZ, c.muted),
     }
 }
 
@@ -52,9 +52,19 @@ fn layout_icon(mode: ViewMode) -> IconName {
     }
 }
 
+fn pick_and_dismiss<E>(
+    weak: WeakEntity<RecompsSection>,
+    popover: WeakEntity<PopoverState>,
+    f: impl Fn(&mut RecompsSection, &E, &mut Window, &mut Context<RecompsSection>) + 'static,
+) -> impl Fn(&E, &mut Window, &mut App) + 'static {
+    move |ev, w, cx| {
+        let _ = weak.update(cx, |this, cx| f(this, ev, w, cx));
+        let _ = popover.update(cx, |s, cx| s.dismiss(w, cx));
+    }
+}
+
 impl RecompsSection {
-    /// Unified `Platforms & filters` popover replacing sprawling console chips
-    /// and the raw `Select` dropdown.
+    /// Unified `Platforms & filters` popover.
     pub(super) fn render_filters_popover(&self, cx: &mut Context<Self>) -> AnyElement {
         let non_pc_origin = self
             .selected_origin
@@ -88,57 +98,36 @@ impl RecompsSection {
             .cloned()
             .collect();
         let selected_origin = self.selected_origin.clone();
-        let native_only = self.native_only;
-        let show_native = !cfg!(windows);
+        let (native_only, show_native) = (self.native_only, !cfg!(windows));
 
         Popover::new("recomp-filters-popover")
             .anchor(Anchor::TopRight)
             .trigger(trigger)
             .content(move |_state, _window, cx| {
-                let theme = cx.theme();
-                let muted = theme.muted_foreground;
-                let primary = theme.primary;
-                let fg = theme.foreground;
-                let mono = theme.mono_font_family.clone();
+                let c = UiColors::of(cx);
                 let popover = cx.entity().downgrade();
-                let weak_reset = weak.clone();
-                let state_reset = popover.clone();
-                let all_active = selected_origin.is_none();
-                let weak_all = weak.clone();
-                let state_all = popover.clone();
 
                 v_flex()
                     .w(rems(22.))
                     .gap_3()
                     .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
+                        row_between()
                             .gap_2()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(muted)
-                                    .child(t("manage.recomps.filters.platforms")),
-                            )
+                            .child(heading_xs(t("manage.recomps.filters.platforms"), cx))
                             .when(active_count > 0, |row| {
-                                row.child(
-                                    Button::new("recomp-filters-reset")
-                                        .ghost()
-                                        .xsmall()
-                                        .rounded_full()
-                                        .icon(IconName::RotateCcw)
-                                        .label(t("manage.recomps.action.clear_filters"))
-                                        .on_click(move |_, window, cx| {
-                                            let _ = weak_reset.update(cx, |this, cx| {
-                                                this.clear_filters(window, cx);
-                                            });
-                                            let _ = state_reset
-                                                .update(cx, |s, cx| s.dismiss(window, cx));
-                                        }),
-                                )
+                                row.child(cap_btn_xs(
+                                    "recomp-filters-reset",
+                                    CapsuleBtnVariant::Ghost,
+                                    Some(IconName::RotateCcw),
+                                    t("manage.recomps.action.clear_filters"),
+                                    pick_and_dismiss(
+                                        weak.clone(),
+                                        popover.clone(),
+                                        |t, _, w, cx| {
+                                            t.clear_filters(w, cx);
+                                        },
+                                    ),
+                                ))
                             }),
                     )
                     .when(!origins.is_empty(), |col| {
@@ -151,20 +140,18 @@ impl RecompsSection {
                                 .child(
                                     tonal_pill_surface(
                                         "recomp-origin-all",
-                                        all_active,
-                                        primary,
+                                        selected_origin.is_none(),
+                                        c.primary,
                                         cx,
                                     )
                                     .debug_selector(|| "recomp-origin-all".to_string())
                                     .child(t("manage.recomps.origins.all_platforms"))
                                     .on_click(
-                                        move |_, window, cx| {
-                                            let _ = weak_all.update(cx, |this, cx| {
-                                                this.select_origin(None, cx);
-                                            });
-                                            let _ =
-                                                state_all.update(cx, |s, cx| s.dismiss(window, cx));
-                                        },
+                                        pick_and_dismiss(
+                                            weak.clone(),
+                                            popover.clone(),
+                                            |t, _, _, cx| t.select_origin(None, cx),
+                                        ),
                                     ),
                                 )
                                 .children(origins.iter().map(|(id, name, count)| {
@@ -172,74 +159,56 @@ impl RecompsSection {
                                     let id_click = id.clone();
                                     let pill_id = format!("recomp-origin-{id}");
                                     let sel = pill_id.clone();
-                                    let weak_chip = weak.clone();
-                                    let state_chip = popover.clone();
                                     let count_bg = if active {
-                                        primary.opacity(0.20)
+                                        c.primary.opacity(0.20)
                                     } else {
-                                        fg.opacity(0.07)
+                                        c.fg.opacity(0.07)
                                     };
                                     tonal_pill_surface(
                                         ElementId::Name(pill_id.into()),
                                         active,
-                                        primary,
+                                        c.primary,
                                         cx,
                                     )
                                     .debug_selector(move || sel.clone())
                                     .child(name.clone())
-                                    .child(
-                                        div()
-                                            .px_1p5()
-                                            .rounded_full()
-                                            .bg(count_bg)
-                                            .font_family(mono.clone())
-                                            .text_xs()
-                                            .child(count.to_string()),
-                                    )
+                                    .child(count_chip(*count, count_bg, cx))
                                     .on_click(
-                                        move |_, window, cx| {
-                                            let next =
-                                                if active { None } else { Some(id_click.clone()) };
-                                            let _ = weak_chip.update(cx, |this, cx| {
-                                                this.select_origin(next, cx);
-                                            });
-                                            let _ = state_chip
-                                                .update(cx, |s, cx| s.dismiss(window, cx));
-                                        },
+                                        pick_and_dismiss(
+                                            weak.clone(),
+                                            popover.clone(),
+                                            move |t, _, _, cx| {
+                                                t.select_origin(
+                                                    (!active).then(|| id_click.clone()),
+                                                    cx,
+                                                );
+                                            },
+                                        ),
                                     )
                                 })),
                         )
                     })
                     .when(show_native, |col| {
-                        let weak_native = weak.clone();
-                        let state_native = popover.clone();
                         col.child(
                             v_flex()
                                 .w_full()
                                 .gap_1p5()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_semibold()
-                                        .text_color(muted)
-                                        .child(t("manage.recomps.filters.options")),
-                                )
+                                .child(heading_xs(t("manage.recomps.filters.options"), cx))
                                 .child(popover_switch_row(
                                     "recomp-native-row",
                                     "recomp-native-only",
                                     native_filter_label(),
                                     native_only,
-                                    move |checked, window, cx| {
-                                        let next = *checked;
-                                        let _ = weak_native.update(cx, |this, cx| {
-                                            this.native_only = next;
-                                            this.visible = PAGE;
-                                            this.persist_prefs(cx);
+                                    pick_and_dismiss(
+                                        weak.clone(),
+                                        popover.clone(),
+                                        |t, checked: &bool, _, cx| {
+                                            t.native_only = *checked;
+                                            t.visible = PAGE;
+                                            t.persist_prefs(cx);
                                             cx.notify();
-                                        });
-                                        let _ =
-                                            state_native.update(cx, |s, cx| s.dismiss(window, cx));
-                                    },
+                                        },
+                                    ),
                                     cx,
                                 )),
                         )
@@ -248,13 +217,13 @@ impl RecompsSection {
             .into_any_element()
     }
 
-    /// Semantic-icon `Sort` popover replacing the raw `sort_select` dropdown.
+    /// Semantic-icon `Sort` popover.
     pub(super) fn render_sort_popover(&self, cx: &mut Context<Self>) -> AnyElement {
         let current = self.sort;
         let trigger = popover_trigger_pill(
             "recomp-sort-trigger",
             IconName::ArrowDownUp,
-            Some(current.label()),
+            Some(sort_label(current)),
             current != RecompSort::Popular,
             cx,
         )
@@ -269,27 +238,22 @@ impl RecompsSection {
                 v_flex()
                     .w(rems(14.5))
                     .gap_0p5()
-                    .children(RecompSort::ALL.into_iter().map(|opt| {
+                    .children(ALL_SORTS.into_iter().map(|opt| {
                         let (icon, tone) = sort_icon_and_tone(opt, cx);
-                        let weak_row = weak.clone();
-                        let state_row = popover.clone();
                         sort_popover_row(
                             ElementId::Name(format!("recomp-sort-{opt:?}").into()),
                             icon,
                             tone,
-                            opt.label(),
+                            sort_label(opt),
                             current == opt,
-                            move |_, window, cx| {
-                                let _ = weak_row.update(cx, |this, cx| {
-                                    if this.sort != opt {
-                                        this.sort = opt;
-                                        this.visible = PAGE;
-                                        this.persist_prefs(cx);
-                                        cx.notify();
-                                    }
-                                });
-                                let _ = state_row.update(cx, |s, cx| s.dismiss(window, cx));
-                            },
+                            pick_and_dismiss(weak.clone(), popover.clone(), move |t, _, _, cx| {
+                                if t.sort != opt {
+                                    t.sort = opt;
+                                    t.visible = PAGE;
+                                    t.persist_prefs(cx);
+                                    cx.notify();
+                                }
+                            }),
                             cx,
                         )
                     }))
@@ -297,11 +261,10 @@ impl RecompsSection {
             .into_any_element()
     }
 
-    /// Single `Layout` popover expanding into 3 geometric wireframe miniature
-    /// cards (`Cover grid`, `Wide banner`, `List view`).
+    /// Single `Layout` popover expanding into 3 geometric wireframe miniature cards.
     pub(super) fn render_layout_popover(&self, cx: &mut Context<Self>) -> AnyElement {
         let current = self.layout;
-        let tip = current.label();
+        let tip = layout_label(current);
         let trigger = popover_trigger_pill(
             "recomp-layout-trigger",
             layout_icon(current),
@@ -318,7 +281,6 @@ impl RecompsSection {
             .anchor(Anchor::TopRight)
             .trigger(trigger)
             .content(move |_state, _window, cx| {
-                let muted = cx.theme().muted_foreground;
                 let popover = cx.entity().downgrade();
                 let modes = [
                     (
@@ -340,32 +302,25 @@ impl RecompsSection {
                 v_flex()
                     .w(rems(20.5))
                     .gap_2()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(muted)
-                            .child(t("manage.deals.layout_title")),
-                    )
+                    .child(heading_xs(t("manage.deals.layout_title"), cx))
                     .child(h_flex().w_full().gap_2().children(modes.into_iter().map(
                         |(id, kind, mode)| {
-                            let weak_opt = weak.clone();
-                            let state_opt = popover.clone();
                             wireframe_layout_card(
                                 id,
                                 kind,
-                                mode.label(),
+                                layout_label(mode),
                                 current == mode,
-                                move |_, window, cx| {
-                                    let _ = weak_opt.update(cx, |this, cx| {
-                                        if this.layout != mode {
-                                            this.layout = mode;
-                                            this.persist_prefs(cx);
+                                pick_and_dismiss(
+                                    weak.clone(),
+                                    popover.clone(),
+                                    move |t, _, _, cx| {
+                                        if t.layout != mode {
+                                            t.layout = mode;
+                                            t.persist_prefs(cx);
                                             cx.notify();
                                         }
-                                    });
-                                    let _ = state_opt.update(cx, |s, cx| s.dismiss(window, cx));
-                                },
+                                    },
+                                ),
                                 cx,
                             )
                         },

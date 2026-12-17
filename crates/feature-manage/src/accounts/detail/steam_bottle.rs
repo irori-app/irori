@@ -7,10 +7,7 @@
 use std::path::Path;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -20,14 +17,16 @@ use irori_core::{
     AppSettings, MacSteamBottleConfig, MacSteamBottleKind, OpContext, Runner, WineInstallation,
 };
 use irori_steam::DetectedBottle;
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{TEXT_CONTRAST, legible};
-use irori_ui::surface::{hairline_color, icon_halo};
+use irori_ui::surface::icon_halo;
+use irori_ui::theme::UiColors;
 
-use crate::common::{backend_op, card, info_tip, notify_error, notify_success};
+use crate::common::{backend_op, card, notify_error, notify_success};
 
 use super::super::AccountsView;
 use super::super::model::shorten_home_path;
+use super::super::widgets::{card_header, card_title, inner_row};
 
 /// One row displayed in the "Windows Steam bottle" card.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -296,97 +295,78 @@ impl AccountsView {
         app: &AppSettings,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (muted, radius, bg, info_color, success_color, primary_color, muted_bg) = {
-            let theme = cx.theme();
-            (
-                theme.muted_foreground,
-                theme.radius,
-                theme.background,
-                theme.info,
-                theme.success,
-                theme.primary,
-                theme.muted.opacity(0.45),
-            )
-        };
-        let success_fg = legible(
-            success_color,
-            &[bg, cx.theme().secondary],
-            TEXT_CONTRAST,
-            cx,
-        );
-        let border = hairline_color(cx);
+        let c = UiColors::of(cx);
+        let radius = cx.theme().radius;
         let active = app.mac_steam_bottle.as_ref().filter(|b| b.is_active());
         let has_active = active.is_some();
         let rows = build_bottle_rows(&self.steam_bottles, active);
-        let creating = self.steam_bottle_creating;
-        let opening = self.steam_bottle_opening;
-        let killing = self.steam_bottle_killing;
+        let (creating, opening, killing) = (
+            self.steam_bottle_creating,
+            self.steam_bottle_opening,
+            self.steam_bottle_killing,
+        );
 
-        let open_btn = has_active.then(|| {
-            Button::new("steam-bottle-open")
-                .debug_selector(|| "steam-bottle-open".into())
-                .small()
-                .outline()
-                .rounded_full()
-                .icon(IconName::ExternalLink)
-                .label(t("manage.steam_bottle.open"))
-                .loading(opening)
-                .disabled(opening || creating || killing)
-                .on_click(cx.listener(|this, _, window, cx| this.open_steam_bottle(window, cx)))
+        let open_btn = has_active.then(|| CapsuleBtn {
+            debug_id: Some("steam-bottle-open".into()),
+            icon: Some(IconName::ExternalLink),
+            loading: opening,
+            disabled: opening || creating || killing,
+            on_click: Some(Box::new(
+                cx.listener(|this, _, window, cx| this.open_steam_bottle(window, cx)),
+            )),
+            ..CapsuleBtn::outline("steam-bottle-open", t("manage.steam_bottle.open"))
         });
 
-        let kill_btn = has_active.then(|| {
-            Button::new("steam-bottle-kill")
-                .debug_selector(|| "steam-bottle-kill".into())
-                .small()
-                .outline()
-                .rounded_full()
-                .icon(IconName::X)
-                .label(t("manage.steam_bottle.kill"))
-                .loading(killing)
-                .disabled(killing || creating)
-                .on_click(cx.listener(|this, _, window, cx| this.kill_steam_bottle(window, cx)))
+        let kill_btn = has_active.then(|| CapsuleBtn {
+            debug_id: Some("steam-bottle-kill".into()),
+            icon: Some(IconName::X),
+            loading: killing,
+            disabled: killing || creating,
+            on_click: Some(Box::new(
+                cx.listener(|this, _, window, cx| this.kill_steam_bottle(window, cx)),
+            )),
+            ..CapsuleBtn::outline("steam-bottle-kill", t("manage.steam_bottle.kill"))
         });
 
-        let create_btn = {
-            let btn = Button::new("steam-bottle-create")
-                .debug_selector(|| "steam-bottle-create".into())
-                .small()
-                .rounded_full()
-                .icon(IconName::Plus)
-                .label(t("manage.steam_bottle.create_managed"))
-                .loading(creating)
-                .disabled(!self.online || creating)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.open_create_managed_steam_bottle(window, cx)
-                }));
-            if has_active {
-                btn.outline()
-            } else {
-                btn.primary()
-            }
+        let create_btn = CapsuleBtn {
+            debug_id: Some("steam-bottle-create".into()),
+            icon: Some(IconName::Plus),
+            label: Some(t("manage.steam_bottle.create_managed")),
+            loading: creating,
+            disabled: !self.online || creating,
+            on_click: Some(Box::new(cx.listener(|this, _, window, cx| {
+                this.open_create_managed_steam_bottle(window, cx)
+            }))),
+            ..CapsuleBtn::new(
+                "steam-bottle-create".into(),
+                if has_active {
+                    CapsuleBtnVariant::Outline
+                } else {
+                    CapsuleBtnVariant::Primary
+                },
+            )
         };
 
-        let rescan_btn = Button::new("steam-bottle-rescan")
-            .debug_selector(|| "steam-bottle-rescan".into())
-            .small()
-            .ghost()
-            .rounded_full()
-            .icon(IconName::RefreshCw)
-            .label(t("manage.steam_bottle.rescan"))
-            .disabled(creating)
-            .on_click(cx.listener(|this, _, window, cx| this.probe_steam_bottles(window, cx)));
+        let rescan_btn = CapsuleBtn {
+            debug_id: Some("steam-bottle-rescan".into()),
+            icon: Some(IconName::RefreshCw),
+            disabled: creating,
+            on_click: Some(Box::new(
+                cx.listener(|this, _, window, cx| this.probe_steam_bottles(window, cx)),
+            )),
+            ..CapsuleBtn::ghost("steam-bottle-rescan", t("manage.steam_bottle.rescan"))
+        };
 
         let body: AnyElement = if rows.is_empty() {
             div()
                 .px_3()
                 .py_3()
                 .rounded(radius)
-                .bg(bg)
+                .bg(c.bg)
                 .border_1()
-                .border_color(border)
+                .border_color(c.hairline)
                 .text_xs()
-                .text_color(muted)
+                .text_color(c.muted)
                 .child(t("manage.steam_bottle.empty"))
                 .into_any_element()
         } else {
@@ -401,62 +381,40 @@ impl AccountsView {
                             .items_center()
                             .gap_2()
                             .flex_shrink_0()
-                            .child(
-                                div()
-                                    .px_2p5()
-                                    .py_0p5()
-                                    .rounded_full()
-                                    .bg(success_color.opacity(0.16))
-                                    .border_1()
-                                    .border_color(success_color.opacity(0.45))
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(success_fg)
-                                    .child(t("manage.steam_bottle.active")),
-                            )
-                            .child(
-                                Button::new(ElementId::Name(
-                                    format!("steam-bottle-clear-{ix}").into(),
-                                ))
-                                .small()
-                                .ghost()
-                                .rounded_full()
-                                .label(t("manage.steam_bottle.clear"))
-                                .disabled(creating)
-                                .on_click(cx.listener(
-                                    |this, _, window, cx| this.clear_steam_bottle(window, cx),
-                                )),
-                            )
+                            .child(Pill::tonal(
+                                t("manage.steam_bottle.active"),
+                                PillTone::Success,
+                            ))
+                            .child(CapsuleBtn {
+                                label: Some(t("manage.steam_bottle.clear")),
+                                disabled: creating,
+                                on_click: Some(Box::new(cx.listener(|this, _, window, cx| {
+                                    this.clear_steam_bottle(window, cx)
+                                }))),
+                                ..CapsuleBtn::new(
+                                    ElementId::Name(format!("steam-bottle-clear-{ix}").into()),
+                                    CapsuleBtnVariant::Ghost,
+                                )
+                            })
                             .into_any_element()
                     } else {
-                        Button::new(ElementId::Name(format!("steam-bottle-select-{ix}").into()))
-                            .small()
-                            .outline()
-                            .rounded_full()
-                            .label(t("manage.steam_bottle.select"))
-                            .disabled(creating)
-                            .on_click(cx.listener(move |this, _, window, cx| {
+                        CapsuleBtn {
+                            label: Some(t("manage.steam_bottle.select")),
+                            disabled: creating,
+                            on_click: Some(Box::new(cx.listener(move |this, _, window, cx| {
                                 this.select_steam_bottle(cfg.clone(), window, cx)
-                            }))
-                            .into_any_element()
+                            }))),
+                            ..CapsuleBtn::new(
+                                ElementId::Name(format!("steam-bottle-select-{ix}").into()),
+                                CapsuleBtnVariant::Outline,
+                            )
+                        }
+                        .into_any_element()
                     };
 
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .px_3p5()
+                    inner_row(cx)
                         .py_2p5()
-                        .rounded(radius)
-                        .bg(bg)
-                        .border_1()
-                        .border_color(if selected {
-                            success_color.opacity(0.4)
-                        } else {
-                            border
-                        })
+                        .when(selected, |d| d.border_color(c.success.opacity(0.4)))
                         .child(
                             v_flex()
                                 .flex_1()
@@ -474,33 +432,15 @@ impl AccountsView {
                                                 .truncate()
                                                 .child(row.name),
                                         )
-                                        .child(
-                                            div()
-                                                .px_2()
-                                                .py_0p5()
-                                                .rounded_full()
-                                                .bg(muted_bg)
-                                                .text_xs()
-                                                .text_color(muted)
-                                                .child(row.kind_label),
-                                        )
+                                        .child(Pill::neutral(row.kind_label.into()))
                                         .when_some(row.runtime_label, |r, rt| {
-                                            r.child(
-                                                div()
-                                                    .px_2()
-                                                    .py_0p5()
-                                                    .rounded_full()
-                                                    .bg(muted_bg)
-                                                    .text_xs()
-                                                    .text_color(muted)
-                                                    .child(rt),
-                                            )
+                                            r.child(Pill::neutral(rt.into()))
                                         })
                                         .when_some(row.games_count, |r, count| {
                                             r.child(
                                                 div()
                                                     .text_xs()
-                                                    .text_color(info_color)
+                                                    .text_color(c.info)
                                                     .child(bottle_games_label(count)),
                                             )
                                         }),
@@ -508,7 +448,7 @@ impl AccountsView {
                                 .child(
                                     div()
                                         .text_xs()
-                                        .text_color(muted)
+                                        .text_color(c.muted)
                                         .truncate()
                                         .child(row.path_text),
                                 ),
@@ -523,42 +463,29 @@ impl AccountsView {
             .debug_selector(|| "steam-bottle-card".into())
             .p_4()
             .gap_3()
-            .child(
+            .child(card_header(
                 h_flex()
-                    .w_full()
-                    .flex_wrap()
                     .items_center()
-                    .justify_between()
                     .gap_2()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .child(icon_halo(IconName::Package, primary_color, rems(1.5), cx))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(muted)
-                                    .child(t("manage.steam_bottle.title")),
-                            )
-                            .child(info_tip(
-                                "steam-bottle-tip",
-                                t("manage.steam_bottle.tip"),
-                                cx,
-                            )),
-                    )
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .children(open_btn)
-                            .children(kill_btn)
-                            .child(create_btn)
-                            .child(rescan_btn),
-                    ),
-            )
+                    .child(icon_halo(IconName::Package, c.primary, rems(1.5), cx))
+                    .child(card_title(
+                        t("manage.steam_bottle.title"),
+                        Some(("steam-bottle-tip".into(), t("manage.steam_bottle.tip"))),
+                        cx,
+                    ))
+                    .into_any_element(),
+                Some(
+                    h_flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .children(open_btn)
+                        .children(kill_btn)
+                        .child(create_btn)
+                        .child(rescan_btn)
+                        .into_any_element(),
+                ),
+            ))
             .child(body)
             .into_any_element()
     }
