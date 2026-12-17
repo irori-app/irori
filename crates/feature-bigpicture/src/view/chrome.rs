@@ -19,6 +19,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
 pub(super) use super::glyphs::{active_kind, glyph};
+use super::row_helpers::{bp_dot, bp_tint};
 use super::{BigPictureView, Colors, PageView, Tab, clock_text};
 use crate::gamepad::{self, GamepadInput};
 use crate::layout::Metrics;
@@ -27,38 +28,43 @@ use crate::layout::Metrics;
 pub(super) type Hint = (Vec<GamepadInput>, SharedString);
 
 impl BigPictureView {
-    pub(crate) fn downloads_summary(cx: &App) -> Option<SharedString> {
-        let m = models(cx);
-        let dl = m.downloads.read(cx);
-        let queue = &dl.queue;
-        let web = &dl.web;
-        let total_active = queue.active.len() + web.active.len();
-        if total_active == 0 {
-            return None;
-        }
-        let store_current = queue.current();
+    /// `(total_active, store_paused, all_paused)` across store and web queues.
+    pub(super) fn downloads_pause_state(cx: &App) -> (usize, bool, bool) {
+        let dl = models(cx).downloads.read(cx);
+        let (queue, web) = (&dl.queue, &dl.web);
+        let total = queue.active.len() + web.active.len();
         let store_paused = queue.paused
-            || store_current.is_some_and(|c| c.state == irori_services::DownloadState::Paused);
-        let store_running = store_current.filter(|_| !store_paused);
-        let web_all_paused = web.paused
+            || queue
+                .current()
+                .is_some_and(|c| c.state == irori_services::DownloadState::Paused);
+        let web_paused = web.paused
             || (!web.active.is_empty()
                 && web
                     .active
                     .iter()
                     .all(|w| w.state == irori_services::WebDownloadState::Paused));
-        let all_paused = match (!queue.active.is_empty(), !web.active.is_empty()) {
-            (true, true) => store_paused && web_all_paused,
-            (true, false) => store_paused,
-            (false, true) => web_all_paused,
-            (false, false) => false,
-        };
+        let all_paused = total > 0
+            && (queue.active.is_empty() || store_paused)
+            && (web.active.is_empty() || web_paused);
+        (total, store_paused, all_paused)
+    }
+
+    pub(crate) fn downloads_summary(cx: &App) -> Option<SharedString> {
+        let (total_active, store_paused, all_paused) = Self::downloads_pause_state(cx);
+        if total_active == 0 {
+            return None;
+        }
         if all_paused {
             return Some(t_args(
                 "bigpicture.downloads.paused",
                 &[("count", total_active.to_string().as_str())],
             ));
         }
-        let web_running = (!web_all_paused)
+        let m = models(cx);
+        let dl = m.downloads.read(cx);
+        let (queue, web) = (&dl.queue, &dl.web);
+        let store_current = queue.current();
+        let web_running = (!web.paused)
             .then(|| {
                 web.active.iter().find(|w| w.state.is_busy()).or_else(|| {
                     web.active
@@ -68,45 +74,47 @@ impl BigPictureView {
             })
             .flatten();
         let waiting = total_active.saturating_sub(1);
-        let (title, pct) = if let Some(current) = store_running {
+        let (title, pct) = if let Some(cur) = store_current.filter(|_| !store_paused) {
             let pct = m
                 .statuses
                 .read(cx)
-                .get(&current.id)
+                .get(&cur.id)
                 .and_then(|s| s.progress)
                 .and_then(|p| p.percent)
                 .map(|p| format!("{p:.0}"));
-            (current.title.clone(), pct)
+            (cur.title.clone(), pct)
         } else if let Some(w) = web_running {
-            let pct = w.progress_percent().map(|p| format!("{p:.0}"));
-            (w.title.clone(), pct)
-        } else if let Some(current) = store_current {
-            (current.title.clone(), None)
+            (
+                w.title.clone(),
+                w.progress_percent().map(|p| format!("{p:.0}")),
+            )
         } else {
-            let w = web.active.first()?;
-            (w.title.clone(), None)
+            let title = store_current
+                .map(|c| c.title.clone())
+                .or_else(|| web.active.first().map(|w| w.title.clone()))?;
+            (title, None)
         };
         let count = waiting.to_string();
+        let (k_q, k_pq) = if waiting == 1 {
+            (
+                "bigpicture.downloads.queued_one",
+                "bigpicture.downloads.progress_queued_one",
+            )
+        } else {
+            (
+                "bigpicture.downloads.queued_other",
+                "bigpicture.downloads.progress_queued_other",
+            )
+        };
         Some(match (pct, waiting) {
             (None, 0) => SharedString::from(title),
             (Some(p), 0) => t_args(
                 "bigpicture.downloads.progress",
                 &[("title", title.as_str()), ("percent", p.as_str())],
             ),
-            (None, n) => t_args(
-                if n == 1 {
-                    "bigpicture.downloads.queued_one"
-                } else {
-                    "bigpicture.downloads.queued_other"
-                },
-                &[("title", title.as_str()), ("count", count.as_str())],
-            ),
-            (Some(p), n) => t_args(
-                if n == 1 {
-                    "bigpicture.downloads.progress_queued_one"
-                } else {
-                    "bigpicture.downloads.progress_queued_other"
-                },
+            (None, _) => t_args(k_q, &[("title", title.as_str()), ("count", count.as_str())]),
+            (Some(p), _) => t_args(
+                k_pq,
                 &[
                     ("title", title.as_str()),
                     ("percent", p.as_str()),
@@ -165,68 +173,77 @@ impl BigPictureView {
     ) -> impl IntoElement {
         let kind = active_kind(cx);
         let controller = gamepad::model(cx).and_then(|p| p.read(cx).primary().cloned());
-        let is_dark = c.background.l < 0.5;
         let capsule_bg = if irori_ui::theme::reduce_transparency(cx) {
             c.popover
         } else {
-            c.background.opacity(if is_dark { 0.58 } else { 0.78 })
+            bp_tint(c.background, c, 0.58, 0.78)
         };
-        let capsule_border = c.foreground.opacity(if is_dark { 0.10 } else { 0.12 });
+        let capsule_border = bp_tint(c.foreground, c, 0.10, 0.12);
         let backend = irori_ui::backend(cx);
         let running = backend.running_games();
         let offline = !backend.is_online() || backend.working_offline();
 
         let media_pill = self.render_top_media_pill(c, capsule_bg, capsule_border, cx);
 
+        let top_pill = |id: &'static str,
+                        aria: SharedString,
+                        (h, bg, border, fg): (
+            f32,
+            gpui_kit::Hsla,
+            gpui_kit::Hsla,
+            gpui_kit::Hsla,
+        )| {
+            h_flex()
+                .id(id)
+                .role(Role::Button)
+                .aria_label(aria)
+                .flex_shrink_0()
+                .h(rems(h))
+                .items_center()
+                .rounded_full()
+                .bg(bg)
+                .border_1()
+                .border_color(border)
+                .cursor_pointer()
+                .text_sm()
+                .text_color(fg)
+        };
+
         let running_pill = (!running.is_empty()).then(|| {
-            let count = running.len();
-            let first = running[0].clone();
+            let (count, first) = (running.len(), running[0].clone());
             let label: SharedString = if count == 1 {
-                self.find_game(&first)
-                    .map(|g| g.title.clone().into())
-                    .unwrap_or_else(|| first.app_name.to_string().into())
+                self.game_title_or_id(&first).into()
             } else {
                 t_args(
                     "bigpicture.top.running_count",
                     &[("count", count.to_string().as_str())],
                 )
             };
-            h_flex()
-                .id("bp-running-pill")
-                .role(Role::Button)
-                .aria_label(label.clone())
-                .flex_shrink_0()
-                .h(rems(2.3))
-                .max_w(rems(16.0))
-                .px_3()
-                .gap_2()
-                .items_center()
-                .rounded_full()
-                .bg(c.green.opacity(if is_dark { 0.22 } else { 0.16 }))
-                .border_1()
-                .border_color(c.green.opacity(0.72))
-                .cursor_pointer()
-                .text_sm()
-                .font_bold()
-                .text_color(c.foreground)
-                .hover(|s| s.bg(c.green.opacity(0.32)))
-                .child(
-                    div()
-                        .w(rems(0.5))
-                        .h(rems(0.5))
-                        .rounded_full()
-                        .flex_shrink_0()
-                        .bg(c.green),
-                )
-                .child(div().min_w_0().truncate().child(label))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if count == 1 {
-                        this.resume_running_game(first.clone(), window, cx);
-                    } else {
-                        this.open_menu(cx);
-                    }
-                    this.focus.focus(window, cx);
-                }))
+            top_pill(
+                "bp-running-pill",
+                label.clone(),
+                (
+                    2.3,
+                    bp_tint(c.green, c, 0.22, 0.16),
+                    c.green.opacity(0.72),
+                    c.foreground,
+                ),
+            )
+            .max_w(rems(16.0))
+            .px_3()
+            .gap_2()
+            .font_bold()
+            .hover(|s| s.bg(c.green.opacity(0.32)))
+            .child(bp_dot(0.5, c.green))
+            .child(div().min_w_0().truncate().child(label))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if count == 1 {
+                    this.resume_running_game(first.clone(), window, cx);
+                } else {
+                    this.open_menu(cx);
+                }
+                this.focus.focus(window, cx);
+            }))
         });
 
         let menu_pill = h_flex()
@@ -248,6 +265,31 @@ impl BigPictureView {
                 this.focus.focus(window, cx);
             }));
 
+        let crumbs: Vec<(SharedString, bool, bool)> = self
+            .page
+            .as_ref()
+            .map(|p| {
+                let sub_label: Option<SharedString> = match p.view {
+                    PageView::Hero => None,
+                    PageView::Options => Some(t("bigpicture.page.options")),
+                    PageView::Achievements => Some(t("bigpicture.page.tab.achievements")),
+                    PageView::News => Some(t("bigpicture.news.title")),
+                };
+                let mut out = vec![(self.tab.label(), false, false)];
+                if let Some(g) = self.page_game(cx) {
+                    out.push((
+                        SharedString::from(g.title.clone()),
+                        sub_label.is_none(),
+                        true,
+                    ));
+                }
+                if let Some(sub) = sub_label {
+                    out.push((sub, true, false));
+                }
+                out
+            })
+            .unwrap_or_default();
+
         h_flex()
             .w_full()
             .flex_shrink_0()
@@ -261,16 +303,7 @@ impl BigPictureView {
                     .gap_2p5()
                     .items_center()
                     .child(menu_pill)
-                    .when_some(self.page.as_ref().map(|p| p.view), |d, view| {
-                        let page_title = self
-                            .page_game(cx)
-                            .map(|g| SharedString::from(g.title.clone()));
-                        let sub_label: Option<SharedString> = match view {
-                            PageView::Hero => None,
-                            PageView::Options => Some(t("bigpicture.page.options")),
-                            PageView::Achievements => Some(t("bigpicture.page.tab.achievements")),
-                            PageView::News => Some(t("bigpicture.news.title")),
-                        };
+                    .when(self.page.is_some(), |d| {
                         d.child(
                             Button::new("bp-page-back")
                                 .ghost()
@@ -296,55 +329,25 @@ impl BigPictureView {
                                     this.focus.focus(window, cx);
                                 })),
                         )
-                        .child(
-                            div()
+                        .children(crumbs.into_iter().flat_map(|(label, active, clamp)| {
+                            let sep = div()
                                 .text_sm()
                                 .text_color(c.muted_foreground.opacity(0.6))
-                                .child("/"),
-                        )
-                        .child(
-                            div()
+                                .child("/")
+                                .into_any_element();
+                            let seg = div()
+                                .when(clamp, |d| d.max_w(rems(16.0)).truncate())
                                 .text_base()
                                 .font_semibold()
-                                .text_color(c.muted_foreground)
-                                .child(self.tab.label()),
-                        )
-                        .when_some(page_title, |row, title| {
-                            row.child(
-                                div()
-                                    .text_sm()
-                                    .text_color(c.muted_foreground.opacity(0.6))
-                                    .child("/"),
-                            )
-                            .child(
-                                div()
-                                    .max_w(rems(16.0))
-                                    .truncate()
-                                    .text_base()
-                                    .font_semibold()
-                                    .text_color(if sub_label.is_some() {
-                                        c.muted_foreground
-                                    } else {
-                                        c.foreground
-                                    })
-                                    .child(title),
-                            )
-                        })
-                        .when_some(sub_label, |row, sub| {
-                            row.child(
-                                div()
-                                    .text_sm()
-                                    .text_color(c.muted_foreground.opacity(0.6))
-                                    .child("/"),
-                            )
-                            .child(
-                                div()
-                                    .text_base()
-                                    .font_semibold()
-                                    .text_color(c.foreground)
-                                    .child(sub),
-                            )
-                        })
+                                .text_color(if active {
+                                    c.foreground
+                                } else {
+                                    c.muted_foreground
+                                })
+                                .child(label)
+                                .into_any_element();
+                            [sep, seg]
+                        }))
                     })
                     .when_some(running_pill, |d, pill| d.child(pill)),
             )
@@ -389,30 +392,24 @@ impl BigPictureView {
                     .items_center()
                     .text_base()
                     .when(offline, |d| {
+                        let label = t("bigpicture.status.offline");
                         d.child(
-                            h_flex()
-                                .id("bp-offline-pill")
-                                .role(Role::Button)
-                                .aria_label(t("bigpicture.status.offline"))
-                                .flex_shrink_0()
-                                .h(rems(2.1))
-                                .px_2p5()
-                                .gap_1p5()
-                                .items_center()
-                                .rounded_full()
-                                .bg(c.danger.opacity(0.18))
-                                .border_1()
-                                .border_color(c.danger.opacity(0.5))
-                                .cursor_pointer()
-                                .text_sm()
-                                .font_semibold()
-                                .text_color(c.danger)
-                                .child(Icon::new(IconName::WifiOff).small())
-                                .child(t("bigpicture.status.offline"))
-                                .on_click(cx.listener(|this, _, window, cx| {
+                            top_pill(
+                                "bp-offline-pill",
+                                label.clone(),
+                                (2.1, c.danger.opacity(0.18), c.danger.opacity(0.5), c.danger),
+                            )
+                            .px_2p5()
+                            .gap_1p5()
+                            .font_semibold()
+                            .child(Icon::new(IconName::WifiOff).small())
+                            .child(label)
+                            .on_click(cx.listener(
+                                |this, _, window, cx| {
                                     this.toggle_offline_mode(cx);
                                     this.focus.focus(window, cx);
-                                })),
+                                },
+                            )),
                         )
                     })
                     .when_some(media_pill, |d, pill| d.child(pill))
@@ -435,11 +432,9 @@ impl BigPictureView {
                                 })),
                         )
                     })
-                    .when_some(self.render_output_control(c, cx), |d, control| {
-                        d.child(control)
-                    })
+                    .when_some(self.render_output_control(c, cx), |d, c| d.child(c))
                     .when_some(
-                        controller.filter(|info| info.battery.label().is_some()),
+                        controller.filter(|i| i.battery.label().is_some()),
                         |d, info| {
                             let battery_icon = match info.battery {
                                 gamepad::Battery::Charging(_) => Some(IconName::BatteryCharging),
@@ -448,13 +443,17 @@ impl BigPictureView {
                                 gamepad::Battery::Discharging(_) => Some(IconName::BatteryMedium),
                                 _ => None,
                             };
-                            let name = info.kind.label();
-                            let battery = info.battery.label().unwrap_or_default();
+                            let (name, battery) =
+                                (info.kind.label(), info.battery.label().unwrap_or_default());
                             let aria = t_args(
                                 "bigpicture.controller.connected_battery",
                                 &[("controller", name.as_str()), ("battery", battery.as_str())],
                             );
-                            let low = info.battery.is_low();
+                            let fg = if info.battery.is_low() {
+                                c.danger
+                            } else {
+                                c.muted_foreground
+                            };
                             d.child(
                                 h_flex()
                                     .id("bp-controller")
@@ -462,7 +461,7 @@ impl BigPictureView {
                                     .aria_label(aria)
                                     .flex_shrink_0()
                                     .gap_2()
-                                    .text_color(if low { c.danger } else { c.muted_foreground })
+                                    .text_color(fg)
                                     .child(Icon::new(IconName::Gamepad2))
                                     .when_some(battery_icon, |d, icon| d.child(Icon::new(icon)))
                                     .child(battery),

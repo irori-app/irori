@@ -17,11 +17,20 @@ use gpui_kit::{
 use irori_core::{GameId, InstallPlatform};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
-use irori_ui::motion::fade_in;
 
+use super::overlay::step_index;
+use super::row_helpers::{bp_centered_overlay, bp_h_box, bp_muted_xs, bp_trunc};
+use super::tab_rail::bp_sheet_box;
 use super::{BigPictureView, Colors, Overlay};
 use crate::gamepad::GamepadInput;
 use crate::layout::Metrics;
+
+#[derive(Debug, Clone)]
+pub(crate) struct DriveChoice {
+    pub(crate) label: SharedString,
+    pub(crate) path: PathBuf,
+    pub(crate) free: Option<u64>,
+}
 
 /// What happens when the user confirms a folder in the 10-foot picker.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,7 +63,7 @@ pub(crate) struct FilePickerState {
     pub title: SharedString,
     pub target: FilePickerTarget,
     pub current: PathBuf,
-    pub drives: Vec<(SharedString, PathBuf, Option<u64>)>,
+    pub drives: Vec<DriveChoice>,
     pub subdirs: Vec<(SharedString, PathBuf)>,
     pub loading: bool,
     pub ix: usize,
@@ -69,21 +78,58 @@ impl FilePickerState {
         {
             out.push(PickerRow::Parent(parent.to_path_buf()));
         }
-        for (label, path, free_bytes) in &self.drives {
-            out.push(PickerRow::Drive {
-                label: label.clone(),
-                path: path.clone(),
-                free_bytes: *free_bytes,
-            });
-        }
-        for (name, path) in &self.subdirs {
-            out.push(PickerRow::Subdir {
-                name: name.clone(),
-                path: path.clone(),
-            });
-        }
+        out.extend(self.drives.iter().map(|d| PickerRow::Drive {
+            label: d.label.clone(),
+            path: d.path.clone(),
+            free_bytes: d.free,
+        }));
+        out.extend(self.subdirs.iter().map(|(name, path)| PickerRow::Subdir {
+            name: name.clone(),
+            path: path.clone(),
+        }));
         out
     }
+}
+
+/// Deduplicated list of `first` followed by all configured library folders.
+pub(super) fn configured_install_folders(first: PathBuf, cx: &gpui_kit::App) -> Vec<PathBuf> {
+    let app = &models(cx).settings.read(cx).app;
+    let mut configured = vec![first];
+    for f in &app.library_folders {
+        let p = irori_core::paths::expand_home(&f.path);
+        if !configured.contains(&p) {
+            configured.push(p);
+        }
+    }
+    configured
+}
+
+/// Probe configured library folders and extra mounted drives.
+pub(super) fn probe_drive_choices(configured: Vec<PathBuf>) -> Vec<DriveChoice> {
+    let probe = irori_services::drives::probe_install_drives(&configured);
+    let mut out: Vec<_> = configured
+        .into_iter()
+        .enumerate()
+        .map(|(ix, path)| DriveChoice {
+            label: probe
+                .configured_labels
+                .get(ix)
+                .and_then(|l| l.clone())
+                .unwrap_or_else(|| path.display().to_string())
+                .into(),
+            free: probe
+                .configured_space
+                .get(ix)
+                .and_then(|s| s.map(|(f, _)| f)),
+            path,
+        })
+        .collect();
+    out.extend(probe.extras.into_iter().map(|extra| DriveChoice {
+        label: extra.disk_label.into(),
+        path: PathBuf::from(extra.suggested_base),
+        free: Some(extra.free),
+    }));
+    out
 }
 
 /// Read visible subdirectories of `dir`, sorted case-insensitively. Blocking.
@@ -95,14 +141,8 @@ pub(crate) fn list_subdirs(dir: &Path) -> Vec<(String, PathBuf)> {
         .flatten()
         .filter_map(|e| {
             let path = e.path();
-            if !path.is_dir() {
-                return None;
-            }
             let name = e.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') {
-                return None;
-            }
-            Some((name, path))
+            (path.is_dir() && !name.starts_with('.')).then_some((name, path))
         })
         .collect();
     dirs.sort_by_key(|(name, _)| name.to_ascii_lowercase());
@@ -122,12 +162,9 @@ impl BigPictureView {
         } else {
             initial
         };
-        let app = models(cx).settings.read(cx).app.clone();
-        let mut configured: Vec<PathBuf> =
-            vec![irori_core::paths::expand_home(&app.default_install_path)];
-        for f in &app.library_folders {
-            configured.push(irori_core::paths::expand_home(&f.path));
-        }
+        let first =
+            irori_core::paths::expand_home(&models(cx).settings.read(cx).app.default_install_path);
+        let configured = configured_install_folders(first, cx);
 
         self.file_picker = Some(FilePickerState {
             title,
@@ -154,32 +191,10 @@ impl BigPictureView {
         let dir_clone = dir.clone();
         let task = irori_ui::run(cx, async move {
             b.spawn_blocking(move || {
-                let subdirs = list_subdirs(&dir_clone);
-                let drives = probe_configured.map(|configured| {
-                    let probe = irori_services::drives::probe_install_drives(&configured);
-                    let mut out = Vec::new();
-                    for (ix, path) in configured.into_iter().enumerate() {
-                        let label = probe
-                            .configured_labels
-                            .get(ix)
-                            .and_then(|l| l.clone())
-                            .unwrap_or_else(|| path.display().to_string());
-                        let free = probe
-                            .configured_space
-                            .get(ix)
-                            .and_then(|s| s.map(|(f, _)| f));
-                        out.push((SharedString::from(label), path, free));
-                    }
-                    for extra in probe.extras {
-                        out.push((
-                            SharedString::from(extra.disk_label),
-                            PathBuf::from(extra.suggested_base),
-                            Some(extra.free),
-                        ));
-                    }
-                    out
-                });
-                (subdirs, drives)
+                (
+                    list_subdirs(&dir_clone),
+                    probe_configured.map(probe_drive_choices),
+                )
             })
             .await
             .map_err(Into::into)
@@ -189,10 +204,7 @@ impl BigPictureView {
                 let _ = this.update(cx, |this, cx| {
                     if let Some(fp) = &mut this.file_picker {
                         fp.current = dir;
-                        fp.subdirs = subdirs
-                            .into_iter()
-                            .map(|(n, p)| (SharedString::from(n), p))
-                            .collect();
+                        fp.subdirs = subdirs.into_iter().map(|(n, p)| (n.into(), p)).collect();
                         if let Some(drives) = drives {
                             fp.drives = drives;
                         }
@@ -220,31 +232,31 @@ impl BigPictureView {
             return;
         };
         let rows = fp.rows();
-        let last = rows.len().saturating_sub(1);
-        match input {
-            GamepadInput::Up => fp.ix = fp.ix.saturating_sub(1),
-            GamepadInput::Down => fp.ix = (fp.ix + 1).min(last),
-            GamepadInput::Alt => {
-                let chosen = fp.current.clone();
-                let target = fp.target.clone();
-                self.finish_file_picker(chosen, target, window, cx);
-            }
-            GamepadInput::Confirm => {
-                if let Some(row) = rows.get(fp.ix).cloned() {
-                    self.activate_picker_row(row, window, cx);
+        if let Some(next) = step_index(fp.ix, rows.len(), input) {
+            fp.ix = next;
+        } else {
+            match input {
+                GamepadInput::Alt => {
+                    let (chosen, target) = (fp.current.clone(), fp.target.clone());
+                    self.finish_file_picker(chosen, target, window, cx);
                 }
-            }
-            GamepadInput::Back => {
-                let target = fp.target.clone();
-                self.file_picker = None;
-                self.overlay = match target {
-                    FilePickerTarget::InstallDir if self.install_sheet.is_some() => {
-                        Some(Overlay::InstallSheet { ix: 0 })
+                GamepadInput::Confirm => {
+                    if let Some(row) = rows.get(fp.ix).cloned() {
+                        self.activate_picker_row(row, window, cx);
                     }
-                    _ => None,
-                };
+                }
+                GamepadInput::Back => {
+                    let target = fp.target.clone();
+                    self.file_picker = None;
+                    self.overlay = match target {
+                        FilePickerTarget::InstallDir if self.install_sheet.is_some() => {
+                            Some(Overlay::InstallSheet { ix: 0 })
+                        }
+                        _ => None,
+                    };
+                }
+                _ => {}
             }
-            _ => {}
         }
         cx.notify();
     }
@@ -253,16 +265,13 @@ impl BigPictureView {
         match row {
             PickerRow::SelectCurrent => {
                 if let Some(fp) = self.file_picker.as_ref() {
-                    let chosen = fp.current.clone();
-                    let target = fp.target.clone();
+                    let (chosen, target) = (fp.current.clone(), fp.target.clone());
                     self.finish_file_picker(chosen, target, window, cx);
                 }
             }
             PickerRow::Parent(p)
             | PickerRow::Drive { path: p, .. }
-            | PickerRow::Subdir { path: p, .. } => {
-                self.load_picker_dir(p, None, cx);
-            }
+            | PickerRow::Subdir { path: p, .. } => self.load_picker_dir(p, None, cx),
         }
     }
 
@@ -306,52 +315,42 @@ impl BigPictureView {
         };
         let rows = fp.rows();
         let ix = fp.ix.min(rows.len().saturating_sub(1));
-        let path_text = fp.current.display().to_string();
+        let path_text: SharedString = fp.current.display().to_string().into();
 
         let row_els: Vec<AnyElement> = rows
             .into_iter()
             .enumerate()
             .map(|(i, row)| {
-                let (id, icon, label) = match &row {
+                let (id, icon, label): (SharedString, IconName, SharedString) = match &row {
                     PickerRow::SelectCurrent => (
-                        SharedString::from("bp-fp-select"),
+                        "bp-fp-select".into(),
                         IconName::Check,
                         t("bigpicture.picker.select_folder"),
                     ),
-                    PickerRow::Parent(_) => (
-                        SharedString::from("bp-fp-parent"),
-                        IconName::ArrowUp,
-                        SharedString::from(".."),
-                    ),
+                    PickerRow::Parent(_) => ("bp-fp-parent".into(), IconName::ArrowUp, "..".into()),
                     PickerRow::Drive {
                         label, free_bytes, ..
-                    } => {
-                        let text = match free_bytes {
-                            Some(b) => SharedString::from(format!(
-                                "{label} · {}",
-                                irori_core::util::format_bytes(*b)
-                            )),
+                    } => (
+                        format!("bp-fp-drive-{i}").into(),
+                        IconName::HardDrive,
+                        match free_bytes {
+                            Some(b) => {
+                                format!("{label} · {}", irori_core::util::format_bytes(*b)).into()
+                            }
                             None => label.clone(),
-                        };
-                        (
-                            SharedString::from(format!("bp-fp-drive-{i}")),
-                            IconName::HardDrive,
-                            text,
-                        )
-                    }
+                        },
+                    ),
                     PickerRow::Subdir { name, .. } => (
-                        SharedString::from(format!("bp-fp-dir-{i}")),
+                        format!("bp-fp-dir-{i}").into(),
                         IconName::FolderOpen,
                         name.clone(),
                     ),
                 };
-                Self::overlay_row(
+                Self::simple_row(
                     id,
                     icon,
                     label,
                     i == ix,
-                    false,
-                    false,
                     c,
                     move |this, window, cx| {
                         this.activate_picker_row(row.clone(), window, cx);
@@ -361,73 +360,53 @@ impl BigPictureView {
             })
             .collect();
 
-        let dialog = v_flex()
-            .id("bp-file-picker")
-            .role(Role::Dialog)
-            .aria_label(fp.title.clone())
-            .w(rems(42.0))
-            .max_w(rems(m.width - 2.0 * m.gutter))
-            .max_h(rems((m.height - 6.0).max(20.0)))
-            .p_6()
-            .gap_4()
-            .rounded(c.radius_lg)
-            .bg(c.popover)
-            .border_1()
-            .border_color(c.border)
-            .shadow_lg()
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(div().text_2xl().font_bold().child(fp.title.clone()))
-                    .when(fp.loading, |d| d.child(Spinner::new())),
-            )
-            .child(
-                h_flex()
-                    .w_full()
-                    .px_3()
-                    .py_2()
-                    .gap_2()
-                    .items_center()
-                    .rounded_full()
-                    .bg(c.foreground.opacity(0.06))
-                    .border_1()
-                    .border_color(c.border)
-                    .child(Icon::new(IconName::FolderOpen).text_color(c.muted_foreground))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_sm()
-                            .text_color(c.muted_foreground)
-                            .child(path_text),
-                    ),
-            )
-            .child(
-                v_flex()
-                    .id("bp-fp-list")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .gap_1()
-                    .children(row_els),
-            )
-            .child(div().text_xs().text_color(c.muted_foreground).child(t_args(
+        let dialog = bp_sheet_box(
+            "bp-file-picker",
+            Role::Dialog,
+            fp.title.clone(),
+            42.0,
+            m.width - 2.0 * m.gutter,
+            c,
+        )
+        .max_h(rems((m.height - 6.0).max(20.0)))
+        .p_6()
+        .gap_4()
+        .child(
+            h_flex()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .child(div().text_2xl().font_bold().child(fp.title.clone()))
+                .when(fp.loading, |d| d.child(Spinner::new())),
+        )
+        .child(
+            bp_h_box(999.0, c.foreground.opacity(0.06), c.border)
+                .rounded_full()
+                .px_3()
+                .py_2()
+                .gap_2()
+                .child(Icon::new(IconName::FolderOpen).text_color(c.muted_foreground))
+                .child(bp_trunc(path_text, c.muted_foreground).text_sm()),
+        )
+        .child(
+            v_flex()
+                .id("bp-fp-list")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .gap_1()
+                .children(row_els),
+        )
+        .child(bp_muted_xs(
+            t_args(
                 "bigpicture.picker.count",
                 &[("count", fp.subdirs.len().to_string().as_str())],
-            )));
+            ),
+            c,
+        ));
 
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(fade_in("bp-file-picker-in", dialog))
-            .into_any_element()
+        bp_centered_overlay("bp-file-picker-in", dialog.into_any_element())
     }
 }
 

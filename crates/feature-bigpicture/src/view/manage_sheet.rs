@@ -5,14 +5,16 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{StyledExt as _, v_flex};
 use gpui_kit::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
+    AnyElement, App, Context, IntoElement, ParentElement as _, Role, SharedString, Styled as _,
+    Window, div,
 };
 use irori_core::{ClientAction, GameId, Runner};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::motion::fade_in;
 
 use super::file_picker::FilePickerTarget;
+use super::overlay::step_index;
+use super::row_helpers::{bp_centered_overlay, bp_muted};
+use super::tab_rail::bp_sheet_box;
 use super::{BigPictureView, Colors, Overlay};
 use crate::gamepad::GamepadInput;
 use crate::layout::Metrics;
@@ -43,25 +45,20 @@ impl BigPictureView {
         };
         let managed = irori_ui::backend(cx).store_manages_installs(id.runner);
         let playing = irori_ui::models(cx).statuses.read(cx).is_playing(id);
+        let non_local = !matches!(id.runner, Runner::Sideload | Runner::Emulation);
         let mut rows = vec![ManageRow::PlayStatus];
         if game.is_installed && !playing {
             rows.push(ManageRow::BackupSaves);
-            if managed && !matches!(id.runner, Runner::Sideload | Runner::Emulation) {
-                rows.push(ManageRow::Repair);
-                rows.push(ManageRow::MoveInstall);
+            if managed && non_local {
+                rows.extend([ManageRow::Repair, ManageRow::MoveInstall]);
             } else if !managed && matches!(id.runner, Runner::Steam | Runner::Launchers) {
-                rows.push(ManageRow::Repair);
-                rows.push(ManageRow::ClientUninstall);
+                rows.extend([ManageRow::Repair, ManageRow::ClientUninstall]);
             }
-        } else if !game.is_installed
-            && managed
-            && !matches!(id.runner, Runner::Sideload | Runner::Emulation)
-        {
+        } else if !game.is_installed && managed && non_local {
             rows.push(ManageRow::ImportExisting);
         }
         if game.is_installed {
-            rows.push(ManageRow::Diagnostics);
-            rows.push(ManageRow::Mods);
+            rows.extend([ManageRow::Diagnostics, ManageRow::Mods]);
         }
         rows
     }
@@ -75,28 +72,19 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) {
         let rows = self.manage_rows(&id, cx);
-        let last = rows.len().saturating_sub(1);
-        let ix = ix.min(last);
-        match input {
-            GamepadInput::Up => {
-                self.overlay = Some(Overlay::ManageGame {
-                    id,
-                    ix: ix.saturating_sub(1),
-                });
-            }
-            GamepadInput::Down => {
-                self.overlay = Some(Overlay::ManageGame {
-                    id,
-                    ix: (ix + 1).min(last),
-                });
-            }
-            GamepadInput::Confirm | GamepadInput::Alt => {
-                if let Some(&row) = rows.get(ix) {
-                    self.activate_manage_row(id, row, window, cx);
+        let ix = ix.min(rows.len().saturating_sub(1));
+        if let Some(next) = step_index(ix, rows.len(), input) {
+            self.overlay = Some(Overlay::ManageGame { id, ix: next });
+        } else {
+            match input {
+                GamepadInput::Confirm | GamepadInput::Alt => {
+                    if let Some(&row) = rows.get(ix) {
+                        self.activate_manage_row(id, row, window, cx);
+                    }
                 }
+                GamepadInput::Back | GamepadInput::Menu => self.overlay = None,
+                _ => {}
             }
-            GamepadInput::Back | GamepadInput::Menu => self.overlay = None,
-            _ => {}
         }
         cx.notify();
     }
@@ -108,6 +96,15 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let install_dir = |cx: &App| {
+            irori_core::paths::expand_home(
+                &irori_ui::models(cx)
+                    .settings
+                    .read(cx)
+                    .app
+                    .install_folder(id.runner),
+            )
+        };
         match row {
             ManageRow::PlayStatus => {
                 self.open_picker(crate::view::picker::PickerKind::PlayStatus { id }, cx);
@@ -118,21 +115,14 @@ impl BigPictureView {
             }
             ManageRow::Repair => {
                 self.overlay = None;
-                let managed = irori_ui::backend(cx).store_manages_installs(id.runner);
-                if managed {
+                if irori_ui::backend(cx).store_manages_installs(id.runner) {
                     self.repair_game(id, window, cx);
                 } else {
                     self.run_client_action(id, ClientAction::Verify, window, cx);
                 }
             }
             ManageRow::MoveInstall => {
-                let initial = irori_core::paths::expand_home(
-                    &irori_ui::models(cx)
-                        .settings
-                        .read(cx)
-                        .app
-                        .install_folder(id.runner),
-                );
+                let initial = install_dir(cx);
                 self.open_file_picker(
                     t("bigpicture.manage.move"),
                     initial,
@@ -143,15 +133,10 @@ impl BigPictureView {
             ManageRow::ImportExisting => {
                 let platform = self
                     .find_game(&id)
-                    .map(|g| default_platform(g))
-                    .unwrap_or(irori_core::InstallPlatform::Windows);
-                let initial = irori_core::paths::expand_home(
-                    &irori_ui::models(cx)
-                        .settings
-                        .read(cx)
-                        .app
-                        .install_folder(id.runner),
-                );
+                    .map_or(irori_core::InstallPlatform::Windows, |g| {
+                        default_platform(g)
+                    });
+                let initial = install_dir(cx);
                 self.open_file_picker(
                     t("bigpicture.manage.import"),
                     initial,
@@ -159,17 +144,78 @@ impl BigPictureView {
                     cx,
                 );
             }
-            ManageRow::ClientUninstall => {
-                self.open_uninstall_sheet(id, cx);
-            }
+            ManageRow::ClientUninstall => self.open_uninstall_sheet(id, cx),
             ManageRow::Diagnostics => {
                 self.overlay = None;
                 irori_ui::hooks::open_diagnostics(id, window, cx);
             }
-            ManageRow::Mods => {
-                self.open_mod_store(Some(id), cx);
-            }
+            ManageRow::Mods => self.open_mod_store(Some(id), cx),
         }
+    }
+
+    fn row_meta(
+        &self,
+        row: ManageRow,
+        id: &GameId,
+        cx: &App,
+    ) -> (&'static str, IconName, SharedString, bool) {
+        let (row_id, icon, key, danger) = match row {
+            ManageRow::PlayStatus => {
+                let status = irori_ui::play_status::of(id, cx);
+                let val = status
+                    .map(irori_ui::play_status::label)
+                    .unwrap_or_else(|| t("bigpicture.overlay.no_status"));
+                return (
+                    "bp-mng-status",
+                    status.map_or(IconName::Bookmark, irori_ui::play_status::icon),
+                    t_args("bigpicture.manage.status", &[("value", val.as_str())]),
+                    false,
+                );
+            }
+            ManageRow::BackupSaves => (
+                "bp-mng-backup-saves",
+                IconName::Save,
+                "bigpicture.manage.backup_saves",
+                false,
+            ),
+            ManageRow::Repair => (
+                "bp-mng-repair",
+                IconName::Wrench,
+                "bigpicture.manage.repair",
+                false,
+            ),
+            ManageRow::MoveInstall => (
+                "bp-mng-move",
+                IconName::HardDrive,
+                "bigpicture.manage.move",
+                false,
+            ),
+            ManageRow::ImportExisting => (
+                "bp-mng-import",
+                IconName::FolderOpen,
+                "bigpicture.manage.import",
+                false,
+            ),
+            ManageRow::ClientUninstall => (
+                "bp-mng-client-uninstall",
+                IconName::Trash,
+                "bigpicture.action.uninstall",
+                true,
+            ),
+            ManageRow::Diagnostics => (
+                "bp-mng-diagnostics",
+                IconName::Stethoscope,
+                "bigpicture.manage.diagnostics",
+                false,
+            ),
+            ManageRow::Mods => (
+                "bp-mng-mods",
+                IconName::Layers,
+                "bigpicture.manage.mods",
+                false,
+            ),
+        };
+        (row_id, icon, t(key), danger)
     }
 
     pub(crate) fn render_manage_sheet(
@@ -180,10 +226,7 @@ impl BigPictureView {
         m: Metrics,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let title = self
-            .find_game(&id)
-            .map(|g| g.title.clone())
-            .unwrap_or_else(|| id.app_name.to_string());
+        let title = self.game_title_or_id(&id);
         let rows = self.manage_rows(&id, cx);
         let ix = ix.min(rows.len().saturating_sub(1));
 
@@ -191,65 +234,7 @@ impl BigPictureView {
             .into_iter()
             .enumerate()
             .map(|(i, row)| {
-                let (row_id, icon, label, danger) = match row {
-                    ManageRow::PlayStatus => {
-                        let status = irori_ui::play_status::of(&id, cx);
-                        let val = match status {
-                            Some(s) => irori_ui::play_status::label(s),
-                            None => t("bigpicture.overlay.no_status"),
-                        };
-                        (
-                            "bp-mng-status",
-                            status
-                                .map(irori_ui::play_status::icon)
-                                .unwrap_or(IconName::Bookmark),
-                            t_args("bigpicture.manage.status", &[("value", val.as_str())]),
-                            false,
-                        )
-                    }
-                    ManageRow::BackupSaves => (
-                        "bp-mng-backup-saves",
-                        IconName::Save,
-                        t("bigpicture.manage.backup_saves"),
-                        false,
-                    ),
-                    ManageRow::Repair => (
-                        "bp-mng-repair",
-                        IconName::Wrench,
-                        t("bigpicture.manage.repair"),
-                        false,
-                    ),
-                    ManageRow::MoveInstall => (
-                        "bp-mng-move",
-                        IconName::HardDrive,
-                        t("bigpicture.manage.move"),
-                        false,
-                    ),
-                    ManageRow::ImportExisting => (
-                        "bp-mng-import",
-                        IconName::FolderOpen,
-                        t("bigpicture.manage.import"),
-                        false,
-                    ),
-                    ManageRow::ClientUninstall => (
-                        "bp-mng-client-uninstall",
-                        IconName::Trash,
-                        t("bigpicture.action.uninstall"),
-                        true,
-                    ),
-                    ManageRow::Diagnostics => (
-                        "bp-mng-diagnostics",
-                        IconName::Stethoscope,
-                        t("bigpicture.manage.diagnostics"),
-                        false,
-                    ),
-                    ManageRow::Mods => (
-                        "bp-mng-mods",
-                        IconName::Layers,
-                        t("bigpicture.manage.mods"),
-                        false,
-                    ),
-                };
+                let (row_id, icon, label, danger) = self.row_meta(row, &id, cx);
                 let click_id = id.clone();
                 Self::overlay_row(
                     SharedString::from(row_id),
@@ -271,50 +256,32 @@ impl BigPictureView {
             })
             .collect();
 
-        let dialog = v_flex()
-            .id("bp-manage-sheet")
-            .role(Role::Dialog)
-            .aria_label(title.clone())
-            .w(rems(36.0))
-            .max_w(rems(m.width - 2.0 * m.gutter))
-            .p_6()
-            .gap_4()
-            .rounded(c.radius_lg)
-            .bg(c.popover)
-            .border_1()
-            .border_color(c.border)
-            .shadow_lg()
-            .child(
-                v_flex()
-                    .gap_1()
-                    .child(div().text_2xl().font_bold().truncate().child(title))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(c.muted_foreground)
-                            .child(t("bigpicture.page.manage")),
-                    ),
-            )
-            .child(v_flex().w_full().gap_1p5().children(row_els));
+        let dialog = bp_sheet_box(
+            "bp-manage-sheet",
+            Role::Dialog,
+            title.clone().into(),
+            36.0,
+            m.width - 2.0 * m.gutter,
+            c,
+        )
+        .p_6()
+        .gap_4()
+        .child(
+            v_flex()
+                .gap_1()
+                .child(div().text_2xl().font_bold().truncate().child(title))
+                .child(bp_muted(t("bigpicture.page.manage"), c)),
+        )
+        .child(v_flex().w_full().gap_1p5().children(row_els));
 
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(fade_in("bp-manage-sheet-in", dialog))
-            .into_any_element()
+        bp_centered_overlay("bp-manage-sheet-in", dialog.into_any_element())
     }
 
     fn run_ludusavi_backup(&mut self, id: GameId, window: &mut Window, cx: &mut Context<Self>) {
         use gpui_kit::component::WindowExt as _;
         use gpui_kit::component::notification::Notification;
 
-        let title = self
-            .find_game(&id)
-            .map(|g| g.title.clone())
-            .unwrap_or_else(|| id.app_name.to_string());
+        let title = self.game_title_or_id(&id);
         window.push_notification(
             Notification::info(t("bigpicture.manage.backup_started")).title(title.clone()),
             cx,
@@ -328,32 +295,25 @@ impl BigPictureView {
         });
         cx.spawn_in(window, async move |_this, cx| {
             let res = task.await;
-            let _ = cx.update(|window, cx| match res {
-                Ok(None) => window.push_notification(
-                    Notification::warning(t("bigpicture.manage.backup_missing_tool"))
-                        .title(title.clone()),
-                    cx,
-                ),
-                Ok(Some(done)) if done.files == 0 => window.push_notification(
-                    Notification::info(t("bigpicture.manage.backup_empty")).title(title.clone()),
-                    cx,
-                ),
-                Ok(Some(done)) => {
-                    let size = irori_core::util::format_bytes(done.bytes);
-                    let msg = t_args(
+            let _ = cx.update(|window, cx| {
+                let note = match res {
+                    Ok(None) => Notification::warning(t("bigpicture.manage.backup_missing_tool")),
+                    Ok(Some(done)) if done.files == 0 => {
+                        Notification::info(t("bigpicture.manage.backup_empty"))
+                    }
+                    Ok(Some(done)) => Notification::success(t_args(
                         "bigpicture.manage.backup_done",
-                        &[("files", &done.files.to_string()), ("size", &size)],
-                    );
-                    window.push_notification(Notification::success(msg).title(title.clone()), cx);
-                }
-                Err(err) => window.push_notification(
-                    Notification::warning(t_args(
+                        &[
+                            ("files", &done.files.to_string()),
+                            ("size", &irori_core::util::format_bytes(done.bytes)),
+                        ],
+                    )),
+                    Err(err) => Notification::warning(t_args(
                         "bigpicture.manage.backup_failed",
                         &[("error", &format!("{err:#}"))],
-                    ))
-                    .title(title.clone()),
-                    cx,
-                ),
+                    )),
+                };
+                window.push_notification(note.title(title.clone()), cx);
             });
         })
         .detach();

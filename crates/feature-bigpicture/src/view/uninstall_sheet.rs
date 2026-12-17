@@ -2,16 +2,16 @@
 //! protection, and external client uninstall (`ClientAction::Uninstall`).
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{StyledExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
+    AnyElement, App, Context, IntoElement, ParentElement as _, Role, Styled as _, Window, div,
 };
 use irori_core::{GameId, RemoveArgs, Runner};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::motion::fade_in;
 
+use super::row_helpers::bp_centered_overlay;
+use super::tab_rail::bp_sheet_box;
 use super::{BigPictureView, Colors, Overlay};
 use crate::gamepad::GamepadInput;
 use crate::layout::Metrics;
@@ -24,22 +24,60 @@ pub(crate) enum UninstallOption {
     RemoveUserData,
 }
 
+impl UninstallOption {
+    fn flag(self, opts: &mut RemoveArgs) -> &mut bool {
+        match self {
+            Self::DeleteFiles => &mut opts.delete_files,
+            Self::RemovePrefix => &mut opts.remove_prefix,
+            Self::RemoveSettings => &mut opts.remove_settings,
+            Self::RemoveUserData => &mut opts.remove_user_data,
+        }
+    }
+
+    fn meta(self, opts: RemoveArgs) -> (&'static str, IconName, bool, &'static str) {
+        match self {
+            Self::DeleteFiles => (
+                "bp-uninst-files",
+                IconName::Trash,
+                opts.delete_files,
+                "bigpicture.uninstall.opt_files",
+            ),
+            Self::RemovePrefix => (
+                "bp-uninst-prefix",
+                IconName::Wine,
+                opts.remove_prefix,
+                "bigpicture.uninstall.opt_prefix",
+            ),
+            Self::RemoveSettings => (
+                "bp-uninst-settings",
+                IconName::SlidersHorizontal,
+                opts.remove_settings,
+                "bigpicture.uninstall.opt_settings",
+            ),
+            Self::RemoveUserData => (
+                "bp-uninst-userdata",
+                IconName::DatabaseBackup,
+                opts.remove_user_data,
+                "bigpicture.uninstall.opt_userdata",
+            ),
+        }
+    }
+}
+
 impl BigPictureView {
     pub(crate) fn open_uninstall_sheet(&mut self, id: GameId, cx: &mut Context<Self>) {
-        let is_emulation = id.runner == Runner::Emulation;
         self.uninstall_opts = RemoveArgs {
-            delete_files: !is_emulation,
-            remove_prefix: false,
-            remove_settings: false,
-            remove_user_data: false,
+            delete_files: id.runner != Runner::Emulation,
+            ..Default::default()
         };
         self.overlay = Some(Overlay::Uninstall { id, choice: 0 });
         cx.notify();
     }
 
     pub(crate) fn uninstall_options_for(&self, id: &GameId, cx: &App) -> Vec<UninstallOption> {
-        let managed = irori_ui::backend(cx).store_manages_installs(id.runner);
-        if !managed || id.runner == Runner::Emulation {
+        if !irori_ui::backend(cx).store_manages_installs(id.runner)
+            || id.runner == Runner::Emulation
+        {
             return Vec::new();
         }
         let mut opts = vec![UninstallOption::DeleteFiles];
@@ -75,16 +113,12 @@ impl BigPictureView {
                     self.toggle_uninstall_opt(opt);
                 }
             }
-            GamepadInput::Up => {
-                let next = if choice == 0 {
-                    total.saturating_sub(1)
+            GamepadInput::Up | GamepadInput::Down => {
+                let next = if input == GamepadInput::Up {
+                    choice.checked_sub(1).unwrap_or(total.saturating_sub(1))
                 } else {
-                    choice - 1
+                    (choice + 1) % total
                 };
-                self.overlay = Some(Overlay::Uninstall { id, choice: next });
-            }
-            GamepadInput::Down => {
-                let next = (choice + 1) % total;
                 self.overlay = Some(Overlay::Uninstall { id, choice: next });
             }
             GamepadInput::Confirm | GamepadInput::Alt => {
@@ -103,20 +137,8 @@ impl BigPictureView {
     }
 
     fn toggle_uninstall_opt(&mut self, opt: UninstallOption) {
-        match opt {
-            UninstallOption::DeleteFiles => {
-                self.uninstall_opts.delete_files = !self.uninstall_opts.delete_files;
-            }
-            UninstallOption::RemovePrefix => {
-                self.uninstall_opts.remove_prefix = !self.uninstall_opts.remove_prefix;
-            }
-            UninstallOption::RemoveSettings => {
-                self.uninstall_opts.remove_settings = !self.uninstall_opts.remove_settings;
-            }
-            UninstallOption::RemoveUserData => {
-                self.uninstall_opts.remove_user_data = !self.uninstall_opts.remove_user_data;
-            }
-        }
+        let flag = opt.flag(&mut self.uninstall_opts);
+        *flag = !*flag;
     }
 
     pub(crate) fn render_uninstall_sheet(
@@ -127,18 +149,14 @@ impl BigPictureView {
         m: Metrics,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let title = self
-            .find_game(&id)
-            .map(|g| g.title.clone())
-            .unwrap_or_else(|| id.app_name.to_string());
+        let title = self.game_title_or_id(&id);
         let loading = self.pending.contains(&id);
         let managed = irori_ui::backend(cx).store_manages_installs(id.runner);
-        let is_emulation = id.runner == Runner::Emulation;
         let opts = self.uninstall_options_for(&id, cx);
 
         let desc = if crate::model::is_romm_game(&id) {
             t("bigpicture.uninstall.romm_description")
-        } else if is_emulation {
+        } else if id.runner == Runner::Emulation {
             t("bigpicture.uninstall.emulation_note")
         } else if !managed {
             t_args(
@@ -149,54 +167,23 @@ impl BigPictureView {
             t("bigpicture.uninstall.description")
         };
 
-        let on_off = |on: bool| {
-            t(if on {
-                "bigpicture.toggle.on"
-            } else {
-                "bigpicture.toggle.off"
-            })
-        };
-
         let opt_rows: Vec<AnyElement> = opts
             .into_iter()
             .enumerate()
             .map(|(i, opt)| {
                 let row_ix = 2 + i;
-                let (row_id, icon, val, key) = match opt {
-                    UninstallOption::DeleteFiles => (
-                        "bp-uninst-files",
-                        IconName::Trash,
-                        on_off(self.uninstall_opts.delete_files),
-                        "bigpicture.uninstall.opt_files",
-                    ),
-                    UninstallOption::RemovePrefix => (
-                        "bp-uninst-prefix",
-                        IconName::Wine,
-                        on_off(self.uninstall_opts.remove_prefix),
-                        "bigpicture.uninstall.opt_prefix",
-                    ),
-                    UninstallOption::RemoveSettings => (
-                        "bp-uninst-settings",
-                        IconName::SlidersHorizontal,
-                        on_off(self.uninstall_opts.remove_settings),
-                        "bigpicture.uninstall.opt_settings",
-                    ),
-                    UninstallOption::RemoveUserData => (
-                        "bp-uninst-userdata",
-                        IconName::DatabaseBackup,
-                        on_off(self.uninstall_opts.remove_user_data),
-                        "bigpicture.uninstall.opt_userdata",
-                    ),
-                };
-                let label = t_args(key, &[("value", val.as_str())]);
+                let (row_id, icon, on, key) = opt.meta(self.uninstall_opts);
+                let val = t(if on {
+                    "bigpicture.toggle.on"
+                } else {
+                    "bigpicture.toggle.off"
+                });
                 let id_clone = id.clone();
-                Self::overlay_row(
-                    SharedString::from(row_id),
+                Self::simple_row(
+                    row_id.into(),
                     icon,
-                    label,
+                    t_args(key, &[("value", val.as_str())]),
                     choice == row_ix,
-                    false,
-                    false,
                     c,
                     move |this, _, cx| {
                         this.toggle_uninstall_opt(opt);
@@ -212,69 +199,38 @@ impl BigPictureView {
             .collect();
 
         let confirm_id = id.clone();
-        let buttons = h_flex()
-            .gap_3()
-            .child(div().flex_1().child(Self::overlay_row(
-                "bp-uninstall-cancel".into(),
-                IconName::X,
-                t("bigpicture.uninstall.cancel"),
-                choice == 0,
-                false,
-                false,
-                c,
-                |this, _, cx| {
-                    this.overlay = None;
-                    cx.notify();
-                },
-                cx,
-            )))
-            .child(div().flex_1().child(Self::overlay_row(
-                "bp-uninstall-confirm".into(),
-                IconName::Trash,
-                t("bigpicture.uninstall.confirm"),
-                choice == 1,
-                true,
-                loading,
-                c,
-                move |this, window, cx| {
-                    this.overlay = None;
-                    this.uninstall(confirm_id.clone(), window, cx);
-                },
-                cx,
-            )));
-
         let heading = t_args("bigpicture.uninstall.title", &[("title", title.as_str())]);
-        let dialog = v_flex()
-            .id("bp-uninstall")
-            .role(Role::AlertDialog)
-            .aria_label(heading.clone())
-            .w(rems(38.0))
-            .max_w(rems(m.width - 2.0 * m.gutter))
-            .p_7()
-            .gap_5()
-            .rounded(c.radius_lg)
-            .bg(c.popover)
-            .border_1()
-            .border_color(c.border)
-            .shadow_lg()
-            .child(
-                v_flex()
-                    .gap_2()
-                    .child(div().text_2xl().font_bold().line_clamp(2).child(heading))
-                    .child(div().text_base().text_color(c.muted_foreground).child(desc)),
-            )
-            .when(!opt_rows.is_empty(), |d| {
-                d.child(v_flex().w_full().gap_1p5().children(opt_rows))
-            })
-            .child(buttons);
+        let dialog = bp_sheet_box(
+            "bp-uninstall",
+            Role::AlertDialog,
+            heading.clone(),
+            38.0,
+            m.width - 2.0 * m.gutter,
+            c,
+        )
+        .p_7()
+        .gap_5()
+        .child(
+            v_flex()
+                .gap_2()
+                .child(div().text_2xl().font_bold().line_clamp(2).child(heading))
+                .child(div().text_base().text_color(c.muted_foreground).child(desc)),
+        )
+        .when(!opt_rows.is_empty(), |d| {
+            d.child(v_flex().w_full().gap_1p5().children(opt_rows))
+        })
+        .child(Self::confirm_buttons(
+            "bp-uninstall",
+            (t("bigpicture.uninstall.confirm"), IconName::Trash, loading),
+            choice,
+            c,
+            move |this, window, cx| {
+                this.overlay = None;
+                this.uninstall(confirm_id.clone(), window, cx);
+            },
+            cx,
+        ));
 
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(fade_in("bp-uninstall-in", dialog))
-            .into_any_element()
+        bp_centered_overlay("bp-uninstall-in", dialog.into_any_element())
     }
 }

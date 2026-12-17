@@ -17,20 +17,18 @@ use gpui_kit::{
 use irori_core::{GameId, GameInfo, InstallInfo, InstallPlatform, InstallRequest};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
-use irori_ui::motion::fade_in;
 
-use super::file_picker::FilePickerTarget;
+use super::file_picker::{
+    DriveChoice, FilePickerTarget, configured_install_folders, probe_drive_choices,
+};
+use super::overlay::step_index;
+use super::picker::{InstallChoiceRow, PickerKind};
+use super::row_helpers::{bp_centered_overlay, bp_trunc};
+use super::tab_rail::{bp_neutral_pill, bp_sheet_box};
 use super::{BigPictureView, Colors, Overlay};
 use crate::gamepad::GamepadInput;
 use crate::layout::Metrics;
 use crate::model::{default_platform, install_platforms};
-
-#[derive(Debug, Clone)]
-pub(crate) struct DriveChoice {
-    pub(crate) label: SharedString,
-    pub(crate) path: PathBuf,
-    pub(crate) free: Option<u64>,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum InstallRow {
@@ -62,8 +60,7 @@ impl InstallSheetState {
     pub(crate) fn current_path(&self) -> PathBuf {
         self.drives
             .get(self.drive_ix)
-            .map(|d| d.path.clone())
-            .unwrap_or_else(|| irori_core::paths::expand_home("~"))
+            .map_or_else(|| irori_core::paths::expand_home("~"), |d| d.path.clone())
     }
 
     pub(crate) fn set_custom_path(&mut self, path: PathBuf) {
@@ -71,7 +68,7 @@ impl InstallSheetState {
             self.drive_ix = ix;
         } else {
             self.drives.push(DriveChoice {
-                label: SharedString::from(path.display().to_string()),
+                label: path.display().to_string().into(),
                 path,
                 free: None,
             });
@@ -91,9 +88,7 @@ impl InstallSheetState {
             if info.branches.len() > 1 {
                 rows.push(InstallRow::Branch);
             }
-            for i in 0..info.dlcs.len() {
-                rows.push(InstallRow::Dlc(i));
-            }
+            rows.extend((0..info.dlcs.len()).map(InstallRow::Dlc));
         }
         rows.push(InstallRow::ImportExisting);
         rows
@@ -101,26 +96,21 @@ impl InstallSheetState {
 
     pub(crate) fn build_request(&self) -> (InstallRequest, u64) {
         let dir = self.current_path();
-        if let Some(info) = &self.info {
-            let mut req = InstallRequest::with_defaults(info, &dir, self.platform);
-            req.dlcs = self.selected_dlcs.iter().cloned().collect();
-            if let Some(lang) = info.languages.get(self.language_ix) {
-                req.language = Some(lang.clone());
-            }
-            if let Some(branch) = info.branches.get(self.branch_ix) {
-                req.branch = Some(branch.clone());
-            }
-            (req, info.download_size)
-        } else {
-            (
+        let Some(info) = &self.info else {
+            return (
                 InstallRequest {
                     path: dir,
                     platform: self.platform,
                     ..Default::default()
                 },
                 0,
-            )
-        }
+            );
+        };
+        let mut req = InstallRequest::with_defaults(info, &dir, self.platform);
+        req.dlcs = self.selected_dlcs.iter().cloned().collect();
+        req.language = info.languages.get(self.language_ix).cloned();
+        req.branch = info.branches.get(self.branch_ix).cloned();
+        (req, info.download_size)
     }
 }
 
@@ -134,19 +124,14 @@ impl BigPictureView {
         let id = game.id();
         let chosen_platform = platform.unwrap_or_else(|| default_platform(&game));
         let platforms = install_platforms(&game);
-        let app = models(cx).settings.read(cx).app.clone();
-        let default_dir = irori_core::paths::expand_home(&app.install_folder(id.runner));
-        let mut configured = vec![default_dir.clone()];
-        for f in &app.library_folders {
-            let p = irori_core::paths::expand_home(&f.path);
-            if !configured.contains(&p) {
-                configured.push(p);
-            }
-        }
-        let initial_drives = configured
+        let default_dir = irori_core::paths::expand_home(
+            &models(cx).settings.read(cx).app.install_folder(id.runner),
+        );
+        let configured = configured_install_folders(default_dir, cx);
+        let drives = configured
             .iter()
             .map(|p| DriveChoice {
-                label: SharedString::from(p.display().to_string()),
+                label: p.display().to_string().into(),
                 path: p.clone(),
                 free: None,
             })
@@ -156,7 +141,7 @@ impl BigPictureView {
             game,
             platform: chosen_platform,
             platforms,
-            drives: initial_drives,
+            drives,
             drive_ix: 0,
             info: None,
             language_ix: 0,
@@ -180,48 +165,19 @@ impl BigPictureView {
     ) {
         let b = irori_ui::backend(cx);
         let task = irori_ui::run(cx, async move {
-            let probe_handle = b.spawn_blocking(move || {
-                let probe = irori_services::drives::probe_install_drives(&configured);
-                let mut out = Vec::new();
-                for (ix, path) in configured.into_iter().enumerate() {
-                    let label = probe
-                        .configured_labels
-                        .get(ix)
-                        .and_then(|l| l.clone())
-                        .unwrap_or_else(|| path.display().to_string());
-                    let free = probe
-                        .configured_space
-                        .get(ix)
-                        .and_then(|s| s.map(|(f, _)| f));
-                    out.push(DriveChoice {
-                        label: SharedString::from(label),
-                        path,
-                        free,
-                    });
-                }
-                for extra in probe.extras {
-                    out.push(DriveChoice {
-                        label: SharedString::from(extra.disk_label),
-                        path: PathBuf::from(extra.suggested_base),
-                        free: Some(extra.free),
-                    });
-                }
-                out
-            });
-            let info_res = if let Some(store) = b.store(id.runner) {
-                store
+            let probe_handle = b.spawn_blocking(move || probe_drive_choices(configured));
+            let info_res = match b.store(id.runner) {
+                Some(store) => store
                     .install_info(
                         &id.app_name,
                         platform,
                         &irori_core::InstallInfoQuery::default(),
                     )
                     .await
-                    .map(Some)
-            } else {
-                Ok(None)
+                    .map(Some),
+                None => Ok(None),
             };
-            let drives = probe_handle.await.unwrap_or_default();
-            Ok((drives, info_res))
+            Ok((probe_handle.await.unwrap_or_default(), info_res))
         });
 
         let ui_task = cx.spawn(async move |this, cx| {
@@ -238,9 +194,7 @@ impl BigPictureView {
                                 sheet.info = info;
                                 sheet.error = None;
                             }
-                            Err(e) => {
-                                sheet.error = Some(SharedString::from(format!("{e:#}")));
-                            }
+                            Err(e) => sheet.error = Some(format!("{e:#}").into()),
                         }
                         sheet.loading = false;
                         cx.notify();
@@ -266,36 +220,29 @@ impl BigPictureView {
             return;
         };
         let rows = sheet.rows();
-        let last = rows.len().saturating_sub(1);
-        let ix = ix.min(last);
-        match input {
-            GamepadInput::Up => {
-                self.overlay = Some(Overlay::InstallSheet {
-                    ix: ix.saturating_sub(1),
-                });
-            }
-            GamepadInput::Down => {
-                self.overlay = Some(Overlay::InstallSheet {
-                    ix: (ix + 1).min(last),
-                });
-            }
-            GamepadInput::Confirm | GamepadInput::Alt => {
-                if let Some(row) = rows.get(ix).cloned() {
-                    self.activate_install_row(row, window, cx);
+        let ix = ix.min(rows.len().saturating_sub(1));
+        if let Some(next) = step_index(ix, rows.len(), input) {
+            self.overlay = Some(Overlay::InstallSheet { ix: next });
+        } else {
+            match input {
+                GamepadInput::Confirm | GamepadInput::Alt => {
+                    if let Some(row) = rows.get(ix).cloned() {
+                        self.activate_install_row(row, window, cx);
+                    }
                 }
+                GamepadInput::Back | GamepadInput::Menu => {
+                    self.install_sheet = None;
+                    self.overlay = None;
+                }
+                _ => {}
             }
-            GamepadInput::Back | GamepadInput::Menu => {
-                self.install_sheet = None;
-                self.overlay = None;
-            }
-            _ => {}
         }
         cx.notify();
     }
 
     pub(crate) fn apply_install_choice(
         &mut self,
-        row: crate::view::picker::InstallChoiceRow,
+        row: InstallChoiceRow,
         ix: usize,
         cx: &mut Context<Self>,
     ) {
@@ -303,29 +250,26 @@ impl BigPictureView {
             return;
         };
         match row {
-            crate::view::picker::InstallChoiceRow::Platform => {
+            InstallChoiceRow::Platform => {
                 if let Some(&next) = sheet.platforms.get(ix)
                     && next != sheet.platform
                 {
                     sheet.platform = next;
                     let id = sheet.game.id();
-                    let configured: Vec<PathBuf> =
-                        sheet.drives.iter().map(|d| d.path.clone()).collect();
+                    let configured = sheet.drives.iter().map(|d| d.path.clone()).collect();
                     self.load_install_sheet_info(id, next, configured, cx);
                 }
             }
-            crate::view::picker::InstallChoiceRow::Language => {
-                if let Some(info) = &sheet.info
-                    && ix < info.languages.len()
-                {
-                    sheet.language_ix = ix;
-                }
-            }
-            crate::view::picker::InstallChoiceRow::Branch => {
-                if let Some(info) = &sheet.info
-                    && ix < info.branches.len()
-                {
-                    sheet.branch_ix = ix;
+            InstallChoiceRow::Language | InstallChoiceRow::Branch => {
+                if let Some(inf) = &sheet.info {
+                    let (len, slot) = if matches!(row, InstallChoiceRow::Language) {
+                        (inf.languages.len(), &mut sheet.language_ix)
+                    } else {
+                        (inf.branches.len(), &mut sheet.branch_ix)
+                    };
+                    if ix < len {
+                        *slot = ix;
+                    }
                 }
             }
         }
@@ -342,9 +286,12 @@ impl BigPictureView {
             InstallRow::Confirm => {
                 if let Some(sheet) = self.install_sheet.take() {
                     let (req, size) = sheet.build_request();
-                    let id = sheet.game.id();
-                    let title = sheet.game.title.clone();
-                    irori_ui::backend(cx).enqueue_install(id, title, req, size);
+                    irori_ui::backend(cx).enqueue_install(
+                        sheet.game.id(),
+                        sheet.game.title.clone(),
+                        req,
+                        size,
+                    );
                     self.overlay = None;
                     cx.notify();
                 }
@@ -364,70 +311,39 @@ impl BigPictureView {
             }
             InstallRow::ImportExisting => {
                 if let Some(sheet) = self.install_sheet.take() {
-                    let initial = sheet.current_path();
-                    let id = sheet.game.id();
-                    let platform = sheet.platform;
                     self.open_file_picker(
                         t("bigpicture.manage.import"),
-                        initial,
-                        FilePickerTarget::ImportGame(id, platform),
+                        sheet.current_path(),
+                        FilePickerTarget::ImportGame(sheet.game.id(), sheet.platform),
                         cx,
                     );
                 }
             }
-            InstallRow::Platform => {
-                if self
-                    .install_sheet
-                    .as_ref()
-                    .is_some_and(|s| s.platforms.len() > 1)
-                {
-                    self.open_picker(
-                        crate::view::picker::PickerKind::InstallChoice {
-                            row: crate::view::picker::InstallChoiceRow::Platform,
-                        },
-                        cx,
-                    );
-                }
-            }
-            InstallRow::Language => {
-                if self
-                    .install_sheet
-                    .as_ref()
-                    .and_then(|s| s.info.as_ref())
-                    .is_some_and(|inf| inf.languages.len() > 1)
-                {
-                    self.open_picker(
-                        crate::view::picker::PickerKind::InstallChoice {
-                            row: crate::view::picker::InstallChoiceRow::Language,
-                        },
-                        cx,
-                    );
-                }
-            }
-            InstallRow::Branch => {
-                if self
-                    .install_sheet
-                    .as_ref()
-                    .and_then(|s| s.info.as_ref())
-                    .is_some_and(|inf| inf.branches.len() > 1)
-                {
-                    self.open_picker(
-                        crate::view::picker::PickerKind::InstallChoice {
-                            row: crate::view::picker::InstallChoiceRow::Branch,
-                        },
-                        cx,
-                    );
+            InstallRow::Platform | InstallRow::Language | InstallRow::Branch => {
+                let Some(sheet) = self.install_sheet.as_ref() else {
+                    return;
+                };
+                let (choice, count) = match row {
+                    InstallRow::Platform => (InstallChoiceRow::Platform, sheet.platforms.len()),
+                    InstallRow::Language => (
+                        InstallChoiceRow::Language,
+                        sheet.info.as_ref().map_or(0, |i| i.languages.len()),
+                    ),
+                    _ => (
+                        InstallChoiceRow::Branch,
+                        sheet.info.as_ref().map_or(0, |i| i.branches.len()),
+                    ),
+                };
+                if count > 1 {
+                    self.open_picker(PickerKind::InstallChoice { row: choice }, cx);
                 }
             }
             InstallRow::Dlc(i) => {
                 if let Some(sheet) = &mut self.install_sheet
                     && let Some(dlc) = sheet.info.as_ref().and_then(|inf| inf.dlcs.get(i))
+                    && !sheet.selected_dlcs.remove(&dlc.app_name)
                 {
-                    if sheet.selected_dlcs.contains(&dlc.app_name) {
-                        sheet.selected_dlcs.remove(&dlc.app_name);
-                    } else {
-                        sheet.selected_dlcs.insert(dlc.app_name.clone());
-                    }
+                    sheet.selected_dlcs.insert(dlc.app_name.clone());
                 }
             }
         }
@@ -445,7 +361,6 @@ impl BigPictureView {
         };
         let rows = sheet.rows();
         let ix = ix.min(rows.len().saturating_sub(1));
-
         let size_note = sheet.info.as_ref().and_then(|inf| {
             (inf.download_size > 0 || inf.disk_size > 0).then(|| {
                 let dl = irori_core::util::format_bytes(inf.download_size);
@@ -454,70 +369,66 @@ impl BigPictureView {
             })
         });
 
+        let info_val = |get: fn(&InstallInfo) -> &[String], idx: usize| {
+            sheet
+                .info
+                .as_ref()
+                .and_then(|inf| get(inf).get(idx))
+                .map_or("Default", String::as_str)
+        };
         let row_els: Vec<AnyElement> = rows
             .into_iter()
             .enumerate()
             .map(|(i, row)| {
-                let (id, icon, label) = match &row {
+                let (id, icon, label): (SharedString, IconName, SharedString) = match &row {
                     InstallRow::Confirm => (
-                        SharedString::from("bp-inst-confirm"),
+                        "bp-inst-confirm".into(),
                         IconName::Download,
                         t("bigpicture.action.install"),
                     ),
                     InstallRow::Folder => {
-                        let drive = sheet.drives.get(sheet.drive_ix);
-                        let val = match drive {
-                            Some(d) => match d.free {
+                        let val = sheet.drives.get(sheet.drive_ix).map_or_else(
+                            || sheet.current_path().display().to_string(),
+                            |d| match d.free {
                                 Some(f) => {
                                     format!("{} ({})", d.label, irori_core::util::format_bytes(f))
                                 }
                                 None => d.label.to_string(),
                             },
-                            None => sheet.current_path().display().to_string(),
-                        };
+                        );
                         (
-                            SharedString::from("bp-inst-folder"),
+                            "bp-inst-folder".into(),
                             IconName::HardDrive,
                             t_args("bigpicture.install.folder", &[("value", val.as_str())]),
                         )
                     }
                     InstallRow::Platform => (
-                        SharedString::from("bp-inst-platform"),
+                        "bp-inst-platform".into(),
                         IconName::Monitor,
                         t_args(
                             "bigpicture.install.platform",
                             &[("value", sheet.platform.label())],
                         ),
                     ),
-                    InstallRow::Language => {
-                        let lang = sheet
-                            .info
-                            .as_ref()
-                            .and_then(|inf| inf.languages.get(sheet.language_ix))
-                            .map(String::as_str)
-                            .unwrap_or("Default");
-                        (
-                            SharedString::from("bp-inst-lang"),
-                            IconName::Globe,
-                            t_args("bigpicture.install.language", &[("value", lang)]),
-                        )
-                    }
-                    InstallRow::Branch => {
-                        let br = sheet
-                            .info
-                            .as_ref()
-                            .and_then(|inf| inf.branches.get(sheet.branch_ix))
-                            .map(String::as_str)
-                            .unwrap_or("Default");
-                        (
-                            SharedString::from("bp-inst-branch"),
-                            IconName::Layers,
-                            t_args("bigpicture.install.branch", &[("value", br)]),
-                        )
-                    }
+                    InstallRow::Language => (
+                        "bp-inst-lang".into(),
+                        IconName::Globe,
+                        t_args(
+                            "bigpicture.install.language",
+                            &[("value", info_val(|i| &i.languages, sheet.language_ix))],
+                        ),
+                    ),
+                    InstallRow::Branch => (
+                        "bp-inst-branch".into(),
+                        IconName::Layers,
+                        t_args(
+                            "bigpicture.install.branch",
+                            &[("value", info_val(|i| &i.branches, sheet.branch_ix))],
+                        ),
+                    ),
                     InstallRow::Dlc(dlc_ix) => {
                         let dlc = sheet.info.as_ref().and_then(|inf| inf.dlcs.get(*dlc_ix));
-                        let name = dlc.map(|d| d.title.as_str()).unwrap_or("DLC");
+                        let name = dlc.map_or("DLC", |d| d.title.as_str());
                         let on = dlc.is_some_and(|d| sheet.selected_dlcs.contains(&d.app_name));
                         let state = t(if on {
                             "bigpicture.toggle.on"
@@ -525,24 +436,22 @@ impl BigPictureView {
                             "bigpicture.toggle.off"
                         });
                         (
-                            SharedString::from(format!("bp-inst-dlc-{dlc_ix}")),
+                            format!("bp-inst-dlc-{dlc_ix}").into(),
                             if on { IconName::Check } else { IconName::Plus },
-                            SharedString::from(format!("{name}: {state}")),
+                            format!("{name}: {state}").into(),
                         )
                     }
                     InstallRow::ImportExisting => (
-                        SharedString::from("bp-inst-import"),
+                        "bp-inst-import".into(),
                         IconName::FolderOpen,
                         t("bigpicture.manage.import"),
                     ),
                 };
-                Self::overlay_row(
+                Self::simple_row(
                     id,
                     icon,
                     label,
                     i == ix,
-                    false,
-                    false,
                     c,
                     move |this, window, cx| {
                         this.overlay = Some(Overlay::InstallSheet { ix: i });
@@ -553,70 +462,46 @@ impl BigPictureView {
             })
             .collect();
 
-        let dialog = v_flex()
-            .id("bp-install-sheet")
-            .role(Role::Dialog)
-            .aria_label(sheet.game.title.clone())
-            .w(rems(42.0))
-            .max_w(rems(m.width - 2.0 * m.gutter))
-            .max_h(rems((m.height - 6.0).max(20.0)))
-            .p_6()
-            .gap_4()
-            .rounded(c.radius_lg)
-            .bg(c.popover)
-            .border_1()
-            .border_color(c.border)
-            .shadow_lg()
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_2xl()
-                            .font_bold()
-                            .child(sheet.game.title.clone()),
-                    )
-                    .when(sheet.loading, |d| d.child(Spinner::new()))
-                    .when_some(size_note, |d, note| {
-                        d.child(
-                            div()
-                                .flex_shrink_0()
-                                .px_2p5()
-                                .py_0p5()
-                                .rounded_full()
-                                .bg(c.foreground.opacity(0.08))
-                                .text_sm()
-                                .text_color(c.muted_foreground)
-                                .child(note),
-                        )
-                    }),
-            )
-            .when_some(sheet.error.clone(), |d, err| {
-                d.child(div().text_sm().text_color(c.danger).child(err))
-            })
-            .child(
-                v_flex()
-                    .id("bp-inst-rows")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .gap_1p5()
-                    .children(row_els),
-            );
+        let dialog = bp_sheet_box(
+            "bp-install-sheet",
+            Role::Dialog,
+            sheet.game.title.clone().into(),
+            42.0,
+            m.width - 2.0 * m.gutter,
+            c,
+        )
+        .max_h(rems((m.height - 6.0).max(20.0)))
+        .p_6()
+        .gap_4()
+        .child(
+            h_flex()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .child(
+                    bp_trunc(sheet.game.title.clone().into(), c.foreground)
+                        .text_2xl()
+                        .font_bold(),
+                )
+                .when(sheet.loading, |d| d.child(Spinner::new()))
+                .when_some(size_note, |d, note| {
+                    d.child(bp_neutral_pill(note, c).flex_shrink_0())
+                }),
+        )
+        .when_some(sheet.error.clone(), |d, err| {
+            d.child(div().text_sm().text_color(c.danger).child(err))
+        })
+        .child(
+            v_flex()
+                .id("bp-inst-rows")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .gap_1p5()
+                .children(row_els),
+        );
 
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(fade_in("bp-install-sheet-in", dialog))
-            .into_any_element()
+        bp_centered_overlay("bp-install-sheet-in", dialog.into_any_element())
     }
 }

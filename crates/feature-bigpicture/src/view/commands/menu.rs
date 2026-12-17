@@ -9,32 +9,44 @@ use irori_core::{GameId, GameInfo};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
+use super::super::picker::{PickerKind, QuickChoiceRow};
 use super::super::{BigPictureView, Overlay, page};
 use crate::model::{MenuItem, menu_items};
 
+fn filter_compat(
+    protondb: Option<&'static str>,
+    steam_deck: Option<&'static str>,
+) -> page::CachedCompat {
+    page::CachedCompat {
+        protondb: protondb.filter(|l| !matches!(*l, "Pending" | "Unknown")),
+        steam_deck: steam_deck.filter(|l| *l != "Unknown"),
+    }
+}
+
+async fn apply_opt<T>(
+    task: irori_ui::BackendTask<anyhow::Result<Option<T>>>,
+    id: GameId,
+    this: gpui_kit::WeakEntity<BigPictureView>,
+    mut cx: gpui_kit::AsyncApp,
+    f: impl FnOnce(&mut BigPictureView, T, &mut Context<BigPictureView>),
+) {
+    if let Ok(Some(val)) = task.await {
+        let _ = this.update(&mut cx, move |this, cx| {
+            if this.page.as_ref().is_some_and(|p| p.id == id) {
+                f(this, val, cx);
+                cx.notify();
+            }
+        });
+    }
+}
+
 impl BigPictureView {
     pub(crate) fn menu(&self, cx: &App) -> Vec<MenuItem> {
-        let m = models(cx);
-        let dl = m.downloads.read(cx);
-        let queue = &dl.queue;
-        let web = &dl.web;
-        let active = !queue.active.is_empty() || !web.active.is_empty();
-        let web_paused = web.paused
-            || (!web.active.is_empty()
-                && web
-                    .active
-                    .iter()
-                    .all(|w| w.state == irori_services::WebDownloadState::Paused));
-        let paused = match (!queue.active.is_empty(), !web.active.is_empty()) {
-            (true, true) => queue.paused && web_paused,
-            (true, false) => queue.paused,
-            (false, true) => web_paused,
-            (false, false) => false,
-        };
-        let app = &m.settings.read(cx).app;
+        let (total_active, _, paused) = Self::downloads_pause_state(cx);
+        let app = &models(cx).settings.read(cx).app;
         let scale = (!app.ui.big_picture_scale_auto).then_some(app.ui.big_picture_scale);
         menu_items(
-            active,
+            total_active > 0,
             paused,
             irori_ui::hooks::romm_configured(cx),
             scale,
@@ -75,29 +87,13 @@ impl BigPictureView {
                 })
                 .detach();
             }
-            MenuItem::InterfaceSize(_) => {
-                self.open_picker(
-                    super::super::picker::PickerKind::QuickChoice {
-                        row: super::super::picker::QuickChoiceRow::InterfaceSize,
-                    },
-                    cx,
-                );
-            }
-            MenuItem::Layout(_) => {
-                self.open_picker(
-                    super::super::picker::PickerKind::QuickChoice {
-                        row: super::super::picker::QuickChoiceRow::Layout,
-                    },
-                    cx,
-                );
-            }
-            MenuItem::Sounds(_) => {
-                self.open_picker(
-                    super::super::picker::PickerKind::QuickChoice {
-                        row: super::super::picker::QuickChoiceRow::NavSounds,
-                    },
-                    cx,
-                );
+            MenuItem::InterfaceSize(_) | MenuItem::Layout(_) | MenuItem::Sounds(_) => {
+                let row = match item {
+                    MenuItem::InterfaceSize(_) => QuickChoiceRow::InterfaceSize,
+                    MenuItem::Layout(_) => QuickChoiceRow::Layout,
+                    _ => QuickChoiceRow::NavSounds,
+                };
+                self.open_picker(PickerKind::QuickChoice { row }, cx);
             }
             MenuItem::Themes => self.open_editor(window, cx),
             MenuItem::ToggleFullscreen => window.toggle_fullscreen(),
@@ -145,13 +141,11 @@ impl BigPictureView {
                         };
                         window.push_notification(Notification::success(msg), cx);
                     }
-                    Err(e) => {
-                        window.push_notification(
-                            Notification::error(format!("{e:#}"))
-                                .title(t("bigpicture.romm.sync_failed")),
-                            cx,
-                        );
-                    }
+                    Err(e) => window.push_notification(
+                        Notification::error(format!("{e:#}"))
+                            .title(t("bigpicture.romm.sync_failed")),
+                        cx,
+                    ),
                 }
                 cx.notify();
             });
@@ -173,10 +167,8 @@ impl BigPictureView {
         let news_enabled = models(cx).settings.read(cx).app.news;
         let lang = irori_ui::i18n::language().to_string();
         let (key, read_id) = (id.key(), id.clone());
-        let b_fast = b.clone();
-        let game_fast = game.clone();
-        let key_fast = key.clone();
-        let read_id_fast = read_id.clone();
+        let (b_fast, game_fast, key_fast, read_id_fast) =
+            (b.clone(), game.clone(), key, read_id.clone());
 
         let fast_task = irori_ui::run(cx, async move {
             let wiki = match game_fast.as_ref() {
@@ -189,12 +181,11 @@ impl BigPictureView {
                     .await
                     .flatten()
                     .or_else(|| wiki.as_ref().and_then(|w| w.steam.clone()))
-                    .map(|c| page::CachedCompat {
-                        protondb: c
-                            .protondb
-                            .map(|t| t.label())
-                            .filter(|l| !matches!(*l, "Pending" | "Unknown")),
-                        steam_deck: c.steam_deck.map(|d| d.label()).filter(|l| *l != "Unknown"),
+                    .map(|c| {
+                        filter_compat(
+                            c.protondb.map(|t| t.label()),
+                            c.steam_deck.map(|d| d.label()),
+                        )
                     }),
                 None => None,
             };
@@ -205,20 +196,12 @@ impl BigPictureView {
                 .get(&key_fast)
                 .cloned();
             let achievement_list = b_fast.achievements(&read_id_fast, &lang).await.ok();
-            let mods_id = read_id_fast.clone();
-            let prep_id = read_id_fast.clone();
-            let b_mods = b_fast.clone();
+            let (mods_id, b_mods) = (read_id_fast.clone(), b_fast.clone());
             let mods = b_fast
                 .spawn_blocking(move || b_mods.game_mods_summary(&mods_id))
                 .await
                 .unwrap_or_default();
-            let offer = b_fast.first_launch_offer(&prep_id).await;
-            let needs_prepare = offer.should_prompt;
-            let matched_bundled = offer
-                .matched_bundled
-                .into_iter()
-                .map(|r| r.rel_path)
-                .collect();
+            let offer = b_fast.first_launch_offer(&read_id_fast).await;
             let hltb_fallback = b_fast.hltb_times().hours.get(&key_fast).copied();
             let hltb = wiki
                 .as_ref()
@@ -231,79 +214,65 @@ impl BigPictureView {
                         .filter(|&h| h > 0)
                         .and_then(|h| page::HltbSummary::from_hours(h, 0, 0))
                 });
-            let had_wiki = wiki.is_some();
             let (wine_builds, ludusavi_opt) =
                 futures::future::join(b_fast.wine_installations(), b_fast.ludusavi()).await;
-            let ludusavi_installed = Some(ludusavi_opt.is_some());
-            Ok((
-                page::PageExtras {
-                    compat,
-                    extra: game_fast.as_ref().and_then(|g| g.extra.clone()),
-                    achievements,
-                    achievement_list,
-                    hltb,
-                    news: None,
-                    related,
-                    mods,
-                    needs_prepare,
-                    matched_bundled,
-                    wine_builds,
-                    ludusavi_installed,
-                    ludusavi_backups: None,
-                },
-                had_wiki,
-                ludusavi_opt.is_some(),
-            ))
+            Ok(page::PageExtras {
+                compat,
+                extra: game_fast.as_ref().and_then(|g| g.extra.clone()),
+                achievements,
+                achievement_list,
+                hltb,
+                news: None,
+                related,
+                mods,
+                needs_prepare: offer.should_prompt,
+                matched_bundled: offer
+                    .matched_bundled
+                    .into_iter()
+                    .map(|r| r.rel_path)
+                    .collect(),
+                wine_builds,
+                ludusavi_installed: Some(ludusavi_opt.is_some()),
+                ludusavi_backups: None,
+            })
         });
 
-        let b_extra = b.clone();
-        let extra_id = read_id.clone();
+        let (b_e, id_e, b_w, g_w, b_n, g_n) = (
+            b.clone(),
+            read_id.clone(),
+            b.clone(),
+            game.clone(),
+            b.clone(),
+            game.clone(),
+        );
         let extra_task = irori_ui::run(cx, async move {
-            let res = if b_extra.store(extra_id.runner).is_some() {
-                b_extra.extra_info(&extra_id).await.ok()
-            } else {
-                None
-            };
-            Ok(res)
-        });
-
-        let b_wiki = b.clone();
-        let game_wiki = game.clone();
-        let wiki_task = irori_ui::run(cx, async move {
-            let res = match game_wiki.as_ref() {
-                Some(g) => b_wiki.wiki_info(g).await.ok(),
+            Ok(match b_e.store(id_e.runner) {
+                Some(_) => b_e.extra_info(&id_e).await.ok(),
                 None => None,
-            };
-            Ok(res)
+            })
         });
-
-        let b_news = b.clone();
-        let game_news = game.clone();
+        let wiki_task = irori_ui::run(cx, async move {
+            Ok(match g_w.as_ref() {
+                Some(g) => b_w.wiki_info(g).await.ok(),
+                None => None,
+            })
+        });
         let news_task = irori_ui::run(cx, async move {
-            let res = if !news_enabled {
-                None
-            } else {
-                match game_news.as_ref() {
-                    Some(g) => b_news.news_for_game(g, false).await.ok().flatten(),
-                    None => None,
-                }
-            };
-            Ok(res)
+            Ok(match g_n.as_ref().filter(|_| news_enabled) {
+                Some(g) => b_n.news_for_game(g, false).await.ok().flatten(),
+                None => None,
+            })
         });
-
-        let b_backups = b.clone();
-        let backups_id = read_id;
         let backups_task = irori_ui::run(cx, async move {
-            let res = if b_backups.ludusavi().await.is_some() {
-                b_backups.ludusavi_backups(&backups_id).await.ok()
+            Ok(if b.ludusavi().await.is_some() {
+                b.ludusavi_backups(&read_id).await.ok()
             } else {
                 None
-            };
-            Ok(res)
+            })
         });
 
         cx.spawn(async move |this, cx| {
-            if let Ok((extras, _had_wiki, _has_ludu)) = fast_task.await {
+            if let Ok(extras) = fast_task.await {
                 let _ = this.update(cx, |this, cx| {
                     if let Some(page) = &mut this.page
                         && page.id == id
@@ -314,56 +283,45 @@ impl BigPictureView {
                 });
             }
 
-            let id_extra = id.clone();
-            let this_extra = this.clone();
-            let mut cx_extra = cx.clone();
-            let apply_extra = async move {
-                if let Ok(Some(e)) = extra_task.await {
-                    let _ = this_extra.update(&mut cx_extra, |this, cx| {
-                        let recomputed_related =
-                            if this.page.as_ref().is_some_and(|p| p.id == id_extra) {
-                                let lib = models(cx).library.read(cx);
-                                game.as_ref().map(|g| {
-                                    let mut enriched = (**g).clone();
-                                    if enriched.developer.is_none()
-                                        && let Some(dev) = e.developers.first()
-                                    {
-                                        enriched.developer = Some(dev.clone());
-                                    }
-                                    enriched.extra = Some(e.clone());
-                                    irori_services::related::related_games(
-                                        &enriched,
-                                        &[],
-                                        &lib.snapshot,
-                                        &lib.user,
-                                        6,
-                                    )
-                                })
-                            } else {
-                                None
-                            };
-                        if let Some(page) = &mut this.page
-                            && page.id == id_extra
-                        {
+            futures::future::join4(
+                apply_opt(
+                    extra_task,
+                    id.clone(),
+                    this.clone(),
+                    cx.clone(),
+                    move |this, e, cx| {
+                        let recomputed = game.as_ref().map(|g| {
+                            let lib = models(cx).library.read(cx);
+                            let mut enriched = (**g).clone();
+                            if enriched.developer.is_none()
+                                && let Some(dev) = e.developers.first()
+                            {
+                                enriched.developer = Some(dev.clone());
+                            }
+                            enriched.extra = Some(e.clone());
+                            irori_services::related::related_games(
+                                &enriched,
+                                &[],
+                                &lib.snapshot,
+                                &lib.user,
+                                6,
+                            )
+                        });
+                        if let Some(page) = &mut this.page {
                             page.extras.extra = Some(e);
-                            if let Some(rel) = recomputed_related {
+                            if let Some(rel) = recomputed {
                                 page.extras.related = rel;
                             }
-                            cx.notify();
                         }
-                    });
-                }
-            };
-
-            let id_wiki = id.clone();
-            let this_wiki = this.clone();
-            let mut cx_wiki = cx.clone();
-            let apply_wiki = async move {
-                if let Ok(Some(w)) = wiki_task.await {
-                    let _ = this_wiki.update(&mut cx_wiki, |this, cx| {
-                        if let Some(page) = &mut this.page
-                            && page.id == id_wiki
-                        {
+                    },
+                ),
+                apply_opt(
+                    wiki_task,
+                    id.clone(),
+                    this.clone(),
+                    cx.clone(),
+                    |this, w, _| {
+                        if let Some(page) = &mut this.page {
                             if let Some(h) = w.howlongtobeat.as_ref().and_then(|h| {
                                 page::HltbSummary::from_hours(
                                     h.main_story,
@@ -376,56 +334,32 @@ impl BigPictureView {
                             if page.extras.compat.is_none()
                                 && let Some(c) = w.steam.as_ref()
                             {
-                                page.extras.compat = Some(page::CachedCompat {
-                                    protondb: c
-                                        .protondb
-                                        .map(|t| t.label())
-                                        .filter(|l| !matches!(*l, "Pending" | "Unknown")),
-                                    steam_deck: c
-                                        .steam_deck
-                                        .map(|d| d.label())
-                                        .filter(|l| *l != "Unknown"),
-                                });
+                                page.extras.compat = Some(filter_compat(
+                                    c.protondb.map(|t| t.label()),
+                                    c.steam_deck.map(|d| d.label()),
+                                ));
                             }
-                            cx.notify();
                         }
-                    });
-                }
-            };
-
-            let id_news = id.clone();
-            let this_news = this.clone();
-            let mut cx_news = cx.clone();
-            let apply_news = async move {
-                if let Ok(Some(n)) = news_task.await {
-                    let _ = this_news.update(&mut cx_news, |this, cx| {
-                        if let Some(page) = &mut this.page
-                            && page.id == id_news
-                        {
+                    },
+                ),
+                apply_opt(
+                    news_task,
+                    id.clone(),
+                    this.clone(),
+                    cx.clone(),
+                    |this, n, _| {
+                        if let Some(page) = &mut this.page {
                             page.extras.news = Some(n);
-                            cx.notify();
                         }
-                    });
-                }
-            };
-
-            let id_backups = id;
-            let this_backups = this;
-            let mut cx_backups = cx.clone();
-            let apply_backups = async move {
-                if let Ok(Some(bk)) = backups_task.await {
-                    let _ = this_backups.update(&mut cx_backups, |this, cx| {
-                        if let Some(page) = &mut this.page
-                            && page.id == id_backups
-                        {
-                            page.extras.ludusavi_backups = Some(bk);
-                            cx.notify();
-                        }
-                    });
-                }
-            };
-
-            futures::future::join4(apply_extra, apply_wiki, apply_news, apply_backups).await;
+                    },
+                ),
+                apply_opt(backups_task, id, this, cx.clone(), |this, bk, _| {
+                    if let Some(page) = &mut this.page {
+                        page.extras.ludusavi_backups = Some(bk);
+                    }
+                }),
+            )
+            .await;
         })
     }
 }

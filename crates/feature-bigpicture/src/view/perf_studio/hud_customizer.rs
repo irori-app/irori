@@ -6,15 +6,17 @@ mod render;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{Context, ScrollHandle, SharedString};
-use irori_core::{HudOrientation, HudPosition, HudPreset, MangoHudProfile};
+use irori_core::{HudOrientation, HudPreset, MangoHudProfile};
 use irori_ui::i18n::t;
 
 use super::apply::mark_custom_preset;
+use super::rows::hud_position_label;
 use super::{
     step_bg_alpha, step_font_scale, step_hud_orientation, step_hud_position_six,
     step_hud_preset_all,
 };
 use crate::gamepad::GamepadInput;
+use crate::view::picker::{PerfChoiceRow, PerfSliderRow, PickerKind};
 use crate::view::{BigPictureView, Overlay};
 
 /// Live state for `Overlay::HudCustomizer`.
@@ -27,30 +29,25 @@ pub(crate) struct HudCustomizerState {
 /// Interactive row inside `Overlay::HudCustomizer`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HudCustomRow {
-    // Layout
     Orientation,
     Position,
     FontScale,
     BgAlpha,
     CompactMode,
-    // FPS & Pacing
     Fps,
     Frametime,
     FrametimeGraph,
     Fps1Low,
     FpsAvg,
-    // GPU
     GpuLoad,
     GpuTemp,
     GpuPower,
     GpuClocks,
     Vram,
-    // CPU & Memory
     CpuLoad,
     CpuTemp,
     CpuPower,
     Ram,
-    // System & Runtime
     Battery,
     Resolution,
     WineProton,
@@ -60,6 +57,224 @@ pub(crate) enum HudCustomRow {
     Hdr,
     GameModeStatus,
     Throttling,
+}
+
+struct HudToggleSpec {
+    row: HudCustomRow,
+    icon: IconName,
+    label: &'static str,
+    get: fn(&MangoHudProfile) -> bool,
+    toggle: fn(&mut MangoHudProfile),
+}
+
+const fn toggle_spec(
+    row: HudCustomRow,
+    icon: IconName,
+    label: &'static str,
+    get: fn(&MangoHudProfile) -> bool,
+    toggle: fn(&mut MangoHudProfile),
+) -> HudToggleSpec {
+    HudToggleSpec {
+        row,
+        icon,
+        label,
+        get,
+        toggle,
+    }
+}
+
+const HUD_TOGGLES: &[HudToggleSpec] = &[
+    toggle_spec(
+        HudCustomRow::CompactMode,
+        IconName::SlidersHorizontal,
+        "bigpicture.perf.hud_compact",
+        |p| p.hud_compact,
+        |p| p.hud_compact = !p.hud_compact,
+    ),
+    toggle_spec(
+        HudCustomRow::Fps,
+        IconName::Gauge,
+        "bigpicture.perf.metric.fps_counter",
+        |p| p.fps,
+        |p| p.fps = !p.fps,
+    ),
+    toggle_spec(
+        HudCustomRow::Frametime,
+        IconName::ChartColumn,
+        "bigpicture.perf.metric.frametime",
+        |p| p.frametime,
+        |p| p.frametime = !p.frametime,
+    ),
+    toggle_spec(
+        HudCustomRow::FrametimeGraph,
+        IconName::ChartColumn,
+        "bigpicture.perf.metric.frametime_graph",
+        |p| p.frame_timing,
+        |p| {
+            p.frame_timing = !p.frame_timing;
+            if p.frame_timing {
+                p.frametime = true;
+            }
+        },
+    ),
+    toggle_spec(
+        HudCustomRow::Fps1Low,
+        IconName::Gauge,
+        "bigpicture.perf.metric.fps_low",
+        |p| p.fps_1_low,
+        |p| p.fps_1_low = !p.fps_1_low,
+    ),
+    toggle_spec(
+        HudCustomRow::FpsAvg,
+        IconName::Gauge,
+        "bigpicture.perf.metric.fps_avg",
+        |p| p.fps_avg,
+        |p| p.fps_avg = !p.fps_avg,
+    ),
+    toggle_spec(
+        HudCustomRow::GpuLoad,
+        IconName::Gpu,
+        "bigpicture.perf.metric.gpu",
+        |p| p.gpu_stats,
+        |p| p.gpu_stats = !p.gpu_stats,
+    ),
+    toggle_spec(
+        HudCustomRow::GpuTemp,
+        IconName::Gpu,
+        "bigpicture.perf.metric.gpu_temp",
+        |p| p.gpu_temp || p.gpu_junction_temp,
+        |p| {
+            let next = !(p.gpu_temp || p.gpu_junction_temp);
+            p.gpu_temp = next;
+            if !next {
+                p.gpu_junction_temp = false;
+            }
+        },
+    ),
+    toggle_spec(
+        HudCustomRow::GpuPower,
+        IconName::Gpu,
+        "bigpicture.perf.metric.gpu_power",
+        |p| p.gpu_power,
+        |p| p.gpu_power = !p.gpu_power,
+    ),
+    toggle_spec(
+        HudCustomRow::GpuClocks,
+        IconName::Gpu,
+        "bigpicture.perf.metric.gpu_clocks",
+        |p| p.gpu_core_clock || p.gpu_mem_clock,
+        |p| {
+            let next = !(p.gpu_core_clock || p.gpu_mem_clock);
+            p.gpu_core_clock = next;
+            p.gpu_mem_clock = next;
+        },
+    ),
+    toggle_spec(
+        HudCustomRow::Vram,
+        IconName::Gpu,
+        "VRAM",
+        |p| p.vram,
+        |p| p.vram = !p.vram,
+    ),
+    toggle_spec(
+        HudCustomRow::CpuLoad,
+        IconName::Cpu,
+        "bigpicture.perf.metric.cpu",
+        |p| p.cpu_stats,
+        |p| p.cpu_stats = !p.cpu_stats,
+    ),
+    toggle_spec(
+        HudCustomRow::CpuTemp,
+        IconName::Cpu,
+        "bigpicture.perf.metric.cpu_temp",
+        |p| p.cpu_temp,
+        |p| p.cpu_temp = !p.cpu_temp,
+    ),
+    toggle_spec(
+        HudCustomRow::CpuPower,
+        IconName::Cpu,
+        "bigpicture.perf.metric.cpu_power",
+        |p| p.cpu_power,
+        |p| p.cpu_power = !p.cpu_power,
+    ),
+    toggle_spec(
+        HudCustomRow::Ram,
+        IconName::MemoryStick,
+        "RAM",
+        |p| p.ram,
+        |p| p.ram = !p.ram,
+    ),
+    toggle_spec(
+        HudCustomRow::Battery,
+        IconName::BatteryFull,
+        "bigpicture.perf.metric.battery",
+        |p| p.device_battery || p.gamepad_battery,
+        |p| {
+            let next = !(p.device_battery || p.gamepad_battery);
+            p.device_battery = next;
+            p.gamepad_battery = next;
+        },
+    ),
+    toggle_spec(
+        HudCustomRow::Resolution,
+        IconName::Monitor,
+        "bigpicture.perf.metric.resolution",
+        |p| p.resolution,
+        |p| p.resolution = !p.resolution,
+    ),
+    toggle_spec(
+        HudCustomRow::WineProton,
+        IconName::Layers,
+        "Wine / Proton",
+        |p| p.wine,
+        |p| p.wine = !p.wine,
+    ),
+    toggle_spec(
+        HudCustomRow::WineSync,
+        IconName::Layers,
+        "Wine sync",
+        |p| p.winesync,
+        |p| p.winesync = !p.winesync,
+    ),
+    toggle_spec(
+        HudCustomRow::PresentMode,
+        IconName::Monitor,
+        "Present mode",
+        |p| p.present_mode,
+        |p| p.present_mode = !p.present_mode,
+    ),
+    toggle_spec(
+        HudCustomRow::Fsr,
+        IconName::Monitor,
+        "FSR",
+        |p| p.fsr,
+        |p| p.fsr = !p.fsr,
+    ),
+    toggle_spec(
+        HudCustomRow::Hdr,
+        IconName::Monitor,
+        "HDR",
+        |p| p.hdr,
+        |p| p.hdr = !p.hdr,
+    ),
+    toggle_spec(
+        HudCustomRow::GameModeStatus,
+        IconName::Flame,
+        "GameMode",
+        |p| p.gamemode,
+        |p| p.gamemode = !p.gamemode,
+    ),
+    toggle_spec(
+        HudCustomRow::Throttling,
+        IconName::TriangleAlert,
+        "Throttling",
+        |p| p.throttling_status,
+        |p| p.throttling_status = !p.throttling_status,
+    ),
+];
+
+fn find_toggle(row: HudCustomRow) -> Option<&'static HudToggleSpec> {
+    HUD_TOGGLES.iter().find(|s| s.row == row)
 }
 
 impl HudCustomRow {
@@ -113,58 +328,24 @@ impl HudCustomRow {
     }
 
     pub(super) fn icon(self) -> IconName {
-        match self {
-            Self::Orientation
-            | Self::Position
-            | Self::FontScale
-            | Self::BgAlpha
-            | Self::CompactMode => IconName::SlidersHorizontal,
-            Self::Fps | Self::Fps1Low | Self::FpsAvg => IconName::Gauge,
-            Self::Frametime | Self::FrametimeGraph => IconName::ChartColumn,
-            Self::GpuLoad | Self::GpuTemp | Self::GpuPower | Self::GpuClocks | Self::Vram => {
-                IconName::Gpu
-            }
-            Self::CpuLoad | Self::CpuTemp | Self::CpuPower => IconName::Cpu,
-            Self::Ram => IconName::MemoryStick,
-            Self::Battery => IconName::BatteryFull,
-            Self::Resolution | Self::Hdr | Self::PresentMode | Self::Fsr => IconName::Monitor,
-            Self::WineProton | Self::WineSync => IconName::Layers,
-            Self::GameModeStatus => IconName::Flame,
-            Self::Throttling => IconName::TriangleAlert,
-        }
+        find_toggle(self).map_or(IconName::SlidersHorizontal, |s| s.icon)
     }
 
     pub(super) fn label(self) -> SharedString {
-        match self {
-            Self::Orientation => t("bigpicture.perf.orientation"),
-            Self::Position => t("bigpicture.perf.position"),
-            Self::FontScale => t("bigpicture.perf.font_size"),
-            Self::BgAlpha => t("bigpicture.perf.opacity"),
-            Self::CompactMode => t("bigpicture.perf.hud_compact"),
-            Self::Fps => t("bigpicture.perf.metric.fps_counter"),
-            Self::Frametime => t("bigpicture.perf.metric.frametime"),
-            Self::FrametimeGraph => t("bigpicture.perf.metric.frametime_graph"),
-            Self::Fps1Low => t("bigpicture.perf.metric.fps_low"),
-            Self::FpsAvg => t("bigpicture.perf.metric.fps_avg"),
-            Self::GpuLoad => t("bigpicture.perf.metric.gpu"),
-            Self::GpuTemp => t("bigpicture.perf.metric.gpu_temp"),
-            Self::GpuPower => t("bigpicture.perf.metric.gpu_power"),
-            Self::GpuClocks => t("bigpicture.perf.metric.gpu_clocks"),
-            Self::Vram => SharedString::new_static("VRAM"),
-            Self::CpuLoad => t("bigpicture.perf.metric.cpu"),
-            Self::CpuTemp => t("bigpicture.perf.metric.cpu_temp"),
-            Self::CpuPower => t("bigpicture.perf.metric.cpu_power"),
-            Self::Ram => SharedString::new_static("RAM"),
-            Self::Battery => t("bigpicture.perf.metric.battery"),
-            Self::Resolution => t("bigpicture.perf.metric.resolution"),
-            Self::WineProton => SharedString::new_static("Wine / Proton"),
-            Self::WineSync => SharedString::new_static("Wine sync"),
-            Self::PresentMode => SharedString::new_static("Present mode"),
-            Self::Fsr => SharedString::new_static("FSR"),
-            Self::Hdr => SharedString::new_static("HDR"),
-            Self::GameModeStatus => SharedString::new_static("GameMode"),
-            Self::Throttling => SharedString::new_static("Throttling"),
+        if let Some(spec) = find_toggle(self) {
+            return if spec.label.starts_with("bigpicture.") {
+                t(spec.label)
+            } else {
+                SharedString::new_static(spec.label)
+            };
         }
+        t(match self {
+            Self::Orientation => "bigpicture.perf.orientation",
+            Self::Position => "bigpicture.perf.position",
+            Self::FontScale => "bigpicture.perf.font_size",
+            Self::BgAlpha => "bigpicture.perf.opacity",
+            _ => "bigpicture.perf.orientation",
+        })
     }
 }
 
@@ -173,88 +354,28 @@ pub(super) enum HudControl {
     Stepper(SharedString),
 }
 
-fn hud_position_label(pos: HudPosition) -> SharedString {
-    t(match pos {
-        HudPosition::TopLeft => "bigpicture.perf.pos.top_left",
-        HudPosition::TopCenter => "bigpicture.perf.pos.top_center",
-        HudPosition::TopRight => "bigpicture.perf.pos.top_right",
-        HudPosition::BottomLeft => "bigpicture.perf.pos.bottom_left",
-        HudPosition::BottomCenter => "bigpicture.perf.pos.bottom_center",
-        HudPosition::BottomRight => "bigpicture.perf.pos.bottom_right",
-        HudPosition::MiddleLeft => "bigpicture.perf.pos.middle_left",
-        HudPosition::MiddleRight => "bigpicture.perf.pos.middle_right",
-    })
-}
-
 pub(super) fn hud_row_control(row: HudCustomRow, p: &MangoHudProfile) -> HudControl {
-    match row {
-        HudCustomRow::Orientation => HudControl::Stepper(t(match p.orientation {
+    if let Some(spec) = find_toggle(row) {
+        return HudControl::Toggle((spec.get)(p));
+    }
+    HudControl::Stepper(match row {
+        HudCustomRow::Orientation => t(match p.orientation {
             HudOrientation::Vertical => "bigpicture.perf.vertical",
             HudOrientation::Horizontal => "bigpicture.perf.horizontal",
-        })),
-        HudCustomRow::Position => HudControl::Stepper(hud_position_label(p.position)),
-        HudCustomRow::FontScale => {
-            HudControl::Stepper(SharedString::from(format!("{:.0}%", p.font_scale * 100.0)))
-        }
-        HudCustomRow::BgAlpha => HudControl::Stepper(SharedString::from(format!(
-            "{:.0}%",
-            p.background_alpha * 100.0
-        ))),
-        HudCustomRow::CompactMode => HudControl::Toggle(p.hud_compact),
-        HudCustomRow::Fps => HudControl::Toggle(p.fps),
-        HudCustomRow::Frametime => HudControl::Toggle(p.frametime),
-        HudCustomRow::FrametimeGraph => HudControl::Toggle(p.frame_timing),
-        HudCustomRow::Fps1Low => HudControl::Toggle(p.fps_1_low),
-        HudCustomRow::FpsAvg => HudControl::Toggle(p.fps_avg),
-        HudCustomRow::GpuLoad => HudControl::Toggle(p.gpu_stats),
-        HudCustomRow::GpuTemp => HudControl::Toggle(p.gpu_temp || p.gpu_junction_temp),
-        HudCustomRow::GpuPower => HudControl::Toggle(p.gpu_power),
-        HudCustomRow::GpuClocks => HudControl::Toggle(p.gpu_core_clock || p.gpu_mem_clock),
-        HudCustomRow::Vram => HudControl::Toggle(p.vram),
-        HudCustomRow::CpuLoad => HudControl::Toggle(p.cpu_stats),
-        HudCustomRow::CpuTemp => HudControl::Toggle(p.cpu_temp),
-        HudCustomRow::CpuPower => HudControl::Toggle(p.cpu_power),
-        HudCustomRow::Ram => HudControl::Toggle(p.ram),
-        HudCustomRow::Battery => HudControl::Toggle(p.device_battery || p.gamepad_battery),
-        HudCustomRow::Resolution => HudControl::Toggle(p.resolution),
-        HudCustomRow::WineProton => HudControl::Toggle(p.wine),
-        HudCustomRow::WineSync => HudControl::Toggle(p.winesync),
-        HudCustomRow::PresentMode => HudControl::Toggle(p.present_mode),
-        HudCustomRow::Fsr => HudControl::Toggle(p.fsr),
-        HudCustomRow::Hdr => HudControl::Toggle(p.hdr),
-        HudCustomRow::GameModeStatus => HudControl::Toggle(p.gamemode),
-        HudCustomRow::Throttling => HudControl::Toggle(p.throttling_status),
-    }
+        }),
+        HudCustomRow::Position => hud_position_label(p.position),
+        HudCustomRow::FontScale => SharedString::from(format!("{:.0}%", p.font_scale * 100.0)),
+        HudCustomRow::BgAlpha => SharedString::from(format!("{:.0}%", p.background_alpha * 100.0)),
+        _ => SharedString::default(),
+    })
 }
 
 /// Count how many metric toggles are currently enabled on `p`.
 pub(crate) fn active_hud_metric_count(p: &MangoHudProfile) -> usize {
-    let flags = [
-        p.fps,
-        p.frametime,
-        p.frame_timing,
-        p.fps_1_low,
-        p.fps_avg,
-        p.gpu_stats,
-        p.gpu_temp || p.gpu_junction_temp,
-        p.gpu_power,
-        p.gpu_core_clock || p.gpu_mem_clock,
-        p.vram,
-        p.cpu_stats,
-        p.cpu_temp,
-        p.cpu_power,
-        p.ram,
-        p.device_battery || p.gamepad_battery,
-        p.resolution,
-        p.wine,
-        p.winesync,
-        p.present_mode,
-        p.fsr,
-        p.hdr,
-        p.gamemode,
-        p.throttling_status,
-    ];
-    flags.into_iter().filter(|&on| on).count()
+    HUD_TOGGLES
+        .iter()
+        .filter(|s| s.row != HudCustomRow::CompactMode && (s.get)(p))
+        .count()
 }
 
 impl BigPictureView {
@@ -284,128 +405,25 @@ impl BigPictureView {
         self.mutate_hud_profile(
             false,
             None,
-            move |p| match row {
-                HudCustomRow::Orientation => {
-                    p.orientation = step_hud_orientation(p.orientation);
-                    if matches!(p.preset, HudPreset::Custom | HudPreset::CustomHorizontal) {
-                        mark_custom_preset(p);
+            move |p| {
+                if let Some(spec) = find_toggle(row) {
+                    (spec.toggle)(p);
+                    mark_custom_preset(p);
+                    return;
+                }
+                match row {
+                    HudCustomRow::Orientation => {
+                        p.orientation = step_hud_orientation(p.orientation);
+                        if matches!(p.preset, HudPreset::Custom | HudPreset::CustomHorizontal) {
+                            mark_custom_preset(p);
+                        }
                     }
-                }
-                HudCustomRow::Position => {
-                    p.position = step_hud_position_six(p.position, step);
-                }
-                HudCustomRow::FontScale => {
-                    p.font_scale = step_font_scale(p.font_scale, step);
-                }
-                HudCustomRow::BgAlpha => {
-                    p.background_alpha = step_bg_alpha(p.background_alpha, step);
-                }
-                HudCustomRow::CompactMode => {
-                    p.hud_compact = !p.hud_compact;
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::Fps => {
-                    p.fps = !p.fps;
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::Frametime => {
-                    p.frametime = !p.frametime;
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::FrametimeGraph => {
-                    p.frame_timing = !p.frame_timing;
-                    if p.frame_timing {
-                        p.frametime = true;
+                    HudCustomRow::Position => p.position = step_hud_position_six(p.position, step),
+                    HudCustomRow::FontScale => p.font_scale = step_font_scale(p.font_scale, step),
+                    HudCustomRow::BgAlpha => {
+                        p.background_alpha = step_bg_alpha(p.background_alpha, step);
                     }
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::Fps1Low => {
-                    p.fps_1_low = !p.fps_1_low;
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::FpsAvg => {
-                    p.fps_avg = !p.fps_avg;
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::GpuLoad => {
-                    p.gpu_stats = !p.gpu_stats;
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::GpuTemp => {
-                    let next = !(p.gpu_temp || p.gpu_junction_temp);
-                    p.gpu_temp = next;
-                    if !next {
-                        p.gpu_junction_temp = false;
-                    }
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::GpuPower => {
-                    p.gpu_power = !p.gpu_power;
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::GpuClocks => {
-                    let next = !(p.gpu_core_clock || p.gpu_mem_clock);
-                    p.gpu_core_clock = next;
-                    p.gpu_mem_clock = next;
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::Vram => {
-                    p.vram = !p.vram;
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::CpuLoad => {
-                    p.cpu_stats = !p.cpu_stats;
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::CpuTemp => {
-                    p.cpu_temp = !p.cpu_temp;
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::CpuPower => {
-                    p.cpu_power = !p.cpu_power;
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::Ram => {
-                    p.ram = !p.ram;
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::Battery => {
-                    let next = !(p.device_battery || p.gamepad_battery);
-                    p.device_battery = next;
-                    p.gamepad_battery = next;
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::Resolution => {
-                    p.resolution = !p.resolution;
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::WineProton => {
-                    p.wine = !p.wine;
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::WineSync => {
-                    p.winesync = !p.winesync;
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::PresentMode => {
-                    p.present_mode = !p.present_mode;
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::Fsr => {
-                    p.fsr = !p.fsr;
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::Hdr => {
-                    p.hdr = !p.hdr;
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::GameModeStatus => {
-                    p.gamemode = !p.gamemode;
-                    mark_custom_preset(p);
-                }
-                HudCustomRow::Throttling => {
-                    p.throttling_status = !p.throttling_status;
-                    mark_custom_preset(p);
+                    _ => {}
                 }
             },
             false,
@@ -418,10 +436,7 @@ impl BigPictureView {
         self.mutate_hud_profile(
             false,
             Some(false),
-            move |p| {
-                let next = step_hud_preset_all(p.preset, delta);
-                p.apply_preset(next);
-            },
+            move |p| p.apply_preset(step_hud_preset_all(p.preset, delta)),
             true,
             cx,
         );
@@ -433,8 +448,7 @@ impl BigPictureView {
             false,
             Some(false),
             |p| {
-                let keep_fps = p.fps_limit;
-                let keep_vsync = p.vsync;
+                let (keep_fps, keep_vsync) = (p.fps_limit, p.vsync);
                 *p = MangoHudProfile::from_preset(HudPreset::BalancedGaming);
                 p.fps_limit = keep_fps;
                 p.vsync = keep_vsync;
@@ -447,23 +461,19 @@ impl BigPictureView {
     pub(crate) fn activate_hud_custom_row(&mut self, row: HudCustomRow, cx: &mut Context<Self>) {
         match row {
             HudCustomRow::Orientation => self.open_picker(
-                crate::view::picker::PickerKind::PerfChoice {
-                    row: crate::view::picker::PerfChoiceRow::HudOrientation,
+                PickerKind::PerfChoice {
+                    row: PerfChoiceRow::HudOrientation,
                 },
                 cx,
             ),
             HudCustomRow::Position => self.open_picker(
-                crate::view::picker::PickerKind::PerfChoice {
-                    row: crate::view::picker::PerfChoiceRow::HudPosition,
+                PickerKind::PerfChoice {
+                    row: PerfChoiceRow::HudPosition,
                 },
                 cx,
             ),
-            HudCustomRow::FontScale => {
-                self.open_slider_picker(crate::view::picker::PerfSliderRow::FontScale, cx)
-            }
-            HudCustomRow::BgAlpha => {
-                self.open_slider_picker(crate::view::picker::PerfSliderRow::BgAlpha, cx)
-            }
+            HudCustomRow::FontScale => self.open_slider_picker(PerfSliderRow::FontScale, cx),
+            HudCustomRow::BgAlpha => self.open_slider_picker(PerfSliderRow::BgAlpha, cx),
             _ => self.apply_hud_custom_row(row, 1, cx),
         }
     }
@@ -473,16 +483,13 @@ impl BigPictureView {
         let last = rows.len().saturating_sub(1);
         let ix = self.hud_customizer.as_ref().map_or(0, |s| s.ix).min(last);
         match input {
-            GamepadInput::Up => {
+            GamepadInput::Up | GamepadInput::Down => {
                 if let Some(st) = self.hud_customizer.as_mut() {
-                    st.ix = ix.saturating_sub(1);
-                    st.scroll.scroll_to_item(st.ix);
-                }
-                cx.notify();
-            }
-            GamepadInput::Down => {
-                if let Some(st) = self.hud_customizer.as_mut() {
-                    st.ix = (ix + 1).min(last);
+                    st.ix = if input == GamepadInput::Up {
+                        ix.saturating_sub(1)
+                    } else {
+                        (ix + 1).min(last)
+                    };
                     st.scroll.scroll_to_item(st.ix);
                 }
                 cx.notify();

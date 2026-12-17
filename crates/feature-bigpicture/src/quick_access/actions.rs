@@ -5,10 +5,16 @@ use gpui_kit::{App, Context, Window};
 use irori_core::GameId;
 use irori_ui::models;
 
-use super::{QuickRow, QuickTab, step_confirm_button, step_glyph_style, step_remap_profile};
+use super::media::{MediaCmd, spawn_media_cmd};
+use super::{
+    QuickRow, QuickTab, step_confirm_button, step_glyph_style, step_remap_profile,
+    step_startup_intro,
+};
 use crate::gamepad;
-use crate::model::{MenuItem, step_scale, step_sounds};
+use crate::model::{GameAction, MenuItem, step_scale, step_sounds};
+use crate::nav_sound::Cue;
 use crate::view::perf_studio::PerfTab;
+use crate::view::picker::{PerfSliderRow, PickerKind, QuickChoiceRow};
 use crate::view::{BigPictureView, Overlay, Tab};
 
 impl BigPictureView {
@@ -19,9 +25,9 @@ impl BigPictureView {
         self.quick_tab = tab;
         self.overlay = Some(Overlay::Menu { ix: 0 });
         if !was_open {
-            self.emit_cue(crate::nav_sound::Cue::MenuOpen, cx);
+            self.emit_cue(Cue::MenuOpen, cx);
         } else if switched_tab {
-            self.emit_cue(crate::nav_sound::Cue::Tab, cx);
+            self.emit_cue(Cue::Tab, cx);
         }
         self.refresh_power(cx);
         self.refresh_outputs(cx);
@@ -34,21 +40,23 @@ impl BigPictureView {
             QuickTab::Menu => {
                 let mut rows = Vec::new();
                 for id in &running {
-                    rows.push(QuickRow::ResumeGame(id.clone()));
-                    rows.push(QuickRow::StopGame(id.clone()));
+                    rows.extend([
+                        QuickRow::ResumeGame(id.clone()),
+                        QuickRow::StopGame(id.clone()),
+                    ]);
                 }
                 rows.extend([QuickRow::NavHome, QuickRow::NavLibrary, QuickRow::NavMods]);
                 if Self::downloads_summary(cx).is_some() {
                     rows.push(QuickRow::ToggleDownloads);
                 }
                 rows.push(QuickRow::NavMediaActivity);
-                // Keep Big Picture appearance items out of the way while a game runs.
                 if running.is_empty() {
-                    for item in self.menu(cx) {
-                        if matches!(item, MenuItem::Themes | MenuItem::InterfaceSize(_)) {
-                            rows.push(QuickRow::Menu(item));
-                        }
-                    }
+                    rows.extend(
+                        self.menu(cx)
+                            .into_iter()
+                            .filter(|i| matches!(i, MenuItem::Themes | MenuItem::InterfaceSize(_)))
+                            .map(QuickRow::Menu),
+                    );
                 }
                 rows.extend([
                     QuickRow::OfflineMode,
@@ -59,8 +67,6 @@ impl BigPictureView {
             }
             QuickTab::Performance => {
                 let mut rows = vec![QuickRow::OpenPerfHud];
-                // Only show next-launch Vulkan/Proton enhancers when no game is running,
-                // so in-game Performance never misleads the user with restart-only toggles.
                 if running.is_empty() {
                     if cfg!(target_os = "linux") {
                         rows.extend([QuickRow::OpenPerfFrameGen, QuickRow::OpenPerfPostFx]);
@@ -99,7 +105,6 @@ impl BigPictureView {
                     QuickRow::ConfirmButton,
                     QuickRow::HidePointer,
                 ];
-                // SDL_GAMECONTROLLERCONFIG is injected at launch; hide while a game runs.
                 if running.is_empty() {
                     rows.push(QuickRow::GameRemapEnabled);
                     if ctrl.game_remap_enabled && !ctrl.game_profiles.is_empty() {
@@ -130,76 +135,59 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) {
         match row {
-            QuickRow::NavHome => {
+            QuickRow::NavHome | QuickRow::NavLibrary => {
                 self.overlay = None;
                 self.page = None;
-                self.set_tab(Tab::Home, cx);
+                self.set_tab(
+                    if row == QuickRow::NavHome {
+                        Tab::Home
+                    } else {
+                        Tab::Library
+                    },
+                    cx,
+                );
             }
-            QuickRow::NavLibrary => {
-                self.overlay = None;
-                self.page = None;
-                self.set_tab(Tab::Library, cx);
-            }
-            QuickRow::NavMods => {
-                self.open_mod_store(None, cx);
-            }
-            QuickRow::NavMediaActivity => {
-                self.open_media_activity(cx);
-            }
+            QuickRow::NavMods => self.open_mod_store(None, cx),
+            QuickRow::NavMediaActivity => self.open_media_activity(cx),
             QuickRow::OpenPower => self.open_power_menu(cx),
             QuickRow::Menu(item) => self.activate_menu_item(item, window, cx),
             QuickRow::OfflineMode => self.toggle_offline_mode(cx),
-            QuickRow::OpenPerfHud => self.open_perf_studio(PerfTab::Hud, cx),
-            QuickRow::OpenPerfFrameGen => self.open_perf_studio(PerfTab::FrameGen, cx),
-            QuickRow::OpenPerfPostFx => self.open_perf_studio(PerfTab::PostFx, cx),
-            QuickRow::OpenPerfUpscaling => self.open_perf_studio(PerfTab::Upscaling, cx),
-            QuickRow::OpenPerfSystem => self.open_perf_studio(PerfTab::System, cx),
-            QuickRow::AudioNavSounds => {
-                self.open_picker(
-                    crate::view::picker::PickerKind::QuickChoice {
-                        row: crate::view::picker::QuickChoiceRow::NavSounds,
+            QuickRow::OpenPerfHud
+            | QuickRow::OpenPerfFrameGen
+            | QuickRow::OpenPerfPostFx
+            | QuickRow::OpenPerfUpscaling
+            | QuickRow::OpenPerfSystem => self.open_perf_studio(
+                match row {
+                    QuickRow::OpenPerfHud => PerfTab::Hud,
+                    QuickRow::OpenPerfFrameGen => PerfTab::FrameGen,
+                    QuickRow::OpenPerfPostFx => PerfTab::PostFx,
+                    QuickRow::OpenPerfUpscaling => PerfTab::Upscaling,
+                    _ => PerfTab::System,
+                },
+                cx,
+            ),
+            QuickRow::AudioNavSounds
+            | QuickRow::AudioStartupIntro
+            | QuickRow::GlyphStyle
+            | QuickRow::ConfirmButton
+            | QuickRow::GameRemapProfile => self.open_picker(
+                PickerKind::QuickChoice {
+                    row: match row {
+                        QuickRow::AudioNavSounds => QuickChoiceRow::NavSounds,
+                        QuickRow::AudioStartupIntro => QuickChoiceRow::StartupIntro,
+                        QuickRow::GlyphStyle => QuickChoiceRow::GlyphStyle,
+                        QuickRow::ConfirmButton => QuickChoiceRow::ConfirmButton,
+                        _ => QuickChoiceRow::GameRemapProfile,
                     },
-                    cx,
-                );
-            }
-            QuickRow::AudioStartupIntro => {
-                self.open_picker(
-                    crate::view::picker::PickerKind::QuickChoice {
-                        row: crate::view::picker::QuickChoiceRow::StartupIntro,
-                    },
-                    cx,
-                );
-            }
-            QuickRow::GlyphStyle => {
-                self.open_picker(
-                    crate::view::picker::PickerKind::QuickChoice {
-                        row: crate::view::picker::QuickChoiceRow::GlyphStyle,
-                    },
-                    cx,
-                );
-            }
-            QuickRow::ConfirmButton => {
-                self.open_picker(
-                    crate::view::picker::PickerKind::QuickChoice {
-                        row: crate::view::picker::QuickChoiceRow::ConfirmButton,
-                    },
-                    cx,
-                );
-            }
-            QuickRow::GameRemapProfile => {
-                self.open_picker(
-                    crate::view::picker::PickerKind::QuickChoice {
-                        row: crate::view::picker::QuickChoiceRow::GameRemapProfile,
-                    },
-                    cx,
-                );
-            }
+                },
+                cx,
+            ),
             QuickRow::HidePointer | QuickRow::GameRemapEnabled => {
                 self.change_quick_row(row, 1, window, cx);
             }
-            QuickRow::DisconnectController(address, _) => {
+            QuickRow::DisconnectController(addr, _) => {
                 let b = irori_ui::backend(cx);
-                irori_ui::run(cx, async move { b.disconnect_bluetooth(&address).await }).detach();
+                irori_ui::run(cx, async move { b.disconnect_bluetooth(&addr).await }).detach();
             }
             QuickRow::AudioOutput => self.open_audio_output_picker(window, cx),
             QuickRow::RestartRunningGame(id) => {
@@ -207,20 +195,10 @@ impl BigPictureView {
                 self.overlay = None;
                 self.restart_running_game(id, cx);
             }
-            QuickRow::MediaPlayPause => {
-                let b = irori_ui::backend(cx);
-                irori_ui::run(cx, async move { b.now_playing_play_pause().await }).detach();
-            }
-            QuickRow::MediaVolume => {
-                self.open_slider_picker(crate::view::picker::PerfSliderRow::MediaVolume, cx);
-            }
-            QuickRow::MediaSwitchPlayer => {
-                irori_ui::backend(cx).now_playing_cycle_player();
-            }
-            QuickRow::LaunchYtmRs => {
-                let b = irori_ui::backend(cx);
-                irori_ui::run(cx, async move { b.launch_ytm_rs().await }).detach();
-            }
+            QuickRow::MediaPlayPause => spawn_media_cmd(MediaCmd::PlayPause, cx),
+            QuickRow::LaunchYtmRs => spawn_media_cmd(MediaCmd::LaunchYtm, cx),
+            QuickRow::MediaVolume => self.open_slider_picker(PerfSliderRow::MediaVolume, cx),
+            QuickRow::MediaSwitchPlayer => irori_ui::backend(cx).now_playing_cycle_player(),
             QuickRow::ResumeGame(id) => {
                 self.overlay = None;
                 self.resume_running_game(id, window, cx);
@@ -230,11 +208,8 @@ impl BigPictureView {
                 self.stop_running_game(id, window, cx);
             }
             QuickRow::ToggleDownloads => {
-                let paused = {
-                    let dl = models(cx).downloads.read(cx);
-                    dl.queue.paused || dl.web.paused
-                };
-                let item = if paused {
+                let dl = models(cx).downloads.read(cx);
+                let item = if dl.queue.paused || dl.web.paused {
                     MenuItem::ResumeDownloads
                 } else {
                     MenuItem::PauseDownloads
@@ -266,7 +241,7 @@ impl BigPictureView {
             QuickRow::AudioNavSounds
                 | QuickRow::Menu(MenuItem::Sounds(_) | MenuItem::InterfaceSize(_))
         ) {
-            self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
+            self.emit_cue(Cue::Toggle, cx);
         }
         match row {
             QuickRow::Menu(MenuItem::SoundOutput) | QuickRow::AudioOutput => {
@@ -275,14 +250,13 @@ impl BigPictureView {
             QuickRow::Menu(MenuItem::InterfaceSize(current)) => {
                 let next = step_scale(current, step);
                 if next == current {
-                    self.emit_cue(crate::nav_sound::Cue::Bump, cx);
+                    self.emit_cue(Cue::Bump, cx);
                 } else {
-                    self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
+                    self.emit_cue(Cue::Toggle, cx);
                     self.update_app_settings(
-                        move |app| match next {
-                            None => app.ui.big_picture_scale_auto = true,
-                            Some(pct) => {
-                                app.ui.big_picture_scale_auto = false;
+                        move |app| {
+                            app.ui.big_picture_scale_auto = next.is_none();
+                            if let Some(pct) = next {
                                 app.ui.big_picture_scale = pct;
                             }
                         },
@@ -290,86 +264,65 @@ impl BigPictureView {
                     );
                 }
             }
-            QuickRow::Menu(MenuItem::Sounds(current)) => {
-                let next = step_sounds(current, step);
-                self.update_app_settings(move |app| app.big_picture.sounds = next, cx);
-            }
-            QuickRow::Menu(item @ MenuItem::Layout(_)) => {
-                self.activate_menu_item(item, window, cx);
-            }
+            QuickRow::Menu(item @ MenuItem::Layout(_)) => self.activate_menu_item(item, window, cx),
             QuickRow::OfflineMode => self.toggle_offline_mode(cx),
-            QuickRow::MediaPlayPause => {
-                let b = irori_ui::backend(cx);
-                if step > 0 {
-                    irori_ui::run(cx, async move { b.now_playing_next().await }).detach();
-                } else {
-                    irori_ui::run(cx, async move { b.now_playing_previous().await }).detach();
-                }
-            }
             QuickRow::MediaVolume => {
-                let delta = if step > 0 { 10 } else { -10 };
-                let b = irori_ui::backend(cx);
-                irori_ui::run(cx, async move { b.now_playing_step_volume(delta).await }).detach();
+                spawn_media_cmd(MediaCmd::StepVol(if step > 0 { 10 } else { -10 }), cx);
             }
-            QuickRow::MediaSwitchPlayer => {
-                irori_ui::backend(cx).now_playing_cycle_player();
+            QuickRow::MediaPlayPause => {
+                spawn_media_cmd(
+                    if step > 0 {
+                        MediaCmd::Next
+                    } else {
+                        MediaCmd::Prev
+                    },
+                    cx,
+                );
             }
-            QuickRow::AudioNavSounds => {
-                let current = models(cx).settings.read(cx).app.big_picture.sounds;
-                let next = step_sounds(current, step);
-                self.update_app_settings(move |app| app.big_picture.sounds = next, cx);
-            }
-            QuickRow::AudioStartupIntro => {
-                self.update_app_settings(
-                    move |app| {
+            QuickRow::MediaSwitchPlayer => irori_ui::backend(cx).now_playing_cycle_player(),
+            QuickRow::Menu(MenuItem::Sounds(_))
+            | QuickRow::AudioNavSounds
+            | QuickRow::AudioStartupIntro
+            | QuickRow::GlyphStyle
+            | QuickRow::ConfirmButton
+            | QuickRow::HidePointer
+            | QuickRow::GameRemapEnabled
+            | QuickRow::GameRemapProfile => self.update_app_settings(
+                move |app| match row {
+                    QuickRow::Menu(MenuItem::Sounds(cur)) => {
+                        app.big_picture.sounds = step_sounds(cur, step);
+                    }
+                    QuickRow::AudioNavSounds => {
+                        app.big_picture.sounds = step_sounds(app.big_picture.sounds, step);
+                    }
+                    QuickRow::AudioStartupIntro => {
                         app.big_picture.startup_intro =
-                            super::step_startup_intro(app.big_picture.startup_intro, step)
-                    },
-                    cx,
-                );
-            }
-            QuickRow::GlyphStyle => {
-                self.update_app_settings(
-                    move |app| {
-                        app.controller.glyphs = step_glyph_style(app.controller.glyphs, step)
-                    },
-                    cx,
-                );
-            }
-            QuickRow::ConfirmButton => {
-                self.update_app_settings(
-                    move |app| {
+                            step_startup_intro(app.big_picture.startup_intro, step);
+                    }
+                    QuickRow::GlyphStyle => {
+                        app.controller.glyphs = step_glyph_style(app.controller.glyphs, step);
+                    }
+                    QuickRow::ConfirmButton => {
                         app.controller.confirm_button =
-                            step_confirm_button(app.controller.confirm_button, step)
-                    },
-                    cx,
-                );
-            }
-            QuickRow::HidePointer => {
-                self.update_app_settings(
-                    |app| app.controller.hide_pointer = !app.controller.hide_pointer,
-                    cx,
-                );
-            }
-            QuickRow::GameRemapEnabled => {
-                self.update_app_settings(
-                    |app| app.controller.game_remap_enabled = !app.controller.game_remap_enabled,
-                    cx,
-                );
-            }
-            QuickRow::GameRemapProfile => {
-                self.update_app_settings(
-                    move |app| {
-                        let next = step_remap_profile(
+                            step_confirm_button(app.controller.confirm_button, step);
+                    }
+                    QuickRow::HidePointer => {
+                        app.controller.hide_pointer = !app.controller.hide_pointer;
+                    }
+                    QuickRow::GameRemapEnabled => {
+                        app.controller.game_remap_enabled = !app.controller.game_remap_enabled;
+                    }
+                    QuickRow::GameRemapProfile => {
+                        app.controller.active_game_profile = step_remap_profile(
                             app.controller.active_game_profile.as_deref(),
                             &app.controller.game_profiles,
                             step,
                         );
-                        app.controller.active_game_profile = next;
-                    },
-                    cx,
-                );
-            }
+                    }
+                    _ => {}
+                },
+                cx,
+            ),
             _ => {}
         }
     }
@@ -380,30 +333,44 @@ impl BigPictureView {
         cx.notify();
     }
 
+    fn run_running_game_action(
+        &mut self,
+        id: GameId,
+        stop: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(game) = self.find_game(&id).cloned() {
+            let act = if stop {
+                GameAction::Stop
+            } else {
+                GameAction::BackToGame
+            };
+            self.run_game_action(act, game, None, false, window, cx);
+        } else {
+            if !stop {
+                self.bg_grab = None;
+            }
+            let b = irori_ui::backend(cx);
+            irori_ui::run(cx, async move {
+                if stop {
+                    let _ = b.stop(&id).await;
+                } else {
+                    let _ = b.resume_game_from_background(&id).await;
+                }
+                Ok::<_, anyhow::Error>(())
+            })
+            .detach();
+        }
+    }
+
     pub(crate) fn resume_running_game(
         &mut self,
         id: GameId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(game) = self.find_game(&id).cloned() {
-            self.run_game_action(
-                crate::model::GameAction::BackToGame,
-                game,
-                None,
-                false,
-                window,
-                cx,
-            );
-        } else {
-            self.bg_grab = None;
-            let b = irori_ui::backend(cx);
-            irori_ui::run(cx, async move {
-                let _ = b.resume_game_from_background(&id).await;
-                Ok::<_, anyhow::Error>(())
-            })
-            .detach();
-        }
+        self.run_running_game_action(id, false, window, cx);
     }
 
     pub(crate) fn stop_running_game(
@@ -412,23 +379,7 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(game) = self.find_game(&id).cloned() {
-            self.run_game_action(
-                crate::model::GameAction::Stop,
-                game,
-                None,
-                false,
-                window,
-                cx,
-            );
-        } else {
-            let b = irori_ui::backend(cx);
-            irori_ui::run(cx, async move {
-                let _ = b.stop(&id).await;
-                Ok::<_, anyhow::Error>(())
-            })
-            .detach();
-        }
+        self.run_running_game_action(id, true, window, cx);
     }
 
     pub(crate) fn restart_running_game(&mut self, id: GameId, cx: &mut Context<Self>) {

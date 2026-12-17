@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
@@ -13,17 +13,17 @@ use gpui_kit::{
 };
 use irori_core::GameInfo;
 use irori_services::{GameNewsResult, NewsKind, SteamNewsItem};
-use irori_ui::components::{GameCover, StoreLogo};
 use irori_ui::i18n::t;
 use irori_ui::rich_text::{prepare_steam_news_cached, render_news_blocks};
 
+use super::SUBVIEW_MAX_W;
 use super::overview::format_news_timestamp;
-use super::preview::{card_box, trunc};
-use super::{PageLayout, SUBVIEW_MAX_W};
+use super::preview::{card_box, rail_bg as page_rail_bg, rail_game_card, split_subview};
 use crate::gamepad::GamepadInput;
 use crate::layout::Metrics;
-use crate::text::store_name;
 use crate::view::chrome::{active_kind, glyph};
+use crate::view::row_helpers::{bp_divider, bp_empty_state, bp_h_box, bp_muted_xs, bp_v_box};
+use crate::view::tab_rail::{bp_filter_pill, bp_modal_surface, bp_pill};
 use crate::view::{BigPictureView, Colors, NewsFilter, NewsFocus, PageView};
 
 /// Vertical scroll step in pixels when scrolling an article with D-pad Up/Down.
@@ -46,7 +46,7 @@ pub(crate) fn filtered_news(
         .collect()
 }
 
-fn kind_badge(kind: NewsKind, c: Colors) -> (SharedString, gpui_kit::Hsla) {
+pub(super) fn kind_badge(kind: NewsKind, c: Colors) -> (SharedString, gpui_kit::Hsla) {
     match kind {
         NewsKind::PatchNotes => (t("bigpicture.news.patch_notes"), c.green),
         NewsKind::News => (t("bigpicture.news.announcement"), c.blue),
@@ -81,37 +81,29 @@ impl BigPictureView {
         let len = filtered_news(page.extras.news.as_ref(), page.news_filter).len();
         match page.news_focus {
             NewsFocus::List => match input {
-                GamepadInput::Up if len > 0 => {
-                    page.news_ix = page.news_ix.saturating_sub(1);
+                GamepadInput::Up | GamepadInput::Down if len > 0 => {
+                    page.news_ix = if input == GamepadInput::Up {
+                        page.news_ix.saturating_sub(1)
+                    } else {
+                        (page.news_ix + 1).min(len - 1)
+                    };
                     page.news_list_scroll.scroll_to_item(page.news_ix);
                     page.news_reader_scroll
                         .set_offset(gpui_kit::point(px(0.0), px(0.0)));
                 }
-                GamepadInput::Down if len > 0 => {
-                    page.news_ix = (page.news_ix + 1).min(len - 1);
-                    page.news_list_scroll.scroll_to_item(page.news_ix);
-                    page.news_reader_scroll
-                        .set_offset(gpui_kit::point(px(0.0), px(0.0)));
-                }
-                GamepadInput::Right | GamepadInput::Confirm => {
-                    page.news_focus = NewsFocus::Reader;
-                }
+                GamepadInput::Right | GamepadInput::Confirm => page.news_focus = NewsFocus::Reader,
                 _ => {}
             },
             NewsFocus::Reader => match input {
-                GamepadInput::Left => {
-                    page.news_focus = NewsFocus::List;
-                }
-                GamepadInput::Up => {
+                GamepadInput::Left => page.news_focus = NewsFocus::List,
+                GamepadInput::Up | GamepadInput::Down => {
                     let cur = page.news_reader_scroll.offset();
-                    let next_y = (f32::from(cur.y) + READER_SCROLL_STEP_PX).min(0.0);
-                    page.news_reader_scroll
-                        .set_offset(gpui_kit::point(cur.x, px(next_y)));
-                }
-                GamepadInput::Down => {
-                    let cur = page.news_reader_scroll.offset();
-                    let max_y = f32::from(page.news_reader_scroll.max_offset().y);
-                    let next_y = (f32::from(cur.y) - READER_SCROLL_STEP_PX).max(-max_y);
+                    let next_y = if input == GamepadInput::Up {
+                        (f32::from(cur.y) + READER_SCROLL_STEP_PX).min(0.0)
+                    } else {
+                        let max_y = f32::from(page.news_reader_scroll.max_offset().y);
+                        (f32::from(cur.y) - READER_SCROLL_STEP_PX).max(-max_y)
+                    };
                     page.news_reader_scroll
                         .set_offset(gpui_kit::point(cur.x, px(next_y)));
                 }
@@ -132,151 +124,76 @@ impl BigPictureView {
         let Some(page) = self.page.as_ref() else {
             return div().into_any_element();
         };
-        let is_dark = c.background.l < 0.5;
-        let reduce_t = irori_ui::theme::reduce_transparency(cx);
-        let rail_bg = if reduce_t {
-            c.popover
-        } else {
-            c.background.opacity(if is_dark { 0.74 } else { 0.90 })
-        };
-        let reader_bg = if reduce_t {
-            c.popover
-        } else {
-            c.popover.opacity(if is_dark { 0.72 } else { 0.92 })
-        };
+        let rail_bg = page_rail_bg(c, 0.74, 0.90, cx);
+        let reader_bg = bp_modal_surface(c, 0.72, 0.92, cx);
         let active_overlay = self.overlay.is_some();
         let items = filtered_news(page.extras.news.as_ref(), page.news_filter);
         let active_ix = page.news_ix.min(items.len().saturating_sub(1));
         let selected_item = items.get(active_ix).copied();
-
         let kind = active_kind(cx);
-        let filter_pill = |target: NewsFilter, label: SharedString, cx: &mut Context<Self>| {
-            let active = page.news_filter == target;
+
+        let filter_pill =
+            |target: NewsFilter, id: &'static str, key: &str, cx: &mut Context<Self>| {
+                bp_filter_pill(
+                    id,
+                    t(key),
+                    page.news_filter == target,
+                    c,
+                    Box::new(cx.listener(move |this, _, window, cx| {
+                        if let Some(p) = this.page.as_mut() {
+                            p.news_filter = target;
+                            p.news_ix = 0;
+                            p.news_list_scroll.scroll_to_item(0);
+                            p.news_reader_scroll
+                                .set_offset(gpui_kit::point(px(0.0), px(0.0)));
+                        }
+                        this.focus.focus(window, cx);
+                        cx.notify();
+                    })),
+                )
+            };
+
+        let filter_bar = bp_h_box(
+            999.0,
+            c.foreground.opacity(0.05),
+            c.foreground.opacity(0.10),
+        )
+        .justify_between()
+        .gap_1()
+        .p_1()
+        .child(
             div()
-                .id(match target {
-                    NewsFilter::All => "bp-news-filter-all",
-                    NewsFilter::PatchNotes => "bp-news-filter-patch",
-                    NewsFilter::News => "bp-news-filter-news",
-                })
-                .px_2p5()
-                .py_1()
-                .rounded_full()
-                .cursor_pointer()
-                .text_xs()
-                .font_bold()
-                .map(|d| {
-                    if active {
-                        d.bg(c.primary).text_color(c.primary_foreground)
-                    } else {
-                        d.text_color(c.muted_foreground)
-                            .hover(|s| s.bg(c.foreground.opacity(0.08)).text_color(c.foreground))
-                    }
-                })
-                .child(label)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Some(p) = this.page.as_mut() {
-                        p.news_filter = target;
-                        p.news_ix = 0;
-                        p.news_list_scroll.scroll_to_item(0);
-                        p.news_reader_scroll
-                            .set_offset(gpui_kit::point(px(0.0), px(0.0)));
-                    }
-                    this.focus.focus(window, cx);
-                    cx.notify();
-                }))
-        };
-
-        let filter_bar = h_flex()
-            .w_full()
-            .items_center()
-            .justify_between()
-            .gap_1()
-            .p_1()
-            .rounded_full()
-            .bg(c.foreground.opacity(0.05))
-            .border_1()
-            .border_color(c.foreground.opacity(0.10))
-            .child(
-                div()
-                    .px_0p5()
-                    .child(glyph(GamepadInput::PrevPage, kind, c, cx)),
-            )
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_0p5()
-                    .child(filter_pill(
+                .px_0p5()
+                .child(glyph(GamepadInput::PrevPage, kind, c, cx)),
+        )
+        .child(
+            h_flex().items_center().gap_0p5().children(
+                [
+                    (
                         NewsFilter::All,
-                        t("bigpicture.news.filter_all"),
-                        cx,
-                    ))
-                    .child(filter_pill(
+                        "bp-news-filter-all",
+                        "bigpicture.news.filter_all",
+                    ),
+                    (
                         NewsFilter::PatchNotes,
-                        t("bigpicture.news.patch_notes"),
-                        cx,
-                    ))
-                    .child(filter_pill(
+                        "bp-news-filter-patch",
+                        "bigpicture.news.patch_notes",
+                    ),
+                    (
                         NewsFilter::News,
-                        t("bigpicture.news.announcement"),
-                        cx,
-                    )),
-            )
-            .child(
-                div()
-                    .px_0p5()
-                    .child(glyph(GamepadInput::NextPage, kind, c, cx)),
-            );
-
-        let rail_game_card = h_flex()
-            .w_full()
-            .min_w_0()
-            .p_2p5()
-            .gap_3()
-            .items_center()
-            .rounded(rems(0.8))
-            .bg(c.foreground.opacity(0.05))
-            .border_1()
-            .border_color(c.foreground.opacity(0.10))
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .rounded(rems(0.55))
-                    .overflow_hidden()
-                    .border_2()
-                    .border_color(c.primary.opacity(0.75))
-                    .child(
-                        GameCover::new(game.clone())
-                            .width(rems(2.9))
-                            .radius(px(6.0)),
+                        "bp-news-filter-news",
+                        "bigpicture.news.announcement",
                     ),
-            )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_0p5()
-                    .child(
-                        trunc(game.title.clone())
-                            .text_sm()
-                            .font_bold()
-                            .text_color(c.foreground),
-                    )
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1()
-                            .text_xs()
-                            .text_color(c.muted_foreground)
-                            .when_some(StoreLogo::of_runner(game.runner()), |d, logo| {
-                                d.child(logo.icon().xsmall().text_color(c.muted_foreground))
-                            })
-                            .child(trunc(format!(
-                                "{} · {}",
-                                store_name(game.runner()),
-                                t("bigpicture.news.title")
-                            ))),
-                    ),
-            );
+                ]
+                .into_iter()
+                .map(|(f, id, key)| filter_pill(f, id, key, cx)),
+            ),
+        )
+        .child(
+            div()
+                .px_0p5()
+                .child(glyph(GamepadInput::NextPage, kind, c, cx)),
+        );
 
         let list_focused = !active_overlay && page.news_focus == NewsFocus::List;
         let post_rows: Vec<AnyElement> = items
@@ -287,28 +204,24 @@ impl BigPictureView {
                 let focused = list_focused && selected;
                 let (badge_label, badge_color) = kind_badge(item.kind, c);
                 let date = format_news_timestamp(item.date);
-                v_flex()
+                let (bg, bd) = if focused {
+                    (c.primary.opacity(0.22), c.primary)
+                } else if selected {
+                    (c.primary.opacity(0.14), c.primary.opacity(0.55))
+                } else {
+                    (c.foreground.opacity(0.04), gpui_kit::transparent_black())
+                };
+                bp_v_box(0.75, bg, bd)
                     .id(("bp-news-item", ix))
                     .role(Role::MenuItem)
                     .aria_selected(selected)
-                    .w_full()
                     .min_w_0()
                     .p_3()
                     .gap_1p5()
-                    .rounded(rems(0.75))
                     .border_2()
                     .cursor_pointer()
-                    .map(|d| {
-                        if focused {
-                            d.bg(c.primary.opacity(0.22)).border_color(c.primary)
-                        } else if selected {
-                            d.bg(c.primary.opacity(0.14))
-                                .border_color(c.primary.opacity(0.55))
-                        } else {
-                            d.bg(c.foreground.opacity(0.04))
-                                .border_color(gpui_kit::transparent_black())
-                                .hover(|s| s.bg(c.foreground.opacity(0.08)))
-                        }
+                    .when(!focused && !selected, |d| {
+                        d.hover(|s| s.bg(c.foreground.opacity(0.08)))
                     })
                     .child(
                         h_flex()
@@ -316,20 +229,8 @@ impl BigPictureView {
                             .items_center()
                             .justify_between()
                             .gap_2()
-                            .child(
-                                div()
-                                    .px_2()
-                                    .py_0p5()
-                                    .rounded_full()
-                                    .bg(badge_color.opacity(0.16))
-                                    .text_xs()
-                                    .font_bold()
-                                    .text_color(badge_color)
-                                    .child(badge_label),
-                            )
-                            .when(!date.is_empty(), |r| {
-                                r.child(div().text_xs().text_color(c.muted_foreground).child(date))
-                            }),
+                            .child(bp_pill(badge_label, badge_color))
+                            .when(!date.is_empty(), |r| r.child(bp_muted_xs(date, c))),
                     )
                     .child(
                         div()
@@ -353,17 +254,13 @@ impl BigPictureView {
             })
             .collect();
 
-        let left_rail = v_flex()
+        let left_rail = bp_v_box(1.1, rail_bg, c.foreground.opacity(0.11))
             .w(rems(23.5))
             .flex_shrink_0()
             .h_full()
             .p_3p5()
             .gap_3()
-            .rounded(rems(1.1))
-            .bg(rail_bg)
-            .border_1()
-            .border_color(c.foreground.opacity(0.11))
-            .child(rail_game_card)
+            .child(rail_game_card(game, "bigpicture.news.title", 2.9, None, c))
             .child(filter_bar)
             .child(
                 v_flex()
@@ -375,7 +272,8 @@ impl BigPictureView {
                     .overflow_y_scroll()
                     .gap_1p5()
                     .children(post_rows),
-            );
+            )
+            .into_any_element();
 
         let reader_focused = !active_overlay && page.news_focus == NewsFocus::Reader;
         let reader_pane: AnyElement = match selected_item {
@@ -383,10 +281,10 @@ impl BigPictureView {
                 let (badge_label, badge_color) = kind_badge(item.kind, c);
                 let date = format_news_timestamp(item.date);
                 let author = item.author.trim();
-                let meta = match (!date.is_empty(), !author.is_empty()) {
-                    (true, true) => SharedString::from(format!("{date} · {author}")),
+                let meta: SharedString = match (!date.is_empty(), !author.is_empty()) {
+                    (true, true) => format!("{date} · {author}").into(),
                     (true, false) => date,
-                    (false, true) => SharedString::from(author.to_string()),
+                    (false, true) => author.to_string().into(),
                     (false, false) => SharedString::new_static(""),
                 };
                 let prep = prepare_steam_news_cached(&item.contents);
@@ -398,114 +296,59 @@ impl BigPictureView {
                     None,
                     cx,
                 );
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .min_h_0()
-                    .rounded(rems(1.1))
-                    .bg(reader_bg)
-                    .border_2()
-                    .border_color(if reader_focused {
+                bp_v_box(
+                    1.1,
+                    reader_bg,
+                    if reader_focused {
                         c.primary.opacity(0.55)
                     } else {
                         c.foreground.opacity(0.11)
-                    })
-                    .overflow_hidden()
-                    .child(
-                        v_flex()
-                            .id("bp-news-reader-scroll")
-                            .track_scroll(&page.news_reader_scroll)
-                            .size_full()
-                            .overflow_y_scroll()
-                            .p_6()
-                            .gap_4()
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_2p5()
-                                    .child(
-                                        div()
-                                            .px_2p5()
-                                            .py_0p5()
-                                            .rounded_full()
-                                            .bg(badge_color.opacity(0.18))
-                                            .text_xs()
-                                            .font_bold()
-                                            .text_color(badge_color)
-                                            .child(badge_label),
-                                    )
-                                    .when(!meta.is_empty(), |r| {
-                                        r.child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(c.muted_foreground)
-                                                .child(meta),
-                                        )
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .text_2xl()
-                                    .font_extrabold()
-                                    .text_color(c.foreground)
-                                    .child(item.title.clone()),
-                            )
-                            .child(div().w_full().h(px(1.0)).bg(c.foreground.opacity(0.10)))
-                            .child(body_blocks),
-                    )
-                    .into_any_element()
+                    },
+                )
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .min_h_0()
+                .border_2()
+                .overflow_hidden()
+                .child(
+                    v_flex()
+                        .id("bp-news-reader-scroll")
+                        .track_scroll(&page.news_reader_scroll)
+                        .size_full()
+                        .overflow_y_scroll()
+                        .p_6()
+                        .gap_4()
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_2p5()
+                                .child(bp_pill(badge_label, badge_color))
+                                .when(!meta.is_empty(), |r| r.child(bp_muted_xs(meta, c))),
+                        )
+                        .child(
+                            div()
+                                .text_2xl()
+                                .font_extrabold()
+                                .text_color(c.foreground)
+                                .child(item.title.clone()),
+                        )
+                        .child(bp_divider(c))
+                        .child(body_blocks),
+                )
+                .into_any_element()
             }
             None => card_box(c)
                 .flex_1()
                 .p_8()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .child(
-                    Icon::new(IconName::Megaphone)
-                        .size(rems(2.0))
-                        .text_color(c.muted_foreground),
-                )
-                .child(
-                    div()
-                        .text_base()
-                        .font_semibold()
-                        .text_color(c.muted_foreground)
-                        .child(t("bigpicture.news.empty")),
-                )
+                .child(bp_empty_state(
+                    IconName::Megaphone,
+                    t("bigpicture.news.empty"),
+                    c,
+                ))
                 .into_any_element(),
         };
 
-        match PageLayout::of(m.width) {
-            PageLayout::Wide => v_flex()
-                .flex_1()
-                .min_h_0()
-                .size_full()
-                .px(rems(m.gutter))
-                .py_3()
-                .child(
-                    h_flex()
-                        .flex_1()
-                        .min_h_0()
-                        .w_full()
-                        .max_w(rems(SUBVIEW_MAX_W))
-                        .mx_auto()
-                        .gap_6()
-                        .items_stretch()
-                        .child(left_rail)
-                        .child(reader_pane),
-                )
-                .into_any_element(),
-            PageLayout::Narrow => v_flex()
-                .flex_1()
-                .min_h_0()
-                .size_full()
-                .px(rems(m.gutter))
-                .py_2()
-                .gap_3()
-                .child(reader_pane)
-                .into_any_element(),
-        }
+        split_subview(m, SUBVIEW_MAX_W, left_rail, None, reader_pane)
     }
 }

@@ -13,7 +13,8 @@ mod render;
 mod types;
 
 pub(crate) use types::{
-    InstalledModEntry, ModCardEntry, ModSourceTab, ModStoreFocus, next_sort, sort_label,
+    InstalledModEntry, ModCardEntry, ModSourceTab, ModStoreFocus, format_version, next_sort,
+    push_stat_counts, sort_label,
 };
 
 use std::collections::HashMap;
@@ -50,6 +51,7 @@ impl UniformScrollCompat {
     }
 }
 
+#[derive(Default)]
 pub(crate) struct ModStoreState {
     pub games: Vec<Arc<GameInfo>>,
     pub mod_counts: HashMap<GameId, usize>,
@@ -85,19 +87,28 @@ pub(crate) struct ModStoreState {
     pub(super) _task: Option<Task<()>>,
 }
 
+fn filter_indices<T>(items: &[T], query: &str, name: impl Fn(&T) -> &str) -> Vec<usize> {
+    let needle = query.trim().to_ascii_lowercase();
+    if needle.is_empty() {
+        return (0..items.len()).collect();
+    }
+    items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| name(item).to_ascii_lowercase().contains(&needle))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+fn cmp_title(a: &GameInfo, b: &GameInfo) -> std::cmp::Ordering {
+    a.title
+        .to_ascii_lowercase()
+        .cmp(&b.title.to_ascii_lowercase())
+}
+
 impl ModStoreState {
-    /// Indices into `self.games` matching `self.game_query`.
     pub(crate) fn filtered_game_indices(&self) -> Vec<usize> {
-        let needle = self.game_query.trim().to_ascii_lowercase();
-        if needle.is_empty() {
-            return (0..self.games.len()).collect();
-        }
-        self.games
-            .iter()
-            .enumerate()
-            .filter(|(_, g)| g.title.to_ascii_lowercase().contains(&needle))
-            .map(|(i, _)| i)
-            .collect()
+        filter_indices(&self.games, &self.game_query, |g| &g.title)
     }
 
     pub(crate) fn current_game(&self) -> Option<&Arc<GameInfo>> {
@@ -111,41 +122,13 @@ impl ModStoreState {
             .is_some_and(|g| g.runner() == Runner::Steam)
     }
 
-    /// Indices into `self.installed_items` matching `self.query` when `tab == Installed`.
     pub(crate) fn filtered_installed_indices(&self) -> Vec<usize> {
-        let needle = self.query.trim().to_ascii_lowercase();
-        if needle.is_empty() {
-            return (0..self.installed_items.len()).collect();
-        }
-        self.installed_items
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| m.title().to_ascii_lowercase().contains(&needle))
-            .map(|(i, _)| i)
-            .collect()
+        filter_indices(&self.installed_items, &self.query, InstalledModEntry::title)
     }
 
-    /// Filtered installed mods matching `self.query` when `tab == Installed`.
-    pub(crate) fn filtered_installed(&self) -> Vec<InstalledModEntry> {
-        self.filtered_installed_indices()
-            .into_iter()
-            .filter_map(|i| self.installed_items.get(i).cloned())
-            .collect()
-    }
-
-    /// Total selectable slots in the right pane (catalog items + optional Load more, or installed items).
     pub(crate) fn right_item_count(&self) -> usize {
         if self.tab == ModSourceTab::Installed {
-            let needle = self.query.trim();
-            if needle.is_empty() {
-                self.installed_items.len()
-            } else {
-                let needle = needle.to_ascii_lowercase();
-                self.installed_items
-                    .iter()
-                    .filter(|m| m.title().to_ascii_lowercase().contains(&needle))
-                    .count()
-            }
+            self.filtered_installed_indices().len()
         } else {
             self.items.len() + usize::from(self.has_more && !self.items.is_empty())
         }
@@ -160,16 +143,23 @@ impl ModStoreState {
 }
 
 enum ReloadResult {
-    Catalog {
-        items: Vec<ModCardEntry>,
-        has_more: bool,
-        next_cursor: Option<String>,
-        append: bool,
-    },
+    Catalog(Vec<ModCardEntry>, bool, Option<String>),
     Installed(Vec<InstalledModEntry>),
 }
 
 impl BigPictureView {
+    pub(super) fn with_mod_store(&mut self, f: impl FnOnce(&mut ModStoreState)) {
+        if let Some(ms) = &mut self.mod_store {
+            f(ms);
+        }
+    }
+
+    pub(super) fn current_mod_game_id(&self) -> Option<GameId> {
+        self.mod_store
+            .as_ref()
+            .and_then(|ms| ms.current_game().map(|g| g.id()))
+    }
+
     pub(crate) fn open_mod_store(&mut self, initial_game: Option<GameId>, cx: &mut Context<Self>) {
         let mut games: Vec<Arc<GameInfo>> = models(cx)
             .library
@@ -185,11 +175,7 @@ impl BigPictureView {
             })
             .cloned()
             .collect();
-        games.sort_by(|a, b| {
-            a.title
-                .to_ascii_lowercase()
-                .cmp(&b.title.to_ascii_lowercase())
-        });
+        games.sort_by(|a, b| cmp_title(a, b));
 
         let opened_from_menu = initial_game.is_none();
         let preferred_id = initial_game.or_else(|| self.last_mod_store_game.clone());
@@ -200,48 +186,21 @@ impl BigPictureView {
         if let Some(g) = games.get(game_ix) {
             self.last_mod_store_game = Some(g.id());
         }
-        let focus = if opened_from_menu {
-            ModStoreFocus::Games
-        } else {
-            ModStoreFocus::Mods
-        };
-
         let games_scroll = UniformScrollCompat::new();
         games_scroll.scroll_to_item(game_ix);
 
         self.mod_store = Some(ModStoreState {
             games,
-            mod_counts: HashMap::new(),
-            counts_gen: 0,
             game_ix,
-            focus,
+            focus: if opened_from_menu {
+                ModStoreFocus::Games
+            } else {
+                ModStoreFocus::Mods
+            },
             opened_from_menu,
-            game_query: String::new(),
-            tab: ModSourceTab::All,
-            sort: StoreModSort::Popular,
-            query: String::new(),
             page: 1,
-            has_more: false,
-            next_workshop_cursor: None,
-            loading_more: false,
-            items: Vec::new(),
-            installed_items: Vec::new(),
-            ix: 0,
-            loading: false,
-            busy_id: None,
-            error: None,
-            aurelia_unavailable: false,
-            detail: None,
-            confirm_remove: None,
-            confirm_remove_ix: 0,
-            nexus_download: None,
-            osk: None,
-            osk_for_games: false,
             games_scroll,
-            mods_scroll: UniformScrollCompat::new(),
-            _counts_task: None,
-            _debounce_task: None,
-            _task: None,
+            ..Default::default()
         });
         self.overlay = Some(Overlay::ModStore);
         self.refresh_mod_store_counts_inner(true, cx);
@@ -268,100 +227,91 @@ impl BigPictureView {
                 .map_err(anyhow::Error::from)
         });
         let handle = cx.spawn(async move |this, cx| {
-            if let Ok(counts) = task.await {
-                let _ = this.update(cx, |this, cx| {
-                    let Some(ms) = &mut this.mod_store else {
-                        return;
-                    };
-                    if ms.counts_gen != generation {
-                        return;
+            let Ok(counts) = task.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                let Some(ms) = &mut this.mod_store else {
+                    return;
+                };
+                if ms.counts_gen != generation {
+                    return;
+                }
+                let selected_id = ms.current_game().map(|g| g.id());
+                ms.mod_counts = counts;
+                if resort_games {
+                    ms.games.sort_by(|a, b| {
+                        let ca = ms.mod_counts.get(&a.id()).copied().unwrap_or(0) > 0;
+                        let cb = ms.mod_counts.get(&b.id()).copied().unwrap_or(0) > 0;
+                        cb.cmp(&ca).then_with(|| cmp_title(a, b))
+                    });
+                    if let Some(sel) = selected_id
+                        && let Some(new_ix) = ms
+                            .filtered_game_indices()
+                            .iter()
+                            .position(|&ix| ms.games.get(ix).is_some_and(|g| g.id() == sel))
+                    {
+                        ms.game_ix = new_ix;
+                        ms.games_scroll.scroll_to_item(new_ix);
                     }
-                    let selected_id = ms.current_game().map(|g| g.id());
-                    ms.mod_counts = counts;
-                    if resort_games {
-                        ms.games.sort_by(|a, b| {
-                            let ca = ms.mod_counts.get(&a.id()).copied().unwrap_or(0) > 0;
-                            let cb = ms.mod_counts.get(&b.id()).copied().unwrap_or(0) > 0;
-                            cb.cmp(&ca).then_with(|| {
-                                a.title
-                                    .to_ascii_lowercase()
-                                    .cmp(&b.title.to_ascii_lowercase())
-                            })
-                        });
-                        if let Some(sel) = selected_id {
-                            let visible = ms.filtered_game_indices();
-                            if let Some(new_ix) = visible.iter().position(|&real_ix| {
-                                ms.games.get(real_ix).is_some_and(|g| g.id() == sel)
-                            }) {
-                                ms.game_ix = new_ix;
-                                ms.games_scroll.scroll_to_item(new_ix);
-                            }
-                        }
-                    }
-                    cx.notify();
-                });
-            }
+                }
+                cx.notify();
+            });
         });
-        if let Some(ms) = &mut self.mod_store {
-            ms._counts_task = Some(handle);
+        self.with_mod_store(|ms| ms._counts_task = Some(handle));
+    }
+
+    fn sync_current_mod_game(&mut self) {
+        if let Some(ms) = &mut self.mod_store
+            && let Some(g) = ms.current_game()
+        {
+            let id = g.id();
+            ms.tab = ms.tab.normalize_for_game(g.runner() == Runner::Steam);
+            self.last_mod_store_game = Some(id);
         }
     }
 
-    /// Schedule a debounced mod reload when stepping across games on the left rail.
     pub(super) fn schedule_mod_store_reload(&mut self, cx: &mut Context<Self>) {
-        if let Some(ms) = &mut self.mod_store {
-            if let Some(g) = ms.current_game() {
-                let id = g.id();
-                let is_steam = g.runner() == Runner::Steam;
-                ms.tab = ms.tab.normalize_for_game(is_steam);
-                self.last_mod_store_game = Some(id);
-            }
+        self.sync_current_mod_game();
+        let handle = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(GAME_SWITCH_DEBOUNCE).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.mod_store.is_some() {
+                    this.reload_mod_store(cx);
+                }
+            });
+        });
+        self.with_mod_store(|ms| {
             ms.ix = 0;
             ms.confirm_remove = None;
             ms.error = None;
             ms.loading = true;
             ms._task = None;
-            let timer = cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(GAME_SWITCH_DEBOUNCE).await;
-                let _ = this.update(cx, |this, cx| {
-                    if this.mod_store.is_some() {
-                        this.reload_mod_store(cx);
-                    }
-                });
-            });
-            ms._debounce_task = Some(timer);
-        }
+            ms._debounce_task = Some(handle);
+        });
     }
 
     pub(super) fn reload_mod_store(&mut self, cx: &mut Context<Self>) {
-        if let Some(ms) = &mut self.mod_store {
+        self.sync_current_mod_game();
+        self.with_mod_store(|ms| {
             ms._debounce_task = None;
-            if let Some(g) = ms.current_game() {
-                let id = g.id();
-                let is_steam = g.runner() == Runner::Steam;
-                ms.tab = ms.tab.normalize_for_game(is_steam);
-                self.last_mod_store_game = Some(id);
-            }
             ms.page = 1;
             ms.has_more = false;
             ms.next_workshop_cursor = None;
             ms.loading_more = false;
             ms.confirm_remove = None;
-        }
+        });
         self.fetch_mod_store_page(false, cx);
     }
 
     pub(super) fn load_more_mod_store(&mut self, cx: &mut Context<Self>) {
-        let can_load = self.mod_store.as_ref().is_some_and(|ms| {
+        let Some(ms) = self.mod_store.as_mut().filter(|ms| {
             ms.tab != ModSourceTab::Installed && ms.has_more && !ms.loading && !ms.loading_more
-        });
-        if !can_load {
+        }) else {
             return;
-        }
-        if let Some(ms) = &mut self.mod_store {
-            ms.page = ms.page.saturating_add(1);
-            ms.loading_more = true;
-        }
+        };
+        ms.page = ms.page.saturating_add(1);
+        ms.loading_more = true;
         self.fetch_mod_store_page(true, cx);
         cx.notify();
     }
@@ -394,31 +344,27 @@ impl BigPictureView {
                 ModSourceTab::Installed => {
                     let mut out = Vec::new();
                     if let Ok(view) = b.mods(&id).await {
-                        for entry in view.list.mods {
+                        out.extend(view.list.mods.into_iter().map(|entry| {
                             let icon = view.icons.get(&entry.id).cloned();
-                            out.push(InstalledModEntry::Local {
+                            InstalledModEntry::Local {
                                 entry: Box::new(entry),
                                 icon,
-                            });
-                        }
+                            }
+                        }));
                     }
                     if id.runner == Runner::Steam
-                        && let Ok(ws_items) = b.workshop_subscribed(&id).await
+                        && let Ok(ws) = b.workshop_subscribed(&id).await
                     {
-                        for card in ws_items {
-                            out.push(InstalledModEntry::Workshop(Box::new(card)));
-                        }
+                        out.extend(
+                            ws.into_iter()
+                                .map(|c| InstalledModEntry::Workshop(Box::new(c))),
+                        );
                     }
                     Ok(ReloadResult::Installed(out))
                 }
                 ModSourceTab::Workshop => {
                     if id.runner != Runner::Steam {
-                        return Ok(ReloadResult::Catalog {
-                            items: Vec::new(),
-                            has_more: false,
-                            next_cursor: None,
-                            append,
-                        });
+                        return Ok(ReloadResult::Catalog(Vec::new(), false, None));
                     }
                     let cur = if append {
                         cursor.as_deref().unwrap_or("*")
@@ -426,19 +372,14 @@ impl BigPictureView {
                         "*"
                     };
                     let res = b.workshop_browse(&id, &query, sort, cur).await?;
-                    let next_cursor = (!res.next_cursor.is_empty()).then_some(res.next_cursor);
-                    let has_more = next_cursor.is_some() && !res.items.is_empty();
+                    let next = (!res.next_cursor.is_empty()).then_some(res.next_cursor);
+                    let more = next.is_some() && !res.items.is_empty();
                     let items = res
                         .items
                         .into_iter()
                         .map(|c| ModCardEntry::Workshop(Box::new(c)))
                         .collect();
-                    Ok(ReloadResult::Catalog {
-                        items,
-                        has_more,
-                        next_cursor,
-                        append,
-                    })
+                    Ok(ReloadResult::Catalog(items, more, next))
                 }
                 other => {
                     let provider = match other {
@@ -456,12 +397,11 @@ impl BigPictureView {
                         .into_iter()
                         .map(|c| ModCardEntry::Store(Box::new(c)))
                         .collect();
-                    Ok(ReloadResult::Catalog {
+                    Ok(ReloadResult::Catalog(
                         items,
-                        has_more: res.has_more,
-                        next_cursor: res.workshop_next_cursor,
-                        append,
-                    })
+                        res.has_more,
+                        res.workshop_next_cursor,
+                    ))
                 }
             }
         });
@@ -472,12 +412,7 @@ impl BigPictureView {
                 let mut refresh_counts = false;
                 if let Some(ms) = &mut this.mod_store {
                     match res {
-                        Ok(ReloadResult::Catalog {
-                            items,
-                            has_more,
-                            next_cursor,
-                            append,
-                        }) => {
+                        Ok(ReloadResult::Catalog(items, has_more, next_cursor)) => {
                             if append {
                                 ms.items.extend(items);
                             } else {
@@ -532,50 +467,61 @@ impl BigPictureView {
         }
     }
 
+    fn spawn_mod_mutation(
+        &mut self,
+        busy_key: String,
+        title: String,
+        success_notice: Option<SharedString>,
+        task: irori_ui::BackendTask<anyhow::Result<()>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.with_mod_store(|ms| ms.busy_id = Some(busy_key));
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.with_mod_store(|ms| ms.busy_id = None);
+                match res {
+                    Ok(()) => {
+                        if let Some(msg) = success_notice {
+                            this.refresh_mod_store_counts(cx);
+                            window.push_notification(Notification::success(msg), cx);
+                        }
+                        this.reload_mod_store(cx);
+                    }
+                    Err(e) => window
+                        .push_notification(Notification::error(format!("{e:#}")).title(title), cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn toggle_installed_mod(
         &mut self,
         entry: InstalledModEntry,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(game_id) = self
-            .mod_store
-            .as_ref()
-            .and_then(|ms| ms.current_game().map(|g| g.id()))
-        else {
+        let Some(game_id) = self.current_mod_game_id() else {
             return;
         };
         match entry {
             InstalledModEntry::Local { entry, .. } => {
-                let mod_id = entry.id.clone();
-                let next_enabled = !entry.enabled;
-                let busy_key = format!("bp-inst-l-{mod_id}");
-                if let Some(ms) = &mut self.mod_store {
-                    ms.busy_id = Some(busy_key);
-                }
+                let (mod_id, next_enabled) = (entry.id.clone(), !entry.enabled);
                 let b = irori_ui::backend(cx);
                 let task = irori_ui::run(cx, async move {
                     b.set_mod_enabled(&game_id, &mod_id, next_enabled).await
                 });
-                cx.spawn_in(window, async move |this, cx| {
-                    let res = task.await;
-                    let _ = this.update_in(cx, |this, window, cx| {
-                        if let Some(ms) = &mut this.mod_store {
-                            ms.busy_id = None;
-                        }
-                        match res {
-                            Ok(()) => this.reload_mod_store(cx),
-                            Err(e) => {
-                                window.push_notification(
-                                    Notification::error(format!("{e:#}")).title(entry.name),
-                                    cx,
-                                );
-                            }
-                        }
-                        cx.notify();
-                    });
-                })
-                .detach();
+                self.spawn_mod_mutation(
+                    format!("bp-inst-l-{}", entry.id),
+                    entry.name,
+                    None,
+                    task,
+                    window,
+                    cx,
+                );
             }
             InstalledModEntry::Workshop(card) => {
                 self.open_mod_detail(ModCardEntry::Workshop(card), cx);
@@ -589,19 +535,12 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(game_id) = self
-            .mod_store
-            .as_ref()
-            .and_then(|ms| ms.current_game().map(|g| g.id()))
-        else {
+        let Some(game_id) = self.current_mod_game_id() else {
             return;
         };
         let entry_name = entry.title().to_string();
         let busy_key = entry.id();
-        if let Some(ms) = &mut self.mod_store {
-            ms.busy_id = Some(busy_key);
-            ms.confirm_remove = None;
-        }
+        self.with_mod_store(|ms| ms.confirm_remove = None);
         let b = irori_ui::backend(cx);
         let task = irori_ui::run(cx, async move {
             match entry {
@@ -611,34 +550,7 @@ impl BigPictureView {
                 }
             }
         });
-        cx.spawn_in(window, async move |this, cx| {
-            let res = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                if let Some(ms) = &mut this.mod_store {
-                    ms.busy_id = None;
-                }
-                match res {
-                    Ok(()) => {
-                        this.refresh_mod_store_counts(cx);
-                        window.push_notification(
-                            Notification::success(t_args(
-                                "bigpicture.mods.removed",
-                                &[("name", entry_name.as_str())],
-                            )),
-                            cx,
-                        );
-                        this.reload_mod_store(cx);
-                    }
-                    Err(e) => {
-                        window.push_notification(
-                            Notification::error(format!("{e:#}")).title(entry_name),
-                            cx,
-                        );
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        let msg = t_args("bigpicture.mods.removed", &[("name", entry_name.as_str())]);
+        self.spawn_mod_mutation(busy_key, entry_name, Some(msg), task, window, cx);
     }
 }

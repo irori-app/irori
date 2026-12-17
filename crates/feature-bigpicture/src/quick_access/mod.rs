@@ -8,13 +8,14 @@ pub(crate) mod view;
 use gpui_kit::SharedString;
 use gpui_kit::assets::IconName;
 use irori_core::GameId;
-use irori_core::big_picture_prefs::StartupIntroMode;
+use irori_core::big_picture_prefs::{NavSounds, StartupIntroMode};
 use irori_core::controller_prefs::{
     ConfirmButton, DEFAULT_GAME_PROFILE_ID, GameRemapProfile, GlyphStyle,
 };
 use irori_ui::i18n::t;
 
 use crate::model::MenuItem;
+use crate::view::row_helpers::{cycle_slice, slice_index};
 
 /// Tabs in the unified left Irori sidebar, switched with LB / RB.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -35,9 +36,7 @@ impl QuickTab {
     ];
 
     pub(crate) fn step(self, delta: isize) -> Self {
-        let ix = Self::ALL.iter().position(|t| *t == self).unwrap_or(0) as isize;
-        let len = Self::ALL.len() as isize;
-        Self::ALL[(ix + delta).rem_euclid(len) as usize]
+        cycle_slice(&Self::ALL, self, delta)
     }
 
     pub(crate) fn label(self) -> SharedString {
@@ -62,63 +61,63 @@ impl QuickTab {
 /// Interactive row inside a [`QuickTab`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum QuickRow {
-    /// Big Picture navigation destinations on `QuickTab::Menu`.
     NavHome,
     NavLibrary,
     NavMods,
     NavMediaActivity,
     OpenPower,
-    /// Display/customization menu entries (shown on `QuickTab::Controllers` when idle).
     Menu(MenuItem),
-    /// Toggle offline mode (`Backend::set_working_offline`).
     OfflineMode,
-    /// Performance tab summary doors opening the 10-foot Performance Studio.
     OpenPerfHud,
     OpenPerfFrameGen,
     OpenPerfPostFx,
     OpenPerfUpscaling,
     OpenPerfSystem,
-    /// 1-click Save & Restart running game after changing next-launch enhancers.
     RestartRunningGame(GameId),
-    /// Compact horizontal Media Transport row (`Prev | Play/Pause | Next`).
     MediaPlayPause,
     MediaVolume,
     MediaSwitchPlayer,
     LaunchYtmRs,
-    /// Audio tab sound output switcher.
     AudioOutput,
-    /// Audio tab navigation sounds cycle.
     AudioNavSounds,
-    /// Audio tab startup splash + jingle mode cycle (hidden while a game runs).
     AudioStartupIntro,
-    /// Controller glyph family cycle (`Auto`, `Xbox`, `PlayStation`, `Nintendo`).
     GlyphStyle,
-    /// Face button used to confirm (`Auto`, `South`, `East`).
     ConfirmButton,
-    /// Hide the mouse pointer when using a controller.
     HidePointer,
-    /// Enable/disable in-game SDL button remapping.
     GameRemapEnabled,
-    /// Active global in-game remap profile cycle.
     GameRemapProfile,
-    /// Disconnect a Bluetooth controller (`(address, label)`).
     DisconnectController(String, String),
-    /// Activity tab: bring a running game to front.
     ResumeGame(GameId),
-    /// Activity tab: stop a running game.
     StopGame(GameId),
-    /// Activity tab: pause or resume active downloads.
     ToggleDownloads,
-    /// Activity tab: refresh all connected stores.
     RefreshLibrary,
 }
 
 pub(crate) const BG_FPS_CAPS: [u32; 4] = [0, 10, 15, 30];
+pub(crate) const NAV_SOUNDS_ALL: [NavSounds; 3] =
+    [NavSounds::Off, NavSounds::Soft, NavSounds::Classic];
+pub(crate) const STARTUP_INTRO_ALL: [StartupIntroMode; 4] = [
+    StartupIntroMode::VoiceAndChime,
+    StartupIntroMode::ChimeOnly,
+    StartupIntroMode::VisualOnly,
+    StartupIntroMode::Off,
+];
+pub(crate) const GLYPH_STYLE_ALL: [GlyphStyle; 4] = [
+    GlyphStyle::Auto,
+    GlyphStyle::Xbox,
+    GlyphStyle::PlayStation,
+    GlyphStyle::Nintendo,
+];
+pub(crate) const CONFIRM_BUTTON_ALL: [ConfirmButton; 3] = [
+    ConfirmButton::Auto,
+    ConfirmButton::South,
+    ConfirmButton::East,
+];
 
 pub(crate) fn step_bg_fps_cap(current: u32, delta: isize) -> u32 {
     let ix = BG_FPS_CAPS.iter().position(|v| *v == current).unwrap_or(1) as isize;
-    let len = BG_FPS_CAPS.len() as isize;
-    BG_FPS_CAPS[(ix + delta).rem_euclid(len) as usize]
+    let next = (ix + delta).rem_euclid(BG_FPS_CAPS.len() as isize) as usize;
+    BG_FPS_CAPS.get(next).copied().unwrap_or(current)
 }
 
 #[cfg(test)]
@@ -132,38 +131,40 @@ pub(crate) fn toggle_hud_mode(current: irori_core::GlobalHudMode) -> irori_core:
 }
 
 pub(crate) fn step_glyph_style(current: GlyphStyle, delta: isize) -> GlyphStyle {
-    const ALL: [GlyphStyle; 4] = [
-        GlyphStyle::Auto,
-        GlyphStyle::Xbox,
-        GlyphStyle::PlayStation,
-        GlyphStyle::Nintendo,
-    ];
-    let ix = ALL.iter().position(|g| *g == current).unwrap_or(0) as isize;
-    let len = ALL.len() as isize;
-    ALL[(ix + delta).rem_euclid(len) as usize]
+    cycle_slice(&GLYPH_STYLE_ALL, current, delta)
 }
 
 pub(crate) fn step_confirm_button(current: ConfirmButton, delta: isize) -> ConfirmButton {
-    const ALL: [ConfirmButton; 3] = [
-        ConfirmButton::Auto,
-        ConfirmButton::South,
-        ConfirmButton::East,
-    ];
-    let ix = ALL.iter().position(|c| *c == current).unwrap_or(0) as isize;
-    let len = ALL.len() as isize;
-    ALL[(ix + delta).rem_euclid(len) as usize]
+    cycle_slice(&CONFIRM_BUTTON_ALL, current, delta)
 }
 
 pub(crate) fn step_startup_intro(current: StartupIntroMode, delta: isize) -> StartupIntroMode {
-    const ALL: [StartupIntroMode; 4] = [
-        StartupIntroMode::VoiceAndChime,
-        StartupIntroMode::ChimeOnly,
-        StartupIntroMode::VisualOnly,
-        StartupIntroMode::Off,
-    ];
-    let ix = ALL.iter().position(|m| *m == current).unwrap_or(0) as isize;
-    let len = ALL.len() as isize;
-    ALL[(ix + delta).rem_euclid(len) as usize]
+    cycle_slice(&STARTUP_INTRO_ALL, current, delta)
+}
+
+pub(crate) fn nav_sounds_label(sounds: NavSounds) -> SharedString {
+    t(match sounds {
+        NavSounds::Off => "bigpicture.sounds.off",
+        NavSounds::Soft => "bigpicture.sounds.soft",
+        NavSounds::Classic => "bigpicture.sounds.classic",
+    })
+}
+
+pub(crate) fn glyph_style_label(style: GlyphStyle) -> SharedString {
+    match style {
+        GlyphStyle::Auto => t("bigpicture.quick.glyph_auto"),
+        GlyphStyle::Xbox => SharedString::new_static("Xbox"),
+        GlyphStyle::PlayStation => SharedString::new_static("PlayStation"),
+        GlyphStyle::Nintendo => SharedString::new_static("Nintendo"),
+    }
+}
+
+pub(crate) fn confirm_button_label(button: ConfirmButton) -> SharedString {
+    t(match button {
+        ConfirmButton::Auto => "bigpicture.perf.auto",
+        ConfirmButton::South => "bigpicture.quick.confirm_south",
+        ConfirmButton::East => "bigpicture.quick.confirm_east",
+    })
 }
 
 pub(crate) fn startup_intro_value_key(mode: StartupIntroMode) -> &'static str {
@@ -182,16 +183,14 @@ pub(crate) fn step_remap_profile(
 ) -> Option<String> {
     let mut ids: Vec<Option<String>> = Vec::with_capacity(profiles.len() + 1);
     ids.push(None);
-    for p in profiles {
-        ids.push(Some(p.id.clone()));
-    }
+    ids.extend(profiles.iter().map(|p| Some(p.id.clone())));
     let cur = match current {
         None | Some("") | Some(DEFAULT_GAME_PROFILE_ID) => None,
-        Some(id) => Some(id),
+        Some(id) => Some(id.to_string()),
     };
-    let ix = ids.iter().position(|v| v.as_deref() == cur).unwrap_or(0) as isize;
-    let len = ids.len() as isize;
-    ids[(ix + delta).rem_euclid(len) as usize].clone()
+    let ix = slice_index(&ids, &cur) as isize;
+    let next = (ix + delta).rem_euclid(ids.len() as isize) as usize;
+    ids.get(next).cloned().flatten()
 }
 
 #[cfg(test)]

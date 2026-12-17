@@ -3,18 +3,20 @@
 //! list has loaded).
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
-    SharedString, Styled as _, StyledImage as _, Window, div, relative, rems,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    Styled as _, Window, div, rems,
 };
 use irori_services::{GameAchievements, Unlock};
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 
-use super::super::preview::{card_box, col, trunc};
+use super::super::preview::{AchIconStyle, ach_icon_box, card_box, col, trunc};
 use crate::text;
+use crate::view::row_helpers::{bp_empty_state, bp_muted, bp_muted_xs, bp_subtext};
+use crate::view::tab_rail::bp_progress_bar;
 use crate::view::{BigPictureView, Colors};
 
 /// Maximum summary unlocks shown in the fallback view when only `GameAchievements` is available.
@@ -39,31 +41,14 @@ impl BigPictureView {
                 .px_4()
                 .items_center()
                 .gap_2()
-                .text_color(c.muted_foreground)
-                .child(
-                    Icon::new(IconName::Trophy)
-                        .size(rems(2.25))
-                        .text_color(c.primary.opacity(0.65)),
-                )
-                .child(
-                    div()
-                        .text_base()
-                        .font_semibold()
-                        .text_color(c.foreground)
-                        .child(t(key)),
-                )
+                .child(bp_empty_state(IconName::Trophy, t(key), c))
                 .when(cached.is_none(), |d| {
-                    d.child(
-                        div()
-                            .text_sm()
-                            .text_center()
-                            .child(t("bigpicture.page.achievements_empty_hint")),
-                    )
+                    d.child(bp_muted(t("bigpicture.page.achievements_empty_hint"), c).text_center())
                 })
                 .into_any_element();
         };
         let fraction = (ach.unlocked as f32 / ach.total as f32).clamp(0.0, 1.0);
-        let pct = SharedString::from(format!("{}%", (fraction * 100.0).round() as u32));
+        let pct: SharedString = format!("{}%", (fraction * 100.0).round() as u32).into();
         let heading = t_args(
             "bigpicture.overlay.achievements_progress",
             &[
@@ -96,34 +81,56 @@ impl BigPictureView {
                             .child(pct),
                     ),
             )
-            .child(
-                div()
-                    .w_full()
-                    .h(rems(0.5))
-                    .rounded_full()
-                    .bg(c.foreground.opacity(0.14))
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .h_full()
-                            .w(relative(fraction))
-                            .rounded_full()
-                            .bg(c.primary),
-                    ),
-            );
+            .child(bp_progress_bar(fraction, 0.5, c.primary, c));
+
         let list = if unlocks.is_empty() {
             card_box(c)
                 .p_4()
-                .text_sm()
-                .text_color(c.muted_foreground)
-                .child(t("bigpicture.page.achievements_start"))
+                .child(bp_muted(t("bigpicture.page.achievements_start"), c))
                 .into_any_element()
         } else {
             let n = unlocks.len();
+            let icon_px = physical_width(rems(2.35), window);
             card_box(c)
                 .overflow_hidden()
                 .children(unlocks.into_iter().enumerate().map(|(ix, u)| {
-                    self.render_fallback_unlock_row(ix, &u, ix + 1 == n, c, window, cx)
+                    let image = (!u.icon.is_empty())
+                        .then(|| art_img(&u.icon, icon_px, true, cx))
+                        .flatten();
+                    let rarity = (u.rarity > 0.0).then(|| {
+                        t_args(
+                            "bigpicture.overlay.notice.rarity",
+                            &[("percent", &format!("{:.1}", u.rarity))],
+                        )
+                    });
+                    h_flex()
+                        .id(("bp-ach-row", ix))
+                        .w_full()
+                        .min_w_0()
+                        .px_4()
+                        .py_2p5()
+                        .gap_3()
+                        .items_center()
+                        .when(ix + 1 < n, |d| {
+                            d.border_b_1().border_color(c.foreground.opacity(0.08))
+                        })
+                        .child(ach_icon_box(
+                            image,
+                            &self.image_cache,
+                            AchIconStyle::trophy(2.35, Some(0.35), c),
+                        ))
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .child(trunc(u.name).text_sm().font_bold())
+                                .when_some(text::last_played(&u.at), |d, when| {
+                                    d.child(bp_subtext(when, c.muted_foreground))
+                                }),
+                        )
+                        .when_some(rarity, |d, r| {
+                            d.child(bp_muted_xs(r, c).flex_shrink_0().font_semibold())
+                        })
                 }))
                 .into_any_element()
         };
@@ -131,80 +138,6 @@ impl BigPictureView {
             .gap_3()
             .child(summary_card)
             .child(list)
-            .into_any_element()
-    }
-
-    fn render_fallback_unlock_row(
-        &self,
-        ix: usize,
-        unlock: &Unlock,
-        last: bool,
-        c: Colors,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let icon_px = physical_width(rems(2.35), window);
-        let image = (!unlock.icon.is_empty())
-            .then(|| art_img(&unlock.icon, icon_px, true, cx))
-            .flatten();
-        let subtitle = text::last_played(&unlock.at);
-        let rarity = (unlock.rarity > 0.0).then(|| {
-            t_args(
-                "bigpicture.overlay.notice.rarity",
-                &[("percent", &format!("{:.1}", unlock.rarity))],
-            )
-        });
-        let badge = div()
-            .size(rems(2.35))
-            .flex_shrink_0()
-            .rounded(rems(0.55))
-            .overflow_hidden()
-            .bg(c.primary.opacity(0.14))
-            .border_1()
-            .border_color(c.primary.opacity(0.35))
-            .map(|d| match image {
-                Some(img) => d.child(
-                    img.image_cache(&self.image_cache)
-                        .size_full()
-                        .object_fit(ObjectFit::Cover),
-                ),
-                None => d
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(Icon::new(IconName::Trophy).small().text_color(c.primary)),
-            });
-        h_flex()
-            .id(("bp-ach-row", ix))
-            .w_full()
-            .min_w_0()
-            .px_4()
-            .py_2p5()
-            .gap_3()
-            .items_center()
-            .when(!last, |d| {
-                d.border_b_1().border_color(c.foreground.opacity(0.08))
-            })
-            .child(badge)
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .child(trunc(unlock.name.clone()).text_sm().font_bold())
-                    .when_some(subtitle, |d, when| {
-                        d.child(trunc(when).text_xs().text_color(c.muted_foreground))
-                    }),
-            )
-            .when_some(rarity, |d, r| {
-                d.child(
-                    div()
-                        .flex_shrink_0()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(c.muted_foreground)
-                        .child(r),
-                )
-            })
             .into_any_element()
     }
 }
