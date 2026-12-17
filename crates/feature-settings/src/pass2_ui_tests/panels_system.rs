@@ -220,8 +220,21 @@ fn launch_presets_panel_renders_defaults_and_per_game_views(cx: &mut TestAppCont
     let mut vcx1 = VisualTestContext::from_window(h1, cx);
     draw_twice(&mut vcx1);
     let presets = vcx1.read(|cx| irori_ui::backend(cx).settings.launch_presets());
-    assert!(!presets.is_empty(), "built-in launch presets should exist");
-    let _ = presets.iter().any(is_per_game_oriented);
+    if cfg!(target_os = "windows") {
+        assert!(
+            presets.is_empty(),
+            "Windows ships no built-in launch presets by default"
+        );
+    } else {
+        assert!(
+            !presets.is_empty(),
+            "built-in launch presets should exist on Linux and macOS"
+        );
+        assert!(
+            presets.iter().any(is_per_game_oriented),
+            "older-32-bit-game built-in preset should be flagged as per-game-oriented"
+        );
+    }
     drop(vcx1);
 
     let id = GameId::new(Runner::Sideload, "pass2-presets-game");
