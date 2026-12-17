@@ -8,15 +8,10 @@
 //! Only the Library's search field takes real focus, and it sits outside that
 //! context so typed letters stay letters.
 //!
-//! Rendering lives in one module per region: `backdrop` (the theme's
-//! background, or the focused game's art, behind everything), `chrome` (top
-//! bar and hints), `home` with a module per other Home layout (`spotlight`,
-//! `cinema`, `wall`, `carousel`, `compact`), `library`, `page` (a game's
-//! page), `log` (its log panel), `overlay`
-//! (quick menu and confirmations), `editor` (the theme editor), `tile`
-//! (covers), `commands` (what the backend runs), `system` (the computer's
-//! power actions) and `sound` (the sound output). `look` holds the theme
-//! and layout in use and the colours they give.
+//! Rendering lives in one module per region: `backdrop`, `chrome`, `home`
+//! (`spotlight`, `cinema`, `wall`, `carousel`, `compact`), `library`, `page`,
+//! `log`, `overlay`, `editor`, `tile`, `commands`, `system`, `sound`, and
+//! `look`.
 
 mod backdrop;
 mod carousel;
@@ -56,6 +51,8 @@ mod uninstall_sheet;
 mod wall;
 mod welcome;
 
+#[cfg(test)]
+mod pass2_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 

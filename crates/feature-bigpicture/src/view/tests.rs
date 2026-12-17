@@ -2932,6 +2932,10 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
             Some(PlayStatus::ALL[0])
         );
     });
+    cx.update(|cx| irori_ui::play_status::set(&game_id, status_before, cx));
+    wait_for(cx, |cx| {
+        irori_ui::play_status::of(&game_id, cx) == status_before
+    });
 
     // 2. Lightbox: Down enters Screenshots, Confirm opens lightbox, Left/Right AND LB/RB step.
     cx.dispatch_action(handle, gamepad::Down);
