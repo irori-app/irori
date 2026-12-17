@@ -21,19 +21,13 @@ use irori_ui::{backend, models};
 
 /// A kind of row in the Details panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub(crate) enum DetailRow {
     Developer,
     Publisher,
-    Released,
-    Genres,
-    Platforms,
     Tags,
     SteamTags,
-    Playtime,
     LastPlayed,
     FirstPlayed,
-    Achievements,
     Account,
     Location,
     Platform,
@@ -52,9 +46,7 @@ pub(crate) enum DetailRow {
 }
 
 impl DetailRow {
-    /// Live rows shown inside the `Details` inspector card (dead legacy variants
-    /// such as Released/Genres/Platforms/Playtime/Achievements stay in the enum
-    /// for saved-config compatibility but are excluded from the picker UI).
+    /// Live rows shown inside the `Details` inspector card.
     const DETAIL_GROUP: &'static [DetailRow] = &[
         DetailRow::Developer,
         DetailRow::Publisher,
@@ -90,18 +82,13 @@ impl DetailRow {
 
     /// Every kind, in the panel's order.
     #[cfg(test)]
-    pub(crate) const ALL: [DetailRow; 26] = [
+    pub(crate) const ALL: [DetailRow; 21] = [
         DetailRow::Developer,
         DetailRow::Publisher,
-        DetailRow::Released,
-        DetailRow::Genres,
-        DetailRow::Platforms,
         DetailRow::Tags,
         DetailRow::SteamTags,
-        DetailRow::Playtime,
         DetailRow::LastPlayed,
         DetailRow::FirstPlayed,
-        DetailRow::Achievements,
         DetailRow::Account,
         DetailRow::Location,
         DetailRow::Platform,
@@ -124,15 +111,10 @@ impl DetailRow {
         match self {
             DetailRow::Developer => "developer",
             DetailRow::Publisher => "publisher",
-            DetailRow::Released => "released",
-            DetailRow::Genres => "genres",
-            DetailRow::Platforms => "platforms",
             DetailRow::Tags => "tags",
             DetailRow::SteamTags => "steam_tags",
-            DetailRow::Playtime => "playtime",
             DetailRow::LastPlayed => "last_played",
             DetailRow::FirstPlayed => "first_played",
-            DetailRow::Achievements => "achievements",
             DetailRow::Account => "account",
             DetailRow::Location => "location",
             DetailRow::Platform => "platform",
@@ -169,15 +151,10 @@ impl DetailRow {
         match self {
             DetailRow::Developer => t("game.details.developer"),
             DetailRow::Publisher => t("game.details.publisher"),
-            DetailRow::Released => t("game.details.released"),
-            DetailRow::Genres => t("game.details.genres"),
-            DetailRow::Platforms => t("game.info.platforms"),
             DetailRow::Tags => t("game.details.tags"),
             DetailRow::SteamTags => t("game.details.steam_tags"),
-            DetailRow::Playtime => t("game.info.playtime"),
             DetailRow::LastPlayed => t("game.info.last_played"),
             DetailRow::FirstPlayed => t("game.info.first_played"),
-            DetailRow::Achievements => t("game.header.achievements"),
             DetailRow::Account => t("game.info.account"),
             DetailRow::Location => t("game.common.location"),
             DetailRow::Platform => t("game.common.platform"),

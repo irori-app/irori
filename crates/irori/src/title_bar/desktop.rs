@@ -50,7 +50,7 @@ pub(crate) fn desktop_layout(cx: &App, is_client_decorated: bool) -> Option<Wind
 }
 
 /// Whether gpui-kit's own bar already draws this layout.
-#[allow(dead_code)] // Retained for layout unit tests.
+#[cfg(test)]
 pub fn is_kits_layout(layout: &WindowButtonLayout) -> bool {
     layout.left.iter().all(Option::is_none)
         && layout.right

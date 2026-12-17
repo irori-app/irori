@@ -608,12 +608,16 @@ impl Backend {
             let r = guard.get(id)?;
             (r.pid, r.watch.clone(), r.handoff.clone())
         };
-        #[allow(unused_mut)]
-        let mut extra_pids = watch.map(|w| w.live_pids()).unwrap_or_default();
-        #[cfg(windows)]
-        if let Some(h) = &_handoff {
-            extra_pids.extend(h.pids());
-        }
+        let extra_pids = {
+            let pids = watch.map(|w| w.live_pids()).unwrap_or_default();
+            #[cfg(windows)]
+            let mut pids = pids;
+            #[cfg(windows)]
+            if let Some(h) = &_handoff {
+                pids.extend(h.pids());
+            }
+            pids
+        };
         let elapsed = self.playing_for(id).unwrap_or_default();
         let since = std::time::SystemTime::now()
             .checked_sub(elapsed)

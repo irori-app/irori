@@ -6,7 +6,7 @@
 //! own reads the grabbed devices ([`super::evdev::RawPad`]) and sends what
 //! they press down the reader's channel, so the overlay is driven exactly as
 //! by gilrs. Dropping the [`Grab`] asks the thread to stop; it lets go once
-//! no button is held any more (at most [`RELEASE_WAIT`] later), so the game
+//! no button is held any more (at most `RELEASE_WAIT` later), so the game
 //! never sees the release of a press it didn't see. The kernel lets go of a
 //! grab when its file closes, so a crash of Irori can't keep the
 //! controller from the game.
@@ -25,7 +25,7 @@ use super::reader::{GrabDevice, Message, SharedConfig};
 
 /// The longest the grab is kept after the overlay closed, waiting for the
 /// buttons to be let go. Only the Linux grab waits.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg(target_os = "linux")]
 pub(crate) const RELEASE_WAIT: std::time::Duration = std::time::Duration::from_millis(800);
 
 /// The controllers held from the game; dropping it lets go of them.

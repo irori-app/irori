@@ -73,7 +73,7 @@ pub(crate) struct TrayGameSpec {
 }
 
 /// Recent game `(id, title)` pairs for the tray (empty while Viewer mode is on).
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub(crate) fn recent_games_for_tray(b: &Backend) -> Vec<(GameId, String)> {
     if b.settings.app().ui.viewer_mode {
         return Vec::new();

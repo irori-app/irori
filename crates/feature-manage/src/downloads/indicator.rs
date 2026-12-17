@@ -78,7 +78,7 @@ pub(crate) enum PillMode {
 const SPEED_STEP: u64 = 100 * 1024;
 
 impl Indicator {
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub fn new(
         queue: &DownloadQueueSnapshot,
         progress: Option<InstallProgress>,

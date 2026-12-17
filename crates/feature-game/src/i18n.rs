@@ -148,21 +148,41 @@ mod tests {
         // match).
         let call = Regex::new(r#"\bt(?:_args)?\(\s*"([^"]+)""#).expect("regex");
         let table = Regex::new(r#""(game\.[a-z0-9_]+\.[a-z0-9_.]+)""#).expect("regex");
-        let mut files = Vec::new();
-        sources(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-            &mut files,
-        );
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut own_files = Vec::new();
+        sources(&manifest.join("src"), &mut own_files);
+        let mut shared_files = Vec::new();
+        sources(&manifest.join("../ui/src"), &mut shared_files);
+        sources(&manifest.join("../feature-library/src"), &mut shared_files);
         let mut used = BTreeSet::new();
-        for file in &files {
+        let mut mentioned = BTreeSet::new();
+        for file in &own_files {
             let text = std::fs::read_to_string(file).expect("read source");
-            for c in call.captures_iter(&text).chain(table.captures_iter(&text)) {
+            for c in call.captures_iter(&text) {
                 used.insert((c[1].to_string(), file.display().to_string()));
+                mentioned.insert(c[1].to_string());
+            }
+            for c in table.captures_iter(&text) {
+                used.insert((c[1].to_string(), file.display().to_string()));
+                mentioned.insert(c[1].to_string());
+            }
+        }
+        for file in &shared_files {
+            let text = std::fs::read_to_string(file).expect("read source");
+            for c in table.captures_iter(&text) {
+                used.insert((c[1].to_string(), file.display().to_string()));
+                mentioned.insert(c[1].to_string());
             }
         }
         assert!(used.len() > 100, "the scan found too few keys");
         let missing: Vec<_> = used.iter().filter(|(k, _)| !en.contains_key(k)).collect();
         assert!(missing.is_empty(), "keys missing from en.json: {missing:?}");
+        let mut unused: Vec<&String> = en.keys().filter(|k| !mentioned.contains(*k)).collect();
+        unused.sort();
+        assert!(
+            unused.is_empty(),
+            "keys in game en.json never referenced in sources: {unused:?}"
+        );
     }
 
     #[test]

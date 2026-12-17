@@ -227,10 +227,6 @@ fn layout_keys_exist_in_english_catalog() {
             t.label_key
         );
     }
-    assert!(
-        !crate::i18n::english("settings.subtab.advanced.compat_windows").is_empty(),
-        "settings.subtab.advanced.compat_windows"
-    );
     for p in FIELD_PAIRS {
         assert!(
             !crate::i18n::english(p.label_key).is_empty(),

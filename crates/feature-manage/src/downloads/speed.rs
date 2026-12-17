@@ -41,7 +41,7 @@ impl SpeedHistory {
     /// nothing downloads). A sample is added only when progress changed, so
     /// repeated notifications for unrelated games do not stretch the graph.
     /// Returns whether the history changed.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub fn record(&mut self, id: Option<&GameId>, progress: Option<InstallProgress>) -> bool {
         self.record_combined(id, progress, false, 0, 0)
     }

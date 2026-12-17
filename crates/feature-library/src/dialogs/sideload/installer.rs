@@ -226,7 +226,7 @@ impl SideloadDialog {
     }
 
     /// Apply the outcome of a post-installer scan to the form.
-    #[cfg_attr(not(test), allow(dead_code))] // Test-friendly wrapper delegating to `apply_detection_with_exit`.
+    #[cfg(test)]
     pub(crate) fn apply_detection(
         &mut self,
         run: InstallerRun,

@@ -1389,11 +1389,7 @@ impl Store for EmulationStore {
 }
 
 mod flatpak_hud;
-#[allow(unused_imports)]
-use flatpak_hud::{
-    apply_hud_to_flatpak_launch, format_inline_mangohud_config, is_flatpak_hud_var,
-    is_mangohud_wrapper,
-};
+use flatpak_hud::apply_hud_to_flatpak_launch;
 
 #[cfg(test)]
 mod flatpak_hud_tests;

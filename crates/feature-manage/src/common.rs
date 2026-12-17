@@ -59,20 +59,17 @@ pub(crate) fn notify_success(message: impl Into<SharedString>, window: &mut Wind
 }
 
 /// Show an informational toast notification.
-#[allow(dead_code)] // Shared Phase 0 primitive for Stores hub tabs.
 pub(crate) fn notify_info(message: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
     Toast::info(message).push(window, cx);
 }
 
 /// Show a warning toast notification.
-#[allow(dead_code)] // Shared Phase 0 primitive for Stores hub tabs.
 pub(crate) fn notify_warning(message: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
     Toast::warning(message).push(window, cx);
 }
 
 /// Clean tonal capsule input (`appearance(false)`) with a hairline border that
 /// shifts to accent on focus without clipped rectangular rings.
-#[allow(dead_code)] // Shared Phase 0 primitive for Stores hub tabs.
 pub(crate) fn capsule_input(
     state: &Entity<InputState>,
     prefix: Option<AnyElement>,
@@ -152,7 +149,6 @@ where
 /// Interactive standalone capsule pill using translucent tonal active fills
 /// (`tone.opacity(0.16)` fill, `tone.opacity(0.55)` border, legible ink)
 /// instead of solid inverted blocks.
-#[allow(dead_code)] // Shared Phase 0 primitive for Stores hub tabs.
 pub(crate) fn tonal_pill_surface(
     id: impl Into<ElementId>,
     active: bool,
