@@ -7,6 +7,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _};
 use gpui_kit::{App, ClipboardItem, Global, Window};
@@ -61,6 +62,8 @@ enum Announcement {
         current: String,
     },
 }
+
+const GITHUB_REPOSITORY_URL: &str = "https://github.com/irori-app/irori";
 
 struct AvailableNote;
 struct ReadyNote;
@@ -179,8 +182,35 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
         match event {
             Announcement::Updated { version } => {
                 let url = release_page(&version);
-                Toast::success(t_args("shell.app_update.updated", &[("version", &version)]))
-                    .id::<UpdatedNote>()
+                let show_star = !irori_ui::backend(cx).github_star_clicked();
+                let mut toast = if show_star {
+                    Toast::success(t("shell.app_update.updated_star_prompt"))
+                        .title(t_args("shell.app_update.updated", &[("version", &version)]))
+                } else {
+                    Toast::success(t_args("shell.app_update.updated", &[("version", &version)]))
+                }
+                .id::<UpdatedNote>()
+                .autohide(false);
+                if show_star {
+                    toast = toast.action(|_, _, cx| {
+                        Button::new("app-update-star")
+                            .small()
+                            .primary()
+                            .icon(IconName::Star)
+                            .label(t("shell.app_update.star_github"))
+                            .on_click(cx.listener(|note, _, window, cx| {
+                                cx.stop_propagation();
+                                cx.open_url(GITHUB_REPOSITORY_URL);
+                                let b = irori_ui::backend(cx);
+                                irori_ui::state::run_infallible(cx, async move {
+                                    b.mark_github_star_clicked();
+                                })
+                                .detach();
+                                note.dismiss(window, cx);
+                            }))
+                    });
+                }
+                toast
                     .action(move |_, _, cx| {
                         let url = url.clone();
                         Button::new("app-update-notes")
@@ -193,7 +223,6 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
                                 note.dismiss(window, cx);
                             }))
                     })
-                    .autohide(true)
                     .push(window, cx);
             }
             Announcement::Available {

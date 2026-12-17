@@ -69,7 +69,7 @@ pub struct Toast {
     title: Option<SharedString>,
     message: Option<SharedString>,
     autohide: Option<bool>,
-    action: Option<ActionBuilder>,
+    actions: Vec<ActionBuilder>,
     configure: Vec<Box<dyn FnOnce(Notification) -> Notification>>,
 }
 
@@ -80,7 +80,7 @@ impl Toast {
             title: None,
             message: Some(message.into()),
             autohide: None,
-            action: None,
+            actions: Vec::new(),
             configure: Vec::new(),
         }
     }
@@ -153,20 +153,22 @@ impl Toast {
         self
     }
 
-    /// Attach a capsule action button on the trailing side of the toast.
-    /// Automatically disables autohide unless `.autohide(true)` is also set.
+    /// Attach a capsule action button in the toast's footer row. Can be called
+    /// multiple times to render a row of actions below the message without
+    /// squeezing the text column. Automatically disables autohide unless
+    /// `.autohide(true)` is also set.
     pub fn action<F>(mut self, action: F) -> Self
     where
         F: Fn(&mut Notification, &mut Window, &mut Context<Notification>) -> Button + 'static,
     {
-        self.action = Some(Rc::new(action));
+        self.actions.push(Rc::new(action));
         self
     }
 
     /// Materialize the styled [`Notification`] ready for `window.push_notification`.
     pub fn build(self, cx: &App) -> Notification {
         let tone = self.tone;
-        let has_action = self.action.is_some();
+        let has_action = !self.actions.is_empty();
         let autohide = self.autohide.unwrap_or(!has_action);
         let (heading, body) = match (self.title, self.message) {
             (Some(title), Some(msg)) if !msg.trim().is_empty() => (title, Some(msg)),
@@ -174,7 +176,7 @@ impl Toast {
             (None, Some(msg)) => (msg, None),
             (None, None) => (SharedString::default(), None),
         };
-        let multiline = body.is_some();
+        let stacked = body.is_some() || has_action;
 
         let theme = cx.theme();
         let dark = theme.mode.is_dark();
@@ -186,7 +188,7 @@ impl Toast {
         };
         let tone_color = tone.color(cx);
         let border = tone_color.opacity(tone.border_alpha(dark));
-        let action_builder = self.action;
+        let action_builders = self.actions;
 
         let mut note = Notification::new()
             .autohide(autohide)
@@ -202,16 +204,17 @@ impl Toast {
                 let muted = theme.muted_foreground;
                 let live_tone = tone.color(cx);
                 let specular = specular_color(cx);
-                let action_btn = action_builder
-                    .as_ref()
-                    .map(|f| f(note, window, cx).rounded_full());
+                let action_btns: Vec<_> = action_builders
+                    .iter()
+                    .map(|f| f(note, window, cx).rounded_full())
+                    .collect();
 
                 h_flex()
                     .relative()
                     .overflow_hidden()
                     .w_full()
-                    .when(multiline, |row| row.items_start().py_3().px_3p5())
-                    .when(!multiline, |row| row.items_center().py_2p5().px_3p5())
+                    .when(stacked, |row| row.items_start().py_3().px_3p5())
+                    .when(!stacked, |row| row.items_center().py_2p5().px_3p5())
                     .gap_2p5()
                     .child(
                         div()
@@ -230,6 +233,7 @@ impl Toast {
                             .gap_0p5()
                             .child(
                                 div()
+                                    .pr_5()
                                     .text_sm()
                                     .font_semibold()
                                     .text_color(fg)
@@ -244,11 +248,18 @@ impl Toast {
                                         .whitespace_normal()
                                         .child(msg),
                                 )
+                            })
+                            .when(!action_btns.is_empty(), |col| {
+                                col.child(
+                                    h_flex()
+                                        .flex_wrap()
+                                        .items_center()
+                                        .gap_2()
+                                        .pt_1p5()
+                                        .children(action_btns),
+                                )
                             }),
                     )
-                    .when_some(action_btn, |row, btn| {
-                        row.child(div().flex_shrink_0().self_center().mr_3().child(btn))
-                    })
                     .into_any_element()
             });
 
@@ -269,8 +280,10 @@ impl Toast {
 
 #[cfg(test)]
 mod tests {
-    use super::ToastTone;
+    use super::{Toast, ToastTone};
     use gpui_kit::assets::IconName;
+    use gpui_kit::component::Sizable as _;
+    use gpui_kit::component::button::{Button, ButtonVariants as _};
 
     #[test]
     fn each_toast_tone_maps_to_expected_semantic_icon() {
@@ -278,5 +291,32 @@ mod tests {
         assert_eq!(ToastTone::Success.icon(), IconName::CircleCheck);
         assert_eq!(ToastTone::Warning.icon(), IconName::TriangleAlert);
         assert_eq!(ToastTone::Error.icon(), IconName::CircleX);
+    }
+
+    #[gpui_kit::test]
+    fn toast_supports_multiple_actions_and_disables_autohide_by_default(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        cx.update(gpui_kit::component::init);
+        let toast = Toast::success("Enjoying Irori, give a star on GitHub")
+            .title("Irori updated to 1.6.7")
+            .action(|_, _, _| {
+                Button::new("test-star")
+                    .small()
+                    .primary()
+                    .icon(IconName::Star)
+                    .label("Star on GitHub")
+            })
+            .action(|_, _, _| {
+                Button::new("test-notes")
+                    .small()
+                    .outline()
+                    .label("Release notes")
+            });
+        assert_eq!(toast.actions.len(), 2);
+        assert_eq!(toast.autohide, None);
+        cx.read(|cx| {
+            let _note = toast.build(cx);
+        });
     }
 }

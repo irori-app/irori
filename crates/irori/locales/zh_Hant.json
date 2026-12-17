@@ -206,6 +206,8 @@
   "shell.app_update.install": "安裝",
   "shell.app_update.updated": "Irori 已更新至 {version}",
   "shell.app_update.release_notes": "版本資訊",
+  "shell.app_update.updated_star_prompt": "喜歡 Irori？歡迎在 GitHub 上點亮 Star",
+  "shell.app_update.star_github": "在 GitHub 上點亮 Star",
   "shell.app_update.ready_title": "Irori {version} 已準備好安裝",
   "shell.app_update.ready_message": "重新啟動 Irori 以完成更新安裝。",
   "shell.app_update.restart": "重新啟動以更新",

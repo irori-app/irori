@@ -915,6 +915,17 @@ impl Backend {
         self.bus.emit(Event::AppUpdateChanged);
     }
 
+    /// Whether the user has already clicked the GitHub star prompt on an update toast.
+    pub fn github_star_clicked(&self) -> bool {
+        self.app_update.github_star_clicked()
+    }
+
+    /// Persist that the user clicked the GitHub star button so future update
+    /// toasts stop showing the star prompt.
+    pub fn mark_github_star_clicked(&self) {
+        self.app_update.mark_github_star_clicked();
+    }
+
     /// The daily check, for installs the system doesn't update, while online
     /// and with the setting on.
     async fn check_app_update_when_due(&self) {
