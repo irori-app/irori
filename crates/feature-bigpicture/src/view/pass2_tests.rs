@@ -915,6 +915,14 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
         assert!(ms.osk_for_games);
     });
     cx.dispatch_action(handle, gamepad::Back);
+    // Cancel the async reload triggered by close_osk so seeded offline items stay deterministic.
+    view.update(cx, |v, _| {
+        if let Some(ms) = v.mod_store.as_mut() {
+            ms._task = None;
+            ms._debounce_task = None;
+            ms.loading = false;
+        }
+    });
     cx.read(|cx| {
         assert!(
             view.read(cx)
@@ -933,6 +941,13 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
         assert!(!ms.osk_for_games);
     });
     cx.dispatch_action(handle, gamepad::Back);
+    view.update(cx, |v, _| {
+        if let Some(ms) = v.mod_store.as_mut() {
+            ms._task = None;
+            ms._debounce_task = None;
+            ms.loading = false;
+        }
+    });
 
     // Mod detail modal: open for card 0 (has page_url -> 3 actions), cycle actions, close via Back.
     assert_eq!(
@@ -1033,6 +1048,11 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
     set_bp_scale(cx, handle, 225);
     view.update(cx, |v, cx| {
         if let Some(ms) = v.mod_store.as_mut() {
+            assert_eq!(
+                ms.items.len(),
+                4,
+                "seeded mod store items must remain intact"
+            );
             ms.tab = ModSourceTab::All;
             ms.focus = ModStoreFocus::Mods;
             ms.ix = 0;
