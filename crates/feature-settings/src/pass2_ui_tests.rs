@@ -132,6 +132,7 @@ fn open_at_with_backend<V: Render>(
         gpui_kit::init(cx);
         irori_ui::init(backend, cx);
         crate::init(cx);
+        cx.set_reduce_motion(true);
     });
     let opened = cx.update(|cx| {
         let opts = WindowOptions {
