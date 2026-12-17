@@ -67,11 +67,9 @@ use parking_lot::Mutex;
 pub use discovery::{DiscoveredWine, WineSource, recommended};
 pub use download::{Cancelled, is_cancelled};
 pub use hooks::{LaunchHooks, set_hooks};
-#[cfg(test)]
-use launch_prep::frame_limits;
-#[cfg(all(test, target_os = "linux"))]
-use launch_prep::wrapper_parts;
 use launch_prep::{Gather, gather_facts, mangohud_env};
+#[cfg(all(test, target_os = "linux"))]
+use launch_prep::{frame_limits, wrapper_parts};
 pub use launch_prep::{needs_prefix_setup, prefetch_runtime_tools};
 use launch_sandbox::sandbox_wrapper;
 pub use launch_sandbox::{sandbox_wine_parts, umu_data_dir};

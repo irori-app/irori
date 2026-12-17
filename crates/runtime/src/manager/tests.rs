@@ -1,4 +1,6 @@
 use irori_core::AppSettings;
+#[cfg(target_os = "macos")]
+use irori_core::{OpContext, Paths};
 
 use crate::download;
 use std::path::Path;

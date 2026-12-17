@@ -1,6 +1,6 @@
 //! Lutris install scripts run with Irori's runtime (`docs/design/engines.md`
 //! section 8): lutris.net search and script lists on request, the Wine
-//! build a script gets, the [`ScriptHost`] that runs Wine, DOSBox and
+//! build a script gets, the [`irori_scripts::ScriptHost`] that runs Wine, DOSBox and
 //! programs for [`irori_scripts::run`], and what a finished install becomes
 //! in the library.
 //!

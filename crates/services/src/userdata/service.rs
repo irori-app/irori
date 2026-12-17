@@ -161,7 +161,7 @@ impl UserDataService {
         });
     }
 
-    /// Rate a game from 1 to [`MAX_RATING`] stars, or clear its rating with
+    /// Rate a game from 1 to [`super::MAX_RATING`] stars, or clear its rating with
     /// `None` (or 0). Larger values count as the most stars.
     pub fn set_rating(&self, id: &GameId, stars: Option<u8>) {
         let keys = self.keys_with_copies(std::slice::from_ref(id));
