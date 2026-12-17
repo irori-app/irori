@@ -88,8 +88,8 @@ impl ExtractOutcome {
 /// How symbolic links inside an archive are handled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SymlinkPolicy {
-    /// Validate every target via `archive_guard::check_symlink` and recreate on
-    /// Unix (no-op on Windows).
+    /// Validate every target via `archive_guard::check_symlink` and recreate
+    /// on Unix (and on Windows for tar entries; no-op on Windows for zip).
     #[default]
     AllowInside,
     /// Validate and recreate on Unix; bail on non-Unix when a zip contains a

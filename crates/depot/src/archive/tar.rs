@@ -224,9 +224,7 @@ fn extract_tar_inner(
                         continue;
                     }
                     if archive_guard::check_symlink(dest, &rel, &link)? {
-                        #[cfg(unix)]
-                        std::os::unix::fs::symlink(&link, &target)
-                            .with_context(|| format!("linking {}", target.display()))?;
+                        create_tar_symlink(&link, &target, dest)?;
                     }
                 }
             }
@@ -300,6 +298,32 @@ fn report_tar_progress<'a>(
             None => cb(total_written, 0),
         }
     }
+}
+
+/// Recreate a validated symbolic link at `target` pointing to `link`.
+///
+/// On Windows, uses `symlink_dir` when the resolved target already exists as a
+/// directory and `symlink_file` otherwise (matching `tar::Entry::unpack`).
+#[cfg(unix)]
+fn create_tar_symlink(link: &Path, target: &Path, _dest: &Path) -> Result<()> {
+    std::os::unix::fs::symlink(link, target)
+        .with_context(|| format!("linking {}", target.display()))
+}
+
+#[cfg(windows)]
+fn create_tar_symlink(link: &Path, target: &Path, dest: &Path) -> Result<()> {
+    let resolved = target.parent().unwrap_or(dest).join(link);
+    let res = if std::fs::metadata(&resolved).is_ok_and(|m| m.is_dir()) {
+        std::os::windows::fs::symlink_dir(link, target)
+    } else {
+        std::os::windows::fs::symlink_file(link, target)
+    };
+    res.with_context(|| format!("linking {}", target.display()))
+}
+
+#[cfg(not(any(unix, windows)))]
+fn create_tar_symlink(_link: &Path, _target: &Path, _dest: &Path) -> Result<()> {
+    Ok(())
 }
 
 /// Decompress a single `.gz` file into `dest`, named without its `.gz` suffix.

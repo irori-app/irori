@@ -157,6 +157,95 @@ fn tar_extract_strips_components_and_clears_setuid() {
     }
 }
 
+#[test]
+fn tar_extract_recreates_in_tree_symlinks_and_honors_policy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let archive = tmp.path().join("links.tar");
+    {
+        let mut b = ::tar::Builder::new(File::create(&archive).unwrap());
+        let mut h = ::tar::Header::new_gnu();
+        h.set_size(3);
+        h.set_mode(0o755);
+        h.set_cksum();
+        b.append_data(&mut h, "top/bin/tool", &b"bin"[..]).unwrap();
+
+        let mut file_link = ::tar::Header::new_gnu();
+        file_link.set_entry_type(::tar::EntryType::Symlink);
+        file_link.set_size(0);
+        file_link.set_cksum();
+        b.append_link(&mut file_link, "top/bin/tool-alias", "tool")
+            .unwrap();
+
+        let mut dir_link = ::tar::Header::new_gnu();
+        dir_link.set_entry_type(::tar::EntryType::Symlink);
+        dir_link.set_size(0);
+        dir_link.set_cksum();
+        b.append_link(&mut dir_link, "top/lib", "bin").unwrap();
+        b.finish().unwrap();
+    }
+
+    let allow_dest = tmp.path().join("allow");
+    let outcome = extract(
+        &archive,
+        Some(ArchiveFormat::Tar(Compression::None)),
+        &allow_dest,
+        ExtractOptions {
+            strip_components: 1,
+            require_non_empty: true,
+            ..Default::default()
+        },
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(outcome, ExtractOutcome::Done);
+    assert_eq!(
+        std::fs::read_link(allow_dest.join("bin/tool-alias")).unwrap(),
+        Path::new("tool")
+    );
+    assert_eq!(
+        std::fs::read(allow_dest.join("bin/tool-alias")).unwrap(),
+        b"bin"
+    );
+    assert_eq!(
+        std::fs::read_link(allow_dest.join("lib")).unwrap(),
+        Path::new("bin")
+    );
+    assert_eq!(std::fs::read(allow_dest.join("lib/tool")).unwrap(), b"bin");
+
+    let skip_dest = tmp.path().join("skip");
+    extract(
+        &archive,
+        Some(ArchiveFormat::Tar(Compression::None)),
+        &skip_dest,
+        ExtractOptions {
+            strip_components: 1,
+            symlinks: SymlinkPolicy::Skip,
+            ..Default::default()
+        },
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(std::fs::read(skip_dest.join("bin/tool")).unwrap(), b"bin");
+    assert!(skip_dest.join("bin/tool-alias").symlink_metadata().is_err());
+    assert!(skip_dest.join("lib").symlink_metadata().is_err());
+
+    let reject_dest = tmp.path().join("reject");
+    assert!(
+        extract(
+            &archive,
+            Some(ArchiveFormat::Tar(Compression::None)),
+            &reject_dest,
+            ExtractOptions {
+                strip_components: 1,
+                symlinks: SymlinkPolicy::Reject,
+                ..Default::default()
+            },
+            &CancellationToken::new(),
+        )
+        .is_err()
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn zip_symlink_policy_enforces_in_tree_targets() {
