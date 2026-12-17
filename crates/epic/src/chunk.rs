@@ -97,6 +97,12 @@ impl irori_depot::Decoder for ChunkDecoder {
     fn decode(&self, data: Vec<u8>) -> Result<Vec<u8>> {
         Ok(decode(&data, &self.secrets)?.data)
     }
+
+    /// Epic pads chunks to [`CHUNK_SIZE`] even when the manifest's window is
+    /// smaller; the SHA-1 in the header covers the padded data.
+    fn pads(&self) -> bool {
+        true
+    }
 }
 
 static HASH_TABLE: Lazy<[u64; 256]> = Lazy::new(|| {
