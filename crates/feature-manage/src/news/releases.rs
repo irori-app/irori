@@ -458,7 +458,14 @@ impl NewsSection {
             .child(div().flex_shrink_0().w_full().child(toolbar))
             .children(day_strip)
             .children(notice)
-            .child(div().flex_1().min_h_0().w_full().child(body))
+            .child(
+                div()
+                    .debug_selector(|| "releases-body-viewport".into())
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(body),
+            )
             .into_any_element()
     }
 

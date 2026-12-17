@@ -190,6 +190,7 @@ impl NewsSection {
             .debug_selector(|| "releases-day-strip".into())
             .flex_shrink_0()
             .w_full()
+            .h(rems(2.15))
             .overflow_x_scrollbar()
             .items_center()
             .gap_1p5()

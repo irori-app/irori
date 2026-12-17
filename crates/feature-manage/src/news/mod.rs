@@ -27,8 +27,8 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, 
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Hsla,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
-    UniformListScrollHandle, Window, div, hsla, px, rems,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    div, hsla, px, rems,
 };
 use irori_services::{NewsBadge, NewsFeedSnapshot, NewsScope, NewsState};
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
@@ -189,7 +189,6 @@ pub struct NewsSection {
     pub(crate) releases_width: Rc<Cell<Pixels>>,
     pub(crate) my_games_reader_scroll: ScrollHandle,
     pub(crate) gaming_reader_scroll: ScrollHandle,
-    pub(crate) gaming_scroll: UniformListScrollHandle,
     pub(crate) focus_handle: FocusHandle,
     pub(crate) images: Entity<LruImageCache>,
     pub(crate) news_video: Entity<NewsVideoHost>,
@@ -258,7 +257,7 @@ impl NewsSection {
             cx.subscribe(&gaming_search, |this, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.gaming.query = input.read(cx).value().to_string();
-                    this.gaming.reset_pagination(&this.gaming_scroll);
+                    this.gaming.reset_pagination();
                     cx.notify();
                 }
             }),
@@ -290,7 +289,6 @@ impl NewsSection {
             releases_width: Rc::new(Cell::new(px(0.))),
             my_games_reader_scroll: ScrollHandle::new(),
             gaming_reader_scroll: ScrollHandle::new(),
-            gaming_scroll: UniformListScrollHandle::new(),
             focus_handle: cx.focus_handle(),
             images: LruImageCache::with_budget(
                 NEWS_IMAGE_CACHE_CAPACITY,
