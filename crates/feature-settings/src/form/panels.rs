@@ -63,6 +63,10 @@ impl SettingsForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let game_id = match &self.target {
+            FormTarget::Game(id) => Some(id.clone()),
+            _ => None,
+        };
         let view: Option<AnyView> = match kind {
             PanelKind::Controllers => Some(cx.new(ControllersPanel::new).into()),
             PanelKind::ButtonMap => {
@@ -77,13 +81,9 @@ impl SettingsForm {
                 Some(entity.into())
             }
             PanelKind::Overlay => Some(cx.new(OverlayPanel::new).into()),
-            PanelKind::UserActions => match &self.target {
-                FormTarget::Game(id) => {
-                    let id = id.clone();
-                    Some(cx.new(|cx| UserActionsPanel::new(id, window, cx)).into())
-                }
-                _ => None,
-            },
+            PanelKind::UserActions => {
+                game_id.map(|id| cx.new(|cx| UserActionsPanel::new(id, window, cx)).into())
+            }
             PanelKind::LaunchPrograms => {
                 let target = self.target.clone();
                 Some(
@@ -98,84 +98,58 @@ impl SettingsForm {
                         .into(),
                 )
             }
-            PanelKind::SaveSync => match &self.target {
-                FormTarget::Game(id) => {
-                    let id = id.clone();
-                    Some(cx.new(|cx| SaveSyncPanel::new(id, window, cx)).into())
-                }
-                _ => None,
-            },
-            PanelKind::Artwork => match &self.target {
-                FormTarget::Game(id) => {
-                    let id = id.clone();
-                    Some(cx.new(|cx| ArtworkPanel::new(id, window, cx)).into())
-                }
-                _ => None,
-            },
+            PanelKind::SaveSync => {
+                game_id.map(|id| cx.new(|cx| SaveSyncPanel::new(id, window, cx)).into())
+            }
+            PanelKind::Artwork => {
+                game_id.map(|id| cx.new(|cx| ArtworkPanel::new(id, window, cx)).into())
+            }
             PanelKind::Ludusavi => Some(
                 cx.new(|cx| {
                     irori_ui::save_backups::LudusaviPanel::new(window, cx).status_only(true)
                 })
                 .into(),
             ),
-            PanelKind::SaveBackups => match &self.target {
-                FormTarget::Game(id) => {
-                    let id = id.clone();
-                    let entity = cx.new(|cx| {
-                        irori_ui::save_backups::SaveBackupsPanel::new(id, window, cx).embedded(true)
-                    });
-                    self._subscriptions
-                        .push(cx.observe(&entity, |_, _, cx| cx.notify()));
-                    self.save_backups_panel = Some(entity.clone());
-                    Some(entity.into())
-                }
-                _ => None,
-            },
-            PanelKind::Replay => {
-                let game = match &self.target {
-                    FormTarget::Game(id) => Some(id.clone()),
-                    _ => None,
-                };
-                Some(cx.new(|cx| ReplayPanel::new(game, window, cx)).into())
-            }
-            PanelKind::PerformanceHud => match &self.target {
-                FormTarget::Game(id) => {
-                    let id = id.clone();
-                    let is_native_linux = self.native;
-                    let is_steam = id.runner == Runner::Steam;
-                    let entity = cx.new(|cx| {
-                        HudPanel::new(
-                            HudPanelScope::PerGame {
-                                id,
-                                is_native_linux,
-                                is_steam,
-                            },
-                            None,
-                            window,
-                            cx,
-                        )
-                    });
-                    self._subscriptions.push(cx.subscribe(
-                        &entity,
-                        |_, _, _: &crate::hud::panel::OpenFpsCap, cx| {
-                            if let Some(spec) = crate::registry::find("enableDXVKFpsLimit") {
-                                cx.emit(super::JumpToField(spec));
-                            }
+            PanelKind::SaveBackups => game_id.map(|id| {
+                let entity = cx.new(|cx| {
+                    irori_ui::save_backups::SaveBackupsPanel::new(id, window, cx).embedded(true)
+                });
+                self._subscriptions
+                    .push(cx.observe(&entity, |_, _, cx| cx.notify()));
+                self.save_backups_panel = Some(entity.clone());
+                entity.into()
+            }),
+            PanelKind::Replay => Some(cx.new(|cx| ReplayPanel::new(game_id, window, cx)).into()),
+            PanelKind::PerformanceHud => game_id.map(|id| {
+                let is_native_linux = self.native;
+                let is_steam = id.runner == Runner::Steam;
+                let entity = cx.new(|cx| {
+                    HudPanel::new(
+                        HudPanelScope::PerGame {
+                            id,
+                            is_native_linux,
+                            is_steam,
                         },
-                    ));
-                    Some(entity.into())
-                }
-                _ => None,
-            },
-            PanelKind::Optiscaler => match &self.target {
-                FormTarget::Game(id) => {
-                    let id = id.clone();
-                    let entity = cx.new(|cx| OptiscalerPanel::new(id, window, cx));
-                    self.optiscaler_panel = Some(entity.clone());
-                    Some(entity.into())
-                }
-                FormTarget::App | FormTarget::Defaults => None,
-            },
+                        None,
+                        window,
+                        cx,
+                    )
+                });
+                self._subscriptions.push(cx.subscribe(
+                    &entity,
+                    |_, _, _: &crate::hud::panel::OpenFpsCap, cx| {
+                        if let Some(spec) = crate::registry::find("enableDXVKFpsLimit") {
+                            cx.emit(super::JumpToField(spec));
+                        }
+                    },
+                ));
+                entity.into()
+            }),
+            PanelKind::Optiscaler => game_id.map(|id| {
+                let entity = cx.new(|cx| OptiscalerPanel::new(id, window, cx));
+                self.optiscaler_panel = Some(entity.clone());
+                entity.into()
+            }),
             PanelKind::Sunshine => Some(cx.new(|cx| SunshinePanel::new(window, cx)).into()),
             PanelKind::QuickLaunch => {
                 Some(cx.new(crate::quick_launch::QuickLaunchPanel::new).into())
@@ -191,7 +165,7 @@ impl SettingsForm {
                     .into(),
             ),
             PanelKind::WindowsSandbox => {
-                let is_game = matches!(self.target, FormTarget::Game(_));
+                let is_game = game_id.is_some();
                 Some(
                     cx.new(|cx| {
                         crate::windows_sandbox::WindowsSandboxPanel::new(is_game, window, cx)
@@ -218,36 +192,22 @@ impl SettingsForm {
                     }));
                 entity.into()
             }),
-            PanelKind::SteamLaunchOptions => match &self.target {
-                FormTarget::Game(id) if id.runner == Runner::Steam => {
+            PanelKind::SteamLaunchOptions => game_id
+                .filter(|id| id.runner == Runner::Steam)
+                .and_then(|id| {
                     crate::stores::steam(cx).map(|steam| {
-                        let id = id.clone();
                         let entity = cx.new(|cx| {
                             crate::steam_launch::SteamLaunchPanel::new(id, steam, window, cx)
                         });
                         self.steam_launch_panel = Some(entity.clone());
                         entity.into()
                     })
-                }
-                _ => None,
-            },
-            PanelKind::HowItStarts => match &self.target {
-                FormTarget::Game(id) if id.runner.manages_installs() => {
-                    let id = id.clone();
-                    Some(
-                        cx.new(|cx| crate::how_it_starts::HowItStartsPanel::new(id, window, cx))
-                            .into(),
-                    )
-                }
-                _ => None,
-            },
-            PanelKind::Umu => match &self.target {
-                FormTarget::Game(id) => {
-                    let id = id.clone();
-                    Some(cx.new(|cx| UmuPanel::new(id, window, cx)).into())
-                }
-                _ => None,
-            },
+                }),
+            PanelKind::HowItStarts => game_id.filter(|id| id.runner.manages_installs()).map(|id| {
+                cx.new(|cx| crate::how_it_starts::HowItStartsPanel::new(id, window, cx))
+                    .into()
+            }),
+            PanelKind::Umu => game_id.map(|id| cx.new(|cx| UmuPanel::new(id, window, cx)).into()),
         };
         if let Some(view) = view {
             self.panels.insert(spec.path, view);

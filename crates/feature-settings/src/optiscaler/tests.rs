@@ -215,11 +215,10 @@ fn not_installed_help_follows_active_shortcut_key() {
     assert!(err_help.contains("Delete"), "{err_help}");
     assert!(err_help.contains("offline"), "{err_help}");
 
-    let labels = Labels::load();
-    assert!(!labels.channel_help.contains("optiscaler/OptiScaler"));
-    assert!(!labels.driver_help.contains("FakeNVAPI"));
-    assert!(!labels.optipatcher_help.contains("OptiPatcher.asi"));
-    assert!(!labels.shortcut_help.contains("ShortcutKey"));
+    assert!(!t("settings.optiscaler.channel.help").contains("optiscaler/OptiScaler"));
+    assert!(!t("settings.optiscaler.gpu_driver.help").contains("FakeNVAPI"));
+    assert!(!t("settings.optiscaler.optipatcher.help").contains("OptiPatcher.asi"));
+    assert!(!t("settings.optiscaler.shortcut.help").contains("ShortcutKey"));
 }
 
 #[test]
@@ -245,7 +244,6 @@ fn optiscaler_and_replay_route_ids_open_dedicated_sections() {
 #[test]
 fn pending_change_count_and_setup_summary_track_revamp_fields() {
     crate::i18n::register();
-    let labels = Labels::load();
     let base = OptiscalerConfig::default();
     let status = OptiscalerStatus {
         manifest: Some(sample_manifest(base.clone())),
@@ -260,7 +258,7 @@ fn pending_change_count_and_setup_summary_track_revamp_fields() {
     assert_eq!(pending_change_count(&status, &edited, None), 3);
 
     edited.enable_optipatcher = true;
-    let summary = setup_summary(&edited, None, &labels);
+    let summary = setup_summary(&edited, None);
     assert!(summary.contains("dxgi.dll"), "{summary}");
     assert!(summary.contains("OptiPatcher"), "{summary}");
 }

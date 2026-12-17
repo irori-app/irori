@@ -1,25 +1,22 @@
 //! Hero header and integrated contextual recorder footer for [`ReplayPanel`].
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
-    h_flex, v_flex,
+    ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, div, px, rems,
+    AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, div, px, rems,
 };
 use irori_core::settings::ReplaySettings;
 use irori_services::{Recorder, ReplayInfo};
+use irori_ui::UiColors;
+use irori_ui::components::{CapsuleBtn, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
-use irori_ui::surface::{hairline_color, icon_halo};
+use irori_ui::style::{ICON_CONTRAST, legible};
+use irori_ui::surface::icon_halo;
 
-use crate::widgets::{
-    CAPSULE_RADIUS, group_panel, label_with_tooltip, muted, neutral_pill_tag, semantic_pill_tag,
-};
+use crate::widgets::{CAPSULE_RADIUS, group_panel, label_with_tooltip, muted};
 
 use super::{FLATHUB_URL, ReplayPanel, inset_bg};
 
@@ -31,7 +28,7 @@ impl ReplayPanel {
         recording: Option<&ReplayInfo>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
+        let c = UiColors::of(cx);
         let installed = matches!(self.recorder, Some(Some(_)));
         let is_live = recording.is_some() && settings.enabled;
         let mib = irori_services::replay::buffer_mib(settings);
@@ -42,13 +39,13 @@ impl ReplayPanel {
             && settings.enabled != defaults.enabled;
 
         let halo_color = if is_live {
-            theme.success
+            c.success
         } else if settings.enabled {
-            theme.primary
+            c.primary
         } else if matches!(self.recorder, Some(None)) {
-            theme.warning
+            c.warning
         } else {
-            theme.muted_foreground
+            c.muted
         };
 
         let subtitle: Option<SharedString> =
@@ -64,10 +61,9 @@ impl ReplayPanel {
             };
 
         let missing_pill = (matches!(self.recorder, Some(None)) && !self.installing).then(|| {
-            semantic_pill_tag(
+            Pill::tonal(
                 t("settings.replay.recorder_missing_pill"),
-                theme.warning,
-                cx,
+                PillTone::Warning,
             )
         });
 
@@ -80,75 +76,70 @@ impl ReplayPanel {
                         ("fps", &rec.settings.fps.to_string()),
                     ],
                 );
-                Some(semantic_pill_tag(text, theme.success, cx).into_any_element())
+                Some(Pill::tonal(text, PillTone::Success).into_any_element())
             } else if settings.enabled {
                 let storage_word = if settings.storage == "disk" {
                     t("settings.option.replay_storage.disk")
                 } else {
                     t("settings.option.replay_storage.ram")
                 };
-                let summary = format!(
+                let summary: SharedString = format!(
                     "{} · {} FPS · ~{} {}",
                     Self::format_duration(settings.seconds),
                     settings.fps,
                     Self::format_size(mib),
                     storage_word
-                );
-                if high_ram {
-                    Some(semantic_pill_tag(summary, theme.warning, cx).into_any_element())
+                )
+                .into();
+                Some(if high_ram {
+                    Pill::tonal(summary, PillTone::Warning).into_any_element()
                 } else {
-                    Some(neutral_pill_tag(summary, cx).into_any_element())
-                }
+                    Pill::neutral(summary).into_any_element()
+                })
             } else {
                 None
             };
 
         let reset_btn = (overrides > 0).then(|| {
-            Button::new("replay-reset-all")
-                .outline()
-                .xsmall()
-                .rounded(CAPSULE_RADIUS)
-                .icon(IconName::RotateCcw)
-                .label(t_args(
+            let mut btn = CapsuleBtn::outline(
+                "replay-reset-all",
+                t_args(
                     "settings.replay.reset_count",
                     &[("count", &overrides.to_string())],
-                ))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.reset_all_overrides(window, cx);
-                }))
+                ),
+            );
+            btn.size = Size::XSmall;
+            btn.icon = Some(IconName::RotateCcw);
+            btn.on_click = Some(Box::new(cx.listener(|this, _, w, cx| {
+                this.reset_all_overrides(w, cx);
+            })));
+            btn
         });
 
-        let show_master_rail = settings.enabled || !matches!(self.recorder, Some(None));
-        let master_rail = show_master_rail.then(|| {
+        let master_rail = (settings.enabled || !matches!(self.recorder, Some(None))).then(|| {
+            let mk = |id: &'static str, label: SharedString, on: bool, cx: &mut Context<Self>| {
+                let mut btn = CapsuleBtn::ghost(id, label);
+                btn.size = Size::XSmall;
+                btn.toggled = Some(settings.enabled == on);
+                btn.on_click = Some(Box::new(cx.listener(move |this, _, _, cx| {
+                    this.update_replay(|r| r.enabled = on, cx);
+                })));
+                btn
+            };
             h_flex()
                 .p(px(2.0))
                 .gap_0p5()
                 .rounded(CAPSULE_RADIUS)
                 .bg(inset_bg(cx))
                 .border_1()
-                .border_color(hairline_color(cx))
-                .child(
-                    Button::new("replay-master-off")
-                        .ghost()
-                        .xsmall()
-                        .rounded(CAPSULE_RADIUS)
-                        .selected(!settings.enabled)
-                        .label(t("settings.preview.off"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.update_replay(|r| r.enabled = false, cx);
-                        })),
-                )
-                .child(
-                    Button::new("replay-master-on")
-                        .ghost()
-                        .xsmall()
-                        .rounded(CAPSULE_RADIUS)
-                        .selected(settings.enabled)
-                        .label(t("settings.common.on"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.update_replay(|r| r.enabled = true, cx);
-                        })),
-                )
+                .border_color(c.hairline)
+                .child(mk(
+                    "replay-master-off",
+                    t("settings.preview.off"),
+                    false,
+                    cx,
+                ))
+                .child(mk("replay-master-on", t("settings.common.on"), true, cx))
         });
 
         let head = h_flex()
@@ -160,9 +151,9 @@ impl ReplayPanel {
             .justify_between()
             .flex_wrap()
             .when(global_enabled_changed, |d| {
-                d.bg(theme.warning.opacity(0.08))
+                d.bg(c.warning.opacity(0.08))
                     .border_l_2()
-                    .border_color(theme.warning)
+                    .border_color(c.warning)
             })
             .child(
                 h_flex()
@@ -187,7 +178,7 @@ impl ReplayPanel {
                                     "iroriReplay.enabled".into(),
                                     t("settings.field.replay_enabled.tip"),
                                 )),
-                                theme.muted_foreground,
+                                c.muted,
                             ))
                             .when_some(subtitle, |col, sub| {
                                 col.child(muted(sub, cx).text_xs().min_w_0().truncate())
@@ -206,48 +197,52 @@ impl ReplayPanel {
                     .children(master_rail),
             );
 
-        let footer = self.render_recorder_footer(settings, recording, installed, cx);
-
-        group_panel(cx).child(head).child(footer).into_any_element()
+        group_panel(cx)
+            .child(head)
+            .child(self.render_recorder_footer(settings, recording, cx))
+            .into_any_element()
     }
 
     fn render_recorder_footer(
         &self,
         settings: &ReplaySettings,
         recording: Option<&ReplayInfo>,
-        _installed: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let bg = theme.muted;
-        let fill = inset_bg(cx);
-        let muted_fg = theme.muted_foreground;
-        let success = legible(theme.success, &[bg], ICON_CONTRAST, cx);
-        let warning = legible(theme.warning, &[bg], ICON_CONTRAST, cx);
-        let danger = legible(theme.danger, &[bg], TEXT_CONTRAST, cx);
+        let c = UiColors::of(cx);
+        let muted_bg = cx.theme().muted;
+        let success = legible(c.success, &[muted_bg], ICON_CONTRAST, cx);
+        let warning = legible(c.warning, &[muted_bg], ICON_CONTRAST, cx);
 
-        let refresh_btn = Button::new("replay-recorder-refresh")
-            .ghost()
-            .xsmall()
-            .rounded(CAPSULE_RADIUS)
-            .icon(IconName::RefreshCw)
-            .tooltip(t("settings.common.refresh"))
-            .disabled(self.installing)
-            .on_click(cx.listener(|this, _, _, cx| this.detect(cx)));
+        let mut refresh_btn = CapsuleBtn::icon_only(
+            "replay-recorder-refresh",
+            IconName::RefreshCw,
+            t("settings.common.refresh"),
+        );
+        refresh_btn.size = Size::XSmall;
+        refresh_btn.compact = false;
+        refresh_btn.disabled = self.installing;
+        refresh_btn.on_click = Some(Box::new(cx.listener(|this, _, _, cx| this.detect(cx))));
 
         let shell = div()
             .w_full()
             .px_4()
             .py_2p5()
-            .bg(fill)
+            .bg(inset_bg(cx))
             .border_t_1()
-            .border_color(hairline_color(cx));
+            .border_color(c.hairline);
 
         if self.installing {
             let status_text = self
                 .install_status
                 .clone()
                 .unwrap_or_else(|| t("settings.replay.installing"));
+            let mut cancel =
+                CapsuleBtn::outline("replay-install-cancel", t("settings.common.cancel"));
+            cancel.size = Size::XSmall;
+            cancel.on_click = Some(Box::new(
+                cx.listener(|this, _, _, cx| this.cancel_install(cx)),
+            ));
             return shell
                 .child(
                     h_flex()
@@ -265,7 +260,7 @@ impl ReplayPanel {
                                 .child(
                                     Icon::new(IconName::LoaderCircle)
                                         .small()
-                                        .text_color(theme.primary),
+                                        .text_color(c.primary),
                                 )
                                 .child(
                                     div()
@@ -282,14 +277,7 @@ impl ReplayPanel {
                                         .truncate(),
                                 ),
                         )
-                        .child(
-                            Button::new("replay-install-cancel")
-                                .outline()
-                                .xsmall()
-                                .rounded(CAPSULE_RADIUS)
-                                .label(t("settings.common.cancel"))
-                                .on_click(cx.listener(|this, _, _, cx| this.cancel_install(cx))),
-                        ),
+                        .child(cancel),
                 )
                 .into_any_element();
         }
@@ -303,7 +291,7 @@ impl ReplayPanel {
                         .child(
                             Icon::new(IconName::LoaderCircle)
                                 .small()
-                                .text_color(muted_fg),
+                                .text_color(c.muted),
                         )
                         .child(muted(t("settings.replay.looking"), cx).text_xs()),
                 )
@@ -318,8 +306,14 @@ impl ReplayPanel {
                     Some(version) => format!("gpu-screen-recorder {version}").into(),
                     None => t("settings.replay.found"),
                 };
-                let codec_badges: Vec<SharedString> = codec_summary_badges(&info.codecs);
                 let folder = irori_services::replay::clips_root(settings);
+                let mut open_btn =
+                    CapsuleBtn::outline("replay-open-clips", t("settings.replay.open_folder"));
+                open_btn.size = Size::XSmall;
+                open_btn.icon = Some(IconName::FolderOpen);
+                open_btn.on_click = Some(Box::new(cx.listener(move |this, _, _, cx| {
+                    this.open_clips_folder(folder.clone(), cx);
+                })));
 
                 shell
                     .child(
@@ -346,12 +340,12 @@ impl ReplayPanel {
                                         div()
                                             .max_w_56()
                                             .overflow_hidden()
-                                            .child(neutral_pill_tag(source, cx)),
+                                            .child(Pill::neutral(source)),
                                     )
                                     .children(
-                                        codec_badges
+                                        codec_summary_badges(&info.codecs)
                                             .into_iter()
-                                            .map(|badge| neutral_pill_tag(badge, cx)),
+                                            .map(Pill::neutral),
                                     ),
                             )
                             .child(
@@ -360,29 +354,19 @@ impl ReplayPanel {
                                     .gap_1p5()
                                     .flex_shrink_0()
                                     .when(recording.is_some(), |r| {
-                                        r.child(
-                                            Button::new("replay-save-now")
-                                                .primary()
-                                                .xsmall()
-                                                .rounded(CAPSULE_RADIUS)
-                                                .icon(IconName::Clapperboard)
-                                                .label(t("settings.replay.save_now"))
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.save_clip_now(cx);
-                                                })),
-                                        )
+                                        let mut save = CapsuleBtn::primary(
+                                            "replay-save-now",
+                                            t("settings.replay.save_now"),
+                                        );
+                                        save.size = Size::XSmall;
+                                        save.icon = Some(IconName::Clapperboard);
+                                        save.on_click =
+                                            Some(Box::new(cx.listener(|this, _, _, cx| {
+                                                this.save_clip_now(cx);
+                                            })));
+                                        r.child(save)
                                     })
-                                    .child(
-                                        Button::new("replay-open-clips")
-                                            .outline()
-                                            .xsmall()
-                                            .rounded(CAPSULE_RADIUS)
-                                            .icon(IconName::FolderOpen)
-                                            .label(t("settings.replay.open_folder"))
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.open_clips_folder(folder.clone(), cx);
-                                            })),
-                                    )
+                                    .child(open_btn)
                                     .child(refresh_btn),
                             ),
                     )
@@ -391,7 +375,6 @@ impl ReplayPanel {
 
             Some(None) => {
                 let can_install = self.can_install_flatpak == Some(true);
-                let install_error = self.install_error.clone();
                 let desc = if can_install {
                     t("settings.replay.install_user_desc")
                 } else {
@@ -432,26 +415,22 @@ impl ReplayPanel {
                                                         SharedString::new_static(
                                                             "gpu-screen-recorder",
                                                         ),
-                                                        Some((
-                                                            "replay-install-tip".into(),
-                                                            desc.clone(),
-                                                        )),
-                                                        muted_fg,
+                                                        Some(("replay-install-tip".into(), desc)),
+                                                        c.muted,
                                                     ))
                                                     .when(can_install, |r| {
-                                                        r.child(neutral_pill_tag(
-                                                            t("settings.replay.flatpak_user_badge"),
-                                                            cx,
-                                                        ))
+                                                        r.child(Pill::neutral(t(
+                                                            "settings.replay.flatpak_user_badge",
+                                                        )))
                                                     }),
                                             )
-                                            .when_some(install_error, |col, err| {
+                                            .when_some(self.install_error.clone(), |col, err| {
                                                 col.child(
                                                     h_flex()
                                                         .gap_1()
                                                         .items_center()
                                                         .text_xs()
-                                                        .text_color(danger)
+                                                        .text_color(c.danger_fg)
                                                         .child(
                                                             Icon::new(IconName::CircleAlert)
                                                                 .xsmall(),
@@ -467,29 +446,29 @@ impl ReplayPanel {
                                     .gap_1p5()
                                     .flex_shrink_0()
                                     .when(can_install, |actions| {
-                                        actions.child(
-                                            Button::new("replay-install")
-                                                .debug_selector(|| "replay-install".into())
-                                                .primary()
-                                                .small()
-                                                .rounded(CAPSULE_RADIUS)
-                                                .icon(IconName::Download)
-                                                .label(t("settings.common.install"))
-                                                .on_click(cx.listener(|this, _, window, cx| {
-                                                    this.install_recorder(window, cx);
-                                                })),
-                                        )
+                                        let mut btn = CapsuleBtn::primary(
+                                            "replay-install",
+                                            t("settings.common.install"),
+                                        );
+                                        btn.debug_id =
+                                            Some(SharedString::new_static("replay-install"));
+                                        btn.icon = Some(IconName::Download);
+                                        btn.on_click =
+                                            Some(Box::new(cx.listener(|this, _, w, cx| {
+                                                this.install_recorder(w, cx);
+                                            })));
+                                        actions.child(btn)
                                     })
                                     .when(!can_install || self.install_error.is_some(), |actions| {
-                                        actions.child(
-                                            Button::new("replay-flathub")
-                                                .outline()
-                                                .xsmall()
-                                                .rounded(CAPSULE_RADIUS)
-                                                .icon(IconName::ExternalLink)
-                                                .label(t("settings.replay.open_flathub"))
-                                                .on_click(|_, _, cx| cx.open_url(FLATHUB_URL)),
-                                        )
+                                        let mut btn = CapsuleBtn::outline(
+                                            "replay-flathub",
+                                            t("settings.replay.open_flathub"),
+                                        );
+                                        btn.size = Size::XSmall;
+                                        btn.icon = Some(IconName::ExternalLink);
+                                        btn.on_click =
+                                            Some(Box::new(|_, _, cx| cx.open_url(FLATHUB_URL)));
+                                        actions.child(btn)
                                     })
                                     .child(refresh_btn),
                             ),
@@ -501,18 +480,17 @@ impl ReplayPanel {
 }
 
 fn codec_summary_badges(codecs: &[String]) -> Vec<SharedString> {
-    let mut out = Vec::new();
-    if codecs.iter().any(|c| c == "h264") {
-        out.push("H.264".into());
-    }
-    if codecs.iter().any(|c| c == "hevc") {
-        out.push("HEVC".into());
-    }
-    if codecs.iter().any(|c| c == "av1") {
-        out.push("AV1".into());
-    }
-    if codecs.iter().any(|c| c == "hevc_hdr" || c == "av1_hdr") {
-        out.push("HDR".into());
-    }
-    out
+    [
+        (codecs.iter().any(|c| c == "h264"), "H.264"),
+        (codecs.iter().any(|c| c == "hevc"), "HEVC"),
+        (codecs.iter().any(|c| c == "av1"), "AV1"),
+        (
+            codecs.iter().any(|c| c == "hevc_hdr" || c == "av1_hdr"),
+            "HDR",
+        ),
+    ]
+    .into_iter()
+    .filter(|&(ok, _)| ok)
+    .map(|(_, label)| SharedString::new_static(label))
+    .collect()
 }

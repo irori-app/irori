@@ -2,19 +2,15 @@
 //! one-click Copy, Show file, Upload and Report on GitHub actions.
 
 use std::path::PathBuf;
-use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::{ScrollableElement as _, ScrollbarAxis};
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, App, AppContext as _, ClipboardItem, Context, InteractiveElement as _, IntoElement,
@@ -25,15 +21,17 @@ use irori_core::crash::{CrashSummary, current_home_dir, parse_summary, redact_ho
 use irori_extras::logs::UploadedLog;
 use irori_runtime::sysinfo;
 use irori_services::app_update::InstallKind;
+use irori_ui::components::{
+    CapsuleBtn, CapsuleBtnVariant, HeroStatusCard, Pill, PillTone, switch_row,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::visible_size;
-use irori_ui::surface::hairline_color;
+use irori_ui::theme::UiColors;
 
 use crate::feedback::{self, ReportFacts};
-use crate::widgets::{CAPSULE_RADIUS, panel};
+use crate::launch_programs::CapsuleBtnExt as _;
+use crate::widgets::{CAPSULE_RADIUS, ConfirmDialogSpec, open_confirm_dialog, panel};
 
-/// Format a Unix-seconds timestamp using Irori's localized date format plus
-/// local wall-clock time (`HH:MM`).
 pub(crate) fn format_crash_timestamp(ts: u64) -> Option<String> {
     if ts == 0 {
         return None;
@@ -47,8 +45,6 @@ pub(crate) fn format_crash_timestamp(ts: u64) -> Option<String> {
     })
 }
 
-/// Unique upload title per crash report file so separate crash uploads stay
-/// distinct in upload history.
 pub(crate) fn crash_upload_name(path: &std::path::Path) -> String {
     match path
         .file_stem()
@@ -60,8 +56,6 @@ pub(crate) fn crash_upload_name(path: &std::path::Path) -> String {
     }
 }
 
-/// Translation key for the crash upload confirmation dialog reflecting whether
-/// home-directory redaction is active.
 pub(crate) fn upload_description_key(redact_home: bool) -> &'static str {
     if redact_home {
         "settings.crash.upload_description_redacted"
@@ -75,11 +69,11 @@ fn timestamp_from_path(path: &std::path::Path) -> u64 {
         return 0;
     };
     let rest = name.strip_prefix(irori_core::crash::PREFIX).unwrap_or(name);
-    let num = rest
-        .strip_suffix(irori_core::crash::REPORTED)
+    rest.strip_suffix(irori_core::crash::REPORTED)
         .or_else(|| rest.strip_suffix(".txt"))
-        .unwrap_or(rest);
-    num.parse().unwrap_or(0)
+        .unwrap_or(rest)
+        .parse()
+        .unwrap_or(0)
 }
 
 /// Open the crash report sheet for `path`.
@@ -104,19 +98,42 @@ enum LoadState {
     Loaded,
 }
 
+#[derive(Default)]
+struct CrashBuffer {
+    text: String,
+    summary: CrashSummary,
+    lines: Arc<Vec<SharedString>>,
+    longest: Option<usize>,
+}
+
+impl CrashBuffer {
+    fn from_text(text: String) -> Self {
+        let summary = parse_summary(&text);
+        let lines: Vec<SharedString> = text
+            .lines()
+            .map(|l| SharedString::from(l.to_string()))
+            .collect();
+        let longest = lines
+            .iter()
+            .enumerate()
+            .max_by_key(|(_, l)| l.len())
+            .map(|(i, _)| i);
+        Self {
+            text,
+            summary,
+            lines: Arc::new(lines),
+            longest,
+        }
+    }
+}
+
 pub struct CrashReportSheet {
     path: PathBuf,
     timestamp: u64,
     state: LoadState,
-    raw_text: String,
-    redacted_text: String,
-    raw_lines: Rc<Vec<SharedString>>,
-    redacted_lines: Rc<Vec<SharedString>>,
-    raw_longest: Option<usize>,
-    redacted_longest: Option<usize>,
+    raw: CrashBuffer,
+    redacted: CrashBuffer,
     scroll: UniformListScrollHandle,
-    raw_summary: CrashSummary,
-    redacted_summary: CrashSummary,
     redact_home: bool,
     copied: bool,
     reporting: bool,
@@ -131,15 +148,9 @@ impl CrashReportSheet {
             path,
             timestamp,
             state: LoadState::Loading,
-            raw_text: String::new(),
-            redacted_text: String::new(),
-            raw_lines: Rc::new(Vec::new()),
-            redacted_lines: Rc::new(Vec::new()),
-            raw_longest: None,
-            redacted_longest: None,
+            raw: CrashBuffer::default(),
+            redacted: CrashBuffer::default(),
             scroll: UniformListScrollHandle::new(),
-            raw_summary: CrashSummary::default(),
-            redacted_summary: CrashSummary::default(),
             redact_home: true,
             copied: false,
             reporting: false,
@@ -151,100 +162,45 @@ impl CrashReportSheet {
     }
 
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let path = self.path.clone();
-        let home = current_home_dir();
+        let (path, home) = (self.path.clone(), current_home_dir());
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move {
                     let raw = std::fs::read_to_string(&path)?;
                     let redacted = redact_home_paths(&raw, home.as_deref());
-                    let raw_summary = parse_summary(&raw);
-                    let redacted_summary = parse_summary(&redacted);
-                    let raw_lines: Vec<SharedString> = raw
-                        .lines()
-                        .map(|l| SharedString::from(l.to_string()))
-                        .collect();
-                    let redacted_lines: Vec<SharedString> = redacted
-                        .lines()
-                        .map(|l| SharedString::from(l.to_string()))
-                        .collect();
-                    let raw_longest = raw_lines
-                        .iter()
-                        .enumerate()
-                        .max_by_key(|(_, l)| l.len())
-                        .map(|(i, _)| i);
-                    let redacted_longest = redacted_lines
-                        .iter()
-                        .enumerate()
-                        .max_by_key(|(_, l)| l.len())
-                        .map(|(i, _)| i);
                     Ok::<_, std::io::Error>((
-                        raw,
-                        redacted,
-                        raw_summary,
-                        redacted_summary,
-                        raw_lines,
-                        redacted_lines,
-                        raw_longest,
-                        redacted_longest,
+                        CrashBuffer::from_text(raw),
+                        CrashBuffer::from_text(redacted),
                     ))
                 })
                 .await;
-            this.update(cx, |this, cx| {
+            let _ = this.update(cx, |this, cx| {
                 match result {
-                    Ok((
-                        raw,
-                        redacted,
-                        raw_summary,
-                        redacted_summary,
-                        raw_lines,
-                        redacted_lines,
-                        raw_longest,
-                        redacted_longest,
-                    )) => {
-                        this.raw_summary = raw_summary;
-                        this.redacted_summary = redacted_summary;
-                        this.raw_lines = Rc::new(raw_lines);
-                        this.redacted_lines = Rc::new(redacted_lines);
-                        this.raw_longest = raw_longest;
-                        this.redacted_longest = redacted_longest;
-                        this.raw_text = raw;
-                        this.redacted_text = redacted;
-                        this.state = LoadState::Loaded;
+                    Ok((raw, redacted)) => {
+                        (this.raw, this.redacted, this.state) = (raw, redacted, LoadState::Loaded);
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                         this.state = LoadState::Missing;
                     }
-                    Err(e) => {
-                        this.state = LoadState::Failed(format!("{e}").into());
-                    }
+                    Err(e) => this.state = LoadState::Failed(format!("{e}").into()),
                 }
                 cx.notify();
-            })
-            .ok();
+            });
         })
         .detach();
     }
 
-    fn active_text(&self) -> &str {
+    fn active(&self) -> &CrashBuffer {
         if self.redact_home {
-            &self.redacted_text
+            &self.redacted
         } else {
-            &self.raw_text
-        }
-    }
-
-    fn active_summary(&self) -> &CrashSummary {
-        if self.redact_home {
-            &self.redacted_summary
-        } else {
-            &self.raw_summary
+            &self.raw
         }
     }
 
     fn copy_report(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.active_text().to_string();
+        let text = self.active().text.clone();
         if text.is_empty() {
             return;
         }
@@ -253,11 +209,10 @@ impl CrashReportSheet {
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(2)).await;
-            this.update(cx, |this, cx| {
+            let _ = this.update(cx, |this, cx| {
                 this.copied = false;
                 cx.notify();
-            })
-            .ok();
+            });
         })
         .detach();
     }
@@ -266,7 +221,7 @@ impl CrashReportSheet {
         if self.reporting {
             return;
         }
-        let text = self.active_text().to_string();
+        let text = self.active().text.clone();
         if !text.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
             window.push_notification(
@@ -276,7 +231,7 @@ impl CrashReportSheet {
         }
         self.reporting = true;
         cx.notify();
-        let summary = self.active_summary().clone();
+        let summary = self.active().summary.clone();
         let task = irori_ui::run(cx, async move {
             let info = sysinfo::get(false).await;
             let install = irori_core::task::spawn_blocking(InstallKind::detect)
@@ -289,7 +244,7 @@ impl CrashReportSheet {
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            this.update_in(cx, |this, window, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.reporting = false;
                 match result {
                     Ok(url) => cx.open_url(&url),
@@ -300,39 +255,33 @@ impl CrashReportSheet {
                     ),
                 }
                 cx.notify();
-            })
-            .ok();
+            });
         })
         .detach();
     }
 
     fn confirm_upload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let weak = cx.entity().downgrade();
-        let description = t(upload_description_key(self.redact_home));
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let weak = weak.clone();
-            alert
-                .title(t("settings.crash.upload_title"))
-                .description(description.clone())
-                .show_cancel(true)
-                .cancel_text(t("settings.common.cancel"))
-                .ok_text(t("settings.logs.upload.confirm"))
-                .on_ok(move |_, window, cx| {
-                    let weak = weak.clone();
-                    window.defer(cx, move |window, cx| {
-                        let _ = weak.update(cx, |this, cx| this.upload(window, cx));
-                    });
-                    true
-                })
-        });
+        open_confirm_dialog(
+            ConfirmDialogSpec {
+                id_prefix: "crash-upload",
+                icon: IconName::Upload,
+                title: t("settings.crash.upload_title"),
+                description: t(upload_description_key(self.redact_home)),
+                confirm_label: t("settings.logs.upload.confirm"),
+                danger: false,
+            },
+            move |w, cx| {
+                let _ = weak.update(cx, |this, cx| this.upload(w, cx));
+            },
+            window,
+            cx,
+        );
     }
 
     fn upload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.uploading {
-            return;
-        }
-        let content = self.active_text().to_string();
-        if content.is_empty() {
+        let content = self.active().text.clone();
+        if self.uploading || content.is_empty() {
             return;
         }
         let upload_name = crash_upload_name(&self.path);
@@ -343,7 +292,7 @@ impl CrashReportSheet {
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            this.update_in(cx, |this, window, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.uploading = false;
                 match result {
                     Ok(log) => {
@@ -365,22 +314,17 @@ impl CrashReportSheet {
                     ),
                 }
                 cx.notify();
-            })
-            .ok();
+            });
         })
         .detach();
     }
 
-    fn render_summary(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let theme = cx.theme();
-        let (muted_fg, bg, border, radius, mono) = (
-            theme.muted_foreground,
-            theme.secondary,
-            hairline_color(cx),
-            theme.radius_lg,
-            theme.mono_font_family.clone(),
+    fn render_summary(&self, cx: &mut Context<Self>) -> HeroStatusCard {
+        let (c, mono, summary) = (
+            UiColors::of(cx),
+            cx.theme().mono_font_family.clone(),
+            &self.active().summary,
         );
-        let summary = self.active_summary();
         let when = format_crash_timestamp(self.timestamp).unwrap_or_else(|| {
             self.path
                 .file_name()
@@ -395,78 +339,48 @@ impl CrashReportSheet {
         let message = summary.message.as_deref().unwrap_or("-");
         let location = summary.location.as_deref().unwrap_or("-");
 
-        v_flex()
-            .w_full()
-            .gap_2()
-            .p_3()
-            .rounded(radius)
-            .bg(bg)
-            .border_1()
-            .border_color(border)
-            .child(
-                h_flex()
-                    .w_full()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted_fg)
-                            .child(t_args("settings.crash.saved_at", &[("when", &when)])),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted_fg)
-                            .child(format!("v{version}")),
-                    ),
-            )
-            .child(div().text_sm().font_medium().child(message.to_string()))
-            .child(
+        HeroStatusCard {
+            tone: PillTone::Danger,
+            badge: Some(Pill::neutral(format!("v{version}").into()).into_any_element()),
+            subtitle: Some(t_args("settings.crash.saved_at", &[("when", &when)])),
+            footer: Some(
                 div()
+                    .px_4()
+                    .py_2()
                     .text_xs()
                     .font_family(mono)
-                    .text_color(muted_fg)
-                    .child(t_args("settings.crash.location", &[("location", location)])),
-            )
+                    .text_color(c.muted)
+                    .child(t_args("settings.crash.location", &[("location", location)]))
+                    .into_any_element(),
+            ),
+            ..HeroStatusCard::new(IconName::Bug, message.to_string().into())
+        }
     }
 
     fn render_actions(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let loaded = matches!(self.state, LoadState::Loaded);
-        let entity = cx.entity();
-        let path = self.path.clone();
+        let (entity, path) = (cx.entity(), self.path.clone());
+        let (copy_icon, copy_key) = if self.copied {
+            (IconName::Check, "settings.common.copied")
+        } else {
+            (IconName::Copy, "settings.crash.copy")
+        };
         h_flex()
             .gap_2()
             .flex_wrap()
             .items_center()
             .child(
-                Button::new("crash-report-github")
-                    .primary()
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::Bug)
-                    .label(t("settings.crash.report_github"))
-                    .loading(self.reporting)
-                    .disabled(self.reporting || !loaded)
-                    .on_click(cx.listener(|this, _, window, cx| this.report_on_github(window, cx))),
+                CapsuleBtn::primary("crash-report-github", t("settings.crash.report_github"))
+                    .btn_icon(IconName::Bug)
+                    .busy(self.reporting)
+                    .off(!loaded)
+                    .on_press(cx.listener(|this, _, w, cx| this.report_on_github(w, cx))),
             )
             .child(
-                Button::new("crash-copy")
-                    .outline()
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(if self.copied {
-                        IconName::Check
-                    } else {
-                        IconName::Copy
-                    })
-                    .label(if self.copied {
-                        t("settings.common.copied")
-                    } else {
-                        t("settings.crash.copy")
-                    })
-                    .disabled(!loaded)
-                    .on_click(cx.listener(|this, _, window, cx| this.copy_report(window, cx))),
+                CapsuleBtn::outline("crash-copy", t(copy_key))
+                    .btn_icon(copy_icon)
+                    .off(!loaded)
+                    .on_press(cx.listener(|this, _, w, cx| this.copy_report(w, cx))),
             )
             .child(
                 Button::new("crash-more")
@@ -477,19 +391,16 @@ impl CrashReportSheet {
                     .accessibility_label(t("settings.logs.more_actions"))
                     .tooltip(t("settings.logs.more_actions"))
                     .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
-                        let (uploading, loaded) = {
-                            let sheet = entity.read(cx);
-                            (sheet.uploading, matches!(sheet.state, LoadState::Loaded))
-                        };
-                        let ent_upload = entity.clone();
-                        let reveal_path = path.clone();
+                        let sheet = entity.read(cx);
+                        let (uploading, loaded) =
+                            (sheet.uploading, matches!(sheet.state, LoadState::Loaded));
+                        let (ent_upload, reveal_path) = (entity.clone(), path.clone());
                         menu.item(
                             PopupMenuItem::new(t("settings.logs.upload.action"))
                                 .icon(IconName::Upload)
                                 .disabled(uploading || !loaded)
-                                .on_click(move |_, window, cx| {
-                                    ent_upload
-                                        .update(cx, |this, cx| this.confirm_upload(window, cx));
+                                .on_click(move |_, w, cx| {
+                                    ent_upload.update(cx, |this, cx| this.confirm_upload(w, cx));
                                 }),
                         )
                         .item(
@@ -507,8 +418,8 @@ impl CrashReportSheet {
                         .item(
                             PopupMenuItem::new(t("settings.crash.open_logs"))
                                 .icon(IconName::ScrollText)
-                                .on_click(|_, window, cx| {
-                                    window.close_sheet(cx);
+                                .on_click(|_, w, cx| {
+                                    w.close_sheet(cx);
                                     irori_ui::navigate(
                                         irori_ui::Route::Settings("logs".into()),
                                         cx,
@@ -522,47 +433,31 @@ impl CrashReportSheet {
 
 impl Render for CrashReportSheet {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (muted_fg, border, radius, mono) = (
-            theme.muted_foreground,
-            hairline_color(cx),
-            theme.radius_lg,
-            theme.mono_font_family.clone(),
-        );
+        let (c, mono) = (UiColors::of(cx), cx.theme().mono_font_family.clone());
+        let placeholder = |msg: SharedString| {
+            div()
+                .p_4()
+                .text_sm()
+                .text_color(c.muted)
+                .child(msg)
+                .into_any_element()
+        };
         let body = match &self.state {
-            LoadState::Loading => div()
-                .p_4()
-                .text_sm()
-                .text_color(muted_fg)
-                .child(t("settings.common.loading"))
-                .into_any_element(),
-            LoadState::Missing => div()
-                .p_4()
-                .text_sm()
-                .text_color(muted_fg)
-                .child(t_args(
-                    "settings.logs.missing",
-                    &[("path", &self.path.display().to_string())],
-                ))
-                .into_any_element(),
-            LoadState::Failed(err) => div()
-                .p_4()
-                .text_sm()
-                .text_color(muted_fg)
-                .child(t_args("settings.logs.read_failed", &[("error", err)]))
-                .into_any_element(),
+            LoadState::Loading => placeholder(t("settings.common.loading")),
+            LoadState::Missing => placeholder(t_args(
+                "settings.logs.missing",
+                &[("path", &self.path.display().to_string())],
+            )),
+            LoadState::Failed(err) => {
+                placeholder(t_args("settings.logs.read_failed", &[("error", err)]))
+            }
             LoadState::Loaded => {
-                let (lines, longest) = if self.redact_home {
-                    (self.redacted_lines.clone(), self.redacted_longest)
-                } else {
-                    (self.raw_lines.clone(), self.raw_longest)
-                };
-                let count = lines.len();
-                let mut list = uniform_list("crash-report-lines", count, move |range, _, _| {
+                let buf = self.active();
+                let (lines, longest) = (buf.lines.clone(), buf.longest);
+                uniform_list("crash-report-lines", lines.len(), move |range, _, _| {
                     let mono = mono.clone();
                     range
                         .map(|ix| {
-                            let line = lines.get(ix).cloned().unwrap_or_default();
                             div()
                                 .h(rems(1.25))
                                 .px_3()
@@ -571,18 +466,16 @@ impl Render for CrashReportSheet {
                                 .text_xs()
                                 .font_family(mono.clone())
                                 .whitespace_nowrap()
-                                .child(line)
+                                .child(lines.get(ix).cloned().unwrap_or_default())
                                 .into_any_element()
                         })
                         .collect()
                 })
                 .track_scroll(&self.scroll)
                 .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
-                .size_full();
-                if let Some(ix) = longest {
-                    list = list.with_width_from_item(Some(ix));
-                }
-                list.into_any_element()
+                .with_width_from_item(longest)
+                .size_full()
+                .into_any_element()
             }
         };
 
@@ -594,7 +487,7 @@ impl Render for CrashReportSheet {
             .child(
                 div()
                     .text_xs()
-                    .text_color(muted_fg)
+                    .text_color(c.muted)
                     .child(t("settings.crash.privacy_note")),
             )
             .child(self.render_actions(cx))
@@ -615,56 +508,40 @@ impl Render for CrashReportSheet {
                                     .child(url.clone()),
                             )
                             .child(
-                                Button::new("crash-upload-copy")
-                                    .ghost()
-                                    .xsmall()
-                                    .rounded(CAPSULE_RADIUS)
-                                    .icon(IconName::Copy)
-                                    .accessibility_label(t("settings.logs.upload.copy_link"))
-                                    .tooltip(t("settings.logs.upload.copy_link"))
-                                    .on_click(move |_, _, cx| {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            url.clone(),
-                                        ))
-                                    }),
+                                CapsuleBtn::new(
+                                    "crash-upload-copy".into(),
+                                    CapsuleBtnVariant::Ghost,
+                                )
+                                .xs()
+                                .btn_icon(IconName::Copy)
+                                .tip_a11y(t("settings.logs.upload.copy_link"))
+                                .on_press(move |_, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(url.clone()))
+                                }),
                             ),
                     ),
                 )
             })
-            .child(
-                h_flex()
-                    .w_full()
-                    .justify_between()
-                    .items_center()
-                    .gap_2()
-                    .flex_wrap()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_xs()
-                            .text_color(muted_fg)
-                            .child(t("settings.crash.redact_home")),
-                    )
-                    .child(
-                        Switch::new("crash-redact-home")
-                            .checked(self.redact_home)
-                            .accessibility_label(t("settings.crash.redact_home"))
-                            .on_change(cx.listener(|this, v: &bool, _, cx| {
-                                this.redact_home = *v;
-                                cx.notify();
-                            })),
-                    ),
-            )
+            .child(switch_row(
+                "crash-redact-home",
+                t("settings.crash.redact_home"),
+                None,
+                self.redact_home,
+                false,
+                Box::new(cx.listener(|this, v: &bool, _, cx| {
+                    this.redact_home = *v;
+                    cx.notify();
+                })),
+            ))
             .child(
                 div()
                     .id("crash-report-body")
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .rounded(radius)
+                    .rounded(cx.theme().radius_lg)
                     .border_1()
-                    .border_color(border)
+                    .border_color(c.hairline)
                     .overflow_hidden()
                     .child(body)
                     .when(matches!(self.state, LoadState::Loaded), |d| {

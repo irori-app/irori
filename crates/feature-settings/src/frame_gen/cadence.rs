@@ -2,21 +2,20 @@
 //! `Generated`, and `Adaptive` bars; 0% idle CPU) for [`FrameGenPanel`].
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Size, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _, div,
-    rems,
+    AnyElement, App, Context, Hsla, IntoElement as _, ParentElement as _, SharedString,
+    Styled as _, div, rems,
 };
 use irori_core::{AfmfSettings, LsfgSettings};
+use irori_ui::UiColors;
+use irori_ui::components::{CapsuleBtn, HeroStatusCard, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::hairline_strong;
 
-use crate::widgets::{CAPSULE_RADIUS, group_panel, neutral_pill_tag, semantic_pill_tag};
+use crate::widgets::group_panel;
 
-use super::hero::method_display_name;
-use super::logos::{afmf_logo, logo_img_sized, lsfg_logo, mako_logo, nvidia_logo};
+use super::hero::{method_display_name, method_logo};
 use super::{FrameGenPanel, Method};
 
 impl FrameGenPanel {
@@ -28,83 +27,34 @@ impl FrameGenPanel {
         smooth_queue: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let (primary, fg, muted_fg, secondary) = (
-            theme.primary,
-            theme.foreground,
-            theme.muted_foreground,
-            theme.secondary,
-        );
-
         if method == Method::Off {
-            let subtitle: SharedString = self
-                .ready_engines_summary()
-                .unwrap_or_else(|| t("settings.framegen.status.none_ready"));
-            return group_panel(cx)
-                .child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .gap_3()
-                        .px_4()
-                        .py_3p5()
-                        .child(
-                            div()
-                                .size(rems(2.5))
-                                .flex_shrink_0()
-                                .rounded_full()
-                                .bg(secondary)
-                                .border_1()
-                                .border_color(hairline_strong(cx))
-                                .text_color(muted_fg)
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(Icon::new(IconName::Power).small()),
-                        )
-                        .child(
-                            v_flex()
-                                .min_w_0()
-                                .flex_1()
-                                .gap_0p5()
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .font_semibold()
-                                        .child(t("settings.framegen.method.none")),
-                                )
-                                .child(div().text_xs().text_color(muted_fg).child(subtitle)),
-                        ),
-                )
-                .into_any_element();
+            let mut card = HeroStatusCard::new(IconName::Power, t("settings.framegen.method.none"));
+            card.tone = PillTone::Neutral;
+            card.subtitle = Some(
+                self.ready_engines_summary()
+                    .unwrap_or_else(|| t("settings.framegen.status.none_ready")),
+            );
+            return card.into_any_element();
         }
 
-        let logo: AnyElement = match method {
-            Method::Off => div().into_any_element(),
-            Method::LsfgVk => logo_img_sized(lsfg_logo(), rems(2.5)).into_any_element(),
-            Method::Mako => logo_img_sized(mako_logo(), rems(2.5)).into_any_element(),
-            Method::Afmf => logo_img_sized(afmf_logo(), rems(2.5)).into_any_element(),
-            Method::SmoothMotion => logo_img_sized(nvidia_logo(), rems(2.5)).into_any_element(),
-        };
-
+        let c = UiColors::of(cx);
+        let logo = method_logo(method, rems(2.5)).unwrap_or_else(|| div().into_any_element());
         let ready = self.method_ready(method).unwrap_or(true);
         let summary_pill = Self::active_summary(method, lsfg, afmf, smooth_queue).map(|text| {
             if ready {
-                semantic_pill_tag(text, primary, cx).into_any_element()
+                Pill::tonal(text, PillTone::Primary)
             } else {
-                neutral_pill_tag(text, cx).into_any_element()
+                Pill::neutral(text)
             }
         });
         let reset_btn = Self::method_is_modified(method, lsfg, afmf, smooth_queue).then(|| {
-            Button::new("fg-reset-method")
-                .ghost()
-                .xsmall()
-                .rounded(CAPSULE_RADIUS)
-                .icon(IconName::RotateCcw)
-                .label(t("settings.framegen.reset"))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.reset_current_method(method, cx);
-                }))
+            let mut btn = CapsuleBtn::ghost("fg-reset-method", t("settings.framegen.reset"));
+            btn.size = Size::XSmall;
+            btn.icon = Some(IconName::RotateCcw);
+            btn.on_click = Some(Box::new(cx.listener(move |this, _, _, cx| {
+                this.reset_current_method(method, cx);
+            })));
+            btn
         });
 
         let (fixed_mult, adaptive_max) = match method {
@@ -116,34 +66,30 @@ impl FrameGenPanel {
             Method::Mako => (lsfg.multiplier.clamp(2, 5) as usize, 0),
             Method::Afmf | Method::SmoothMotion => (2, 0),
         };
-        let show_adaptive = adaptive_max > 0;
-        let real_color = fg.opacity(0.88);
 
         let legend = h_flex()
             .flex_wrap()
             .items_center()
             .gap_3()
             .text_xs()
-            .text_color(muted_fg)
+            .text_color(c.muted)
             .child(Self::legend_item(
-                real_color,
+                c.fg.opacity(0.88),
                 false,
                 t("settings.framegen.cadence.real"),
             ))
             .child(Self::legend_item(
-                primary.opacity(0.78),
+                c.primary.opacity(0.78),
                 false,
                 t("settings.framegen.cadence.generated"),
             ))
-            .when(show_adaptive, |row| {
+            .when(adaptive_max > 0, |row| {
                 row.child(Self::legend_item(
-                    primary.opacity(0.85),
+                    c.primary.opacity(0.85),
                     true,
                     t("settings.framegen.cadence.adaptive"),
                 ))
             });
-
-        let wireframe = Self::render_cadence_wireframe(fixed_mult, adaptive_max, cx);
 
         group_panel(cx)
             .child(
@@ -188,7 +134,7 @@ impl FrameGenPanel {
                             .flex_shrink_0()
                             .items_center()
                             .gap_3()
-                            .child(wireframe)
+                            .child(Self::render_cadence_wireframe(fixed_mult, adaptive_max, cx))
                             .children(reset_btn),
                     ),
             )
@@ -197,19 +143,18 @@ impl FrameGenPanel {
 
     fn ready_engines_summary(&self) -> Option<SharedString> {
         let g = self.graphics()?;
-        let mut ready: Vec<&str> = Vec::new();
-        if g.lsfg_blocker().is_none() {
-            ready.push("LSFG-VK");
-        }
-        if g.mako.is_some() {
-            ready.push("MAKO");
-        }
-        if self.has_amd_gpu() && g.afmf {
-            ready.push("AFMF");
-        }
-        if self.has_nvidia_gpu() && g.smooth_motion_blocker().is_none() {
-            ready.push("Smooth Motion");
-        }
+        let ready: Vec<&str> = [
+            (g.lsfg_blocker().is_none(), "LSFG-VK"),
+            (g.mako.is_some(), "MAKO"),
+            (self.has_amd_gpu() && g.afmf, "AFMF"),
+            (
+                self.has_nvidia_gpu() && g.smooth_motion_blocker().is_none(),
+                "Smooth Motion",
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(ok, name)| ok.then_some(name))
+        .collect();
         if ready.is_empty() {
             return None;
         }
@@ -220,57 +165,49 @@ impl FrameGenPanel {
         ))
     }
 
-    fn legend_item(color: gpui_kit::Hsla, outlined: bool, label: SharedString) -> AnyElement {
-        let swatch = if outlined {
-            div()
-                .w(rems(0.45))
-                .h(rems(0.7))
-                .rounded_sm()
-                .border_1()
-                .border_color(color)
+    fn cadence_bar(h: gpui_kit::Rems, color: Hsla, outlined: bool) -> gpui_kit::Div {
+        let base = div().w(rems(0.45)).h(h).rounded_sm();
+        if outlined {
+            base.border_1().border_color(color)
         } else {
-            div().w(rems(0.45)).h(rems(0.7)).rounded_sm().bg(color)
-        };
+            base.bg(color)
+        }
+    }
+
+    fn legend_item(color: Hsla, outlined: bool, label: SharedString) -> AnyElement {
         h_flex()
             .items_center()
             .gap_1p5()
-            .child(swatch)
+            .child(Self::cadence_bar(rems(0.7), color, outlined))
             .child(label)
             .into_any_element()
     }
 
     fn render_cadence_wireframe(fixed_mult: usize, adaptive_max: usize, cx: &App) -> AnyElement {
-        let theme = cx.theme();
-        let real_bg = theme.foreground.opacity(0.88);
-        let gen_bg = theme.primary.opacity(0.75);
-        let adapt_border = theme.primary.opacity(0.85);
+        let c = UiColors::of(cx);
+        let (real_bg, gen_bg, adapt_bd) = (
+            c.fg.opacity(0.88),
+            c.primary.opacity(0.75),
+            c.primary.opacity(0.85),
+        );
         let mut row = h_flex().items_end().h(rems(1.75)).gap(rems(0.18));
-
         for real_idx in 0..4 {
-            row = row.child(div().w(rems(0.45)).h(rems(1.75)).rounded_sm().bg(real_bg));
+            row = row.child(Self::cadence_bar(rems(1.75), real_bg, false));
             if real_idx == 3 {
                 break;
             }
             if adaptive_max > 0 {
-                let gen_slots = adaptive_max.saturating_sub(1);
-                for g in 0..gen_slots {
-                    if g == 0 {
-                        row = row.child(div().w(rems(0.45)).h(rems(1.25)).rounded_sm().bg(gen_bg));
+                for g in 0..adaptive_max.saturating_sub(1) {
+                    let (col, outlined) = if g == 0 {
+                        (gen_bg, false)
                     } else {
-                        row = row.child(
-                            div()
-                                .w(rems(0.45))
-                                .h(rems(1.25))
-                                .rounded_sm()
-                                .border_1()
-                                .border_color(adapt_border),
-                        );
-                    }
+                        (adapt_bd, true)
+                    };
+                    row = row.child(Self::cadence_bar(rems(1.25), col, outlined));
                 }
             } else {
-                let gen_slots = fixed_mult.saturating_sub(1).min(4);
-                for _ in 0..gen_slots {
-                    row = row.child(div().w(rems(0.45)).h(rems(1.25)).rounded_sm().bg(gen_bg));
+                for _ in 0..fixed_mult.saturating_sub(1).min(4) {
+                    row = row.child(Self::cadence_bar(rems(1.25), gen_bg, false));
                 }
             }
             row = row.child(div().w(rems(0.35)));

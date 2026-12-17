@@ -13,7 +13,7 @@ use irori_core::settings::ThemePreference;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::style::KeyboardFocusable as _;
-use irori_ui::theme::{Desktop, ThemeFamilyPreview, ThemeVariantPreview};
+use irori_ui::theme::{Desktop, ThemeFamilyPreview, ThemeVariantPreview, UiColors};
 
 use crate::widgets::{SegmentedOption, capsule_choice};
 
@@ -156,28 +156,15 @@ fn theme_wireframe(swatch: &ThemeVariantPreview) -> impl IntoElement {
                 .h_full()
                 .p_1p5()
                 .justify_between()
-                .child(
-                    h_flex()
-                        .gap_1()
-                        .child(
-                            div()
-                                .flex_1()
-                                .h(rems(0.95))
-                                .rounded_sm()
-                                .bg(swatch.secondary)
-                                .border_1()
-                                .border_color(swatch.border),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .h(rems(0.95))
-                                .rounded_sm()
-                                .bg(swatch.secondary)
-                                .border_1()
-                                .border_color(swatch.border),
-                        ),
-                )
+                .child(h_flex().gap_1().children((0..2).map(|_| {
+                    div()
+                        .flex_1()
+                        .h(rems(0.95))
+                        .rounded_sm()
+                        .bg(swatch.secondary)
+                        .border_1()
+                        .border_color(swatch.border)
+                })))
                 .child(
                     div()
                         .w(rems(2.2))
@@ -193,6 +180,16 @@ pub(crate) struct ThemeGallery {
     _subscriptions: Vec<Subscription>,
 }
 
+struct ThemeCardSpec<'a> {
+    id: ElementId,
+    debug_id: String,
+    title: SharedString,
+    subtitle: SharedString,
+    swatch: &'a ThemeVariantPreview,
+    selected: bool,
+    target_name: String,
+}
+
 impl ThemeGallery {
     pub(crate) fn new(cx: &mut Context<Self>) -> Self {
         let settings = models(cx).settings.clone();
@@ -201,25 +198,18 @@ impl ThemeGallery {
         }
     }
 
-    #[allow(clippy::too_many_arguments)] // Presentational card builder for family swatches.
-    fn render_card(
-        id: ElementId,
-        debug_id: String,
-        title: SharedString,
-        subtitle: SharedString,
-        swatch: &ThemeVariantPreview,
-        selected: bool,
-        target_name: String,
-        cx: &App,
-    ) -> impl IntoElement {
-        let theme = cx.theme();
-        let (bg, primary, muted, hover_border) = (
-            theme.background,
-            theme.primary,
-            theme.muted_foreground,
-            theme.foreground.opacity(0.35),
-        );
-        let hairline = irori_ui::surface::hairline_color(cx);
+    fn render_card(spec: ThemeCardSpec<'_>, cx: &App) -> impl IntoElement {
+        let c = UiColors::of(cx);
+        let hover_border = c.fg.opacity(0.35);
+        let ThemeCardSpec {
+            id,
+            debug_id,
+            title,
+            subtitle,
+            swatch,
+            selected,
+            target_name,
+        } = spec;
         v_flex()
             .id(id)
             .debug_selector(move || debug_id.clone())
@@ -227,16 +217,16 @@ impl ThemeGallery {
             .min_w_0()
             .p_2()
             .gap_1p5()
-            .rounded(theme.radius)
+            .rounded(cx.theme().radius)
             .border_1()
             .cursor_pointer()
             .keyboard_focusable(cx)
             .when(selected, |d| {
-                d.bg(primary.opacity(0.14)).border_color(primary)
+                d.bg(c.primary.opacity(0.14)).border_color(c.primary)
             })
             .when(!selected, |d| {
-                d.bg(bg)
-                    .border_color(hairline)
+                d.bg(c.bg)
+                    .border_color(c.hairline)
                     .hover(move |s| s.border_color(hover_border))
             })
             .child(theme_wireframe(swatch))
@@ -255,13 +245,13 @@ impl ThemeGallery {
                             .child(title),
                     )
                     .when(selected, |row| {
-                        row.child(div().size_2().flex_shrink_0().rounded_full().bg(primary))
+                        row.child(div().size_2().flex_shrink_0().rounded_full().bg(c.primary))
                     }),
             )
             .child(
                 div()
                     .text_xs()
-                    .text_color(muted)
+                    .text_color(c.muted)
                     .min_w_0()
                     .truncate()
                     .child(subtitle),
@@ -273,6 +263,7 @@ impl ThemeGallery {
 impl Render for ThemeGallery {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let prefs = ui_prefs(cx);
+        let c = UiColors::of(cx);
         let dark = cx.theme().mode.is_dark();
         let active_name = prefs.theme_name.trim().to_string();
         let default_swatch = irori_ui::theme::default_theme_swatch(dark, cx);
@@ -280,13 +271,15 @@ impl Render for ThemeGallery {
 
         let mut cards = Vec::with_capacity(families.len() + 1);
         cards.push(Self::render_card(
-            ElementId::Name("theme-family-default".into()),
-            "theme-family-default".into(),
-            default_family_title(cx),
-            t("settings.theme.default_subtitle"),
-            &default_swatch,
-            active_name.is_empty(),
-            String::new(),
+            ThemeCardSpec {
+                id: ElementId::Name("theme-family-default".into()),
+                debug_id: "theme-family-default".into(),
+                title: default_family_title(cx),
+                subtitle: t("settings.theme.default_subtitle"),
+                swatch: &default_swatch,
+                selected: active_name.is_empty(),
+                target_name: String::new(),
+            },
             cx,
         ));
 
@@ -311,23 +304,25 @@ impl Render for ThemeGallery {
             let Some(swatch) = card_swatch(fam, &active_name, dark) else {
                 continue;
             };
-            let slug = fam.name.to_ascii_lowercase().replace(' ', "-");
-            let id_str = format!("theme-family-{slug}");
+            let id_str = format!(
+                "theme-family-{}",
+                fam.name.to_ascii_lowercase().replace(' ', "-")
+            );
             cards.push(Self::render_card(
-                ElementId::Name(id_str.clone().into()),
-                id_str,
-                fam.name.clone(),
-                family_subtitle(fam),
-                swatch,
-                selected,
-                swatch.name.to_string(),
+                ThemeCardSpec {
+                    id: ElementId::Name(id_str.clone().into()),
+                    debug_id: id_str,
+                    title: fam.name.clone(),
+                    subtitle: family_subtitle(fam),
+                    swatch,
+                    selected,
+                    target_name: swatch.name.to_string(),
+                },
                 cx,
             ));
         }
 
         let cols = gallery_columns(viewport_rem(window));
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let muted = cx.theme().muted_foreground;
 
         v_flex()
             .w_full()
@@ -344,8 +339,10 @@ impl Render for ThemeGallery {
                 let options = active_family_variants.into_iter().map(|v| {
                     let is_active = v.name.as_ref() == active_name.as_str();
                     let target = v.name.to_string();
-                    let slug = v.short_label.to_ascii_lowercase().replace(' ', "-");
-                    let seg_id = format!("theme-variant-{slug}");
+                    let seg_id = format!(
+                        "theme-variant-{}",
+                        v.short_label.to_ascii_lowercase().replace(' ', "-")
+                    );
                     SegmentedOption {
                         id: ElementId::Name(seg_id.clone().into()),
                         debug_id: seg_id,
@@ -362,7 +359,7 @@ impl Render for ThemeGallery {
                         .w_full()
                         .pt_2()
                         .border_t_1()
-                        .border_color(hairline)
+                        .border_color(c.hairline)
                         .flex_wrap()
                         .items_center()
                         .justify_between()
@@ -370,7 +367,7 @@ impl Render for ThemeGallery {
                         .child(
                             div()
                                 .text_xs()
-                                .text_color(muted)
+                                .text_color(c.muted)
                                 .child(t("settings.theme.family_variant")),
                         )
                         .child(capsule_choice(options, false, cx)),

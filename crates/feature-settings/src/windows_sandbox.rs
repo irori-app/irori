@@ -9,8 +9,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::{
     Context, IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window, px,
@@ -18,7 +17,7 @@ use gpui_kit::{
 use irori_core::FirewallMode;
 use irori_services::WindowsSandboxStatus;
 use irori_ui::i18n::t;
-use irori_ui::surface::hairline_color;
+use irori_ui::theme::UiColors;
 use irori_ui::{Route, backend, models, navigate};
 
 use crate::widgets::{
@@ -113,33 +112,47 @@ impl WindowsSandboxPanel {
         .detach();
     }
 
-    fn setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy != Busy::Idle {
+    fn run_sandbox_op(&mut self, op: Busy, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy != Busy::Idle || op == Busy::Idle {
             return;
         }
-        self.busy = Busy::SettingUp;
+        self.busy = op;
         cx.notify();
         let b = backend(cx);
-        let task = irori_ui::run(cx, async move { b.setup_windows_sandbox().await });
+        let setup = op == Busy::SettingUp;
+        let task = irori_ui::run(cx, async move {
+            if setup {
+                b.setup_windows_sandbox().await
+            } else {
+                b.remove_windows_sandbox().await
+            }
+        });
+        let (done_key, fail_key, ok_status) = if setup {
+            (
+                "settings.windows_sandbox.setup_done",
+                "settings.windows_sandbox.setup_failed",
+                WindowsSandboxStatus::Ready,
+            )
+        } else {
+            (
+                "settings.windows_sandbox.remove_done",
+                "settings.windows_sandbox.remove_failed",
+                WindowsSandboxStatus::NotProvisioned,
+            )
+        };
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.busy = Busy::Idle;
                 match result {
                     Ok(()) => {
-                        this.status = Some(WindowsSandboxStatus::Ready);
-                        window.push_notification(
-                            Notification::success(t("settings.windows_sandbox.setup_done")),
-                            cx,
-                        );
+                        this.status = Some(ok_status);
+                        window.push_notification(Notification::success(t(done_key)), cx);
                     }
-                    Err(e) => {
-                        window.push_notification(
-                            Notification::error(format!("{e:#}"))
-                                .title(t("settings.windows_sandbox.setup_failed")),
-                            cx,
-                        );
-                    }
+                    Err(e) => window.push_notification(
+                        Notification::error(format!("{e:#}")).title(t(fail_key)),
+                        cx,
+                    ),
                 }
                 this.refresh(window, cx);
                 cx.notify();
@@ -163,62 +176,31 @@ impl WindowsSandboxPanel {
                 .ok_text(t("settings.windows_sandbox.remove_action"))
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
-                    let _ = this.update(cx, |this, cx| this.remove(window, cx));
+                    let _ = this.update(cx, |this, cx| {
+                        this.run_sandbox_op(Busy::Removing, window, cx)
+                    });
                     true
                 })
         });
-    }
-
-    fn remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy != Busy::Idle {
-            return;
-        }
-        self.busy = Busy::Removing;
-        cx.notify();
-        let b = backend(cx);
-        let task = irori_ui::run(cx, async move { b.remove_windows_sandbox().await });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.busy = Busy::Idle;
-                match result {
-                    Ok(()) => {
-                        this.status = Some(WindowsSandboxStatus::NotProvisioned);
-                        window.push_notification(
-                            Notification::success(t("settings.windows_sandbox.remove_done")),
-                            cx,
-                        );
-                    }
-                    Err(e) => {
-                        window.push_notification(
-                            Notification::error(format!("{e:#}"))
-                                .title(t("settings.windows_sandbox.remove_failed")),
-                            cx,
-                        );
-                    }
-                }
-                this.refresh(window, cx);
-                cx.notify();
-            });
-        })
-        .detach();
     }
 }
 
 impl Render for WindowsSandboxPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.busy != Busy::Idle;
-        let theme = cx.theme();
-        let success = theme.success;
-        let warning = theme.warning;
-        let defaults_link = || {
-            Button::new("windows-sandbox-open-defaults")
-                .ghost()
-                .xsmall()
+        let c = UiColors::of(cx);
+        let setup_btn = |cx: &mut Context<Self>| {
+            Button::new("windows-sandbox-setup")
+                .primary()
+                .small()
                 .rounded(CAPSULE_RADIUS)
-                .icon(IconName::ArrowRight)
-                .label(t("settings.page.game_defaults"))
-                .on_click(|_, _, cx| navigate(Route::Settings("defaults/launch".into()), cx))
+                .icon(IconName::ShieldCheck)
+                .label(t("settings.windows_sandbox.setup_action"))
+                .loading(self.busy == Busy::SettingUp)
+                .disabled(busy)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.run_sandbox_op(Busy::SettingUp, window, cx);
+                }))
         };
 
         let status_row = match self.status {
@@ -226,55 +208,48 @@ impl Render for WindowsSandboxPanel {
                 .items_center()
                 .gap_2()
                 .child(muted(t("settings.windows_sandbox.checking"), cx)),
-            Some(WindowsSandboxStatus::Ready) => {
-                let mut row = h_flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .child(semantic_pill_tag(
-                        t("settings.windows_sandbox.ready"),
-                        success,
-                        cx,
-                    ));
-                if self.is_game {
-                    row = row.child(defaults_link());
+            Some(WindowsSandboxStatus::Ready) => h_flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(semantic_pill_tag(
+                    t("settings.windows_sandbox.ready"),
+                    c.success,
+                    cx,
+                ))
+                .child(if self.is_game {
+                    Button::new("windows-sandbox-open-defaults")
+                        .ghost()
+                        .xsmall()
+                        .rounded(CAPSULE_RADIUS)
+                        .icon(IconName::ArrowRight)
+                        .label(t("settings.page.game_defaults"))
+                        .on_click(|_, _, cx| {
+                            navigate(Route::Settings("defaults/launch".into()), cx)
+                        })
                 } else {
-                    row = row.child(
-                        Button::new("windows-sandbox-remove")
-                            .outline()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .icon(IconName::Trash)
-                            .label(t("settings.windows_sandbox.remove_action"))
-                            .loading(self.busy == Busy::Removing)
-                            .disabled(busy)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.confirm_remove(window, cx)),
-                            ),
-                    );
-                }
-                row
-            }
+                    Button::new("windows-sandbox-remove")
+                        .outline()
+                        .small()
+                        .rounded(CAPSULE_RADIUS)
+                        .icon(IconName::Trash)
+                        .label(t("settings.windows_sandbox.remove_action"))
+                        .loading(self.busy == Busy::Removing)
+                        .disabled(busy)
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.confirm_remove(window, cx)),
+                        )
+                }),
             Some(WindowsSandboxStatus::CredentialsMissing) => h_flex()
                 .flex_wrap()
                 .items_center()
                 .gap_2()
                 .child(semantic_pill_tag(
                     t("settings.windows_sandbox.credentials_missing"),
-                    warning,
+                    c.warning,
                     cx,
                 ))
-                .child(
-                    Button::new("windows-sandbox-setup")
-                        .primary()
-                        .small()
-                        .rounded(CAPSULE_RADIUS)
-                        .icon(IconName::ShieldCheck)
-                        .label(t("settings.windows_sandbox.setup_action"))
-                        .loading(self.busy == Busy::SettingUp)
-                        .disabled(busy)
-                        .on_click(cx.listener(|this, _, window, cx| this.setup(window, cx))),
-                ),
+                .child(setup_btn(cx)),
             Some(WindowsSandboxStatus::NotProvisioned | WindowsSandboxStatus::Unsupported) => {
                 h_flex()
                     .flex_wrap()
@@ -284,17 +259,7 @@ impl Render for WindowsSandboxPanel {
                         t("settings.windows_sandbox.not_set_up"),
                         cx,
                     ))
-                    .child(
-                        Button::new("windows-sandbox-setup")
-                            .primary()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .icon(IconName::ShieldCheck)
-                            .label(t("settings.windows_sandbox.setup_action"))
-                            .loading(self.busy == Busy::SettingUp)
-                            .disabled(busy)
-                            .on_click(cx.listener(|this, _, window, cx| this.setup(window, cx))),
-                    )
+                    .child(setup_btn(cx))
             }
         };
 
@@ -303,8 +268,6 @@ impl Render for WindowsSandboxPanel {
         }
 
         let mode = backend(cx).settings.app().firewall_mode;
-        let fg = cx.theme().foreground;
-        let hairline = hairline_color(cx);
         let firewall_options = [
             (
                 "windows-sandbox-firewall-persistent",
@@ -334,7 +297,7 @@ impl Render for WindowsSandboxPanel {
             .pt_3()
             .gap_1p5()
             .border_t(px(1.0))
-            .border_color(hairline)
+            .border_color(c.hairline)
             .child(
                 h_flex()
                     .w_full()
@@ -346,7 +309,7 @@ impl Render for WindowsSandboxPanel {
                         gpui_kit::div()
                             .text_sm()
                             .font_medium()
-                            .text_color(fg)
+                            .text_color(c.fg)
                             .child(t("settings.windows_sandbox.firewall_mode.label")),
                     )
                     .child(segmented_choice(

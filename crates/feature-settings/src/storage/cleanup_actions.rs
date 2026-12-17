@@ -1,27 +1,26 @@
 //! Confirmation dialogs and background cleanup execution for `StoragePanel`.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Size, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, Window, div, rems};
 use irori_core::util::format_bytes;
 use irori_services::storage::{CleanupItem, CleanupKind};
+use irori_ui::UiColors;
+use irori_ui::components::{
+    CapsuleBtn, ModalShellSpec, PillTone, close_modal_button, modal_footer, open_modal_shell,
+    status_banner,
+};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{max_h_scroll, visible_size};
+use irori_ui::style::max_h_scroll;
 use irori_ui::{backend, models};
 
-use crate::widgets::CAPSULE_RADIUS;
-
 use super::StoragePanel;
-use super::model::{
-    CleanupPlan, Palette, PillTone, count_items_text, dialog_callout, item_label,
-    kind_confirm_description, kind_confirm_title, kind_title,
-};
+use super::model::{CleanupPlan, count_items_text, item_label, kind_meta};
 use super::rows::cleaned_text;
 
 impl StoragePanel {
@@ -38,18 +37,22 @@ impl StoragePanel {
         if items.is_empty() {
             return;
         }
-        let plan = CleanupPlan {
-            title: kind_confirm_title(kind),
-            intro: kind_confirm_description(kind),
-            bytes: items.iter().map(|i| i.bytes).sum(),
-            trash: items.iter().any(|i| i.goes_to_trash(kind)),
-            reloads_library: items.iter().any(|i| i.reloads_library(kind)),
-            clears_art: kind == CleanupKind::ArtCache,
-            single_kind: Some(kind),
-            rows: items.iter().map(|i| (item_label(i), i.bytes)).collect(),
-            batch: vec![(kind, items.into_iter().map(|i| i.path).collect())],
-        };
-        self.open_cleanup_dialog(plan, window, cx);
+        let meta = kind_meta(kind);
+        self.open_cleanup_dialog(
+            CleanupPlan {
+                title: meta.confirm_title,
+                intro: meta.confirm_description,
+                bytes: items.iter().map(|i| i.bytes).sum(),
+                trash: items.iter().any(|i| i.goes_to_trash(kind)),
+                reloads_library: items.iter().any(|i| i.reloads_library(kind)),
+                clears_art: kind == CleanupKind::ArtCache,
+                single_kind: Some(kind),
+                rows: items.iter().map(|i| (item_label(i), i.bytes)).collect(),
+                batch: vec![(kind, items.into_iter().map(|i| i.path).collect())],
+            },
+            window,
+            cx,
+        );
     }
 
     pub(super) fn confirm_all_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -71,7 +74,7 @@ impl StoragePanel {
             rows.push((
                 format!(
                     "{} ({})",
-                    kind_title(cleanup.kind),
+                    kind_meta(cleanup.kind).title,
                     count_items_text(chosen.len())
                 )
                 .into(),
@@ -112,149 +115,146 @@ impl StoragePanel {
         cx: &mut Context<Self>,
     ) {
         let weak = cx.entity().downgrade();
-        let rem = window.rem_size();
-        let width = (rem * 32.).min((visible_size(window).width - rem * 4.).max(rem * 20.));
-        window.open_dialog(cx, move |dialog, _, cx| {
-            let p = Palette::of(cx);
-            let tone = if plan.trash { p.danger } else { p.primary };
-            let icon = if plan.trash {
-                IconName::Trash
-            } else {
-                IconName::BrushCleaning
-            };
-            let title_el = h_flex()
-                .items_center()
-                .gap_2p5()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .flex_shrink_0()
-                        .size(rems(1.9))
-                        .rounded_full()
-                        .bg(tone.opacity(0.14))
-                        .border_1()
-                        .border_color(tone.opacity(0.35))
-                        .child(Icon::new(icon).small().text_color(tone)),
-                )
-                .child(plan.title.clone());
-            let listed = plan.rows.iter().enumerate().map(|(ix, (label, size))| {
-                h_flex()
-                    .w_full()
-                    .gap_3()
-                    .py_1()
-                    .when(ix > 0, |r| r.border_t_1().border_color(p.border))
-                    .text_sm()
-                    .child(div().flex_1().min_w_0().truncate().child(label.clone()))
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_xs()
-                            .text_color(p.muted_fg)
-                            .child(format_bytes(*size)),
-                    )
-            });
+        let icon = if plan.trash {
+            IconName::Trash
+        } else {
+            IconName::BrushCleaning
+        };
+        let tone = if plan.trash {
+            PillTone::Danger
+        } else {
+            PillTone::Primary
+        };
+        let spec = ModalShellSpec {
+            icon: Some((icon, tone)),
+            ..ModalShellSpec::new(plan.title.clone(), 32.0)
+        };
+        let plan = Rc::new(plan);
+        let body_plan = Rc::clone(&plan);
+        let body = Rc::new(move |_: &mut Window, cx: &mut gpui_kit::App| {
+            let c = UiColors::of(cx);
+            let listed = body_plan
+                .rows
+                .iter()
+                .enumerate()
+                .map(|(ix, (label, size))| {
+                    h_flex()
+                        .w_full()
+                        .gap_3()
+                        .py_1()
+                        .when(ix > 0, |r| r.border_t_1().border_color(c.hairline))
+                        .text_sm()
+                        .child(div().flex_1().min_w_0().truncate().child(label.clone()))
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .text_xs()
+                                .text_color(c.muted)
+                                .child(format_bytes(*size)),
+                        )
+                });
             let items_box = max_h_scroll(
                 "storage-confirm-items-scroll",
                 rems(14.),
                 v_flex().w_full().px_3().py_1p5().children(listed),
             )
-            .rounded(p.radius)
-            .bg(p.bg)
+            .rounded(cx.theme().radius)
+            .bg(c.bg)
             .border_1()
-            .border_color(p.border);
-            let ok_label = if plan.trash {
-                t_args(
-                    "settings.storage.confirm_trash",
-                    &[("size", &format_bytes(plan.bytes))],
+            .border_color(c.hairline);
+            let note_banner = if body_plan.trash {
+                status_banner(
+                    "storage-trash-note".into(),
+                    IconName::TriangleAlert,
+                    PillTone::Warning,
+                    t("settings.storage.trash_note"),
+                    None,
+                    cx,
                 )
+            } else {
+                status_banner(
+                    "storage-kept-note".into(),
+                    IconName::ShieldCheck,
+                    PillTone::Success,
+                    t("settings.storage.cleanup.kept_intact"),
+                    None,
+                    cx,
+                )
+            };
+            v_flex()
+                .w_full()
+                .gap_3()
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(c.muted)
+                        .child(body_plan.intro.clone()),
+                )
+                .child(items_box)
+                .child(note_banner)
+                .when(body_plan.reloads_library, |v| {
+                    v.child(status_banner(
+                        "storage-reload-note".into(),
+                        IconName::RefreshCw,
+                        PillTone::Info,
+                        t("settings.storage.cleanup.reload_library_note"),
+                        None,
+                        cx,
+                    ))
+                })
+                .into_any_element()
+        });
+        let footer = Rc::new(move |_: &mut Window, cx: &mut gpui_kit::App| {
+            let size_s = format_bytes(plan.bytes);
+            let ok_label = if plan.trash {
+                t_args("settings.storage.confirm_trash", &[("size", &size_s)])
             } else if plan.reloads_library {
                 t_args(
                     "settings.storage.cleanup.confirm_reload_ok",
-                    &[("size", &format_bytes(plan.bytes))],
+                    &[("size", &size_s)],
                 )
             } else {
-                t_args(
-                    "settings.storage.confirm_ok",
-                    &[("size", &format_bytes(plan.bytes))],
-                )
+                t_args("settings.storage.confirm_ok", &[("size", &size_s)])
             };
+            let mut confirm_btn = if plan.trash {
+                CapsuleBtn::danger("storage-cleanup-dialog-confirm", ok_label)
+            } else {
+                CapsuleBtn::primary("storage-cleanup-dialog-confirm", ok_label)
+            };
+            confirm_btn.size = Size::Medium;
+            confirm_btn.icon = Some(icon);
             let (batch, weak) = (plan.batch.clone(), weak.clone());
             let (single_kind, clears_art, reloads_library) =
                 (plan.single_kind, plan.clears_art, plan.reloads_library);
-            let confirm_btn = Button::new("storage-cleanup-dialog-confirm")
-                .rounded(CAPSULE_RADIUS)
-                .icon(icon)
-                .label(ok_label)
-                .when(plan.trash, |b| b.danger())
-                .when(!plan.trash, |b| b.primary())
-                .on_click(move |_, window, cx| {
-                    window.close_dialog(cx);
-                    let batch = batch.clone();
-                    let weak = weak.clone();
-                    window.defer(cx, move |window, cx| {
-                        let _ = weak.update(cx, |this, cx| {
-                            this.clean_batch(
-                                single_kind,
-                                batch,
-                                clears_art,
-                                reloads_library,
-                                window,
-                                cx,
-                            )
-                        });
+            confirm_btn.on_click = Some(Box::new(move |_, window, cx| {
+                window.close_dialog(cx);
+                let (batch, weak) = (batch.clone(), weak.clone());
+                window.defer(cx, move |window, cx| {
+                    let _ = weak.update(cx, |this, cx| {
+                        this.clean_batch(
+                            single_kind,
+                            batch,
+                            clears_art,
+                            reloads_library,
+                            window,
+                            cx,
+                        )
                     });
                 });
-            dialog.title(title_el).w(width).child(
-                v_flex()
-                    .w_full()
-                    .gap_3()
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(p.muted_fg)
-                            .child(plan.intro.clone()),
-                    )
-                    .child(items_box)
-                    .when(plan.trash, |v| {
-                        v.child(dialog_callout(
-                            IconName::TriangleAlert,
-                            t("settings.storage.trash_note"),
-                            PillTone::Warning,
-                            p,
-                        ))
-                    })
-                    .when(!plan.trash, |v| {
-                        v.child(dialog_callout(
-                            IconName::ShieldCheck,
-                            t("settings.storage.cleanup.kept_intact"),
-                            PillTone::Success,
-                            p,
-                        ))
-                    })
-                    .when(plan.reloads_library, |v| {
-                        v.child(dialog_callout(
-                            IconName::RefreshCw,
-                            t("settings.storage.cleanup.reload_library_note"),
-                            PillTone::Info,
-                            p,
-                        ))
-                    })
-                    .child(
-                        DialogFooter::new()
-                            .child(
-                                Button::new("storage-cleanup-dialog-cancel")
-                                    .ghost()
-                                    .rounded(CAPSULE_RADIUS)
-                                    .label(t("settings.common.cancel"))
-                                    .on_click(|_, window, cx| window.close_dialog(cx)),
-                            )
-                            .child(confirm_btn),
-                    )
-                    .into_any_element(),
+            }));
+            modal_footer(
+                None,
+                vec![
+                    close_modal_button(
+                        "storage-cleanup-dialog-cancel",
+                        t("settings.common.cancel"),
+                    ),
+                    confirm_btn.into_any_element(),
+                ],
+                cx,
             )
         });
+        open_modal_shell(spec, body, Some(footer), window, cx);
     }
 
     pub(super) fn clean_batch(

@@ -238,7 +238,7 @@ fn test_tab_caches_base_svgs_and_tracks_live_measurements(cx: &mut TestAppContex
             p.base_svgs.len()
         );
         assert_eq!(p.calibrate.tested_count(), 1);
-        assert!((p.calibrate.lt_peak - 1.0).abs() < 1e-4);
+        assert!((p.calibrate.left_trigger_peak() - 1.0).abs() < 1e-4);
     });
 
     // Leaving Test tab releases capture cleanly.

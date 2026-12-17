@@ -284,26 +284,24 @@ impl GameSettingsView {
                 out.push(m);
             }
         };
+        let sec_match = |id: &'static str, section: GameSection| PageMatch {
+            id,
+            section,
+            subtab: None,
+            highlight: None,
+            icon: section.icon(),
+            label: section.label(),
+        };
 
         if self.form.read(cx).overridden_count() > 0 {
             push_if(
-                PageMatch {
-                    id: "changed",
-                    section: GameSection::Changed,
-                    subtab: None,
-                    highlight: None,
-                    icon: GameSection::Changed.icon(),
-                    label: GameSection::Changed.label(),
-                },
+                sec_match("changed", GameSection::Changed),
                 GameSection::Changed.label_key(),
                 "changed overrides modified custom reset default",
             );
         }
-        if self
-            .wine_tabs(cx)
-            .iter()
-            .any(|tab| tab.id == "compatibility")
-        {
+        let wine_tabs = self.wine_tabs(cx);
+        if wine_tabs.iter().any(|tab| tab.id == "compatibility") {
             push_if(
                 PageMatch {
                     id: "compatibility",
@@ -318,14 +316,7 @@ impl GameSettingsView {
             );
         }
         push_if(
-            PageMatch {
-                id: "launch",
-                section: GameSection::Launch,
-                subtab: None,
-                highlight: None,
-                icon: GameSection::Launch.icon(),
-                label: GameSection::Launch.label(),
-            },
+            sec_match("launch", GameSection::Launch),
             GameSection::Launch.label_key(),
             "launch start executable exe target args arguments command line controller remap presets programs scripts before after actions sunshine discord quick launch",
         );
@@ -366,42 +357,25 @@ impl GameSettingsView {
                 kw,
             );
         }
-        push_if(
-            PageMatch {
-                id: "hud",
-                section: GameSection::PerformanceHud,
-                subtab: None,
-                highlight: None,
-                icon: GameSection::PerformanceHud.icon(),
-                label: GameSection::PerformanceHud.label(),
-            },
-            GameSection::PerformanceHud.label_key(),
-            "hud mangohud mangoapp metal overlay fps frametime graph layout position hotkey stats vsync in-game stats",
-        );
-        push_if(
-            PageMatch {
-                id: "optiscaler",
-                section: GameSection::OptiScaler,
-                subtab: None,
-                highlight: None,
-                icon: GameSection::OptiScaler.icon(),
-                label: GameSection::OptiScaler.label(),
-            },
-            GameSection::OptiScaler.label_key(),
-            "optiscaler upscaling dlss xess fsr fsr4 upscaler fakenvapi optipatcher reflex latencyflex antilag anti-lag xell",
-        );
-        push_if(
-            PageMatch {
-                id: "frame-gen",
-                section: GameSection::FrameGen,
-                subtab: None,
-                highlight: None,
-                icon: GameSection::FrameGen.icon(),
-                label: GameSection::FrameGen.label(),
-            },
-            GameSection::FrameGen.label_key(),
-            "frame generation frame gen fg interpolation lsfg lsfg-vk lossless scaling mako afmf smooth motion",
-        );
+        for (id, section, kw) in [
+            (
+                "hud",
+                GameSection::PerformanceHud,
+                "hud mangohud mangoapp metal overlay fps frametime graph layout position hotkey stats vsync in-game stats",
+            ),
+            (
+                "optiscaler",
+                GameSection::OptiScaler,
+                "optiscaler upscaling dlss xess fsr fsr4 upscaler fakenvapi optipatcher reflex latencyflex antilag anti-lag xell",
+            ),
+            (
+                "frame-gen",
+                GameSection::FrameGen,
+                "frame generation frame gen fg interpolation lsfg lsfg-vk lossless scaling mako afmf smooth motion",
+            ),
+        ] {
+            push_if(sec_match(id, section), section.label_key(), kw);
+        }
         let mut shaders_kw = String::new();
         if self.supports_graphics_mods(cx) {
             shaders_kw
@@ -424,67 +398,36 @@ impl GameSettingsView {
                 &shaders_kw,
             );
         }
-        push_if(
-            PageMatch {
-                id: "replay",
-                section: GameSection::Replay,
-                subtab: None,
-                highlight: None,
-                icon: GameSection::Replay.icon(),
-                label: GameSection::Replay.label(),
-            },
-            GameSection::Replay.label_key(),
-            "clips replay clip record video capture shadowplay buffer instant replay gpu-screen-recorder hotkey",
-        );
-        push_if(
-            PageMatch {
-                id: "mods",
-                section: GameSection::Mods,
-                subtab: None,
-                highlight: None,
-                icon: GameSection::Mods.icon(),
-                label: GameSection::Mods.label(),
-            },
-            GameSection::Mods.label_key(),
-            "mods thunderstore nexus gamebanana profiles vanilla bepinex proxy dll",
-        );
-        push_if(
-            PageMatch {
-                id: "hex-patches",
-                section: GameSection::HexPatches,
-                subtab: None,
-                highlight: None,
-                icon: GameSection::HexPatches.icon(),
-                label: GameSection::HexPatches.label(),
-            },
-            GameSection::HexPatches.label_key(),
-            "hex patch editor binary exe ultrawide 21:9 32:9 aspect ratio fov black bars backup restore",
-        );
-        push_if(
-            PageMatch {
-                id: "saves",
-                section: GameSection::CloudSaves,
-                subtab: None,
-                highlight: None,
-                icon: GameSection::CloudSaves.icon(),
-                label: GameSection::CloudSaves.label(),
-            },
-            GameSection::CloudSaves.label_key(),
-            "saves cloud backup backups ludusavi sync restore snapshot snapshots path folder prefix",
-        );
-        push_if(
-            PageMatch {
-                id: "artwork",
-                section: GameSection::Artwork,
-                subtab: None,
-                highlight: None,
-                icon: GameSection::Artwork.icon(),
-                label: GameSection::Artwork.label(),
-            },
-            GameSection::Artwork.label_key(),
-            "artwork art cover poster grid hero background logo icon banner steamgriddb igdb",
-        );
-        if self.wine_tabs(cx).iter().any(|tab| tab.id == "tools") {
+        for (id, section, kw) in [
+            (
+                "replay",
+                GameSection::Replay,
+                "clips replay clip record video capture shadowplay buffer instant replay gpu-screen-recorder hotkey",
+            ),
+            (
+                "mods",
+                GameSection::Mods,
+                "mods thunderstore nexus gamebanana profiles vanilla bepinex proxy dll",
+            ),
+            (
+                "hex-patches",
+                GameSection::HexPatches,
+                "hex patch editor binary exe ultrawide 21:9 32:9 aspect ratio fov black bars backup restore",
+            ),
+            (
+                "saves",
+                GameSection::CloudSaves,
+                "saves cloud backup backups ludusavi sync restore snapshot snapshots path folder prefix",
+            ),
+            (
+                "artwork",
+                GameSection::Artwork,
+                "artwork art cover poster grid hero background logo icon banner steamgriddb igdb",
+            ),
+        ] {
+            push_if(sec_match(id, section), section.label_key(), kw);
+        }
+        if wine_tabs.iter().any(|tab| tab.id == "tools") {
             push_if(
                 PageMatch {
                     id: "tools",
@@ -499,14 +442,7 @@ impl GameSettingsView {
             );
         }
         push_if(
-            PageMatch {
-                id: "log",
-                section: GameSection::Log,
-                subtab: None,
-                highlight: None,
-                icon: GameSection::Log.icon(),
-                label: GameSection::Log.label(),
-            },
+            sec_match("log", GameSection::Log),
             GameSection::Log.label_key(),
             "log logs diagnostics troubleshoot fix output errors warnings harmless crash share",
         );

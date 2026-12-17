@@ -1,30 +1,27 @@
 //! Settings -> Saves & backup -> Restore: the paths a chosen backup needs, as
-//! found on this computer. A backup made on another computer, user, or system
-//! names its install folders, prefixes, and Wine builds there; Irori moves its
-//! own folders and the home folder by itself, and here the user finds the rest
-//! ("Locate…" turns one found folder into a move of everything beside it).
+//! found on this computer.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    PathPromptOptions, SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
+    AnyElement, App, ClickEvent, ElementId, Entity, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, PathPromptOptions, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, rems,
 };
 use irori_services::{PathCheck, PathKind, Remap};
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::max_h_scroll;
+use irori_ui::theme::UiColors;
 
 use crate::backup::BackupPanel;
-use crate::widgets::{CAPSULE_RADIUS, muted, plain_tooltip};
+use crate::launch_programs::CapsuleBtnExt as _;
+use crate::widgets::{muted, plain_tooltip};
 
-/// Compact path tail for inline display while the full path lives in a tooltip.
 fn compact_path(path: &str) -> String {
-    let trimmed = path.trim_end_matches(['/', '\\']);
-    let parts: Vec<&str> = trimmed
+    let parts: Vec<&str> = path
+        .trim_end_matches(['/', '\\'])
         .split(['/', '\\'])
         .filter(|p| !p.is_empty())
         .collect();
@@ -36,14 +33,27 @@ fn compact_path(path: &str) -> String {
     }
 }
 
-/// What the restore panel knows about the chosen backup's paths.
+fn outline_action(
+    id: SharedString,
+    icon: IconName,
+    label: SharedString,
+    disabled: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> CapsuleBtn {
+    CapsuleBtn {
+        label: Some(label),
+        ..CapsuleBtn::new(ElementId::Name(id.clone()), CapsuleBtnVariant::Outline)
+            .debug(id)
+            .btn_icon(icon)
+            .off(disabled)
+            .on_press(on_click)
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct RestorePaths {
-    /// Folders the user found, from "Locate…".
     pub remaps: Vec<Remap>,
-    /// The paths checked; `None` until the check is done.
     pub checks: Option<Vec<PathCheck>>,
-    /// Folders Irori moves by itself (Irori's own and the home folder).
     pub automatic: Vec<Remap>,
 }
 
@@ -73,21 +83,16 @@ impl RestorePaths {
                 ],
             )
         };
-        let mut moved: Vec<AnyElement> = Vec::new();
-        for (ix, remap) in self.automatic.iter().enumerate() {
-            moved.push(moved_row(ix, remap, None, panel.clone(), disabled, cx));
-        }
-        let auto_len = self.automatic.len();
-        for (ix, remap) in self.remaps.iter().enumerate() {
-            moved.push(moved_row(
-                auto_len + ix,
-                remap,
-                Some(ix),
-                panel.clone(),
-                disabled,
-                cx,
-            ));
-        }
+        let moved: Vec<AnyElement> = self
+            .automatic
+            .iter()
+            .map(|r| (r, None))
+            .chain(self.remaps.iter().enumerate().map(|(ix, r)| (r, Some(ix))))
+            .enumerate()
+            .map(|(row_ix, (remap, user))| {
+                moved_row(row_ix, remap, user, panel.clone(), disabled, cx)
+            })
+            .collect();
         let rows: Vec<AnyElement> = missing
             .iter()
             .enumerate()
@@ -123,8 +128,6 @@ impl RestorePaths {
     }
 }
 
-/// One remapped folder: compact "old -> new" inline, full paths in tooltip,
-/// with a forget button for user-located folders.
 fn moved_row(
     row_ix: usize,
     remap: &Remap,
@@ -133,6 +136,7 @@ fn moved_row(
     disabled: bool,
     cx: &App,
 ) -> AnyElement {
+    let c = UiColors::of(cx);
     let short = format!(
         "{} → {}",
         compact_path(&remap.from),
@@ -150,36 +154,34 @@ fn moved_row(
                 .min_w_0()
                 .truncate()
                 .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .tooltip(move |window, cx| plain_tooltip(full.clone(), window, cx))
+                .text_color(c.muted)
+                .tooltip(move |w, cx| plain_tooltip(full.clone(), w, cx))
                 .child(short),
         )
         .when_some(user, |this, ix| {
             let panel = panel.clone();
             this.child(
-                Button::new(SharedString::from(format!("restore-forget-{ix}")))
-                    .ghost()
-                    .xsmall()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::X)
-                    .accessibility_label(t("settings.backup.forget_folder"))
-                    .tooltip(t("settings.backup.forget_folder"))
-                    .disabled(disabled)
-                    .on_click(move |_, _, cx| {
-                        panel.update(cx, |this, cx| {
-                            if ix < this.paths.remaps.len() {
-                                this.paths.remaps.remove(ix);
-                                this.plan_paths(cx);
-                            }
-                        });
-                    }),
+                CapsuleBtn::new(
+                    ElementId::Name(format!("restore-forget-{ix}").into()),
+                    CapsuleBtnVariant::Ghost,
+                )
+                .xs()
+                .btn_icon(IconName::X)
+                .tip_a11y(t("settings.backup.forget_folder"))
+                .off(disabled)
+                .on_press(move |_, _, cx| {
+                    panel.update(cx, |this, cx| {
+                        if ix < this.paths.remaps.len() {
+                            this.paths.remaps.remove(ix);
+                            this.plan_paths(cx);
+                        }
+                    });
+                }),
             )
         })
         .into_any_element()
 }
 
-/// A path that isn't here, with compact tail inline, full path in tooltip, and
-/// what fixes it: "Locate…" for a folder, the Wine manager for a build.
 fn missing_row(
     ix: usize,
     check: &PathCheck,
@@ -187,65 +189,57 @@ fn missing_row(
     disabled: bool,
     cx: &App,
 ) -> AnyElement {
-    let label = path_label(check);
-    let short = compact_path(&check.path);
-    let full: SharedString = check.path.clone().into();
+    let c = UiColors::of(cx);
+    let (short, full) = (
+        compact_path(&check.path),
+        SharedString::from(check.path.clone()),
+    );
     let action = match check.kind {
         PathKind::Install | PathKind::Prefix => {
-            let original = check.original.clone();
-            let weak = panel.downgrade();
-            Button::new(SharedString::from(format!("restore-locate-{ix}")))
-                .debug_selector(move || format!("restore-locate-{ix}"))
-                .outline()
-                .small()
-                .rounded(CAPSULE_RADIUS)
-                .icon(IconName::FolderSearch)
-                .label(t("settings.backup.locate"))
-                .disabled(disabled)
-                .on_click(move |_, window, cx| {
-                    let original = original.clone();
-                    let weak = weak.clone();
+            let (original, weak) = (check.original.clone(), panel.downgrade());
+            outline_action(
+                format!("restore-locate-{ix}").into(),
+                IconName::FolderSearch,
+                t("settings.backup.locate"),
+                disabled,
+                move |_, w, cx| {
+                    let (original, weak) = (original.clone(), weak.clone());
                     let rx = cx.prompt_for_paths(PathPromptOptions {
                         files: false,
                         directories: true,
                         multiple: false,
                         prompt: Some(t("settings.backup.locate_prompt")),
                     });
-                    window
-                        .spawn(cx, async move |cx| {
-                            if let Ok(Ok(Some(paths))) = rx.await
-                                && let Some(found) = paths.into_iter().next()
-                            {
-                                let _ = weak.update(cx, |this, cx| {
-                                    let remap = irori_services::remap_from_located(
-                                        &original,
-                                        &found.to_string_lossy(),
-                                    );
-                                    if !this.paths.remaps.contains(&remap) {
-                                        this.paths.remaps.push(remap);
-                                    }
-                                    this.plan_paths(cx);
-                                });
-                            }
-                        })
-                        .detach();
-                })
+                    w.spawn(cx, async move |cx| {
+                        if let Ok(Ok(Some(paths))) = rx.await
+                            && let Some(found) = paths.into_iter().next()
+                        {
+                            let _ = weak.update(cx, |this, cx| {
+                                let remap = irori_services::remap_from_located(
+                                    &original,
+                                    &found.to_string_lossy(),
+                                );
+                                if !this.paths.remaps.contains(&remap) {
+                                    this.paths.remaps.push(remap);
+                                }
+                                this.plan_paths(cx);
+                            });
+                        }
+                    })
+                    .detach();
+                },
+            )
         }
-        PathKind::WineBuild => {
-            let panel = panel.clone();
-            Button::new(SharedString::from(format!("restore-wine-{ix}")))
-                .debug_selector(move || format!("restore-wine-{ix}"))
-                .outline()
-                .small()
-                .rounded(CAPSULE_RADIUS)
-                .icon(IconName::Wine)
-                .label(t("settings.backup.open_wine_manager"))
-                .disabled(disabled)
-                .on_click(move |_, window, cx| {
-                    panel.update(cx, |this, cx| this.close_restore_dialog(window, cx));
-                    irori_ui::navigate(irori_ui::nav::Route::WineManager, cx);
-                })
-        }
+        PathKind::WineBuild => outline_action(
+            format!("restore-wine-{ix}").into(),
+            IconName::Wine,
+            t("settings.backup.open_wine_manager"),
+            disabled,
+            move |_, w, cx| {
+                panel.update(cx, |this, cx| this.close_restore_dialog(w, cx));
+                irori_ui::navigate(irori_ui::nav::Route::WineManager, cx);
+            },
+        ),
     };
     h_flex()
         .gap_3()
@@ -256,21 +250,14 @@ fn missing_row(
                 .id(("restore-missing-path", ix))
                 .flex_1()
                 .min_w_0()
-                .tooltip(move |window, cx| plain_tooltip(full.clone(), window, cx))
-                .child(div().text_sm().truncate().child(label))
-                .child(
-                    div()
-                        .text_xs()
-                        .truncate()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(short),
-                ),
+                .tooltip(move |w, cx| plain_tooltip(full.clone(), w, cx))
+                .child(div().text_sm().truncate().child(path_label(check)))
+                .child(div().text_xs().truncate().text_color(c.muted).child(short)),
         )
         .child(div().flex_shrink_0().child(action))
         .into_any_element()
 }
 
-/// What a missing path is for: "Install folder of Hades".
 fn path_label(check: &PathCheck) -> SharedString {
     let key = match (check.kind, check.game.is_some()) {
         (PathKind::Install, _) => "settings.backup.path_install",
@@ -282,16 +269,14 @@ fn path_label(check: &PathCheck) -> SharedString {
     t_args(key, &[("title", &check.title)])
 }
 
-/// What a restore brought back and what is still missing, below "Backup
-/// restored"; `None` when there is nothing to add.
 pub(crate) fn restored_details(summary: &irori_services::RestoreSummary) -> Option<SharedString> {
+    let mut parts = Vec::new();
     let count = |n: usize, one: &str, other: &str| {
         t_args(
             if n == 1 { one } else { other },
             &[("count", &n.to_string())],
         )
     };
-    let mut parts = Vec::new();
     if summary.installs_attached > 0 {
         parts.push(count(
             summary.installs_attached,

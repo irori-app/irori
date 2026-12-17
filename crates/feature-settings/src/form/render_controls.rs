@@ -2,29 +2,28 @@
 //! `Choice`, `Custom`, `Panel`, `Action`).
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::select::Select;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Size, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    Styled as _, Window, div, rems,
+    AnyElement, Context, ElementId, IntoElement, ParentElement as _, SharedString, Styled as _,
+    Window, div, rems,
 };
 use irori_ui::backend;
+use irori_ui::components::CapsuleBtnVariant;
 use irori_ui::i18n::t;
 use serde_json::Value;
 
 use crate::registry::{ActionKind, CustomKind, FieldKind, FieldSpec, TextKind};
 use crate::widgets::{
-    CAPSULE_RADIUS, RowState, SegmentedOption, capsule_choice, capsule_input_shell,
-    neutral_pill_tag, segmented_choice, semantic_pill_tag,
+    RowState, SegmentedOption, capsule_choice, capsule_input_shell, neutral_pill_tag,
+    segmented_choice, semantic_pill_tag,
 };
 
 use super::SettingsForm;
+use super::render::capsule_btn;
 
 impl SettingsForm {
     pub(super) fn render_control(
@@ -42,36 +41,38 @@ impl SettingsForm {
         match spec.kind {
             FieldKind::Toggle => {
                 let inverted = spec.inverted;
-                let checked = if spec.path == "iroriUi.reduceMotion" {
+                let checked = if path == "iroriUi.reduceMotion" {
                     self.bool_value("iroriUi.reduceMotion") || self.bool_value("disableAnimations")
                 } else {
-                    self.bool_value(spec.path)
+                    self.bool_value(path)
                 } ^ inverted;
                 if path == "checkForUpdatesOnStartup"
                     && let Some(row) = row
                 {
-                    row.help_link = Some(
-                        Button::new("updates-open-about")
-                            .debug_selector(|| "updates-open-about".into())
-                            .ghost()
-                            .xsmall()
-                            .rounded(CAPSULE_RADIUS)
-                            .icon(IconName::ExternalLink)
-                            .label(t("settings.updates.app_updates_about"))
-                            .on_click(|_, _, cx| {
-                                irori_ui::navigate(irori_ui::Route::Settings("about".into()), cx);
-                            })
-                            .into_any_element(),
+                    let mut btn = capsule_btn(
+                        "updates-open-about",
+                        CapsuleBtnVariant::Ghost,
+                        Size::XSmall,
+                        Some(IconName::ExternalLink),
+                        Some(t("settings.updates.app_updates_about")),
+                        Box::new(|_, _, cx| {
+                            irori_ui::navigate(irori_ui::Route::Settings("about".into()), cx);
+                        }),
                     );
+                    btn.debug_id = Some(SharedString::new_static("updates-open-about"));
+                    row.help_link = Some(btn.into_any_element());
                 } else if path == "useGameMode"
                     && checked
                     && self.gamemode_available == Some(false)
                     && let Some(row) = row
                 {
-                    let warning = cx.theme().warning;
                     row.status = Some(
-                        semantic_pill_tag(t("settings.field.use_game_mode.skipped"), warning, cx)
-                            .into_any_element(),
+                        semantic_pill_tag(
+                            t("settings.field.use_game_mode.skipped"),
+                            cx.theme().warning,
+                            cx,
+                        )
+                        .into_any_element(),
                     );
                 }
                 Switch::new(id("field"))
@@ -92,23 +93,32 @@ impl SettingsForm {
                         .and_then(Value::as_u64)
                         .map(|n| (n as u32).clamp(min, max))
                         .unwrap_or(max);
-                    let dec = current.saturating_sub(1).max(min);
-                    let inc = current.saturating_add(1).min(max);
+                    let step =
+                        |part: &str, icon: IconName, a11y: &'static str, next: u32, dis: bool| {
+                            let mut b = capsule_btn(
+                                id(part),
+                                CapsuleBtnVariant::Outline,
+                                Size::Small,
+                                Some(icon),
+                                None,
+                                Box::new(cx.listener(move |this, _, window, cx| {
+                                    this.write(path, Value::from(next), window, cx);
+                                })),
+                            );
+                            b.a11y_label = Some(t(a11y));
+                            b.disabled = disabled || dis;
+                            b
+                        };
                     return h_flex()
                         .gap_1()
                         .items_center()
-                        .child(
-                            Button::new(id("dec"))
-                                .outline()
-                                .small()
-                                .rounded(CAPSULE_RADIUS)
-                                .icon(IconName::Minus)
-                                .accessibility_label(t("settings.stepper.decrease"))
-                                .disabled(disabled || current <= min)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.write(path, Value::from(dec), window, cx);
-                                })),
-                        )
+                        .child(step(
+                            "dec",
+                            IconName::Minus,
+                            "settings.stepper.decrease",
+                            current.saturating_sub(1).max(min),
+                            current <= min,
+                        ))
                         .child(
                             div()
                                 .w_10()
@@ -117,21 +127,16 @@ impl SettingsForm {
                                 .font_medium()
                                 .child(current.to_string()),
                         )
-                        .child(
-                            Button::new(id("inc"))
-                                .outline()
-                                .small()
-                                .rounded(CAPSULE_RADIUS)
-                                .icon(IconName::Plus)
-                                .accessibility_label(t("settings.stepper.increase"))
-                                .disabled(disabled || current >= max)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.write(path, Value::from(inc), window, cx);
-                                })),
-                        )
+                        .child(step(
+                            "inc",
+                            IconName::Plus,
+                            "settings.stepper.increase",
+                            current.saturating_add(1).min(max),
+                            current >= max,
+                        ))
                         .into_any_element();
                 }
-                let Some(state) = self.texts.get(spec.path) else {
+                let Some(state) = self.texts.get(path) else {
                     return div().into_any_element();
                 };
                 if path == "steamGridDbApiKey" {
@@ -152,122 +157,115 @@ impl SettingsForm {
                             .into_any_element(),
                         );
                     }
-                    let input = capsule_input_shell(cx)
-                        .flex_1()
-                        .min_w(rems(15.))
-                        .max_w(rems(24.))
-                        .child(
-                            Input::new(state)
-                                .id(id("field"))
-                                .appearance(false)
-                                .aria_label(label)
-                                .disabled(disabled)
-                                .mask_toggle()
-                                .w_full(),
+                    let mut save_btn = capsule_btn(
+                        "steamgriddb-save",
+                        CapsuleBtnVariant::Primary,
+                        Size::Small,
+                        Some(IconName::Check),
+                        Some(t("settings.steamgriddb.save")),
+                        Box::new(cx.listener(move |this, _, window, cx| {
+                            this.commit_text(path, window, cx);
+                        })),
+                    );
+                    save_btn.disabled = disabled || !has_typed;
+                    let clear_btn = has_key.then(|| {
+                        let mut b = capsule_btn(
+                            "steamgriddb-clear",
+                            CapsuleBtnVariant::Ghost,
+                            Size::Small,
+                            None,
+                            Some(t("settings.steamgriddb.clear")),
+                            Box::new(cx.listener(move |this, _, window, cx| {
+                                this.write(path, Value::String(String::new()), window, cx);
+                            })),
                         );
+                        b.disabled = disabled;
+                        b
+                    });
                     return h_flex()
                         .w_full()
                         .flex_wrap()
                         .gap_2()
                         .items_center()
-                        .child(input)
                         .child(
-                            Button::new("steamgriddb-save")
-                                .primary()
-                                .small()
-                                .rounded(CAPSULE_RADIUS)
-                                .icon(IconName::Check)
-                                .label(t("settings.steamgriddb.save"))
-                                .disabled(disabled || !has_typed)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.commit_text(path, window, cx);
-                                })),
+                            capsule_input_shell(cx)
+                                .flex_1()
+                                .min_w(rems(15.))
+                                .max_w(rems(24.))
+                                .child(
+                                    Input::new(state)
+                                        .id(id("field"))
+                                        .appearance(false)
+                                        .aria_label(label)
+                                        .disabled(disabled)
+                                        .mask_toggle()
+                                        .w_full(),
+                                ),
                         )
-                        .child(
-                            Button::new("steamgriddb-api-key-link")
-                                .ghost()
-                                .small()
-                                .rounded(CAPSULE_RADIUS)
-                                .icon(IconName::ExternalLink)
-                                .label(t("settings.steamgriddb.get_key"))
-                                .on_click(|_, _, cx| {
-                                    cx.open_url(
-                                        "https://www.steamgriddb.com/profile/preferences/api",
-                                    )
-                                }),
-                        )
-                        .when(has_key, |r| {
-                            r.child(
-                                Button::new("steamgriddb-clear")
-                                    .ghost()
-                                    .small()
-                                    .rounded(CAPSULE_RADIUS)
-                                    .label(t("settings.steamgriddb.clear"))
-                                    .disabled(disabled)
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.write(path, Value::String(String::new()), window, cx);
-                                    })),
-                            )
-                        })
+                        .child(save_btn)
+                        .child(capsule_btn(
+                            "steamgriddb-api-key-link",
+                            CapsuleBtnVariant::Ghost,
+                            Size::Small,
+                            Some(IconName::ExternalLink),
+                            Some(t("settings.steamgriddb.get_key")),
+                            Box::new(|_, _, cx| {
+                                cx.open_url("https://www.steamgriddb.com/profile/preferences/api");
+                            }),
+                        ))
+                        .children(clear_btn)
                         .into_any_element();
                 }
                 if path == "githubApiToken" {
                     return self.render_github_token_control(state, row, label, disabled, cx);
                 }
-                let open_dir = (kind == TextKind::Directory).then(|| {
-                    let raw = self
-                        .value(path)
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .trim()
-                        .to_string();
-                    let has_path = !raw.is_empty();
-                    Button::new(id("open-dir"))
-                        .debug_selector(move || format!("open-dir-{path}"))
-                        .ghost()
-                        .xsmall()
-                        .rounded(CAPSULE_RADIUS)
-                        .icon(IconName::ExternalLink)
-                        .accessibility_label(t("settings.action.open_folder"))
-                        .tooltip(t("settings.action.open_folder"))
-                        .disabled(disabled || !has_path)
-                        .on_click(move |_, window, cx| {
-                            super::open_existing_directory(&raw, window, cx);
-                        })
-                });
-                let picker = matches!(kind, TextKind::Directory | TextKind::File).then(|| {
-                    Button::new(id("pick"))
-                        .ghost()
-                        .xsmall()
-                        .rounded(CAPSULE_RADIUS)
-                        .icon(IconName::FolderOpen)
-                        .tooltip(if kind == TextKind::Directory {
-                            t("settings.picker.choose_folder")
-                        } else {
-                            t("settings.picker.choose_file")
-                        })
-                        .disabled(disabled)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.pick_path(path, kind == TextKind::Directory, window, cx)
-                        }))
-                });
-                let prefixes = (path == "winePrefix")
-                    .then(|| self.prefix_menu(disabled, cx))
-                    .flatten();
-                let executables = (path == "targetExe")
-                    .then(|| self.executable_menu(disabled, cx))
-                    .flatten();
                 let mut suffix_controls: Vec<AnyElement> = Vec::new();
-                if let Some(menu) = prefixes {
+                if path == "winePrefix"
+                    && let Some(menu) = self.prefix_menu(disabled, cx)
+                {
                     suffix_controls.push(menu.into_any_element());
                 }
-                if let Some(menu) = executables {
+                if path == "targetExe"
+                    && let Some(menu) = self.executable_menu(disabled, cx)
+                {
                     suffix_controls.push(menu.into_any_element());
                 }
-                if let Some(open) = open_dir {
+                if kind == TextKind::Directory {
+                    let raw = self.string_value(path);
+                    let mut open = capsule_btn(
+                        id("open-dir"),
+                        CapsuleBtnVariant::Ghost,
+                        Size::XSmall,
+                        Some(IconName::ExternalLink),
+                        None,
+                        Box::new(move |_, window, cx| {
+                            super::open_existing_directory(&raw, window, cx);
+                        }),
+                    );
+                    open.debug_id = Some(format!("open-dir-{path}").into());
+                    open.a11y_label = Some(t("settings.action.open_folder"));
+                    open.tooltip = Some(t("settings.action.open_folder"));
+                    open.disabled = disabled || self.string_value(path).is_empty();
                     suffix_controls.push(open.into_any_element());
                 }
-                if let Some(pick) = picker {
+                if matches!(kind, TextKind::Directory | TextKind::File) {
+                    let is_dir = kind == TextKind::Directory;
+                    let mut pick = capsule_btn(
+                        id("pick"),
+                        CapsuleBtnVariant::Ghost,
+                        Size::XSmall,
+                        Some(IconName::FolderOpen),
+                        None,
+                        Box::new(cx.listener(move |this, _, window, cx| {
+                            this.pick_path(path, is_dir, window, cx)
+                        })),
+                    );
+                    pick.tooltip = Some(t(if is_dir {
+                        "settings.picker.choose_folder"
+                    } else {
+                        "settings.picker.choose_file"
+                    }));
+                    pick.disabled = disabled;
                     suffix_controls.push(pick.into_any_element());
                 }
                 let picker = (!suffix_controls.is_empty()).then(|| {
@@ -301,8 +299,8 @@ impl SettingsForm {
                     )
                     .into_any_element()
             }
-            FieldKind::Choice(options) if crate::layout::is_segmented_choice(spec.path) => {
-                let current = self.value(spec.path).cloned().unwrap_or(Value::Null);
+            FieldKind::Choice(options) if crate::layout::is_segmented_choice(path) => {
+                let current = self.value(path).cloned().unwrap_or(Value::Null);
                 let items = options.iter().map(|opt| {
                     let key = opt.value.key();
                     let seg_id = format!("seg-{path}-{key}");
@@ -353,6 +351,20 @@ impl SettingsForm {
                             })),
                         }
                     });
+                    let mut storage_btn = capsule_btn(
+                        "advanced-open-storage",
+                        CapsuleBtnVariant::Outline,
+                        Size::Small,
+                        Some(IconName::HardDrive),
+                        Some(t("settings.advanced.manage_in_storage")),
+                        Box::new(|_, _, cx| {
+                            irori_ui::navigate(
+                                irori_ui::Route::Settings("storage-caches".into()),
+                                cx,
+                            );
+                        }),
+                    );
+                    storage_btn.debug_id = Some(SharedString::new_static("advanced-open-storage"));
                     return h_flex()
                         .w_full()
                         .min_w_0()
@@ -360,24 +372,10 @@ impl SettingsForm {
                         .items_center()
                         .gap_2()
                         .child(capsule_choice(items, disabled, cx))
-                        .child(
-                            Button::new("advanced-open-storage")
-                                .debug_selector(|| "advanced-open-storage".into())
-                                .outline()
-                                .small()
-                                .rounded(CAPSULE_RADIUS)
-                                .icon(IconName::HardDrive)
-                                .label(t("settings.advanced.manage_in_storage"))
-                                .on_click(|_, _, cx| {
-                                    irori_ui::navigate(
-                                        irori_ui::Route::Settings("storage-caches".into()),
-                                        cx,
-                                    );
-                                }),
-                        )
+                        .child(storage_btn)
                         .into_any_element();
                 }
-                match self.choices.get(spec.path) {
+                match self.choices.get(path) {
                     Some(state) => capsule_input_shell(cx)
                         .when(compact_pair, |d| d.w_40())
                         .when(!compact_pair, |d| d.w_64())
@@ -414,26 +412,34 @@ impl SettingsForm {
                 if let Some(row) = row {
                     row.stacked = true;
                 }
-                match self.panels.get(spec.path) {
-                    Some(view) => view.clone().into_any_element(),
-                    None => div().into_any_element(),
-                }
+                self.panels.get(path).map_or_else(
+                    || div().into_any_element(),
+                    |v| v.clone().into_any_element(),
+                )
             }
             FieldKind::Action(action) => {
                 let (key, danger) = match action {
                     ActionKind::ResetSettings => ("settings.action.reset_settings", true),
                     ActionKind::OpenWindowsFiles => ("settings.action.use_irori", false),
                 };
-                Button::new(id("action"))
-                    .rounded(CAPSULE_RADIUS)
-                    .when(danger, |b| b.danger().icon(IconName::RotateCcw))
-                    .label(t(key))
-                    .loading(self.busy.contains(&action))
-                    .disabled(self.busy.contains(&action))
-                    .on_click(
+                let mut btn = capsule_btn(
+                    id("action"),
+                    if danger {
+                        CapsuleBtnVariant::Danger
+                    } else {
+                        CapsuleBtnVariant::Outline
+                    },
+                    Size::Medium,
+                    danger.then_some(IconName::RotateCcw),
+                    Some(t(key)),
+                    Box::new(
                         cx.listener(move |this, _, window, cx| this.run_action(action, window, cx)),
-                    )
-                    .into_any_element()
+                    ),
+                );
+                let busy = self.busy.contains(&action);
+                btn.loading = busy;
+                btn.disabled = busy;
+                btn.into_any_element()
             }
         }
     }

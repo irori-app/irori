@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::switch::Switch;
@@ -29,19 +29,20 @@ use irori_reshade::optiscaler::{
 use irori_reshade::optiscaler_keys::vk_display_name;
 use irori_reshade::{ExistingDllKind, GraphicsMod, Manifest, ReshadeError, Step};
 use irori_services::{OptiscalerInstallParams, OptiscalerStatus, supports_reshade};
+use irori_ui::UiColors;
+use irori_ui::components::{
+    CapsuleBtn, HeroStatusCard, Pill, PillTone, SectionCard, SettingRow, divided_stack,
+};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::hairline_color;
 use irori_ui::{backend, models};
 
 use crate::form::ChoiceItem;
 use crate::graphics_mods::{
     self, GraphicsModsChanged, Report, progress_channel, removed_notification, step_text,
 };
-use crate::i18n::LanguageStamp;
 use crate::optiscaler_key::{KeyCaptured, OptiscalerKeyCapture};
 use crate::widgets::{
-    CAPSULE_RADIUS, RowState, SegmentedOption, capsule_choice, capsule_input_shell, field_row,
-    group_panel, label_with_tooltip, muted, neutral_pill_tag, semantic_pill_tag,
+    RowState, SegmentedOption, capsule_choice, capsule_input_shell, field_row, group_panel, muted,
 };
 
 fn error_text(e: &anyhow::Error) -> SharedString {
@@ -100,8 +101,6 @@ pub(crate) struct OptiscalerPanel {
     chosen_exe: Option<PathBuf>,
     proxy_select: Entity<SelectState<Vec<ChoiceItem>>>,
     key_capture: Entity<OptiscalerKeyCapture>,
-    labels: Labels,
-    language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -144,7 +143,6 @@ pub(crate) fn is_generating_fg_output(out: FgOutput) -> bool {
 
 impl OptiscalerPanel {
     pub(crate) fn new(id: GameId, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let labels = Labels::load();
         let defaults = backend(cx).settings.app().game.optiscaler.clone();
         let global_config = resolve_default_config(&defaults);
         let global_shortcut = default_shortcut_from(&defaults);
@@ -216,8 +214,6 @@ impl OptiscalerPanel {
             chosen_exe: None,
             proxy_select,
             key_capture,
-            labels,
-            language: LanguageStamp::new(),
             _subscriptions: vec![sub_proxy, sub_key, sub_settings],
         }
     }
@@ -303,8 +299,7 @@ impl OptiscalerPanel {
     }
 
     pub(super) fn lane_modified(&self, lane: OptiLane) -> bool {
-        let c = &self.config;
-        let g = &self.global_config;
+        let (c, g) = (&self.config, &self.global_config);
         match lane {
             OptiLane::Upscaling => {
                 c.dx12_upscaler != g.dx12_upscaler
@@ -412,11 +407,6 @@ impl OptiscalerPanel {
         let shortcut = self.config.shortcut_key.clone();
         self.key_capture
             .update(cx, |k, cx| k.set_value(shortcut, cx));
-    }
-
-    fn refresh_language(&mut self, cx: &mut Context<Self>) {
-        self.labels = Labels::load();
-        cx.notify();
     }
 
     /// Refresh only the local manifest without hitting GitHub or rescanning

@@ -3,8 +3,7 @@
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, Hsla, InteractiveElement as _, IntoElement, ObjectFit,
@@ -14,14 +13,15 @@ use gpui_kit::{
 use irori_core::GameId;
 use irori_core::util::format_bytes;
 use irori_services::storage::{CleanedUp, GameSize};
+use irori_ui::UiColors;
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::{Route, navigate};
 
-use super::model::{Palette, played_label};
+use super::model::{chart_colors, played_label};
 use super::{GAME_ROW_REM, IDLE_DAYS, THUMB_ART_PX};
 use crate::treemap::Rect;
-use crate::widgets::CAPSULE_RADIUS;
 
 /// One game of the game list, ready to draw.
 pub(super) struct GameRow {
@@ -41,12 +41,11 @@ pub(super) fn game_row(
     show_share_bar: bool,
     cx: &mut App,
 ) -> AnyElement {
-    let p = Palette::of(cx);
+    let c = UiColors::of(cx);
     let hover = irori_ui::surface::hover_wash(cx);
+    let chart_0 = chart_colors(cx)[0];
     let id: GameId = row.game.id.clone();
     let nav_id = id.clone();
-    let idle = row.days.is_some_and(|d| d >= IDLE_DAYS);
-    let never = row.days.is_none();
     let folder = row.folder.clone();
     let thumb_art = row
         .art_url
@@ -58,15 +57,31 @@ pub(super) fn game_row(
         .flex_shrink_0()
         .items_center()
         .justify_center()
-        .rounded(p.radius)
+        .rounded(cx.theme().radius)
         .overflow_hidden()
-        .bg(p.bg)
+        .bg(c.bg)
         .border_1()
-        .border_color(p.border)
+        .border_color(c.hairline)
         .map(|box_| match thumb_art {
             Some(img) => box_.child(img.size_full().object_fit(ObjectFit::Cover)),
-            None => box_.child(Icon::new(IconName::Gamepad2).small().text_color(p.muted_fg)),
+            None => box_.child(Icon::new(IconName::Gamepad2).small().text_color(c.muted)),
         });
+
+    let open_tip = t("settings.storage.open_folder");
+    let mut open_btn = CapsuleBtn::new(
+        ElementId::Name(format!("storage-open-{ix}").into()),
+        CapsuleBtnVariant::Ghost,
+    );
+    open_btn.icon = Some(IconName::FolderOpen);
+    open_btn.a11y_label = Some(open_tip.clone());
+    open_btn.tooltip = Some(open_tip);
+    open_btn.disabled = folder.is_none();
+    open_btn.on_click = Some(Box::new(move |_, _, cx| {
+        if let Some(folder) = &folder {
+            cx.open_with_system(folder);
+        }
+    }));
+
     let uninstall_tip = if row.can_uninstall {
         t("settings.storage.uninstall")
     } else {
@@ -75,23 +90,27 @@ pub(super) fn game_row(
             &[("store", row.game.id.runner.store_name())],
         )
     };
-    let uninstall_btn = Button::new(ElementId::Name(format!("storage-uninstall-{ix}").into()))
-        .ghost()
-        .small()
-        .rounded(CAPSULE_RADIUS)
-        .icon(IconName::Trash)
-        .disabled(!row.can_uninstall)
-        .accessibility_label(uninstall_tip.clone())
-        .tooltip(uninstall_tip)
-        .when(row.can_uninstall, |b| {
-            let uid = id.clone();
-            b.on_click(move |_, window, cx| irori_ui::hooks::uninstall(uid.clone(), window, cx))
-        });
-    let played_color = if never || idle {
-        p.warning_fg
+    let mut uninstall_btn = CapsuleBtn::new(
+        ElementId::Name(format!("storage-uninstall-{ix}").into()),
+        CapsuleBtnVariant::Ghost,
+    );
+    uninstall_btn.icon = Some(IconName::Trash);
+    uninstall_btn.disabled = !row.can_uninstall;
+    uninstall_btn.a11y_label = Some(uninstall_tip.clone());
+    uninstall_btn.tooltip = Some(uninstall_tip);
+    if row.can_uninstall {
+        let uid = id.clone();
+        uninstall_btn.on_click = Some(Box::new(move |_, w, cx| {
+            irori_ui::hooks::uninstall(uid.clone(), w, cx)
+        }));
+    }
+
+    let played_color = if row.days.is_none() || row.days.is_some_and(|d| d >= IDLE_DAYS) {
+        c.warn_fg
     } else {
-        p.muted_fg
+        c.muted
     };
+
     h_flex()
         .id(ElementId::Name(format!("storage-game-{ix}").into()))
         .w_full()
@@ -100,7 +119,7 @@ pub(super) fn game_row(
         .gap_3()
         .items_center()
         .hover(move |s| s.bg(hover))
-        .when(ix > 0, |d| d.border_t_1().border_color(p.border))
+        .when(ix > 0, |d| d.border_t_1().border_color(c.hairline))
         .child(
             h_flex()
                 .id(ElementId::Name(format!("storage-page-{ix}").into()))
@@ -139,7 +158,7 @@ pub(super) fn game_row(
                                 .child(
                                     div()
                                         .flex_shrink_0()
-                                        .text_color(p.muted_fg)
+                                        .text_color(c.muted)
                                         .child(row.game.id.runner.short_name()),
                                 )
                                 .when(show_drive_pill, |h| {
@@ -148,10 +167,10 @@ pub(super) fn game_row(
                                             .flex_shrink_0()
                                             .px_2()
                                             .rounded_full()
-                                            .bg(p.bg)
+                                            .bg(c.bg)
                                             .border_1()
-                                            .border_color(p.border)
-                                            .text_color(p.muted_fg)
+                                            .border_color(c.hairline)
+                                            .text_color(c.muted)
                                             .child(row.drive_label.clone()),
                                     )
                                 }),
@@ -165,9 +184,9 @@ pub(super) fn game_row(
                         .w_full()
                         .h(rems(0.35))
                         .rounded_full()
-                        .bg(p.track)
+                        .bg(c.muted_bg)
                         .overflow_hidden()
-                        .child(div().h_full().w(relative(row.share)).bg(p.charts[0])),
+                        .child(div().h_full().w(relative(row.share)).bg(chart_0)),
                 ),
             )
         })
@@ -185,21 +204,7 @@ pub(super) fn game_row(
                 .flex_shrink_0()
                 .justify_end()
                 .gap_1()
-                .child(
-                    Button::new(ElementId::Name(format!("storage-open-{ix}").into()))
-                        .ghost()
-                        .small()
-                        .rounded(CAPSULE_RADIUS)
-                        .icon(IconName::FolderOpen)
-                        .accessibility_label(t("settings.storage.open_folder"))
-                        .tooltip(t("settings.storage.open_folder"))
-                        .disabled(folder.is_none())
-                        .on_click(move |_, _, cx| {
-                            if let Some(folder) = &folder {
-                                cx.open_with_system(folder);
-                            }
-                        }),
-                )
+                .child(open_btn)
                 .child(uninstall_btn),
         )
         .into_any_element()
@@ -224,7 +229,6 @@ pub(super) fn cleaned_text(done: CleanedUp, reloaded_library: bool) -> SharedStr
     }
 }
 
-/// Position `tile` at `rect` inside the treemap, a hairline from its neighbours.
 pub(super) fn wrap_tile(rect: Rect, tile: AnyElement) -> AnyElement {
     div()
         .absolute()
@@ -246,7 +250,6 @@ pub(super) fn tile_frame(radius: gpui_kit::Pixels, fill: Hsla) -> gpui_kit::Div 
         .bg(fill)
 }
 
-/// Edge-to-edge bottom scrim for a game tile so text reads cleanly over art.
 pub(super) fn tile_label(
     title: &str,
     bytes: u64,

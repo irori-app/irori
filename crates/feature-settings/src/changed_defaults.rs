@@ -29,14 +29,25 @@ pub(crate) fn default_app_json() -> &'static Value {
     &DEFAULT_APP_JSON
 }
 
+fn count_true(flags: &[bool]) -> usize {
+    flags.iter().filter(|&&b| b).count()
+}
+
 fn achievement_details_changed(app: &AppSettings) -> bool {
-    let a = &app.achievement_toast;
-    let d = &default_app().achievement_toast;
-    a.show_game != d.show_game
-        || a.show_description != d.show_description
-        || a.show_rarity != d.show_rarity
-        || a.show_progress != d.show_progress
-        || a.show_points != d.show_points
+    let (a, d) = (&app.achievement_toast, &default_app().achievement_toast);
+    (
+        a.show_game,
+        a.show_description,
+        a.show_rarity,
+        a.show_progress,
+        a.show_points,
+    ) != (
+        d.show_game,
+        d.show_description,
+        d.show_rarity,
+        d.show_progress,
+        d.show_points,
+    )
 }
 
 /// Fields that represent machine layout, local tool paths, or onboarding
@@ -58,27 +69,20 @@ fn is_excluded_from_changed(spec: &FieldSpec) -> bool {
 
 /// Whether `spec` currently differs from Irori's default in `app` / `snapshot`.
 ///
-/// Excludes:
-/// - machine folders, local tool/binary paths, and `wineVersion` (required local runtime);
-/// - onboarding language (`uiLanguage`), credentials, and one-shot actions;
-/// - navigation shortcuts, diagnostic cards, and user-created collections whose
-///   1-click reset would be confusing or destructive;
-/// - dormant child fields whose parent feature is currently turned off.
+/// Excludes machine folders, local tool paths, `wineVersion`, onboarding locale,
+/// credentials, actions, non-tuning panels, and dormant child fields.
 pub(crate) fn is_field_changed(spec: &FieldSpec, app: &AppSettings, snapshot: &Value) -> bool {
     if is_excluded_from_changed(spec) || crate::layout::is_hidden_by_parent(spec, snapshot) {
         return false;
     }
-    let def = default_app();
-    let def_json = default_app_json();
+    let (def, def_json) = (default_app(), default_app_json());
     match spec.kind {
-        FieldKind::Panel(kind) => match kind {
-            PanelKind::AchievementDetails => achievement_details_changed(app),
-            PanelKind::StoreSandbox => !app.store_sandbox.is_empty(),
-            PanelKind::WebDebrid => {
-                app.web_downloads.debrid_provider != def.web_downloads.debrid_provider
-            }
-            _ => false,
-        },
+        FieldKind::Panel(PanelKind::AchievementDetails) => achievement_details_changed(app),
+        FieldKind::Panel(PanelKind::StoreSandbox) => !app.store_sandbox.is_empty(),
+        FieldKind::Panel(PanelKind::WebDebrid) => {
+            app.web_downloads.debrid_provider != def.web_downloads.debrid_provider
+        }
+        FieldKind::Panel(_) => false,
         _ => match spec.path {
             "noTrayIcon" => app.tray_icon_mode() != def.tray_icon_mode(),
             "iroriUi.reduceMotion" => app.ui.reduce_motion || app.disable_animations,
@@ -98,8 +102,7 @@ pub(crate) fn is_field_changed(spec: &FieldSpec, app: &AppSettings, snapshot: &V
 /// Reset a single application or game-default field (or panel-backed setting
 /// group) back to `AppSettings::default()`. Returns `true` if `app` changed.
 pub(crate) fn reset_app_field(app: &mut AppSettings, path: &str) -> bool {
-    let def = default_app();
-    let prev = app.clone();
+    let (def, prev) = (default_app(), app.clone());
     match path {
         "noTrayIcon" => app.set_tray_icon_mode(def.tray_icon_mode()),
         "iroriUi.reduceMotion" => {
@@ -114,19 +117,16 @@ pub(crate) fn reset_app_field(app: &mut AppSettings, path: &str) -> bool {
             app.ui.accent_color = def.ui.accent_color.clone();
             app.ui.system_accent = def.ui.system_accent;
         }
-        "gamescope.iroriEnabled" => {
-            app.game.gamescope.enabled = def.game.gamescope.enabled;
-        }
+        "gamescope.iroriEnabled" => app.game.gamescope.enabled = def.game.gamescope.enabled,
         "panel.achievement-details" => {
-            app.achievement_toast.show_game = def.achievement_toast.show_game;
-            app.achievement_toast.show_description = def.achievement_toast.show_description;
-            app.achievement_toast.show_rarity = def.achievement_toast.show_rarity;
-            app.achievement_toast.show_progress = def.achievement_toast.show_progress;
-            app.achievement_toast.show_points = def.achievement_toast.show_points;
+            let (a, d) = (&mut app.achievement_toast, &def.achievement_toast);
+            a.show_game = d.show_game;
+            a.show_description = d.show_description;
+            a.show_rarity = d.show_rarity;
+            a.show_progress = d.show_progress;
+            a.show_points = d.show_points;
         }
-        "panel.store-sandbox" => {
-            app.store_sandbox.clear();
-        }
+        "panel.store-sandbox" => app.store_sandbox.clear(),
         "panel.web-debrid" => {
             app.web_downloads.debrid_provider = def.web_downloads.debrid_provider;
             app.web_downloads.debrid_clean_remote = def.web_downloads.debrid_clean_remote;
@@ -160,26 +160,15 @@ pub(crate) fn hud_changed(app: &AppSettings) -> bool {
 /// Count changed settings inside `Saves & backup -> Game saves`.
 /// Excludes local tool/folder paths (`ludusavi_path`, `ludusavi_backup_path`).
 pub(crate) fn backup_saves_changed_count(app: &AppSettings) -> usize {
-    let def = default_app();
-    let mut n = 0;
-    if app.game.auto_sync_saves != def.game.auto_sync_saves {
-        n += 1;
-    }
-    if app.save_snapshots != def.save_snapshots {
-        n += 1;
-    }
-    if app.game.ludusavi_auto_backup != def.game.ludusavi_auto_backup {
-        n += 1;
-    }
-    if app.game.ludusavi_interval != def.game.ludusavi_interval {
-        n += 1;
-    }
-    if app.ludusavi_full_limit != def.ludusavi_full_limit
-        || app.ludusavi_differential_limit.trim() != def.ludusavi_differential_limit.trim()
-    {
-        n += 1;
-    }
-    n
+    let d = default_app();
+    count_true(&[
+        app.game.auto_sync_saves != d.game.auto_sync_saves,
+        app.save_snapshots != d.save_snapshots,
+        app.game.ludusavi_auto_backup != d.game.ludusavi_auto_backup,
+        app.game.ludusavi_interval != d.game.ludusavi_interval,
+        app.ludusavi_full_limit != d.ludusavi_full_limit
+            || app.ludusavi_differential_limit.trim() != d.ludusavi_differential_limit.trim(),
+    ])
 }
 
 /// Count changed settings inside `Saves & backup -> Library backup`.
@@ -187,26 +176,26 @@ pub(crate) fn backup_saves_changed_count(app: &AppSettings) -> usize {
 /// "Use default folder" control).
 pub(crate) fn backup_library_changed_count(app: &AppSettings) -> usize {
     let (b, d) = (&app.backups, &default_app().backups);
-    let mut n = 0;
-    if b.schedule != d.schedule {
-        n += 1;
-    }
-    if b.keep != d.keep {
-        n += 1;
-    }
-    if b.before_updates != d.before_updates {
-        n += 1;
-    }
-    if b.settings != d.settings
-        || b.game_settings != d.game_settings
-        || b.library != d.library
-        || b.playtime != d.playtime
-        || b.installs != d.installs
-        || b.art != d.art
-    {
-        n += 1;
-    }
-    n
+    count_true(&[
+        b.schedule != d.schedule,
+        b.keep != d.keep,
+        b.before_updates != d.before_updates,
+        (
+            b.settings,
+            b.game_settings,
+            b.library,
+            b.playtime,
+            b.installs,
+            b.art,
+        ) != (
+            d.settings,
+            d.game_settings,
+            d.library,
+            d.playtime,
+            d.installs,
+            d.art,
+        ),
+    ])
 }
 
 /// Cached summary of which `Route::Settings` sections and sub-tabs currently
@@ -219,6 +208,17 @@ pub(crate) struct ChangedSettingsIndex {
 }
 
 impl ChangedSettingsIndex {
+    fn record(&mut self, section: SettingsSection, tab: Option<&'static str>, count: usize) {
+        if count == 0 {
+            return;
+        }
+        self.sections.insert(section);
+        if let Some(tab) = tab {
+            self.subtabs.insert((section, tab));
+        }
+        self.total_count += count;
+    }
+
     /// Recompute changed sections, sub-tabs, and total count from `app`.
     pub(crate) fn compute(app: &AppSettings) -> Self {
         let snapshot = serde_json::to_value(app).unwrap_or_default();
@@ -231,49 +231,43 @@ impl ChangedSettingsIndex {
             if !spec.supported_on_host()
                 || spec.scope == Scope::GameOnly
                 || matches!(spec.section, FieldSection::Saves | FieldSection::CloudSaves)
+                || !is_field_changed(spec, app, snapshot)
             {
                 continue;
             }
-            if !is_field_changed(spec, app, snapshot) {
-                continue;
-            }
             let (section, tab) = SettingsSection::home_for_spec(spec);
-            index.sections.insert(section);
-            if let Some(tab) = tab {
-                index.subtabs.insert((section, tab));
-            }
-            index.total_count += 1;
+            index.record(section, tab, 1);
         }
 
-        if hud_changed(app) {
-            index.sections.insert(SettingsSection::PerformanceHud);
-            index.total_count += 1;
-        }
-
-        let saves_n = backup_saves_changed_count(app);
-        if saves_n > 0 {
-            index.sections.insert(SettingsSection::Backup);
-            index.subtabs.insert((SettingsSection::Backup, "saves"));
-            index.total_count += saves_n;
-        }
-        let lib_n = backup_library_changed_count(app);
-        if lib_n > 0 {
-            index.sections.insert(SettingsSection::Backup);
-            index.subtabs.insert((SettingsSection::Backup, "library"));
-            index.total_count += lib_n;
-        }
-
-        if app.check_for_app_updates != default_app().check_for_app_updates {
-            index.sections.insert(SettingsSection::About);
-            index.total_count += 1;
-        }
-        if cfg!(target_os = "linux")
-            && app.download_proton_to_steam != default_app().download_proton_to_steam
-        {
-            index.sections.insert(SettingsSection::WineManager);
-            index.total_count += 1;
-        }
-
+        let def = default_app();
+        index.record(
+            SettingsSection::PerformanceHud,
+            None,
+            usize::from(hud_changed(app)),
+        );
+        index.record(
+            SettingsSection::Backup,
+            Some("saves"),
+            backup_saves_changed_count(app),
+        );
+        index.record(
+            SettingsSection::Backup,
+            Some("library"),
+            backup_library_changed_count(app),
+        );
+        index.record(
+            SettingsSection::About,
+            None,
+            usize::from(app.check_for_app_updates != def.check_for_app_updates),
+        );
+        index.record(
+            SettingsSection::WineManager,
+            None,
+            usize::from(
+                cfg!(target_os = "linux")
+                    && app.download_proton_to_steam != def.download_proton_to_steam,
+            ),
+        );
         index
     }
 

@@ -50,6 +50,41 @@ fn section_matches_query(s: SettingsSection, q: &str) -> bool {
     )
 }
 
+fn match_action(q: &str, key: &str, tip_key: Option<&str>, kw: &str) -> bool {
+    let tip = tip_key.map(t).unwrap_or_default();
+    matches_folded(q, &format!("{} {} {} {kw}", t(key), english(key), tip))
+}
+
+fn match_specials(q: &str) -> (bool, bool, bool) {
+    if q.is_empty() {
+        return (false, false, false);
+    }
+    (
+        match_action(
+            q,
+            "settings.nav.highlight_changed",
+            Some("settings.nav.highlight_changed_tip"),
+            HIGHLIGHT_CHANGED_KEYWORDS,
+        ),
+        match_action(q, "settings.page.stores", None, STORES_KEYWORDS),
+        match_action(
+            q,
+            "settings.nav.settings_folder",
+            None,
+            CONFIG_FOLDER_KEYWORDS,
+        ),
+    )
+}
+
+fn search_chip(id: &'static str, icon: IconName, label: gpui_kit::SharedString) -> Button {
+    Button::new(id)
+        .debug_selector(move || id.to_string())
+        .outline()
+        .rounded(CAPSULE_RADIUS)
+        .icon(icon)
+        .label(label)
+}
+
 impl SettingsView {
     pub(super) fn clear_search(&mut self, window: &mut gpui_kit::Window, cx: &mut Context<Self>) {
         if self.query.is_empty() {
@@ -68,40 +103,16 @@ impl SettingsView {
         if q.is_empty() {
             return;
         }
-        if matches_folded(
-            &q,
-            &format!(
-                "{} {} {} {}",
-                t("settings.nav.highlight_changed"),
-                english("settings.nav.highlight_changed"),
-                t("settings.nav.highlight_changed_tip"),
-                HIGHLIGHT_CHANGED_KEYWORDS
-            ),
-        ) {
+        let (highlight, stores, folder) = match_specials(&q);
+        if highlight {
             self.toggle_highlight_changed(cx);
             return;
         }
-        if matches_folded(
-            &q,
-            &format!(
-                "{} {} {}",
-                t("settings.page.stores"),
-                english("settings.page.stores"),
-                STORES_KEYWORDS
-            ),
-        ) {
+        if stores {
             nav::navigate(nav::Route::Stores, cx);
             return;
         }
-        if matches_folded(
-            &q,
-            &format!(
-                "{} {} {}",
-                t("settings.nav.settings_folder"),
-                english("settings.nav.settings_folder"),
-                CONFIG_FOLDER_KEYWORDS
-            ),
-        ) {
+        if folder {
             crate::form::open_config_folder(window, cx);
             return;
         }
@@ -125,44 +136,13 @@ impl SettingsView {
 
     pub(super) fn render_search(&self, cx: &mut Context<Self>) -> AnyElement {
         let q = irori_services::search::fold(&self.query);
-        let stores_match = !q.is_empty()
-            && matches_folded(
-                &q,
-                &format!(
-                    "{} {} {}",
-                    t("settings.page.stores"),
-                    english("settings.page.stores"),
-                    STORES_KEYWORDS
-                ),
-            );
-        let config_folder_match = !q.is_empty()
-            && matches_folded(
-                &q,
-                &format!(
-                    "{} {} {}",
-                    t("settings.nav.settings_folder"),
-                    english("settings.nav.settings_folder"),
-                    CONFIG_FOLDER_KEYWORDS
-                ),
-            );
-        let highlight_changed_match = !q.is_empty()
-            && matches_folded(
-                &q,
-                &format!(
-                    "{} {} {} {}",
-                    t("settings.nav.highlight_changed"),
-                    english("settings.nav.highlight_changed"),
-                    t("settings.nav.highlight_changed_tip"),
-                    HIGHLIGHT_CHANGED_KEYWORDS
-                ),
-            );
+        let (highlight_changed_match, stores_match, config_folder_match) = match_specials(&q);
         let pages: Vec<SettingsSection> = if q.is_empty() {
             Vec::new()
         } else {
             SettingsSection::ALL
                 .into_iter()
-                .filter(|s| s.supported_on_host())
-                .filter(|&s| section_matches_query(s, &q))
+                .filter(|s| s.supported_on_host() && section_matches_query(*s, &q))
                 .collect()
         };
         let count = self.app_form.read(cx).visible_count()
@@ -170,12 +150,9 @@ impl SettingsView {
                 .defaults_form
                 .as_ref()
                 .map_or(0, |f| f.read(cx).visible_count());
-        if count == 0
-            && pages.is_empty()
-            && !stores_match
-            && !config_folder_match
-            && !highlight_changed_match
-        {
+        let has_pages =
+            !pages.is_empty() || stores_match || config_folder_match || highlight_changed_match;
+        if count == 0 && !has_pages {
             return EmptyState::new(
                 IconName::Search,
                 t_args("settings.common.no_match", &[("query", self.query.trim())]),
@@ -186,72 +163,64 @@ impl SettingsView {
         let highlight_on = self.changed_index.is_some();
         v_flex()
             .w_full()
-            .when(
-                !pages.is_empty() || stores_match || config_folder_match || highlight_changed_match,
-                |v| {
-                    v.child(group_heading(t("settings.search.pages"), cx))
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .flex_wrap()
-                                .when(highlight_changed_match, |row| {
-                                    row.child(
-                                        Button::new("search-page-highlight-changed")
-                                            .debug_selector(|| {
-                                                "search-page-highlight-changed".into()
-                                            })
-                                            .outline()
-                                            .rounded(CAPSULE_RADIUS)
-                                            .selected(highlight_on)
-                                            .icon(IconName::Settings)
-                                            .label(t("settings.nav.highlight_changed"))
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.toggle_highlight_changed(cx);
-                                            })),
+            .when(has_pages, |v| {
+                v.child(group_heading(t("settings.search.pages"), cx))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .flex_wrap()
+                            .when(highlight_changed_match, |row| {
+                                row.child(
+                                    search_chip(
+                                        "search-page-highlight-changed",
+                                        IconName::Settings,
+                                        t("settings.nav.highlight_changed"),
                                     )
-                                })
-                                .when(stores_match, |row| {
-                                    row.child(
-                                        Button::new("search-page-stores")
-                                            .debug_selector(|| "search-page-stores".into())
-                                            .outline()
-                                            .rounded(CAPSULE_RADIUS)
-                                            .icon(IconName::Store)
-                                            .label(t("settings.page.stores"))
-                                            .on_click(|_, _, cx| {
-                                                nav::navigate(nav::Route::Stores, cx)
-                                            }),
-                                    )
-                                })
-                                .when(config_folder_match, |row| {
-                                    row.child(
-                                        Button::new("search-page-config-folder")
-                                            .debug_selector(|| "search-page-config-folder".into())
-                                            .outline()
-                                            .rounded(CAPSULE_RADIUS)
-                                            .icon(IconName::FolderOpen)
-                                            .label(t("settings.nav.settings_folder"))
-                                            .on_click(|_, window, cx| {
-                                                crate::form::open_config_folder(window, cx)
-                                            }),
-                                    )
-                                })
-                                .children(pages.into_iter().map(|s| {
-                                    Button::new(ElementId::Name(
-                                        format!("search-page-{}", s.id()).into(),
-                                    ))
-                                    .debug_selector(move || format!("search-page-{}", s.id()))
-                                    .outline()
-                                    .rounded(CAPSULE_RADIUS)
-                                    .icon(s.icon())
-                                    .label(s.label())
+                                    .selected(highlight_on)
                                     .on_click(cx.listener(
-                                        move |this, _, window, cx| this.open(s, true, window, cx),
-                                    ))
-                                })),
-                        )
-                },
-            )
+                                        |this, _, _, cx| {
+                                            this.toggle_highlight_changed(cx);
+                                        },
+                                    )),
+                                )
+                            })
+                            .when(stores_match, |row| {
+                                row.child(
+                                    search_chip(
+                                        "search-page-stores",
+                                        IconName::Store,
+                                        t("settings.page.stores"),
+                                    )
+                                    .on_click(|_, _, cx| nav::navigate(nav::Route::Stores, cx)),
+                                )
+                            })
+                            .when(config_folder_match, |row| {
+                                row.child(
+                                    search_chip(
+                                        "search-page-config-folder",
+                                        IconName::FolderOpen,
+                                        t("settings.nav.settings_folder"),
+                                    )
+                                    .on_click(
+                                        |_, window, cx| crate::form::open_config_folder(window, cx),
+                                    ),
+                                )
+                            })
+                            .children(pages.into_iter().map(|s| {
+                                Button::new(ElementId::Name(
+                                    format!("search-page-{}", s.id()).into(),
+                                ))
+                                .debug_selector(move || format!("search-page-{}", s.id()))
+                                .outline()
+                                .rounded(CAPSULE_RADIUS)
+                                .icon(s.icon())
+                                .label(s.label())
+                                .on_click(cx.listener(
+                                    move |this, _, window, cx| this.open(s, true, window, cx),
+                                ))
+                            })),
+                    )
+            })
             .child(self.app_form.clone())
             .children(self.defaults_form.clone())
             .into_any_element()

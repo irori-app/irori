@@ -1,27 +1,31 @@
 //! Rendering for custom settings form fields.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::select::Select;
 use gpui_kit::component::slider::Slider;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, Window, div,
+    SharedString, Styled as _, Window, div, rems,
 };
 use irori_core::controller_prefs::{DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF};
 use irori_core::settings::UiPrefs;
 use irori_core::{HostPlatform, TrayIconMode};
+use irori_ui::components::CapsuleBtnVariant;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, models};
 use serde_json::Value;
 
 use crate::registry::{ChoiceValue, CustomKind, FieldSpec};
-use crate::widgets::{RowState, SegmentedOption, capsule_choice};
+use crate::widgets::{
+    CAPSULE_RADIUS, RowState, SegmentedOption, capsule_choice, capsule_input_shell,
+};
 
 use super::SettingsForm;
+use super::render::capsule_btn;
 
 impl SettingsForm {
     pub(super) fn render_custom(
@@ -38,53 +42,50 @@ impl SettingsForm {
                 let Some(wine) = &self.wine else {
                     return div().into_any_element();
                 };
-                let empty = wine.builds.as_ref().is_some_and(|b| b.is_empty())
-                    && self
-                        .value(path)
-                        .and_then(|v| v.get("bin"))
-                        .and_then(Value::as_str)
-                        .is_none_or(|b| b.is_empty());
-                if wine.loading {
-                    row.help = t("settings.wine.searching");
-                }
-                if empty {
-                    let manager_label = if cfg!(target_os = "macos") {
-                        t("settings.page.wine_manager_macos")
-                    } else {
-                        t("settings.page.wine_manager")
-                    };
-                    row.help = t_args("settings.wine.none_found", &[("manager", &manager_label)]);
-                    return Button::new("open-wine-manager")
-                        .rounded(crate::widgets::CAPSULE_RADIUS)
-                        .label(manager_label)
-                        .on_click(|_, _, cx| irori_ui::navigate(Route::WineManager, cx))
-                        .into_any_element();
-                }
-                if let Some(bin) = self
+                let bin = self
                     .value(path)
                     .and_then(|v| v.get("bin"))
                     .and_then(Value::as_str)
-                    && !bin.is_empty()
-                {
+                    .unwrap_or_default();
+                if wine.loading {
+                    row.help = t("settings.wine.searching");
+                }
+                if wine.builds.as_ref().is_some_and(|b| b.is_empty()) && bin.is_empty() {
+                    let manager_label = t(if cfg!(target_os = "macos") {
+                        "settings.page.wine_manager_macos"
+                    } else {
+                        "settings.page.wine_manager"
+                    });
+                    row.help = t_args("settings.wine.none_found", &[("manager", &manager_label)]);
+                    return capsule_btn(
+                        "open-wine-manager",
+                        CapsuleBtnVariant::Outline,
+                        Size::Medium,
+                        None,
+                        Some(manager_label),
+                        Box::new(|_, _, cx| irori_ui::navigate(Route::WineManager, cx)),
+                    )
+                    .into_any_element();
+                }
+                if !bin.is_empty() {
                     if let Some(source) = wine.sources.get(bin) {
                         row.tag = Some(SharedString::new_static(source.label()));
                     }
-                    let tip = match row.tooltip.take() {
+                    row.tooltip = Some(match row.tooltip.take() {
                         Some((key, existing)) => (key, format!("{existing}\n{bin}").into()),
                         None => (SharedString::new_static(path), bin.to_string().into()),
-                    };
-                    row.tooltip = Some(tip);
+                    });
                 }
-                let select = crate::widgets::capsule_input_shell(cx).w_64().child(
+                let select = capsule_input_shell(cx).w_64().child(
                     Select::new(&wine.select)
                         .id("field-wineVersion")
                         .appearance(false)
                         .accessibility_label(spec.label_text())
-                        .placeholder(if wine.loading {
-                            t("settings.common.loading")
+                        .placeholder(t(if wine.loading {
+                            "settings.common.loading"
                         } else {
-                            t("settings.wine.choose_build")
-                        }),
+                            "settings.wine.choose_build"
+                        })),
                 );
                 if matches!(self.target, super::FormTarget::Defaults)
                     && crate::view::SettingsSection::WineManager.supported_on_host()
@@ -93,21 +94,21 @@ impl SettingsForm {
                         .gap_2()
                         .items_center()
                         .child(select)
-                        .child(
-                            Button::new("wine-version-manage")
-                                .outline()
-                                .small()
-                                .rounded(crate::widgets::CAPSULE_RADIUS)
-                                .label(t("settings.game_defaults.wine.manage"))
-                                .on_click(|_, _, cx| irori_ui::navigate(Route::WineManager, cx)),
-                        )
+                        .child(capsule_btn(
+                            "wine-version-manage",
+                            CapsuleBtnVariant::Outline,
+                            Size::Small,
+                            None,
+                            Some(t("settings.game_defaults.wine.manage")),
+                            Box::new(|_, _, cx| irori_ui::navigate(Route::WineManager, cx)),
+                        ))
                         .into_any_element()
                 } else {
                     select.into_any_element()
                 }
             }
             CustomKind::ToolVersion(_) | CustomKind::DxmtVersion => match self.choices.get(path) {
-                Some(state) => crate::widgets::capsule_input_shell(cx)
+                Some(state) => capsule_input_shell(cx)
                     .w_64()
                     .child(
                         Select::new(state)
@@ -118,41 +119,34 @@ impl SettingsForm {
                     .into_any_element(),
                 None => div().into_any_element(),
             },
-            CustomKind::GpuCard => match self.choices.get(path) {
-                Some(state) => crate::widgets::capsule_input_shell(cx)
-                    .w_80()
-                    .child(
-                        Select::new(state)
-                            .id("field-iroriGpu")
-                            .appearance(false)
-                            .accessibility_label(spec.label_text())
-                            .placeholder(t("settings.gpu.system_choice"))
-                            .disabled(row.disabled_reason.is_some()),
-                    )
-                    .into_any_element(),
-                None => div().into_any_element(),
-            },
-            CustomKind::HiddenGpu => match self.choices.get(path) {
-                Some(state) => crate::widgets::capsule_input_shell(cx)
-                    .w_80()
-                    .child(
-                        Select::new(state)
-                            .id("field-iroriHideGpu")
-                            .appearance(false)
-                            .accessibility_label(spec.label_text())
-                            .placeholder(t("settings.hide_gpu.none"))
-                            .disabled(row.disabled_reason.is_some()),
-                    )
-                    .into_any_element(),
-                None => div().into_any_element(),
-            },
+            CustomKind::GpuCard | CustomKind::HiddenGpu => {
+                let (sel_id, placeholder) = if kind == CustomKind::GpuCard {
+                    ("field-iroriGpu", "settings.gpu.system_choice")
+                } else {
+                    ("field-iroriHideGpu", "settings.hide_gpu.none")
+                };
+                match self.choices.get(path) {
+                    Some(state) => capsule_input_shell(cx)
+                        .w_80()
+                        .child(
+                            Select::new(state)
+                                .id(sel_id)
+                                .appearance(false)
+                                .accessibility_label(spec.label_text())
+                                .placeholder(t(placeholder))
+                                .disabled(row.disabled_reason.is_some()),
+                        )
+                        .into_any_element(),
+                    None => div().into_any_element(),
+                }
+            }
             CustomKind::ThemeName
             | CustomKind::AccentColor
             | CustomKind::FontFamily
-            | CustomKind::PrefixProfile => match self.panels.get(path) {
-                Some(view) => view.clone().into_any_element(),
-                None => div().into_any_element(),
-            },
+            | CustomKind::PrefixProfile => self.panels.get(path).map_or_else(
+                || div().into_any_element(),
+                |v| v.clone().into_any_element(),
+            ),
             CustomKind::FontSize | CustomKind::Percent => {
                 let Some(state) = self.sliders.get(path) else {
                     return div().into_any_element();
@@ -170,6 +164,21 @@ impl SettingsForm {
                     }
                     _ => defaults.library_background_dim as f32,
                 };
+                let mut reset_btn = capsule_btn(
+                    ElementId::Name(format!("default-{path}").into()),
+                    CapsuleBtnVariant::Ghost,
+                    Size::XSmall,
+                    Some(IconName::RotateCcw),
+                    None,
+                    Box::new(cx.listener(move |this, _, window, cx| {
+                        if let Some(s) = this.sliders.get(path) {
+                            s.update(cx, |s, cx| s.set_value(reset_value, window, cx));
+                        }
+                        this.slider_changed(path, reset_value, true, window, cx);
+                    })),
+                );
+                reset_btn.tooltip = Some(t("settings.field.default_size"));
+                reset_btn.disabled = (v - reset_value).abs() < f32::EPSILON;
                 h_flex()
                     .gap_3()
                     .w_80()
@@ -187,21 +196,7 @@ impl SettingsForm {
                             .text_right()
                             .child(label),
                     )
-                    .child(
-                        Button::new(ElementId::Name(format!("default-{path}").into()))
-                            .ghost()
-                            .xsmall()
-                            .rounded(crate::widgets::CAPSULE_RADIUS)
-                            .icon(IconName::RotateCcw)
-                            .tooltip(t("settings.field.default_size"))
-                            .disabled((v - reset_value).abs() < f32::EPSILON)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                if let Some(s) = this.sliders.get(path) {
-                                    s.update(cx, |s, cx| s.set_value(reset_value, window, cx));
-                                }
-                                this.slider_changed(path, reset_value, true, window, cx);
-                            })),
-                    )
+                    .child(reset_btn)
                     .into_any_element()
             }
             CustomKind::EnvVars
@@ -228,16 +223,13 @@ impl SettingsForm {
                     .items_center()
                     .gap_2()
                     .child(
-                        crate::widgets::capsule_input_shell(cx)
-                            .w(gpui_kit::rems(9.))
-                            .flex_shrink_0()
-                            .child(
-                                Input::new(state)
-                                    .id("field-maxDownloadSpeed")
-                                    .appearance(false)
-                                    .aria_label(spec.label_text())
-                                    .suffix(div().text_xs().text_color(muted_fg).child("KB/s")),
-                            ),
+                        capsule_input_shell(cx).w(rems(9.)).flex_shrink_0().child(
+                            Input::new(state)
+                                .id("field-maxDownloadSpeed")
+                                .appearance(false)
+                                .aria_label(spec.label_text())
+                                .suffix(div().text_xs().text_color(muted_fg).child("KB/s")),
+                        ),
                     )
                     .child(capsule_choice(
                         presets.into_iter().map(|(kbps, preset_label)| {
@@ -266,30 +258,25 @@ impl SettingsForm {
             }
             CustomKind::NetworkMode => {
                 let current = self.value(path).and_then(Value::as_str).unwrap_or("auto");
-                row.help = match current {
-                    "online" => t("settings.network_mode.hint.online"),
-                    "offline" => t("settings.network_mode.hint.offline"),
-                    _ => t("settings.network_mode.hint.auto"),
-                };
-                let items = crate::registry::NETWORK_MODE.iter().map(|opt| {
-                    let key = match opt.value {
-                        ChoiceValue::Str(s) => s,
-                        _ => "auto",
-                    };
-                    let val = opt.value.to_json();
-                    let seg_id = format!("network-mode-{key}");
-                    SegmentedOption {
-                        id: ElementId::Name(seg_id.clone().into()),
-                        debug_id: seg_id,
-                        label: opt.label.text(),
-                        tooltip: None,
-                        selected: current == key,
-                        on_click: Box::new(cx.listener(move |this, _, window, cx| {
-                            this.write("iroriNetworkMode", val.clone(), window, cx);
-                        })),
-                    }
+                row.help = t(match current {
+                    "online" => "settings.network_mode.hint.online",
+                    "offline" => "settings.network_mode.hint.offline",
+                    _ => "settings.network_mode.hint.auto",
                 });
-                capsule_choice(items, row.disabled_reason.is_some(), cx)
+                self.write_str_rail(
+                    "network-mode",
+                    "iroriNetworkMode",
+                    current,
+                    crate::registry::NETWORK_MODE.iter().map(|opt| {
+                        let key = match opt.value {
+                            ChoiceValue::Str(s) => s,
+                            _ => "auto",
+                        };
+                        (key.to_string(), opt.label.text(), None, false)
+                    }),
+                    row.disabled_reason.is_some(),
+                    cx,
+                )
             }
             CustomKind::TrayIcon => {
                 let host = HostPlatform::current();
@@ -299,12 +286,12 @@ impl SettingsForm {
                     self.bool_value("iroriGenericTrayIcon"),
                     host,
                 );
-                row.help = match current {
-                    TrayIconMode::Off => t("settings.tray_icon.hint.off"),
-                    TrayIconMode::Show => t("settings.tray_icon.hint.show"),
-                    TrayIconMode::Generic => t("settings.tray_icon.hint.generic"),
-                    TrayIconMode::Silhouette => t("settings.tray_icon.hint.silhouette"),
-                };
+                row.help = t(match current {
+                    TrayIconMode::Off => "settings.tray_icon.hint.off",
+                    TrayIconMode::Show => "settings.tray_icon.hint.show",
+                    TrayIconMode::Generic => "settings.tray_icon.hint.generic",
+                    TrayIconMode::Silhouette => "settings.tray_icon.hint.silhouette",
+                });
                 let mut options = vec![
                     (TrayIconMode::Off, "off", t("settings.option.tray_icon.off")),
                     (
@@ -325,29 +312,27 @@ impl SettingsForm {
                     "silhouette",
                     t("settings.option.tray_icon.silhouette"),
                 ));
-                let items = options.into_iter().map(|(mode, key, label)| {
-                    let seg_id = format!("tray-icon-{key}");
-                    SegmentedOption {
-                        id: ElementId::Name(seg_id.clone().into()),
-                        debug_id: seg_id,
-                        label,
-                        tooltip: None,
-                        selected: current == mode,
-                        on_click: Box::new(cx.listener(move |this, _, window, cx| {
-                            this.write_tray_icon_mode(mode, window, cx);
-                        })),
-                    }
-                });
-                capsule_choice(items, row.disabled_reason.is_some(), cx)
+                capsule_choice(
+                    options.into_iter().map(|(mode, key, label)| {
+                        let seg_id = format!("tray-icon-{key}");
+                        SegmentedOption {
+                            id: ElementId::Name(seg_id.clone().into()),
+                            debug_id: seg_id,
+                            label,
+                            tooltip: None,
+                            selected: current == mode,
+                            on_click: Box::new(cx.listener(move |this, _, window, cx| {
+                                this.write_tray_icon_mode(mode, window, cx);
+                            })),
+                        }
+                    }),
+                    row.disabled_reason.is_some(),
+                    cx,
+                )
             }
             CustomKind::ControllerProfile => {
                 let controller = models(cx).settings.read(cx).app.controller.clone();
-                let current = self
-                    .value(path)
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .trim()
-                    .to_owned();
+                let current = self.string_value(path);
                 let default_label = t("settings.controller_map.games.profile_default");
                 let global_profile_name: SharedString = match controller.active_game_profile_id() {
                     DEFAULT_GAME_PROFILE_ID => default_label.clone(),
@@ -383,17 +368,19 @@ impl SettingsForm {
                     (GAME_PROFILE_OFF.to_owned(), off_label),
                     (DEFAULT_GAME_PROFILE_ID.to_owned(), default_label),
                 ];
-                for profile in &controller.game_profiles {
-                    choices.push((profile.id.clone(), SharedString::from(profile.name.clone())));
-                }
+                choices.extend(
+                    controller
+                        .game_profiles
+                        .iter()
+                        .map(|p| (p.id.clone(), SharedString::from(p.name.clone()))),
+                );
 
                 let form = cx.entity().downgrade();
-                let current_for_menu = current.clone();
                 let dropdown = Button::new("field-iroriControllerProfile")
                     .debug_selector(|| "field-iroriControllerProfile".into())
                     .outline()
                     .small()
-                    .rounded(crate::widgets::CAPSULE_RADIUS)
+                    .rounded(CAPSULE_RADIUS)
                     .dropdown_caret(true)
                     .disabled(row.disabled_reason.is_some())
                     .label(selected_label)
@@ -404,7 +391,7 @@ impl SettingsForm {
                             }
                             let form = form.clone();
                             let val = val.clone();
-                            let checked = current_for_menu == val;
+                            let checked = current == val;
                             menu = menu.item(
                                 PopupMenuItem::new(label.clone()).checked(checked).on_click(
                                     move |_, window, cx| {
@@ -422,7 +409,6 @@ impl SettingsForm {
                         }
                         menu
                     });
-
                 h_flex()
                     .gap_2()
                     .flex_wrap()
@@ -445,7 +431,6 @@ impl SettingsForm {
             .into_iter()
             .map(|(k, _)| k.to_ascii_lowercase())
             .collect();
-        let muted_fg = cx.theme().muted_foreground;
         Some(
             v_flex()
                 .w_full()
@@ -454,7 +439,7 @@ impl SettingsForm {
                 .child(
                     div()
                         .text_xs()
-                        .text_color(muted_fg)
+                        .text_color(cx.theme().muted_foreground)
                         .child(t("settings.dll_overrides.detected_label")),
                 )
                 .child(
@@ -466,29 +451,26 @@ impl SettingsForm {
                             let lower = dll.to_ascii_lowercase();
                             let added = existing.contains(&lower);
                             let dll_click = dll.clone();
-                            let label: SharedString = format!("{dll}=n,b").into();
-                            let btn = Button::new(ElementId::Name(
-                                format!("detected-proxy-dll-{lower}").into(),
-                            ))
-                            .xsmall()
-                            .rounded(crate::widgets::CAPSULE_RADIUS)
-                            .icon(if added {
-                                IconName::Check
-                            } else {
-                                IconName::Plus
-                            })
-                            .label(label)
-                            .disabled(added)
-                            .on_click(cx.listener(
-                                move |this, _, window, cx| {
-                                    this.add_detected_proxy_dll(&dll_click, window, cx);
+                            let mut btn = capsule_btn(
+                                ElementId::Name(format!("detected-proxy-dll-{lower}").into()),
+                                if added {
+                                    CapsuleBtnVariant::Ghost
+                                } else {
+                                    CapsuleBtnVariant::Outline
                                 },
-                            ));
-                            if added {
-                                btn.ghost().into_any_element()
-                            } else {
-                                btn.outline().into_any_element()
-                            }
+                                Size::XSmall,
+                                Some(if added {
+                                    IconName::Check
+                                } else {
+                                    IconName::Plus
+                                }),
+                                Some(format!("{dll}=n,b").into()),
+                                Box::new(cx.listener(move |this, _, window, cx| {
+                                    this.add_detected_proxy_dll(&dll_click, window, cx);
+                                })),
+                            );
+                            btn.disabled = added;
+                            btn
                         })),
                 )
                 .into_any_element(),

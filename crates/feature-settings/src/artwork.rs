@@ -9,20 +9,16 @@
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::DialogFooter;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
-use gpui_kit::{
-    App, Context, IntoElement, ParentElement as _, PathPromptOptions, Render, Styled as _,
-    Subscription, Window, div, rems,
-};
+use gpui_kit::{App, Context, IntoElement, PathPromptOptions, Render, Subscription, Window};
 use irori_core::{GameId, GameInfo, GameOverrides};
 use irori_ui::art_picker::{self, ArtSlot};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
 use crate::i18n::LanguageStamp;
+use crate::widgets::{ConfirmDialogSpec, open_confirm_dialog};
 
 mod render;
 mod slots;
@@ -143,64 +139,21 @@ impl ArtworkPanel {
 
     pub(super) fn confirm_reset_all_art(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let weak = cx.entity().downgrade();
-        let width = window.rem_size() * 28.;
-        window.open_dialog(cx, move |dialog, _, cx| {
-            let (danger, muted_fg) = {
-                let th = cx.theme();
-                (th.danger, th.muted_foreground)
-            };
-            let weak = weak.clone();
-            let title_el = h_flex()
-                .items_center()
-                .gap_2p5()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .flex_shrink_0()
-                        .size(rems(1.9))
-                        .rounded_full()
-                        .bg(danger.opacity(0.14))
-                        .border_1()
-                        .border_color(danger.opacity(0.35))
-                        .child(Icon::new(IconName::RotateCcw).small().text_color(danger)),
-                )
-                .child(t("settings.art.reset_all_title"));
-            dialog.title(title_el).w(width).child(
-                v_flex()
-                    .w_full()
-                    .gap_3()
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(muted_fg)
-                            .child(t("settings.art.reset_all_body")),
-                    )
-                    .child(
-                        DialogFooter::new()
-                            .child(
-                                Button::new("art-reset-all-cancel")
-                                    .ghost()
-                                    .rounded(crate::widgets::CAPSULE_RADIUS)
-                                    .label(t("settings.common.cancel"))
-                                    .on_click(|_, window, cx| window.close_dialog(cx)),
-                            )
-                            .child(
-                                Button::new("art-reset-all-confirm")
-                                    .danger()
-                                    .rounded(crate::widgets::CAPSULE_RADIUS)
-                                    .icon(IconName::RotateCcw)
-                                    .label(t("settings.game.reset_all.confirm"))
-                                    .on_click(move |_, window, cx| {
-                                        window.close_dialog(cx);
-                                        let _ = weak.update(cx, |this, cx| this.reset_all_art(cx));
-                                    }),
-                            ),
-                    )
-                    .into_any_element(),
-            )
-        });
+        open_confirm_dialog(
+            ConfirmDialogSpec {
+                id_prefix: "art-reset-all",
+                icon: IconName::RotateCcw,
+                title: t("settings.art.reset_all_title"),
+                description: t("settings.art.reset_all_body"),
+                confirm_label: t("settings.game.reset_all.confirm"),
+                danger: true,
+            },
+            move |_, cx| {
+                let _ = weak.update(cx, |this, cx| this.reset_all_art(cx));
+            },
+            window,
+            cx,
+        );
     }
 
     pub(super) fn reset_all_art(&mut self, cx: &mut Context<Self>) {

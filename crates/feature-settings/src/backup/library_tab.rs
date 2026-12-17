@@ -3,7 +3,6 @@
 //! list with `Save & export` menu and modal Restore / Save-to-file dialogs.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
@@ -11,22 +10,21 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Context, ElementId, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, div,
+    AnyElement, Context, ElementId, Entity, IntoElement, ParentElement as _, SharedString,
+    Styled as _, div,
 };
 use irori_core::{BackupPrefs, BackupSchedule};
 use irori_services::BackupParts;
 use irori_services::backup_schedule::local_time;
+use irori_ui::UiColors;
 use irori_ui::backend;
+use irori_ui::components::{CapsuleBtn, SectionCard, SettingRow};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
-use irori_ui::surface::hairline_color;
+use irori_ui::style::{ICON_CONTRAST, legible};
 
-use crate::widgets::{
-    CAPSULE_RADIUS, RowState, SegmentedOption, capsule_choice, field_row, group_panel,
-    info_tip_icon,
-};
+use crate::widgets::{SegmentedOption, capsule_choice, info_tip_icon};
 
+use super::saves_tab::{reset_default_btn, stepper_ctrl};
 use super::{BackupPanel, MAX_KEEP};
 
 const SCHEDULES: [BackupSchedule; 3] = [
@@ -51,25 +49,20 @@ fn schedule_parts(prefs: &BackupPrefs) -> BackupParts {
 
 /// Short comma-separated summary of what automatic backups include.
 fn included_summary(prefs: &BackupPrefs) -> SharedString {
-    let mut items: Vec<SharedString> = Vec::with_capacity(6);
-    if prefs.settings {
-        items.push(t("settings.backup.summary_settings"));
-    }
-    if prefs.game_settings {
-        items.push(t("settings.backup.summary_game_settings"));
-    }
-    if prefs.library {
-        items.push(t("settings.backup.summary_library"));
-    }
-    if prefs.playtime {
-        items.push(t("settings.backup.summary_playtime"));
-    }
-    if prefs.installs {
-        items.push(t("settings.backup.summary_installs"));
-    }
-    if prefs.art {
-        items.push(t("settings.backup.summary_art"));
-    }
+    let items: Vec<SharedString> = [
+        (prefs.settings, t("settings.backup.summary_settings")),
+        (
+            prefs.game_settings,
+            t("settings.backup.summary_game_settings"),
+        ),
+        (prefs.library, t("settings.backup.summary_library")),
+        (prefs.playtime, t("settings.backup.summary_playtime")),
+        (prefs.installs, t("settings.backup.summary_installs")),
+        (prefs.art, t("settings.backup.summary_art")),
+    ]
+    .into_iter()
+    .filter_map(|(on, s)| on.then_some(s))
+    .collect();
     if items.is_empty() {
         t("settings.backup.summary_none")
     } else {
@@ -185,23 +178,23 @@ impl BackupPanel {
     }
 
     fn render_automatic_card(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let c = UiColors::of(cx);
         let theme = cx.theme();
-        let border = hairline_color(cx);
-        let (muted_fg, success, danger, mono) = (
-            theme.muted_foreground,
-            legible(theme.success, &[theme.secondary], ICON_CONTRAST, cx),
-            legible(theme.danger, &[theme.secondary], TEXT_CONTRAST, cx),
-            theme.mono_font_family.clone(),
-        );
+        let success = legible(c.success, &[c.secondary], ICON_CONTRAST, cx);
+        let mono = theme.mono_font_family.clone();
+        let radius = theme.radius;
         let b = backend(cx);
-        let prefs = b.settings.app().backups.clone();
+        let app = b.settings.app();
+        let prefs = app.backups.clone();
+        let highlight_on = app.ui.highlight_changed_settings;
         let status = b.backup_status();
         let busy = self.backing_up || status.running;
         let parts = schedule_parts(&prefs);
         let show_keep = prefs.schedule != BackupSchedule::Off || prefs.before_updates;
+        let def_backup = &crate::changed_defaults::default_app().backups;
 
         // Row 1: Status + primary 1-click "Back up now" CTA
-        let status_left = match (&status.last_error, &status.last_ok) {
+        let status_left: AnyElement = match (&status.last_error, &status.last_ok) {
             (Some(error), _) => h_flex()
                 .flex_1()
                 .min_w_0()
@@ -210,7 +203,7 @@ impl BackupPanel {
                 .child(
                     Icon::new(IconName::CircleAlert)
                         .small()
-                        .text_color(danger)
+                        .text_color(c.danger_fg)
                         .mt_0p5(),
                 )
                 .child(
@@ -222,10 +215,10 @@ impl BackupPanel {
                             div()
                                 .text_sm()
                                 .font_semibold()
-                                .text_color(danger)
+                                .text_color(c.danger_fg)
                                 .child(t("settings.backup.last_failed")),
                         )
-                        .child(div().text_xs().text_color(muted_fg).child(error.clone())),
+                        .child(div().text_xs().text_color(c.muted).child(error.clone())),
                 )
                 .into_any_element(),
             (None, Some(ok)) => h_flex()
@@ -256,6 +249,30 @@ impl BackupPanel {
                 .into_any_element(),
         };
 
+        let mut now_btn = CapsuleBtn::primary(
+            "backup-now",
+            if busy {
+                t("settings.backup.running")
+            } else {
+                t("settings.backup.now")
+            },
+        );
+        now_btn.icon = Some(IconName::Save);
+        now_btn.loading = busy;
+        now_btn.disabled = busy || !parts.any();
+        now_btn.on_click = Some(Box::new(
+            cx.listener(|this, _, w, cx| this.back_up_now(w, cx)),
+        ));
+
+        let folder_for_open = status.folder.clone();
+        let mut open_btn =
+            CapsuleBtn::ghost("backup-open-folder", t("settings.backup.open_folder"));
+        open_btn.icon = Some(IconName::FolderOpen);
+        open_btn.disabled = !self.folder_exists;
+        open_btn.on_click = Some(Box::new(move |_, _, cx| {
+            cx.open_with_system(&folder_for_open)
+        }));
+
         let status_row = h_flex()
             .w_full()
             .px_4()
@@ -269,206 +286,124 @@ impl BackupPanel {
                 h_flex()
                     .gap_2()
                     .flex_shrink_0()
-                    .child(
-                        Button::new("backup-now")
-                            .primary()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .icon(IconName::Save)
-                            .label(if busy {
-                                t("settings.backup.running")
-                            } else {
-                                t("settings.backup.now")
-                            })
-                            .loading(busy)
-                            .disabled(busy || !parts.any())
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.back_up_now(window, cx)),
-                            ),
-                    )
-                    .child(
-                        Button::new("backup-open-folder")
-                            .ghost()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .icon(IconName::FolderOpen)
-                            .label(t("settings.backup.open_folder"))
-                            .disabled(!self.folder_exists)
-                            .on_click({
-                                let folder = status.folder.clone();
-                                move |_, _, cx: &mut App| cx.open_with_system(&folder)
-                            }),
-                    ),
-            );
-
-        let highlight_on = backend(cx).settings.app().ui.highlight_changed_settings;
-        let def_backup = &crate::changed_defaults::default_app().backups;
-        let warning = theme.warning;
-        let radius = theme.radius;
+                    .child(now_btn)
+                    .child(open_btn),
+            )
+            .into_any_element();
 
         // Row 2: Schedule
         let schedule_changed = highlight_on && prefs.schedule != def_backup.schedule;
-        let schedule_reset = schedule_changed.then(|| {
-            let def_sched = def_backup.schedule;
-            Button::new("reset-backup-schedule")
-                .ghost()
-                .xsmall()
-                .rounded(CAPSULE_RADIUS)
-                .icon(IconName::RotateCcw)
-                .accessibility_label(t("settings.field.use_default"))
-                .tooltip(t("settings.field.use_default"))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.update_prefs(cx, |p| p.schedule = def_sched);
-                }))
-                .into_any_element()
-        });
-        let schedule_items: Vec<SegmentedOption> = SCHEDULES
-            .iter()
-            .enumerate()
-            .map(|(ix, s)| {
-                let label = match s {
-                    BackupSchedule::Off => t("settings.backup.schedule_off"),
-                    BackupSchedule::Daily => t("settings.backup.schedule_daily"),
-                    BackupSchedule::Weekly => t("settings.backup.schedule_weekly"),
-                };
-                let schedule = *s;
-                SegmentedOption {
-                    id: ElementId::Name(format!("backup-schedule-{ix}").into()),
-                    debug_id: format!("backup-schedule-{ix}"),
-                    label,
-                    tooltip: None,
-                    selected: prefs.schedule == schedule,
-                    on_click: Box::new(cx.listener(move |this, _, _, cx| {
-                        this.update_prefs(cx, |p| p.schedule = schedule);
-                    })),
-                }
+        let def_sched = def_backup.schedule;
+        let mut schedule_row = SettingRow::new(
+            t("settings.backup.schedule_label"),
+            capsule_choice(
+                SCHEDULES.iter().enumerate().map(|(ix, &schedule)| {
+                    let label = match schedule {
+                        BackupSchedule::Off => t("settings.backup.schedule_off"),
+                        BackupSchedule::Daily => t("settings.backup.schedule_daily"),
+                        BackupSchedule::Weekly => t("settings.backup.schedule_weekly"),
+                    };
+                    SegmentedOption {
+                        id: ElementId::Name(format!("backup-schedule-{ix}").into()),
+                        debug_id: format!("backup-schedule-{ix}"),
+                        label,
+                        tooltip: None,
+                        selected: prefs.schedule == schedule,
+                        on_click: Box::new(cx.listener(move |this, _, _, cx| {
+                            this.update_prefs(cx, |p| p.schedule = schedule);
+                        })),
+                    }
+                }),
+                false,
+                cx,
+            ),
+        )
+        .tooltip(
+            SharedString::new_static("backup-schedule"),
+            t("settings.backup.schedule_help"),
+        );
+        schedule_row.changed_from_default = schedule_changed;
+        schedule_row.reset = schedule_changed.then(|| {
+            let ent = cx.entity();
+            reset_default_btn("reset-backup-schedule", false, move |_, cx| {
+                ent.update(cx, |this, cx| {
+                    this.update_prefs(cx, |p| p.schedule = def_sched)
+                });
             })
-            .collect();
-        let schedule_ctrl = capsule_choice(schedule_items, false, cx);
-        let schedule_row = field_row(
-            RowState {
-                label: t("settings.backup.schedule_label"),
-                tooltip: Some((
-                    SharedString::new_static("backup-schedule"),
-                    t("settings.backup.schedule_help"),
-                )),
-                reset: schedule_reset,
-                changed_from_default: schedule_changed,
-                ..RowState::default()
-            },
-            schedule_ctrl.into_any_element(),
-            cx,
-        );
-
-        // Row 3: Backups to keep
-        let keep = prefs.keep.clamp(1, MAX_KEEP);
-        let keep_changed = highlight_on && prefs.keep != def_backup.keep;
-        let keep_reset = keep_changed.then(|| {
-            let def_keep = def_backup.keep;
-            Button::new("reset-backup-keep")
-                .ghost()
-                .xsmall()
-                .rounded(CAPSULE_RADIUS)
-                .icon(IconName::RotateCcw)
-                .accessibility_label(t("settings.field.use_default"))
-                .tooltip(t("settings.field.use_default"))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.update_prefs(cx, |p| p.keep = def_keep);
-                }))
-                .into_any_element()
         });
-        let keep_ctrl = h_flex()
-            .gap_1p5()
-            .items_center()
-            .child(
-                Button::new("backup-keep-less")
-                    .outline()
-                    .xsmall()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::Minus)
-                    .accessibility_label(t("settings.backup.keep_fewer"))
-                    .disabled(keep <= 1)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.update_prefs(cx, |p| p.keep = keep - 1)
-                    })),
-            )
-            .child(
-                div()
-                    .min_w_8()
-                    .flex()
-                    .justify_center()
-                    .text_sm()
-                    .font_medium()
-                    .child(keep.to_string()),
-            )
-            .child(
-                Button::new("backup-keep-more")
-                    .outline()
-                    .xsmall()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::Plus)
-                    .accessibility_label(t("settings.backup.keep_more"))
-                    .disabled(keep >= MAX_KEEP)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.update_prefs(cx, |p| p.keep = keep + 1)
-                    })),
-            );
-        let keep_row = field_row(
-            RowState {
-                label: t("settings.backup.keep"),
-                tooltip: Some((
-                    SharedString::new_static("backup-keep"),
-                    t("settings.backup.keep_help"),
-                )),
-                reset: keep_reset,
-                changed_from_default: keep_changed,
-                ..RowState::default()
-            },
-            keep_ctrl.into_any_element(),
-            cx,
-        );
 
-        // Row 4: Back up before updates
-        let before_updates_changed =
-            highlight_on && prefs.before_updates != def_backup.before_updates;
-        let before_updates_reset = before_updates_changed.then(|| {
-            let def_before = def_backup.before_updates;
-            Button::new("reset-backup-before-updates")
-                .ghost()
-                .xsmall()
-                .rounded(CAPSULE_RADIUS)
-                .icon(IconName::RotateCcw)
-                .accessibility_label(t("settings.field.use_default"))
-                .tooltip(t("settings.field.use_default"))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.update_prefs(cx, |p| p.before_updates = def_before);
-                }))
-                .into_any_element()
-        });
-        let before_updates_row = field_row(
-            RowState {
-                label: t("settings.backup.before_updates_label"),
-                tooltip: Some((
-                    SharedString::new_static("backup-before-updates"),
-                    t("settings.backup.before_updates"),
-                )),
-                reset: before_updates_reset,
-                changed_from_default: before_updates_changed,
-                ..RowState::default()
-            },
+        // Row 3: Back up before updates
+        let before_changed = highlight_on && prefs.before_updates != def_backup.before_updates;
+        let def_before = def_backup.before_updates;
+        let before_label = t("settings.backup.before_updates_label");
+        let mut before_row = SettingRow::new(
+            before_label.clone(),
             Switch::new("schedule-before-updates")
                 .checked(prefs.before_updates)
-                .accessibility_label(t("settings.backup.before_updates_label"))
+                .accessibility_label(before_label)
                 .on_change(cx.listener(|this, v: &bool, _, cx| {
                     let v = *v;
                     this.update_prefs(cx, |p| p.before_updates = v)
                 }))
                 .into_any_element(),
-            cx,
+        )
+        .tooltip(
+            SharedString::new_static("backup-before-updates"),
+            t("settings.backup.before_updates"),
         );
+        before_row.changed_from_default = before_changed;
+        before_row.reset = before_changed.then(|| {
+            let ent = cx.entity();
+            reset_default_btn("reset-backup-before-updates", false, move |_, cx| {
+                ent.update(cx, |this, cx| {
+                    this.update_prefs(cx, |p| p.before_updates = def_before)
+                });
+            })
+        });
+
+        // Row 4 (optional): Backups to keep
+        let keep_row = show_keep.then(|| {
+            let keep = prefs.keep.clamp(1, MAX_KEEP);
+            let keep_changed = highlight_on && prefs.keep != def_backup.keep;
+            let def_keep = def_backup.keep;
+            let ent_step = cx.entity();
+            let mut row = SettingRow::new(
+                t("settings.backup.keep"),
+                stepper_ctrl(
+                    "backup-keep-less",
+                    "backup-keep-more",
+                    keep,
+                    1,
+                    MAX_KEEP,
+                    move |next, _, cx| {
+                        ent_step.update(cx, |this, cx| this.update_prefs(cx, |p| p.keep = next));
+                    },
+                ),
+            )
+            .debug_selector(SharedString::new_static("backup-keep-row"))
+            .tooltip(
+                SharedString::new_static("backup-keep"),
+                t("settings.backup.keep_help"),
+            );
+            row.changed_from_default = keep_changed;
+            row.reset = keep_changed.then(|| {
+                let ent = cx.entity();
+                reset_default_btn("reset-backup-keep", false, move |_, cx| {
+                    ent.update(cx, |this, cx| this.update_prefs(cx, |p| p.keep = def_keep));
+                })
+            });
+            row.into_any_element()
+        });
 
         // Row 5: Backup folder
         let custom_folder = !prefs.folder.trim().is_empty();
+        let mut choose_btn =
+            CapsuleBtn::outline("backup-folder", t("settings.backup.choose_folder"));
+        choose_btn.icon = Some(IconName::FolderOpen);
+        choose_btn.on_click = Some(Box::new(
+            cx.listener(|this, _, w, cx| this.pick_folder(w, cx)),
+        ));
+
         let folder_row = h_flex()
             .w_full()
             .px_4()
@@ -490,7 +425,7 @@ impl BackupPanel {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(muted_fg)
+                            .text_color(c.muted)
                             .font_family(mono)
                             .truncate()
                             .child(status.folder.to_string_lossy().into_owned()),
@@ -501,30 +436,19 @@ impl BackupPanel {
                     .gap_2()
                     .flex_shrink_0()
                     .when(custom_folder, |row| {
-                        row.child(
-                            Button::new("backup-folder-default")
-                                .ghost()
-                                .small()
-                                .rounded(CAPSULE_RADIUS)
-                                .label(t("settings.backup.use_default_folder"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.update_prefs(cx, |p| p.folder.clear());
-                                    this.list(cx);
-                                })),
-                        )
+                        let mut def_btn = CapsuleBtn::ghost(
+                            "backup-folder-default",
+                            t("settings.backup.use_default_folder"),
+                        );
+                        def_btn.on_click = Some(Box::new(cx.listener(|this, _, _, cx| {
+                            this.update_prefs(cx, |p| p.folder.clear());
+                            this.list(cx);
+                        })));
+                        row.child(def_btn)
                     })
-                    .child(
-                        Button::new("backup-folder")
-                            .outline()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .icon(IconName::FolderOpen)
-                            .label(t("settings.backup.choose_folder"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.pick_folder(window, cx)),
-                            ),
-                    ),
-            );
+                    .child(choose_btn),
+            )
+            .into_any_element();
 
         // Row 6: Collapsible "Included in backups" summary + checklist
         let included_open = self.included_open;
@@ -536,15 +460,10 @@ impl BackupPanel {
                 || prefs.installs != def_backup.installs
                 || prefs.art != def_backup.art);
         let included_reset = included_changed.then(|| {
-            Button::new("reset-backup-included")
-                .ghost()
-                .xsmall()
-                .rounded(CAPSULE_RADIUS)
-                .icon(IconName::RotateCcw)
-                .accessibility_label(t("settings.field.use_default"))
-                .tooltip(t("settings.field.use_default"))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    let d = &crate::changed_defaults::default_app().backups;
+            let ent = cx.entity();
+            reset_default_btn("reset-backup-included", false, move |_, cx| {
+                let d = &crate::changed_defaults::default_app().backups;
+                ent.update(cx, |this, cx| {
                     this.update_prefs(cx, |p| {
                         p.settings = d.settings;
                         p.game_settings = d.game_settings;
@@ -553,8 +472,27 @@ impl BackupPanel {
                         p.installs = d.installs;
                         p.art = d.art;
                     });
-                }))
+                });
+            })
         });
+        let mut customize_btn = CapsuleBtn::outline(
+            "backup-customize-parts",
+            if included_open {
+                t("settings.backup.done")
+            } else {
+                t("settings.backup.customize")
+            },
+        );
+        customize_btn.icon = Some(if included_open {
+            IconName::ChevronUp
+        } else {
+            IconName::ChevronDown
+        });
+        customize_btn.on_click = Some(Box::new(cx.listener(|this, _, _, cx| {
+            this.included_open = !this.included_open;
+            cx.notify();
+        })));
+
         let included_row = v_flex()
             .w_full()
             .px_4()
@@ -562,9 +500,9 @@ impl BackupPanel {
             .gap_3()
             .when(included_changed, |d| {
                 d.rounded(radius)
-                    .bg(warning.opacity(0.08))
+                    .bg(c.warning.opacity(0.08))
                     .border_1()
-                    .border_color(warning.opacity(0.55))
+                    .border_color(c.warning.opacity(0.55))
             })
             .child(
                 h_flex()
@@ -586,7 +524,7 @@ impl BackupPanel {
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(muted_fg)
+                                    .text_color(c.muted)
                                     .truncate()
                                     .child(included_summary(&prefs)),
                             ),
@@ -597,41 +535,21 @@ impl BackupPanel {
                             .items_center()
                             .flex_shrink_0()
                             .children(included_reset)
-                            .child(
-                                Button::new("backup-customize-parts")
-                                    .outline()
-                                    .small()
-                                    .rounded(CAPSULE_RADIUS)
-                                    .icon(if included_open {
-                                        IconName::ChevronUp
-                                    } else {
-                                        IconName::ChevronDown
-                                    })
-                                    .label(if included_open {
-                                        t("settings.backup.done")
-                                    } else {
-                                        t("settings.backup.customize")
-                                    })
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.included_open = !this.included_open;
-                                        cx.notify();
-                                    })),
-                            ),
+                            .child(customize_btn),
                     ),
             )
             .when(included_open, |col| {
-                let entity = cx.entity();
                 col.child(
                     v_flex()
                         .pt_2p5()
                         .gap_2()
                         .border_t_1()
-                        .border_color(border)
+                        .border_color(c.hairline)
                         .child(part_checkboxes(
                             "schedule",
                             parts,
                             None,
-                            entity,
+                            cx.entity(),
                             |this, parts, cx| {
                                 this.update_prefs(cx, |p| {
                                     p.settings = parts.settings;
@@ -653,27 +571,15 @@ impl BackupPanel {
                                 })),
                         ),
                 )
-            });
-
-        group_panel(cx)
-            .child(status_row)
-            .child(div().border_t_1().border_color(border).child(schedule_row))
-            .child(
-                div()
-                    .border_t_1()
-                    .border_color(border)
-                    .child(before_updates_row),
-            )
-            .when(show_keep, |card| {
-                card.child(
-                    div()
-                        .debug_selector(|| "backup-keep-row".to_string())
-                        .border_t_1()
-                        .border_color(border)
-                        .child(keep_row),
-                )
             })
-            .child(div().border_t_1().border_color(border).child(folder_row))
-            .child(div().border_t_1().border_color(border).child(included_row))
+            .into_any_element();
+
+        SectionCard::new()
+            .row(status_row)
+            .row(schedule_row.into_any_element())
+            .row(before_row.into_any_element())
+            .opt_row(keep_row)
+            .row(folder_row)
+            .row(included_row)
     }
 }

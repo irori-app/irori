@@ -7,14 +7,15 @@ mod editor;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, ElementId, Entity, IntoElement, ParentElement as _, Render,
-    ScrollStrategy, SharedString, Styled as _, Subscription, UniformListScrollHandle, Window, div,
+    App, AppContext as _, ClickEvent, Context, ElementId, Entity, IntoElement, ParentElement as _,
+    Render, ScrollStrategy, SharedString, Styled as _, Subscription, UniformListScrollHandle,
+    Window, div,
 };
 use irori_core::prefix_profiles::{
     CustomPrefixProfile, PROFILE_GAMING_ID, PROFILE_NONE_ID, VerbValidationError,
@@ -27,7 +28,9 @@ use serde_json::Value;
 
 use crate::form::FormTarget;
 use crate::i18n::LanguageStamp;
-use crate::widgets::{CAPSULE_RADIUS, SegmentedOption, capsule_choice, muted};
+use crate::widgets::{
+    CAPSULE_RADIUS, ConfirmDialogSpec, SegmentedOption, capsule_choice, muted, open_confirm_dialog,
+};
 use crate::winetricks::{WinetricksVerb, cached_catalog, list_verbs};
 
 /// Returns the localized label for a curated verb group ID.
@@ -38,6 +41,22 @@ pub(super) fn group_label(id: &str) -> SharedString {
         "xaudio" => t("settings.prefix_profile.group.xaudio"),
         "fonts" => t("settings.prefix_profile.group.fonts"),
         _ => SharedString::from(id.to_string()),
+    }
+}
+
+fn profile_option(
+    id: String,
+    label: SharedString,
+    selected: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> SegmentedOption {
+    SegmentedOption {
+        id: ElementId::Name(id.clone().into()),
+        debug_id: id,
+        label,
+        tooltip: None,
+        selected,
+        on_click: Box::new(on_click),
     }
 }
 
@@ -162,17 +181,7 @@ impl PrefixProfilePicker {
             cx.notify();
             return;
         }
-        self.custom_open = true;
-        self.browse_open = false;
-        self.editing_id = None;
-        self.draft_verbs.clear();
-        self.error = None;
-        self.ensure_catalog_loaded(cx);
-        self.name_input
-            .update(cx, |s, cx| s.set_value(String::new(), window, cx));
-        self.verb_input
-            .update(cx, |s, cx| s.set_value(String::new(), window, cx));
-        cx.notify();
+        self.open_editor_state(None, Vec::new(), String::new(), window, cx);
     }
 
     fn open_custom_edit(
@@ -181,13 +190,29 @@ impl PrefixProfilePicker {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_editor_state(
+            Some(profile.id.clone()),
+            sanitize_verbs(&profile.verbs),
+            profile.name.clone(),
+            window,
+            cx,
+        );
+    }
+
+    fn open_editor_state(
+        &mut self,
+        editing_id: Option<String>,
+        draft_verbs: Vec<String>,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.custom_open = true;
         self.browse_open = false;
-        self.editing_id = Some(profile.id.clone());
-        self.draft_verbs = sanitize_verbs(&profile.verbs);
+        self.editing_id = editing_id;
+        self.draft_verbs = draft_verbs;
         self.error = None;
         self.ensure_catalog_loaded(cx);
-        let name = profile.name.clone();
         self.name_input
             .update(cx, |s, cx| s.set_value(name, window, cx));
         self.verb_input
@@ -216,8 +241,7 @@ impl PrefixProfilePicker {
     }
 
     fn toggle_draft_group(&mut self, verbs: &[&str], cx: &mut Context<Self>) {
-        let all_selected = verbs.iter().all(|v| self.has_draft_verb(v));
-        if all_selected {
+        if verbs.iter().all(|v| self.has_draft_verb(v)) {
             self.draft_verbs
                 .retain(|v| !verbs.iter().any(|g| g.eq_ignore_ascii_case(v)));
         } else {
@@ -268,10 +292,9 @@ impl PrefixProfilePicker {
             cx.notify();
             return;
         }
-        let b = backend(cx);
         let editing_id = self.editing_id.clone();
         let mut saved_id = String::new();
-        b.settings.update_app(|app| {
+        backend(cx).settings.update_app(|app| {
             if let Some(ref existing_id) = editing_id
                 && let Some(entry) = app
                     .prefix_profiles
@@ -307,54 +330,49 @@ impl PrefixProfilePicker {
     ) {
         let target = self.target.clone();
         let this = cx.entity().downgrade();
-        let id = profile.id.clone();
-        let name = profile.name.clone();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let id = id.clone();
-            let name_for_ok = name.clone();
-            let target = target.clone();
-            let this = this.clone();
-            alert
-                .title(t_args(
-                    "settings.prefix_profile.delete_title",
-                    &[("name", &name)],
-                ))
-                .description(t("settings.prefix_profile.delete_description"))
-                .show_cancel(true)
-                .cancel_text(t("settings.common.cancel"))
-                .ok_text(t("settings.prefix_profile.delete"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    let b = backend(cx);
-                    b.settings.update_app(|app| {
-                        app.prefix_profiles.retain(|p| p.id != id);
-                        if app.game.prefix_profile == id {
-                            app.game.prefix_profile = PROFILE_NONE_ID.to_string();
-                        }
-                    });
-                    if let FormTarget::Game(gid) = &target
-                        && b.settings.game(gid).prefix_profile == id
-                    {
-                        b.settings.set_game_value(gid, "iroriPrefixProfile", None);
+        let CustomPrefixProfile { id, name, .. } = profile;
+        let title = t_args("settings.prefix_profile.delete_title", &[("name", &name)]);
+        open_confirm_dialog(
+            ConfirmDialogSpec {
+                id_prefix: "prefix-profile-delete",
+                icon: IconName::Trash,
+                title,
+                description: t("settings.prefix_profile.delete_description"),
+                confirm_label: t("settings.prefix_profile.delete"),
+                danger: true,
+            },
+            move |window, cx| {
+                let b = backend(cx);
+                b.settings.update_app(|app| {
+                    app.prefix_profiles.retain(|p| p.id != id);
+                    if app.game.prefix_profile == id {
+                        app.game.prefix_profile = PROFILE_NONE_ID.to_string();
                     }
-                    let _ = this.update(cx, |view, cx| {
-                        if view.editing_id.as_deref() == Some(id.as_str()) {
-                            view.editing_id = None;
-                            view.custom_open = false;
-                            view.draft_verbs.clear();
-                        }
-                        cx.notify();
-                    });
-                    window.push_notification(
-                        Notification::success(t_args(
-                            "settings.prefix_profile.deleted",
-                            &[("name", &name_for_ok)],
-                        )),
-                        cx,
-                    );
-                    true
-                })
-        });
+                });
+                if let FormTarget::Game(gid) = &target
+                    && b.settings.game(gid).prefix_profile == id
+                {
+                    b.settings.set_game_value(gid, "iroriPrefixProfile", None);
+                }
+                let _ = this.update(cx, |view, cx| {
+                    if view.editing_id.as_deref() == Some(id.as_str()) {
+                        view.editing_id = None;
+                        view.custom_open = false;
+                        view.draft_verbs.clear();
+                    }
+                    cx.notify();
+                });
+                window.push_notification(
+                    Notification::success(t_args(
+                        "settings.prefix_profile.deleted",
+                        &[("name", &name)],
+                    )),
+                    cx,
+                );
+            },
+            window,
+            cx,
+        );
     }
 
     pub(super) fn ensure_catalog_loaded(&mut self, cx: &mut Context<Self>) {
@@ -412,55 +430,38 @@ impl Render for PrefixProfilePicker {
             .cloned();
 
         let mut options = Vec::with_capacity(3 + app.prefix_profiles.len());
-        options.push(SegmentedOption {
-            id: ElementId::Name("prefix-profile-none".into()),
-            debug_id: "prefix-profile-none".into(),
-            label: t("settings.prefix_profile.none"),
-            tooltip: None,
-            selected: !self.custom_open && resolved.id == PROFILE_NONE_ID,
-            on_click: Box::new(cx.listener(|this, _, _, cx| {
-                this.select_profile(PROFILE_NONE_ID.to_string(), cx);
-            })),
-        });
-        options.push(SegmentedOption {
-            id: ElementId::Name("prefix-profile-gaming".into()),
-            debug_id: "prefix-profile-gaming".into(),
-            label: t("settings.prefix_profile.gaming"),
-            tooltip: None,
-            selected: !self.custom_open && resolved.id == PROFILE_GAMING_ID,
-            on_click: Box::new(cx.listener(|this, _, _, cx| {
-                this.select_profile(PROFILE_GAMING_ID.to_string(), cx);
-            })),
-        });
+        options.push(profile_option(
+            "prefix-profile-none".into(),
+            t("settings.prefix_profile.none"),
+            !self.custom_open && resolved.id == PROFILE_NONE_ID,
+            cx.listener(|this, _, _, cx| this.select_profile(PROFILE_NONE_ID.to_string(), cx)),
+        ));
+        options.push(profile_option(
+            "prefix-profile-gaming".into(),
+            t("settings.prefix_profile.gaming"),
+            !self.custom_open && resolved.id == PROFILE_GAMING_ID,
+            cx.listener(|this, _, _, cx| this.select_profile(PROFILE_GAMING_ID.to_string(), cx)),
+        ));
         for custom in &app.prefix_profiles {
             let cid = custom.id.clone();
-            let debug_id = format!("prefix-profile-{}", custom.id);
             let label: SharedString = if custom.name.trim().is_empty() {
                 custom.id.clone().into()
             } else {
                 custom.name.clone().into()
             };
-            options.push(SegmentedOption {
-                id: ElementId::Name(debug_id.clone().into()),
-                debug_id,
+            options.push(profile_option(
+                format!("prefix-profile-{}", custom.id),
                 label,
-                tooltip: None,
-                selected: !self.custom_open && resolved.id == custom.id,
-                on_click: Box::new(cx.listener(move |this, _, _, cx| {
-                    this.select_profile(cid.clone(), cx);
-                })),
-            });
+                !self.custom_open && resolved.id == custom.id,
+                cx.listener(move |this, _, _, cx| this.select_profile(cid.clone(), cx)),
+            ));
         }
-        options.push(SegmentedOption {
-            id: ElementId::Name("prefix-profile-custom".into()),
-            debug_id: "prefix-profile-custom".into(),
-            label: t("settings.prefix_profile.custom"),
-            tooltip: None,
-            selected: self.custom_open,
-            on_click: Box::new(cx.listener(|this, _, window, cx| {
-                this.open_custom_new(window, cx);
-            })),
-        });
+        options.push(profile_option(
+            "prefix-profile-custom".into(),
+            t("settings.prefix_profile.custom"),
+            self.custom_open,
+            cx.listener(|this, _, window, cx| this.open_custom_new(window, cx)),
+        ));
 
         let summary_text = (!self.custom_open && !resolved.verbs.is_empty()).then(|| {
             t_args(
@@ -478,7 +479,6 @@ impl Render for PrefixProfilePicker {
                 .flatten()
                 .map(|profile| {
                     let edit_profile = profile.clone();
-                    let delete_profile = profile;
                     h_flex()
                         .gap_1()
                         .flex_shrink_0()
@@ -501,7 +501,7 @@ impl Render for PrefixProfilePicker {
                                 .icon(IconName::Trash)
                                 .label(t("settings.prefix_profile.delete"))
                                 .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.confirm_delete_custom(delete_profile.clone(), window, cx);
+                                    this.confirm_delete_custom(profile.clone(), window, cx);
                                 })),
                         )
                 });

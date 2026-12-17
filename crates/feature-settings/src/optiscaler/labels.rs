@@ -1,232 +1,6 @@
-//! Localized labels, option lists, and status copy helpers for [`OptiscalerPanel`].
+//! Localized option lists and status copy helpers for [`OptiscalerPanel`].
 
 use super::*;
-
-pub(super) struct Labels {
-    pub(super) label: SharedString,
-    pub(super) unsupported: SharedString,
-    pub(super) checking: SharedString,
-    pub(super) install: SharedString,
-    pub(super) apply: SharedString,
-    pub(super) enabled: SharedString,
-    pub(super) incomplete: SharedString,
-    pub(super) remove: SharedString,
-    pub(super) cancel: SharedString,
-    pub(super) try_again: SharedString,
-    pub(super) step_checking: SharedString,
-    pub(super) channel_label: SharedString,
-    pub(super) channel_help: SharedString,
-    pub(super) channel_stable: SharedString,
-    pub(super) channel_nightly: SharedString,
-    pub(super) driver_label: SharedString,
-    pub(super) driver_help: SharedString,
-    pub(super) driver_mesa_auto: SharedString,
-    pub(super) driver_nvidia: SharedString,
-    pub(super) proxy_label: SharedString,
-    pub(super) proxy_help: SharedString,
-    pub(super) optipatcher_label: SharedString,
-    pub(super) optipatcher_help: SharedString,
-    pub(super) optipatcher_supported_games: SharedString,
-    pub(super) target_short: SharedString,
-    pub(super) target_auto: SharedString,
-    pub(super) target_helper_badge: SharedString,
-    pub(super) target_helper_tip: SharedString,
-    pub(super) choose_program: SharedString,
-    pub(super) choose_prompt: SharedString,
-    pub(super) open_folder: SharedString,
-    pub(super) open_ini: SharedString,
-    pub(super) open_fakenvapi_ini: SharedString,
-    pub(super) shortcut_label: SharedString,
-    pub(super) shortcut_help: SharedString,
-    pub(super) shortcut_apply_all: SharedString,
-    pub(super) shortcut_apply_all_tip: SharedString,
-    pub(super) status_active: SharedString,
-    pub(super) status_disabled: SharedString,
-    pub(super) status_not_installed: SharedString,
-    pub(super) status_incomplete: SharedString,
-    pub(super) status_unsaved: SharedString,
-    pub(super) card_setup: SharedString,
-    pub(super) card_upscaling: SharedString,
-    pub(super) card_framegen: SharedString,
-    pub(super) card_latency: SharedString,
-    pub(super) dx12_upscaler_label: SharedString,
-    pub(super) dx12_upscaler_help: SharedString,
-    pub(super) dx11_upscaler_label: SharedString,
-    pub(super) dx11_upscaler_help: SharedString,
-    pub(super) upscaler_auto: SharedString,
-    pub(super) upscaler_xess: SharedString,
-    pub(super) upscaler_fsr21: SharedString,
-    pub(super) upscaler_fsr22: SharedString,
-    pub(super) upscaler_fsr31: SharedString,
-    pub(super) upscaler_dlss: SharedString,
-    pub(super) spoof_dxgi_label: SharedString,
-    pub(super) spoof_dxgi_help: SharedString,
-    pub(super) fsr4_mode_label: SharedString,
-    pub(super) fsr4_mode_help: SharedString,
-    pub(super) fsr4_mode_fp8: SharedString,
-    pub(super) fsr4_mode_int8: SharedString,
-    pub(super) fsr4_mode_lite: SharedString,
-    pub(super) fg_input_label: SharedString,
-    pub(super) fg_input_help: SharedString,
-    pub(super) fg_output_label: SharedString,
-    pub(super) fg_output_help: SharedString,
-    pub(super) fg_auto: SharedString,
-    pub(super) fg_nofg: SharedString,
-    pub(super) fg_dlssg: SharedString,
-    pub(super) fg_fsrfg: SharedString,
-    pub(super) fg_xefg: SharedString,
-    pub(super) fg_optifg: SharedString,
-    pub(super) fg_nukems: SharedString,
-    pub(super) streamline_label: SharedString,
-    pub(super) streamline_help: SharedString,
-    pub(super) mlfg_label: SharedString,
-    pub(super) mlfg_help: SharedString,
-    pub(super) fg_al2_conflict: SharedString,
-    pub(super) tri_auto: SharedString,
-    pub(super) tri_on: SharedString,
-    pub(super) tri_off: SharedString,
-    pub(super) ll_via_fakenvapi: SharedString,
-    pub(super) ll_native_nvapi: SharedString,
-    pub(super) ll_output_label: SharedString,
-    pub(super) ll_output_help: SharedString,
-    pub(super) ll_antilag_vk: SharedString,
-    pub(super) ll_antilag2: SharedString,
-    pub(super) ll_lfx: SharedString,
-    pub(super) ll_xell: SharedString,
-    pub(super) ll_hint_auto_vk: SharedString,
-    pub(super) ll_hint_auto_al2: SharedString,
-    pub(super) reflex_label: SharedString,
-    pub(super) reflex_help: SharedString,
-    pub(super) reflex_follow: SharedString,
-    pub(super) reflex_disable: SharedString,
-    pub(super) reflex_enable: SharedString,
-    pub(super) lfx_pacing_label: SharedString,
-    pub(super) lfx_help: SharedString,
-    pub(super) lfx_conservative: SharedString,
-    pub(super) lfx_aggressive: SharedString,
-    pub(super) lfx_reflex_ids: SharedString,
-    pub(super) pipeline_heading: SharedString,
-    pub(super) applied_on_install: SharedString,
-    pub(super) changed_tip: SharedString,
-    pub(super) discard: SharedString,
-    pub(super) open_frame_gen: SharedString,
-    pub(super) reset: SharedString,
-}
-
-impl Labels {
-    pub(super) fn load() -> Self {
-        Self {
-            label: t("settings.optiscaler.label"),
-            unsupported: t("settings.optiscaler.unsupported"),
-            checking: t("settings.optiscaler.checking"),
-            install: t("settings.optiscaler.install"),
-            apply: t("settings.optiscaler.apply"),
-            enabled: t("settings.optiscaler.enabled"),
-            incomplete: t("settings.optiscaler.incomplete"),
-            remove: t("settings.common.remove"),
-            cancel: t("settings.common.cancel"),
-            try_again: t("settings.common.try_again"),
-            step_checking: t("settings.reshade.step.checking"),
-            channel_label: t("settings.optiscaler.channel.label"),
-            channel_help: t("settings.optiscaler.channel.help"),
-            channel_stable: t("settings.optiscaler.channel.stable"),
-            channel_nightly: t("settings.optiscaler.channel.nightly"),
-            driver_label: t("settings.optiscaler.gpu_driver.label"),
-            driver_help: t("settings.optiscaler.gpu_driver.help"),
-            driver_mesa_auto: t("settings.optiscaler.gpu_driver.mesa_auto"),
-            driver_nvidia: t("settings.optiscaler.gpu_driver.nvidia"),
-            proxy_label: t("settings.optiscaler.proxy_dll.label"),
-            proxy_help: t("settings.optiscaler.proxy_dll.help"),
-            optipatcher_label: t("settings.optiscaler.optipatcher.label"),
-            optipatcher_help: t("settings.optiscaler.optipatcher.help"),
-            optipatcher_supported_games: t("settings.optiscaler.optipatcher.supported_games"),
-            target_short: t("settings.optiscaler.target.short"),
-            target_auto: t("settings.optiscaler.target.auto"),
-            target_helper_badge: t("settings.optiscaler.target.helper_badge"),
-            target_helper_tip: t("settings.optiscaler.target.helper_tip"),
-            choose_program: t("settings.optiscaler.choose_program"),
-            choose_prompt: t("settings.optiscaler.choose_prompt"),
-            open_folder: t("settings.optiscaler.open_folder"),
-            open_ini: t("settings.optiscaler.open_ini"),
-            open_fakenvapi_ini: t("settings.optiscaler.open_fakenvapi_ini"),
-            shortcut_label: t("settings.optiscaler.shortcut.label"),
-            shortcut_help: t("settings.optiscaler.shortcut.help"),
-            shortcut_apply_all: t("settings.optiscaler.shortcut.apply_all"),
-            shortcut_apply_all_tip: t("settings.optiscaler.defaults.shortcut_help"),
-            status_active: t("settings.optiscaler.status.active"),
-            status_disabled: t("settings.optiscaler.status.disabled"),
-            status_not_installed: t("settings.optiscaler.status.not_installed"),
-            status_incomplete: t("settings.optiscaler.status.incomplete"),
-            status_unsaved: t("settings.optiscaler.status.unsaved"),
-            card_setup: t("settings.optiscaler.card.setup"),
-            card_upscaling: t("settings.optiscaler.card.upscaling"),
-            card_framegen: t("settings.optiscaler.card.framegen"),
-            card_latency: t("settings.optiscaler.card.low_latency"),
-            dx12_upscaler_label: t("settings.optiscaler.dx12_upscaler.label"),
-            dx12_upscaler_help: t("settings.optiscaler.dx12_upscaler.help"),
-            dx11_upscaler_label: t("settings.optiscaler.dx11_upscaler.label"),
-            dx11_upscaler_help: t("settings.optiscaler.dx11_upscaler.help"),
-            upscaler_auto: t("settings.optiscaler.upscaler.auto"),
-            upscaler_xess: t("settings.optiscaler.upscaler.xess"),
-            upscaler_fsr21: t("settings.optiscaler.upscaler.fsr21"),
-            upscaler_fsr22: t("settings.optiscaler.upscaler.fsr22"),
-            upscaler_fsr31: t("settings.optiscaler.upscaler.fsr31"),
-            upscaler_dlss: t("settings.optiscaler.upscaler.dlss"),
-            spoof_dxgi_label: t("settings.optiscaler.spoof_dxgi.label"),
-            spoof_dxgi_help: t("settings.optiscaler.spoof_dxgi.help"),
-            fsr4_mode_label: t("settings.optiscaler.fsr4_mode.label"),
-            fsr4_mode_help: t("settings.optiscaler.fsr4_mode.help"),
-            fsr4_mode_fp8: SharedString::new_static("FP8"),
-            fsr4_mode_int8: SharedString::new_static("INT8"),
-            fsr4_mode_lite: t("settings.optiscaler.fsr4_mode.lite"),
-            fg_input_label: t("settings.optiscaler.fg_input.label"),
-            fg_input_help: t("settings.optiscaler.fg_input.help"),
-            fg_output_label: t("settings.optiscaler.fg_output.label"),
-            fg_output_help: t("settings.optiscaler.fg_output.help"),
-            fg_auto: t("settings.optiscaler.fg.auto"),
-            fg_nofg: t("settings.optiscaler.fg.nofg"),
-            fg_dlssg: t("settings.optiscaler.fg.dlssg"),
-            fg_fsrfg: t("settings.optiscaler.fg.fsrfg"),
-            fg_xefg: t("settings.optiscaler.fg.xefg"),
-            fg_optifg: t("settings.optiscaler.fg.optifg"),
-            fg_nukems: t("settings.optiscaler.fg.nukems"),
-            streamline_label: t("settings.optiscaler.streamline.label"),
-            streamline_help: t("settings.optiscaler.streamline.help"),
-            mlfg_label: t("settings.optiscaler.mlfg_rdna3.label"),
-            mlfg_help: t("settings.optiscaler.mlfg_rdna3.help"),
-            fg_al2_conflict: t("settings.optiscaler.fg_al2_conflict"),
-            tri_auto: t("settings.optiscaler.tri.auto"),
-            tri_on: t("settings.optiscaler.tri.on"),
-            tri_off: t("settings.optiscaler.tri.off"),
-            ll_via_fakenvapi: t("settings.optiscaler.ll.via_fakenvapi"),
-            ll_native_nvapi: t("settings.optiscaler.ll.native_nvapi"),
-            ll_output_label: t("settings.optiscaler.ll.output.label"),
-            ll_output_help: t("settings.optiscaler.ll.output.help"),
-            ll_antilag_vk: SharedString::new_static("Anti-Lag Vk"),
-            ll_antilag2: SharedString::new_static("Anti-Lag 2"),
-            ll_lfx: SharedString::new_static("LatencyFlex"),
-            ll_xell: SharedString::new_static("XeLL"),
-            ll_hint_auto_vk: t("settings.optiscaler.ll.hint_auto_vk"),
-            ll_hint_auto_al2: t("settings.optiscaler.ll.hint_auto_al2"),
-            reflex_label: t("settings.optiscaler.reflex.label"),
-            reflex_help: t("settings.optiscaler.reflex.help"),
-            reflex_follow: t("settings.optiscaler.reflex.follow"),
-            reflex_disable: t("settings.optiscaler.reflex.disable"),
-            reflex_enable: t("settings.optiscaler.reflex.enable"),
-            lfx_pacing_label: t("settings.optiscaler.lfx.pacing_label"),
-            lfx_help: t("settings.optiscaler.lfx.help"),
-            lfx_conservative: t("settings.optiscaler.lfx.conservative"),
-            lfx_aggressive: t("settings.optiscaler.lfx.aggressive"),
-            lfx_reflex_ids: t("settings.optiscaler.lfx.reflex_ids"),
-            pipeline_heading: t("settings.optiscaler.pipeline.heading"),
-            applied_on_install: t("settings.optiscaler.pipeline.applied_on_install"),
-            changed_tip: t("settings.optiscaler.pipeline.changed_tip"),
-            discard: t("settings.optiscaler.discard"),
-            open_frame_gen: t("settings.optiscaler.open_frame_gen"),
-            reset: t("settings.framegen.reset"),
-        }
-    }
-}
 
 pub(super) fn proxy_items() -> Vec<ChoiceItem> {
     ProxyDll::ALL
@@ -238,35 +12,32 @@ pub(super) fn proxy_items() -> Vec<ChoiceItem> {
         .collect()
 }
 
-pub(super) fn upscaler_label(choice: UpscalerChoice, labels: &Labels) -> SharedString {
-    match choice {
-        UpscalerChoice::Auto => labels.upscaler_auto.clone(),
-        UpscalerChoice::Xess => labels.upscaler_xess.clone(),
-        UpscalerChoice::Fsr21 => labels.upscaler_fsr21.clone(),
-        UpscalerChoice::Fsr22 => labels.upscaler_fsr22.clone(),
-        UpscalerChoice::Fsr31 => labels.upscaler_fsr31.clone(),
-        UpscalerChoice::Dlss => labels.upscaler_dlss.clone(),
+pub(super) fn channel_label(ch: OptiscalerChannel) -> SharedString {
+    match ch {
+        OptiscalerChannel::Stable => t("settings.optiscaler.channel.stable"),
+        OptiscalerChannel::Nightly => t("settings.optiscaler.channel.nightly"),
     }
 }
 
-pub(super) fn fg_input_label(choice: FgInput, labels: &Labels) -> SharedString {
+pub(super) fn upscaler_label(choice: UpscalerChoice) -> SharedString {
     match choice {
-        FgInput::Auto => labels.fg_auto.clone(),
-        FgInput::NoFg => labels.fg_nofg.clone(),
-        FgInput::Dlssg => labels.fg_dlssg.clone(),
-        FgInput::FsrFg => labels.fg_fsrfg.clone(),
-        FgInput::XeFg => labels.fg_xefg.clone(),
-        FgInput::Nukems => labels.fg_nukems.clone(),
+        UpscalerChoice::Auto => t("settings.optiscaler.upscaler.auto"),
+        UpscalerChoice::Xess => t("settings.optiscaler.upscaler.xess"),
+        UpscalerChoice::Fsr21 => t("settings.optiscaler.upscaler.fsr21"),
+        UpscalerChoice::Fsr22 => t("settings.optiscaler.upscaler.fsr22"),
+        UpscalerChoice::Fsr31 => t("settings.optiscaler.upscaler.fsr31"),
+        UpscalerChoice::Dlss => t("settings.optiscaler.upscaler.dlss"),
     }
 }
 
-pub(super) fn fg_output_label(choice: FgOutput, labels: &Labels) -> SharedString {
+pub(super) fn fg_input_label(choice: FgInput) -> SharedString {
     match choice {
-        FgOutput::Auto => labels.fg_auto.clone(),
-        FgOutput::NoFg => labels.fg_nofg.clone(),
-        FgOutput::OptiFg => labels.fg_optifg.clone(),
-        FgOutput::FsrFg => labels.fg_fsrfg.clone(),
-        FgOutput::Nukems => labels.fg_nukems.clone(),
+        FgInput::Auto => t("settings.optiscaler.fg.auto"),
+        FgInput::NoFg => t("settings.optiscaler.fg.nofg"),
+        FgInput::Dlssg => t("settings.optiscaler.fg.dlssg"),
+        FgInput::FsrFg => t("settings.optiscaler.fg.fsrfg"),
+        FgInput::XeFg => t("settings.optiscaler.fg.xefg"),
+        FgInput::Nukems => t("settings.optiscaler.fg.nukems"),
     }
 }
 
@@ -280,30 +51,30 @@ pub(crate) fn fg_output_display(choice: FgOutput) -> SharedString {
     }
 }
 
-pub(super) fn fsr4_mode_label(mode: Fsr4GpuMode, labels: &Labels) -> SharedString {
+pub(super) fn fsr4_mode_label(mode: Fsr4GpuMode) -> SharedString {
     match mode {
-        Fsr4GpuMode::Auto => labels.tri_auto.clone(),
-        Fsr4GpuMode::Fp8 => labels.fsr4_mode_fp8.clone(),
-        Fsr4GpuMode::Int8 => labels.fsr4_mode_int8.clone(),
-        Fsr4GpuMode::Int8Lite => labels.fsr4_mode_lite.clone(),
+        Fsr4GpuMode::Auto => t("settings.optiscaler.tri.auto"),
+        Fsr4GpuMode::Fp8 => SharedString::new_static("FP8"),
+        Fsr4GpuMode::Int8 => SharedString::new_static("INT8"),
+        Fsr4GpuMode::Int8Lite => t("settings.optiscaler.fsr4_mode.lite"),
     }
 }
 
-pub(super) fn low_latency_label(output: LowLatencyOutput, labels: &Labels) -> SharedString {
+pub(super) fn low_latency_label(output: LowLatencyOutput) -> SharedString {
     match output {
-        LowLatencyOutput::Auto => labels.tri_auto.clone(),
-        LowLatencyOutput::AntiLagVk => labels.ll_antilag_vk.clone(),
-        LowLatencyOutput::AntiLag2 => labels.ll_antilag2.clone(),
-        LowLatencyOutput::LatencyFlex => labels.ll_lfx.clone(),
-        LowLatencyOutput::XeLL => labels.ll_xell.clone(),
+        LowLatencyOutput::Auto => t("settings.optiscaler.tri.auto"),
+        LowLatencyOutput::AntiLagVk => SharedString::new_static("Anti-Lag Vk"),
+        LowLatencyOutput::AntiLag2 => SharedString::new_static("Anti-Lag 2"),
+        LowLatencyOutput::LatencyFlex => SharedString::new_static("LatencyFlex"),
+        LowLatencyOutput::XeLL => SharedString::new_static("XeLL"),
     }
 }
 
-pub(super) fn reflex_label(force_reflex: u8, labels: &Labels) -> SharedString {
+pub(super) fn reflex_label(force_reflex: u8) -> SharedString {
     match force_reflex {
-        1 => labels.reflex_disable.clone(),
-        2 => labels.reflex_enable.clone(),
-        _ => labels.reflex_follow.clone(),
+        1 => t("settings.optiscaler.reflex.disable"),
+        2 => t("settings.optiscaler.reflex.enable"),
+        _ => t("settings.optiscaler.reflex.follow"),
     }
 }
 
@@ -363,29 +134,23 @@ pub(super) fn shorten_home(path: &str) -> String {
 pub(crate) fn setup_summary(
     config: &OptiscalerConfig,
     global_shortcut: Option<&str>,
-    labels: &Labels,
 ) -> SharedString {
-    let ch = match config.channel {
-        OptiscalerChannel::Stable => labels.channel_stable.as_ref(),
-        OptiscalerChannel::Nightly => labels.channel_nightly.as_ref(),
-    };
     let drv = match config.gpu_driver {
-        GpuDriverMode::MesaAuto => labels.driver_mesa_auto.as_ref(),
-        GpuDriverMode::Nvidia => labels.driver_nvidia.as_ref(),
+        GpuDriverMode::MesaAuto => t("settings.optiscaler.gpu_driver.mesa_auto"),
+        GpuDriverMode::Nvidia => t("settings.optiscaler.gpu_driver.nvidia"),
     };
-    let proxy = config.proxy_dll.file_name();
     let key = match config.shortcut_key.as_deref().or(global_shortcut) {
         Some(k) if !k.is_empty() => vk_display_name(k).into_owned(),
         _ => t("settings.optiscaler.shortcut.default_insert").to_string(),
     };
     let mut parts = vec![
-        ch.to_string(),
+        channel_label(config.channel).to_string(),
         drv.to_string(),
-        proxy.to_string(),
-        key.to_string(),
+        config.proxy_dll.file_name().to_string(),
+        key,
     ];
     if config.enable_optipatcher {
-        parts.push(labels.optipatcher_label.to_string());
+        parts.push(t("settings.optiscaler.optipatcher.label").to_string());
     }
     parts.join(" · ").into()
 }
@@ -501,23 +266,26 @@ pub(crate) fn pending_change_count(
     };
     let mut count = usize::from(chosen_exe.is_some_and(|exe| exe != manifest.exe.as_path()));
     if let Some(inst) = status.installed_config() {
-        count += usize::from(inst.channel != config.channel);
-        count += usize::from(inst.gpu_driver != config.gpu_driver);
-        count += usize::from(inst.proxy_dll != config.proxy_dll);
-        count += usize::from(inst.enable_optipatcher != config.enable_optipatcher);
-        count += usize::from(inst.shortcut_key != config.shortcut_key);
-        count += usize::from(inst.dx12_upscaler != config.dx12_upscaler);
-        count += usize::from(inst.dx11_upscaler != config.dx11_upscaler);
-        count += usize::from(inst.effective_fsr4_mode() != config.effective_fsr4_mode());
-        count += usize::from(inst.fsr4_upgrade != config.fsr4_upgrade);
-        count += usize::from(inst.spoof_dxgi != config.spoof_dxgi);
-        count += usize::from(inst.fg_input != config.fg_input);
-        count += usize::from(inst.fg_output != config.fg_output);
-        count += usize::from(inst.streamline_spoofing != config.streamline_spoofing);
-        count += usize::from(inst.force_mlfg_rdna3 != config.force_mlfg_rdna3);
-        count += usize::from(inst.effective_low_latency() != config.effective_low_latency());
-        count += usize::from(inst.latency_flex_mode != config.latency_flex_mode);
-        count += usize::from(inst.force_reflex != config.force_reflex);
+        let diffs = [
+            inst.channel != config.channel,
+            inst.gpu_driver != config.gpu_driver,
+            inst.proxy_dll != config.proxy_dll,
+            inst.enable_optipatcher != config.enable_optipatcher,
+            inst.shortcut_key != config.shortcut_key,
+            inst.dx12_upscaler != config.dx12_upscaler,
+            inst.dx11_upscaler != config.dx11_upscaler,
+            inst.effective_fsr4_mode() != config.effective_fsr4_mode(),
+            inst.fsr4_upgrade != config.fsr4_upgrade,
+            inst.spoof_dxgi != config.spoof_dxgi,
+            inst.fg_input != config.fg_input,
+            inst.fg_output != config.fg_output,
+            inst.streamline_spoofing != config.streamline_spoofing,
+            inst.force_mlfg_rdna3 != config.force_mlfg_rdna3,
+            inst.effective_low_latency() != config.effective_low_latency(),
+            inst.latency_flex_mode != config.latency_flex_mode,
+            inst.force_reflex != config.force_reflex,
+        ];
+        count += diffs.into_iter().filter(|&b| b).count();
         if count == 0 && inst != config {
             count = 1;
         }

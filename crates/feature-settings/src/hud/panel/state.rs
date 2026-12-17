@@ -8,7 +8,9 @@ use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, PathPromptOptions, Subscription, Window,
 };
-use irori_core::hud::{sanitize_hex6, sanitize_hud_label};
+use irori_core::hud::{
+    MAX_FPS_COLOR_THRESHOLD, MIN_FPS_COLOR_THRESHOLD, sanitize_hex6, sanitize_hud_label,
+};
 use irori_core::{
     GameHudMode, GameHudSettings, GlobalHudMode, HudBackend, HudColorPalette, MangoHudProfile,
     MetalHudSettings, ResolvedHud, ThemeHudColors,
@@ -23,19 +25,64 @@ use irori_runtime::hud::mangohud_conf::{
 use irori_services::mangohud::LiveMangoHudSync;
 use irori_services::mangohud::install::{MangoHudInstallPlan, detect_install_plan};
 use irori_ui::backend;
+use irori_ui::i18n::t;
 use irori_ui::perf::perf_domain::mirror_custom_presets;
 use irori_ui::theme::theme_hud_colors;
 
-use crate::hud::color_wheel::ColorWheelLabels;
 use crate::hud::shortcut_recorder::ShortcutRecorder;
 
 use super::helpers::{
     COLOR_SLOTS, ColorSlot, DisplayInputs, build_cached_display, build_gpu_options,
     gpu_selection_key, hud_conf_name, legacy_hud_toggle, read_hud_settings, resolve_hud_for_scope,
-    slider_event_value,
 };
-use super::labels::HudLabels;
-use super::{HudPanel, HudPanelScope, color_pair_hex};
+use super::{HudPanel, HudPanelScope, color_wheel_args};
+
+type SliderDef = (
+    (f32, f32, f32, f32),
+    fn(&MangoHudProfile) -> f32,
+    fn(&mut MangoHudProfile, f32),
+);
+
+const SLIDER_DEFS: [SliderDef; 4] = [
+    (
+        (0.0, 24.0, 1.0, 1.0),
+        |p| f32::from(p.round_corners),
+        |p, v| p.round_corners = v.round().clamp(0.0, 24.0) as u8,
+    ),
+    (
+        (0.5, 2.0, 0.1, 10.0),
+        |p| p.font_scale,
+        |p, v| p.font_scale = v,
+    ),
+    (
+        (0.0, 1.0, 0.05, 20.0),
+        |p| p.background_alpha,
+        |p, v| p.background_alpha = v,
+    ),
+    ((0.1, 1.0, 0.05, 20.0), |p| p.alpha, |p, v| p.alpha = v),
+];
+
+pub(in crate::hud) fn mangohud_conf_ctx(
+    profile: &MangoHudProfile,
+    env: &LinuxHudEnv,
+    cx: &App,
+) -> ConfRenderContext {
+    ConfRenderContext {
+        detected_gpu_label: default_gpu_short_label(&profile.gpu_selection, &env.gpus),
+        detected_cpu_label: env.cpu_label.clone(),
+        gpu_vendor: default_gpu_vendor(&profile.gpu_selection, &env.gpus),
+        cpu_vendor: env.cpu_vendor,
+        pci_dev: resolve_pci_dev(&profile.gpu_selection, &env.gpus),
+        theme_colors: Some(theme_hud_colors(cx.theme())),
+    }
+}
+
+pub(super) fn cpu_placeholder(env: &LinuxHudEnv) -> String {
+    match env.cpu_label.trim() {
+        "" => "CPU".to_string(),
+        _ => env.cpu_label.clone(),
+    }
+}
 
 impl HudPanel {
     pub(super) fn persist_current(&mut self, cx: &mut Context<Self>) {
@@ -52,119 +99,108 @@ impl HudPanel {
         match &self.scope {
             HudPanelScope::Global => {
                 let mut next = self.global.clone();
-                let mut mangohud = next.mangohud.clone();
-                mirror_custom_presets(&mut next, &mut mangohud);
-                next.mangohud = mangohud;
+                let mut m = next.mangohud.clone();
+                mirror_custom_presets(&mut next, &mut m);
+                next.mangohud = m;
                 if next.mangohud.palette == HudColorPalette::SyncIroriTheme {
                     next.cached_theme_colors = Some(theme_hud_colors(cx.theme()));
                 }
                 self.global = next.clone();
-                backend(cx).settings.update_app(|a| {
-                    a.hud = next;
-                });
+                backend(cx).settings.update_app(|a| a.hud = next);
             }
             HudPanelScope::PerGame { id, .. } => {
-                if let Some(profile) = self.game.custom_mangohud.as_mut() {
-                    sync_global_too = mirror_custom_presets(&mut self.global, profile);
+                if let Some(p) = self.game.custom_mangohud.as_mut() {
+                    sync_global_too = mirror_custom_presets(&mut self.global, p);
                 }
                 if sync_global_too {
-                    let mut global_mangohud = self.global.mangohud.clone();
-                    self.global.hydrate_profile(&mut global_mangohud);
-                    self.global.mangohud = global_mangohud;
-                    let next_global = self.global.clone();
-                    backend(cx).settings.update_app(|a| {
-                        a.hud = next_global;
-                    });
+                    let mut m = self.global.mangohud.clone();
+                    self.global.hydrate_profile(&mut m);
+                    self.global.mangohud = m;
+                    let g = self.global.clone();
+                    backend(cx).settings.update_app(|a| a.hud = g);
                 }
-                let next = self.game.clone();
-                let value = if next == GameHudSettings::default() {
-                    None
-                } else {
-                    serde_json::to_value(&next).ok()
-                };
-                backend(cx)
-                    .settings
-                    .set_game_value(id, "iroriGameHud", value);
+                let val = (self.game != GameHudSettings::default())
+                    .then(|| serde_json::to_value(&self.game).ok())
+                    .flatten();
+                backend(cx).settings.set_game_value(id, "iroriGameHud", val);
             }
         }
-        self.sync_live_mangohud_config_with_updates(fps_limit_update, no_display_update, cx);
+        self.sync_scope_mangohud(
+            &self.scope,
+            &self.game,
+            (fps_limit_update, no_display_update),
+            cx,
+        );
         if sync_global_too {
-            self.sync_global_mangohud_if_active(cx);
+            self.sync_scope_mangohud(
+                &HudPanelScope::Global,
+                &GameHudSettings::default(),
+                (None, None),
+                cx,
+            );
         }
     }
 
-    /// Rewrite `<data>/mangohud/<scope>_presets.conf` and `<scope>.conf` in
-    /// place and sync matching running sessions so Steam, external launchers,
-    /// gamescope and Irori-launched games pick up edits live via `inotify`.
     pub(in crate::hud) fn sync_live_mangohud_config(&self, cx: &App) {
-        self.sync_live_mangohud_config_with_updates(None, None, cx);
+        self.sync_scope_mangohud(&self.scope, &self.game, (None, None), cx);
     }
 
-    pub(super) fn sync_live_mangohud_config_with_updates(
+    fn sync_scope_mangohud(
         &self,
-        fps_limit_update: Option<Option<u32>>,
-        no_display_update: Option<bool>,
+        scope: &HudPanelScope,
+        game: &GameHudSettings,
+        (fps_limit_update, no_display_update): (Option<Option<u32>>, Option<bool>),
         cx: &App,
     ) {
         if self.backend != HudBackend::MangoHud {
             return;
         }
-        let resolved =
-            resolve_hud_for_scope(&self.scope, self.backend, &self.global, &self.game, cx);
-        let ResolvedHud::MangoHudProfile(profile) = resolved else {
+        let ResolvedHud::MangoHudProfile(profile) =
+            resolve_hud_for_scope(scope, self.backend, &self.global, game, cx)
+        else {
             return;
         };
-        let conf_name = hud_conf_name(&self.scope, &self.game);
-        self.dispatch_live_mangohud_sync(
-            conf_name,
-            &profile,
+        let ctx = mangohud_conf_ctx(&profile, &self.env, cx);
+        backend(cx).schedule_live_mangohud_sync(LiveMangoHudSync {
+            conf_name: hud_conf_name(scope, game),
+            config_body: render_mangohud_conf(&profile, &ctx),
+            presets_body: render_mangohud_presets(&profile),
             fps_limit_update,
             no_display_update,
-            cx,
-        );
+        });
     }
 
-    pub(super) fn sync_global_mangohud_if_active(&self, cx: &App) {
-        if self.backend != HudBackend::MangoHud {
-            return;
+    fn mutate_mangohud(&mut self, f: impl FnOnce(&mut MangoHudProfile)) {
+        match &self.scope {
+            HudPanelScope::Global => f(&mut self.global.mangohud),
+            HudPanelScope::PerGame { .. } => {
+                self.ensure_per_game_custom();
+                if let Some(p) = self.game.custom_mangohud.as_mut() {
+                    f(p);
+                }
+            }
         }
-        let resolved = resolve_hud_for_scope(
-            &HudPanelScope::Global,
-            self.backend,
-            &self.global,
-            &GameHudSettings::default(),
-            cx,
-        );
-        let ResolvedHud::MangoHudProfile(profile) = resolved else {
-            return;
-        };
-        self.dispatch_live_mangohud_sync("global".to_string(), &profile, None, None, cx);
     }
 
-    pub(super) fn dispatch_live_mangohud_sync(
-        &self,
-        conf_name: String,
-        profile: &MangoHudProfile,
-        fps_limit_update: Option<Option<u32>>,
-        no_display_update: Option<bool>,
-        cx: &App,
+    fn refresh_ui(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_controls(window, cx);
+        self.sync_preview_and_display(cx);
+        cx.notify();
+    }
+
+    fn finish_mangohud_change(
+        &mut self,
+        prev: (Option<u32>, bool),
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) {
-        let ctx = ConfRenderContext {
-            detected_gpu_label: default_gpu_short_label(&profile.gpu_selection, &self.env.gpus),
-            detected_cpu_label: self.env.cpu_label.clone(),
-            gpu_vendor: default_gpu_vendor(&profile.gpu_selection, &self.env.gpus),
-            cpu_vendor: self.env.cpu_vendor,
-            pci_dev: resolve_pci_dev(&profile.gpu_selection, &self.env.gpus),
-            theme_colors: Some(theme_hud_colors(cx.theme())),
-        };
-        let sync = LiveMangoHudSync {
-            conf_name,
-            config_body: render_mangohud_conf(profile, &ctx),
-            presets_body: render_mangohud_presets(profile),
-            fps_limit_update,
-            no_display_update,
-        };
-        backend(cx).schedule_live_mangohud_sync(sync);
+        let next = self.active_mangohud();
+        self.persist_current_with_updates(
+            (next.fps_limit != prev.0).then_some(next.fps_limit),
+            (next.no_display != prev.1).then_some(next.no_display),
+            cx,
+        );
+        self.refresh_ui(window, cx);
     }
 
     pub(super) fn edit_mangohud(
@@ -173,27 +209,12 @@ impl HudPanel {
         cx: &mut Context<Self>,
         f: impl FnOnce(&mut MangoHudProfile),
     ) {
-        let prev = self.active_mangohud();
-        let prev_fps_limit = prev.fps_limit;
-        let prev_no_display = prev.no_display;
-        match &self.scope {
-            HudPanelScope::Global => {
-                f(&mut self.global.mangohud);
-            }
-            HudPanelScope::PerGame { .. } => {
-                self.ensure_per_game_custom();
-                if let Some(profile) = self.game.custom_mangohud.as_mut() {
-                    f(profile);
-                }
-            }
-        }
-        let next = self.active_mangohud();
-        let fps_limit_update = (next.fps_limit != prev_fps_limit).then_some(next.fps_limit);
-        let no_display_update = (next.no_display != prev_no_display).then_some(next.no_display);
-        self.persist_current_with_updates(fps_limit_update, no_display_update, cx);
-        self.sync_controls(window, cx);
-        self.sync_preview_and_display(cx);
-        cx.notify();
+        let prev = {
+            let p = self.active_mangohud();
+            (p.fps_limit, p.no_display)
+        };
+        self.mutate_mangohud(f);
+        self.finish_mangohud_change(prev, window, cx);
     }
 
     pub(super) fn edit_mangohud_slider(
@@ -203,20 +224,9 @@ impl HudPanel {
         cx: &mut Context<Self>,
         f: impl FnOnce(&mut MangoHudProfile),
     ) {
-        match &self.scope {
-            HudPanelScope::Global => {
-                f(&mut self.global.mangohud);
-            }
-            HudPanelScope::PerGame { .. } => {
-                self.ensure_per_game_custom();
-                if let Some(profile) = self.game.custom_mangohud.as_mut() {
-                    f(profile);
-                }
-            }
-        }
+        self.mutate_mangohud(f);
         self.sync_preview_and_display(cx);
         cx.notify();
-
         self.slider_debounce = None;
         if released {
             self.persist_current(cx);
@@ -233,8 +243,7 @@ impl HudPanel {
         }
     }
 
-    /// Whether a live HUD preview test is active.
-    pub(crate) fn has_active_work(&self, cx: &gpui_kit::App) -> bool {
+    pub(crate) fn has_active_work(&self, cx: &App) -> bool {
         self.preview.read(cx).has_active_work()
     }
 
@@ -247,12 +256,9 @@ impl HudPanel {
     ) {
         if open {
             self.open_color_slot = Some(slot);
-            let colors = &self.active_mangohud().custom_colors;
-            let hex = sanitize_hex6(slot.get(colors), slot.fallback());
-            let pair = color_pair_hex(slot, colors);
-            let slot_label = self.labels.color_slot_labels[slot as usize].clone();
+            let (hex, pair) = color_wheel_args(slot, &self.active_mangohud().custom_colors);
             self.color_wheel.update(cx, |w, cx| {
-                w.set_slot(slot, slot_label, &hex, pair.as_deref(), window, cx);
+                w.set_slot(slot, slot.label(), &hex, pair.as_deref(), window, cx);
             });
             cx.notify();
         } else if self.open_color_slot == Some(slot) {
@@ -262,9 +268,7 @@ impl HudPanel {
     }
 
     pub(super) fn reset_custom_colors(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.edit_mangohud(window, cx, |p| {
-            p.custom_colors = ThemeHudColors::default();
-        });
+        self.edit_mangohud(window, cx, |p| p.custom_colors = ThemeHudColors::default());
     }
 
     pub(super) fn choose_log_output_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -272,15 +276,15 @@ impl HudPanel {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some(self.labels.logging_folder_label.clone()),
+            prompt: Some(t("settings.hud.logging.folder_label")),
         });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await
                 && let Some(dir) = paths.into_iter().next()
             {
                 let folder = dir.to_string_lossy().to_string();
-                let _ = this.update_in(cx, |this, window, cx| {
-                    this.edit_mangohud(window, cx, |p| p.log_output_folder = folder);
+                let _ = this.update_in(cx, |this, w, cx| {
+                    this.edit_mangohud(w, cx, |p| p.log_output_folder = folder);
                 });
             }
         })
@@ -300,10 +304,10 @@ impl HudPanel {
             p.round_corners = 8;
             p.background_alpha = 0.5;
             p.alpha = 1.0;
-            let compact_changed = p.hud_compact;
+            let was_compact = p.hud_compact;
             p.hud_compact = false;
             p.hud_no_margin = false;
-            if compact_changed {
+            if was_compact {
                 p.mark_custom();
             }
         });
@@ -318,12 +322,9 @@ impl HudPanel {
         cx: &mut Context<Self>,
     ) {
         let clean = sanitize_hex6(&hex, slot.fallback());
-        let input = &self.color_inputs[slot as usize];
-        if input.read(cx).value().as_ref() != clean {
-            input.update(cx, |s, cx| s.set_value(clean.clone(), window, cx));
-        }
+        set_input_if_changed(&self.color_inputs[slot as usize], clean.clone(), window, cx);
         self.edit_mangohud_slider(released, window, cx, |p| {
-            slot.set(&mut p.custom_colors, clean);
+            slot.set(&mut p.custom_colors, clean)
         });
     }
 
@@ -333,13 +334,11 @@ impl HudPanel {
         f: impl FnOnce(&mut MetalHudSettings),
     ) {
         match &self.scope {
-            HudPanelScope::Global => {
-                f(&mut self.global.metal);
-            }
+            HudPanelScope::Global => f(&mut self.global.metal),
             HudPanelScope::PerGame { .. } => {
                 self.ensure_per_game_custom();
-                if let Some(metal) = self.game.custom_metal.as_mut() {
-                    f(metal);
+                if let Some(m) = self.game.custom_metal.as_mut() {
+                    f(m);
                 }
             }
         }
@@ -360,8 +359,6 @@ impl HudPanel {
         }
         self.global.mode = mode;
         if clears_legacy {
-            // Leaving the managed profile clears the legacy toggle so Off or
-            // MangoHudUserConfig matches what games actually launch with.
             let metal = self.backend == HudBackend::MetalHud;
             backend(cx).settings.update_app(|a| {
                 a.game.show_mangohud = false;
@@ -372,9 +369,7 @@ impl HudPanel {
             self.legacy_on = false;
         }
         self.persist_current(cx);
-        self.sync_controls(window, cx);
-        self.sync_preview_and_display(cx);
-        cx.notify();
+        self.refresh_ui(window, cx);
     }
 
     pub(super) fn set_game_mode(
@@ -391,26 +386,19 @@ impl HudPanel {
             self.game.ensure_custom_from(&self.global);
         }
         self.persist_current(cx);
-        self.sync_controls(window, cx);
-        self.sync_preview_and_display(cx);
-        cx.notify();
+        self.refresh_ui(window, cx);
     }
 
     pub(super) fn restore_game_from_global(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !matches!(self.scope, HudPanelScope::PerGame { .. }) {
             return;
         }
-        let prev = self.active_mangohud();
-        let prev_fps_limit = prev.fps_limit;
-        let prev_no_display = prev.no_display;
+        let prev = {
+            let p = self.active_mangohud();
+            (p.fps_limit, p.no_display)
+        };
         self.game.restore_from_global(&self.global);
-        let next = self.active_mangohud();
-        let fps_limit_update = (next.fps_limit != prev_fps_limit).then_some(next.fps_limit);
-        let no_display_update = (next.no_display != prev_no_display).then_some(next.no_display);
-        self.persist_current_with_updates(fps_limit_update, no_display_update, cx);
-        self.sync_controls(window, cx);
-        self.sync_preview_and_display(cx);
-        cx.notify();
+        self.finish_mangohud_change(prev, window, cx);
     }
 
     pub(super) fn reload_from_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -422,16 +410,16 @@ impl HudPanel {
         self.global = global;
         self.game = game;
         self.legacy_on = legacy_on;
-        self.sync_controls(window, cx);
-        self.sync_preview_and_display(cx);
-        cx.notify();
+        self.refresh_ui(window, cx);
     }
 
     pub(super) fn rebuild_gpu_options(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.syncing_controls = true;
-        let selection = self.active_mangohud().gpu_selection.clone();
-        let items = build_gpu_options(&self.labels, &self.env, &selection);
-        let key = gpu_selection_key(&selection, &self.env);
+        let sel = self.active_mangohud().gpu_selection.clone();
+        let (items, key) = (
+            build_gpu_options(&self.env, &sel),
+            gpu_selection_key(&sel, &self.env),
+        );
         self.gpu_select.update(cx, |s, cx| {
             s.set_items(items, window, cx);
             s.set_selected_value(&key, window, cx);
@@ -441,11 +429,7 @@ impl HudPanel {
 
     pub(super) fn sync_placeholders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let gpu_ph = default_gpu_short_label(&self.active_mangohud().gpu_selection, &self.env.gpus);
-        let cpu_ph = if self.env.cpu_label.trim().is_empty() {
-            "CPU".to_string()
-        } else {
-            self.env.cpu_label.clone()
-        };
+        let cpu_ph = cpu_placeholder(&self.env);
         self.gpu_label_input
             .update(cx, |s, cx| s.set_placeholder(gpu_ph, window, cx));
         self.cpu_label_input
@@ -454,73 +438,45 @@ impl HudPanel {
 
     pub(super) fn sync_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.syncing_controls = true;
-        let profile = self.active_mangohud().clone();
+        let p = self.active_mangohud().clone();
 
-        self.shortcut
-            .update(cx, |s, cx| s.set_combo(profile.toggle_hud.clone(), cx));
-        self.preset_shortcut
-            .update(cx, |s, cx| s.set_combo(profile.toggle_preset.clone(), cx));
-        self.logging_shortcut
-            .update(cx, |s, cx| s.set_combo(profile.toggle_logging.clone(), cx));
-
-        let gpu_key = gpu_selection_key(&profile.gpu_selection, &self.env);
+        for (rec, combo) in [
+            (&self.shortcut, p.toggle_hud.clone()),
+            (&self.preset_shortcut, p.toggle_preset.clone()),
+            (&self.logging_shortcut, p.toggle_logging.clone()),
+        ] {
+            rec.update(cx, |s, cx| s.set_combo(combo, cx));
+        }
+        let gpu_key = gpu_selection_key(&p.gpu_selection, &self.env);
         self.gpu_select
             .update(cx, |s, cx| s.set_selected_value(&gpu_key, window, cx));
 
-        sync_text_input(
-            &self.gpu_label_input,
-            &profile.gpu_label_override,
-            window,
-            cx,
-        );
-        sync_text_input(
-            &self.cpu_label_input,
-            &profile.cpu_label_override,
-            window,
-            cx,
-        );
-
-        let (fps_low, fps_high) = profile.effective_fps_color_thresholds();
-        sync_text_input(
-            &self.fps_threshold_low_input,
-            &fps_low.to_string(),
-            window,
-            cx,
-        );
-        sync_text_input(
-            &self.fps_threshold_high_input,
-            &fps_high.to_string(),
-            window,
-            cx,
-        );
-
-        self.round_corners_slider.update(cx, |s, cx| {
-            s.set_value(f32::from(profile.round_corners), window, cx);
-        });
-        self.font_scale_slider.update(cx, |s, cx| {
-            s.set_value(profile.font_scale.clamp(0.5, 2.0), window, cx);
-        });
-        self.bg_alpha_slider.update(cx, |s, cx| {
-            s.set_value(profile.background_alpha.clamp(0.0, 1.0), window, cx);
-        });
-        self.alpha_slider.update(cx, |s, cx| {
-            s.set_value(profile.alpha.clamp(0.1, 1.0), window, cx);
-        });
-
+        let (lo, hi) = p.effective_fps_color_thresholds();
+        let (lo_s, hi_s) = (lo.to_string(), hi.to_string());
+        for (input, val) in [
+            (&self.gpu_label_input, p.gpu_label_override.as_str()),
+            (&self.cpu_label_input, p.cpu_label_override.as_str()),
+            (&self.fps_threshold_low_input, lo_s.as_str()),
+            (&self.fps_threshold_high_input, hi_s.as_str()),
+        ] {
+            if !input.read(cx).focus_handle(cx).is_focused(window) {
+                set_input_if_changed(input, val.to_string(), window, cx);
+            }
+        }
+        for (slider, ((min, max, _, _), get, _)) in self.sliders.iter().zip(SLIDER_DEFS) {
+            slider.update(cx, |s, cx| s.set_value(get(&p).clamp(min, max), window, cx));
+        }
         for slot in COLOR_SLOTS {
             let input = &self.color_inputs[slot as usize];
             if !input.read(cx).focus_handle(cx).is_focused(window) {
-                let hex = sanitize_hex6(slot.get(&profile.custom_colors), slot.fallback());
-                if input.read(cx).value().as_ref() != hex {
-                    input.update(cx, |s, cx| s.set_value(hex, window, cx));
-                }
+                let hex = sanitize_hex6(slot.get(&p.custom_colors), slot.fallback());
+                set_input_if_changed(input, hex, window, cx);
             }
         }
         if let Some(slot) = self.open_color_slot
             && !self.color_wheel.read(cx).is_dragging(cx)
         {
-            let hex = sanitize_hex6(slot.get(&profile.custom_colors), slot.fallback());
-            let pair = color_pair_hex(slot, &profile.custom_colors);
+            let (hex, pair) = color_wheel_args(slot, &p.custom_colors);
             self.color_wheel.update(cx, |w, cx| {
                 w.set_hex_if_slot(slot, &hex, pair.as_deref(), window, cx);
             });
@@ -529,18 +485,20 @@ impl HudPanel {
     }
 
     pub(super) fn sync_preview_and_display(&mut self, cx: &mut Context<Self>) {
-        let profile = self.active_mangohud().clone();
-        let metal = self.active_metal().clone();
-        let env = self.env.clone();
-        let backend = self.backend;
+        let (profile, metal, env, backend) = (
+            self.active_mangohud().clone(),
+            self.active_metal().clone(),
+            self.env.clone(),
+            self.backend,
+        );
         self.preview
             .update(cx, |p, cx| p.set_state(backend, profile, metal, env, cx));
         self.rebuild_display(cx);
     }
 
     pub(super) fn rebuild_display(&mut self, cx: &App) {
-        let theme = cx.theme();
-        self.theme_stamp = (theme.background, theme.foreground, theme.primary);
+        let th = cx.theme();
+        self.theme_stamp = (th.background, th.foreground, th.primary);
         self.display = build_cached_display(
             DisplayInputs {
                 scope: &self.scope,
@@ -550,63 +508,60 @@ impl HudPanel {
                 legacy_on: self.legacy_on,
                 env: &self.env,
                 extra_steam_args: &self.extra_steam_args,
-                labels: &self.labels,
             },
             cx,
         );
     }
 
     pub(super) fn retranslate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.labels = HudLabels::load();
         self.rebuild_gpu_options(window, cx);
-        let slot_label = self
-            .open_color_slot
-            .map(|s| self.labels.color_slot_labels[s as usize].clone());
-        let wheel_labels = ColorWheelLabels {
-            slot: slot_label.clone().unwrap_or_default(),
-            brightness: self.labels.color_brightness.clone(),
-            quick_swatches: self.labels.color_quick_swatches.clone(),
-            reset_slot: self.labels.color_reset_slot.clone(),
-            hex_input: self.labels.color_hex_input.clone(),
-        };
-        self.color_wheel.update(cx, |w, cx| {
-            w.set_labels(wheel_labels, slot_label.is_some(), cx);
-        });
+        let slot_label = self.open_color_slot.map(ColorSlot::label);
+        self.color_wheel
+            .update(cx, |w, cx| w.refresh_labels(slot_label, cx));
         self.sync_placeholders(window, cx);
         self.sync_preview_and_display(cx);
         cx.notify();
     }
 }
 
-fn sync_text_input(input: &Entity<InputState>, desired: &str, window: &mut Window, cx: &mut App) {
-    if !input.read(cx).focus_handle(cx).is_focused(window)
-        && input.read(cx).value().as_ref() != desired
-    {
-        let value = desired.to_string();
-        input.update(cx, |s, cx| s.set_value(value, window, cx));
+fn set_input_if_changed(input: &Entity<InputState>, val: String, w: &mut Window, cx: &mut App) {
+    if input.read(cx).value().as_ref() != val {
+        input.update(cx, |s, cx| s.set_value(val, w, cx));
     }
 }
 
-pub(super) fn make_text_input(
+fn make_committed_input(
     placeholder: String,
     initial: String,
+    subs: &mut Vec<Subscription>,
     window: &mut Window,
     cx: &mut Context<HudPanel>,
+    f: impl Fn(&mut HudPanel, &Entity<InputState>, &mut Window, &mut Context<HudPanel>) + 'static,
 ) -> Entity<InputState> {
-    cx.new(|cx| {
+    let input = cx.new(|cx| {
         let mut s = InputState::new(window, cx).placeholder(placeholder);
         s.set_value(initial, window, cx);
         s
-    })
+    });
+    subs.push(cx.subscribe_in(
+        &input,
+        window,
+        move |this, state, ev: &InputEvent, w, cx| {
+            if !this.syncing_controls
+                && matches!(ev, InputEvent::Blur | InputEvent::PressEnter { .. })
+            {
+                f(this, state, w, cx);
+            }
+        },
+    ));
+    input
 }
 
 pub(super) fn detect_env_and_plan() -> (LinuxHudEnv, Option<MangoHudInstallPlan>) {
     let env = detect_linux_hud_env_effective();
-    let plan = if !env.has_vulkan_layer && env.mangohud_bin_path.is_none() {
-        detect_install_plan().clone()
-    } else {
-        None
-    };
+    let plan = (!env.has_vulkan_layer && env.mangohud_bin_path.is_none())
+        .then(|| detect_install_plan().clone())
+        .flatten();
     (env, plan)
 }
 
@@ -625,9 +580,9 @@ pub(super) fn make_shortcut_recorder(
             default_combo,
             initial,
             false,
-            move |combo, window, cx| {
+            move |combo, w, cx| {
                 let _ = weak.update(cx, |this, cx| {
-                    this.edit_mangohud(window, cx, |p| set_field(p, combo.to_string()));
+                    this.edit_mangohud(w, cx, |p| set_field(p, combo.to_string()));
                 });
             },
             window,
@@ -636,69 +591,131 @@ pub(super) fn make_shortcut_recorder(
     })
 }
 
-pub(super) fn make_slider(
-    min: f32,
-    max: f32,
-    step: f32,
-    value: f32,
+pub(super) fn init_label_input(
+    placeholder: String,
+    profile: &MangoHudProfile,
+    get: fn(&MangoHudProfile) -> &str,
+    set: fn(&mut MangoHudProfile, String),
+    subs: &mut Vec<Subscription>,
+    window: &mut Window,
     cx: &mut Context<HudPanel>,
-) -> Entity<SliderState> {
-    cx.new(|_| {
-        SliderState::new()
-            .min(min)
-            .max(max)
-            .step(step)
-            .default_value(value.clamp(min, max))
+) -> Entity<InputState> {
+    make_committed_input(
+        placeholder,
+        get(profile).to_string(),
+        subs,
+        window,
+        cx,
+        move |this, state, w, cx| {
+            let clean = sanitize_hud_label(state.read(cx).value().as_ref());
+            set_input_if_changed(state, clean.clone(), w, cx);
+            if clean != get(this.active_mangohud()) {
+                this.edit_mangohud(w, cx, |p| set(p, clean));
+            }
+        },
+    )
+}
+
+pub(super) fn init_fps_threshold_input(
+    default: u32,
+    initial: u32,
+    is_low: bool,
+    subs: &mut Vec<Subscription>,
+    window: &mut Window,
+    cx: &mut Context<HudPanel>,
+) -> Entity<InputState> {
+    make_committed_input(
+        default.to_string(),
+        initial.to_string(),
+        subs,
+        window,
+        cx,
+        move |this, state, w, cx| {
+            let (cur_low, cur_high) = this.active_mangohud().effective_fps_color_thresholds();
+            let parsed = state.read(cx).value().trim().parse::<u32>().ok();
+            let (next_low, next_high, display) = if is_low {
+                let low = parsed
+                    .map(|v| v.clamp(MIN_FPS_COLOR_THRESHOLD, MAX_FPS_COLOR_THRESHOLD - 1))
+                    .unwrap_or(cur_low);
+                (low, cur_high.max(low + 1), low.to_string())
+            } else {
+                let high = parsed
+                    .map(|v| v.clamp(cur_low + 1, MAX_FPS_COLOR_THRESHOLD))
+                    .unwrap_or(cur_high);
+                (cur_low, high, high.to_string())
+            };
+            set_input_if_changed(state, display, w, cx);
+            if (next_low, next_high) != (cur_low, cur_high) {
+                this.edit_mangohud(w, cx, |p| p.set_fps_color_thresholds(next_low, next_high));
+            }
+        },
+    )
+}
+
+pub(super) fn init_sliders(
+    profile: &MangoHudProfile,
+    subs: &mut Vec<Subscription>,
+    window: &mut Window,
+    cx: &mut Context<HudPanel>,
+) -> [Entity<SliderState>; 4] {
+    SLIDER_DEFS.map(|((min, max, step, scale), get, set)| {
+        let slider = cx.new(|_| {
+            SliderState::new()
+                .min(min)
+                .max(max)
+                .step(step)
+                .default_value(get(profile).clamp(min, max))
+        });
+        subs.push(
+            cx.subscribe_in(&slider, window, move |this, _, ev: &SliderEvent, w, cx| {
+                if this.syncing_controls {
+                    return;
+                }
+                let (v, released) = match ev {
+                    SliderEvent::Change(v) => (v.start(), false),
+                    SliderEvent::Release(v) => (v.start(), true),
+                };
+                let q = ((v.clamp(min, max) * scale).round()) / scale;
+                if (q - get(this.active_mangohud())).abs() > 0.001 {
+                    this.edit_mangohud_slider(released, w, cx, |p| set(p, q));
+                }
+            }),
+        );
+        slider
     })
 }
 
-pub(super) fn subscribe_label_input(
-    input: &Entity<InputState>,
-    get: fn(&MangoHudProfile) -> &str,
-    set: fn(&mut MangoHudProfile, String),
+pub(super) fn init_color_inputs(
+    profile: &MangoHudProfile,
+    subs: &mut Vec<Subscription>,
     window: &mut Window,
     cx: &mut Context<HudPanel>,
-) -> Subscription {
-    cx.subscribe_in(
-        input,
-        window,
-        move |this, state, event: &InputEvent, window, cx| {
-            if this.syncing_controls {
-                return;
-            }
-            if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                let clean = sanitize_hud_label(state.read(cx).value().as_ref());
-                if state.read(cx).value().as_ref() != clean {
-                    state.update(cx, |s, cx| s.set_value(clean.clone(), window, cx));
+) -> [Entity<InputState>; 10] {
+    COLOR_SLOTS.map(|slot| {
+        let initial = sanitize_hex6(slot.get(&profile.custom_colors), slot.fallback());
+        make_committed_input(
+            slot.fallback().to_string(),
+            initial,
+            subs,
+            window,
+            cx,
+            move |this, state, w, cx| {
+                let hex = sanitize_hex6(state.read(cx).value().as_ref(), slot.fallback());
+                set_input_if_changed(state, hex.clone(), w, cx);
+                let cur = sanitize_hex6(
+                    slot.get(&this.active_mangohud().custom_colors),
+                    slot.fallback(),
+                );
+                if hex != cur {
+                    this.edit_mangohud(w, cx, |p| slot.set(&mut p.custom_colors, hex.clone()));
                 }
-                if clean != get(this.active_mangohud()) {
-                    this.edit_mangohud(window, cx, |p| set(p, clean));
+                if this.open_color_slot == Some(slot) {
+                    let (_, pair) = color_wheel_args(slot, &this.active_mangohud().custom_colors);
+                    this.color_wheel.update(cx, |wheel, cx| {
+                        wheel.set_hex_if_slot(slot, &hex, pair.as_deref(), w, cx);
+                    });
                 }
-            }
-        },
-    )
-}
-
-pub(super) fn subscribe_f32_slider(
-    slider: &Entity<SliderState>,
-    (min, max, scale): (f32, f32, f32),
-    get: fn(&MangoHudProfile) -> f32,
-    set: fn(&mut MangoHudProfile, f32),
-    window: &mut Window,
-    cx: &mut Context<HudPanel>,
-) -> Subscription {
-    cx.subscribe_in(
-        slider,
-        window,
-        move |this, _, event: &SliderEvent, window, cx| {
-            if this.syncing_controls {
-                return;
-            }
-            let (v, released) = slider_event_value(event);
-            let quantized = ((v.clamp(min, max) * scale).round()) / scale;
-            if (quantized - get(this.active_mangohud())).abs() > 0.001 {
-                this.edit_mangohud_slider(released, window, cx, |p| set(p, quantized));
-            }
-        },
-    )
+            },
+        )
+    })
 }

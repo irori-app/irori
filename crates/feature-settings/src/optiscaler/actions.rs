@@ -2,6 +2,8 @@
 
 use super::*;
 
+use crate::widgets::{ConfirmDialogSpec, open_confirm_dialog};
+
 impl OptiscalerPanel {
     pub(super) fn ask_install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let anticheat = self
@@ -15,26 +17,24 @@ impl OptiscalerPanel {
         }
         let title = self.title(cx);
         let this = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let this = this.clone();
-            alert
-                .title(t_args(
-                    "settings.optiscaler.anticheat.title",
-                    &[("title", &title)],
-                ))
-                .description(t_args(
+        open_confirm_dialog(
+            ConfirmDialogSpec {
+                id_prefix: "optiscaler-anticheat",
+                icon: IconName::TriangleAlert,
+                title: t_args("settings.optiscaler.anticheat.title", &[("title", &title)]),
+                description: t_args(
                     "settings.optiscaler.anticheat.description",
                     &[("title", &title), ("anticheat", &anticheat)],
-                ))
-                .show_cancel(true)
-                .cancel_text(t("settings.common.cancel"))
-                .ok_text(t("settings.optiscaler.anticheat.confirm"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    this.update(cx, |this, cx| this.install(window, cx)).ok();
-                    true
-                })
-        });
+                ),
+                confirm_label: t("settings.optiscaler.anticheat.confirm"),
+                danger: true,
+            },
+            move |window, cx| {
+                this.update(cx, |this, cx| this.install(window, cx)).ok();
+            },
+            window,
+            cx,
+        );
     }
 
     pub(super) fn choose_program(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -42,7 +42,7 @@ impl OptiscalerPanel {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(self.labels.choose_prompt.clone()),
+            prompt: Some(t("settings.optiscaler.choose_prompt")),
         });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await
@@ -135,35 +135,23 @@ impl OptiscalerPanel {
         let description = t_args(desc_key, &[("file", &file), ("title", &title)]);
         let dialog_title = t_args("settings.optiscaler.overwrite.title", &[("file", &file)]);
         let this = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, cx| {
-            let this = this.clone();
-            let warning = irori_ui::style::legible(
-                cx.theme().warning,
-                &[cx.theme().background],
-                irori_ui::style::ICON_CONTRAST,
-                cx,
-            );
-            alert
-                .icon(Icon::new(IconName::TriangleAlert).text_color(warning))
-                .title(dialog_title.clone())
-                .description(description.clone())
-                .show_cancel(true)
-                .cancel_text(t("settings.common.cancel"))
-                .ok_text(t("settings.optiscaler.overwrite.confirm"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    let this = this.clone();
-                    let handle = window.window_handle();
-                    cx.defer(move |cx| {
-                        let _ = handle.update(cx, |_, window, cx| {
-                            let _ = this.update(cx, |this, cx| {
-                                this.run_change(update_version, true, window, cx)
-                            });
-                        });
-                    });
-                    true
-                })
-        });
+        open_confirm_dialog(
+            ConfirmDialogSpec {
+                id_prefix: "optiscaler-overwrite",
+                icon: IconName::TriangleAlert,
+                title: dialog_title,
+                description,
+                confirm_label: t("settings.optiscaler.overwrite.confirm"),
+                danger: true,
+            },
+            move |window, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    this.run_change(update_version, true, window, cx)
+                });
+            },
+            window,
+            cx,
+        );
     }
 
     pub(super) fn run_change(
@@ -332,23 +320,21 @@ impl OptiscalerPanel {
     pub(super) fn confirm_remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let title = self.title(cx);
         let this = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let this = this.clone();
-            alert
-                .title(t_args(
-                    "settings.optiscaler.remove.title",
-                    &[("title", &title)],
-                ))
-                .description(t("settings.optiscaler.remove.description"))
-                .show_cancel(true)
-                .cancel_text(t("settings.common.cancel"))
-                .ok_text(t("settings.optiscaler.remove.confirm"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    this.update(cx, |this, cx| this.remove(window, cx)).ok();
-                    true
-                })
-        });
+        open_confirm_dialog(
+            ConfirmDialogSpec {
+                id_prefix: "optiscaler-remove",
+                icon: IconName::Trash,
+                title: t_args("settings.optiscaler.remove.title", &[("title", &title)]),
+                description: t("settings.optiscaler.remove.description"),
+                confirm_label: t("settings.optiscaler.remove.confirm"),
+                danger: true,
+            },
+            move |window, cx| {
+                this.update(cx, |this, cx| this.remove(window, cx)).ok();
+            },
+            window,
+            cx,
+        );
     }
 
     pub(super) fn remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {

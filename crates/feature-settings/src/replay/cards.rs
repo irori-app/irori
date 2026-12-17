@@ -4,8 +4,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, Size, StyledExt as _,
+    h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -13,8 +13,9 @@ use gpui_kit::{
     Styled as _, Window, div, px,
 };
 use irori_core::settings::ReplaySettings;
+use irori_ui::UiColors;
+use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::t;
-use irori_ui::surface::hairline_color;
 
 use crate::widgets::{
     CAPSULE_RADIUS, ClickHandler, ToggleHandler, group_panel, label_with_tooltip, muted,
@@ -22,78 +23,92 @@ use crate::widgets::{
 
 use super::{ReplayPanel, inset_bg};
 
-struct FieldHeaderSpec {
-    id: &'static str,
-    label: SharedString,
-    tip: Option<SharedString>,
-    show_override: bool,
-    global_highlight: bool,
-    right_note: Option<SharedString>,
-    on_reset: ClickHandler,
+pub(super) struct ReplayFieldMeta {
+    pub id: &'static str,
+    pub label: SharedString,
+    pub tip: Option<SharedString>,
+    pub overridden: bool,
+    pub right_note: Option<SharedString>,
 }
 
-struct ToggleRowSpec {
-    id: &'static str,
-    label: SharedString,
-    tip: Option<SharedString>,
-    checked: bool,
-    disabled: bool,
-    note: Option<SharedString>,
-    show_override: bool,
-    global_highlight: bool,
-    on_toggle: ToggleHandler,
-    on_reset: ClickHandler,
+pub(super) struct ReplayToggleOpts {
+    pub id: &'static str,
+    pub label: SharedString,
+    pub tip: Option<SharedString>,
+    pub checked: bool,
+    pub disabled: bool,
+    pub note: Option<SharedString>,
+    pub overridden: bool,
 }
 
-fn render_field_header(spec: FieldHeaderSpec, cx: &App) -> AnyElement {
+fn override_reset_cluster(
+    id: &'static str,
+    show: bool,
+    on_reset: ClickHandler,
+    cx: &App,
+) -> Option<AnyElement> {
+    show.then(|| {
+        let mut reset_btn = CapsuleBtn::new(
+            ElementId::Name(format!("replay-reset-{id}").into()),
+            irori_ui::components::CapsuleBtnVariant::Ghost,
+        );
+        reset_btn.size = Size::XSmall;
+        reset_btn.icon = Some(IconName::RotateCcw);
+        reset_btn.tooltip = Some(t("settings.field.use_default"));
+        reset_btn.on_click = Some(on_reset);
+        h_flex()
+            .items_center()
+            .gap_1p5()
+            .child(
+                div()
+                    .w(px(6.0))
+                    .h(px(6.0))
+                    .rounded_full()
+                    .bg(cx.theme().warning),
+            )
+            .child(reset_btn)
+            .into_any_element()
+    })
+}
+
+fn render_field_header(
+    meta: ReplayFieldMeta,
+    show_override: bool,
+    global_highlight: bool,
+    on_reset: ClickHandler,
+    cx: &App,
+) -> AnyElement {
+    let c = UiColors::of(cx);
     let theme = cx.theme();
-    let tip_pair = spec.tip.map(|t| (SharedString::from(spec.id), t));
-    let on_reset = spec.on_reset;
+    let tip_pair = meta.tip.map(|t| (SharedString::from(meta.id), t));
 
     h_flex()
         .w_full()
         .items_center()
         .justify_between()
         .gap_2()
-        .when(spec.global_highlight, |d| {
+        .when(global_highlight, |d| {
             d.px_2()
                 .py_1()
                 .rounded(theme.radius)
-                .bg(theme.warning.opacity(0.08))
+                .bg(c.warning.opacity(0.08))
                 .border_l_2()
-                .border_color(theme.warning)
+                .border_color(c.warning)
         })
         .child(
             h_flex()
                 .items_center()
                 .gap_1p5()
                 .min_w_0()
-                .child(label_with_tooltip(
-                    spec.label,
-                    tip_pair,
-                    theme.muted_foreground,
-                ))
-                .when(spec.show_override, |r| {
-                    r.child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(theme.warning))
-                        .child(
-                            Button::new(ElementId::Name(
-                                format!("replay-reset-{}", spec.id).into(),
-                            ))
-                            .ghost()
-                            .xsmall()
-                            .rounded(CAPSULE_RADIUS)
-                            .icon(IconName::RotateCcw)
-                            .tooltip(t("settings.field.use_default"))
-                            .on_click(move |ev, window, cx| on_reset(ev, window, cx)),
-                        )
-                }),
+                .child(label_with_tooltip(meta.label, tip_pair, c.muted))
+                .children(override_reset_cluster(meta.id, show_override, on_reset, cx)),
         )
-        .when_some(spec.right_note, |row, note| {
+        .when_some(meta.right_note, |row, note| {
             row.child(
                 div()
                     .text_xs()
                     .font_family(theme.mono_font_family.clone())
-                    .text_color(theme.muted_foreground)
+                    .text_color(c.muted)
                     .flex_shrink_0()
                     .child(note),
             )
@@ -106,7 +121,8 @@ fn render_pill_rail(
     options: Vec<(SharedString, bool, ClickHandler)>,
     cx: &App,
 ) -> AnyElement {
-    let mut rail = h_flex()
+    let c = UiColors::of(cx);
+    h_flex()
         .w_full()
         .flex_wrap()
         .gap_0p5()
@@ -114,48 +130,55 @@ fn render_pill_rail(
         .rounded(cx.theme().radius_lg)
         .bg(inset_bg(cx))
         .border_1()
-        .border_color(hairline_color(cx));
-
-    for (ix, (label, active, on_click)) in options.into_iter().enumerate() {
-        rail = rail.child(
-            div().flex_1().min_w(px(48.0)).child(
-                Button::new(ElementId::Name(format!("{id_prefix}-{ix}").into()))
-                    .w_full()
-                    .ghost()
-                    .xsmall()
-                    .rounded(CAPSULE_RADIUS)
-                    .selected(active)
-                    .label(label)
-                    .on_click(move |ev, window, cx| on_click(ev, window, cx)),
-            ),
-        );
-    }
-    rail.into_any_element()
+        .border_color(c.hairline)
+        .children(
+            options
+                .into_iter()
+                .enumerate()
+                .map(|(ix, (label, active, on_click))| {
+                    div().flex_1().min_w(px(48.0)).child(
+                        Button::new(ElementId::Name(format!("{id_prefix}-{ix}").into()))
+                            .w_full()
+                            .ghost()
+                            .xsmall()
+                            .rounded(CAPSULE_RADIUS)
+                            .selected(active)
+                            .label(label)
+                            .on_click(move |ev, window, cx| on_click(ev, window, cx)),
+                    )
+                }),
+        )
+        .into_any_element()
 }
 
-fn render_toggle_row(spec: ToggleRowSpec, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let tip_pair = spec.tip.map(|t| (SharedString::from(spec.id), t));
-    let on_reset = spec.on_reset;
-    let on_toggle = spec.on_toggle;
+fn render_toggle_row(
+    opts: ReplayToggleOpts,
+    show_override: bool,
+    global_highlight: bool,
+    on_toggle: ToggleHandler,
+    on_reset: ClickHandler,
+    cx: &App,
+) -> AnyElement {
+    let c = UiColors::of(cx);
+    let tip_pair = opts.tip.map(|t| (SharedString::from(opts.id), t));
 
     h_flex()
         .w_full()
         .pt_2p5()
         .border_t_1()
-        .border_color(hairline_color(cx))
+        .border_color(c.hairline)
         .items_center()
         .justify_between()
         .gap_3()
-        .when(spec.global_highlight, |d| {
+        .when(global_highlight, |d| {
             d.px_2()
                 .pb_1p5()
-                .rounded(theme.radius)
-                .bg(theme.warning.opacity(0.08))
+                .rounded(cx.theme().radius)
+                .bg(c.warning.opacity(0.08))
                 .border_l_2()
-                .border_color(theme.warning)
+                .border_color(c.warning)
         })
-        .when(spec.disabled, |d| d.opacity(0.55))
+        .when(opts.disabled, |d| d.opacity(0.55))
         .child(
             v_flex()
                 .flex_1()
@@ -166,32 +189,15 @@ fn render_toggle_row(spec: ToggleRowSpec, cx: &App) -> AnyElement {
                         .flex_wrap()
                         .items_center()
                         .gap_1p5()
-                        .child(label_with_tooltip(
-                            spec.label,
-                            tip_pair,
-                            theme.muted_foreground,
-                        ))
-                        .when(spec.show_override, |r| {
-                            r.child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(theme.warning))
-                                .child(
-                                    Button::new(ElementId::Name(
-                                        format!("replay-reset-{}", spec.id).into(),
-                                    ))
-                                    .ghost()
-                                    .xsmall()
-                                    .rounded(CAPSULE_RADIUS)
-                                    .icon(IconName::RotateCcw)
-                                    .tooltip(t("settings.field.use_default"))
-                                    .on_click(move |ev, window, cx| on_reset(ev, window, cx)),
-                                )
-                        }),
+                        .child(label_with_tooltip(opts.label, tip_pair, c.muted))
+                        .children(override_reset_cluster(opts.id, show_override, on_reset, cx)),
                 )
-                .when_some(spec.note, |col, text| col.child(muted(text, cx).text_xs())),
+                .when_some(opts.note, |col, text| col.child(muted(text, cx).text_xs())),
         )
         .child(
-            Switch::new(ElementId::Name(format!("replay-sw-{}", spec.id).into()))
-                .checked(spec.checked && !spec.disabled)
-                .disabled(spec.disabled)
+            Switch::new(ElementId::Name(format!("replay-sw-{}", opts.id).into()))
+                .checked(opts.checked && !opts.disabled)
+                .disabled(opts.disabled)
                 .on_click(move |next, window, cx| on_toggle(next, window, cx)),
         )
         .into_any_element()
@@ -207,53 +213,28 @@ impl ReplayPanel {
             .into_any_element()
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn field_header(
         &self,
-        id: &'static str,
-        label: SharedString,
-        tip: Option<SharedString>,
-        overridden: bool,
-        right_note: Option<SharedString>,
+        meta: ReplayFieldMeta,
         on_reset: impl Fn(&mut Self, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        self.field_header_in(
-            id,
-            label,
-            tip,
-            overridden,
-            right_note,
-            move |this, _, cx| on_reset(this, cx),
-            cx,
-        )
+        self.field_header_in(meta, move |this, _, cx| on_reset(this, cx), cx)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn field_header_in(
         &self,
-        id: &'static str,
-        label: SharedString,
-        tip: Option<SharedString>,
-        overridden: bool,
-        right_note: Option<SharedString>,
+        meta: ReplayFieldMeta,
         on_reset: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let show_override = self.show_changed_markers(cx) && overridden;
+        let show_override = self.show_changed_markers(cx) && meta.overridden;
         let global_highlight = self.game.is_none() && show_override;
         render_field_header(
-            FieldHeaderSpec {
-                id,
-                label,
-                tip,
-                show_override,
-                global_highlight,
-                right_note,
-                on_reset: Box::new(
-                    cx.listener(move |this, _, window, cx| on_reset(this, window, cx)),
-                ),
-            },
+            meta,
+            show_override,
+            global_highlight,
+            Box::new(cx.listener(move |this, _, w, cx| on_reset(this, w, cx))),
             cx,
         )
     }
@@ -279,37 +260,50 @@ impl ReplayPanel {
         render_pill_rail(id_prefix, items, cx)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    pub(super) fn rail_field<T: Clone + PartialEq + 'static>(
+        &self,
+        meta: ReplayFieldMeta,
+        rail_id: &'static str,
+        options: Vec<(T, SharedString)>,
+        (current, default_val): (&T, T),
+        apply: fn(&mut ReplaySettings, T),
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        v_flex()
+            .gap_1p5()
+            .child(self.field_header(
+                meta,
+                move |this, cx| {
+                    let v = default_val.clone();
+                    this.update_replay(|r| apply(r, v), cx);
+                },
+                cx,
+            ))
+            .child(self.pill_rail(
+                rail_id,
+                options,
+                current,
+                move |this, v, cx| this.update_replay(|r| apply(r, v), cx),
+                cx,
+            ))
+            .into_any_element()
+    }
+
     pub(super) fn toggle_row(
         &self,
-        id: &'static str,
-        label: SharedString,
-        tip: Option<SharedString>,
-        checked: bool,
-        disabled: bool,
-        note: Option<SharedString>,
-        overridden: bool,
+        opts: ReplayToggleOpts,
         on_toggle: impl Fn(&mut Self, bool, &mut Context<Self>) + 'static,
         on_reset: impl Fn(&mut Self, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let show_override = self.show_changed_markers(cx) && overridden;
+        let show_override = self.show_changed_markers(cx) && opts.overridden;
         let global_highlight = self.game.is_none() && show_override;
         render_toggle_row(
-            ToggleRowSpec {
-                id,
-                label,
-                tip,
-                checked,
-                disabled,
-                note,
-                show_override,
-                global_highlight,
-                on_toggle: Box::new(
-                    cx.listener(move |this, next: &bool, _, cx| on_toggle(this, *next, cx)),
-                ),
-                on_reset: Box::new(cx.listener(move |this, _, _, cx| on_reset(this, cx))),
-            },
+            opts,
+            show_override,
+            global_highlight,
+            Box::new(cx.listener(move |this, next: &bool, _, cx| on_toggle(this, *next, cx))),
+            Box::new(cx.listener(move |this, _, _, cx| on_reset(this, cx))),
             cx,
         )
     }
@@ -326,20 +320,12 @@ impl ReplayPanel {
             "ultra" => "60 Mbit/s".into(),
             _ => "35 Mbit/s".into(),
         };
-
-        let def_seconds = defaults.seconds;
-        let def_quality = defaults.quality.clone();
-        let def_fps = defaults.fps;
-        let def_res = defaults.resolution.clone();
-        let def_codec = defaults.codec.clone();
         let def_hdr = defaults.hdr;
-
         let hdr_h264_blocked = settings.codec == "h264";
         let hdr_gpu_unsupported = matches!(
             &self.recorder,
             Some(Some((_, info))) if !info.codecs.is_empty() && !info.supports_hdr_for(&settings.codec)
         );
-        let hdr_disabled = hdr_h264_blocked || hdr_gpu_unsupported;
         let hdr_note = if hdr_h264_blocked {
             Some(t("settings.replay.hdr_not_h264"))
         } else if hdr_gpu_unsupported {
@@ -355,160 +341,117 @@ impl ReplayPanel {
                     .p_4()
                     .gap_3p5()
                     .child(Self::card_title(t("settings.replay.card.video"), cx))
-                    .child(
-                        v_flex()
-                            .gap_1p5()
-                            .child(self.field_header(
-                                "seconds",
-                                t("settings.field.replay_seconds.label"),
-                                Some(t("settings.field.replay_seconds.tip")),
-                                settings.seconds != defaults.seconds,
-                                None,
-                                move |this, cx| this.update_replay(|r| r.seconds = def_seconds, cx),
-                                cx,
-                            ))
-                            .child(self.pill_rail(
-                                "replay-len",
-                                vec![
-                                    (15u32, "15s".into()),
-                                    (30, "30s".into()),
-                                    (60, "1m".into()),
-                                    (120, "2m".into()),
-                                    (300, "5m".into()),
-                                    (600, "10m".into()),
-                                ],
-                                &settings.seconds,
-                                |this, v, cx| this.update_replay(|r| r.seconds = v, cx),
-                                cx,
-                            )),
-                    )
-                    .child(
-                        v_flex()
-                            .gap_1p5()
-                            .child(self.field_header(
-                                "quality",
-                                t("settings.field.replay_quality.label"),
-                                Some(t("settings.field.replay_quality.tip")),
-                                settings.quality != defaults.quality,
-                                Some(bitrate_label),
-                                move |this, cx| {
-                                    let q = def_quality.clone();
-                                    this.update_replay(|r| r.quality = q, cx);
-                                },
-                                cx,
-                            ))
-                            .child(self.pill_rail(
-                                "replay-qual",
-                                vec![
-                                    (
-                                        "medium".to_string(),
-                                        t("settings.replay.quality_short.medium"),
-                                    ),
-                                    ("high".to_string(), t("settings.replay.quality_short.high")),
-                                    (
-                                        "very_high".to_string(),
-                                        t("settings.replay.quality_short.very_high"),
-                                    ),
-                                    (
-                                        "ultra".to_string(),
-                                        t("settings.replay.quality_short.ultra"),
-                                    ),
-                                ],
-                                &settings.quality,
-                                |this, v, cx| this.update_replay(|r| r.quality = v, cx),
-                                cx,
-                            )),
-                    )
-                    .child(
-                        v_flex()
-                            .gap_1p5()
-                            .child(self.field_header(
-                                "fps",
-                                t("settings.field.replay_fps.label"),
-                                None,
-                                settings.fps != defaults.fps,
-                                Some("FPS".into()),
-                                move |this, cx| this.update_replay(|r| r.fps = def_fps, cx),
-                                cx,
-                            ))
-                            .child(self.pill_rail(
-                                "replay-fps",
-                                vec![
-                                    (30u32, "30".into()),
-                                    (60, "60".into()),
-                                    (120, "120".into()),
-                                    (144, "144".into()),
-                                ],
-                                &settings.fps,
-                                |this, v, cx| this.update_replay(|r| r.fps = v, cx),
-                                cx,
-                            )),
-                    )
-                    .child(
-                        v_flex()
-                            .gap_1p5()
-                            .child(self.field_header(
-                                "resolution",
-                                t("settings.field.replay_resolution.label"),
-                                Some(t("settings.field.replay_resolution.help")),
-                                settings.resolution != defaults.resolution,
-                                None,
-                                move |this, cx| {
-                                    let res = def_res.clone();
-                                    this.update_replay(|r| r.resolution = res, cx);
-                                },
-                                cx,
-                            ))
-                            .child(self.pill_rail(
-                                "replay-res",
-                                vec![
-                                    ("native".to_string(), t("settings.replay.res_short.native")),
-                                    ("1280x720".to_string(), "720p".into()),
-                                    ("1920x1080".to_string(), "1080p".into()),
-                                    ("2560x1440".to_string(), "1440p".into()),
-                                    ("3840x2160".to_string(), "4K".into()),
-                                ],
-                                &settings.resolution,
-                                |this, v, cx| this.update_replay(|r| r.resolution = v, cx),
-                                cx,
-                            )),
-                    )
-                    .child(
-                        v_flex()
-                            .gap_1p5()
-                            .child(self.field_header(
-                                "codec",
-                                t("settings.field.replay_codec.label"),
-                                Some(t("settings.field.replay_codec.help")),
-                                settings.codec != defaults.codec,
-                                None,
-                                move |this, cx| {
-                                    let c = def_codec.clone();
-                                    this.update_replay(|r| r.codec = c, cx);
-                                },
-                                cx,
-                            ))
-                            .child(self.pill_rail(
-                                "replay-codec",
-                                vec![
-                                    ("auto".to_string(), t("settings.replay.codec_short.auto")),
-                                    ("h264".to_string(), "H.264".into()),
-                                    ("hevc".to_string(), "HEVC".into()),
-                                    ("av1".to_string(), "AV1".into()),
-                                ],
-                                &settings.codec,
-                                |this, v, cx| this.update_replay(|r| r.codec = v, cx),
-                                cx,
-                            )),
-                    )
+                    .child(self.rail_field(
+                        ReplayFieldMeta {
+                            id: "seconds",
+                            label: t("settings.field.replay_seconds.label"),
+                            tip: Some(t("settings.field.replay_seconds.tip")),
+                            overridden: settings.seconds != defaults.seconds,
+                            right_note: None,
+                        },
+                        "replay-len",
+                        vec![
+                            (15u32, "15s".into()),
+                            (30, "30s".into()),
+                            (60, "1m".into()),
+                            (120, "2m".into()),
+                            (300, "5m".into()),
+                            (600, "10m".into()),
+                        ],
+                        (&settings.seconds, defaults.seconds),
+                        |r, v| r.seconds = v,
+                        cx,
+                    ))
+                    .child(self.rail_field(
+                        ReplayFieldMeta {
+                            id: "quality",
+                            label: t("settings.field.replay_quality.label"),
+                            tip: Some(t("settings.field.replay_quality.tip")),
+                            overridden: settings.quality != defaults.quality,
+                            right_note: Some(bitrate_label),
+                        },
+                        "replay-qual",
+                        vec![
+                            ("medium".into(), t("settings.replay.quality_short.medium")),
+                            ("high".into(), t("settings.replay.quality_short.high")),
+                            (
+                                "very_high".into(),
+                                t("settings.replay.quality_short.very_high"),
+                            ),
+                            ("ultra".into(), t("settings.replay.quality_short.ultra")),
+                        ],
+                        (&settings.quality, defaults.quality.clone()),
+                        |r, v| r.quality = v,
+                        cx,
+                    ))
+                    .child(self.rail_field(
+                        ReplayFieldMeta {
+                            id: "fps",
+                            label: t("settings.field.replay_fps.label"),
+                            tip: None,
+                            overridden: settings.fps != defaults.fps,
+                            right_note: Some("FPS".into()),
+                        },
+                        "replay-fps",
+                        vec![
+                            (30u32, "30".into()),
+                            (60, "60".into()),
+                            (120, "120".into()),
+                            (144, "144".into()),
+                        ],
+                        (&settings.fps, defaults.fps),
+                        |r, v| r.fps = v,
+                        cx,
+                    ))
+                    .child(self.rail_field(
+                        ReplayFieldMeta {
+                            id: "resolution",
+                            label: t("settings.field.replay_resolution.label"),
+                            tip: Some(t("settings.field.replay_resolution.help")),
+                            overridden: settings.resolution != defaults.resolution,
+                            right_note: None,
+                        },
+                        "replay-res",
+                        vec![
+                            ("native".into(), t("settings.replay.res_short.native")),
+                            ("1280x720".into(), "720p".into()),
+                            ("1920x1080".into(), "1080p".into()),
+                            ("2560x1440".into(), "1440p".into()),
+                            ("3840x2160".into(), "4K".into()),
+                        ],
+                        (&settings.resolution, defaults.resolution.clone()),
+                        |r, v| r.resolution = v,
+                        cx,
+                    ))
+                    .child(self.rail_field(
+                        ReplayFieldMeta {
+                            id: "codec",
+                            label: t("settings.field.replay_codec.label"),
+                            tip: Some(t("settings.field.replay_codec.help")),
+                            overridden: settings.codec != defaults.codec,
+                            right_note: None,
+                        },
+                        "replay-codec",
+                        vec![
+                            ("auto".into(), t("settings.replay.codec_short.auto")),
+                            ("h264".into(), "H.264".into()),
+                            ("hevc".into(), "HEVC".into()),
+                            ("av1".into(), "AV1".into()),
+                        ],
+                        (&settings.codec, defaults.codec.clone()),
+                        |r, v| r.codec = v,
+                        cx,
+                    ))
                     .child(self.toggle_row(
-                        "hdr",
-                        t("settings.field.replay_hdr.label"),
-                        Some(t("settings.field.replay_hdr.tip")),
-                        settings.hdr,
-                        hdr_disabled,
-                        hdr_note,
-                        settings.hdr != defaults.hdr,
+                        ReplayToggleOpts {
+                            id: "hdr",
+                            label: t("settings.field.replay_hdr.label"),
+                            tip: Some(t("settings.field.replay_hdr.tip")),
+                            checked: settings.hdr,
+                            disabled: hdr_h264_blocked || hdr_gpu_unsupported,
+                            note: hdr_note,
+                            overridden: settings.hdr != defaults.hdr,
+                        },
                         |this, v, cx| this.update_replay(|r| r.hdr = v, cx),
                         move |this, cx| this.update_replay(|r| r.hdr = def_hdr, cx),
                         cx,

@@ -9,8 +9,9 @@ use std::rc::Rc;
 use gpui_kit::{App, AppContext as _, Context, Entity, IntoElement, Render, SharedString, Window};
 pub(crate) use irori_ui::components::color_wheel::wcag_contrast_ratio;
 use irori_ui::components::{
-    ColorWheel, ColorWheelLabels as SharedLabels, ColorWheelPick, ColorWheelReset, ColorWheelSwatch,
+    ColorWheel, ColorWheelLabels, ColorWheelPick, ColorWheelReset, ColorWheelSwatch,
 };
+use irori_ui::i18n::t;
 
 use crate::hud::panel::ColorSlot;
 
@@ -28,36 +29,18 @@ const QUICK_SWATCHES: [(&str, &str, u32); 10] = [
     ("hud-quick-black", "000000", 0x000000),
 ];
 
-fn hud_swatches() -> Vec<ColorWheelSwatch> {
-    QUICK_SWATCHES
-        .into_iter()
-        .map(|(id, hex, value)| ColorWheelSwatch::from_hex(id, hex, value))
-        .collect()
-}
-
-/// Cached display labels rendered inside [`HudColorWheel`].
-pub(crate) struct ColorWheelLabels {
-    pub(crate) slot: SharedString,
-    pub(crate) brightness: SharedString,
-    pub(crate) quick_swatches: SharedString,
-    pub(crate) reset_slot: SharedString,
-    pub(crate) hex_input: SharedString,
-}
-
-impl ColorWheelLabels {
-    fn into_shared(self) -> SharedLabels {
-        SharedLabels {
-            title: self.slot,
-            brightness: self.brightness,
-            quick_swatches: self.quick_swatches,
-            reset: self.reset_slot,
-            hex_input: self.hex_input,
-            low_contrast_key: "settings.hud.color.low_contrast_short",
-        }
+fn wheel_labels(title: SharedString) -> ColorWheelLabels {
+    ColorWheelLabels {
+        title,
+        brightness: t("settings.hud.color.brightness"),
+        quick_swatches: t("settings.hud.color.quick_swatches"),
+        reset: t("settings.hud.color.reset_slot"),
+        hex_input: t("settings.hud.color.hex_input"),
+        low_contrast_key: "settings.hud.color.low_contrast_short",
     }
 }
 
-/// Shared circular Hue/Saturation wheel popover body reused across all 11 HUD color slots.
+/// Shared circular Hue/Saturation wheel popover body reused across all 10 HUD color slots.
 pub(crate) struct HudColorWheel {
     slot: Rc<Cell<ColorSlot>>,
     wheel: Entity<ColorWheel>,
@@ -66,9 +49,9 @@ pub(crate) struct HudColorWheel {
 impl HudColorWheel {
     pub(crate) fn new(
         slot: ColorSlot,
+        slot_label: SharedString,
         initial_hex: &str,
         pair_hex: Option<&str>,
-        labels: ColorWheelLabels,
         on_pick: impl Fn(ColorSlot, String, bool, &mut Window, &mut App) + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -76,14 +59,18 @@ impl HudColorWheel {
         let current_slot = Rc::new(Cell::new(slot));
         let slot_for_cb = Rc::clone(&current_slot);
         let fallback = slot.fallback();
+        let swatches = QUICK_SWATCHES
+            .into_iter()
+            .map(|(id, hex, value)| ColorWheelSwatch::from_hex(id, hex, value))
+            .collect();
         let wheel = cx.new(|cx| {
             ColorWheel::new(
                 initial_hex,
                 fallback,
                 ColorWheelReset::DefaultHex(fallback.to_owned()),
                 pair_hex,
-                labels.into_shared(),
-                hud_swatches(),
+                wheel_labels(slot_label),
+                swatches,
                 move |pick, released, window, cx| {
                     if let ColorWheelPick::Hex(hex) = pick {
                         on_pick(slot_for_cb.get(), hex, released, window, cx);
@@ -103,14 +90,18 @@ impl HudColorWheel {
         self.wheel.read(cx).is_dragging()
     }
 
-    pub(crate) fn set_labels(
+    pub(crate) fn refresh_labels(
         &mut self,
-        labels: ColorWheelLabels,
-        update_slot_label: bool,
+        slot_label: Option<SharedString>,
         cx: &mut Context<Self>,
     ) {
+        let update_title = slot_label.is_some();
         self.wheel.update(cx, |w, cx| {
-            w.set_labels(labels.into_shared(), update_slot_label, cx);
+            w.set_labels(
+                wheel_labels(slot_label.unwrap_or_default()),
+                update_title,
+                cx,
+            );
         });
     }
 

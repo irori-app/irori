@@ -8,12 +8,10 @@ use dialog::open_apply_dialog;
 pub(crate) use dialog::{filter_games, installed_games};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, ElementId, Entity, Focusable as _,
@@ -22,14 +20,15 @@ use gpui_kit::{
 };
 use irori_core::{GameId, LaunchPreset};
 use irori_runtime::graphics::HostGraphics;
+use irori_ui::components::Pill;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
-use irori_ui::surface::{hairline_color, hairline_strong, hover_wash};
-use irori_ui::{backend, models};
+use irori_ui::surface::{hairline_strong, hover_wash};
+use irori_ui::{UiColors, backend, models};
 
 use crate::form::FormTarget;
 use crate::i18n::LanguageStamp;
-use crate::widgets::{CAPSULE_RADIUS, capsule_input_shell, neutral_pill_tag};
+use crate::widgets::{CAPSULE_RADIUS, ConfirmDialogSpec, capsule_input_shell, open_confirm_dialog};
 
 /// Translation key stem of a built-in preset (`builtin:steam-deck-handheld`
 /// → `settings.presets.builtin.steam_deck_handheld`).
@@ -170,25 +169,25 @@ impl LaunchPresetsPanel {
         if self.game().is_none() && is_per_game_oriented(&preset) {
             let name = preset_name(&preset);
             let this = cx.entity().downgrade();
-            window.open_alert_dialog(cx, move |alert, _, _| {
-                let this = this.clone();
-                let preset = preset.clone();
-                alert
-                    .title(t_args(
+            open_confirm_dialog(
+                ConfirmDialogSpec {
+                    id_prefix: "preset-apply-defaults",
+                    icon: IconName::TriangleAlert,
+                    title: t_args(
                         "settings.presets.confirm_defaults.title",
                         &[("preset", &name)],
-                    ))
-                    .description(t("settings.presets.confirm_defaults.description"))
-                    .show_cancel(true)
-                    .cancel_text(t("settings.common.cancel"))
-                    .ok_text(t("settings.presets.apply_defaults"))
-                    .ok_variant(ButtonVariant::Danger)
-                    .on_ok(move |_, window, cx| {
-                        this.update(cx, |this, cx| this.apply_now(preset.clone(), window, cx))
-                            .ok();
-                        true
-                    })
-            });
+                    ),
+                    description: t("settings.presets.confirm_defaults.description"),
+                    confirm_label: t("settings.presets.apply_defaults"),
+                    danger: true,
+                },
+                move |window, cx| {
+                    this.update(cx, |this, cx| this.apply_now(preset.clone(), window, cx))
+                        .ok();
+                },
+                window,
+                cx,
+            );
             return;
         }
         self.apply_now(preset, window, cx);
@@ -289,42 +288,32 @@ impl LaunchPresetsPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let name = preset.name.clone();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let id = preset.id.clone();
-            alert
-                .title(t_args(
-                    "settings.presets.remove.title",
-                    &[("preset", &name)],
-                ))
-                .description(t("settings.presets.remove.description"))
-                .show_cancel(true)
-                .cancel_text(t("settings.common.cancel"))
-                .ok_text(t("settings.common.remove"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, _, cx| {
-                    backend(cx).settings.remove_launch_preset(&id);
-                    true
-                })
-        });
+        let title = t_args("settings.presets.remove.title", &[("preset", &preset.name)]);
+        let id = preset.id;
+        open_confirm_dialog(
+            ConfirmDialogSpec {
+                id_prefix: "preset-remove",
+                icon: IconName::Trash,
+                title,
+                description: t("settings.presets.remove.description"),
+                confirm_label: t("settings.common.remove"),
+                danger: true,
+            },
+            move |_, cx| {
+                backend(cx).settings.remove_launch_preset(&id);
+            },
+            window,
+            cx,
+        );
     }
 
     fn render_chip(&self, ix: usize, preset: &LaunchPreset, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let primary = theme.primary;
-        let fg = theme.foreground;
-        let muted_fg = theme.muted_foreground;
-        let active_fg = legible(
-            primary,
-            &[theme.background, theme.secondary],
-            TEXT_CONTRAST,
-            cx,
-        );
+        let c = UiColors::of(cx);
+        let active_fg = legible(c.primary, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
         let pill_border = hairline_strong(cx);
         let hover = hover_wash(cx);
         let active = self.selected.as_deref() == Some(preset.id.as_str());
         let id = preset.id.clone();
-        let name = preset_name(preset);
         h_flex()
             .id(ElementId::Name(format!("preset-chip-{ix}").into()))
             .keyboard_focusable(cx)
@@ -337,17 +326,17 @@ impl LaunchPresetsPanel {
             .border_1()
             .text_xs()
             .when(active, |el| {
-                el.bg(primary.opacity(0.16))
-                    .border_color(primary)
+                el.bg(c.primary.opacity(0.16))
+                    .border_color(c.primary)
                     .text_color(active_fg)
                     .font_semibold()
             })
             .when(!active, |el| {
-                el.bg(theme.muted.opacity(0.45))
+                el.bg(c.muted_bg.opacity(0.45))
                     .border_color(pill_border)
-                    .text_color(fg)
+                    .text_color(c.fg)
                     .font_medium()
-                    .hover(move |s| s.bg(hover).border_color(primary.opacity(0.6)))
+                    .hover(move |s| s.bg(hover).border_color(c.primary.opacity(0.6)))
             })
             .child(
                 Icon::new(if preset.is_builtin() {
@@ -357,18 +346,18 @@ impl LaunchPresetsPanel {
                 })
                 .size(rems(0.78))
                 .flex_shrink_0()
-                .text_color(if active { active_fg } else { muted_fg }),
+                .text_color(if active { active_fg } else { c.muted }),
             )
-            .child(name)
+            .child(preset_name(preset))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.naming = None;
                 this._naming_subscription = None;
                 this.error = None;
-                if this.selected.as_deref() == Some(id.as_str()) {
-                    this.selected = None;
+                this.selected = if this.selected.as_deref() == Some(id.as_str()) {
+                    None
                 } else {
-                    this.selected = Some(id.clone());
-                }
+                    Some(id.clone())
+                };
                 cx.notify();
             }))
             .into_any_element()
@@ -380,9 +369,7 @@ impl LaunchPresetsPanel {
         preset: &LaunchPreset,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let muted_fg = theme.muted_foreground;
-        let border = hairline_color(cx);
+        let c = UiColors::of(cx);
         let name = preset_name(preset);
         let tags = preset_tags(preset);
         let is_defaults = self.game().is_none();
@@ -472,9 +459,9 @@ impl LaunchPresetsPanel {
             .gap_3()
             .px_4()
             .py_3()
-            .bg(theme.muted.opacity(0.45))
+            .bg(c.muted_bg.opacity(0.45))
             .border_t_1()
-            .border_color(border)
+            .border_color(c.hairline)
             .child(
                 v_flex()
                     .flex_1()
@@ -485,7 +472,7 @@ impl LaunchPresetsPanel {
                         div()
                             .min_w_0()
                             .text_xs()
-                            .text_color(muted_fg)
+                            .text_color(c.muted)
                             .child(preset_description(preset)),
                     )
                     .when(!tags.is_empty(), |col| {
@@ -494,7 +481,7 @@ impl LaunchPresetsPanel {
                                 .flex_wrap()
                                 .gap_1()
                                 .pt_1()
-                                .children(tags.into_iter().map(|tag| neutral_pill_tag(tag, cx))),
+                                .children(tags.into_iter().map(Pill::neutral)),
                         )
                     }),
             )
@@ -508,15 +495,7 @@ impl Render for LaunchPresetsPanel {
         if self.language.changed() && self.naming.is_some() {
             cx.defer_in(window, |this, window, cx| this.open_naming(window, cx));
         }
-        let (muted_fg, danger, shelf_bg) = {
-            let theme = cx.theme();
-            (
-                theme.muted_foreground,
-                theme.danger,
-                theme.muted.opacity(0.45),
-            )
-        };
-        let border = hairline_color(cx);
+        let c = UiColors::of(cx);
         let hide_nvidia = should_hide_nvidia_preset(&self.target, self.has_nvidia_gpu);
         let presets: Vec<LaunchPreset> = self
             .presets
@@ -534,14 +513,14 @@ impl Render for LaunchPresetsPanel {
                 div()
                     .text_xs()
                     .font_semibold()
-                    .text_color(muted_fg)
+                    .text_color(c.muted)
                     .child(t("settings.group.presets").to_uppercase()),
             )
             .when(presets.is_empty(), |row| {
                 row.child(
                     div()
                         .text_xs()
-                        .text_color(muted_fg)
+                        .text_color(c.muted)
                         .child(t("settings.presets.empty")),
                 )
             })
@@ -594,9 +573,9 @@ impl Render for LaunchPresetsPanel {
                 .gap_2()
                 .px_4()
                 .py_3()
-                .bg(shelf_bg)
+                .bg(c.muted_bg.opacity(0.45))
                 .border_t_1()
-                .border_color(border)
+                .border_color(c.hairline)
                 .child(
                     h_flex()
                         .gap_2()
@@ -627,7 +606,7 @@ impl Render for LaunchPresetsPanel {
                         ),
                 )
                 .when_some(self.error.clone(), |col, e| {
-                    col.child(div().text_xs().text_color(danger).child(e))
+                    col.child(div().text_xs().text_color(c.danger).child(e))
                 })
         });
         v_flex()

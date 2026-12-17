@@ -26,7 +26,7 @@ use irori_reshade::FgOutput;
 use irori_runtime::frame_gen_install::{FrameGenTool, install_frame_gen_layer};
 use irori_runtime::graphics::HostGraphics;
 use irori_ui::backend;
-use irori_ui::components::divided_stack;
+use irori_ui::components::{SectionCard, SettingRow, divided_stack};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::perf::perf_domain::{
     FrameGenMethod, active_frame_gen_method, apply_frame_gen_method,
@@ -36,9 +36,7 @@ use irori_ui::surface::hairline_color;
 
 pub(crate) use self::logos::drop_cached_logos;
 use crate::optiscaler::OptiscalerPanel;
-use crate::widgets::{
-    SegmentedOption, ToggleHandler, capsule_choice, disclosure_row, group_panel, label_with_tooltip,
-};
+use crate::widgets::{SegmentedOption, capsule_choice, disclosure_row, group_panel};
 
 /// Emitted when the user clicks the cross-tab shortcut to open `OptiScaler`
 /// directly on its `Frame generation` lane.
@@ -64,6 +62,16 @@ pub struct FrameGenPanel {
 
 impl EventEmitter<OpenOptiscalerFgRequested> for FrameGenPanel {}
 
+pub(super) fn bento_pair(left: impl IntoElement, right: impl IntoElement) -> Div {
+    h_flex()
+        .w_full()
+        .flex_wrap()
+        .items_start()
+        .gap_3p5()
+        .child(div().flex_1().min_w(rems(20.5)).child(left))
+        .child(div().flex_1().min_w(rems(20.5)).child(right))
+}
+
 impl FrameGenPanel {
     pub fn new(id: GameId) -> Self {
         Self {
@@ -82,10 +90,9 @@ impl FrameGenPanel {
     }
 
     pub(super) fn optiscaler_fg_conflict(&self, method: Method, cx: &App) -> Option<FgOutput> {
-        if method == Method::Off {
-            return None;
-        }
-        self.optiscaler.as_ref()?.read(cx).active_fg_output()
+        (method != Method::Off)
+            .then(|| self.optiscaler.as_ref()?.read(cx).active_fg_output())
+            .flatten()
     }
 
     pub(crate) fn sidebar_dot(&self, cx: &App) -> Option<FrameGenDot> {
@@ -93,25 +100,27 @@ impl FrameGenPanel {
         if method == Method::Off {
             return None;
         }
-        if self.optiscaler_fg_conflict(method, cx).is_some() {
-            return Some(FrameGenDot::Warning);
+        if self.optiscaler_fg_conflict(method, cx).is_some()
+            || self.method_ready(method) == Some(false)
+        {
+            Some(FrameGenDot::Warning)
+        } else {
+            Some(FrameGenDot::Active)
         }
-        match self.method_ready(method) {
-            Some(false) => Some(FrameGenDot::Warning),
-            _ => Some(FrameGenDot::Active),
-        }
+    }
+
+    pub(super) fn has_vendor_gpu(&self, vendor: &str) -> bool {
+        self.graphics
+            .as_deref()
+            .is_some_and(|g| g.adapters.iter().any(|a| a.vendor_name() == vendor))
     }
 
     pub(super) fn has_amd_gpu(&self) -> bool {
-        self.graphics
-            .as_deref()
-            .is_some_and(|g| g.adapters.iter().any(|a| a.vendor_name() == "AMD"))
+        self.has_vendor_gpu("AMD")
     }
 
     pub(super) fn has_nvidia_gpu(&self) -> bool {
-        self.graphics
-            .as_deref()
-            .is_some_and(|g| g.adapters.iter().any(|a| a.vendor_name() == "NVIDIA"))
+        self.has_vendor_gpu("NVIDIA")
     }
 
     pub(super) fn graphics(&self) -> Option<&HostGraphics> {
@@ -119,11 +128,10 @@ impl FrameGenPanel {
     }
 
     pub(crate) fn activate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.probed {
-            return;
+        if !self.probed {
+            self.probed = true;
+            self.probe_graphics(window, cx);
         }
-        self.probed = true;
-        self.probe_graphics(window, cx);
     }
 
     fn probe_graphics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -190,16 +198,10 @@ impl FrameGenPanel {
         active_frame_gen_method(&g.lsfg, &g.afmf, g.smooth_motion)
     }
 
-    fn current_method(&self, cx: &Context<Self>) -> Method {
-        self.current_method_app(cx)
-    }
-
     pub(super) fn set_method(&mut self, method: Method, cx: &mut Context<Self>) {
         let b = backend(cx);
         let current = b.settings.game(&self.id);
-        let mut lsfg = current.lsfg;
-        let mut afmf = current.afmf;
-        let mut smooth = false;
+        let (mut lsfg, mut afmf, mut smooth) = (current.lsfg, current.afmf, false);
         apply_frame_gen_method(&mut lsfg, &mut afmf, Some(&mut smooth), method);
         self.advanced_open = false;
         b.settings
@@ -218,19 +220,15 @@ impl FrameGenPanel {
         let b = backend(cx);
         match method {
             Method::Off => {}
-            Method::LsfgVk => {
-                let lsfg = LsfgSettings {
-                    enabled: true,
-                    layer: LAYER_LSFG_VK.into(),
-                    ..Default::default()
+            Method::LsfgVk | Method::Mako => {
+                let layer = if method == Method::Mako {
+                    LAYER_MAKO
+                } else {
+                    LAYER_LSFG_VK
                 };
-                b.settings
-                    .set_game_value(&self.id, "iroriLsfg", serde_json::to_value(&lsfg).ok());
-            }
-            Method::Mako => {
                 let lsfg = LsfgSettings {
                     enabled: true,
-                    layer: LAYER_MAKO.into(),
+                    layer: layer.into(),
                     ..Default::default()
                 };
                 b.settings
@@ -279,14 +277,11 @@ impl FrameGenPanel {
     }
 
     pub(super) fn update_smooth_graphics_queue(&mut self, on: bool, cx: &mut Context<Self>) {
-        let val = if on {
-            Some(serde_json::Value::Bool(true))
-        } else {
-            None
-        };
-        backend(cx)
-            .settings
-            .set_game_value(&self.id, "iroriSmoothMotionGraphicsQueue", val);
+        backend(cx).settings.set_game_value(
+            &self.id,
+            "iroriSmoothMotionGraphicsQueue",
+            on.then_some(serde_json::Value::Bool(true)),
+        );
         cx.notify();
     }
 
@@ -294,19 +289,12 @@ impl FrameGenPanel {
         &self,
         title: Option<SharedString>,
         rows: Vec<AnyElement>,
-        cx: &App,
-    ) -> Div {
-        let card = group_panel(cx)
-            .overflow_hidden()
-            .child(divided_stack(rows, cx));
-        v_flex()
-            .w_full()
-            .min_w_0()
-            .gap_1p5()
-            .when_some(title, |col, label| {
-                col.child(div().px_1().child(caption(label, cx)))
-            })
-            .child(card)
+    ) -> AnyElement {
+        SectionCard::new()
+            .first(true)
+            .opt_title(title)
+            .rows(rows)
+            .into_any_element()
     }
 
     /// Borderless column with caption and hairline-separated rows for use
@@ -324,28 +312,6 @@ impl FrameGenPanel {
             .child(divided_stack(rows, cx))
     }
 
-    fn render_chip_row(
-        id_prefix: &'static str,
-        label: SharedString,
-        tooltip: Option<SharedString>,
-        options: Vec<SegmentedOption>,
-        cx: &App,
-    ) -> AnyElement {
-        let muted_fg = cx.theme().muted_foreground;
-        let tip = tooltip.map(|tip| (SharedString::new_static(id_prefix), tip));
-        v_flex()
-            .w_full()
-            .px_4()
-            .py_3()
-            .items_start()
-            .gap_2()
-            .when(!label.is_empty(), |col| {
-                col.child(label_with_tooltip(label, tip, muted_fg))
-            })
-            .child(capsule_choice(options, false, cx))
-            .into_any_element()
-    }
-
     pub(super) fn chip_row<T: Copy + PartialEq + 'static>(
         id_prefix: &'static str,
         label: SharedString,
@@ -355,7 +321,7 @@ impl FrameGenPanel {
         on_pick: impl Fn(&mut Self, T, &mut Context<Self>) + Copy + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let options = items
+        let options: Vec<SegmentedOption> = items
             .iter()
             .enumerate()
             .map(|(ix, (text, val))| {
@@ -371,36 +337,11 @@ impl FrameGenPanel {
                 }
             })
             .collect();
-        Self::render_chip_row(id_prefix, label, tooltip, options, cx)
-    }
-
-    fn render_toggle_row(
-        id: &'static str,
-        label: SharedString,
-        help: SharedString,
-        checked: bool,
-        on_change: ToggleHandler,
-        cx: &App,
-    ) -> AnyElement {
-        let muted_fg = cx.theme().muted_foreground;
-        h_flex()
-            .w_full()
-            .px_4()
-            .py_3()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .child(div().flex_1().min_w_0().child(label_with_tooltip(
-                label,
-                Some((SharedString::new_static(id), help)),
-                muted_fg,
-            )))
-            .child(
-                Switch::new(id)
-                    .checked(checked)
-                    .on_change(move |on, window, cx| on_change(on, window, cx)),
-            )
-            .into_any_element()
+        let mut row = SettingRow::new(label, capsule_choice(options, false, cx)).stacked(true);
+        if let Some(tip) = tooltip {
+            row = row.tooltip(SharedString::new_static(id_prefix), tip);
+        }
+        row.into_any_element()
     }
 
     pub(super) fn toggle_row(
@@ -412,14 +353,13 @@ impl FrameGenPanel {
         on_change: impl Fn(&mut Self, bool, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        Self::render_toggle_row(
-            id,
-            label,
-            help,
-            checked,
-            Box::new(cx.listener(move |this, on: &bool, _, cx| on_change(this, *on, cx))),
-            cx,
-        )
+        let sw = Switch::new(id)
+            .checked(checked)
+            .on_change(cx.listener(move |this, on: &bool, _, cx| on_change(this, *on, cx)))
+            .into_any_element();
+        SettingRow::new(label, sw)
+            .tooltip(SharedString::new_static(id), help)
+            .into_any_element()
     }
 
     pub(super) fn advanced_disclosure_rows(
@@ -429,27 +369,11 @@ impl FrameGenPanel {
         rows: Vec<AnyElement>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let expanded = self.advanced_open;
-        let summary = Self::advanced_summary(active_overrides);
-        let mut all_rows = vec![disclosure_row(
-            id,
-            Some(IconName::SlidersHorizontal),
-            t("settings.section.advanced"),
-            summary,
-            expanded,
-            cx,
-            cx.listener(|this, _, _, cx| {
-                this.advanced_open = !this.advanced_open;
-                cx.notify();
-            }),
-        )];
-        if expanded {
-            all_rows.extend(rows);
+        let mut card = SectionCard::new().row(self.advanced_header_row(id, active_overrides, cx));
+        if self.advanced_open {
+            card = card.rows(rows);
         }
-        group_panel(cx)
-            .overflow_hidden()
-            .child(divided_stack(all_rows, cx))
-            .into_any_element()
+        card.into_any_element()
     }
 
     pub(super) fn advanced_disclosure(
@@ -459,25 +383,12 @@ impl FrameGenPanel {
         content: AnyElement,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let expanded = self.advanced_open;
         let border = hairline_color(cx);
         let bg = cx.theme().background;
-        let summary = Self::advanced_summary(active_overrides);
         group_panel(cx)
             .overflow_hidden()
-            .child(disclosure_row(
-                id,
-                Some(IconName::SlidersHorizontal),
-                t("settings.section.advanced"),
-                summary,
-                expanded,
-                cx,
-                cx.listener(|this, _, _, cx| {
-                    this.advanced_open = !this.advanced_open;
-                    cx.notify();
-                }),
-            ))
-            .when(expanded, |card| {
+            .child(self.advanced_header_row(id, active_overrides, cx))
+            .when(self.advanced_open, |card| {
                 card.child(
                     div()
                         .w_full()
@@ -491,8 +402,13 @@ impl FrameGenPanel {
             .into_any_element()
     }
 
-    fn advanced_summary(active_overrides: usize) -> Option<SharedString> {
-        (active_overrides > 0).then(|| {
+    fn advanced_header_row(
+        &self,
+        id: &'static str,
+        active_overrides: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let summary = (active_overrides > 0).then(|| {
             let count = active_overrides.to_string();
             if active_overrides == 1 {
                 t_args(
@@ -505,7 +421,19 @@ impl FrameGenPanel {
                     &[("count", count.as_str())],
                 )
             }
-        })
+        });
+        disclosure_row(
+            id,
+            Some(IconName::SlidersHorizontal),
+            t("settings.section.advanced"),
+            summary,
+            self.advanced_open,
+            cx,
+            cx.listener(|this, _, _, cx| {
+                this.advanced_open = !this.advanced_open;
+                cx.notify();
+            }),
+        )
     }
 }
 
@@ -518,22 +446,23 @@ impl Render for FrameGenPanel {
                 .child(t("settings.needs.linux"))
                 .into_any_element();
         }
-        let method = self.current_method(cx);
+        let method = self.current_method_app(cx);
         let game = backend(cx).settings.game(&self.id);
-        let lsfg = game.lsfg;
-        let afmf = game.afmf;
-        let smooth_queue = game.smooth_motion_graphics_queue;
-
-        let is_bento = matches!(method, Method::Mako | Method::Afmf);
-        let max_w = if is_bento { rems(72.) } else { rems(52.) };
+        let max_w = if matches!(method, Method::Mako | Method::Afmf) {
+            rems(72.)
+        } else {
+            rems(52.)
+        };
         let hard_blocked = self.is_hardware_blocked(method);
 
         let body: Option<AnyElement> = match method {
             Method::Off => None,
-            Method::LsfgVk => Some(self.render_lsfg_card(&lsfg, cx)),
-            Method::Mako => Some(self.render_mako_cards(&lsfg, cx)),
-            Method::Afmf => Some(self.render_afmf_cards(&afmf, cx)),
-            Method::SmoothMotion => Some(self.render_smooth_motion_card(smooth_queue, cx)),
+            Method::LsfgVk => Some(self.render_lsfg_card(&game.lsfg, cx)),
+            Method::Mako => Some(self.render_mako_cards(&game.lsfg, cx)),
+            Method::Afmf => Some(self.render_afmf_cards(&game.afmf, cx)),
+            Method::SmoothMotion => {
+                Some(self.render_smooth_motion_card(game.smooth_motion_graphics_queue, cx))
+            }
         };
 
         v_flex()
@@ -545,7 +474,13 @@ impl Render for FrameGenPanel {
             .child(self.render_engine_tiles(method, cx))
             .children(self.render_optifg_conflict_banner(method, cx))
             .children(self.render_blocker_banner(method, cx))
-            .child(self.render_summary_card(method, &lsfg, &afmf, smooth_queue, cx))
+            .child(self.render_summary_card(
+                method,
+                &game.lsfg,
+                &game.afmf,
+                game.smooth_motion_graphics_queue,
+                cx,
+            ))
             .when_some(body, |col, content| {
                 col.child(
                     div()

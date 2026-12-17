@@ -21,7 +21,7 @@ use gpui_kit::{
 };
 use irori_core::{GameId, LaunchPreset};
 use irori_ui::backend;
-use irori_ui::components::runner_icon;
+use irori_ui::components::{clamped_modal_width, close_modal_button, modal_footer, runner_icon};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::surface_inset;
 
@@ -60,7 +60,7 @@ pub(crate) fn open_apply_dialog(preset: LaunchPreset, window: &mut Window, cx: &
         }
         dialog
             .title(title.clone())
-            .w(window.rem_size() * 34.)
+            .w(clamped_modal_width(34., window))
             .child(view.clone())
     });
 }
@@ -137,17 +137,19 @@ impl ApplyPresetDialog {
                 match result {
                     Ok(()) => {
                         window.close_dialog(cx);
-                        window.push_notification(
-                            Notification::success(t_args(
-                                if count == 1 {
-                                    "settings.presets.applied_games_one"
-                                } else {
-                                    "settings.presets.applied_games_other"
-                                },
-                                &[("preset", &name), ("count", &count.to_string())],
-                            )),
-                            cx,
-                        );
+                        let count_s = count.to_string();
+                        let msg = if count == 1 {
+                            t_args(
+                                "settings.presets.applied_games_one",
+                                &[("preset", &name), ("count", &count_s)],
+                            )
+                        } else {
+                            t_args(
+                                "settings.presets.applied_games_other",
+                                &[("preset", &name), ("count", &count_s)],
+                            )
+                        };
+                        window.push_notification(Notification::success(msg), cx);
                     }
                     Err(e) => {
                         window.push_notification(
@@ -252,6 +254,22 @@ impl Render for ApplyPresetDialog {
                 )
                 .into_any_element()
         };
+        let apply_btn = Button::new("preset-dialog-apply")
+            .primary()
+            .small()
+            .rounded(CAPSULE_RADIUS)
+            .label(if selected == 1 {
+                t("settings.presets.dialog.apply_one")
+            } else {
+                t_args(
+                    "settings.presets.dialog.apply_other",
+                    &[("count", &selected.to_string())],
+                )
+            })
+            .loading(self.applying)
+            .disabled(selected == 0 || self.applying)
+            .on_click(cx.listener(|this, _, window, cx| this.apply(window, cx)))
+            .into_any_element();
         v_flex()
             .w_full()
             .gap_3()
@@ -286,36 +304,14 @@ impl Render for ApplyPresetDialog {
             })
             .child(list)
             .child(muted(t("settings.presets.dialog.help"), cx).text_xs())
-            .child(
-                h_flex()
-                    .gap_2()
-                    .justify_end()
-                    .child(
-                        Button::new("preset-dialog-cancel")
-                            .ghost()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .label(t("settings.common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("preset-dialog-apply")
-                            .primary()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .label(if selected == 1 {
-                                t("settings.presets.dialog.apply_one")
-                            } else {
-                                t_args(
-                                    "settings.presets.dialog.apply_other",
-                                    &[("count", &selected.to_string())],
-                                )
-                            })
-                            .loading(self.applying)
-                            .disabled(selected == 0 || self.applying)
-                            .on_click(cx.listener(|this, _, window, cx| this.apply(window, cx))),
-                    ),
-            )
+            .child(modal_footer(
+                None,
+                vec![
+                    close_modal_button("preset-dialog-cancel", t("settings.common.cancel")),
+                    apply_btn,
+                ],
+                cx,
+            ))
     }
 }
 

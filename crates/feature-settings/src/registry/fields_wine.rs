@@ -1,7 +1,7 @@
 use super::options::{NEEDS_DXMT, NEEDS_DXVK, NEEDS_VKD3D};
 use super::types::{
     CustomKind,
-    FieldKind::{Custom, Panel, Text, Toggle},
+    FieldKind::{self, Custom, Panel, Text, Toggle},
     FieldSection::Wine,
     FieldSpec,
     Label::{Key, Verbatim},
@@ -9,32 +9,44 @@ use super::types::{
 };
 use irori_runtime::DxTool;
 
+const G_COMPAT: &str = "settings.group.compatibility_layer";
+const G_SYNC: &str = "settings.group.wine_sync";
+const G_DISP: &str = "settings.group.display";
+const G_GFX: &str = "settings.group.graphics_translation";
+const G_AC: &str = "settings.group.anti_cheat";
+const G_ADV: &str = "settings.page.advanced";
+
+const fn wine(p: &'static str, l: &'static str, g: &'static str, k: FieldKind) -> FieldSpec {
+    game(p, l, Wine, g, k)
+}
+
+const fn wine_game(p: &'static str, l: &'static str, g: &'static str, k: FieldKind) -> FieldSpec {
+    game_only(p, l, Wine, g, k)
+}
+
 pub(super) const FIELDS: &[FieldSpec] = &[
     // ---- Wine & Proton (core runtime & prefix) ----
-    game(
+    wine(
         "wineVersion",
         "settings.field.wine_version.label",
-        Wine,
-        "settings.group.compatibility_layer",
+        G_COMPAT,
         Custom(CustomKind::WineVersion),
     )
     .tooltip("settings.field.wine_version.tip")
     .keywords(&["wine", "proton", "ge", "version", "runner"]),
-    game(
+    wine(
         "winePrefix",
         "settings.field.wine_prefix.label",
-        Wine,
-        "settings.group.compatibility_layer",
+        G_COMPAT,
         Text(TextKind::Directory),
     )
     .tooltip("settings.field.wine_prefix.tip")
     .placeholder(Key("settings.field.wine_prefix.placeholder"))
     .keywords(&["prefix", "wineprefix", "path", "bottle"]),
-    game(
+    wine(
         "iroriPrefixProfile",
         "settings.field.prefix_profile.label",
-        Wine,
-        "settings.group.compatibility_layer",
+        G_COMPAT,
         Custom(CustomKind::PrefixProfile),
     )
     .tooltip("settings.field.prefix_profile.tip")
@@ -52,67 +64,55 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "runtimes",
         "redistributables",
     ]),
-    game(
+    wine(
         "wineCrossoverBottle",
         "settings.field.wine_crossover_bottle.label",
-        Wine,
-        "settings.group.compatibility_layer",
+        G_COMPAT,
         Text(TextKind::Plain),
     )
     .tooltip("settings.field.wine_crossover_bottle.tip")
     .keywords(&["crossover", "bottle", "prefix", "mac"]),
-    game(
+    wine(
         "enableEsync",
         "settings.field.enable_esync.label",
-        Wine,
-        "settings.group.wine_sync",
+        G_SYNC,
         Toggle,
     )
     .tooltip("settings.field.enable_esync.tip")
     .keywords(&["esync", "eventfd", "sync", "performance"]),
-    game(
+    wine(
         "enableFsync",
         "settings.field.enable_fsync.label",
-        Wine,
-        "settings.group.wine_sync",
+        G_SYNC,
         Toggle,
     )
     .tooltip("settings.field.enable_fsync.tip")
     .keywords(&["fsync", "futex", "sync", "performance"]),
-    game(
-        "iroriNtsync",
-        "settings.field.ntsync.label",
-        Wine,
-        "settings.group.wine_sync",
-        Toggle,
-    )
-    .tooltip("settings.field.ntsync.tip")
-    .keywords(&["ntsync", "kernel", "sync", "performance"]),
-    game(
+    wine("iroriNtsync", "settings.field.ntsync.label", G_SYNC, Toggle)
+        .tooltip("settings.field.ntsync.tip")
+        .keywords(&["ntsync", "kernel", "sync", "performance"]),
+    wine(
         "enableMsync",
         "settings.field.enable_msync.label",
-        Wine,
-        "settings.group.wine_sync",
+        G_SYNC,
         Toggle,
     )
     .tooltip("settings.field.enable_msync.tip")
     .tag(Verbatim("macOS"))
     .keywords(&["msync", "sync", "mac"]),
-    game(
+    wine(
         "iroriRetinaMode",
         "settings.field.retina_mode.label",
-        Wine,
-        "settings.group.display",
+        G_DISP,
         Toggle,
     )
     .tag(Verbatim("macOS"))
     .tooltip("settings.field.retina_mode.tip")
     .keywords(&["retina", "hidpi", "resolution", "scaling", "mac"]),
-    game(
+    wine(
         "iroriMetalFxDlss",
         "settings.field.metal_fx_dlss.label",
-        Wine,
-        "settings.group.display",
+        G_DISP,
         Toggle,
     )
     .tag(Verbatim("macOS"))
@@ -129,60 +129,54 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "crossover",
         "mac",
     ]),
-    game(
+    wine(
         "autoInstallDxvk",
         "settings.field.auto_install_dxvk.label",
-        Wine,
-        "settings.group.graphics_translation",
+        G_GFX,
         Toggle,
     )
     .tooltip("settings.field.auto_install_dxvk.tip")
     .keywords(&["dxvk", "directx", "d3d11", "vulkan"]),
-    game(
+    wine(
         "autoInstallVkd3d",
         "settings.field.auto_install_vkd3d.label",
-        Wine,
-        "settings.group.graphics_translation",
+        G_GFX,
         Toggle,
     )
     .tooltip("settings.field.auto_install_vkd3d.tip")
     .keywords(&["vkd3d", "directx 12", "d3d12", "vulkan"])
     .requires(NEEDS_DXVK),
-    game(
+    wine(
         "autoInstallDxvkNvapi",
         "settings.field.auto_install_dxvk_nvapi.label",
-        Wine,
-        "settings.group.graphics_translation",
+        G_GFX,
         Toggle,
     )
     .tooltip("settings.field.auto_install_dxvk_nvapi.tip")
     .keywords(&["nvapi", "dlss", "nvidia"])
     .requires(NEEDS_DXVK),
-    game(
+    wine(
         "iroriDxvkVersion",
         "settings.field.dxvk_version.label",
-        Wine,
-        "settings.group.graphics_translation",
+        G_GFX,
         Custom(CustomKind::ToolVersion(DxTool::Dxvk)),
     )
     .tooltip("settings.field.dxvk_version.tip")
     .keywords(&["dxvk", "version", "release"])
     .requires(NEEDS_DXVK),
-    game(
+    wine(
         "iroriVkd3dVersion",
         "settings.field.vkd3d_version.label",
-        Wine,
-        "settings.group.graphics_translation",
+        G_GFX,
         Custom(CustomKind::ToolVersion(DxTool::Vkd3d)),
     )
     .tooltip("settings.field.vkd3d_version.tip")
     .keywords(&["vkd3d", "version", "release"])
     .requires(NEEDS_VKD3D),
-    game(
+    wine(
         "iroriDescriptorHeap",
         "settings.field.descriptor_heap.label",
-        Wine,
-        "settings.group.graphics_translation",
+        G_GFX,
         Toggle,
     )
     .tag(Key("settings.tag.experimental"))
@@ -194,90 +188,81 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "proton_vkd3d_heap",
         "d3d12",
     ]),
-    game(
+    wine(
         "preferSystemLibs",
         "settings.field.prefer_system_libs.label",
-        Wine,
-        "settings.group.graphics_translation",
+        G_GFX,
         Toggle,
     )
     .tooltip("settings.field.prefer_system_libs.tip")
     .keywords(&["libraries", "ld_library_path", "system"]),
-    game(
+    wine(
         "iroriUseDxmt",
         "settings.field.use_dxmt.label",
-        Wine,
-        "settings.group.graphics_translation",
+        G_GFX,
         Toggle,
     )
     .tag(Verbatim("macOS"))
     .tooltip("settings.field.use_dxmt.tip")
     .keywords(&["dxmt", "d3d10", "d3d11", "metal", "winemetal", "sikarugir"]),
-    game(
+    wine(
         "iroriDxmtVersion",
         "settings.field.dxmt_version.label",
-        Wine,
-        "settings.group.graphics_translation",
+        G_GFX,
         Custom(CustomKind::DxmtVersion),
     )
     .tag(Verbatim("macOS"))
     .tooltip("settings.field.dxmt_version.tip")
     .keywords(&["dxmt", "version", "release", "metal", "mac"])
     .requires(NEEDS_DXMT),
-    game(
+    wine(
         "eacRuntime",
         "settings.field.eac_runtime.label",
-        Wine,
-        "settings.group.anti_cheat",
+        G_AC,
         Toggle,
     )
     .tooltip("settings.field.eac_runtime.tip")
     .keywords(&["eac", "easyanticheat", "anticheat", "runtime"]),
-    game(
+    wine(
         "battlEyeRuntime",
         "settings.field.battleye_runtime.label",
-        Wine,
-        "settings.group.anti_cheat",
+        G_AC,
         Toggle,
     )
     .tooltip("settings.field.battleye_runtime.tip")
     .keywords(&["battleye", "anticheat", "runtime"]),
     // ---- Wine & Proton (advanced / troubleshooting disclosure) ----
-    game(
+    wine(
         "disableUMU",
         "settings.field.disable_umu.label",
-        Wine,
-        "settings.page.advanced",
+        G_ADV,
         Toggle,
     )
     .inverted()
     .tooltip("settings.field.disable_umu.tip")
     .keywords(&["umu", "proton", "protonfixes", "fixes"]),
-    game_only(
+    wine_game(
         "iroriUmuId",
         "settings.field.umu_id.label",
-        Wine,
-        "settings.page.advanced",
+        G_ADV,
         Text(TextKind::Plain),
     )
     .tag(Verbatim("umu"))
     .tooltip("settings.field.umu_id.tip")
     .placeholder(Verbatim("umu-1091500"))
     .keywords(&["umu", "gameid", "protonfixes", "proton", "fixes"]),
-    game_only(
+    wine_game(
         "panel.umu",
         "settings.field.panel_umu.label",
-        Wine,
-        "settings.page.advanced",
+        G_ADV,
         Panel(PanelKind::Umu),
     )
     .tooltip("settings.field.panel_umu.tip")
     .keywords(&["umu", "gameid", "protonfixes", "database"]),
-    game(
+    wine(
         "iroriDllOverrides",
         "settings.field.dll_overrides.label",
-        Wine,
-        "settings.page.advanced",
+        G_ADV,
         Custom(CustomKind::DllOverrides),
     )
     .tooltip("settings.field.dll_overrides.tip")
@@ -290,11 +275,10 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "disabled",
         "lutris",
     ]),
-    game(
+    wine(
         "iroriAutoProxyDlls",
         "settings.field.auto_proxy_dlls.label",
-        Wine,
-        "settings.page.advanced",
+        G_ADV,
         Toggle,
     )
     .tooltip("settings.field.auto_proxy_dlls.tip")
@@ -308,11 +292,10 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "version",
         "dinput8",
     ]),
-    game(
+    wine(
         "iroriProtonPreferSdl",
         "settings.field.proton_prefer_sdl.label",
-        Wine,
-        "settings.page.advanced",
+        G_ADV,
         Toggle,
     )
     .tag(Verbatim("Proton"))
@@ -326,23 +309,16 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "evdev",
         "proton_prefer_sdl",
     ]),
-    game(
+    wine(
         "enableWoW64",
         "settings.field.enable_wow64.label",
-        Wine,
-        "settings.page.advanced",
+        G_ADV,
         Toggle,
     )
     .tag(Key("settings.tag.experimental"))
     .tooltip("settings.field.enable_wow64.tip")
     .keywords(&["wow64", "32-bit", "multilib"]),
-    game_only(
-        "iroriNoWine",
-        "settings.field.no_wine.label",
-        Wine,
-        "settings.page.advanced",
-        Toggle,
-    )
-    .tooltip("settings.field.no_wine.help")
-    .keywords(&["wine", "proton", "native", "openjk", "port", "replacement"]),
+    wine_game("iroriNoWine", "settings.field.no_wine.label", G_ADV, Toggle)
+        .tooltip("settings.field.no_wine.help")
+        .keywords(&["wine", "proton", "native", "openjk", "port", "replacement"]),
 ];

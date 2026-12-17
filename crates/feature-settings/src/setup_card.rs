@@ -87,55 +87,83 @@ fn changed_panel_overrides(changed: &[String], steam: bool) -> Vec<PanelOverride
     if changed.is_empty() {
         return Vec::new();
     }
-    let mut out = Vec::new();
-    type PanelEntry = (&'static str, bool, &'static str, fn() -> SharedString);
-    let entries: &[PanelEntry] = &[
-        ("iroriGameHud", true, "hud", || {
-            t("settings.page.performance_hud")
-        }),
-        ("iroriOptiscaler", true, "optiscaler", || {
-            SharedString::new_static("OptiScaler")
-        }),
-        ("iroriLsfg", true, "frame-gen", || {
-            t("settings.framegen.title")
-        }),
-        ("iroriAfmf", true, "frame-gen", || {
-            SharedString::new_static("AFMF")
-        }),
-        ("iroriSmoothMotion", true, "frame-gen", || {
-            SharedString::new_static("Smooth Motion")
-        }),
-        ("iroriVkBasalt", true, "vkbasalt", || {
-            SharedString::new_static("vkBasalt")
-        }),
-        ("iroriEngine", false, "changed", || {
-            t("settings.game.changed.emulator")
-        }),
-        ("iroriEngineVersion", false, "changed", || {
-            t("settings.game.changed.emulator_version")
-        }),
-        ("iroriEngineOptions", false, "changed", || {
-            t("settings.game.changed.emulator_options")
-        }),
-        ("iroriEngineOwnSettings", false, "changed", || {
-            t("settings.game.changed.emulator_own_settings")
-        }),
-        ("iroriExoUseNativeScript", false, "changed", || {
-            t("settings.game.changed.exo_native_script")
-        }),
+    const ENTRIES: &[(&str, bool, &str, bool, &str)] = &[
+        (
+            "iroriGameHud",
+            true,
+            "hud",
+            true,
+            "settings.page.performance_hud",
+        ),
+        ("iroriOptiscaler", true, "optiscaler", false, "OptiScaler"),
+        (
+            "iroriLsfg",
+            true,
+            "frame-gen",
+            true,
+            "settings.framegen.title",
+        ),
+        ("iroriAfmf", true, "frame-gen", false, "AFMF"),
+        (
+            "iroriSmoothMotion",
+            true,
+            "frame-gen",
+            false,
+            "Smooth Motion",
+        ),
+        ("iroriVkBasalt", true, "vkbasalt", false, "vkBasalt"),
+        (
+            "iroriEngine",
+            false,
+            "changed",
+            true,
+            "settings.game.changed.emulator",
+        ),
+        (
+            "iroriEngineVersion",
+            false,
+            "changed",
+            true,
+            "settings.game.changed.emulator_version",
+        ),
+        (
+            "iroriEngineOptions",
+            false,
+            "changed",
+            true,
+            "settings.game.changed.emulator_options",
+        ),
+        (
+            "iroriEngineOwnSettings",
+            false,
+            "changed",
+            true,
+            "settings.game.changed.emulator_own_settings",
+        ),
+        (
+            "iroriExoUseNativeScript",
+            false,
+            "changed",
+            true,
+            "settings.game.changed.exo_native_script",
+        ),
     ];
-    for &(key, steam_ok, route, label_fn) in entries {
-        if (steam && !steam_ok) || !changed.iter().any(|k| k == key) {
-            continue;
-        }
-        let label = label_fn();
-        out.push(PanelOverrideChip {
-            detail: label.clone(),
-            label,
-            route,
-        });
-    }
-    out
+    ENTRIES
+        .iter()
+        .filter(|&&(key, steam_ok, ..)| (!steam || steam_ok) && changed.iter().any(|k| k == key))
+        .map(|&(_, _, route, is_key, text)| {
+            let label = if is_key {
+                t(text)
+            } else {
+                SharedString::new_static(text)
+            };
+            PanelOverrideChip {
+                detail: label.clone(),
+                label,
+                route,
+            }
+        })
+        .collect()
 }
 
 /// The game settings section (route id) a field section opens.
@@ -244,41 +272,43 @@ impl Render for SetupCard {
         let th = cx.theme();
         let hairline = irori_ui::surface::hairline_color(cx);
         let muted_fg = th.muted_foreground;
+        let chip_btn =
+            |elem_id: String, label: SharedString, tip: SharedString, route: &'static str| {
+                let id = self.id.clone();
+                Button::new(ElementId::Name(elem_id.into()))
+                    .xsmall()
+                    .outline()
+                    .rounded_full()
+                    .label(label)
+                    .tooltip(tip)
+                    .on_click(move |_, _, cx| {
+                        navigate(Route::GameSettings(id.clone(), route.into()), cx)
+                    })
+            };
         let section_chips = self
             .sections
             .iter()
             .enumerate()
             .map(|(ix, (section, fields))| {
-                let route = fields_route(*section, fields);
-                let id = self.id.clone();
-                let detail = named(fields);
                 let label: SharedString = if fields.len() == 1 {
                     t(fields[0].label)
                 } else {
                     format!("{} ({})", section.label(), fields.len()).into()
                 };
-                Button::new(ElementId::Name(format!("setup-section-{ix}").into()))
-                    .xsmall()
-                    .outline()
-                    .rounded_full()
-                    .label(label)
-                    .tooltip(detail)
-                    .on_click(move |_, _, cx| {
-                        navigate(Route::GameSettings(id.clone(), route.into()), cx)
-                    })
+                chip_btn(
+                    format!("setup-section-{ix}"),
+                    label,
+                    named(fields),
+                    fields_route(*section, fields),
+                )
             });
         let panel_chips = self.panels.iter().enumerate().map(|(ix, chip)| {
-            let id = self.id.clone();
-            let route = chip.route;
-            Button::new(ElementId::Name(format!("setup-panel-{ix}").into()))
-                .xsmall()
-                .outline()
-                .rounded_full()
-                .label(chip.label.clone())
-                .tooltip(chip.detail.clone())
-                .on_click(move |_, _, cx| {
-                    navigate(Route::GameSettings(id.clone(), route.into()), cx)
-                })
+            chip_btn(
+                format!("setup-panel-{ix}"),
+                chip.label.clone(),
+                chip.detail.clone(),
+                chip.route,
+            )
         });
         let all = {
             let id = self.id.clone();

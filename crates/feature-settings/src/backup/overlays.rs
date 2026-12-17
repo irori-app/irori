@@ -3,51 +3,24 @@
 //! with 2-column checkbox grids and `Dialog::on_close` state cleanup.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
-    rems,
+};
+use irori_ui::components::{
+    CapsuleBtn, Pill, PillTone, clamped_modal_width, modal_title_with_icon,
 };
 use irori_ui::i18n::{t, t_args};
 
 use crate::restore_paths::RestorePaths;
-use crate::widgets::{CAPSULE_RADIUS, muted, plain_tooltip, semantic_pill_tag};
+use crate::widgets::{muted, plain_tooltip};
 
 use super::library_tab::part_checkboxes;
 use super::{BackupPanel, file_name};
-
-fn modal_title(icon: IconName, label: SharedString, cx: &gpui_kit::App) -> impl IntoElement {
-    let primary = cx.theme().primary;
-    h_flex()
-        .items_center()
-        .gap_2p5()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_center()
-                .flex_shrink_0()
-                .size(rems(1.9))
-                .rounded_full()
-                .bg(primary.opacity(0.14))
-                .border_1()
-                .border_color(primary.opacity(0.35))
-                .child(Icon::new(icon).small().text_color(primary)),
-        )
-        .child(label)
-}
-
-fn responsive_dialog_width(window: &Window, target_rems: f32) -> gpui_kit::Pixels {
-    let rem = window.rem_size();
-    let max_w = (window.viewport_size().width - rem * 3.0).max(rem * 26.0);
-    (rem * target_rems).min(max_w)
-}
 
 impl BackupPanel {
     /// Open the "Save copy to file" modal dialog.
@@ -62,14 +35,14 @@ impl BackupPanel {
         let view = cx.new(|cx| SaveCopyDialog::new(panel, cx));
         window.open_dialog(cx, move |dialog, window, cx| {
             let weak = weak.clone();
-            let width = responsive_dialog_width(window, 36.0);
             dialog
-                .title(modal_title(
+                .title(modal_title_with_icon(
                     IconName::Save,
+                    PillTone::Primary,
                     t("settings.backup.backup_title"),
                     cx,
                 ))
-                .w(width)
+                .w(clamped_modal_width(36.0, window))
                 .overlay(true)
                 .on_ok(|_, _, _| false)
                 .on_close(move |_, _, cx| {
@@ -97,14 +70,14 @@ impl BackupPanel {
             let weak = weak.clone();
             let cancel_panel = state_panel.clone();
             let restoring = state_panel.read(cx).restoring;
-            let width = responsive_dialog_width(window, 38.0);
             dialog
-                .title(modal_title(
+                .title(modal_title_with_icon(
                     IconName::ArchiveRestore,
+                    PillTone::Primary,
                     t("settings.backup.restore_title"),
                     cx,
                 ))
-                .w(width)
+                .w(clamped_modal_width(38.0, window))
                 .overlay(true)
                 .overlay_closable(!restoring)
                 .keyboard(!restoring)
@@ -140,8 +113,22 @@ impl Render for SaveCopyDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let parts = self.panel.read(cx).parts;
         let muted_fg = cx.theme().muted_foreground;
-        let cancel_panel = self.panel.clone();
-        let save_panel = self.panel.clone();
+        let (cancel_panel, save_panel) = (self.panel.clone(), self.panel.clone());
+
+        let mut cancel_btn = CapsuleBtn::ghost("backup-save-cancel", t("settings.backup.cancel"));
+        cancel_btn.size = Size::Medium;
+        cancel_btn.debug_id = Some(SharedString::new_static("backup-save-cancel"));
+        cancel_btn.on_click = Some(Box::new(move |_, w, cx| {
+            cancel_panel.update(cx, |this, cx| this.close_save_copy_dialog(w, cx));
+        }));
+
+        let mut save_btn = CapsuleBtn::primary("backup-save", t("settings.backup.save"));
+        save_btn.size = Size::Medium;
+        save_btn.icon = Some(IconName::Save);
+        save_btn.disabled = !parts.any();
+        save_btn.on_click = Some(Box::new(move |_, w, cx| {
+            save_panel.update(cx, |this, cx| this.save(w, cx));
+        }));
 
         v_flex()
             .id("backup-manual-save-panel")
@@ -177,32 +164,7 @@ impl Render for SaveCopyDialog {
                             .child(t("settings.backup.save_file_art_note")),
                     ),
             )
-            .child(
-                DialogFooter::new()
-                    .child(
-                        Button::new("backup-save-cancel")
-                            .debug_selector(|| "backup-save-cancel".to_string())
-                            .ghost()
-                            .rounded(CAPSULE_RADIUS)
-                            .label(t("settings.backup.cancel"))
-                            .on_click(move |_, window, cx| {
-                                cancel_panel.update(cx, |this, cx| {
-                                    this.close_save_copy_dialog(window, cx);
-                                });
-                            }),
-                    )
-                    .child(
-                        Button::new("backup-save")
-                            .primary()
-                            .rounded(CAPSULE_RADIUS)
-                            .icon(IconName::Save)
-                            .label(t("settings.backup.save"))
-                            .disabled(!parts.any())
-                            .on_click(move |_, window, cx| {
-                                save_panel.update(cx, |this, cx| this.save(window, cx));
-                            }),
-                    ),
-            )
+            .child(DialogFooter::new().child(cancel_btn).child(save_btn))
     }
 }
 
@@ -230,8 +192,25 @@ impl Render for RestoreDialog {
         let created = irori_ui::dates::localized_day(&backup.created);
         let fname: SharedString = file_name(&path).into();
         let paths_el = state.paths.render(self.panel.clone(), restoring, cx);
-        let cancel_panel = self.panel.clone();
-        let restore_panel = self.panel.clone();
+        let (cancel_panel, restore_panel) = (self.panel.clone(), self.panel.clone());
+
+        let mut cancel_btn = CapsuleBtn::ghost("backup-cancel", t("settings.backup.cancel"));
+        cancel_btn.size = Size::Medium;
+        cancel_btn.debug_id = Some(SharedString::new_static("backup-cancel"));
+        cancel_btn.disabled = restoring;
+        cancel_btn.on_click = Some(Box::new(move |_, w, cx| {
+            cancel_panel.update(cx, |this, cx| this.close_restore_dialog(w, cx));
+        }));
+
+        let mut restore_btn = CapsuleBtn::primary("backup-restore", t("settings.backup.restore"));
+        restore_btn.size = Size::Medium;
+        restore_btn.debug_id = Some(SharedString::new_static("backup-restore"));
+        restore_btn.icon = Some(IconName::ArchiveRestore);
+        restore_btn.loading = restoring;
+        restore_btn.disabled = !restore_parts.any() || restoring;
+        restore_btn.on_click = Some(Box::new(move |_, w, cx| {
+            restore_panel.update(cx, |this, cx| this.request_restore(w, cx));
+        }));
 
         v_flex()
             .id("backup-restore-preview")
@@ -245,17 +224,16 @@ impl Render for RestoreDialog {
                     .gap_2()
                     .flex_wrap()
                     .items_center()
-                    .tooltip(move |window, cx| plain_tooltip(fname.clone(), window, cx))
+                    .tooltip(move |w, cx| plain_tooltip(fname.clone(), w, cx))
                     .child(
                         div()
                             .text_sm()
                             .font_medium()
                             .child(t_args("settings.backup.made_on", &[("date", &created)])),
                     )
-                    .child(semantic_pill_tag(
+                    .child(Pill::tonal(
                         t("settings.backup.ready_to_restore"),
-                        cx.theme().info,
-                        cx,
+                        PillTone::Info,
                     )),
             )
             .child(part_checkboxes(
@@ -273,36 +251,7 @@ impl Render for RestoreDialog {
             ))
             .children(paths_el)
             .child(muted(t("settings.backup.restore_note"), cx))
-            .child(
-                DialogFooter::new()
-                    .child(
-                        Button::new("backup-cancel")
-                            .debug_selector(|| "backup-cancel".to_string())
-                            .ghost()
-                            .rounded(CAPSULE_RADIUS)
-                            .label(t("settings.backup.cancel"))
-                            .disabled(restoring)
-                            .on_click(move |_, window, cx| {
-                                cancel_panel.update(cx, |this, cx| {
-                                    this.close_restore_dialog(window, cx);
-                                });
-                            }),
-                    )
-                    .child(
-                        Button::new("backup-restore")
-                            .debug_selector(|| "backup-restore".to_string())
-                            .primary()
-                            .rounded(CAPSULE_RADIUS)
-                            .icon(IconName::ArchiveRestore)
-                            .label(t("settings.backup.restore"))
-                            .loading(restoring)
-                            .disabled(!restore_parts.any() || restoring)
-                            .on_click(move |_, window, cx| {
-                                restore_panel
-                                    .update(cx, |this, cx| this.request_restore(window, cx));
-                            }),
-                    ),
-            )
+            .child(DialogFooter::new().child(cancel_btn).child(restore_btn))
             .into_any_element()
     }
 }

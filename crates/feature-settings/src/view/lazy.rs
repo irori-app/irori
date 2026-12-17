@@ -201,12 +201,9 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<LogsHubView> {
-        if let Some(log) = &self.log {
-            return log.clone();
-        }
-        let log = cx.new(|cx| LogsHubView::new(window, cx));
-        self.log = Some(log.clone());
-        log
+        self.log
+            .get_or_insert_with(|| cx.new(|cx| LogsHubView::new(window, cx)))
+            .clone()
     }
 
     pub(super) fn ensure_backup(
@@ -214,33 +211,24 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<BackupPanel> {
-        if let Some(backup) = &self.backup {
-            return backup.clone();
-        }
-        let backup = cx.new(|cx| BackupPanel::new(window, cx));
-        self.backup = Some(backup.clone());
-        backup
+        self.backup
+            .get_or_insert_with(|| cx.new(|cx| BackupPanel::new(window, cx)))
+            .clone()
     }
 
     pub(super) fn ensure_about_system(
         &mut self,
         cx: &mut Context<Self>,
     ) -> Entity<AboutSystemPanel> {
-        if let Some(about) = &self.about_system {
-            return about.clone();
-        }
-        let about = cx.new(AboutSystemPanel::new);
-        self.about_system = Some(about.clone());
-        about
+        self.about_system
+            .get_or_insert_with(|| cx.new(AboutSystemPanel::new))
+            .clone()
     }
 
     pub(super) fn ensure_preview(&mut self, cx: &mut Context<Self>) -> Entity<AppearancePreview> {
-        if let Some(preview) = &self.preview {
-            return preview.clone();
-        }
-        let preview = cx.new(AppearancePreview::new);
-        self.preview = Some(preview.clone());
-        preview
+        self.preview
+            .get_or_insert_with(|| cx.new(AppearancePreview::new))
+            .clone()
     }
 
     pub(super) fn ensure_storage(
