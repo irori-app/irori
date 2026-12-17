@@ -47,13 +47,13 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::SelectEvent;
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, Entity, EventEmitter, FocusHandle, Focusable,
-    Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement, Pixels, Render,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled, Subscription, Window,
-    canvas, div, px,
+    App, AppContext as _, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, Hsla,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement, Pixels, Render, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled, Subscription, Window, canvas, div, px,
+    rems,
 };
 use irori_core::{Achievement, ExtraInfo, GameId, GameInfo, LaunchOption};
 use irori_services::LaunchParams;
@@ -218,6 +218,7 @@ pub struct GamePage {
     news_show_all: bool,
     news_video: Entity<irori_ui::rich_text::NewsVideoHost>,
     achievement_filter: AchievementFilter,
+    achievement_rarity: Option<achievements::RarityTier>,
     achievement_sort: achievements::AchievementSort,
     /// The achievements list's search.
     achievement_query: Entity<InputState>,
@@ -262,8 +263,7 @@ pub struct GamePage {
     /// change.
     possible_copies: Vec<Arc<GameInfo>>,
     tab: InfoTab,
-    /// Whether the user picked `tab`. Until they do, the page shows the
-    /// leftmost tab, which changes as achievements, DLC and the rest load.
+    pending_tab: Option<InfoTab>,
     tab_chosen: bool,
     launch_pending: bool,
     /// Commands in flight, keyed by command name (for loading states).
@@ -282,7 +282,6 @@ pub struct GamePage {
     /// Where the primary action ends in the scrolled content, measured each
     /// frame; past it the sticky bar shows.
     header_height: Rc<Cell<Pixels>>,
-    tabs_top: Rc<Cell<Pixels>>,
     /// Width of the page, measured each frame; layouts that adapt to the
     /// window (header, screenshot grid) read it.
     page_width: Rc<Cell<Pixels>>,
@@ -425,6 +424,11 @@ impl GamePage {
             });
         let news_video = cx.new(irori_ui::rich_text::NewsVideoHost::new);
         subscriptions.push(cx.observe(&news_video, |_, _, cx| cx.notify()));
+        let pending_tab = if panel.is_none() {
+            info::take_pending_tab(&id, cx)
+        } else {
+            None
+        };
         let mut this = Self {
             id,
             panel,
@@ -439,6 +443,7 @@ impl GamePage {
             news_show_all: false,
             news_video,
             achievement_filter: AchievementFilter::All,
+            achievement_rarity: None,
             achievement_sort: achievements::AchievementSort::default(),
             achievement_query,
             journal_query,
@@ -462,6 +467,7 @@ impl GamePage {
             measured_size: None,
             possible_copies: Vec::new(),
             tab: InfoTab::About,
+            pending_tab,
             tab_chosen: false,
             launch_pending: false,
             pending: HashSet::new(),
@@ -474,7 +480,6 @@ impl GamePage {
             bundled_dismissed: false,
             scroll: ScrollHandle::new(),
             header_height: Rc::new(Cell::new(px(0.))),
-            tabs_top: Rc::new(Cell::new(px(0.))),
             page_width: Rc::new(Cell::new(px(0.))),
             more_anchor_bottom: Rc::new(Cell::new(None)),
             about_height: Rc::new(Cell::new(None)),
@@ -636,9 +641,13 @@ impl GamePage {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
                 this.achievements = Load::from_result(result);
-                // `render_body` falls back to the first tab there is.
-                if this.tab == InfoTab::Achievements && !this.has_achievements() {
-                    this.tab = InfoTab::About;
+                if !this.has_achievements() {
+                    if this.tab == InfoTab::Achievements {
+                        this.tab = InfoTab::About;
+                    }
+                    if this.pending_tab == Some(InfoTab::Achievements) {
+                        this.pending_tab = None;
+                    }
                 }
                 cx.notify();
             });
@@ -900,11 +909,15 @@ impl GamePage {
     }
 
     pub(super) fn select_tab(&mut self, tab: InfoTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.pending_tab = None;
         self.tab_chosen = true;
         if self.tab == tab {
             return;
         }
         self.tab = tab;
+        if self.panel.is_none() {
+            window.focus(&self.focus, cx);
+        }
         self.load_tab_data(tab, window, cx);
         cx.notify();
     }
@@ -934,39 +947,6 @@ impl GamePage {
         if let Some((tab, _)) = tabs.get(next) {
             self.select_tab(*tab, window, cx);
         }
-    }
-
-    fn render_controller_hint_bar(&self, cx: &Context<Self>) -> Option<AnyElement> {
-        let st = irori_ui::controller_hint::current(cx);
-        if !st.active || self.panel.is_some() {
-            return None;
-        }
-        let ([ok, back, x, y, lb, rb], th) = (st.family.glyphs(), cx.theme());
-        let fav = models(cx).library.read(cx).is_favourite(&self.id);
-        let (a, b) = ("game.hero.favourite", "game.hero.add_favourite");
-        let tabs: SharedString = format!("{lb} / {rb}").into();
-        let items: [(SharedString, SharedString, Hsla); 5] = [
-            (ok.into(), t("game.controller.activate"), th.success),
-            (back.into(), t("game.page.back"), th.danger),
-            (x.into(), t("game.hero.settings"), th.info),
-            (y.into(), t(if fav { a } else { b }), th.warning),
-            (tabs, t("game.controller.switch_tabs"), th.muted_foreground),
-        ];
-        let mut bar = h_flex().id("game-controller-hints").absolute().bottom_0();
-        bar = bar.debug_selector(|| "game-controller-hints".into());
-        bar = bar.left_0().right_0().px_8().py_2().gap_4().flex_wrap();
-        bar = bar
-            .bg(th.sidebar)
-            .border_t_1()
-            .border_color(irori_ui::surface::hairline_color(cx));
-        for (key, lbl, acc) in items {
-            let mut k = div().px_1p5().py_0p5().rounded(th.radius).bg(th.secondary);
-            k = k.border_1().border_color(acc).text_xs().font_bold();
-            let l = div().text_xs().font_medium().text_color(th.foreground);
-            let row = h_flex().items_center().gap_1p5();
-            bar = bar.child(row.child(k.text_color(acc).child(key)).child(l.child(lbl)));
-        }
-        Some(bar.into_any_element())
     }
 }
 
@@ -1024,7 +1004,9 @@ impl Render for GamePage {
                 ArtBackdrop::new(Some(a.to_owned()))
                     .radius(px(0.))
                     .panel_backed()
-                    .strength(0.85)
+                    .strength(0.90)
+                    .dim(0.08)
+                    .radius(rems(0.85))
                     .image_cache(&self.image_cache)
             });
             return base
@@ -1055,6 +1037,8 @@ impl Render for GamePage {
         let backdrop = (self.panel.is_none() && !reduce_t).then(|| {
             ArtBackdrop::new(art)
                 .panel_backed()
+                .strength(0.95)
+                .dim(0.08)
                 .image_cache(&self.image_cache)
         });
         let header = self.render_header(&game, window, cx);

@@ -855,19 +855,34 @@ fn hero_cards_badges_tabs_and_screenshots(cx: &mut TestAppContext) {
         vcx.run_until_parked();
     };
     let tab = |vcx: &mut VisualTestContext| vcx.update(|_, cx| page.read(cx).active_tab());
+    assert_eq!(tab(&mut vcx), crate::InfoTab::About);
+    assert!(
+        vcx.debug_bounds("game-tabs-bar").is_some(),
+        "missing game-tabs-bar"
+    );
     click(&mut vcx, "hero-badge-protondb");
     assert_eq!(tab(&mut vcx), crate::InfoTab::Compatibility);
-    click(&mut vcx, "focus-bento-achievements");
-    assert_eq!(tab(&mut vcx), crate::InfoTab::Achievements);
     for (k, exp) in [
-        ("pagedown", crate::InfoTab::Compatibility),
+        ("pageup", crate::InfoTab::News),
         ("pageup", crate::InfoTab::Achievements),
+        ("pageup", crate::InfoTab::About),
     ] {
         cx.dispatch_keystroke(handle, Keystroke::parse(k).expect("keystroke"));
         vcx.run_until_parked();
         assert_eq!(tab(&mut vcx), exp);
     }
-    // The screenshots sit below the cards: scroll to them.
+    click(&mut vcx, "focus-bento-achievements");
+    assert_eq!(tab(&mut vcx), crate::InfoTab::Achievements);
+    for (k, exp) in [
+        ("pagedown", crate::InfoTab::News),
+        ("pageup", crate::InfoTab::Achievements),
+        ("pageup", crate::InfoTab::About),
+    ] {
+        cx.dispatch_keystroke(handle, Keystroke::parse(k).expect("keystroke"));
+        vcx.run_until_parked();
+        assert_eq!(tab(&mut vcx), exp);
+    }
+    // The screenshots sit below the cards in Overview: scroll to them.
     let banner = vcx
         .debug_bounds("game-hero-banner")
         .expect("game-hero-banner");

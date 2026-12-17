@@ -17,7 +17,7 @@ mod system_logo;
 pub use backdrop::{
     ArtBackdrop, BackdropInk, library_backdrop, library_backdrop_url, strongest_legible_weight,
 };
-pub use brand::{BrandMark, BrandWordmark, clear_wordmark_cache};
+pub use brand::{BrandMark, BrandWordmark, PROTONDB_SVG, clear_wordmark_cache, protondb_icon};
 pub use capsule_tabs::{CapsuleTab, CapsuleTabs};
 pub use clip::{clip_length, clip_mark, is_clip};
 pub use color_wheel::{

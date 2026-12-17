@@ -84,8 +84,8 @@ const CANONICAL_DEAL_STORES: &[(&str, &str)] = &[
 const PAGE: usize = 40;
 /// Cap on lazy per-batch ProtonDB lookups per page.
 const ENRICH_BATCH: usize = 48;
-/// Bundled monochrome ProtonDB atom SVG mark (`currentColor`).
-pub(super) const PROTONDB_SVG: &[u8] = include_bytes!("../../../assets/brand/protondb.svg");
+/// Bundled monochrome ProtonDB atom SVG mark (`currentColor`), shared from `irori-ui`.
+pub(super) const PROTONDB_SVG: &[u8] = irori_ui::components::PROTONDB_SVG;
 /// Discrete steps for the regional max-price slider (`0` = Any, `1..=30` = cap).
 pub(super) const PRICE_SLIDER_STEPS: u32 = 30;
 

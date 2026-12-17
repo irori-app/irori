@@ -2,10 +2,19 @@
 
 use std::sync::{Arc, Mutex};
 
+use gpui_kit::component::Icon;
 use gpui_kit::{
     App, Hsla, Image, ImageFormat, IntoElement, Rems, RenderOnce, Rgba, Styled as _, Window, img,
 };
 use once_cell::sync::Lazy;
+
+/// Bundled monochrome ProtonDB atom SVG mark (`currentColor`).
+pub const PROTONDB_SVG: &[u8] = include_bytes!("../../../../assets/brand/protondb.svg");
+
+/// Monochrome ProtonDB atom [`Icon`] inheriting `currentColor`.
+pub fn protondb_icon() -> Icon {
+    Icon::empty().data(PROTONDB_SVG)
+}
 
 const WORDMARK_ASPECT: f32 = 488.0 / 221.0;
 

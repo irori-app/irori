@@ -166,32 +166,19 @@ impl GamePage {
         let status = self.render_status_line(game, cx);
         // The cards below carry playtime and progress, on the page as in Focus.
         let rating = {
-            let (cur, stars) = self.rating_stars("hero-rating-star", &[self.ink.panel], cx);
-            let badge: SharedString = if cur > 0 {
-                let (r, m) = (cur.to_string(), MAX_RATING.to_string());
-                t_args("game.kpi.rating_value", &[("rating", &r), ("max", &m)])
-            } else {
-                t("game.kpi.unrated")
-            };
+            let (_, stars) = self.rating_stars("hero-rating-star", &[self.ink.panel], cx);
             h_flex()
                 .id("hero-rating-pill")
                 .debug_selector(|| "hero-rating-pill".into())
+                .aria_label(t("game.rating.label"))
                 .items_center()
-                .gap_2()
-                .px_3()
+                .px_2p5()
                 .py_1()
                 .rounded(PILL)
                 .bg(self.ink.panel)
                 .border_1()
                 .border_color(irori_ui::surface::hairline_color(cx))
                 .child(stars)
-                .child(
-                    div()
-                        .text_xs()
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .text_color(self.ink.panel_muted)
-                        .child(badge),
-                )
         };
         let cover_edge = if is_dark {
             gpui_kit::white().opacity(0.14)
@@ -564,9 +551,9 @@ impl GamePage {
         let thumb = game.cover_art().and_then(|u| art_img(u, 96, false, cx));
         let fav = models(cx).library.read(cx).is_favourite(&self.id);
         let th = cx.theme();
-        let (bg, border, muted) = (th.background, th.border, th.muted_foreground);
+        let (bg, border) = (th.background, th.border);
         let fc = legible(th.warning, &[th.secondary], ICON_CONTRAST, cx);
-        let (sid, sub) = (self.id.clone(), self.sticky_subtitle(game));
+        let (sid, sub) = (self.id.clone(), self.sticky_subtitle(game, cx));
         let (on_k, off_k) = ("game.hero.favourite", "game.hero.add_favourite");
         let fk = if fav { on_k } else { off_k };
         let fi = if fav {
@@ -582,8 +569,7 @@ impl GamePage {
         title = title.child(game.title.clone());
         let mut meta = v_flex().flex_1().min_w_0().child(title);
         if let Some(s) = sub {
-            let m = div().min_w_0().truncate().text_xs().text_color(muted);
-            meta = meta.child(m.child(s));
+            meta = meta.child(s);
         }
         let mut acts = h_flex().flex_shrink_0().items_center().gap_2();
         acts = acts.child(fav_btn);
@@ -611,14 +597,36 @@ impl GamePage {
         irori_ui::motion::drop_in("game-sticky-bar-in", bar, STICKY_DROP_PX)
     }
 
-    fn sticky_subtitle(&self, game: &GameInfo) -> Option<String> {
-        let mut parts = vec![game.runner().store_name().to_string()];
+    fn sticky_subtitle(&self, game: &GameInfo, cx: &Context<Self>) -> Option<AnyElement> {
+        let muted = cx.theme().muted_foreground;
+        let sep = || div().text_xs().text_color(muted).child("·");
+        let mut row = h_flex()
+            .min_w_0()
+            .items_center()
+            .gap_1p5()
+            .overflow_hidden()
+            .text_xs()
+            .text_color(muted)
+            .child(div().flex_shrink_0().child(game.runner().store_name()));
         if let Some(tier) = self.hero_compat().protondb_tier {
             let lbl = super::compat::tier_label(tier);
-            parts.push(t_args("game.header.protondb", &[("tier", &lbl)]).to_string());
+            let fg = super::compat::protondb_tier_fg(tier, cx.theme().background, cx);
+            row = row.child(sep()).child(
+                h_flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_1()
+                    .text_color(fg)
+                    .child(irori_ui::components::protondb_icon().size(rems(0.75)))
+                    .child(lbl),
+            );
         }
-        parts.extend(self.install_size_badge(game).map(String::from));
-        Some(parts.join(" · "))
+        if let Some(size) = self.install_size_badge(game) {
+            row = row
+                .child(sep())
+                .child(div().min_w_0().truncate().child(size));
+        }
+        Some(row.into_any_element())
     }
 
     fn store_url(&self, game: &GameInfo) -> Option<String> {

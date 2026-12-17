@@ -5,7 +5,6 @@
 //! content, play history and related games; the inspector beside it holds
 //! Details, Installation & setup and News.
 
-use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
@@ -16,14 +15,14 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, canvas, div, point, px, rems,
+    StyledImage as _, Window, div, point, px, rems,
 };
 use irori_core::GameInfo;
 use irori_core::util::unix_now;
 use irori_ui::components::{ArtImage, art_image};
 use irori_ui::i18n::t;
 use irori_ui::style::KeyboardFocusable as _;
-use irori_ui::{Route, backend, models, navigate};
+use irori_ui::{backend, models};
 
 use super::kpi::{hltb_kpi_body, hltb_status_text};
 use super::{GamePage, InfoTab};
@@ -50,8 +49,8 @@ const CARD_HEADER_REM: f32 = 1.5;
 pub(super) const CAPSULE_ROW_REM: f32 = 1.75;
 
 impl GamePage {
-    /// Select `tab` and scroll the full Game Page smoothly to the tabs card
-    /// (leaving breathing room below the sticky header bar).
+    /// Select `tab` and scroll back to the top so the top capsule bar and tab
+    /// content are immediately visible.
     pub(super) fn jump_to_tab(
         &mut self,
         tab: InfoTab,
@@ -59,20 +58,16 @@ impl GamePage {
         cx: &mut Context<Self>,
     ) {
         self.select_tab(tab, window, cx);
-        let top = self.tabs_top.get();
-        if top > px(0.) {
-            let target_y = (top - px(64.)).max(px(0.));
-            self.scroll.set_offset(point(px(0.), -target_y));
-            self.sticky = self.sticky_wanted();
-            cx.notify();
-        }
+        self.scroll.set_offset(point(px(0.), px(0.)));
+        self.sticky = self.sticky_wanted();
+        cx.notify();
     }
 
-    /// The body beneath the Hero banner, on the page and in Focus mode alike.
+    /// The Overview body beneath the Hero banner and top tabs, shared by the
+    /// full page and Focus mode.
     pub(super) fn render_focus_body(
         &mut self,
         game: &Arc<GameInfo>,
-        tabs: Option<(AnyElement, AnyElement)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -88,77 +83,30 @@ impl GamePage {
         let is_focus = self.panel == Some(super::GamePanel::Focus);
         let left_off = self.render_left_off_callout(game, cx);
         let screenshots = self.render_focus_screenshots_strip(shot_cols, window, cx);
-        let timeline = (!is_focus).then(|| self.render_timeline(window, cx));
+        let timeline = (!is_focus).then(|| self.render_timeline(game, window, cx));
         let related = self.render_related(game, window, cx);
         let details = self.render_details_panel(game, cx);
-        let focus_news = self.render_focus_news_card(window, cx);
+        // Avoid duplicating News in Overview when the dedicated News capsule tab is present.
+        let focus_news = (!self.has_news_tab(cx))
+            .then(|| self.render_focus_news_card(window, cx))
+            .flatten();
         let copies = self.render_copies(cx);
         let possible = self.render_possible_copies(cx);
         let install_setup =
             (!game.runner().is_read_only()).then(|| self.render_install_setup_card(game, cx));
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let tabs_card = (!is_focus).then_some(tabs).flatten().map(|(bar, content)| {
-            let (tabs_top, scroll) = (Rc::clone(&self.tabs_top), self.scroll.clone());
-            let marker = canvas(
-                move |b, _, _| tabs_top.set(b.top() - scroll.bounds().top() - scroll.offset().y),
-                |_, _, _, _| {},
-            )
-            .w_full()
-            .h(px(0.));
-            super::panel(self.ink.panel, cx)
-                .id("game-tabs-card")
-                .p_4()
-                .gap_4()
-                .child(marker)
-                .child(
-                    div()
-                        .w_full()
-                        .pb_3()
-                        .border_b_1()
-                        .border_color(hairline)
-                        .child(bar),
-                )
-                .child(content)
-        });
-        let focus_cta = is_focus.then(|| {
-            let btn = super::hero::open_page_button(&self.id).small();
-            h_flex()
-                .id("focus-open-full-cta")
-                .w_full()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .flex_wrap()
-                .px_4()
-                .py_3()
-                .rounded(cx.theme().radius_lg)
-                .bg(self.ink.panel)
-                .border_1()
-                .border_color(hairline)
-                .child(
-                    div()
-                        .text_xs()
-                        .font_medium()
-                        .text_color(self.ink.panel_muted)
-                        .child(t("game.focus.open_full_hint")),
-                )
-                .child(btn)
-        });
 
         // Two columns that each flow on their own, so play history and
-        // related games follow the tab content however tall the inspector is.
+        // related games flow cleanly beside the inspector.
         let about = self.render_about_card(game, window, cx);
         let main = v_flex()
             .w_full()
             .gap_5()
             .children(left_off)
             .child(bento)
-            .child(about)
+            .children(about)
             .children(screenshots)
             .children(timeline)
-            .children(related)
-            .children(tabs_card)
-            .children(focus_cta);
+            .children(related);
         let inspector = if game.is_installed {
             v_flex()
                 .w_full()
@@ -196,7 +144,7 @@ impl GamePage {
             .w_full()
             .flex_shrink_0()
             .px(rems(pad_x))
-            .pt_4()
+            .pt_3()
             .when_else(has_hints, |d| d.pb_16(), |d| d.pb_8())
             .gap_5()
             .child(columns)
@@ -332,13 +280,175 @@ impl GamePage {
         .into_any_element()
     }
 
-    fn render_bento_achievements(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// Compact achievement preview row for Bento & Drawer footers: shows the
+    /// latest unlocked achievement (`2.1rem` icon + name + `+{extra}` pill),
+    /// or the most likely next achievement (`Up next`) when none are unlocked.
+    pub(super) fn render_achievement_highlight_row(
+        &self,
+        items: &[irori_core::Achievement],
+        done: usize,
+        id_prefix: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let (pm, tx) = (self.ink.panel_muted, self.ink.text);
-        let (success, primary, sec_bg) = {
+        let (primary, sec_bg, bg) = {
             let theme = cx.theme();
-            (theme.success, theme.primary, theme.secondary)
+            (theme.primary, theme.secondary, theme.background)
         };
         let hairline = irori_ui::surface::hairline_color(cx);
+
+        if done > 0 {
+            let latest = super::achievements::latest_unlocked(items)?;
+            let icon_el: AnyElement = (!latest.image_unlocked.is_empty())
+                .then(|| match art_image(&latest.image_unlocked, 96, true, cx) {
+                    ArtImage::Ready(img) => Some(
+                        img.image_cache(&self.image_cache)
+                            .size_full()
+                            .object_fit(ObjectFit::Cover)
+                            .into_any_element(),
+                    ),
+                    _ => None,
+                })
+                .flatten()
+                .unwrap_or_else(|| {
+                    Icon::new(IconName::Trophy)
+                        .small()
+                        .text_color(primary)
+                        .into_any_element()
+                });
+            let extra_count = done.saturating_sub(1);
+            let mut row = h_flex()
+                .id((id_prefix, 0usize))
+                .w_full()
+                .min_w_0()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .size(rems(2.1))
+                        .flex_shrink_0()
+                        .rounded(rems(0.45))
+                        .overflow_hidden()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(sec_bg)
+                        .border_1()
+                        .border_color(hairline)
+                        .child(icon_el),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_xs()
+                        .font_semibold()
+                        .text_color(tx)
+                        .child(latest.name.clone()),
+                );
+            if extra_count > 0 {
+                row = row.child(header_pill(format!("+{extra_count}").into(), None, pm, cx));
+            }
+            Some(row.into_any_element())
+        } else {
+            let next = super::achievements::next_up_achievement(items)?;
+            let img_url = if !next.image_locked.is_empty() {
+                next.image_locked.as_str()
+            } else {
+                next.image_unlocked.as_str()
+            };
+            let icon_el: AnyElement = (!img_url.is_empty())
+                .then(|| match art_image(img_url, 96, true, cx) {
+                    ArtImage::Ready(img) => Some(
+                        img.image_cache(&self.image_cache)
+                            .size_full()
+                            .object_fit(ObjectFit::Cover)
+                            .opacity(0.65)
+                            .into_any_element(),
+                    ),
+                    _ => None,
+                })
+                .flatten()
+                .unwrap_or_else(|| {
+                    Icon::new(IconName::Lock)
+                        .small()
+                        .text_color(pm)
+                        .into_any_element()
+                });
+            let lock_badge = div()
+                .absolute()
+                .bottom(px(1.))
+                .right(px(1.))
+                .size(rems(0.85))
+                .rounded_full()
+                .bg(bg.opacity(0.9))
+                .border_1()
+                .border_color(hairline)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(Icon::new(IconName::Lock).size(rems(0.5)).text_color(pm));
+            let pct_pill = (next.rarity > 0.0)
+                .then(|| header_pill(format!("{:.1}%", next.rarity).into(), None, pm, cx));
+            Some(
+                h_flex()
+                    .id((id_prefix, 1usize))
+                    .w_full()
+                    .min_w_0()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .relative()
+                            .size(rems(2.1))
+                            .flex_shrink_0()
+                            .rounded(rems(0.45))
+                            .overflow_hidden()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(sec_bg)
+                            .border_1()
+                            .border_color(hairline)
+                            .child(icon_el)
+                            .child(lock_badge),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(rems(0.65))
+                                    .font_semibold()
+                                    .text_color(pm)
+                                    .child(t("game.achievements.up_next")),
+                            )
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(tx)
+                                    .child(next.name.clone()),
+                            ),
+                    )
+                    .children(pct_pill)
+                    .into_any_element(),
+            )
+        }
+    }
+
+    fn render_bento_achievements(&self, cx: &mut Context<Self>) -> AnyElement {
+        let (pm, tx) = (self.ink.panel_muted, self.ink.text);
+        let (success, primary) = {
+            let theme = cx.theme();
+            (theme.success, theme.primary)
+        };
         let list = self.achievements.ready().filter(|a| !a.is_empty()).cloned();
 
         let (pct_pill, center, footer): (AnyElement, AnyElement, Option<AnyElement>) = match list {
@@ -366,54 +476,7 @@ impl GamePage {
                     .child(card_value(format!("{done} / {}", items.len()), tx, cx))
                     .child(Progress::new("focus-bento-ach-bar").value(pct as f32))
                     .into_any_element();
-
-                let unlocked_icons: Vec<AnyElement> = items
-                    .iter()
-                    .filter(|a| a.is_unlocked())
-                    .take(4)
-                    .enumerate()
-                    .map(|(i, ach)| {
-                        let icon_el: AnyElement = (!ach.image_unlocked.is_empty())
-                            .then(|| match art_image(&ach.image_unlocked, 64, true, cx) {
-                                ArtImage::Ready(img) => Some(
-                                    img.image_cache(&self.image_cache)
-                                        .size_full()
-                                        .object_fit(ObjectFit::Cover)
-                                        .into_any_element(),
-                                ),
-                                _ => None,
-                            })
-                            .flatten()
-                            .unwrap_or_else(|| {
-                                Icon::new(IconName::Trophy)
-                                    .xsmall()
-                                    .text_color(primary)
-                                    .into_any_element()
-                            });
-                        div()
-                            .id(("bento-ach-icon", i))
-                            .size(rems(1.4))
-                            .rounded(rems(0.4))
-                            .overflow_hidden()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .bg(sec_bg)
-                            .border_1()
-                            .border_color(hairline)
-                            .child(icon_el)
-                            .into_any_element()
-                    })
-                    .collect();
-                let extra_count = done.saturating_sub(unlocked_icons.len());
-                let footer = (!unlocked_icons.is_empty()).then(|| {
-                    let mut row = h_flex().items_center().gap_1p5().children(unlocked_icons);
-                    if extra_count > 0 {
-                        row =
-                            row.child(header_pill(format!("+{extra_count}").into(), None, pm, cx));
-                    }
-                    row.into_any_element()
-                });
+                let footer = self.render_achievement_highlight_row(items, done, "bento-ach", cx);
                 (pill, center, footer)
             }
             None => (
@@ -432,7 +495,7 @@ impl GamePage {
         // Kept even when empty, so the bar lines up with the other cards.
         let footer = h_flex()
             .w_full()
-            .h(rems(CAPSULE_ROW_REM))
+            .min_h(rems(2.15))
             .items_center()
             .children(footer);
         let warning = cx.theme().warning;
@@ -451,19 +514,13 @@ impl GamePage {
         .debug_selector(|| "focus-bento-achievements".into());
 
         if list.is_some() {
-            let in_focus = self.panel == Some(super::GamePanel::Focus);
-            let game_id = self.id.clone();
             card.role(Role::Button)
                 .aria_label(t("game.header.achievements"))
                 .keyboard_focusable(cx)
                 .cursor_pointer()
                 .hover(move |s| s.bg(hbg))
                 .on_click(cx.listener(move |this, _, w, cx| {
-                    if in_focus {
-                        navigate(Route::Game(game_id.clone()), cx);
-                    } else {
-                        this.jump_to_tab(InfoTab::Achievements, w, cx);
-                    }
+                    this.jump_to_tab(InfoTab::Achievements, w, cx);
                 }))
                 .into_any_element()
         } else {

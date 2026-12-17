@@ -12,7 +12,9 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{AnyElement, App, Hsla, IntoElement as _, ParentElement as _, Styled as _, div};
+use gpui_kit::{
+    AnyElement, App, Hsla, IntoElement as _, ParentElement as _, Styled as _, div, rems,
+};
 use irori_core::{GameId, GameInfo, Runner};
 use irori_extras::wiki::{ProtonDbTier, SteamCompat, SteamDeckCompat};
 
@@ -97,11 +99,10 @@ pub fn render_cover_pill_sized(
                     .text_color(fg)
                     .items_center()
                     .child(
-                        div()
-                            .flex_none()
-                            .size_1p5()
-                            .rounded_full()
-                            .bg(tier_color(tier, cx)),
+                        irori_ui::components::protondb_icon()
+                            .size(rems(0.75))
+                            .flex_shrink_0()
+                            .text_color(tier_color(tier, cx)),
                     )
                     .child(tier.label()),
             )
@@ -156,11 +157,10 @@ pub fn render_list_cell(badge: Option<CompatBadge>, cx: &App) -> AnyElement {
                     .text_color(fg)
                     .items_center()
                     .child(
-                        div()
-                            .flex_none()
-                            .size_1p5()
-                            .rounded_full()
-                            .bg(tier_color(tier, cx)),
+                        irori_ui::components::protondb_icon()
+                            .size(rems(0.75))
+                            .flex_shrink_0()
+                            .text_color(tier_color(tier, cx)),
                     )
                     .child(tier.label()),
             )
