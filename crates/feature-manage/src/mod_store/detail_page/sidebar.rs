@@ -12,7 +12,7 @@ use gpui_kit::{
     AnyElement, Context, ElementId, IntoElement as _, ParentElement as _, SharedString,
     Styled as _, div,
 };
-use irori_services::{ModDependencyRef, ModStoreCard, StoreModProviderKind};
+use irori_services::{ModDependencyRef, ModStoreAction, ModStoreCard, StoreModProviderKind};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::hairline_color;
 use irori_ui::{backend, run};
@@ -54,8 +54,11 @@ impl ModStoreSection {
 
         let mut has_prev_section = false;
 
-        // 1. Status & Control (when installed)
-        if let Some(mod_id) = card.installed_mod_id.clone() {
+        let is_workshop = matches!(card.action, ModStoreAction::SteamWorkshopSubscribe { .. });
+
+        // 1. Status & Control (when installed; Workshop items live outside ModLibrary
+        // and expose Unsubscribe in the detail header instead).
+        if !is_workshop && let Some(mod_id) = card.installed_mod_id.clone() {
             let enabled = self
                 .mods_view
                 .as_ref()

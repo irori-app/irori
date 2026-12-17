@@ -241,50 +241,43 @@ impl ModStoreSection {
             providers.push(StoreModProviderKind::SteamWorkshop);
         }
         let provider_group = segmented_track(cx).id("mod-store-providers").children(
-            providers
-                .into_iter()
-                .enumerate()
-                .map(|(ix, prov)| {
-                    let active = self.provider == prov;
-                    let prov_label = if prov == StoreModProviderKind::All {
-                        t("manage.mod_store.category_all")
-                    } else if prov == StoreModProviderKind::SteamWorkshop {
-                        t("manage.mod_store.tab.workshop")
-                    } else {
-                        SharedString::from(prov.label())
-                    };
-                    let prov_icon = match prov {
-                        StoreModProviderKind::All => None,
-                        StoreModProviderKind::Thunderstore => {
-                            Some(StoreLogo::Thunderstore.icon().xsmall())
+            providers.into_iter().enumerate().map(|(ix, prov)| {
+                let active = self.provider == prov;
+                let prov_label = if prov == StoreModProviderKind::All {
+                    t("manage.mod_store.category_all")
+                } else if prov == StoreModProviderKind::SteamWorkshop {
+                    t("manage.mod_store.tab.workshop")
+                } else {
+                    SharedString::from(prov.label())
+                };
+                let prov_icon = match prov {
+                    StoreModProviderKind::All => None,
+                    StoreModProviderKind::Thunderstore => {
+                        Some(StoreLogo::Thunderstore.icon().xsmall())
+                    }
+                    StoreModProviderKind::GameBanana => Some(StoreLogo::GameBanana.icon().xsmall()),
+                    StoreModProviderKind::Nexus => Some(StoreLogo::NexusMods.icon().xsmall()),
+                    StoreModProviderKind::SteamWorkshop => Some(StoreLogo::Steam.icon().xsmall()),
+                };
+                segmented_pill(
+                    ElementId::Name(format!("mod-store-prov-{ix}").into()),
+                    active,
+                    primary,
+                    cx,
+                )
+                .children(prov_icon)
+                .child(prov_label)
+                .on_click(cx.listener(move |this, _, w, cx| {
+                    if this.provider != prov {
+                        this.provider = prov;
+                        if prov == StoreModProviderKind::SteamWorkshop {
+                            this.workshop_scope = WorkshopScope::Browse;
                         }
-                        StoreModProviderKind::GameBanana => {
-                            Some(StoreLogo::GameBanana.icon().xsmall())
-                        }
-                        StoreModProviderKind::Nexus => Some(StoreLogo::NexusMods.icon().xsmall()),
-                        StoreModProviderKind::SteamWorkshop => {
-                            Some(StoreLogo::Steam.icon().xsmall())
-                        }
-                    };
-                    segmented_pill(
-                        ElementId::Name(format!("mod-store-prov-{ix}").into()),
-                        active,
-                        primary,
-                        cx,
-                    )
-                    .children(prov_icon)
-                    .child(prov_label)
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        if this.provider != prov {
-                            this.provider = prov;
-                            if prov == StoreModProviderKind::SteamWorkshop {
-                                this.workshop_scope = WorkshopScope::Browse;
-                            }
-                            this.selected_category = None;
-                            this.load_catalog(1, false, w, cx);
-                        }
-                    }))
-                }),
+                        this.selected_category = None;
+                        this.load_catalog(1, false, w, cx);
+                    }
+                }))
+            }),
         );
 
         let grid_label = t("manage.mod_store.view.grid");

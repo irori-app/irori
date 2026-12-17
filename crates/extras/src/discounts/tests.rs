@@ -329,20 +329,35 @@ fn steam_search_suggestions_keeps_hashed_headers_and_types() {
                         "original_price_in_cents": "429",
                         "discount_pct": 50
                     }
+                },
+                {
+                    "appid": 1234560,
+                    "type": 11,
+                    "name": "Original Soundtrack",
+                    "best_purchase_option": {
+                        "final_price_in_cents": "999",
+                        "original_price_in_cents": "999",
+                        "discount_pct": 0
+                    }
                 }
             ]
         }
     }"#;
     let items = search::parse_steam_search_suggestions(body, "BRL").unwrap();
-    assert_eq!(items.len(), 2);
+    assert_eq!(items.len(), 3);
     assert_eq!(items[0].title, "Yakuza Kiwami 2");
     assert!(!items[0].is_dlc);
     assert_eq!(items[0].product_type, "game");
     assert_eq!(
         items[0].cover_horizontal.as_deref(),
-        Some("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/3717340/894621031b664c828e8114c42934a098e38d182b/header.jpg?t=1")
+        Some(
+            "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/3717340/894621031b664c828e8114c42934a098e38d182b/header.jpg?t=1"
+        )
     );
     assert_eq!(items[1].title, "Mission Collection 1-3");
     assert!(items[1].is_dlc);
     assert_eq!(items[1].product_type, "dlc");
+    assert_eq!(items[2].title, "Original Soundtrack");
+    assert!(!items[2].is_dlc);
+    assert_eq!(items[2].product_type, "game");
 }

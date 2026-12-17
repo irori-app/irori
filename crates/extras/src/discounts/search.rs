@@ -248,7 +248,7 @@ pub fn parse_steam_query_discounts(
 
 /// Parse Steam `IStoreQueryService/SearchSuggestions/v1/` JSON response into
 /// catalog products, preserving hashed CDN header URLs and base-game vs DLC
-/// types (`0` = base game, `1` = demo skipped, other non-zero = DLC).
+/// types (`0` = base game, `1` = demo skipped, `4` = DLC).
 pub fn parse_steam_search_suggestions(
     bytes: &[u8],
     default_currency: &str,
@@ -298,7 +298,7 @@ fn parse_steam_query_items(
             .and_then(|s| s.percent_positive)
             .and_then(|p| u8::try_from(p.min(100)).ok());
         let review_count = summary.and_then(|s| u32::try_from(s.review_count).ok());
-        let is_dlc = matches!(item.item_type, Some(t) if t != 0);
+        let is_dlc = item.item_type == Some(4);
         let discount = if opt.discount_pct > 0 {
             format!("-{}%", opt.discount_pct)
         } else {

@@ -970,6 +970,7 @@ impl Render for ShuffleDialog {
         let playtime_text = crate::format::playtime(minutes);
         let compat_pill = self
             .compat
+            .filter(|b| b.tier.is_some())
             .map(|badge| render_cover_pill(badge, secondary.opacity(0.85), cx));
         let has_stats = score.is_some()
             || hltb_hours.is_some()

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use anyhow::{Context as _, Result};
 use irori_core::{AureliaUnavailable, Event, GameId, Runner};
 use irori_mods::workshop::{self, WorkshopItem, WorkshopStatusItem};
-use irori_mods::{ModProviderKind, ModSort, StoreModAction, StoreModCard};
+use irori_mods::{ModProviderKind, ModSort, StoreModAction, StoreModCard, StoreSearchPage};
 
 use crate::Backend;
 
@@ -125,6 +125,39 @@ fn to_card(
 
 fn steam_workshop_enabled(id: &GameId, steam_use_aurelia: bool) -> bool {
     id.runner == Runner::Steam && steam_use_aurelia
+}
+
+pub(crate) fn workshop_page_cursor(page: u32, cursor: Option<&str>) -> Option<&str> {
+    if page <= 1 {
+        Some("*")
+    } else {
+        cursor.filter(|c| !c.is_empty() && *c != "*")
+    }
+}
+
+pub(crate) fn next_workshop_cursor(current: &str, returned: String) -> Option<String> {
+    (!returned.is_empty() && returned != "*" && returned != current).then_some(returned)
+}
+
+pub(crate) fn append_workshop_page(
+    id: &GameId,
+    current_cursor: &str,
+    ws_page: WorkshopPage,
+    cards: &mut Vec<StoreModCard>,
+    total: &mut usize,
+    has_more: &mut bool,
+) -> Option<String> {
+    let fallback_app_id = id.app_name.parse::<u32>().unwrap_or(0);
+    let next_cur = next_workshop_cursor(current_cursor, ws_page.next_cursor);
+    *total += ws_page.total as usize;
+    *has_more |= next_cur.is_some() && !ws_page.items.is_empty();
+    cards.extend(
+        ws_page
+            .items
+            .into_iter()
+            .map(|c| c.into_store_card(fallback_app_id)),
+    );
+    next_cur
 }
 
 impl Backend {
@@ -258,6 +291,33 @@ impl Backend {
         self.bus.emit(Event::ModsChanged(id.clone()));
         Ok(())
     }
+
+    /// Paginated Steam Workshop search shaped as a [`StoreSearchPage`].
+    pub(crate) async fn workshop_store_search(
+        &self,
+        id: &GameId,
+        query: &str,
+        sort: ModSort,
+        page: u32,
+        workshop_cursor: Option<&str>,
+    ) -> Result<StoreSearchPage> {
+        let Some(cursor) = workshop_page_cursor(page, workshop_cursor) else {
+            return Ok(StoreSearchPage::default());
+        };
+        let ws_page = self.workshop_browse(id, query, sort, cursor).await?;
+        let mut cards = Vec::with_capacity(ws_page.items.len());
+        let mut total = 0;
+        let mut has_more = false;
+        let next_cursor =
+            append_workshop_page(id, cursor, ws_page, &mut cards, &mut total, &mut has_more);
+        Ok(StoreSearchPage {
+            total,
+            cards,
+            has_more,
+            workshop_next_cursor: next_cursor,
+            ..StoreSearchPage::default()
+        })
+    }
 }
 
 #[cfg(test)]
@@ -306,6 +366,22 @@ mod tests {
                 app_id: 620,
                 published_file_id: 42,
             }
+        );
+    }
+
+    #[test]
+    fn workshop_cursor_rejects_empty_wildcard_and_repeated() {
+        assert_eq!(workshop_page_cursor(1, None), Some("*"));
+        assert_eq!(workshop_page_cursor(2, None), None);
+        assert_eq!(workshop_page_cursor(2, Some("*")), None);
+        assert_eq!(workshop_page_cursor(2, Some("abc")), Some("abc"));
+
+        assert_eq!(next_workshop_cursor("*", String::new()), None);
+        assert_eq!(next_workshop_cursor("*", "*".into()), None);
+        assert_eq!(next_workshop_cursor("abc", "abc".into()), None);
+        assert_eq!(
+            next_workshop_cursor("abc", "def".into()),
+            Some("def".into())
         );
     }
 }

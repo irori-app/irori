@@ -1,4 +1,6 @@
 //! Unified PC Mod Store backend service (`Stores > Mods` + Big Picture mods).
+mod config;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -7,7 +9,6 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail};
 use irori_core::process::CancellationToken;
 use irori_core::{GameId, GameInfo, Runner};
-use irori_mods::config_editor::{self, ConfigDocument, ConfigFileSummary, ConfigValue};
 use irori_mods::gamebanana;
 use irori_mods::nexus::{self, NxmLink};
 use irori_mods::profiles;
@@ -220,33 +221,9 @@ impl Backend {
         let page = page.max(1);
 
         if provider == ModProviderKind::SteamWorkshop {
-            let cursor = if page == 1 {
-                "*"
-            } else {
-                workshop_cursor
-                    .filter(|c| !c.is_empty() && *c != "*")
-                    .unwrap_or("")
-            };
-            if page > 1 && cursor.is_empty() {
-                return Ok(StoreSearchPage::default());
-            }
-            let ws_page = self.workshop_browse(id, query, sort, cursor).await?;
-            let fallback_app_id = id.app_name.parse::<u32>().unwrap_or(0);
-            let next_cursor = (!ws_page.next_cursor.is_empty() && ws_page.next_cursor != "*")
-                .then_some(ws_page.next_cursor);
-            let cards: Vec<StoreModCard> = ws_page
-                .items
-                .into_iter()
-                .map(|c| c.into_store_card(fallback_app_id))
-                .collect();
-            let has_more = next_cursor.is_some() && !cards.is_empty();
-            return Ok(StoreSearchPage {
-                total: ws_page.total as usize,
-                cards,
-                has_more,
-                workshop_next_cursor: next_cursor,
-                ..StoreSearchPage::default()
-            });
+            return self
+                .workshop_store_search(id, query, sort, page, workshop_cursor)
+                .await;
         }
 
         let lib = ModLibrary::for_game(id);
@@ -258,17 +235,10 @@ impl Backend {
         );
         let want_gb = matches!(provider, ModProviderKind::All | ModProviderKind::GameBanana);
         let want_nx = matches!(provider, ModProviderKind::All | ModProviderKind::Nexus);
-        let ws_cursor_for_all = if provider == ModProviderKind::All
-            && self.supports_steam_workshop(id, false)
-        {
-            if page == 1 {
-                Some("*")
-            } else {
-                workshop_cursor.filter(|c| !c.is_empty() && *c != "*")
-            }
-        } else {
-            None
-        };
+        let ws_cursor_for_all = (provider == ModProviderKind::All
+            && self.supports_steam_workshop(id, false))
+        .then(|| crate::workshop::workshop_page_cursor(page, workshop_cursor))
+        .flatten();
 
         let ts_fut = async {
             if !want_ts {
@@ -534,18 +504,17 @@ impl Backend {
             }
         }
 
-        let mut workshop_next_cursor = None;
-        if let Some(ws_page) = ws_res {
-            let fallback_app_id = id.app_name.parse::<u32>().unwrap_or(0);
-            let next_cur = (!ws_page.next_cursor.is_empty() && ws_page.next_cursor != "*")
-                .then_some(ws_page.next_cursor);
-            total += ws_page.total as usize;
-            has_more |= next_cur.is_some() && !ws_page.items.is_empty();
-            workshop_next_cursor = next_cur;
-            for card in ws_page.items {
-                cards.push(card.into_store_card(fallback_app_id));
-            }
-        }
+        let workshop_next_cursor = ws_res.and_then(|ws_page| {
+            let cur = ws_cursor_for_all.unwrap_or("*");
+            crate::workshop::append_workshop_page(
+                id,
+                cur,
+                ws_page,
+                &mut cards,
+                &mut total,
+                &mut has_more,
+            )
+        });
 
         match sort {
             ModSort::Popular | ModSort::Downloads => {
@@ -1044,56 +1013,6 @@ impl Backend {
     }
 
     // ---- Visual Mod Config Editor ----
-
-    pub async fn list_mod_configs(&self, id: &GameId) -> Result<Vec<ConfigFileSummary>> {
-        let game_dir = self.game(id).and_then(|g| g.install_path());
-        let lib = ModLibrary::for_game(id);
-        self.spawn_blocking(move || config_editor::list_config_files(&lib, game_dir.as_deref()))
-            .await
-            .map_err(Into::into)
-    }
-
-    pub async fn read_mod_config(&self, path: PathBuf, label: String) -> Result<ConfigDocument> {
-        self.spawn_blocking(move || config_editor::read_config(&path, label))
-            .await?
-    }
-
-    pub async fn save_mod_config_key(
-        &self,
-        path: PathBuf,
-        section: String,
-        key: String,
-        value: ConfigValue,
-    ) -> Result<()> {
-        self.spawn_blocking(move || config_editor::save_config_key(&path, &section, &key, &value))
-            .await?
-    }
-
-    pub async fn save_mod_config_raw(&self, path: PathBuf, raw_text: String) -> Result<()> {
-        self.spawn_blocking(move || config_editor::save_config_raw(&path, &raw_text))
-            .await?
-    }
-
-    pub async fn reset_mod_config_key(
-        &self,
-        path: PathBuf,
-        section: String,
-        key: String,
-    ) -> Result<bool> {
-        self.spawn_blocking(move || config_editor::reset_config_key(&path, &section, &key))
-            .await?
-    }
-
-    pub async fn reset_mod_config_file(&self, path: PathBuf) -> Result<bool> {
-        self.spawn_blocking(move || config_editor::reset_config_file(&path))
-            .await?
-    }
-
-    /// List relative files belonging to one installed mod (for per-file conflict exclusions).
-    pub async fn list_mod_files(&self, id: &GameId, mod_id: String) -> Result<Vec<String>> {
-        let lib = ModLibrary::for_game(id);
-        self.spawn_blocking(move || lib.index(&mod_id)).await?
-    }
 }
 
 /// Format a download count compactly for mod store cards (`12.4K`, `1.2M`).
