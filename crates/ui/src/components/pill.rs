@@ -1,0 +1,282 @@
+//! Non-generic translucent capsule pills and inline status banners shared
+//! across Irori's desktop screens.
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, Div, ElementId, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, RenderOnce, SharedString, Styled as _, Window, div, px, rems,
+};
+
+use crate::style::{TEXT_CONTRAST, legible};
+use crate::surface::{hairline_strong, icon_halo};
+
+/// Full capsule corner radius (`999 px`) for pills, chips, and capsule buttons.
+pub const CAPSULE_RADIUS: Pixels = px(999.);
+
+/// Semantic visual tone for [`Pill`] and [`status_banner`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PillTone {
+    Neutral,
+    Primary,
+    Info,
+    Success,
+    Warning,
+    Danger,
+    Custom(Hsla),
+}
+
+impl PillTone {
+    /// Resolve the accent colour for tonal variants, or `None` for [`PillTone::Neutral`].
+    pub fn accent(self, cx: &App) -> Option<Hsla> {
+        let theme = cx.theme();
+        match self {
+            Self::Neutral => None,
+            Self::Primary => Some(theme.primary),
+            Self::Info => Some(theme.info),
+            Self::Success => Some(theme.success),
+            Self::Warning => Some(theme.warning),
+            Self::Danger => Some(theme.danger),
+            Self::Custom(color) => Some(color),
+        }
+    }
+}
+
+/// Non-generic capsule pill badge with contrast-checked semantic ink.
+#[derive(IntoElement)]
+pub struct Pill {
+    label: SharedString,
+    tone: PillTone,
+    icon: Option<IconName>,
+    mono: bool,
+}
+
+impl Pill {
+    /// Neutral hairline capsule for metadata, counts, and store labels.
+    pub fn neutral(label: SharedString) -> Self {
+        Self {
+            label,
+            tone: PillTone::Neutral,
+            icon: None,
+            mono: false,
+        }
+    }
+
+    /// Translucent semantic capsule with WCAG-checked foreground contrast.
+    pub fn tonal(label: SharedString, tone: PillTone) -> Self {
+        Self {
+            label,
+            tone,
+            icon: None,
+            mono: false,
+        }
+    }
+
+    pub fn icon(mut self, icon: IconName) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    pub fn opt_icon(mut self, icon: Option<IconName>) -> Self {
+        self.icon = icon;
+        self
+    }
+
+    pub fn mono(mut self) -> Self {
+        self.mono = true;
+        self
+    }
+}
+
+/// Build a capsule pill as a [`Div`] so callers can attach `.id()`, `.tooltip()`,
+/// or `.debug_selector()` directly without an extra wrapper.
+pub fn pill_div(
+    label: SharedString,
+    tone: PillTone,
+    icon: Option<IconName>,
+    mono: bool,
+    cx: &App,
+) -> Div {
+    let theme = cx.theme();
+    let mono_family = theme.mono_font_family.clone();
+    match tone.accent(cx) {
+        Some(accent) => {
+            let fg = legible(
+                accent,
+                &[theme.background, theme.secondary],
+                TEXT_CONTRAST,
+                cx,
+            );
+            h_flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap_1()
+                .px_2()
+                .py_0p5()
+                .rounded_full()
+                .bg(accent.opacity(0.15))
+                .border_1()
+                .border_color(accent.opacity(0.42))
+                .text_xs()
+                .font_semibold()
+                .whitespace_nowrap()
+                .text_color(fg)
+                .when(mono, |el| el.font_family(mono_family))
+                .when_some(icon, |row, name| {
+                    row.child(Icon::new(name).xsmall().flex_shrink_0().text_color(fg))
+                })
+                .child(label)
+        }
+        None => {
+            let muted = theme.muted_foreground;
+            h_flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap_1()
+                .px_2()
+                .py_0p5()
+                .rounded_full()
+                .bg(theme.muted.opacity(0.48))
+                .border_1()
+                .border_color(hairline_strong(cx))
+                .text_xs()
+                .font_medium()
+                .whitespace_nowrap()
+                .text_color(muted)
+                .when(mono, |el| el.font_family(mono_family))
+                .when_some(icon, |row, name| {
+                    row.child(Icon::new(name).xsmall().flex_shrink_0().text_color(muted))
+                })
+                .child(label)
+        }
+    }
+}
+
+impl RenderOnce for Pill {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        pill_div(self.label, self.tone, self.icon, self.mono, cx)
+    }
+}
+
+/// Translucent hairline status banner with a circular [`icon_halo`] and
+/// optional trailing action element.
+pub fn status_banner(
+    id: ElementId,
+    icon: IconName,
+    tone: PillTone,
+    message: SharedString,
+    trailing: Option<AnyElement>,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let accent = tone.accent(cx).unwrap_or(theme.info);
+    let fg = legible(
+        accent,
+        &[theme.background, theme.secondary],
+        TEXT_CONTRAST,
+        cx,
+    );
+    h_flex()
+        .id(id)
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .px_3p5()
+        .py_2p5()
+        .rounded(theme.radius_lg)
+        .bg(accent.opacity(0.10))
+        .border_1()
+        .border_color(accent.opacity(0.32))
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap_2p5()
+                .child(icon_halo(icon, accent, rems(1.5), cx))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(fg)
+                        .whitespace_normal()
+                        .child(message),
+                ),
+        )
+        .when_some(trailing, |row, action| row.child(action))
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::component::v_flex;
+    use gpui_kit::{
+        AppContext as _, Context, Render, TestAppContext, VisualTestContext, Window, WindowBounds,
+        WindowOptions, size,
+    };
+
+    use super::*;
+
+    struct PillGallery;
+
+    impl Render for PillGallery {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            v_flex()
+                .w(px(420.))
+                .gap_2()
+                .p_3()
+                .child(
+                    pill_div(
+                        SharedString::new_static("Neutral"),
+                        PillTone::Neutral,
+                        None,
+                        true,
+                        cx,
+                    )
+                    .debug_selector(|| "pill-neutral".into()),
+                )
+                .child(
+                    Pill::tonal(SharedString::new_static("Recommended"), PillTone::Info)
+                        .icon(IconName::Check),
+                )
+                .child(status_banner(
+                    ElementId::Name(SharedString::new_static("test-banner")),
+                    IconName::Info,
+                    PillTone::Warning,
+                    SharedString::new_static("Status banner body"),
+                    None,
+                    cx,
+                ))
+        }
+    }
+
+    #[gpui_kit::test]
+    fn pill_and_status_banner_render_with_valid_bounds(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let options = cx.update(|cx| WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(gpui_kit::Bounds::centered(
+                None,
+                size(px(480.), px(240.)),
+                cx,
+            ))),
+            ..Default::default()
+        });
+        let (handle, _) = cx.update(|cx| {
+            gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| PillGallery))
+                .expect("open test window")
+        });
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.run_until_parked();
+
+        let bounds = vcx.debug_bounds("pill-neutral").expect("pill rendered");
+        assert!(bounds.size.width > px(0.) && bounds.size.height > px(0.));
+    }
+}
