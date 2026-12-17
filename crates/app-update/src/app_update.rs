@@ -13,6 +13,7 @@
 //! themselves turn the check off by setting `IRORI_UPDATE_EXPLANATION` when
 //! building (or in the environment); its text is shown instead of checking.
 
+mod star_prompt;
 pub mod terminal;
 
 use std::path::{Path, PathBuf};
@@ -408,6 +409,7 @@ struct Saved {
     latest: Option<Release>,
     dismissed: Option<String>,
     last_run_version: Option<String>,
+    github_star_clicked: bool,
 }
 
 pub struct AppUpdater {

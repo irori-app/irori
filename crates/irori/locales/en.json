@@ -209,6 +209,8 @@
   "shell.app_update.install": "Install",
   "shell.app_update.updated": "Irori updated to {version}",
   "shell.app_update.release_notes": "Release notes",
+  "shell.app_update.updated_star_prompt": "Enjoying Irori, give a star on GitHub",
+  "shell.app_update.star_github": "Star on GitHub",
   "shell.app_update.ready_title": "Irori {version} is ready to install",
   "shell.app_update.ready_message": "Restart Irori to finish installing the update.",
   "shell.app_update.restart": "Restart to update",

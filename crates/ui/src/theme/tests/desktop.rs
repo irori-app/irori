@@ -391,13 +391,31 @@ fn the_systems_text_size_scales_the_interface(cx: &mut TestAppContext) {
     setup(cx);
     let p = prefs(ThemePreference::Dark, "");
     cx.update(|cx| apply(&p, None, cx));
+    cx.read(|cx| {
+        assert_eq!(cx.theme().font_size, px(18.0));
+        assert_eq!(cx.theme().notification.width, notification_width(18.0));
+    });
     cx.update(|cx| set_text_scale(1.25, cx));
-    cx.read(|cx| assert_eq!(cx.theme().font_size, px(18.0 * 1.25)));
+    cx.read(|cx| {
+        assert_eq!(cx.theme().font_size, px(18.0 * 1.25));
+        assert_eq!(
+            cx.theme().notification.width,
+            notification_width(18.0 * 1.25)
+        );
+    });
+    cx.update(|cx| set_text_scale(1.5, cx));
+    cx.read(|cx| {
+        assert_eq!(cx.theme().font_size, px(18.0 * 1.5));
+        assert_eq!(cx.theme().notification.width, px(560.0));
+    });
     cx.update(|cx| set_zoom(Some(1.5), cx));
-    cx.read(|cx| assert_eq!(cx.theme().font_size, px(30.0)));
+    cx.read(|cx| assert_eq!(cx.theme().font_size, px(36.0)));
     cx.update(|cx| set_zoom(None, cx));
     cx.update(|cx| set_text_scale(1.0, cx));
-    cx.read(|cx| assert_eq!(cx.theme().font_size, px(18.0)));
+    cx.read(|cx| {
+        assert_eq!(cx.theme().font_size, px(18.0));
+        assert_eq!(cx.theme().notification.width, notification_width(18.0));
+    });
 }
 
 #[gpui_kit::test]

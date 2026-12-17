@@ -206,6 +206,8 @@
   "shell.app_update.install": "Installera",
   "shell.app_update.updated": "Irori har uppdaterats till version {version}",
   "shell.app_update.release_notes": "Versionsinformation",
+  "shell.app_update.updated_star_prompt": "Gillar du Irori? Ge en stjärna på GitHub",
+  "shell.app_update.star_github": "Stjärnmärk på GitHub",
   "shell.app_update.ready_title": "Irori {version} är redo att installeras",
   "shell.app_update.ready_message": "Starta om Irori för att slutföra installationen av uppdateringen.",
   "shell.app_update.restart": "Starta om för att uppdatera",

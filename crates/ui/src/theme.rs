@@ -33,7 +33,7 @@ use std::time::Duration;
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::component::{Theme, ThemeConfig, ThemeMode, ThemeRegistry};
-use gpui_kit::{App, Global, Hsla, Rgba, SharedString, Task, Window, WindowAppearance, px};
+use gpui_kit::{App, Global, Hsla, Pixels, Rgba, SharedString, Task, Window, WindowAppearance, px};
 use irori_core::ThemeHudColors;
 use irori_core::settings::{ThemePreference, UiPrefs};
 use tokio::runtime::Runtime;
@@ -378,6 +378,22 @@ fn scale(cx: &App) -> f32 {
     base * cx.try_global::<TextScale>().map_or(1.0, |s| s.0)
 }
 
+/// Target notification card width in rems (matching `gpui-component`'s 382 px
+/// default at 16 px = 23.875 rem) so toasts scale proportionally with font size
+/// and system text scaling instead of staying stuck at 382 px.
+const NOTIFICATION_WIDTH_REMS: f32 = 24.0;
+const MIN_NOTIFICATION_WIDTH: f32 = 382.0;
+const MAX_NOTIFICATION_WIDTH: f32 = 560.0;
+
+pub(crate) fn notification_width(font_size: f32) -> Pixels {
+    px((font_size * NOTIFICATION_WIDTH_REMS).clamp(MIN_NOTIFICATION_WIDTH, MAX_NOTIFICATION_WIDTH))
+}
+
+fn apply_font_size(theme: &mut Theme, size: f32) {
+    theme.font_size = px(size);
+    theme.notification.width = notification_width(size);
+}
+
 /// Resize the interface for the size the user picked times [`scale`].
 fn rescale(cx: &mut App) {
     let Some(base) = cx
@@ -387,7 +403,7 @@ fn rescale(cx: &mut App) {
         return;
     };
     let size = base * scale(cx);
-    Theme::update(cx, |theme| theme.font_size = px(size));
+    Theme::update(cx, |theme| apply_font_size(theme, size));
     cx.refresh_windows();
 }
 
@@ -1151,7 +1167,7 @@ pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
     cx.set_global(next);
     let zoomed = font_size * scale(cx);
     if only_size {
-        Theme::update(cx, |theme| theme.font_size = px(zoomed));
+        Theme::update(cx, |theme| apply_font_size(theme, zoomed));
         return;
     }
 
@@ -1162,7 +1178,7 @@ pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
         if let Some(d) = &dark {
             theme.apply_config(d);
         }
-        theme.font_size = px(zoomed);
+        apply_font_size(theme, zoomed);
         // The typeface is part of Irori's identity, whatever the colours,
         // unless the user picked another.
         theme.font_family = font_family;

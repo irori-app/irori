@@ -153,6 +153,17 @@ impl Backend {
         }
         github_releases::test_github_token_with(cleaned.as_deref()).await
     }
+
+    /// Whether the user has already clicked the GitHub star prompt on an update toast.
+    pub fn github_star_clicked(&self) -> bool {
+        self.app_update.github_star_clicked()
+    }
+
+    /// Persist that the user clicked the GitHub star button so future update
+    /// toasts stop showing the star prompt.
+    pub fn mark_github_star_clicked(&self) {
+        self.app_update.mark_github_star_clicked();
+    }
 }
 
 #[cfg(test)]
