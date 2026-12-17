@@ -4,20 +4,20 @@ seoTitle: 'Irori FAQ: questions about the game launcher'
 description: 'Answers about Irori: how it relates to Heroic, what it costs, privacy, which stores and systems it supports, Wine and Proton, emulators, Steam and translations.'
 summary: Heroic, privacy, stores, Wine, emulators, Steam and more.
 order: 8
-updated: 2026-12-12
+updated: 2026-12-16
 related: [getting-started, troubleshooting, installation]
 ---
 
 ## Is Irori a fork of Heroic?
 
 No. Irori is written from scratch in Rust and draws its interface with GPUI on your graphics card.
-It matches what Heroic Games Launcher can do, using Heroic as a reference for behaviour only, and
+It matches what Heroic Games Launcher can do, using Heroic as a reference for behavior only, and
 fixes Heroic’s quirks instead of copying them. Its store support is a Rust port of legendary, gogdl
 and nile, the tools Heroic runs.
 
 ## What does it cost?
 
-Nothing. Irori is free software under the GPL-3.0 licence. Its source is on
+Nothing. Irori is free software under the GPL-3.0 license. Its source is on
 [GitHub](https://github.com/irori-app/irori).
 
 ## Does Irori collect data about me?
@@ -34,16 +34,16 @@ a sign-in, and emulated and added games need no account at all.
 
 ## Which stores does it support?
 
-Epic Games, GOG, Amazon Games, ZOOM Platform and itch.io (enabled by default), installed and
-updated directly by Irori; Steam, read locally with optional owned library, Family games, macOS
+Epic Games, GOG, Amazon Games, ZOOM Platform, itch.io (enabled by default) and Game Jolt (opt-in), installed and
+updated directly by Irori; Steam, read locally with silent tray launch, collections import, optional owned library, Family games, macOS
 Windows Steam bottles and opt-in Aurelia Steam Workshop (with in-app QR sign-in); Battle.net, the EA app, Ubisoft Connect
 and Rockstar Games Launcher in their own Wine prefixes; Microsoft Store and PC Game Pass on Linux
 (and Xbox app detection on Windows); PlayStation Network as an opt-in read-only PS4/PS5 library
-source; self-hosted RomM servers as an opt-in ROM library source; plus over 1,700 open-source PC recompilations and 67 emulated platforms.
+source; self-hosted RomM servers as an opt-in ROM library source; plus over 2,200 open-source PC recompilations and 67 emulated platforms.
 
 ## Can I use more than one account per store?
 
-Yes, for Epic Games, GOG, Amazon Games, ZOOM Platform, itch.io and Steam (with automatic Steam
+Yes, for Epic Games, GOG, Amazon Games, ZOOM Platform, itch.io, Game Jolt and Steam (with automatic Steam
 account switching on Windows, macOS and Linux). Each installed game launches with the account it
 was installed with, and a global store priority list orders uninstalled grouped copies across
 stores.
@@ -67,7 +67,7 @@ launch options and overlay. Install, Verify files and Uninstall open Steam’s o
 
 ## Can I bring my Heroic or Lutris library?
 
-Yes. Irori imports Heroic’s accounts, installs, settings, favourites and categories in one click
+Yes. Irori imports Heroic’s accounts, installs, settings, favorites and categories in one click
 (with 15-minute auto-sync covering Epic, GOG, Amazon, ZOOM and sideloaded installs), and reads
 Lutris, Bottles, Faugus Launcher and Playnite (on Windows) read-only without changing them.
 

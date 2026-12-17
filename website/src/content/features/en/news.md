@@ -1,45 +1,46 @@
 ---
-title: Patch notes, gaming feeds and release calendars
-seoTitle: 'Built-in game news hub, RSS reader, inline YouTube player and release calendar'
-description: 'Read Steam patch notes, RSS gaming feeds in Reader Mode and a 37-day Releases calendar inside Stores > News with inline YouTube theater playback and no login.'
+title: Patch notes, Press feeds and weekly Releases
+seoTitle: 'Built-in game news hub, RSS Reader Mode, inline YouTube player and release calendar'
+description: 'Read Steam patch notes with read/unread tracking, Press RSS feeds in Reader Mode and a week-by-week Releases calendar inside Stores > News without a Steam login.'
 tag: News
-summary: Patch notes for your games, pure-Rust RSS Reader Mode, 37-day Releases calendar and inline YouTube playback with no login.
+summary: Patch notes with read/unread tracking, Press feeds in pure-Rust Reader Mode, week-by-week Releases and inline YouTube playback.
 icon: newspaper
 screen: news
+flow: deals-news
 order: 10
-updated: 2026-12-03
+updated: 2026-12-16
 related: [deals, stores, library]
 highlights:
   - title: No Steam login required
-    body: Read official Steam patch notes and developer announcements for your library without signing in or supplying an API key.
+    body: Read official patch notes and developer announcements for your library without signing in or supplying an API key.
+  - title: Updates with read and unread tracking
+    body: Follow installed games or your full library, filter to patch notes only, mark items read and mute noisy titles with Undo.
+  - title: Press feeds in pure-Rust Reader Mode
+    body: Read preset gaming outlets or custom RSS/Atom feeds with stripped site chrome, library highlights and full-article fetching.
+  - title: Week-by-week Releases calendar
+    body: Track upcoming PC launches and Early Access 1.0 graduations grouped by week with instant ownership checks.
   - title: Inline theater video and lightbox
     body: Play embedded YouTube and MP4 clips inside the post or in a dimmed theater view, and expand inline images in a lightbox.
-  - title: Pure-Rust RSS Reader Mode
-    body: Follow preset gaming outlets or custom RSS/Atom feeds with stripped site chrome, full-article fetching and pinned nav.
-  - title: Fast 37-day Releases calendar
-    body: Track upcoming PC launches and Early Access 1.0 graduations with collapsible empty days and instant ownership checks.
-  - title: Direct links and one-click yt-dlp
-    body: Unwraps Steam linkfilter URLs to real destinations and installs yt-dlp beside system ffmpeg when you play your first clip.
   - title: Launch right from the post
-    body: Start or update installed games straight from their patch notes, mute noisy titles or hide promotional posts.
+    body: Start or update installed games straight from their patch notes and unwrap Steam linkfilter redirects automatically.
 ---
 
-## Patch notes for what you actually play
+## Updates for what you actually play
 
-Open **Stores › News** to read official Steam patch notes and developer posts for the games in your library, organized under clean capsule tabs (**My games**, **Gaming news** and **Releases**) with pill filters and comfortable wide-monitor reading widths. Filter to installed games, your whole library or patch notes only, and hide promotional posts when you only want changelogs. No Steam login or API key is required.
+Open **Stores › News** to read official patch notes and developer posts for the games in your library, organized under three clean tabs (**Updates**, **Press** and **Releases**) with comfortable wide-monitor reading widths. Filter **Updates** to installed games, your full library or patch notes only, track read and unread posts cleanly, and hide promotional posts when you only want changelogs. No Steam login or API key is required.
 
 Every post includes a direct launch or update action for installed games and a Mute toggle (with Undo) for titles you want to skip. Clicking external links unwraps `steamcommunity.com/linkfilter` redirects straight to the real URL with concise destination tooltips.
 
 ## Inline media, lightbox and theater view
 
-Developer posts often carry screenshots, GIFs and YouTube devlogs. Irori formats BBCode rich text cleanly, arranges paired screenshots into two-column galleries, opens plain inline images and banners in a full-size in-app lightbox, and plays MP4, WebM and YouTube videos right inside the reading pane.
+Developer posts often carry screenshots, GIFs and YouTube devlogs. Irori formats rich text cleanly, arranges paired screenshots into two-column galleries, opens plain inline images and banners in a full-size in-app lightbox, and plays MP4, WebM and YouTube videos right inside the reading pane.
 
 Expand any playing clip into a centered theater view over a dimmed backdrop. The first time you play an embedded YouTube video, Irori offers a one-click `yt-dlp` install into its tools directory paired with your system `ffmpeg`.
 
-## Pure-Rust RSS Reader Mode
+## Press feeds in pure-Rust Reader Mode
 
-The **Gaming news** tab is a native Rust RSS and Atom reader bundled with five English gaming feed presets plus support for custom feed URLs and local disk caching. Open any story in Reader Mode to strip site chrome, read the full article (even from feeds with long teasers) and navigate from a pinned top bar.
+The **Press** tab is a native Rust RSS and Atom reader bundled with English gaming feed presets plus support for custom feed URLs and local disk caching. Stories mentioning games you already own stand out immediately, and opening any article in Reader Mode strips site chrome so you can read the full piece cleanly.
 
-## Upcoming releases and 1.0 graduations
+## Week-by-week Releases calendar
 
-Switch to **Releases** for a searchable 37-day calendar of upcoming PC game launches with off-thread ownership lookups, cached calendar rendering and collapsible empty days. Titles leaving Early Access carry a **1.0** badge so you can spot finished games at a glance.
+Switch to **Releases** for a searchable week-by-week calendar of upcoming PC game launches with background ownership lookups and fast virtualized scrolling. Titles leaving Early Access carry a **1.0** badge so you can spot finished games at a glance.

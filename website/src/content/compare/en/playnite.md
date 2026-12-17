@@ -5,7 +5,7 @@ description: 'Irori and Playnite compared: Playnite organizes store clients on W
 rival: Playnite
 summary: Playnite organizes store clients on Windows; Irori installs, mods and plays games itself across every OS.
 order: 2
-updated: 2026-12-12
+updated: 2026-12-16
 related: [heroic, launchbox, openboxgl]
 rows:
   - feature: Systems
@@ -15,7 +15,7 @@ rows:
     irori: Rust and GPUI
     rival: C# and WPF
   - feature: Store libraries
-    irori: Built in for Epic Games, GOG, Amazon, ZOOM, itch.io, Steam, PlayStation Network (read-only), Microsoft Store and Xbox app
+    irori: Built in for Epic Games, GOG, Amazon, ZOOM, itch.io, Game Jolt, Steam, PlayStation Network (read-only), Microsoft Store and Xbox app
     rival: Through extensions, for many stores
   - feature: Installs and updates games itself
     irori: Epic Games, GOG, Amazon Games, ZOOM, itch.io, and on Linux Microsoft Store and PC Game Pass
@@ -39,24 +39,24 @@ rows:
     irori: Split Studio live preview, presets, frame pacing and one-click install (Linux)
     rival: No (Windows only)
   - feature: OptiScaler, ReShade, Frame Gen and Hex Patcher
-    irori: Bento UI with upscaler swap, LSFG-VK/MAKO/AFMF/Smooth Motion, surgical ReShade.ini, 1-click RenoDX and Hex Patcher
+    irori: Dedicated OptiScaler and Frame gen tabs (LSFG-VK/MAKO/AFMF/Smooth Motion), ReShade, 1-click RenoDX and Hex Patcher
     rival: No
   - feature: PC Recompilations (Recomp)
-    irori: 1,700+ RecompLauncher ports with SHA-256 GitHub installs
+    irori: 2,200+ RecompLauncher ports with SHA-256 GitHub installs
     rival: No
   - feature: Deals, News and RSS reader
-    irori: Built in (Free to claim, 14 stores, GG.deals, patch notes, RSS and inline YouTube)
+    irori: Built in (IsThereAnyDeal official stores, Free to claim, Wishlist, Bundles, patch notes, RSS and inline YouTube)
     rival: Through community extensions
   - feature: Direct HTTPS and BitTorrent downloads
-    irori: HTTP/HTTPS, .torrent and magnet (zero seeding) with auto-extract
+    irori: HTTP/HTTPS, .torrent, magnet (zero seeding) and optional Cloud Debrid with auto-extract
     rival: No
   - feature: Controller interface
-    irori: Big Picture console shell + Perf Studio, standalone Wayland session, Controller Hub and 60 Hz tester
+    irori: Big Picture console shell + Perf Studio + Guide button launch, standalone Wayland session, Controller Studio and 60 Hz tester
     rival: Fullscreen mode
   - feature: Themes and add-ons
     irori: Bundled themes, Big Picture themes you can customize and share
     rival: Community themes and extensions
-  - feature: Licence
+  - feature: License
     irori: GPL-3.0
     rival: MIT
 ---

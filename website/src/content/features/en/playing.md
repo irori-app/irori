@@ -1,24 +1,24 @@
 ---
 title: One click to play, zero-guesswork setup
 seoTitle: 'Game pages, Prepare for first launch, Run Installer and per-game tuning'
-description: 'Revamped Bento game settings, 1-click Hex Patcher, Prepare for first launch, offline Run Installer, unified Diagnostics, replay clips and Linux/Windows sandboxing.'
+description: 'Per-game settings with dedicated OptiScaler and Frame gen tabs, Hex Patcher, Prepare for first launch, Windows UAC fallback, offline Run Installer and sandboxing.'
 tag: Play
-summary: Fluid game pages, revamped Bento game settings, Hex Patcher, Prepare for first launch and cross-OS sandboxing.
+summary: Soft-blurred game pages with horizontal tabs, dedicated OptiScaler and Frame gen tabs, Hex Patcher, Prepare for first launch and cross-OS sandboxing.
 icon: gamepad
 screen: game
 flow: game-settings
 order: 3
-updated: 2026-12-12
+updated: 2026-12-16
 related: [mods, tools, wine]
 highlights:
-  - title: Revamped Bento game settings
-    body: Grouped Run, Graphics & overlay, Extras and System sidebar with a responsive 1/2/3-column Bento layout and soft ambient blur.
-  - title: 1-click Hex Patcher
-    body: Apply custom binary hex patches to game executables with automatic backup and one-click restore right inside Game Settings.
+  - title: Horizontal game page tabs and achievements
+    body: Switch Overview, Achievements, News, Mods and Requirements at the top of any game page with soft backdrop blur and latest unlocked achievement highlight.
+  - title: Dedicated OptiScaler and Frame gen tabs
+    body: Configure OptiScaler upscaling without overwriting manual OptiScaler.ini edits, alongside MAKO, LSFG-VK, AFMF and Smooth Motion in their own tab.
   - title: Prepare for first launch
     body: Prefetch runtimes while online, set up prefixes with Winetricks profiles and detect bundled VC++, DirectX or PhysX redistributables.
-  - title: Offline Run Installer
-    body: Unpack native Linux archives directly or install Windows .exe/.msi setups with automatic executable detection when setup ends.
+  - title: Offline Run Installer and Windows UAC fallback
+    body: Unpack native Linux archives or run Windows installers with auto exe detection, automatic Windows UAC elevation fallback and GOG Galaxy handoff.
   - title: Unified Diagnostics and Logs
     body: Clear launch status verdict, single recommended fix button with 1-click Undo, streamlined All | Problems logs and automatic home-path redaction.
   - title: Linux and Windows sandboxing
@@ -29,7 +29,7 @@ highlights:
 
 Start any game from its library card, its game page, Global Search (<kbd>Ctrl</kbd> <kbd>K</kbd>), Quick Launcher (<kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>K</kbd>), the system tray, desktop or Steam shortcuts, or `irori://launch/<runner>/<app>` and `heroic://` links (with confirmation before launching from a browser).
 
-Before launch, Irori checks readiness, syncs cloud saves when enabled, prepares Wine or Proton and runs any pre-launch script or companion program. Your computer stays awake while you play, and when a game opens through a small bootstrap launcher that exits right away, Irori follows the game process so playtime and **Stop** stay accurate.
+Before launch, Irori checks readiness, syncs cloud saves when enabled, prepares Wine or Proton and runs any pre-launch script or companion program. On Windows, Irori runs games natively with automatic UAC elevation fallback when a game requires administrator rights, supports GOG Galaxy handoff, and automatically detects when a portable Windows folder moves. Your computer stays awake while you play, and when a game opens through a small bootstrap launcher that exits right away, Irori follows the game process so playtime and **Stop** stay accurate.
 
 ## Prepare for first launch
 
@@ -45,11 +45,11 @@ Already have an offline setup file on disk? Click **Run Installer** right beside
 
 Native Linux archives and bundles unpack directly on Linux without creating a Wine prefix. For Windows setups (including Inno Setup repacks and skinned itch.io installers with automatic `mfc42` retry and `innoextract` fallback), Irori runs setup inside the game’s Wine prefix on Linux or macOS (or natively with UAC support on Windows), scans the prefix when setup exits, skips uninstallers and crash handlers, picks the main game binary (or opens a quick picker if several plausible binaries exist) and shows the real error with **Open log** if setup fails.
 
-## A fluid page for every game
+## A clear page for every game
 
-Each game opens to a unified two-column layout that adapts cleanly from compact laptops to ultrawide monitors. At the top sit the hero banner, ProtonDB and Steam Deck badges, a single-row action bar with an account switcher on shared multi-account titles, a unified **`Play ▾` / `Install… ▾`** split menu (grouping `Play with >`, `Manage install >`, **Wine**, **Shortcuts**, **Copies**, **GOGDB** for GOG titles and **Troubleshoot**), and a 4-card summary strip combining playtime, achievements, a segmented **HowLongToBeat** bar and your star rating.
+Each game opens to a clean layout over a soft-blurred hero backdrop (or an optional solid surface). At the top sit the cover art, title logo, **Play** split menu, play status selector, favorite toggle and horizontal top tabs (**Overview**, **Achievements**, **News**, **Mods** and **Requirements**) that you can cycle with controller shoulder buttons.
 
-Below, an inline Cinema trailer and screenshot rail pairs with specular inspector cards, overhauled single-row **Related games**, parallelized ProtonDB and Steam Deck compatibility lookups (hiding the Compatibility tab automatically when no extra details exist) and capsule info tabs (**About**, **Achievements**, **Compatibility**, **Requirements**, **News** and **Mods**) that you can cycle with controller shoulder buttons.
+Below, summary cards highlight playtime, your latest unlocked achievement, a **HowLongToBeat** bar, ProtonDB and Steam Deck badges, an inline trailer and screenshot strip, **Installation & setup** quick-override chips and **Related games**.
 
 ## Unified Diagnostics and streamlined Logs
 
@@ -59,9 +59,9 @@ When a game crashes or fails to open, per-game logs and launch troubleshooting n
 - Anticheat blocks explain whether the title refuses Wine or needs the EAC or BattlEye runtime on Linux, and low `vm.max_map_count` values show the exact commands to copy without Irori ever invoking `sudo`.
 - The **Logs** hub is streamlined to Search, `[All | Problems]`, Share and a native `⋯` menu, with inline row expansion (`±2` context lines and copy snippet), automatic bottom-pinning (`↓ N new` pill), friendly module labels, automatic filtering of Wine `fixme:` noise and known harmless entries (missing store art or Epic metadata 404s no longer trigger false error badges), automatic home-path redaction in issue bundles, and OS-native TLS verification (`rustls-platform-verifier`) so log uploads to `dpaste.com` work reliably.
 
-## Revamped per-game Bento settings and Hex Patcher
+## Per-game settings, OptiScaler, Frame gen and Hex Patcher
 
-Per-game settings collapse the outer navigation sidebar to give your tuning controls full width, organized into **Run**, **Graphics & overlay**, **Extras** and **System** groups inside a responsive Bento layout over a soft ambient backdrop. Every field inherits global defaults until changed, the **Changed** tab tracks every override for 1-click reset, and a 1-click executable picker menu opens straight inside the game folder.
+Per-game settings collapse the outer navigation sidebar to give your tuning controls full width, with **OptiScaler** and **Frame gen** separated into their own focused tabs so upscaling and frame generation never crowd each other. Manual edits you make to `OptiScaler.ini` are preserved across updates. Every field inherits global defaults until changed, the **Changed** view tracks every override for 1-click reset, and a 1-click executable picker menu opens straight inside the game folder.
 
 - Toggle **gamescope** (including **Gamescope HDR**), **GameMode**, **NTSync**, **MangoHud**, **vkBasalt** (including `XDG_DATA_DIRS` implicit layers), **Mesa AMD Anti-Lag**, per-game **Threaded OpenGL**, **Newest XeSS**, **SDL controller support** and **DXVK / VKD3D-Proton** versions without memorizing environment variables.
 - Pick your Linux GPU (`DRI_PRIME`, `MESA_VK_DEVICE_SELECT`), choose from a unified **Frame Generation** selector with full-color project logos (**LSFG-VK**, **MAKO Renderer** with adaptive Target FPS and spatial scaling, **AFMF (`afmf-linux`)** on AMD GPUs and **Smooth Motion** on NVIDIA GPUs, with 1-click LSFG-VK/AFMF installation), or set Windows’ native per-app GPU preference (`UserGpuPreferences`).

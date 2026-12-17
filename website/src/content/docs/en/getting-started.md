@@ -19,8 +19,8 @@ On its first start Irori detects installed launchers cleanly across Heroic Games
 Bottles, Faugus Launcher and Playnite (on Windows), showing only launchers actually found on your
 computer:
 
-- Heroic: store logins, installed games, per-game settings, favourites and categories (plus optional 15-minute auto-sync for new Epic, GOG, Amazon, ZOOM and sideloaded installs).
-- Lutris, Bottles, Faugus Launcher and Playnite: games, favourites, categories and playtime read-only.
+- Heroic: store logins, installed games, per-game settings, favorites and categories (plus optional 15-minute auto-sync for new Epic, GOG, Amazon, ZOOM and sideloaded installs).
+- Lutris, Bottles, Faugus Launcher and Playnite: games, favorites, categories and playtime read-only.
 
 No existing launcher is modified. The same imports run from a terminal with `irori import-heroic`,
 `irori import-lutris`, `irori import-bottles`, `irori import-faugus` and `irori import-playnite`.

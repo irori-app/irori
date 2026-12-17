@@ -1,19 +1,20 @@
 ---
 title: Native PC ports and static recompilations
 seoTitle: 'PC Recompilations and open-source ports via RecompLauncher in Irori'
-description: 'Browse over 1,700 open-source PC ports, decompilations and static recompilations in Stores > Recomp with SHA-256 GitHub installs and multi-disk ROM discovery.'
+description: 'Browse over 2,200 open-source PC ports, decompilations and static recompilations in Stores > Recomp with Ready in your library discovery and SHA-256 GitHub installs.'
 tag: Recomp
-summary: Over 1,700 open-source ports, decompilations and static recompilations from GitHub with verified installs and BYOD linking.
+summary: Over 2,200 open-source ports, decompilations and static recompilations from GitHub with Ready in your library discovery and verified installs.
 icon: cpu
 screen: recomp
+flow: emulators-recomp
 order: 8
-updated: 2026-12-03
+updated: 2026-12-16
 related: [emulators, stores, playing]
 highlights:
-  - title: 1,700+ RecompLauncher ports
-    body: Filter native ports, decompilations and static recompilations with All, Consoles and PC scopes plus quick console chips.
-  - title: Direct GitHub installs
-    body: Fetches releases straight from each project’s GitHub repository over web routes first, verified with SHA-256 digests.
+  - title: 2,200+ RecompLauncher ports
+    body: Filter native ports, decompilations and static recompilations across All, Consoles and PC scopes with Popular picks and favorites.
+  - title: Ready in your library discovery
+    body: Automatically highlights ports that match ROMs, ISOs or PC game folders you already own, ready to link in one click.
   - title: Multi-disk ROM discovery
     body: Automatically spots compatible dumps across internal drives, SD cards and mounted volumes with a one-click link banner.
   - title: Automatic Proton and Wine
@@ -26,9 +27,9 @@ highlights:
 
 ## A storefront for open-source PC ports
 
-Under **Stores › Recomp**, Irori embeds the open [RecompLauncher](https://recomplauncher.com) catalog directly inside the launcher. Switch cleanly across **All**, **Consoles** and **PC** scopes, tap quick console chips or open the searchable full platform picker, and toggle **Linux only** when you want native Linux ports first.
+Under **Stores › Recomp**, Irori embeds the open [RecompLauncher](https://recomplauncher.com) catalog of over 2,200 projects directly inside the launcher. Switch cleanly across **All**, **Consoles** and **PC** scopes, browse **Popular** picks or your saved favorites, filter by platform, and toggle **Linux only** when you want native Linux ports first.
 
-**Popular & Featured** hides ports you already installed so you see fresh picks, and when several projects target the same game, Irori groups their versions onto one card so you can compare repositories, release notes and platform builds before installing.
+A dedicated **Ready in your library** shelf highlights native ports and source engines that match games or ROMs already detected on your machine so you can upgrade classics without hunting through lists. When several projects target the same game, Irori groups their versions onto one card so you can compare repositories, release notes and platform builds before installing.
 
 ## Verified releases straight from GitHub
 

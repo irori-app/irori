@@ -4,7 +4,7 @@ seoTitle: 'Irori command line and irori:// links'
 description: 'Start games and open pages with irori:// links, and use Irori from a terminal: list, install, uninstall, refresh, import from Heroic or Lutris, and launch options.'
 summary: Links that open pages and games, and commands that work without a window.
 order: 4
-updated: 2026-12-12
+updated: 2026-12-16
 related: [shortcuts, environment-variables, files-and-folders]
 ---
 
@@ -12,7 +12,7 @@ related: [shortcuts, environment-variables, files-and-folders]
 
 Commands and links name a game as `<runner>/<app>`: the store’s id and the game’s id in that
 store. Store ids are `legendary` (Epic Games, `epic` works too), `gog`, `nile` (Amazon Games,
-`amazon` works too), `zoom`, `itch`, `steam`, `xbox`, `psn`, `recomp`, `sideload` (games you
+`amazon` works too), `zoom`, `itch`, `gamejolt`, `steam`, `xbox`, `psn`, `recomp`, `sideload` (games you
 added), `emulation` and `launchers`. `irori list` waits for every store to finish loading before
 printing your library with each game’s store and id.
 
@@ -27,6 +27,7 @@ irori import-lutris                              import Lutris games, categories
 irori import-bottles                             import the programs of every Bottles bottle (read-only)
 irori import-faugus                              import Faugus Launcher's games (read-only)
 irori import-playnite                            import Playnite's games, art and playtime (Windows, read-only)
+irori import-steam-collections                   import Steam Favorites and collections into Irori
 irori refresh                                    refresh every library
 irori list [--installed]
 irori list --json [--include-clients]            installed games as JSON, for other tools

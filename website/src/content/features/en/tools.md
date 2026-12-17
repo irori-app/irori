@@ -3,20 +3,20 @@ title: MangoHud, OptiScaler, Frame Gen, ReShade, Hex Patcher and saves
 seoTitle: 'Built-in MangoHud, OptiScaler, LSFG-VK/MAKO/AFMF, ReShade, RenoDX and Hex Patcher'
 description: 'Tune MangoHud live, configure OptiScaler and LSFG-VK/MAKO/AFMF/Smooth Motion frame gen, surgical ReShade.ini, 1-click RenoDX HDR, Hex Patcher and Ludusavi.'
 tag: Built-in tools
-summary: Split Studio MangoHud, Bento OptiScaler, LSFG-VK/MAKO/AFMF/Smooth Motion, ReShade, RenoDX HDR, Hex Patcher and Ludusavi.
+summary: Split Studio MangoHud, dedicated OptiScaler and Frame gen tabs (LSFG-VK/MAKO/AFMF/Smooth Motion), ReShade, RenoDX HDR, Hex Patcher and Ludusavi.
 icon: sliders
 screen: mangohud
 flow: game-settings
 order: 6
-updated: 2026-12-12
+updated: 2026-12-16
 related: [playing, mods, wine]
 highlights:
   - title: FPS overlay and MangoHud config mode
     body: Live-preview MangoHud studio across Metrics, Layout and Appearance, plus a MangoHud config global mode that respects your own MangoHud.conf.
-  - title: Unified Frame Generation
+  - title: Dedicated Frame Generation tab
     body: Pick LSFG-VK, MAKO Renderer, AFMF (afmf-linux on AMD) or Smooth Motion (NVIDIA) with project logos and 1-click Linux install.
-  - title: Bento OptiScaler UI
-    body: Swap DX12 and DX11/Vulkan upscalers, enable FSR 4 upgrades, toggle frame generation, FakeNVAPI and OptiPatcher per game.
+  - title: Dedicated OptiScaler tab
+    body: Swap DX12 and DX11/Vulkan upscalers, enable FSR 4 upgrades, toggle FakeNVAPI and OptiPatcher per game while keeping custom OptiScaler.ini edits intact.
   - title: Surgical ReShade and 1-click RenoDX
     body: Tune ReShade.ini hotkeys, presets and FPS clock visually, or install RenoDX HDR with automatic UE/Unity add-on detection.
   - title: Custom Hex Patcher
@@ -49,9 +49,9 @@ Inside **Game Settings › Graphics & overlay**, pick your Linux frame interpola
 - **NVIDIA Smooth Motion** shown automatically on NVIDIA GPUs.
 - **vkBasalt** post-processing (including `XDG_DATA_DIRS` implicit Vulkan layer detection for NixOS and custom installs), **Gamescope HDR**, **Mesa AMD Anti-Lag**, per-game **Threaded OpenGL** and **Newest XeSS** alongside proxy DLL management.
 
-## Bento OptiScaler per-game setup
+## Dedicated OptiScaler per-game setup
 
-Open any Windows game’s **Performance › OptiScaler** sub-tab (or jump straight there with <kbd>Ctrl</kbd> <kbd>K</kbd>) to configure upscaling and frame generation inside three structured bento cards:
+Open any Windows game’s **OptiScaler** tab (separated cleanly from **Frame gen**, or jump straight there with <kbd>Ctrl</kbd> <kbd>K</kbd>) to configure upscaling and frame generation while preserving any manual edits you made in `OptiScaler.ini`:
 
 - The **Main** card picks **Stable** or **Nightly** releases, chooses your proxy DLL (`dxgi.dll` or an alternate file when ReShade already uses it, with a confirmation prompt before overwriting an existing proxy), toggles **Mesa (Auto)** with **FakeNVAPI** on AMD and Intel GPUs, turns on **OptiPatcher** (with a direct supported games link), detects Unity render APIs via `UnityPlayer.dll` and customizes the overlay key.
 - The **Upscaler** card swaps DX12 and DX11/Vulkan backends independently across **DLSS**, **FSR 2.1 / 2.2 / 3.1** and **XeSS**, toggles **Spoof DLSS (DXGI)** and enables **FSR 4 upgrade (Proton)** on RDNA 4 hardware.

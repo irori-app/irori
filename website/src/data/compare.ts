@@ -37,7 +37,7 @@ export const ROWS: Row[] = [
       heroic: { v: 'yes' },
       playnite: { v: 'no' },
       lutris: { v: 'yes' },
-      launchbox: { v: 'partial', note: 'Native Linux beta planned Jan 2027, 1.0 Q2 2027 (separate licence)' },
+      launchbox: { v: 'partial', note: 'Native Linux beta planned Jan 2027, 1.0 Q2 2027 (separate license)' },
       openboxgl: { v: 'yes', note: 'AppImage and Flatpak, x86_64 and arm64' },
     },
   },
@@ -115,7 +115,7 @@ export const ROWS: Row[] = [
     feature: 'Built-in PC Mod Store',
     home: true,
     cells: {
-      irori: { v: 'yes', note: 'Thunderstore, GameBanana, Nexus Mods and Steam Workshop, FOMOD, profiles and visual config editor' },
+      irori: { v: 'yes', note: 'Thunderstore, GameBanana, Nexus Mods and Steam Workshop, FOMOD, drag-and-drop load order, profiles and visual config editor' },
       heroic: { v: 'no', note: 'External mod managers' },
       playnite: { v: 'no', note: 'External mod managers; link-only community extensions' },
       lutris: { v: 'no', note: 'External mod managers in Wine' },
@@ -150,7 +150,7 @@ export const ROWS: Row[] = [
     feature: 'Emulators',
     home: true,
     cells: {
-      irori: { v: 'yes', note: '67 platforms (Xbox 360, Switch 2, Saturn, Amiga, C64, eXo), 34 emulators, RomM, CHD v5/RVZ and BIOS folders' },
+      irori: { v: 'yes', note: '67 platforms (Xbox 360, Switch 2, Saturn, Amiga, C64, eXo), 34 emulators with 1-click updates and rollback, RomM, CHD v5/RVZ and BIOS folders' },
       heroic: { v: 'no' },
       playnite: { v: 'yes' },
       lutris: { v: 'yes', note: 'As runners' },
@@ -174,7 +174,7 @@ export const ROWS: Row[] = [
     feature: 'OptiScaler, ReShade and RenoDX HDR',
     home: true,
     cells: {
-      irori: { v: 'yes', note: 'Bento UI with upscaler swap, LSFG-VK/MAKO/AFMF/Smooth Motion, surgical ReShade.ini, Hex Patcher and 1-click RenoDX' },
+      irori: { v: 'yes', note: 'Dedicated OptiScaler and Frame gen tabs (LSFG-VK/MAKO/AFMF/Smooth Motion), ReShade, Hex Patcher and 1-click RenoDX' },
       heroic: { v: 'no' },
       playnite: { v: 'no' },
       lutris: { v: 'no' },
@@ -186,7 +186,7 @@ export const ROWS: Row[] = [
     feature: 'PC Recompilations (Recomp)',
     home: true,
     cells: {
-      irori: { v: 'yes', note: '1,700+ RecompLauncher ports with SHA-256 GitHub installs and BYOD' },
+      irori: { v: 'yes', note: '2,200+ RecompLauncher ports with SHA-256 GitHub installs, Ready in your library and BYOD' },
       heroic: { v: 'no' },
       playnite: { v: 'no' },
       lutris: { v: 'partial', note: 'Selected community scripts' },
@@ -198,7 +198,7 @@ export const ROWS: Row[] = [
     feature: 'Deals and Free to claim',
     home: true,
     cells: {
-      irori: { v: 'yes', note: 'Official Free to claim shelf, 14 stores, historical lows, GG.deals and ProtonDB' },
+      irori: { v: 'yes', note: 'Official IsThereAnyDeal stores across 12 regions, Free to claim, Wishlist, Bundles, price history charts and ProtonDB' },
       heroic: { v: 'yes', note: 'Built-in discounts page' },
       playnite: { v: 'partial', note: 'Through community extensions' },
       lutris: { v: 'no' },
@@ -222,7 +222,7 @@ export const ROWS: Row[] = [
     feature: 'Direct HTTPS and BitTorrent downloads',
     home: true,
     cells: {
-      irori: { v: 'yes', note: 'HTTP/HTTPS, .torrent and magnet (zero seeding) with auto-extract' },
+      irori: { v: 'yes', note: 'HTTP/HTTPS, .torrent, magnet (zero seeding) and optional Cloud Debrid (Real-Debrid, TorBox, AllDebrid) with auto-extract' },
       heroic: { v: 'no' },
       playnite: { v: 'no' },
       lutris: { v: 'no' },
@@ -233,7 +233,7 @@ export const ROWS: Row[] = [
   {
     feature: 'Controller interface',
     cells: {
-      irori: { v: 'yes', note: 'Big Picture console shell + Perf Studio, standalone Wayland session, Controller Hub and 60 Hz tester' },
+      irori: { v: 'yes', note: 'Big Picture console shell + Perf Studio + Guide button launch, standalone Wayland session, Controller Studio and 60 Hz tester' },
       heroic: { v: 'partial', note: 'Controller navigation' },
       playnite: { v: 'yes', note: 'Fullscreen mode' },
       lutris: { v: 'no' },
@@ -242,14 +242,14 @@ export const ROWS: Row[] = [
     },
   },
   {
-    feature: 'Licence',
+    feature: 'License',
     home: true,
     cells: {
       irori: { v: 'info', note: 'GPL-3.0' },
       heroic: { v: 'info', note: 'GPL-3.0' },
       playnite: { v: 'info', note: 'MIT' },
       lutris: { v: 'info', note: 'GPL-3.0' },
-      launchbox: { v: 'info', note: 'Proprietary (free Windows tier; paid Premium and separate Linux licence)' },
+      launchbox: { v: 'info', note: 'Proprietary (free Windows tier; paid Premium and separate Linux license)' },
       openboxgl: { v: 'info', note: 'AGPL-3.0' },
     },
   },

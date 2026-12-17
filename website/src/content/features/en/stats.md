@@ -6,8 +6,9 @@ tag: Activity
 summary: Every session timed locally, merged with store totals and displayed across an interactive Activity heatmap, Backlog, Album, Journal and Year in review.
 icon: chart
 screen: stats
+flow: activity
 order: 14
-updated: 2026-12-12
+updated: 2026-12-16
 related: [library, playing, performance]
 highlights:
   - title: Sessions timed by Irori
@@ -48,7 +49,7 @@ Select any year you played to walk through full-window stories layered over your
 
 ## Achievements everywhere
 
-Irori aggregates achievements and trophies from GOG, Epic Games, Steam, Xbox, PlayStation Network and RetroAchievements for emulated ROMs. Steam games with Achievement Sets display per-set progress and clearly mark unowned DLC sets instead of mixing them with missing base achievements.
+Irori aggregates achievements and trophies from GOG, Epic Games, Steam, Xbox, PlayStation Network, **RPCS3** (PS3), **shadPS4** (PS4) and **RetroAchievements** for emulated ROMs. Steam games with Achievement Sets display per-set progress and clearly mark unowned DLC sets instead of mixing them with missing base achievements.
 
 For DRM-free or offline copies that keep local achievement files next to the game, turning on **Read achievements from game files** reads Goldberg, `gbe_fork`, CODEX and RUNE records read-only, names them from Steam’s public list and reports newly earned achievements after a session.
 

@@ -5,7 +5,7 @@ description: 'Irori and OpenBoxGL compared: OpenBoxGL scales local libraries to 
 rival: OpenBoxGL
 summary: Both use Rust and stay local-first; OpenBoxGL focuses on retro catalogs and plugins over a webview, while Irori ships native GPU UI, store downloads and mods.
 order: 5
-updated: 2026-12-12
+updated: 2026-12-16
 related: [launchbox, heroic, lutris]
 rows:
   - feature: Systems
@@ -39,27 +39,27 @@ rows:
     irori: Split Studio live preview, presets, frame pacing and one-click Linux install
     rival: Toggle on/off on Linux (MANGOHUD=1); uses external config
   - feature: OptiScaler, ReShade, Frame Gen and Hex Patcher
-    irori: Bento UI with upscaler swap, LSFG-VK/MAKO/AFMF/Smooth Motion, surgical ReShade.ini, 1-click RenoDX and Hex Patcher
+    irori: Dedicated OptiScaler and Frame gen tabs (LSFG-VK/MAKO/AFMF/Smooth Motion), ReShade, 1-click RenoDX and Hex Patcher
     rival: No
   - feature: PC Recompilations (Recomp)
-    irori: 1,700+ RecompLauncher ports with SHA-256 GitHub installs
+    irori: 2,200+ RecompLauncher ports with SHA-256 GitHub installs
     rival: No
   - feature: Deals and Free to claim
-    irori: Official Free to claim shelf, 14 stores, historical lows, GG.deals and ProtonDB
+    irori: Official IsThereAnyDeal stores across 12 regions, Free to claim, Wishlist, Bundles, price history and ProtonDB
     rival: Opt-in Deal Radar watchlist for Steam prices only
   - feature: Built-in News and RSS reader
-    irori: Patch notes, pure-Rust RSS Reader Mode, Releases calendar and inline YouTube
+    irori: Patch notes, pure-Rust RSS Reader Mode, weekly Releases calendar and inline YouTube
     rival: No
   - feature: Direct HTTPS and BitTorrent downloads
-    irori: HTTP/HTTPS, .torrent and magnet (zero seeding) with auto-extract
+    irori: HTTP/HTTPS, .torrent, magnet (zero seeding) and optional Cloud Debrid with auto-extract
     rival: No
   - feature: Controller interface
-    irori: Big Picture console shell + Perf Studio, standalone Wayland session, Controller Hub and 60 Hz tester
+    irori: Big Picture console shell + Perf Studio + Guide button launch, standalone Wayland session, Controller Studio and 60 Hz tester
     rival: Big Box mode (Stage, Hybrid, CoverFlow, Game Night) and Steam Game Mode
   - feature: Extensibility and API
     irori: Bundled and custom Big Picture themes, CLI and irori:// links
     rival: 417-route local REST API, Plugin API v2, custom CSS themes and LaunchBox XML import
-  - feature: Licence
+  - feature: License
     irori: GPL-3.0
     rival: AGPL-3.0
 ---
@@ -75,7 +75,7 @@ Both Irori and OpenBoxGL are free, open-source, cross-platform Rust projects wit
 - Irori draws its entire interface natively on your GPU with GPUI in Rust with no embedded webview in the main window (WebKitGTK is kept strictly in a separate Linux sign-in helper). OpenBoxGL renders a web UI inside WebKitGTK, WebView2 or WKWebView over a local HTTP server.
 - Irori downloads, updates and repairs Epic Games, GOG, Amazon Games, ZOOM Platform and itch.io games directly in Rust and syncs Epic and GOG cloud saves. OpenBoxGL acts as a unified catalog over launchers you already have installed (such as Heroic, Lutris and Steam) rather than replacing store download protocols.
 - Irori ships a full Wine and Proton runtime manager across nine Linux families plus macOS Game Porting Toolkit and CrossOver, along with **Prepare for first launch** (PE redistributable detection) and offline **Run Installer** executable detection. OpenBoxGL discovers existing Proton and Wine prefixes on Linux without managing or downloading runtime builds.
-- Irori includes a built-in PC Mod Store (**Stores › Mods**) for Thunderstore, GameBanana and Nexus Mods, a Split Studio MangoHud config editor, a per-game OptiScaler/ReShade/RenoDX panel, 1,700+ PC recompilations, a multi-store Deals and Free to claim hub, a News and RSS reader and direct HTTPS/BitTorrent downloads.
+- Irori includes a built-in PC Mod Store (**Stores › Mods**) for Thunderstore, GameBanana and Nexus Mods, a Split Studio MangoHud config editor, dedicated OptiScaler and Frame gen tabs, 2,200+ PC recompilations, official IsThereAnyDeal Deals, a News and RSS reader and direct HTTPS/BitTorrent/Cloud Debrid downloads.
 - Irori ships 19 live-switchable languages compared to OpenBoxGL’s 5 locales.
 
 ## Where OpenBoxGL is ahead

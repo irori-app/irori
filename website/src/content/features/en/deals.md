@@ -1,49 +1,51 @@
 ---
-title: Free games, regional deals and historical lows
-seoTitle: 'Built-in PC game deals, Free to claim giveaways, historical lows and ProtonDB'
-description: 'Spot official Free to claim games, browse 14 stores with regional historical lows, hide titles you own, check ProtonDB badges and connect optional GG.deals.'
+title: Official PC game deals, price history and Free to claim
+seoTitle: 'Built-in PC game deals from official stores, price history charts and ProtonDB'
+description: 'Browse official IsThereAnyDeal discounts across 12 regions and currencies with Sales, Free, Wishlist, expandable Bundles, price history charts and ProtonDB.'
 tag: Deals
-summary: Official Free to claim shelf, top five store tabs plus nine partner stores, accurate historical lows, hide-owned filter and ProtonDB.
+summary: Official IsThereAnyDeal stores across 12 regions with Sales, Free, Wishlist, expandable Bundles, price history charts and ProtonDB.
 icon: tag
 screen: deals
+flow: deals-news
 order: 9
-updated: 2026-12-03
+updated: 2026-12-16
 related: [stores, news, library]
 highlights:
-  - title: Direct Free to claim shelf
-    body: Single-row shelf with capsule Claim buttons for official Epic Games, Steam, GOG and itch.io giveaways, zero raffles.
-  - title: Top 5 tabs plus 9 partner stores
-    body: Browse Steam, GOG, Epic, GMG and Fanatical alongside nine toggleable official partner stores in one Stores menu.
-  - title: Accurate historical lows
-    body: Per-card Historical Low badges with regional currency formatting and Previously free labels instead of zero-price noise.
+  - title: Official stores via IsThereAnyDeal
+    body: Compare prices across authorized PC storefronts in 12 regions and currencies with zero key-reseller clutter.
+  - title: Sales, Free, Wishlist and Bundles
+    body: Switch across four focused tabs, expand bundles inline to inspect every included game and track prices on your wishlist.
+  - title: Price history charts and max-price slider
+    body: Inspect historical price charts inside every deal detail view and filter the catalog by maximum price, discount or store.
   - title: Persistent hide-owned filter
     body: Automatically filters out games already sitting in your multi-store Irori library so you never buy a duplicate.
-  - title: ProtonDB badges on every deal
-    body: Check Linux and Steam Deck compatibility right on the deal card before spending money.
-  - title: Opt-in lookups and GG.deals
-    body: Network fetches wait for your consent on first open, with guided optional GG.deals API key support.
+  - title: ProtonDB icons on every deal
+    body: Check Linux and Steam Deck compatibility right on the deal card before opening checkout.
+  - title: Privacy-first opt-in lookups
+    body: Deals stays completely offline until you enable lookups on first visit, and checkout links open in your default browser.
 ---
 
-## Official Free to claim games, zero raffle noise
+## Official stores across 12 regions and currencies
 
-Open **Stores › Deals** to see current direct giveaways on a single-row **Free to claim** shelf with capsule **Claim** buttons covering official Epic Games, Steam, GOG and itch.io offers. Lottery links and third-party raffles are filtered out automatically, and clicking **Claim** opens the store directly in your default OS browser so your existing logins work right away.
+Open **Stores › Deals** to browse verified discounts from authorized PC stores powered by **IsThereAnyDeal**, formatted automatically in your chosen region and currency across 12 supported regions (including USD, EUR, GBP, BRL, CAD, AUD and JPY). Key-reseller noise and third-party raffles are excluded by default.
 
-## Five flagship tabs plus nine official partner stores
+Four tabs organize everything cleanly:
 
-Jump straight into discounts across five flagship storefront capsule tabs (**Steam**, **GOG**, **Epic**, **GMG** and **Fanatical**), plus nine additional official partner stores: **Gamesplanet**, **Ubisoft Store**, **GamersGate**, **GameBillet**, **WinGameStore**, **IndieGala**, **Humble**, **AllYouPlay** and **DreamGame**.
+- **Sales**: active discounts across official PC storefronts with quick filters for store, discount threshold and a **max price** slider.
+- **Free**: direct official giveaways from Steam, Epic Games, GOG and itch.io with one-click **Claim** buttons that open in your default OS browser.
+- **Wishlist**: track games you want to watch across stores and spot when they drop to your target price.
+- **Bundles**: browse active charity and store bundles and expand any bundle card inline to inspect every included title before buying.
 
-Open the persistent **Stores** visibility menu to hide or show any storefront you want. Hidden stores are skipped before network requests even run, keeping browsing fast and focused on the shops you actually buy from.
+## Price history charts and hide-owned filtering
 
-## Regional historical lows and hide-owned filtering
+Click any deal card to open its full detail view with a **price history chart**, current vs. historical low comparison, store links and ownership status. Games that were previously given away are clearly labeled so paid sales stay easy to read.
 
-Every card formats prices consistently in your selected region and marks true all-time discounts with an accurate **Historical Low** badge plus a one-click filter. Games that were given away in the past are labelled **Previously free** instead of cluttering paid sales with misleading zero-price lows.
+Turn on the persistent **Hide owned** toggle to filter out games already sitting across your Steam, Epic Games, GOG, Amazon Games, itch.io, ZOOM Platform or Game Jolt libraries so you never buy a duplicate copy by mistake.
 
-Turn on the persistent **Hide owned** toggle to keep games you already own across Steam, Epic, GOG, Amazon, itch.io or ZOOM out of your deals list so you never buy a second copy by mistake.
+## ProtonDB icons before you buy
 
-## ProtonDB ratings before you buy
+Deal cards display **ProtonDB** compatibility icons beside the price, letting Linux and Steam Deck players check compatibility at a glance before clicking through to checkout.
 
-Deal cards display **ProtonDB** compatibility tiers directly beside the price (with `&` and `and` title normalization so ratings match cleanly), letting Linux and Steam Deck players check compatibility before opening a checkout page.
+## Privacy-first opt-in
 
-## Privacy-first opt-in and optional GG.deals
-
-Deals stays offline until you explicitly enable network lookups on first visit. If you want expanded price tracking, connect your own **GG.deals** API key with the built-in guided setup inside Deals.
+Deals never makes background network requests before you opt in on first visit. Clicking **Buy** or **Claim** opens the official storefront in your default OS browser so your existing sessions and payment methods work normally.
