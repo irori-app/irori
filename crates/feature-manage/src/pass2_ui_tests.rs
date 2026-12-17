@@ -210,6 +210,7 @@ fn open_root_window<V: Render + 'static>(
     h: f32,
     build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
 ) -> (VisualTestContext, Entity<V>) {
+    cx.update(|cx| cx.set_reduce_motion(true));
     let options = cx.update(|cx| WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
@@ -236,6 +237,7 @@ fn open_root_window<V: Render + 'static>(
 }
 
 fn open_dialog_host(cx: &mut TestAppContext, w: f32, h: f32) -> VisualTestContext {
+    cx.update(|cx| cx.set_reduce_motion(true));
     let options = cx.update(|cx| WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
