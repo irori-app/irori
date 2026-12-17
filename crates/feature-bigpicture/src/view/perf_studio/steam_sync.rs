@@ -46,7 +46,6 @@ impl BigPictureView {
             return;
         };
 
-        // 1. Local OptiScaler manifest status + unmanaged/manual install probe + real Steam launch extras.
         let b = irori_ui::backend(cx);
         let opti_defaults = st
             .game_settings
@@ -57,8 +56,7 @@ impl BigPictureView {
             irori_services::OptiscalerInstallParams::from_defaults(&opti_defaults, false);
         let opti_channel = opti_params.config.channel;
         let opti_proxy = opti_params.config.proxy_dll.file_name().to_string();
-        let opti_id = id.clone();
-        let b_opti = b.clone();
+        let (opti_id, b_opti) = (id.clone(), b.clone());
         let opti_task = b.spawn(async move {
             let local = b_opti
                 .optiscaler_local_status(&opti_id, opti_channel, None)
@@ -93,20 +91,14 @@ impl BigPictureView {
                 if let Some(st) = this.perf_studio.as_mut()
                     && st.scope.game_id() == Some(&expected_opti_id)
                 {
-                    match local {
-                        Ok(status) => {
-                            let manifest = status.manifest.as_ref().filter(|m| m.complete);
-                            st.optiscaler_installed = Some(manifest.is_some());
-                            st.optiscaler_enabled = Some(manifest.is_some_and(|m| m.enabled));
-                            st.optiscaler_version =
-                                manifest.map(|m| SharedString::from(m.version.clone()));
-                        }
-                        Err(_) => {
-                            st.optiscaler_installed = Some(false);
-                            st.optiscaler_enabled = Some(false);
-                            st.optiscaler_version = None;
-                        }
-                    }
+                    let manifest = local
+                        .as_ref()
+                        .ok()
+                        .and_then(|s| s.manifest.as_ref())
+                        .filter(|m| m.complete);
+                    st.optiscaler_installed = Some(manifest.is_some());
+                    st.optiscaler_enabled = Some(manifest.is_some_and(|m| m.enabled));
+                    st.optiscaler_version = manifest.map(|m| SharedString::from(m.version.clone()));
                     st.optiscaler_unmanaged = unmanaged;
                     st.steam_extras = extras;
                     this.recompute_steam_sync_status(cx);
@@ -115,7 +107,6 @@ impl BigPictureView {
             });
         }));
 
-        // 2. Steam Launch Options probe (only for Steam games not using Aurelia launch).
         if id.runner != Runner::Steam {
             st.steam_probe = None;
             st.steam_sync = SteamSyncStatus::NotSteam;
@@ -127,39 +118,36 @@ impl BigPictureView {
             st.steam_sync = SteamSyncStatus::AureliaDirect;
             return;
         }
-        let app_id = id.app_name.to_string();
-        let Some(probe_task) = irori_ui::hooks::steam_launch_state(app_id, cx) else {
+        let Some(probe_task) = irori_ui::hooks::steam_launch_state(id.app_name.to_string(), cx)
+        else {
             st.steam_probe = None;
             st.steam_sync = SteamSyncStatus::Unavailable(t("bigpicture.perf.steam_unavailable"));
             return;
         };
         st.steam_sync = SteamSyncStatus::Loading;
-        let expected_id = id;
         st._steam_probe_task = Some(cx.spawn(async move |this, cx| {
             let res = probe_task.await;
             let _ = this.update(cx, |this, cx| {
-                let Some(st) = this.perf_studio.as_mut() else {
-                    return;
-                };
-                if st.scope.game_id() != Some(&expected_id) {
-                    return;
+                if let Some(st) = this.perf_studio.as_mut()
+                    && st.scope.game_id() == Some(&id)
+                {
+                    st.steam_probe = Some(match res {
+                        Ok(state) => SteamProbeCache {
+                            current_line: state.line,
+                            steam_running: state.steam_running,
+                            can_close_steam: state.can_close_steam,
+                            error: None,
+                        },
+                        Err(err) => SteamProbeCache {
+                            current_line: None,
+                            steam_running: false,
+                            can_close_steam: false,
+                            error: Some(SharedString::from(format!("{err:#}"))),
+                        },
+                    });
+                    this.recompute_steam_sync_status(cx);
+                    cx.notify();
                 }
-                st.steam_probe = Some(match res {
-                    Ok(state) => SteamProbeCache {
-                        current_line: state.line,
-                        steam_running: state.steam_running,
-                        can_close_steam: state.can_close_steam,
-                        error: None,
-                    },
-                    Err(err) => SteamProbeCache {
-                        current_line: None,
-                        steam_running: false,
-                        can_close_steam: false,
-                        error: Some(SharedString::from(format!("{err:#}"))),
-                    },
-                });
-                this.recompute_steam_sync_status(cx);
-                cx.notify();
             });
         }));
     }
@@ -193,12 +181,11 @@ impl BigPictureView {
         };
         let comp =
             compose_steam_for_game(id, st.game_settings.as_ref(), Some(&st.steam_extras), cx);
-        let text = comp.command.unwrap_or_default();
-        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
+            comp.command.unwrap_or_default(),
+        ));
         if let Some(st) = self.perf_studio.as_mut() {
-            let msg = (t("bigpicture.perf.steam_copied"), false);
-            st.status_msg = Some(msg.clone());
-            st.pending_toast = Some(msg);
+            st.set_toast(t("bigpicture.perf.steam_copied"), false);
         }
         self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
         cx.notify();
@@ -219,18 +206,16 @@ impl BigPictureView {
         if id.runner != Runner::Steam {
             return;
         }
-        let (steam_running, can_close_steam) = match st.steam_sync {
-            SteamSyncStatus::OutOfSync {
-                steam_running,
-                can_close_steam,
-            } => (steam_running, can_close_steam),
-            _ => return,
+        let SteamSyncStatus::OutOfSync {
+            steam_running,
+            can_close_steam,
+        } = st.steam_sync
+        else {
+            return;
         };
         if steam_running && !can_close_steam {
             st.steam_confirm = None;
-            let msg = (t("bigpicture.perf.steam_deck_note"), true);
-            st.status_msg = Some(msg.clone());
-            st.pending_toast = Some(msg);
+            st.set_toast(t("bigpicture.perf.steam_deck_note"), true);
             cx.notify();
             return;
         }
@@ -245,8 +230,6 @@ impl BigPictureView {
         let comp =
             compose_steam_for_game(&id, st.game_settings.as_ref(), Some(&st.steam_extras), cx);
         let next_line = comp.command.clone();
-        let app_id = id.app_name.to_string();
-
         irori_ui::perf::flush_steam_sidecars(
             &comp,
             &SteamLaunchScope::PerGame(id.clone()),
@@ -255,16 +238,14 @@ impl BigPictureView {
         );
 
         let Some(apply_task) = irori_ui::hooks::apply_steam_launch(
-            app_id,
+            id.app_name.to_string(),
             next_line.clone(),
             steam_running,
             steam_running,
             cx,
         ) else {
             if let Some(st) = self.perf_studio.as_mut() {
-                let msg = (t("bigpicture.perf.steam_unavailable"), true);
-                st.status_msg = Some(msg.clone());
-                st.pending_toast = Some(msg);
+                st.set_toast(t("bigpicture.perf.steam_unavailable"), true);
             }
             cx.notify();
             return;
@@ -273,7 +254,6 @@ impl BigPictureView {
         if let Some(st) = self.perf_studio.as_mut() {
             st.busy_label = Some(t("bigpicture.perf.steam_applying"));
             st.status_msg = None;
-            let expected_id = id;
             st._install_task = Some(cx.spawn(async move |this, cx| {
                 let res = apply_task.await;
                 let _ = this.update(cx, |this, cx| {
@@ -281,29 +261,23 @@ impl BigPictureView {
                         return;
                     };
                     st.busy_label = None;
-                    if st.scope.game_id() != Some(&expected_id) {
-                        cx.notify();
-                        return;
-                    }
-                    match res {
-                        Ok(()) => {
-                            st.steam_probe = Some(SteamProbeCache {
-                                current_line: next_line,
-                                steam_running,
-                                can_close_steam,
-                                error: None,
-                            });
-                            this.recompute_steam_sync_status(cx);
-                            if let Some(st) = this.perf_studio.as_mut() {
-                                let msg = (t("bigpicture.perf.steam_saved_ok"), false);
-                                st.status_msg = Some(msg.clone());
-                                st.pending_toast = Some(msg);
+                    if st.scope.game_id() == Some(&id) {
+                        match res {
+                            Ok(()) => {
+                                st.steam_probe = Some(SteamProbeCache {
+                                    current_line: next_line,
+                                    steam_running,
+                                    can_close_steam,
+                                    error: None,
+                                });
+                                this.recompute_steam_sync_status(cx);
+                                if let Some(st) = this.perf_studio.as_mut() {
+                                    st.set_toast(t("bigpicture.perf.steam_saved_ok"), false);
+                                }
                             }
-                        }
-                        Err(err) => {
-                            let msg = (SharedString::from(format!("{err:#}")), true);
-                            st.status_msg = Some(msg.clone());
-                            st.pending_toast = Some(msg);
+                            Err(err) => {
+                                st.set_toast(SharedString::from(format!("{err:#}")), true);
+                            }
                         }
                     }
                     cx.notify();

@@ -2,16 +2,18 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, SharedString};
-use irori_core::big_picture_prefs::NavSounds;
-use irori_core::controller_prefs::{ConfirmButton, GlyphStyle};
 use irori_core::{GlobalHudMode, HudPreset};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
-use super::QuickRow;
+use super::media::active_media_player;
+use super::{
+    QuickRow, confirm_button_label, glyph_style_label, nav_sounds_label, startup_intro_value_key,
+};
 use crate::model::MenuItem;
 use crate::view::BigPictureView;
 use crate::view::perf_studio::{FrameGenMethod, active_frame_gen_method};
+use crate::view::row_helpers::label_only;
 
 /// Right-hand visual control rendered on a two-column Quick Access row.
 pub(super) enum QuickAccessory {
@@ -32,187 +34,194 @@ pub(super) struct RowSpec {
     pub(super) loading: bool,
 }
 
-/// Extract the localized label portion from a `"Label: {value}"` catalog entry
-/// cleanly across all 19 locales (including CJK fullwidth colons).
-fn label_only(key: &str, placeholder: &str) -> SharedString {
-    let raw = t_args(key, &[(placeholder, "")]);
-    let trimmed = raw
-        .trim()
-        .trim_end_matches([':', '：', '%'])
-        .trim()
-        .trim_end_matches([':', '：'])
-        .trim();
-    SharedString::from(trimmed.to_string())
+fn spec(
+    id: impl Into<SharedString>,
+    icon: IconName,
+    label: SharedString,
+    accessory: QuickAccessory,
+) -> RowSpec {
+    RowSpec {
+        id: id.into(),
+        icon,
+        label,
+        accessory,
+        danger: false,
+        loading: false,
+    }
+}
+
+fn nav(id: &'static str, icon: IconName, key: &'static str) -> RowSpec {
+    spec(id, icon, t(key), QuickAccessory::Chevron)
+}
+
+fn door(
+    id: &'static str,
+    icon: IconName,
+    key: &'static str,
+    value: SharedString,
+    active: bool,
+) -> RowSpec {
+    spec(
+        id,
+        icon,
+        label_only(key, "value"),
+        QuickAccessory::DoorValue { value, active },
+    )
+}
+
+fn stepper(
+    id: &'static str,
+    icon: IconName,
+    key: &'static str,
+    ph: &'static str,
+    val: SharedString,
+) -> RowSpec {
+    spec(id, icon, label_only(key, ph), QuickAccessory::Stepper(val))
+}
+
+fn stepper_val(id: &'static str, icon: IconName, key: &'static str, val: SharedString) -> RowSpec {
+    stepper(id, icon, key, "value", val)
+}
+
+fn toggle(id: &'static str, icon: IconName, key: &'static str, on: bool) -> RowSpec {
+    spec(
+        id,
+        icon,
+        label_only(key, "value"),
+        QuickAccessory::Toggle(on),
+    )
+}
+
+fn danger_spec(id: String, icon: IconName, label: SharedString) -> RowSpec {
+    RowSpec {
+        danger: true,
+        ..spec(id, icon, label, QuickAccessory::None)
+    }
 }
 
 impl BigPictureView {
     pub(super) fn quick_row_spec(&self, row: &QuickRow, cx: &App) -> RowSpec {
+        use IconName as I;
+        use QuickAccessory as A;
         let settings = &models(cx).settings.read(cx).app;
-        let off_label = t("bigpicture.toggle.off");
-        let simple = |id: &str, icon, label, accessory| RowSpec {
-            id: SharedString::from(id.to_string()),
-            icon,
-            label,
-            accessory,
-            danger: false,
-            loading: false,
-        };
+        let off = t("bigpicture.toggle.off");
         match row {
-            QuickRow::NavHome => simple(
-                "bp-nav-home",
-                IconName::House,
-                t("bigpicture.tab.home"),
-                QuickAccessory::Chevron,
-            ),
-            QuickRow::NavLibrary => simple(
-                "bp-nav-library",
-                IconName::LibraryBig,
-                t("bigpicture.tab.library"),
-                QuickAccessory::Chevron,
-            ),
-            QuickRow::NavMods => simple(
-                "bp-nav-mods",
-                IconName::Layers,
-                t("bigpicture.drawer.mods"),
-                QuickAccessory::Chevron,
-            ),
-            QuickRow::NavMediaActivity => simple(
+            QuickRow::NavHome => nav("bp-nav-home", I::House, "bigpicture.tab.home"),
+            QuickRow::NavLibrary => nav("bp-nav-library", I::LibraryBig, "bigpicture.tab.library"),
+            QuickRow::NavMods => nav("bp-nav-mods", I::Layers, "bigpicture.drawer.mods"),
+            QuickRow::NavMediaActivity => nav(
                 "bp-nav-media-activity",
-                IconName::ChartColumn,
-                t("bigpicture.drawer.media_activity"),
-                QuickAccessory::Chevron,
+                I::ChartColumn,
+                "bigpicture.drawer.media_activity",
             ),
-            QuickRow::OpenPower => simple(
-                "bp-nav-power",
-                IconName::Power,
-                t("bigpicture.drawer.power"),
-                QuickAccessory::Chevron,
-            ),
-            QuickRow::Menu(MenuItem::InterfaceSize(pct)) => simple(
-                MenuItem::InterfaceSize(*pct).id(),
-                MenuItem::InterfaceSize(*pct).icon(),
+            QuickRow::OpenPower => nav("bp-nav-power", I::Power, "bigpicture.drawer.power"),
+            QuickRow::Menu(item @ MenuItem::InterfaceSize(pct)) => spec(
+                item.id(),
+                item.icon(),
                 label_only("bigpicture.menu.interface_size", "percent"),
-                QuickAccessory::Stepper(match pct {
-                    Some(v) => SharedString::from(format!("{v}%")),
-                    None => t("bigpicture.scale.auto"),
-                }),
+                A::Stepper(
+                    pct.map_or_else(|| t("bigpicture.scale.auto"), |v| format!("{v}%").into()),
+                ),
             ),
-            QuickRow::Menu(MenuItem::Themes) => simple(
+            QuickRow::Menu(MenuItem::Themes) => nav(
                 MenuItem::Themes.id(),
                 MenuItem::Themes.icon(),
-                t("bigpicture.menu.themes"),
-                QuickAccessory::Chevron,
+                "bigpicture.menu.themes",
             ),
             QuickRow::Menu(item) => RowSpec {
-                id: item.id().into(),
-                icon: item.icon(),
-                label: self.menu_label(*item),
-                accessory: QuickAccessory::None,
-                danger: false,
                 loading: *item == MenuItem::SoundOutput && self.switching_output,
+                ..spec(item.id(), item.icon(), self.menu_label(*item), A::None)
             },
             QuickRow::OfflineMode => {
                 let offline = irori_ui::backend(cx).working_offline();
-                simple(
+                toggle(
                     "bp-qa-offline",
-                    if offline {
-                        IconName::WifiOff
-                    } else {
-                        IconName::Wifi
-                    },
-                    label_only("bigpicture.quick.offline_mode", "value"),
-                    QuickAccessory::Toggle(offline),
+                    if offline { I::WifiOff } else { I::Wifi },
+                    "bigpicture.quick.offline_mode",
+                    offline,
                 )
             }
             QuickRow::OpenPerfHud => {
                 let active = settings.hud.mode == GlobalHudMode::IroriProfile;
                 let value = if active {
-                    let preset = match settings.hud.mangohud.preset {
-                        HudPreset::MinimalFps => t("bigpicture.quick.hud_minimal"),
-                        HudPreset::HorizontalCompact => t("bigpicture.quick.hud_compact"),
-                        HudPreset::BalancedGaming => t("bigpicture.quick.hud_balanced"),
-                        HudPreset::FullDiagnostics => t("bigpicture.quick.hud_full"),
+                    let preset = t(match settings.hud.mangohud.preset {
+                        HudPreset::MinimalFps => "bigpicture.quick.hud_minimal",
+                        HudPreset::HorizontalCompact => "bigpicture.quick.hud_compact",
+                        HudPreset::BalancedGaming => "bigpicture.quick.hud_balanced",
+                        HudPreset::FullDiagnostics => "bigpicture.quick.hud_full",
                         HudPreset::Custom | HudPreset::CustomHorizontal => {
-                            t("bigpicture.quick.hud_custom")
+                            "bigpicture.quick.hud_custom"
                         }
-                    };
-                    match settings.hud.mangohud.fps_limit {
-                        Some(fps) => SharedString::from(format!("{preset} · {fps} FPS")),
-                        None => preset,
-                    }
+                    });
+                    settings
+                        .hud
+                        .mangohud
+                        .fps_limit
+                        .map_or(preset.clone(), |fps| format!("{preset} · {fps} FPS").into())
                 } else {
-                    off_label
+                    off
                 };
-                simple(
+                door(
                     "bp-qa-perf-hud",
-                    IconName::Gauge,
-                    label_only("bigpicture.perf.card.hud", "value"),
-                    QuickAccessory::DoorValue { value, active },
+                    I::Gauge,
+                    "bigpicture.perf.card.hud",
+                    value,
+                    active,
                 )
             }
             QuickRow::OpenPerfFrameGen => {
-                let method = active_frame_gen_method(&settings.game.lsfg, &settings.game.afmf);
-                let active = method != FrameGenMethod::Off;
+                let lsfg = &settings.game.lsfg;
+                let method = active_frame_gen_method(lsfg, &settings.game.afmf);
                 let value: SharedString = match method {
-                    FrameGenMethod::Off => off_label,
-                    FrameGenMethod::LsfgVk => {
-                        format!("LSFG-VK {}x", settings.game.lsfg.multiplier.max(2)).into()
+                    FrameGenMethod::Off => off,
+                    FrameGenMethod::LsfgVk => format!("LSFG-VK {}x", lsfg.multiplier.max(2)).into(),
+                    FrameGenMethod::Mako if lsfg.adaptive_mode => {
+                        format!("MAKO {} FPS", lsfg.target_fps.max(60)).into()
                     }
-                    FrameGenMethod::Mako => {
-                        if settings.game.lsfg.adaptive_mode {
-                            format!("MAKO {} FPS", settings.game.lsfg.target_fps.max(60)).into()
-                        } else {
-                            format!("MAKO {}x", settings.game.lsfg.multiplier.max(2)).into()
-                        }
-                    }
+                    FrameGenMethod::Mako => format!("MAKO {}x", lsfg.multiplier.max(2)).into(),
                     FrameGenMethod::Afmf => "AFMF".into(),
                     FrameGenMethod::SmoothMotion => "Smooth Motion".into(),
                 };
-                simple(
+                door(
                     "bp-qa-perf-fg",
-                    IconName::Scaling,
-                    label_only("bigpicture.perf.card.framegen", "value"),
-                    QuickAccessory::DoorValue { value, active },
+                    I::Scaling,
+                    "bigpicture.perf.card.framegen",
+                    value,
+                    method != FrameGenMethod::Off,
                 )
             }
             QuickRow::OpenPerfPostFx => {
                 let vk = &settings.game.vkbasalt;
-                let active = vk.enabled;
-                let value: SharedString = if !vk.enabled {
-                    off_label
-                } else if !vk.effects.is_empty() && vk.cas > 0 {
-                    format!("CAS {}% · +{}", vk.cas, vk.effects.len()).into()
-                } else if vk.cas > 0 {
-                    format!("CAS {}%", vk.cas).into()
-                } else if !vk.effects.is_empty() {
-                    format!("{} FX", vk.effects.len()).into()
-                } else {
-                    t("bigpicture.toggle.on")
+                let value: SharedString = match (vk.enabled, vk.cas > 0, !vk.effects.is_empty()) {
+                    (false, _, _) => off,
+                    (true, true, true) => format!("CAS {}% · +{}", vk.cas, vk.effects.len()).into(),
+                    (true, true, false) => format!("CAS {}%", vk.cas).into(),
+                    (true, false, true) => format!("{} FX", vk.effects.len()).into(),
+                    (true, false, false) => t("bigpicture.toggle.on"),
                 };
-                simple(
+                door(
                     "bp-qa-perf-postfx",
-                    IconName::Palette,
-                    label_only("bigpicture.perf.card.postfx", "value"),
-                    QuickAccessory::DoorValue { value, active },
+                    I::Palette,
+                    "bigpicture.perf.card.postfx",
+                    value,
+                    vk.enabled,
                 )
             }
             QuickRow::OpenPerfUpscaling => {
                 let gs = &settings.game.gamescope;
-                let (value, active): (SharedString, bool) = if gs.is_enabled() {
-                    let label = if gs.enable_upscaling && !gs.upscale_method.is_empty() {
-                        format!("Gamescope {}", gs.upscale_method.to_uppercase()).into()
-                    } else {
-                        "Gamescope".into()
-                    };
-                    (label, true)
+                let value: SharedString = if !gs.is_enabled() {
+                    "OptiScaler".into()
+                } else if gs.enable_upscaling && !gs.upscale_method.is_empty() {
+                    format!("Gamescope {}", gs.upscale_method.to_uppercase()).into()
                 } else {
-                    ("OptiScaler".into(), true)
+                    "Gamescope".into()
                 };
-                simple(
+                door(
                     "bp-qa-perf-upscaling",
-                    IconName::Monitor,
-                    label_only("bigpicture.perf.card.upscaling", "value"),
-                    QuickAccessory::DoorValue { value, active },
+                    I::Monitor,
+                    "bigpicture.perf.card.upscaling",
+                    value,
+                    true,
                 )
             }
             QuickRow::OpenPerfSystem => {
@@ -227,219 +236,163 @@ impl BigPictureView {
                     parts.push(format!("{} FPS", settings.big_picture.background_fps_cap));
                 }
                 let active = !parts.is_empty();
-                let value: SharedString = if parts.is_empty() {
-                    t("bigpicture.perf.auto")
-                } else {
+                let value = if active {
                     parts.join(" · ").into()
+                } else {
+                    t("bigpicture.perf.auto")
                 };
-                simple(
+                door(
                     "bp-qa-perf-system",
-                    IconName::Flame,
-                    label_only("bigpicture.perf.card.system", "value"),
-                    QuickAccessory::DoorValue { value, active },
+                    I::Flame,
+                    "bigpicture.perf.card.system",
+                    value,
+                    active,
                 )
             }
-            QuickRow::RestartRunningGame(_) => simple(
+            QuickRow::RestartRunningGame(_) => spec(
                 "bp-qa-restart-game",
-                IconName::RotateCw,
+                I::RotateCw,
                 t("bigpicture.quick.save_and_restart"),
-                QuickAccessory::None,
+                A::None,
             ),
-            QuickRow::MediaPlayPause => simple(
+            QuickRow::MediaPlayPause => spec(
                 "bp-qa-media-play",
-                IconName::Play,
+                I::Play,
                 t("bigpicture.media.play"),
-                QuickAccessory::None,
+                A::None,
             ),
             QuickRow::MediaVolume => {
-                let pct = models(cx)
-                    .now_playing
-                    .read(cx)
-                    .state
-                    .active_player()
+                let pct = active_media_player(cx)
                     .and_then(|p| p.volume_percent)
                     .unwrap_or(100)
                     .min(100);
-                simple(
+                spec(
                     "bp-qa-media-vol",
-                    IconName::Volume2,
+                    I::Volume2,
                     label_only("bigpicture.media.volume", "value"),
-                    QuickAccessory::VolumeBar(pct),
+                    A::VolumeBar(pct),
                 )
             }
-            QuickRow::MediaSwitchPlayer => {
-                let name = models(cx)
-                    .now_playing
-                    .read(cx)
-                    .state
-                    .active_player()
-                    .map(|p| p.identity.clone())
-                    .unwrap_or_default();
-                simple(
-                    "bp-qa-media-player",
-                    IconName::Speaker,
-                    label_only("bigpicture.media.player", "name"),
-                    QuickAccessory::Stepper(SharedString::from(name)),
-                )
-            }
-            QuickRow::LaunchYtmRs => simple(
-                "bp-qa-ytm-rs",
-                IconName::Music,
-                t("bigpicture.media.launch_ytm"),
-                QuickAccessory::Chevron,
+            QuickRow::MediaSwitchPlayer => stepper(
+                "bp-qa-media-player",
+                I::Speaker,
+                "bigpicture.media.player",
+                "name",
+                active_media_player(cx).map_or_else(SharedString::default, |p| p.identity.into()),
             ),
+            QuickRow::LaunchYtmRs => nav("bp-qa-ytm-rs", I::Music, "bigpicture.media.launch_ytm"),
             QuickRow::AudioOutput => RowSpec {
-                id: "bp-qa-audio-output".into(),
-                icon: IconName::Volume2,
-                label: label_only("bigpicture.menu.sound_output", "output"),
-                accessory: QuickAccessory::Stepper(self.current_output_name()),
-                danger: false,
                 loading: self.switching_output,
+                ..stepper(
+                    "bp-qa-audio-output",
+                    I::Volume2,
+                    "bigpicture.menu.sound_output",
+                    "output",
+                    self.current_output_name(),
+                )
             },
-            QuickRow::AudioNavSounds => {
-                let sound_val = t(match settings.big_picture.sounds {
-                    NavSounds::Off => "bigpicture.sounds.off",
-                    NavSounds::Soft => "bigpicture.sounds.soft",
-                    NavSounds::Classic => "bigpicture.sounds.classic",
-                });
-                simple(
-                    "bp-qa-audio-sounds",
-                    IconName::Music,
-                    label_only("bigpicture.menu.sounds", "sounds"),
-                    QuickAccessory::Stepper(sound_val),
-                )
-            }
-            QuickRow::AudioStartupIntro => {
-                let val = t(super::startup_intro_value_key(
-                    settings.big_picture.startup_intro,
-                ));
-                simple(
-                    "bp-qa-startup-intro",
-                    IconName::Play,
-                    label_only("bigpicture.quick.startup_intro", "value"),
-                    QuickAccessory::Stepper(val),
-                )
-            }
-            QuickRow::GlyphStyle => {
-                let val = match settings.controller.glyphs {
-                    GlyphStyle::Auto => t("bigpicture.quick.glyph_auto"),
-                    GlyphStyle::Xbox => SharedString::from("Xbox"),
-                    GlyphStyle::PlayStation => SharedString::from("PlayStation"),
-                    GlyphStyle::Nintendo => SharedString::from("Nintendo"),
-                };
-                simple(
-                    "bp-qa-glyphs",
-                    IconName::Gamepad2,
-                    label_only("bigpicture.quick.glyphs", "value"),
-                    QuickAccessory::Stepper(val),
-                )
-            }
-            QuickRow::ConfirmButton => {
-                let val = match settings.controller.confirm_button {
-                    ConfirmButton::Auto => t("bigpicture.perf.auto"),
-                    ConfirmButton::South => t("bigpicture.quick.confirm_south"),
-                    ConfirmButton::East => t("bigpicture.quick.confirm_east"),
-                };
-                simple(
-                    "bp-qa-confirm-btn",
-                    IconName::CircleCheck,
-                    label_only("bigpicture.quick.confirm_button", "value"),
-                    QuickAccessory::Stepper(val),
-                )
-            }
-            QuickRow::HidePointer => simple(
-                "bp-qa-hide-pointer",
-                IconName::EyeOff,
-                label_only("bigpicture.quick.hide_pointer", "value"),
-                QuickAccessory::Toggle(settings.controller.hide_pointer),
+            QuickRow::AudioNavSounds => stepper(
+                "bp-qa-audio-sounds",
+                I::Music,
+                "bigpicture.menu.sounds",
+                "sounds",
+                nav_sounds_label(settings.big_picture.sounds),
             ),
-            QuickRow::GameRemapEnabled => simple(
+            QuickRow::AudioStartupIntro => stepper_val(
+                "bp-qa-startup-intro",
+                I::Play,
+                "bigpicture.quick.startup_intro",
+                t(startup_intro_value_key(settings.big_picture.startup_intro)),
+            ),
+            QuickRow::GlyphStyle => stepper_val(
+                "bp-qa-glyphs",
+                I::Gamepad2,
+                "bigpicture.quick.glyphs",
+                glyph_style_label(settings.controller.glyphs),
+            ),
+            QuickRow::ConfirmButton => stepper_val(
+                "bp-qa-confirm-btn",
+                I::CircleCheck,
+                "bigpicture.quick.confirm_button",
+                confirm_button_label(settings.controller.confirm_button),
+            ),
+            QuickRow::HidePointer => toggle(
+                "bp-qa-hide-pointer",
+                I::EyeOff,
+                "bigpicture.quick.hide_pointer",
+                settings.controller.hide_pointer,
+            ),
+            QuickRow::GameRemapEnabled => toggle(
                 "bp-qa-game-remap",
-                IconName::SlidersHorizontal,
-                label_only("bigpicture.quick.game_remap", "value"),
-                QuickAccessory::Toggle(settings.controller.game_remap_enabled),
+                I::SlidersHorizontal,
+                "bigpicture.quick.game_remap",
+                settings.controller.game_remap_enabled,
             ),
             QuickRow::GameRemapProfile => {
-                let active_id = settings.controller.active_game_profile.as_deref();
-                let val = active_id
+                let val = settings
+                    .controller
+                    .active_game_profile
+                    .as_deref()
                     .and_then(|id| {
                         settings
                             .controller
                             .game_profiles
                             .iter()
                             .find(|p| p.id == id)
-                            .map(|p| SharedString::from(p.name.clone()))
                     })
+                    .map(|p| SharedString::from(p.name.clone()))
                     .unwrap_or_else(|| t("bigpicture.quick.remap_default"));
-                simple(
+                stepper_val(
                     "bp-qa-remap-profile",
-                    IconName::Layers,
-                    label_only("bigpicture.quick.remap_profile", "value"),
-                    QuickAccessory::Stepper(val),
+                    I::Layers,
+                    "bigpicture.quick.remap_profile",
+                    val,
                 )
             }
-            QuickRow::DisconnectController(addr, name) => RowSpec {
-                id: SharedString::from(format!("bp-qa-bt-off-{addr}")),
-                icon: IconName::BluetoothOff,
-                label: t_args(
+            QuickRow::DisconnectController(addr, name) => danger_spec(
+                format!("bp-qa-bt-off-{addr}"),
+                I::BluetoothOff,
+                t_args(
                     "bigpicture.quick.disconnect_controller",
                     &[("name", name.as_str())],
                 ),
-                accessory: QuickAccessory::None,
-                danger: true,
-                loading: false,
-            },
-            QuickRow::ResumeGame(id) => {
-                let title = self
-                    .find_game(id)
-                    .map(|g| g.title.clone())
-                    .unwrap_or_else(|| id.app_name.to_string());
-                simple(
-                    &format!("bp-qa-resume-{}", id.key()),
-                    IconName::Play,
-                    t_args("bigpicture.quick.resume_game", &[("title", title.as_str())]),
-                    QuickAccessory::Chevron,
-                )
-            }
-            QuickRow::StopGame(id) => {
-                let title = self
-                    .find_game(id)
-                    .map(|g| g.title.clone())
-                    .unwrap_or_else(|| id.app_name.to_string());
-                RowSpec {
-                    id: SharedString::from(format!("bp-qa-stop-{}", id.key())),
-                    icon: IconName::Square,
-                    label: t_args("bigpicture.quick.stop_game", &[("title", title.as_str())]),
-                    accessory: QuickAccessory::None,
-                    danger: true,
-                    loading: false,
-                }
-            }
+            ),
+            QuickRow::ResumeGame(id) => spec(
+                format!("bp-qa-resume-{}", id.key()),
+                I::Play,
+                t_args(
+                    "bigpicture.quick.resume_game",
+                    &[("title", self.game_title_or_id(id).as_str())],
+                ),
+                A::Chevron,
+            ),
+            QuickRow::StopGame(id) => danger_spec(
+                format!("bp-qa-stop-{}", id.key()),
+                I::Square,
+                t_args(
+                    "bigpicture.quick.stop_game",
+                    &[("title", self.game_title_or_id(id).as_str())],
+                ),
+            ),
             QuickRow::ToggleDownloads => {
-                let paused = {
-                    let dl = models(cx).downloads.read(cx);
-                    dl.queue.paused || dl.web.paused
-                };
-                simple(
+                let dl = models(cx).downloads.read(cx);
+                let paused = dl.queue.paused || dl.web.paused;
+                spec(
                     "bp-qa-toggle-dl",
-                    if paused {
-                        IconName::Play
-                    } else {
-                        IconName::CircleStop
-                    },
+                    if paused { I::Play } else { I::CircleStop },
                     t(if paused {
                         "bigpicture.menu.resume_downloads"
                     } else {
                         "bigpicture.menu.pause_downloads"
                     }),
-                    QuickAccessory::None,
+                    A::None,
                 )
             }
-            QuickRow::RefreshLibrary => simple(
+            QuickRow::RefreshLibrary => spec(
                 "bp-qa-refresh",
-                IconName::RefreshCw,
+                I::RefreshCw,
                 t("bigpicture.quick.refresh_library"),
-                QuickAccessory::None,
+                A::None,
             ),
         }
     }

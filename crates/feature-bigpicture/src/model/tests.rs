@@ -445,6 +445,10 @@ fn library_filters_sort_and_search() {
     assert_eq!(cycle(&Sort::ALL, Sort::RecentActivity), Sort::Title);
     assert_eq!(cycle(&Sort::ALL, Sort::Title), Sort::RecentlyPlayed);
     assert_eq!(cycle(&[Show::All], Show::Hidden), Show::All);
+    assert_eq!(
+        cycle(&[Show::All, Show::Favourites], Show::Hidden),
+        Show::All
+    );
 }
 
 #[test]

@@ -11,6 +11,7 @@
 
 use std::time::{Duration, Instant};
 
+use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
@@ -152,28 +153,26 @@ impl BigPictureView {
         if !self.idle.showing {
             return None;
         }
-        let screen = Self::idle_prefs(cx).idle_screen;
-        let games: Vec<_> = match screen {
-            IdleScreen::Slideshow => self
-                .rows
-                .iter()
-                .flat_map(|row| row.games.iter())
-                .filter(|g| g.hero_art().is_some())
-                .collect(),
-            IdleScreen::Dim => Vec::new(),
-        };
-        let game = (!games.is_empty()).then(|| games[self.idle.slide % games.len()].clone());
+        let game = (Self::idle_prefs(cx).idle_screen == IdleScreen::Slideshow)
+            .then(|| {
+                let games: Vec<_> = self
+                    .rows
+                    .iter()
+                    .flat_map(|row| row.games.iter())
+                    .filter(|g| g.hero_art().is_some())
+                    .collect();
+                (!games.is_empty()).then(|| games[self.idle.slide % games.len()].clone())
+            })
+            .flatten();
         let art = game
             .as_ref()
             .and_then(|g| g.hero_art())
             .and_then(|url| art_img(url, ART_WIDTH, false, cx));
-        let caption = div()
+        let caption = v_flex()
             .absolute()
             .left(rems(4.))
             .bottom(rems(3.5))
             .right(rems(4.))
-            .flex()
-            .flex_col()
             .gap_1()
             .child(
                 div()

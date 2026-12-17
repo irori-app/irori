@@ -13,6 +13,17 @@ pub(crate) fn active_kind(cx: &App) -> Option<ControllerKind> {
     gamepad::model(cx).and_then(|m| m.read(cx).active_kind())
 }
 
+fn is_playstation(kind: ControllerKind) -> bool {
+    matches!(
+        kind,
+        ControllerKind::PlayStation4 | ControllerKind::PlayStation5
+    )
+}
+
+fn glyph_box() -> gpui_kit::Div {
+    div().flex().flex_shrink_0().items_center().justify_center()
+}
+
 /// A button as printed on the controller of `kind`, or a key without one.
 pub(crate) fn glyph(
     input: GamepadInput,
@@ -20,11 +31,11 @@ pub(crate) fn glyph(
     c: Colors,
     cx: &App,
 ) -> AnyElement {
-    let size = rems(1.75);
     let Some(kind) = kind else {
         return keycap(input, c);
     };
     let button = gamepad::bindings::current().button_for(input, kind);
+    let playstation = is_playstation(kind);
     let face = matches!(
         button,
         Some(
@@ -40,10 +51,6 @@ pub(crate) fn glyph(
                 arrow(input, c)
             }
             _ => {
-                let playstation = matches!(
-                    kind,
-                    ControllerKind::PlayStation4 | ControllerKind::PlayStation5
-                );
                 let label = if button == Some(gamepad::PadButton::Start)
                     && !playstation
                     && kind != ControllerKind::Nintendo
@@ -52,11 +59,7 @@ pub(crate) fn glyph(
                 } else {
                     kind.glyph(input)
                 };
-                div()
-                    .flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .justify_center()
+                glyph_box()
                     .h(rems(1.5))
                     .min_w(rems(2.25))
                     .px_1p5()
@@ -70,10 +73,6 @@ pub(crate) fn glyph(
             }
         };
     }
-    let playstation = matches!(
-        kind,
-        ControllerKind::PlayStation4 | ControllerKind::PlayStation5
-    );
     let colour = face_colour(input, kind, c);
     let on = c.foreground.opacity(0.14);
     let (fill, text) = match colour {
@@ -81,12 +80,8 @@ pub(crate) fn glyph(
         Some(colour) => (colour, legible(c.background, &[colour], TEXT_CONTRAST, cx)),
         None => (c.foreground.opacity(0.85), c.background),
     };
-    div()
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .size(size)
+    glyph_box()
+        .size(rems(1.75))
         .rounded_full()
         .bg(fill)
         .text_sm()
@@ -101,10 +96,7 @@ fn face_colour(input: GamepadInput, kind: ControllerKind, c: Colors) -> Option<H
     if kind == ControllerKind::Nintendo {
         return None;
     }
-    let playstation = matches!(
-        kind,
-        ControllerKind::PlayStation4 | ControllerKind::PlayStation5
-    );
+    let playstation = is_playstation(kind);
     use crate::gamepad::PadButton;
     Some(
         match gamepad::bindings::current().button_for(input, kind)? {
@@ -127,11 +119,7 @@ fn arrow(input: GamepadInput, c: Colors) -> AnyElement {
         GamepadInput::Up => IconName::ChevronUp,
         _ => IconName::ChevronDown,
     };
-    div()
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
+    glyph_box()
         .size(rems(1.5))
         .rounded(c.radius)
         .bg(c.foreground.opacity(0.14))
@@ -155,11 +143,7 @@ fn keycap(input: GamepadInput, c: Colors) -> AnyElement {
         GamepadInput::Guide => "Guide",
         _ => return arrow(input, c),
     };
-    div()
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
+    glyph_box()
         .h(rems(1.5))
         .min_w(rems(1.75))
         .px_1p5()

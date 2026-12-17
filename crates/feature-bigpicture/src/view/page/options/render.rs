@@ -8,135 +8,46 @@ use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_core::GameInfo;
 use irori_ui::i18n::t;
 
-use super::super::{OPTIONS_MAX_W, PageLayout};
+use super::super::OPTIONS_MAX_W;
+use super::super::preview::{rail_bg as page_rail_bg, split_subview};
+use super::rail::OptionsRailArgs;
+use super::{ControlDisplay, OptionItem};
 use crate::gamepad::GamepadInput;
 use crate::layout::Metrics;
 use crate::model::GameState;
 use crate::view::glyphs::{active_kind, glyph};
 use crate::view::perf_studio::PerfRow;
+use crate::view::row_helpers::{bp_dot, bp_h_box, bp_muted_xs, bp_trunc};
+use crate::view::tab_rail::{
+    bp_bordered_pill, bp_header_pill_btn, bp_modal_surface, bp_section_cap, bp_status_banner,
+    bp_stepper_control, bp_toggle_switch,
+};
 use crate::view::{BigPictureView, Colors, OptionsFocus, OptionsTab};
 
-/// Interactive row inside `PageView::Options`.
-use super::{ControlDisplay, OptionItem};
-
-fn render_switch(on: bool, c: Colors) -> AnyElement {
-    let track_bg = if on {
-        c.primary
-    } else {
-        c.foreground.opacity(0.16)
-    };
-    let label_color = if on { c.primary } else { c.muted_foreground };
-    h_flex()
-        .flex_shrink_0()
-        .items_center()
-        .gap_2()
-        .child(
-            div()
-                .text_xs()
-                .font_bold()
-                .text_color(label_color)
-                .child(if on { "ON" } else { "OFF" }),
-        )
-        .child(
-            h_flex()
-                .w(rems(2.55))
-                .h(rems(1.35))
-                .p(px(3.0))
-                .rounded_full()
-                .bg(track_bg)
-                .items_center()
-                .map(|d| {
-                    if on {
-                        d.justify_end()
-                    } else {
-                        d.justify_start()
-                    }
-                })
-                .child(
-                    div()
-                        .size(rems(0.95))
-                        .rounded_full()
-                        .bg(gpui_kit::white())
-                        .shadow_sm(),
-                ),
-        )
-        .into_any_element()
-}
-
-fn render_ludusavi_banner(c: Colors) -> AnyElement {
-    h_flex()
-        .w_full()
-        .flex_shrink_0()
-        .p_3p5()
-        .gap_3()
-        .items_center()
-        .rounded(rems(0.85))
-        .bg(c.danger.opacity(0.12))
-        .border_1()
-        .border_color(c.danger.opacity(0.38))
-        .child(
-            Icon::new(IconName::TriangleAlert)
-                .flex_shrink_0()
-                .text_color(c.danger),
-        )
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_0p5()
-                .child(
-                    div()
-                        .text_sm()
-                        .font_bold()
-                        .text_color(c.foreground)
-                        .child(t("bigpicture.options.ludusavi_missing_title")),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(c.muted_foreground)
-                        .child(t("bigpicture.options.ludusavi_missing_desc")),
-                ),
-        )
-        .into_any_element()
-}
-
-fn render_option_control(
-    control: ControlDisplay,
-    focused: bool,
-    is_dark: bool,
-    c: Colors,
-) -> AnyElement {
+fn render_option_control(control: ControlDisplay, focused: bool, c: Colors) -> AnyElement {
     match control {
-        ControlDisplay::Switch(on) => render_switch(on, c),
+        ControlDisplay::Switch(on) => bp_toggle_switch(on, true, c),
         ControlDisplay::DisabledSwitch { on, reason } => h_flex()
             .items_center()
             .gap_2()
-            .child(div().text_xs().text_color(c.muted_foreground).child(reason))
-            .child(div().opacity(0.45).child(render_switch(on, c)))
+            .child(bp_muted_xs(reason, c))
+            .child(div().opacity(0.45).child(bp_toggle_switch(on, true, c)))
             .into_any_element(),
         ControlDisplay::ModalLink(badge_text) => h_flex()
             .flex_shrink_0()
             .items_center()
             .gap_2()
-            .child(
-                div()
-                    .px_2p5()
-                    .py_1()
-                    .rounded_full()
-                    .bg(c.primary.opacity(0.14))
-                    .border_1()
-                    .border_color(c.primary.opacity(if focused { 0.55 } else { 0.30 }))
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(c.primary)
-                    .child(badge_text),
-            )
+            .child(bp_bordered_pill(
+                badge_text,
+                c.primary,
+                0.14,
+                if focused { 0.55 } else { 0.30 },
+            ))
             .child(
                 Icon::new(IconName::ChevronRight)
                     .small()
@@ -148,52 +59,9 @@ fn render_option_control(
                     }),
             )
             .into_any_element(),
-        ControlDisplay::Picker { label: val, fill } => h_flex()
-            .flex_shrink_0()
-            .items_center()
-            .gap_2()
-            .when_some(fill, |d, pct| {
-                let frac = pct.clamp(0.0, 1.0);
-                d.child(
-                    div()
-                        .w(rems(5.2))
-                        .h(px(6.0))
-                        .rounded_full()
-                        .bg(c.foreground.opacity(if is_dark { 0.14 } else { 0.12 }))
-                        .child(
-                            div()
-                                .w(rems(5.2 * frac))
-                                .h_full()
-                                .rounded_full()
-                                .bg(c.primary),
-                        ),
-                )
-            })
-            .child(
-                h_flex()
-                    .px_3()
-                    .py_1()
-                    .gap_1p5()
-                    .items_center()
-                    .rounded(rems(0.55))
-                    .bg(c.foreground.opacity(0.10))
-                    .border_1()
-                    .border_color(if focused {
-                        c.primary.opacity(0.55)
-                    } else {
-                        c.foreground.opacity(0.14)
-                    })
-                    .text_sm()
-                    .font_semibold()
-                    .text_color(c.foreground)
-                    .child(val)
-                    .child(
-                        Icon::new(IconName::ChevronDown)
-                            .xsmall()
-                            .text_color(c.muted_foreground),
-                    ),
-            )
-            .into_any_element(),
+        ControlDisplay::Picker { label: val, fill } => {
+            bp_stepper_control(val, fill.map(|pct| (5.2, pct)), focused, c)
+        }
         ControlDisplay::Action {
             danger,
             busy,
@@ -202,21 +70,17 @@ fn render_option_control(
             if busy {
                 Spinner::new().into_any_element()
             } else if let Some((badge_label, installed)) = badge {
-                let (tone, icon) = if installed {
-                    (c.green, IconName::Check)
+                let (tone, icon, bg_a, bd_a) = if installed {
+                    (c.green, IconName::Check, 0.16, 0.45)
                 } else {
-                    (c.primary, IconName::Download)
+                    (c.primary, IconName::Download, 0.18, 0.50)
                 };
-                h_flex()
+                bp_h_box(999.0, tone.opacity(bg_a), tone.opacity(bd_a))
+                    .w_auto()
                     .flex_shrink_0()
                     .px_3()
                     .py_1()
                     .gap_1p5()
-                    .items_center()
-                    .rounded_full()
-                    .border_1()
-                    .bg(tone.opacity(if installed { 0.16 } else { 0.18 }))
-                    .border_color(tone.opacity(if installed { 0.45 } else { 0.50 }))
                     .text_xs()
                     .font_bold()
                     .text_color(tone)
@@ -254,20 +118,10 @@ impl BigPictureView {
             return div().into_any_element();
         };
         let is_dark = c.background.l < 0.5;
-        let reduce_t = irori_ui::theme::reduce_transparency(cx);
-        let rail_bg = if reduce_t {
-            c.popover
-        } else {
-            c.background.opacity(if is_dark { 0.72 } else { 0.90 })
-        };
-        let row_bg = if reduce_t {
-            c.popover
-        } else {
-            c.popover.opacity(if is_dark { 0.64 } else { 0.88 })
-        };
+        let rail_bg = page_rail_bg(c, 0.72, 0.90, cx);
+        let row_bg = bp_modal_surface(c, 0.64, 0.88, cx);
 
-        let active_tab = page.opt_tab;
-        let focus = page.opt_focus;
+        let (active_tab, focus) = (page.opt_tab, page.opt_focus);
         let active_overlay = self.overlay.is_some();
         let snap = self.perf_snapshot(cx);
         let ludusavi_missing = page.extras.ludusavi_installed == Some(false);
@@ -276,213 +130,188 @@ impl BigPictureView {
             .cached_overrides(&game.id())
             .map_or(0, |o| o.0.len());
 
-        // Left rail nav item builder.
         let left_rail = self.render_options_rail(
-            game,
-            c,
-            active_tab,
-            focus,
-            active_overlay,
-            &snap,
-            ludusavi_missing,
-            override_count,
-            is_dark,
-            rail_bg,
+            OptionsRailArgs {
+                game,
+                c,
+                active_tab,
+                focus,
+                active_overlay,
+                snap: &snap,
+                ludusavi_missing,
+                override_count,
+                rail_bg,
+            },
             cx,
         );
         let items = self.options_items(game, state, active_tab, cx);
         let active_ix = page.opt_ix.min(items.len().saturating_sub(1));
         let content_focused = !active_overlay && focus == OptionsFocus::Content;
 
-        // Keep exactly 1 direct child per `OptionItem` so `page.opt_scroll.scroll_to_item(page.opt_ix)`
+        // Keep 1 direct child per `OptionItem` so `page.opt_scroll.scroll_to_item(page.opt_ix)`
         // always maps 1:1 to every navigable row, even with section headings or banners above it.
-        let mut pending_banner: Option<AnyElement> = (active_tab == OptionsTab::Saves
-            && ludusavi_missing)
-            .then(|| render_ludusavi_banner(c));
-        let mut list_children: Vec<AnyElement> = Vec::with_capacity(items.len());
-        let item_count = items.len();
-
-        for (ix, item) in items.iter().enumerate() {
-            let prev = ix.checked_sub(1).and_then(|p| items.get(p));
-            let rv = self.describe_option_row(item, prev, game, state, active_tab, cx);
-            let section_el = rv.section.map(|sec| {
-                div()
-                    .px_1()
-                    .pt(if ix == 0 { rems(0.1) } else { rems(0.65) })
-                    .pb_0p5()
-                    .text_xs()
-                    .font_bold()
-                    .text_color(c.primary.opacity(0.85))
-                    .child(SharedString::from(sec.to_uppercase()))
-                    .into_any_element()
-            });
-            let focused = content_focused && ix == active_ix;
-            let is_danger = matches!(rv.control, ControlDisplay::Action { danger: true, .. });
-            let click_item = item.clone();
-            let click_game = game.clone();
-            let right_control = render_option_control(rv.control, focused, is_dark, c);
-
-            let row_el = h_flex()
-                .id(("bp-opt-row", ix))
-                .role(Role::MenuItem)
-                .aria_selected(focused)
-                .w_full()
-                .flex_shrink_0()
-                .min_w_0()
-                .px_4()
-                .py_3()
-                .gap_3p5()
-                .items_center()
-                .rounded(rems(0.85))
-                .border_2()
-                .cursor_pointer()
-                .map(|d| {
-                    if is_danger {
-                        if focused {
-                            d.bg(c.danger.opacity(0.22))
-                                .border_color(c.danger)
-                                .shadow_lg()
-                        } else {
-                            d.bg(c.danger.opacity(0.10))
-                                .border_color(c.danger.opacity(0.32))
-                                .hover(|s| s.bg(c.danger.opacity(0.18)))
-                        }
-                    } else if focused {
-                        d.bg(c.primary.opacity(if is_dark { 0.16 } else { 0.14 }))
-                            .border_color(c.primary)
-                            .shadow_lg()
-                    } else {
-                        d.bg(row_bg)
-                            .border_color(c.foreground.opacity(0.10))
-                            .hover(|s| s.bg(c.foreground.opacity(0.08)))
-                    }
-                })
-                .child(
-                    Icon::new(rv.icon)
-                        .small()
-                        .flex_shrink_0()
-                        .text_color(if is_danger {
-                            c.danger
-                        } else if focused {
-                            c.primary
-                        } else {
-                            c.muted_foreground
-                        }),
+        let mut pending_banner: Option<AnyElement> =
+            (active_tab == OptionsTab::Saves && ludusavi_missing).then(|| {
+                bp_status_banner(
+                    IconName::TriangleAlert,
+                    c.danger,
+                    t("bigpicture.options.ludusavi_missing_title"),
+                    Some(t("bigpicture.options.ludusavi_missing_desc")),
+                    c,
                 )
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_0p5()
-                        .child(
-                            h_flex()
-                                .min_w_0()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    div()
+                .into_any_element()
+            });
+        let item_count = items.len();
+        let list_children: Vec<AnyElement> = items
+            .iter()
+            .enumerate()
+            .map(|(ix, item)| {
+                let prev = ix.checked_sub(1).and_then(|p| items.get(p));
+                let rv = self.describe_option_row(item, prev, game, state, active_tab, cx);
+                let section_el = rv.section.map(|sec| {
+                    bp_section_cap(sec, c.primary.opacity(0.85))
+                        .px_1()
+                        .pt(if ix == 0 { rems(0.1) } else { rems(0.65) })
+                        .pb_0p5()
+                        .into_any_element()
+                });
+                let focused = content_focused && ix == active_ix;
+                let is_danger = matches!(rv.control, ControlDisplay::Action { danger: true, .. });
+                let (click_item, click_game) = (item.clone(), game.clone());
+                let fps_badge = matches!(item, OptionItem::Perf(PerfRow::FpsLimit)).then(|| {
+                    if cfg!(target_os = "linux") && snap.gamescope.is_enabled() {
+                        Some((t("bigpicture.perf.fps_next_launch_badge"), false))
+                    } else if cfg!(target_os = "linux")
+                        && crate::view::perf_studio::has_mangohud_bin()
+                    {
+                        Some((t("bigpicture.perf.fps_live_badge"), true))
+                    } else {
+                        None
+                    }
+                });
+
+                let (bg, bd, hover_bg) = match (is_danger, focused) {
+                    (true, true) => (c.danger.opacity(0.22), c.danger, None),
+                    (true, false) => (
+                        c.danger.opacity(0.10),
+                        c.danger.opacity(0.32),
+                        Some(c.danger.opacity(0.18)),
+                    ),
+                    (false, true) => (
+                        c.primary.opacity(if is_dark { 0.16 } else { 0.14 }),
+                        c.primary,
+                        None,
+                    ),
+                    (false, false) => (
+                        row_bg,
+                        c.foreground.opacity(0.10),
+                        Some(c.foreground.opacity(0.08)),
+                    ),
+                };
+                let row_el = bp_h_box(0.85, bg, bd)
+                    .id(("bp-opt-row", ix))
+                    .role(Role::MenuItem)
+                    .aria_selected(focused)
+                    .flex_shrink_0()
+                    .min_w_0()
+                    .px_4()
+                    .py_3()
+                    .gap_3p5()
+                    .border_2()
+                    .cursor_pointer()
+                    .when(focused, |d| d.shadow_lg())
+                    .when_some(hover_bg, |d, hb| d.hover(move |s| s.bg(hb)))
+                    .child(
+                        Icon::new(rv.icon)
+                            .small()
+                            .flex_shrink_0()
+                            .text_color(if is_danger {
+                                c.danger
+                            } else if focused {
+                                c.primary
+                            } else {
+                                c.muted_foreground
+                            }),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(
+                                h_flex()
+                                    .min_w_0()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        bp_trunc(
+                                            rv.title,
+                                            if is_danger { c.danger } else { c.foreground },
+                                        )
+                                        .flex_none()
                                         .text_base()
-                                        .font_bold()
-                                        .text_color(if is_danger { c.danger } else { c.foreground })
-                                        .truncate()
-                                        .child(rv.title),
-                                )
-                                .when_some(
-                                    matches!(item, OptionItem::Perf(PerfRow::FpsLimit))
-                                        .then(|| {
-                                            if cfg!(target_os = "linux")
-                                                && snap.gamescope.is_enabled()
-                                            {
-                                                Some((
-                                                    t("bigpicture.perf.fps_next_launch_badge"),
-                                                    false,
-                                                ))
-                                            } else if cfg!(target_os = "linux")
-                                                && crate::view::perf_studio::has_mangohud_bin()
-                                            {
-                                                Some((t("bigpicture.perf.fps_live_badge"), true))
-                                            } else {
-                                                None
-                                            }
-                                        })
-                                        .flatten(),
-                                    |h, (tag_label, is_live)| {
+                                        .font_bold(),
+                                    )
+                                    .when_some(fps_badge.flatten(), |h, (tag_label, is_live)| {
                                         let accent = if is_live { c.green } else { c.primary };
                                         h.child(
-                                            h_flex()
-                                                .flex_shrink_0()
-                                                .items_center()
-                                                .gap_1()
-                                                .px_2()
-                                                .py_0p5()
-                                                .rounded_full()
-                                                .bg(accent.opacity(0.16))
-                                                .border_1()
-                                                .border_color(accent.opacity(0.45))
-                                                .text_xs()
-                                                .font_bold()
-                                                .text_color(if is_live {
-                                                    c.green
-                                                } else {
-                                                    c.foreground.opacity(0.9)
-                                                })
-                                                .when(is_live, |p| {
-                                                    p.child(
-                                                        div()
-                                                            .size_1p5()
-                                                            .rounded_full()
-                                                            .flex_shrink_0()
-                                                            .bg(c.green),
-                                                    )
-                                                })
-                                                .child(tag_label),
+                                            bp_h_box(
+                                                999.0,
+                                                accent.opacity(0.16),
+                                                accent.opacity(0.45),
+                                            )
+                                            .w_auto()
+                                            .flex_shrink_0()
+                                            .gap_1()
+                                            .px_2()
+                                            .py_0p5()
+                                            .text_xs()
+                                            .font_bold()
+                                            .text_color(if is_live {
+                                                c.green
+                                            } else {
+                                                c.foreground.opacity(0.9)
+                                            })
+                                            .when(is_live, |p| p.child(bp_dot(0.375, c.green)))
+                                            .child(tag_label),
                                         )
-                                    },
-                                ),
-                        )
-                        .when_some(rv.subtitle, |v, sub| {
-                            v.child(
-                                div()
-                                    .text_xs()
-                                    .text_color(c.muted_foreground)
-                                    .line_clamp(2)
-                                    .child(sub),
+                                    }),
                             )
-                        }),
-                )
-                .child(right_control)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Some(p) = this.page.as_mut() {
-                        p.opt_focus = OptionsFocus::Content;
-                        p.opt_ix = ix;
-                    }
-                    this.activate_option_item(click_item.clone(), &click_game, window, cx);
-                    this.focus.focus(window, cx);
-                }))
-                .into_any_element();
+                            .when_some(rv.subtitle, |v, sub| {
+                                v.child(bp_muted_xs(sub, c).line_clamp(2))
+                            }),
+                    )
+                    .child(render_option_control(rv.control, focused, c))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if let Some(p) = this.page.as_mut() {
+                            p.opt_focus = OptionsFocus::Content;
+                            p.opt_ix = ix;
+                        }
+                        this.activate_option_item(click_item.clone(), &click_game, window, cx);
+                        this.focus.focus(window, cx);
+                    }))
+                    .into_any_element();
 
-            let is_last = ix + 1 == item_count;
-            let banner_for_row = if ix == 0 { pending_banner.take() } else { None };
-            let child_el = if banner_for_row.is_some() || section_el.is_some() || is_last {
-                v_flex()
-                    .w_full()
-                    .flex_shrink_0()
-                    .gap_2()
-                    .when(is_last, |d| d.pb_8())
-                    .when_some(banner_for_row, |d, b| d.child(b))
-                    .when_some(section_el, |d, s| d.child(s))
-                    .child(row_el)
-                    .into_any_element()
-            } else {
-                row_el
-            };
-
-            list_children.push(child_el);
-        }
+                let is_last = ix + 1 == item_count;
+                let banner_for_row = (ix == 0).then(|| pending_banner.take()).flatten();
+                if banner_for_row.is_some() || section_el.is_some() || is_last {
+                    v_flex()
+                        .w_full()
+                        .flex_shrink_0()
+                        .gap_2()
+                        .when(is_last, |d| d.pb_8())
+                        .when_some(banner_for_row, |d, b| d.child(b))
+                        .when_some(section_el, |d, s| d.child(s))
+                        .child(row_el)
+                        .into_any_element()
+                } else {
+                    row_el
+                }
+            })
+            .collect();
 
         let kind = active_kind(cx);
-        let (restart_banner, steam_banner, active_stack_bar, conflicts_banner, perf_status_banner) =
-            self.render_options_banners(game, state, active_tab, &snap, c, row_bg, cx);
+        let banners = self.render_options_banners(game, state, active_tab, &snap, (c, row_bg), cx);
         let pane_header = h_flex()
             .w_full()
             .flex_shrink_0()
@@ -497,45 +326,26 @@ impl BigPictureView {
                     .child(active_tab.label()),
             )
             .child(
-                div()
-                    .px_2p5()
-                    .py_0p5()
-                    .rounded(rems(0.45))
-                    .bg(c.primary.opacity(0.16))
-                    .border_1()
-                    .border_color(c.primary.opacity(0.40))
-                    .text_xs()
-                    .font_bold()
-                    .text_color(c.primary)
-                    .child(SharedString::from(active_tab.category_tag().to_uppercase())),
+                bp_bordered_pill(
+                    SharedString::from(active_tab.category_tag().to_uppercase()),
+                    c.primary,
+                    0.16,
+                    0.40,
+                )
+                .rounded(rems(0.45)),
             )
             .when(active_tab.is_perf(), |d| {
-                d.child(div().flex_1()).child(
-                    h_flex()
-                        .id("bp-opt-reset-tab")
-                        .role(Role::Button)
-                        .aria_label(t("bigpicture.perf.reset"))
-                        .flex_shrink_0()
-                        .px_2p5()
-                        .py_1()
-                        .gap_1p5()
-                        .items_center()
-                        .rounded_full()
-                        .bg(c.foreground.opacity(0.08))
-                        .border_1()
-                        .border_color(c.foreground.opacity(0.14))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(c.foreground.opacity(0.15)))
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(c.foreground.opacity(0.88))
-                        .child(glyph(GamepadInput::Alt, kind, c, cx))
-                        .child(t("bigpicture.perf.reset"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.reset_options_perf_tab(active_tab, cx);
-                            this.focus.focus(window, cx);
-                        })),
-                )
+                d.child(div().flex_1()).child(bp_header_pill_btn(
+                    "bp-opt-reset-tab",
+                    None,
+                    Some(t("bigpicture.perf.reset")),
+                    Some(glyph(GamepadInput::Alt, kind, c, cx)),
+                    c,
+                    Box::new(cx.listener(move |this, _, window, cx| {
+                        this.reset_options_perf_tab(active_tab, cx);
+                        this.focus.focus(window, cx);
+                    })),
+                ))
             });
 
         let content_pane = v_flex()
@@ -546,11 +356,7 @@ impl BigPictureView {
             .min_h_0()
             .gap_2()
             .child(pane_header)
-            .when_some(active_stack_bar, |d, bar| d.child(bar))
-            .when_some(restart_banner, |d, banner| d.child(banner))
-            .when_some(steam_banner, |d, banner| d.child(banner))
-            .when_some(conflicts_banner, |d, banner| d.child(banner))
-            .when_some(perf_status_banner, |d, banner| d.child(banner))
+            .children(banners)
             .child(
                 v_flex()
                     .id("bp-opt-scroll")
@@ -562,77 +368,43 @@ impl BigPictureView {
                     .gap_2()
                     .pr_1()
                     .children(list_children),
-            );
+            )
+            .into_any_element();
 
-        match PageLayout::of(m.width) {
-            PageLayout::Wide => v_flex()
-                .flex_1()
-                .min_h_0()
-                .size_full()
-                .px(rems(m.gutter))
-                .py_3()
-                .child(
-                    h_flex()
-                        .flex_1()
-                        .min_h_0()
-                        .w_full()
-                        .max_w(rems(OPTIONS_MAX_W))
-                        .mx_auto()
-                        .gap_6()
-                        .items_stretch()
-                        .child(left_rail)
-                        .child(content_pane),
-                )
-                .into_any_element(),
-            PageLayout::Narrow => {
-                let top_tabs = h_flex()
-                    .w_full()
-                    .flex_shrink_0()
-                    .flex_wrap()
+        let narrow_tabs = bp_h_box(0.85, rail_bg, c.foreground.opacity(0.10))
+            .flex_shrink_0()
+            .flex_wrap()
+            .gap_1p5()
+            .p_2()
+            .children(OptionsTab::ALL.into_iter().map(|tab| {
+                let active = tab == active_tab;
+                h_flex()
+                    .id(SharedString::from(format!("bp-opt-narrow-{tab:?}")))
+                    .px_2p5()
+                    .py_1()
                     .gap_1p5()
-                    .p_2()
-                    .rounded(rems(0.85))
-                    .bg(rail_bg)
-                    .border_1()
-                    .border_color(c.foreground.opacity(0.10))
-                    .children(OptionsTab::ALL.into_iter().map(|tab| {
-                        let active = tab == active_tab;
-                        h_flex()
-                            .id(SharedString::from(format!("bp-opt-narrow-{tab:?}")))
-                            .px_2p5()
-                            .py_1()
-                            .gap_1p5()
-                            .items_center()
-                            .rounded_full()
-                            .cursor_pointer()
-                            .text_xs()
-                            .font_bold()
-                            .map(|d| {
-                                if active {
-                                    d.bg(c.primary).text_color(c.primary_foreground)
-                                } else {
-                                    d.bg(c.foreground.opacity(0.06))
-                                        .text_color(c.muted_foreground)
-                                }
-                            })
-                            .child(Icon::new(tab.icon()).xsmall())
-                            .child(tab.label())
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.set_options_tab(tab, cx);
-                                this.focus.focus(window, cx);
-                            }))
-                    }));
-                v_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .size_full()
-                    .px(rems(m.gutter))
-                    .py_2()
-                    .gap_3()
-                    .child(top_tabs)
-                    .child(content_pane)
-                    .into_any_element()
-            }
-        }
+                    .items_center()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .text_xs()
+                    .font_bold()
+                    .map(|d| {
+                        if active {
+                            d.bg(c.primary).text_color(c.primary_foreground)
+                        } else {
+                            d.bg(c.foreground.opacity(0.06))
+                                .text_color(c.muted_foreground)
+                        }
+                    })
+                    .child(Icon::new(tab.icon()).xsmall())
+                    .child(tab.label())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.set_options_tab(tab, cx);
+                        this.focus.focus(window, cx);
+                    }))
+            }))
+            .into_any_element();
+
+        split_subview(m, OPTIONS_MAX_W, left_rail, Some(narrow_tabs), content_pane)
     }
 }

@@ -14,6 +14,12 @@ use irori_services::{
 };
 use irori_ui::i18n::t;
 
+use crate::view::row_helpers::{cycle_slice, slice_index};
+
+fn title_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    a.to_ascii_lowercase().cmp(&b.to_ascii_lowercase())
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum MediaActivityTab {
     #[default]
@@ -32,9 +38,7 @@ impl MediaActivityTab {
     ];
 
     pub fn step(self, delta: isize) -> Self {
-        let ix = Self::ALL.iter().position(|t| *t == self).unwrap_or(0) as isize;
-        let len = Self::ALL.len() as isize;
-        Self::ALL[(ix + delta).rem_euclid(len) as usize]
+        cycle_slice(&Self::ALL, self, delta)
     }
 
     pub fn label(self) -> SharedString {
@@ -69,8 +73,7 @@ impl ActivityPeriod {
     pub const ALL: [Self; 4] = [Self::Week, Self::Month, Self::Year, Self::AllTime];
 
     pub fn next(self) -> Self {
-        let ix = Self::ALL.iter().position(|p| *p == self).unwrap_or(0);
-        Self::ALL[(ix + 1) % Self::ALL.len()]
+        cycle_slice(&Self::ALL, self, 1)
     }
 
     pub fn label(self) -> SharedString {
@@ -83,12 +86,13 @@ impl ActivityPeriod {
     }
 
     fn cutoff_day(self, today: NaiveDate) -> Option<NaiveDate> {
-        match self {
-            Self::Week => Some(today - Duration::days(6)),
-            Self::Month => Some(today - Duration::days(29)),
-            Self::Year => Some(today - Duration::days(364)),
-            Self::AllTime => None,
-        }
+        let days = match self {
+            Self::Week => 6,
+            Self::Month => 29,
+            Self::Year => 364,
+            Self::AllTime => return None,
+        };
+        Some(today - Duration::days(days))
     }
 }
 
@@ -119,11 +123,14 @@ pub(crate) fn activity_scopes(
     index: &CategoryIndex,
 ) -> Vec<ActivityScope> {
     let mut scopes = vec![ActivityScope::Installed, ActivityScope::All];
-    for (category, name) in user.categories_in_order() {
-        if !irori_ui::categories::games_in(&category, library, user, index).is_empty() {
-            scopes.push(ActivityScope::Collection(category, name.into()));
-        }
-    }
+    scopes.extend(
+        user.categories_in_order()
+            .into_iter()
+            .filter_map(|(cat, name)| {
+                (!irori_ui::categories::games_in(&cat, library, user, index).is_empty())
+                    .then(|| ActivityScope::Collection(cat, name.into()))
+            }),
+    );
     scopes
 }
 
@@ -134,8 +141,7 @@ pub(crate) fn next_activity_scope(
     if scopes.is_empty() {
         return ActivityScope::Installed;
     }
-    let ix = scopes.iter().position(|s| s == current).unwrap_or(0);
-    scopes[(ix + 1) % scopes.len()].clone()
+    scopes[(slice_index(scopes, current) + 1) % scopes.len()].clone()
 }
 
 pub(crate) fn games_for_activity_scope(
@@ -145,20 +151,17 @@ pub(crate) fn games_for_activity_scope(
     index: &CategoryIndex,
 ) -> Vec<Arc<GameInfo>> {
     match scope {
-        ActivityScope::Installed => library
-            .games
-            .iter()
-            .filter(|g| g.is_installed && !g.is_dlc)
-            .cloned()
-            .collect(),
-        ActivityScope::All => library
-            .games
-            .iter()
-            .filter(|g| !g.is_dlc)
-            .cloned()
-            .collect(),
-        ActivityScope::Collection(category, _) => {
-            irori_ui::categories::games_in(category, library, user, index)
+        ActivityScope::Collection(cat, _) => {
+            irori_ui::categories::games_in(cat, library, user, index)
+        }
+        ActivityScope::Installed | ActivityScope::All => {
+            let installed_only = matches!(scope, ActivityScope::Installed);
+            library
+                .games
+                .iter()
+                .filter(|g| !g.is_dlc && (!installed_only || g.is_installed))
+                .cloned()
+                .collect()
         }
     }
 }
@@ -175,8 +178,7 @@ impl MediaFilter {
     pub const ALL: [Self; 3] = [Self::All, Self::Screenshots, Self::Clips];
 
     pub fn next(self) -> Self {
-        let ix = Self::ALL.iter().position(|f| *f == self).unwrap_or(0);
-        Self::ALL[(ix + 1) % Self::ALL.len()]
+        cycle_slice(&Self::ALL, self, 1)
     }
 
     pub fn label(self) -> SharedString {
@@ -201,8 +203,7 @@ impl JournalBacklogFilter {
     pub const ALL: [Self; 4] = [Self::Notes, Self::Playing, Self::Beaten, Self::Backlog];
 
     pub fn next(self) -> Self {
-        let ix = Self::ALL.iter().position(|f| *f == self).unwrap_or(0);
-        Self::ALL[(ix + 1) % Self::ALL.len()]
+        cycle_slice(&Self::ALL, self, 1)
     }
 
     pub fn label(self) -> SharedString {
@@ -276,6 +277,16 @@ fn game_map(games: &[Arc<GameInfo>]) -> HashMap<String, Arc<GameInfo>> {
     games.iter().map(|g| (g.id().key(), g.clone())).collect()
 }
 
+fn resolve_game(
+    by_key: &HashMap<String, Arc<GameInfo>>,
+    key: &str,
+) -> (Option<GameId>, SharedString) {
+    match by_key.get(key) {
+        Some(g) => (Some(g.id()), g.title.clone().into()),
+        None => (None, key.to_owned().into()),
+    }
+}
+
 pub(crate) fn format_unix_date(unix: i64) -> SharedString {
     Local
         .timestamp_opt(unix, 0)
@@ -305,17 +316,14 @@ pub(crate) fn compute_activity_summary(
 ) -> ActivitySummary {
     let by_key = game_map(games);
     let cutoff = period.cutoff_day(today);
-
-    let mut total_secs: u64 = 0;
-    let mut session_count: usize = 0;
-    let mut played_days: BTreeSet<NaiveDate> = BTreeSet::new();
-    let mut all_days: BTreeSet<NaiveDate> = BTreeSet::new();
+    let (mut total_secs, mut session_count) = (0u64, 0usize);
+    let (mut played_days, mut all_days) = (BTreeSet::new(), BTreeSet::new());
     let mut per_game: HashMap<String, (u64, usize)> = HashMap::new();
 
-    for s in sessions.iter().filter(|s| !s.crashed) {
-        if !by_key.contains_key(&s.game) {
-            continue;
-        }
+    for s in sessions
+        .iter()
+        .filter(|s| !s.crashed && by_key.contains_key(&s.game))
+    {
         let Ok(dt) = DateTime::parse_from_rfc3339(&s.started) else {
             continue;
         };
@@ -323,9 +331,7 @@ pub(crate) fn compute_activity_summary(
         if s.seconds >= 60 {
             all_days.insert(day);
         }
-        if let Some(min_day) = cutoff
-            && day < min_day
-        {
+        if cutoff.is_some_and(|min_day| day < min_day) {
             continue;
         }
         total_secs = total_secs.saturating_add(s.seconds);
@@ -338,98 +344,62 @@ pub(crate) fn compute_activity_summary(
         entry.1 += 1;
     }
 
-    // Current consecutive-day streak up to today (or yesterday).
     let mut streak = 0usize;
-    let mut cursor = if all_days.contains(&today) {
-        Some(today)
-    } else if all_days.contains(&(today - Duration::days(1))) {
-        Some(today - Duration::days(1))
-    } else {
-        None
-    };
-    while let Some(day) = cursor {
-        if all_days.contains(&day) {
-            streak += 1;
-            cursor = day.pred_opt();
-        } else {
-            break;
-        }
+    let mut cursor = [today, today - Duration::days(1)]
+        .into_iter()
+        .find(|d| all_days.contains(d));
+    while let Some(day) = cursor.filter(|d| all_days.contains(d)) {
+        streak += 1;
+        cursor = day.pred_opt();
     }
 
-    // For AllTime, fold imported store/user playtime records so games with
-    // Steam/Epic playtime show up immediately even before new Irori sessions.
-    let mut top_games: Vec<ActivityGameRow> = Vec::new();
+    let mut per_min: HashMap<String, (u64, usize)> = per_game
+        .into_iter()
+        .map(|(k, (secs, cnt))| {
+            let mins = if period == ActivityPeriod::AllTime {
+                secs / 60
+            } else {
+                (secs / 60).max(u64::from(secs > 0))
+            };
+            (k, (mins, cnt))
+        })
+        .collect();
     if period == ActivityPeriod::AllTime {
-        let mut combined_minutes: HashMap<String, (u64, usize)> = HashMap::new();
-        for (key, (secs, cnt)) in &per_game {
-            combined_minutes.insert(key.clone(), (secs / 60, *cnt));
-        }
         for (key, rec) in &user.playtime {
-            if rec.total_minutes == 0 || !by_key.contains_key(key) {
-                continue;
-            }
-            let entry = combined_minutes.entry(key.clone()).or_default();
-            if rec.total_minutes > entry.0 {
-                entry.0 = rec.total_minutes;
+            if rec.total_minutes > 0 && by_key.contains_key(key) {
+                let entry = per_min.entry(key.clone()).or_default();
+                entry.0 = entry.0.max(rec.total_minutes);
             }
         }
-        let mut sum_minutes: u64 = 0;
-        for (key, (mins, cnt)) in combined_minutes {
-            if mins == 0 {
-                continue;
-            }
-            sum_minutes = sum_minutes.saturating_add(mins);
-            if let Some(game) = by_key.get(&key) {
-                top_games.push(ActivityGameRow {
-                    game: game.clone(),
-                    minutes: mins,
-                    sessions: cnt,
-                });
-            }
-        }
-        top_games.sort_by(|a, b| {
-            b.minutes.cmp(&a.minutes).then_with(|| {
-                a.game
-                    .title
-                    .to_ascii_lowercase()
-                    .cmp(&b.game.title.to_ascii_lowercase())
-            })
-        });
-        top_games.truncate(30);
-        return ActivitySummary {
-            total_minutes: sum_minutes.max(total_secs / 60),
-            sessions: session_count,
-            days_played: played_days.len(),
-            streak_days: streak,
-            top_games,
-        };
     }
-
-    for (key, (secs, cnt)) in per_game {
-        let mins = secs / 60;
-        if let Some(game) = by_key.get(&key) {
-            top_games.push(ActivityGameRow {
+    let mut sum_minutes = 0u64;
+    let mut top_games: Vec<_> = per_min
+        .into_iter()
+        .filter(|(_, (mins, _))| *mins > 0)
+        .filter_map(|(key, (minutes, sessions))| {
+            sum_minutes = sum_minutes.saturating_add(minutes);
+            by_key.get(&key).map(|game| ActivityGameRow {
                 game: game.clone(),
-                minutes: mins.max(u64::from(secs > 0)),
-                sessions: cnt,
-            });
-        }
-    }
+                minutes,
+                sessions,
+            })
+        })
+        .collect();
+    let total_minutes = if period == ActivityPeriod::AllTime {
+        sum_minutes.max(total_secs / 60)
+    } else {
+        total_secs / 60
+    };
     top_games.sort_by(|a, b| {
         b.minutes
             .cmp(&a.minutes)
             .then_with(|| b.sessions.cmp(&a.sessions))
-            .then_with(|| {
-                a.game
-                    .title
-                    .to_ascii_lowercase()
-                    .cmp(&b.game.title.to_ascii_lowercase())
-            })
+            .then_with(|| title_cmp(&a.game.title, &b.game.title))
     });
     top_games.truncate(30);
 
     ActivitySummary {
-        total_minutes: total_secs / 60,
+        total_minutes,
         sessions: session_count,
         days_played: played_days.len(),
         streak_days: streak,
@@ -455,24 +425,21 @@ pub(crate) fn filter_captures(
             MediaFilter::Clips => s.video,
         })
         .filter_map(|shot| {
-            let game = by_key.get(&shot.game);
-            let title = game
-                .map(|g| g.title.clone())
-                .unwrap_or_else(|| shot.game.clone());
-            if !needle.is_empty() {
-                let file_match = shot
+            let (game_id, game_title) = resolve_game(&by_key, &shot.game);
+            if !needle.is_empty()
+                && !game_title.to_ascii_lowercase().contains(&needle)
+                && !shot
                     .path
                     .file_name()
                     .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.to_ascii_lowercase().contains(&needle));
-                if !title.to_ascii_lowercase().contains(&needle) && !file_match {
-                    return None;
-                }
+                    .is_some_and(|n| n.to_ascii_lowercase().contains(&needle))
+            {
+                return None;
             }
             Some(CaptureRow {
                 shot: shot.clone(),
-                game_id: game.map(|g| g.id()),
-                game_title: SharedString::from(title),
+                game_id,
+                game_title,
                 date_label: format_unix_date(shot.taken),
             })
         })
@@ -490,12 +457,10 @@ pub(crate) fn summarize_achievements(
         .recent
         .iter()
         .map(|(key, unlock)| {
-            let game = by_key.get(key);
+            let (game_id, game_title) = resolve_game(&by_key, key);
             UnlockRow {
-                game_id: game.map(|g| g.id()),
-                game_title: SharedString::from(
-                    game.map(|g| g.title.clone()).unwrap_or_else(|| key.clone()),
-                ),
+                game_id,
+                game_title,
                 date_label: format_rfc3339_date(&unlock.at),
                 unlock: unlock.clone(),
             }
@@ -512,31 +477,27 @@ pub(crate) fn collect_journal_notes(
     let by_key = game_map(games);
     let mut out = Vec::new();
     for (key, days) in &user.journal {
-        let game = by_key.get(key);
-        let game_title =
-            SharedString::from(game.map(|g| g.title.clone()).unwrap_or_else(|| key.clone()));
-        let game_id = game.map(|g| g.id());
+        let (game_id, game_title) = resolve_game(&by_key, key);
         for (&day, entries) in days {
             for entry in entries {
-                let title = if entry.title.trim().is_empty() {
-                    SharedString::from(
-                        entry
-                            .text
-                            .lines()
-                            .find(|l| !l.trim().is_empty())
-                            .unwrap_or("")
-                            .trim()
-                            .to_string(),
-                    )
+                let title: SharedString = if entry.title.trim().is_empty() {
+                    entry
+                        .text
+                        .lines()
+                        .find(|l| !l.trim().is_empty())
+                        .unwrap_or("")
+                        .trim()
+                        .to_string()
+                        .into()
                 } else {
-                    SharedString::from(entry.title.clone())
+                    entry.title.clone().into()
                 };
                 out.push(NoteViewEntry {
                     game_id: game_id.clone(),
                     game_title: game_title.clone(),
                     day,
                     title,
-                    text: SharedString::from(entry.text.clone()),
+                    text: entry.text.clone().into(),
                     screenshot_count: entry.screenshots.len()
                         + usize::from(entry.capture.is_some()),
                 });
@@ -558,35 +519,29 @@ pub(crate) fn collect_backlog_games(
     filter: JournalBacklogFilter,
 ) -> Vec<BacklogGameRow> {
     let by_key = game_map(games);
-    let mut out = Vec::new();
-    for (key, rec) in &user.play_status {
-        let matches = match filter {
+    let mut out: Vec<_> = user
+        .play_status
+        .iter()
+        .filter(|(_, rec)| match filter {
             JournalBacklogFilter::Playing => rec.status == PlayStatus::Playing,
             JournalBacklogFilter::Beaten => rec.status == PlayStatus::Beaten,
             JournalBacklogFilter::Backlog => {
                 matches!(rec.status, PlayStatus::PlanToPlay | PlayStatus::OnHold)
             }
             JournalBacklogFilter::Notes => false,
-        };
-        if !matches {
-            continue;
-        }
-        if let Some(game) = by_key.get(key) {
-            let minutes = user.playtime.get(key).map(|p| p.total_minutes).unwrap_or(0);
-            out.push(BacklogGameRow {
+        })
+        .filter_map(|(key, rec)| {
+            by_key.get(key).map(|game| BacklogGameRow {
                 game: game.clone(),
                 status: rec.status,
-                minutes,
-            });
-        }
-    }
-    out.sort_by(|a, b| {
-        b.minutes.cmp(&a.minutes).then_with(|| {
-            a.game
-                .title
-                .to_ascii_lowercase()
-                .cmp(&b.game.title.to_ascii_lowercase())
+                minutes: user.playtime.get(key).map_or(0, |p| p.total_minutes),
+            })
         })
+        .collect();
+    out.sort_by(|a, b| {
+        b.minutes
+            .cmp(&a.minutes)
+            .then_with(|| title_cmp(&a.game.title, &b.game.title))
     });
     out
 }
@@ -596,32 +551,27 @@ pub(crate) fn journal_backlog_counts(
     games: &[Arc<GameInfo>],
 ) -> JournalBacklogCounts {
     let by_key = game_map(games);
-    let notes: usize = user
-        .journal
-        .values()
-        .flat_map(|days| days.values())
-        .map(Vec::len)
-        .sum();
-    let mut playing = 0;
-    let mut beaten = 0;
-    let mut backlog = 0;
+    let mut counts = JournalBacklogCounts {
+        notes: user
+            .journal
+            .values()
+            .flat_map(|days| days.values())
+            .map(Vec::len)
+            .sum(),
+        ..Default::default()
+    };
     for (key, rec) in &user.play_status {
         if !by_key.contains_key(key) {
             continue;
         }
         match rec.status {
-            PlayStatus::Playing => playing += 1,
-            PlayStatus::Beaten => beaten += 1,
-            PlayStatus::PlanToPlay | PlayStatus::OnHold => backlog += 1,
+            PlayStatus::Playing => counts.playing += 1,
+            PlayStatus::Beaten => counts.beaten += 1,
+            PlayStatus::PlanToPlay | PlayStatus::OnHold => counts.backlog += 1,
             PlayStatus::NotPlayed | PlayStatus::Abandoned => {}
         }
     }
-    JournalBacklogCounts {
-        notes,
-        playing,
-        beaten,
-        backlog,
-    }
+    counts
 }
 
 #[cfg(test)]

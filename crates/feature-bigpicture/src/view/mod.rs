@@ -46,6 +46,7 @@ mod page_actions;
 pub(crate) mod perf_studio;
 pub(crate) mod picker;
 mod power_menu;
+pub(crate) mod row_helpers;
 mod sound;
 mod spotlight;
 mod system;
@@ -165,10 +166,7 @@ impl OptionsTab {
     ];
 
     pub(crate) fn step(self, delta: isize) -> Self {
-        let len = Self::ALL.len() as isize;
-        let ix = Self::ALL.iter().position(|t| *t == self).unwrap_or(0) as isize;
-        let next = (ix + delta).rem_euclid(len) as usize;
-        Self::ALL.get(next).copied().unwrap_or(Self::Manage)
+        row_helpers::cycle_slice(&Self::ALL, self, delta)
     }
 
     pub(crate) fn is_perf(self) -> bool {
@@ -218,10 +216,7 @@ impl NewsFilter {
     pub(crate) const ALL: [Self; 3] = [Self::All, Self::PatchNotes, Self::News];
 
     pub(crate) fn step(self, delta: isize) -> Self {
-        let len = Self::ALL.len() as isize;
-        let ix = Self::ALL.iter().position(|f| *f == self).unwrap_or(0) as isize;
-        let next = (ix + delta).rem_euclid(len) as usize;
-        Self::ALL.get(next).copied().unwrap_or(Self::All)
+        row_helpers::cycle_slice(&Self::ALL, self, delta)
     }
 }
 
@@ -246,10 +241,7 @@ impl AchievementFilter {
     pub(crate) const ALL: [Self; 3] = [Self::All, Self::Unlocked, Self::Locked];
 
     pub(crate) fn step_wrap(self, delta: isize) -> Self {
-        let len = Self::ALL.len() as isize;
-        let ix = Self::ALL.iter().position(|f| *f == self).unwrap_or(0) as isize;
-        let next = (ix + delta).rem_euclid(len) as usize;
-        Self::ALL.get(next).copied().unwrap_or(Self::All)
+        row_helpers::cycle_slice(&Self::ALL, self, delta)
     }
 }
 
@@ -274,8 +266,7 @@ impl AchievementSort {
     ];
 
     pub(crate) fn next(self) -> Self {
-        let ix = Self::ALL.iter().position(|s| *s == self).unwrap_or(0);
-        Self::ALL[(ix + 1) % Self::ALL.len()]
+        row_helpers::cycle_slice(&Self::ALL, self, 1)
     }
 
     pub(crate) fn label(self) -> SharedString {
@@ -371,28 +362,26 @@ impl GamePage {
         );
     }
 
-    pub(crate) fn set_ach_rarity(&mut self, rarity: Option<page::RarityTier>) {
-        self.ach_rarity = rarity;
+    fn reset_ach_list(&mut self) {
         self.ach_ix = 0;
         self.sync_ach_cache();
         self.ach_scroll
             .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
+    }
+
+    pub(crate) fn set_ach_rarity(&mut self, rarity: Option<page::RarityTier>) {
+        self.ach_rarity = rarity;
+        self.reset_ach_list();
     }
 
     pub(crate) fn set_ach_filter(&mut self, filter: AchievementFilter) {
         self.ach_filter = filter;
-        self.ach_ix = 0;
-        self.sync_ach_cache();
-        self.ach_scroll
-            .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
+        self.reset_ach_list();
     }
 
     pub(crate) fn cycle_ach_sort(&mut self) {
         self.ach_sort = self.ach_sort.next();
-        self.ach_ix = 0;
-        self.sync_ach_cache();
-        self.ach_scroll
-            .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
+        self.reset_ach_list();
     }
 
     pub(crate) fn scroll_to_ach(&self) {
@@ -403,6 +392,24 @@ impl GamePage {
             gpui_kit::ScrollStrategy::Nearest
         };
         self.ach_scroll.scroll_to_item(target, strategy);
+    }
+
+    pub(crate) fn enter_news(&mut self) {
+        self.view = PageView::News;
+        self.news_filter = NewsFilter::All;
+        self.news_focus = NewsFocus::Reader;
+        self.news_ix = 0;
+        self.news_list_scroll.scroll_to_item(0);
+        self.news_reader_scroll
+            .set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)));
+    }
+
+    pub(crate) fn enter_achievements(&mut self) {
+        self.view = PageView::Achievements;
+        self.ach_focus = AchFocus::Grid;
+        self.ach_ix = 0;
+        self.ach_scroll
+            .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
     }
 
     fn set_extras(&mut self, extras: page::PageExtras) {
@@ -773,13 +780,7 @@ impl BigPictureView {
             cx.observe_window_activation(window, |this, window, cx| {
                 let active = window.is_window_active();
                 if this.was_window_active && !active {
-                    let b = irori_ui::backend(cx);
-                    if !b.running_games().is_empty() {
-                        let bg = b.clone();
-                        b.spawn(async move {
-                            bg.restore_minimized_games_on_blur().await;
-                        });
-                    }
+                    restore_minimized_on_blur(cx);
                 }
                 this.was_window_active = active;
             }),
@@ -889,13 +890,7 @@ impl BigPictureView {
             if let Some(intro) = this.intro.take() {
                 intro.cleanup(cx);
             }
-            let b = irori_ui::backend(cx);
-            if !b.running_games().is_empty() {
-                let bg = b.clone();
-                b.spawn(async move {
-                    bg.restore_minimized_games_on_blur().await;
-                });
-            }
+            restore_minimized_on_blur(cx);
         })
         .detach();
         let mut this = Self {
@@ -1051,11 +1046,7 @@ impl BigPictureView {
         }
     }
 
-    /// Return Big Picture to Home and focus a newly started game so the user
-    /// lands on a clear home view with its live running indicator whenever they
-    /// switch back from the game.
-    pub(crate) fn return_home_for_running_game(&mut self, id: GameId, cx: &mut Context<Self>) {
-        self.page = None;
+    fn close_all_modals(&mut self) {
         self.overlay = None;
         self.picker = None;
         self.hud_customizer = None;
@@ -1064,19 +1055,34 @@ impl BigPictureView {
         self.file_picker = None;
         self.mod_store = None;
         self.media_activity = None;
-        self.tab = Tab::Home;
-        self.home_focus = HomeFocus::Games;
-        self.refresh(cx);
+    }
+
+    fn focus_game_in_rows(&mut self, id: &GameId) -> bool {
         let found = self.rows.iter().enumerate().find_map(|(row, r)| {
             r.games
                 .iter()
-                .position(|g| g.id() == id)
+                .position(|g| g.id() == *id)
                 .map(|col| (row, col))
         });
         if let Some((row, col)) = found {
             let lens = self.lens();
             self.grid.set(row, col, &lens);
+            true
+        } else {
+            false
         }
+    }
+
+    /// Return Big Picture to Home and focus a newly started game so the user
+    /// lands on a clear home view with its live running indicator whenever they
+    /// switch back from the game.
+    pub(crate) fn return_home_for_running_game(&mut self, id: GameId, cx: &mut Context<Self>) {
+        self.page = None;
+        self.close_all_modals();
+        self.tab = Tab::Home;
+        self.home_focus = HomeFocus::Games;
+        self.refresh(cx);
+        self.focus_game_in_rows(&id);
         self.after_focus_change(cx);
     }
 
@@ -1086,15 +1092,7 @@ impl BigPictureView {
         let Some(id) = crate::take_shown_game(cx) else {
             return;
         };
-        let found = self.rows.iter().enumerate().find_map(|(row, r)| {
-            r.games
-                .iter()
-                .position(|g| g.id() == id)
-                .map(|col| (row, col))
-        });
-        if let Some((row, col)) = found {
-            let lens = self.lens();
-            self.grid.set(row, col, &lens);
+        if self.focus_game_in_rows(&id) {
             self.tab = Tab::Home;
         }
         self.open_page(id, cx);
@@ -1192,11 +1190,7 @@ impl BigPictureView {
         if !was_active {
             return;
         }
-        self.home_search.query.clear();
-        self.home_search.row_id = None;
-        self.home_search.games.clear();
-        self.home_search.searching = false;
-        self.home_search.osk = None;
+        self.reset_home_search_state();
         self.home_search
             .input
             .update(cx, |s, cx| s.set_value(String::new(), window, cx));
@@ -1438,18 +1432,32 @@ impl BigPictureView {
         }
     }
 
+    fn bind_input<A: gpui_kit::Action>(
+        el: gpui_kit::Stateful<gpui_kit::Div>,
+        input: GamepadInput,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Stateful<gpui_kit::Div> {
+        el.on_action(cx.listener(move |this, _: &A, w, cx| this.on_input(input, w, cx)))
+    }
+
     fn on_resume_running_game_chord(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = irori_ui::backend(cx).running_games().into_iter().next() else {
             return;
         };
-        self.overlay = None;
-        self.perf_studio = None;
-        self.picker = None;
-        self.media_activity = None;
-        self.mod_store = None;
+        self.close_all_modals();
         self.bg_grab = None;
         self.resume_running_game(id, window, cx);
         cx.notify();
+    }
+}
+
+fn restore_minimized_on_blur(cx: &App) {
+    let b = irori_ui::backend(cx);
+    if !b.running_games().is_empty() {
+        let bg = b.clone();
+        b.spawn(async move {
+            bg.restore_minimized_games_on_blur().await;
+        });
     }
 }
 
@@ -1470,12 +1478,7 @@ impl Render for BigPictureView {
                 self.return_home_for_running_game(running_id, cx);
             } else {
                 self.page = None;
-                self.overlay = None;
-                self.picker = None;
-                self.hud_customizer = None;
-                self.perf_studio = None;
-                self.media_activity = None;
-                self.mod_store = None;
+                self.close_all_modals();
                 self.tab = Tab::Home;
                 self.home_focus = HomeFocus::Games;
                 self.after_focus_change(cx);
@@ -1546,6 +1549,44 @@ impl Render for BigPictureView {
             }
         };
         let backdrop = self.render_backdrop(c, window, cx);
+        let root_div = div()
+            .id("big-picture")
+            .role(Role::Application)
+            .aria_label(t("bigpicture.title"))
+            .key_context(crate::CONTEXT)
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, event, _, cx| {
+                if this.intro.is_some() {
+                    if intro::is_skip_key(event) {
+                        this.try_skip_intro(cx);
+                    }
+                    if !gamepad::is_synthesizing() {
+                        cx.stop_propagation();
+                    }
+                }
+            }))
+            .absolute()
+            .inset_0()
+            .size_full()
+            .on_action(cx.listener(|this, _: &gamepad::ResumeRunningGame, w, cx| {
+                this.on_resume_running_game_chord(w, cx)
+            }));
+        let root_div = Self::bind_input::<gamepad::Up>(root_div, GamepadInput::Up, cx);
+        let root_div = Self::bind_input::<gamepad::Down>(root_div, GamepadInput::Down, cx);
+        let root_div = Self::bind_input::<gamepad::Left>(root_div, GamepadInput::Left, cx);
+        let root_div = Self::bind_input::<gamepad::Right>(root_div, GamepadInput::Right, cx);
+        let root_div = Self::bind_input::<gamepad::Confirm>(root_div, GamepadInput::Confirm, cx);
+        let root_div = Self::bind_input::<gamepad::Back>(root_div, GamepadInput::Back, cx);
+        let root_div = Self::bind_input::<gamepad::Alt>(root_div, GamepadInput::Alt, cx);
+        let root_div = Self::bind_input::<gamepad::Search>(root_div, GamepadInput::Search, cx);
+        let root_div = Self::bind_input::<gamepad::Menu>(root_div, GamepadInput::Menu, cx);
+        let root_div = Self::bind_input::<gamepad::PrevPage>(root_div, GamepadInput::PrevPage, cx);
+        let root_div = Self::bind_input::<gamepad::NextPage>(root_div, GamepadInput::NextPage, cx);
+        let root_div =
+            Self::bind_input::<gamepad::PrevTrigger>(root_div, GamepadInput::PrevTrigger, cx);
+        let root_div =
+            Self::bind_input::<gamepad::NextTrigger>(root_div, GamepadInput::NextTrigger, cx);
+        let root_div = Self::bind_input::<gamepad::Guide>(root_div, GamepadInput::Guide, cx);
         div()
             .image_cache(self.image_cache.clone())
             .id("big-picture-root")
@@ -1556,70 +1597,7 @@ impl Render for BigPictureView {
             .text_color(c.foreground)
             .font_family(font)
             .child(
-                div()
-                    .id("big-picture")
-                    .role(Role::Application)
-                    .aria_label(t("bigpicture.title"))
-                    .key_context(crate::CONTEXT)
-                    .track_focus(&self.focus)
-                    .on_key_down(cx.listener(|this, event, _, cx| {
-                        if this.intro.is_some() {
-                            if intro::is_skip_key(event) {
-                                this.try_skip_intro(cx);
-                            }
-                            if !gamepad::is_synthesizing() {
-                                cx.stop_propagation();
-                            }
-                        }
-                    }))
-                    .absolute()
-                    .inset_0()
-                    .size_full()
-                    .on_action(cx.listener(|this, _: &gamepad::Up, w, cx| {
-                        this.on_input(GamepadInput::Up, w, cx)
-                    }))
-                    .on_action(cx.listener(|this, _: &gamepad::Down, w, cx| {
-                        this.on_input(GamepadInput::Down, w, cx)
-                    }))
-                    .on_action(cx.listener(|this, _: &gamepad::Left, w, cx| {
-                        this.on_input(GamepadInput::Left, w, cx)
-                    }))
-                    .on_action(cx.listener(|this, _: &gamepad::Right, w, cx| {
-                        this.on_input(GamepadInput::Right, w, cx)
-                    }))
-                    .on_action(cx.listener(|this, _: &gamepad::Confirm, w, cx| {
-                        this.on_input(GamepadInput::Confirm, w, cx)
-                    }))
-                    .on_action(cx.listener(|this, _: &gamepad::Back, w, cx| {
-                        this.on_input(GamepadInput::Back, w, cx)
-                    }))
-                    .on_action(cx.listener(|this, _: &gamepad::Alt, w, cx| {
-                        this.on_input(GamepadInput::Alt, w, cx)
-                    }))
-                    .on_action(cx.listener(|this, _: &gamepad::Search, w, cx| {
-                        this.on_input(GamepadInput::Search, w, cx)
-                    }))
-                    .on_action(cx.listener(|this, _: &gamepad::Menu, w, cx| {
-                        this.on_input(GamepadInput::Menu, w, cx)
-                    }))
-                    .on_action(cx.listener(|this, _: &gamepad::PrevPage, w, cx| {
-                        this.on_input(GamepadInput::PrevPage, w, cx)
-                    }))
-                    .on_action(cx.listener(|this, _: &gamepad::ResumeRunningGame, w, cx| {
-                        this.on_resume_running_game_chord(w, cx)
-                    }))
-                    .on_action(cx.listener(|this, _: &gamepad::NextPage, w, cx| {
-                        this.on_input(GamepadInput::NextPage, w, cx)
-                    }))
-                    .on_action(cx.listener(|this, _: &gamepad::PrevTrigger, w, cx| {
-                        this.on_input(GamepadInput::PrevTrigger, w, cx)
-                    }))
-                    .on_action(cx.listener(|this, _: &gamepad::NextTrigger, w, cx| {
-                        this.on_input(GamepadInput::NextTrigger, w, cx)
-                    }))
-                    .on_action(cx.listener(|this, _: &gamepad::Guide, w, cx| {
-                        this.on_input(GamepadInput::Guide, w, cx)
-                    }))
+                root_div
                     .capture_key_down(|event, _, _| {
                         if !gamepad::is_synthesizing()
                             && !event.keystroke.key.eq_ignore_ascii_case("f24")

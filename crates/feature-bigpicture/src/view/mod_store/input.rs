@@ -9,6 +9,19 @@ use crate::osk::OskState;
 use crate::view::BigPictureView;
 
 impl BigPictureView {
+    pub(super) fn open_mod_store_osk(&mut self, for_games: bool, cx: &mut Context<Self>) {
+        self.with_mod_store(|ms| {
+            ms.focus = if for_games {
+                ModStoreFocus::Games
+            } else {
+                ModStoreFocus::Mods
+            };
+            ms.osk_for_games = for_games;
+            ms.osk = Some(OskState::default());
+        });
+        self.emit_cue(Cue::KeyboardOpen, cx);
+    }
+
     pub(crate) fn mod_store_input(
         &mut self,
         input: GamepadInput,
@@ -19,38 +32,29 @@ impl BigPictureView {
             self.osk_input(input, window, cx);
             return;
         }
-        if self.mod_detail_input(input, window, cx) {
-            return;
-        }
-        if self.mod_remove_confirm_input(input, window, cx) {
+        if self.mod_detail_input(input, window, cx)
+            || self.mod_remove_confirm_input(input, window, cx)
+        {
             return;
         }
         let compact = self.metrics(window).compact;
         let cols = if compact { 1 } else { 2 };
-
         let Some(focus) = self.mod_store.as_ref().map(|ms| ms.focus) else {
             self.overlay = None;
             return;
         };
 
         match input {
-            GamepadInput::Search => {
-                if let Some(ms) = &mut self.mod_store {
-                    ms.osk_for_games = focus == ModStoreFocus::Games;
-                    ms.osk = Some(OskState::default());
-                }
-                self.emit_cue(Cue::KeyboardOpen, cx);
-            }
+            GamepadInput::Search => self.open_mod_store_osk(focus == ModStoreFocus::Games, cx),
             GamepadInput::PrevPage | GamepadInput::NextPage => {
                 let delta = if input == GamepadInput::NextPage {
                     1
                 } else {
                     -1
                 };
-                if let Some(ms) = &mut self.mod_store {
-                    let is_steam = ms.is_current_game_steam();
-                    ms.tab = ms.tab.step_for_game(delta, is_steam);
-                }
+                self.with_mod_store(|ms| {
+                    ms.tab = ms.tab.step_for_game(delta, ms.is_current_game_steam())
+                });
                 self.emit_cue(Cue::Tab, cx);
                 self.reload_mod_store(cx);
             }
@@ -58,24 +62,23 @@ impl BigPictureView {
                 self.close_mod_store(cx);
                 return;
             }
-            GamepadInput::Back => match focus {
-                ModStoreFocus::Mods
-                    if self
+            GamepadInput::Back
+                if focus == ModStoreFocus::Mods
+                    && self
                         .mod_store
                         .as_ref()
                         .is_some_and(|ms| ms.opened_from_menu || compact) =>
-                {
-                    if let Some(ms) = &mut self.mod_store {
-                        ms.focus = ModStoreFocus::Games;
-                        ms.games_scroll.scroll_to_item(ms.game_ix);
-                    }
-                    self.emit_cue(Cue::Back, cx);
-                }
-                _ => {
-                    self.close_mod_store(cx);
-                    return;
-                }
-            },
+            {
+                self.with_mod_store(|ms| {
+                    ms.focus = ModStoreFocus::Games;
+                    ms.games_scroll.scroll_to_item(ms.game_ix);
+                });
+                self.emit_cue(Cue::Back, cx);
+            }
+            GamepadInput::Back => {
+                self.close_mod_store(cx);
+                return;
+            }
             _ => match focus {
                 ModStoreFocus::Games => self.mod_store_games_input(input, cx),
                 ModStoreFocus::Mods => self.mod_store_mods_input(input, cols, window, cx),
@@ -106,33 +109,17 @@ impl BigPictureView {
             return false;
         };
         match input {
-            GamepadInput::Left | GamepadInput::Up => {
-                if let Some(ms) = &mut self.mod_store {
-                    ms.confirm_remove_ix = 0;
-                }
-                self.emit_cue(if cur == 0 { Cue::Bump } else { Cue::Move }, cx);
+            GamepadInput::Left | GamepadInput::Up | GamepadInput::Right | GamepadInput::Down => {
+                let target = usize::from(matches!(input, GamepadInput::Right | GamepadInput::Down));
+                self.with_mod_store(|ms| ms.confirm_remove_ix = target);
+                self.emit_cue(if cur == target { Cue::Bump } else { Cue::Move }, cx);
             }
-            GamepadInput::Right | GamepadInput::Down => {
-                if let Some(ms) = &mut self.mod_store {
-                    ms.confirm_remove_ix = 1;
-                }
-                self.emit_cue(if cur == 1 { Cue::Bump } else { Cue::Move }, cx);
+            GamepadInput::Confirm if cur == 1 => {
+                self.emit_cue(Cue::Confirm, cx);
+                self.remove_installed_mod(entry, window, cx);
             }
-            GamepadInput::Confirm => {
-                if cur == 1 {
-                    self.emit_cue(Cue::Confirm, cx);
-                    self.remove_installed_mod(entry, window, cx);
-                } else {
-                    if let Some(ms) = &mut self.mod_store {
-                        ms.confirm_remove = None;
-                    }
-                    self.emit_cue(Cue::Back, cx);
-                }
-            }
-            GamepadInput::Back | GamepadInput::Menu => {
-                if let Some(ms) = &mut self.mod_store {
-                    ms.confirm_remove = None;
-                }
+            GamepadInput::Confirm | GamepadInput::Back | GamepadInput::Menu => {
+                self.with_mod_store(|ms| ms.confirm_remove = None);
                 self.emit_cue(Cue::Back, cx);
             }
             _ => {}
@@ -156,33 +143,18 @@ impl BigPictureView {
             return;
         }
         match input {
-            GamepadInput::Up => {
-                let moved = if let Some(ms) = &mut self.mod_store {
-                    let next = ms.game_ix.saturating_sub(1);
+            GamepadInput::Up | GamepadInput::Down => {
+                let moved = self.mod_store.as_mut().is_some_and(|ms| {
+                    let next = if input == GamepadInput::Up {
+                        ms.game_ix.saturating_sub(1)
+                    } else {
+                        (ms.game_ix + 1).min(visible_len.saturating_sub(1))
+                    };
                     let changed = next != ms.game_ix;
                     ms.game_ix = next;
                     ms.games_scroll.scroll_to_item(next);
                     changed
-                } else {
-                    false
-                };
-                if moved {
-                    self.emit_cue(Cue::Move, cx);
-                    self.schedule_mod_store_reload(cx);
-                } else {
-                    self.emit_cue(Cue::Bump, cx);
-                }
-            }
-            GamepadInput::Down => {
-                let moved = if let Some(ms) = &mut self.mod_store {
-                    let next = (ms.game_ix + 1).min(visible_len.saturating_sub(1));
-                    let changed = next != ms.game_ix;
-                    ms.game_ix = next;
-                    ms.games_scroll.scroll_to_item(next);
-                    changed
-                } else {
-                    false
-                };
+                });
                 if moved {
                     self.emit_cue(Cue::Move, cx);
                     self.schedule_mod_store_reload(cx);
@@ -195,10 +167,10 @@ impl BigPictureView {
                     .mod_store
                     .as_ref()
                     .is_some_and(|ms| ms._debounce_task.is_some());
-                if let Some(ms) = &mut self.mod_store {
+                self.with_mod_store(|ms| {
                     ms.focus = ModStoreFocus::Mods;
                     ms.ix = ms.ix.min(ms.right_item_count().saturating_sub(1));
-                }
+                });
                 self.emit_cue(
                     if input == GamepadInput::Confirm {
                         Cue::Confirm
@@ -211,9 +183,7 @@ impl BigPictureView {
                     self.reload_mod_store(cx);
                 }
             }
-            GamepadInput::Left => {
-                self.emit_cue(Cue::Bump, cx);
-            }
+            GamepadInput::Left => self.emit_cue(Cue::Bump, cx),
             _ => {}
         }
     }
@@ -225,139 +195,98 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((tab, ix, total, has_games)) = self.mod_store.as_ref().map(|ms| {
+        let Some((tab, ix, total, has_games, on_load_more)) = self.mod_store.as_ref().map(|ms| {
             (
                 ms.tab,
                 ms.ix,
                 ms.right_item_count(),
                 !ms.filtered_game_indices().is_empty(),
+                ms.is_load_more_ix(ms.ix),
             )
         }) else {
             return;
         };
 
+        let move_to = |this: &mut Self, next: usize, cx: &mut Context<Self>| {
+            this.with_mod_store(|ms| {
+                ms.ix = next;
+                ms.mods_scroll.scroll_to_item(next / cols);
+            });
+            this.emit_cue(Cue::Move, cx);
+        };
+
         match input {
             GamepadInput::Left => {
-                let in_first_col = total == 0
-                    || ix % cols == 0
-                    || self
-                        .mod_store
-                        .as_ref()
-                        .is_some_and(|ms| ms.is_load_more_ix(ix));
-                if in_first_col {
+                if total == 0 || ix % cols == 0 || on_load_more {
                     if has_games {
-                        if let Some(ms) = &mut self.mod_store {
+                        self.with_mod_store(|ms| {
                             ms.focus = ModStoreFocus::Games;
                             ms.games_scroll.scroll_to_item(ms.game_ix);
-                        }
+                        });
                         self.emit_cue(Cue::Move, cx);
                     } else {
                         self.emit_cue(Cue::Bump, cx);
                     }
-                } else if let Some(ms) = &mut self.mod_store {
-                    ms.ix = ix.saturating_sub(1);
-                    ms.mods_scroll.scroll_to_item(ms.ix / cols);
-                    self.emit_cue(Cue::Move, cx);
+                } else {
+                    move_to(self, ix.saturating_sub(1), cx);
                 }
             }
-            GamepadInput::Right => {
-                if total == 0
-                    || cols == 1
-                    || ix % cols == cols - 1
-                    || ix + 1 >= total
-                    || self
-                        .mod_store
-                        .as_ref()
-                        .is_some_and(|ms| ms.is_load_more_ix(ix))
-                {
-                    self.emit_cue(Cue::Bump, cx);
-                } else if let Some(ms) = &mut self.mod_store {
-                    ms.ix = ix + 1;
-                    ms.mods_scroll.scroll_to_item(ms.ix / cols);
-                    self.emit_cue(Cue::Move, cx);
-                }
-            }
-            GamepadInput::Up => {
-                if total == 0 || ix < cols {
-                    self.emit_cue(Cue::Bump, cx);
-                } else if let Some(ms) = &mut self.mod_store {
-                    let next = if ms.is_load_more_ix(ix) {
-                        ms.items.len().saturating_sub(1)
+            GamepadInput::Right | GamepadInput::Up | GamepadInput::Down => {
+                let next = match input {
+                    GamepadInput::Right
+                        if total > 0
+                            && cols > 1
+                            && ix % cols < cols - 1
+                            && ix + 1 < total
+                            && !on_load_more =>
+                    {
+                        Some(ix + 1)
+                    }
+                    GamepadInput::Up if total > 0 && ix >= cols => Some(if on_load_more {
+                        self.mod_store
+                            .as_ref()
+                            .map_or(0, |ms| ms.items.len().saturating_sub(1))
                     } else {
                         ix.saturating_sub(cols)
-                    };
-                    ms.ix = next;
-                    ms.mods_scroll.scroll_to_item(next / cols);
-                    self.emit_cue(Cue::Move, cx);
-                }
-            }
-            GamepadInput::Down => {
-                if total == 0 {
+                    }),
+                    GamepadInput::Down if total > 0 => {
+                        let cand = (ix + cols).min(total.saturating_sub(1));
+                        (cand != ix).then_some(cand)
+                    }
+                    _ => None,
+                };
+                if let Some(n) = next {
+                    move_to(self, n, cx);
+                } else {
                     self.emit_cue(Cue::Bump, cx);
-                } else if let Some(ms) = &mut self.mod_store {
-                    let next = (ix + cols).min(total.saturating_sub(1));
-                    if next == ix {
-                        self.emit_cue(Cue::Bump, cx);
-                    } else {
-                        ms.ix = next;
-                        ms.mods_scroll.scroll_to_item(next / cols);
-                        self.emit_cue(Cue::Move, cx);
-                    }
                 }
             }
-            GamepadInput::Confirm => {
+            GamepadInput::Confirm | GamepadInput::Alt => {
+                let is_alt = input == GamepadInput::Alt;
                 if total == 0 {
-                    return;
-                }
-                if tab == ModSourceTab::Installed {
-                    let entry = self
-                        .mod_store
-                        .as_ref()
-                        .and_then(|ms| ms.filtered_installed().get(ix).cloned());
-                    if let Some(entry) = entry {
-                        self.emit_cue(Cue::Toggle, cx);
-                        self.toggle_installed_mod(entry, window, cx);
-                    }
-                } else if self
-                    .mod_store
-                    .as_ref()
-                    .is_some_and(|ms| ms.is_load_more_ix(ix))
-                {
-                    self.emit_cue(Cue::Confirm, cx);
-                    self.load_more_mod_store(cx);
-                } else if let Some(entry) = self
-                    .mod_store
-                    .as_ref()
-                    .and_then(|ms| ms.items.get(ix).cloned())
-                {
-                    self.emit_cue(Cue::Confirm, cx);
-                    self.open_mod_detail(entry, cx);
-                }
-            }
-            GamepadInput::Alt => {
-                if total == 0 {
-                    if tab != ModSourceTab::Installed {
+                    if is_alt && tab != ModSourceTab::Installed {
                         self.cycle_mod_store_sort(cx);
                     }
                     return;
                 }
                 if tab == ModSourceTab::Installed {
-                    let entry = self
-                        .mod_store
-                        .as_ref()
-                        .and_then(|ms| ms.filtered_installed().get(ix).cloned());
+                    let entry = self.mod_store.as_ref().and_then(|ms| {
+                        let &real = ms.filtered_installed_indices().get(ix)?;
+                        ms.installed_items.get(real).cloned()
+                    });
                     if let Some(entry) = entry {
-                        if let Some(ms) = &mut self.mod_store {
-                            ms.confirm_remove = Some(entry);
-                            ms.confirm_remove_ix = 0;
+                        if is_alt {
+                            self.with_mod_store(|ms| {
+                                ms.confirm_remove = Some(entry);
+                                ms.confirm_remove_ix = 0;
+                            });
+                            self.emit_cue(Cue::MenuOpen, cx);
+                        } else {
+                            self.emit_cue(Cue::Toggle, cx);
+                            self.toggle_installed_mod(entry, window, cx);
                         }
-                        self.emit_cue(Cue::MenuOpen, cx);
                     }
-                } else if self
-                    .mod_store
-                    .as_ref()
-                    .is_some_and(|ms| ms.is_load_more_ix(ix))
-                {
+                } else if on_load_more {
                     self.emit_cue(Cue::Confirm, cx);
                     self.load_more_mod_store(cx);
                 } else if let Some(entry) = self
@@ -366,7 +295,11 @@ impl BigPictureView {
                     .and_then(|ms| ms.items.get(ix).cloned())
                 {
                     self.emit_cue(Cue::Confirm, cx);
-                    self.install_mod_store_entry(entry, window, cx);
+                    if is_alt {
+                        self.install_mod_store_entry(entry, window, cx);
+                    } else {
+                        self.open_mod_detail(entry, cx);
+                    }
                 }
             }
             _ => {}

@@ -20,6 +20,8 @@ use super::PerfScope;
 use crate::gamepad::GamepadInput;
 use crate::text::store_name;
 use crate::view::glyphs::{active_kind, glyph};
+use crate::view::row_helpers::{bp_h_box, bp_selectable_style, bp_tint, bp_trunc, bp_v_box};
+use crate::view::tab_rail::bp_filter_pill;
 use crate::view::{BigPictureView, Colors};
 
 /// One selectable entry inside the Performance Studio scope picker.
@@ -67,13 +69,10 @@ impl ScopePickerState {
     }
 
     pub fn toggle_filter(&mut self) {
-        if self.steam_count() == 0 {
-            self.filter = ScopePickerFilter::All;
-            return;
-        }
-        self.filter = match self.filter {
-            ScopePickerFilter::All => ScopePickerFilter::Steam,
-            ScopePickerFilter::Steam => ScopePickerFilter::All,
+        self.filter = if self.steam_count() == 0 || self.filter == ScopePickerFilter::Steam {
+            ScopePickerFilter::All
+        } else {
+            ScopePickerFilter::Steam
         };
         self.ix = 0;
         self.scroll.scroll_to_item(0);
@@ -105,7 +104,6 @@ pub(crate) fn build_scope_entries(
         })
         .collect();
 
-    // Ensure candidate/running games are present even in minimal test libraries.
     for id in running.iter().chain(candidate) {
         if !games.iter().any(|e| e.scope.game_id() == Some(id)) {
             let found = lib.snapshot.games.iter().find(|g| g.id() == *id).cloned();
@@ -123,23 +121,19 @@ pub(crate) fn build_scope_entries(
     }
 
     games.sort_by(|a, b| {
-        let a_cand = candidate.is_some() && a.scope.game_id() == candidate;
-        let b_cand = candidate.is_some() && b.scope.game_id() == candidate;
-        let a_steam = a.runner == Some(Runner::Steam);
-        let b_steam = b.runner == Some(Runner::Steam);
-        let a_title = match &a.scope {
-            PerfScope::Game(_, t) => t.to_ascii_lowercase(),
-            PerfScope::Global => String::new(),
+        let key = |e: &ScopePickerEntry| {
+            let title = match &e.scope {
+                PerfScope::Game(_, t) => t.to_ascii_lowercase(),
+                PerfScope::Global => String::new(),
+            };
+            (
+                !e.is_running,
+                !(candidate.is_some() && e.scope.game_id() == candidate),
+                e.runner != Some(Runner::Steam),
+                title,
+            )
         };
-        let b_title = match &b.scope {
-            PerfScope::Game(_, t) => t.to_ascii_lowercase(),
-            PerfScope::Global => String::new(),
-        };
-        b.is_running
-            .cmp(&a.is_running)
-            .then_with(|| b_cand.cmp(&a_cand))
-            .then_with(|| b_steam.cmp(&a_steam))
-            .then_with(|| a_title.cmp(&b_title))
+        key(a).cmp(&key(b))
     });
 
     let mut out = Vec::with_capacity(games.len() + 1);
@@ -156,18 +150,15 @@ pub(crate) fn build_scope_entries(
 impl BigPictureView {
     pub(crate) fn open_perf_scope_picker(&mut self, cx: &mut Context<Self>) {
         let running = irori_ui::backend(cx).running_games();
-        let (candidate, current_scope) = {
-            let Some(st) = self.perf_studio.as_ref() else {
-                return;
-            };
+        let Some((candidate, current_scope)) = self.perf_studio.as_ref().map(|st| {
             (
                 st.candidate_game.as_ref().map(|(id, _)| id.clone()),
                 st.scope.clone(),
             )
+        }) else {
+            return;
         };
         let all_entries = build_scope_entries(&running, candidate.as_ref(), cx);
-        // When opening from Global with games available, pre-focus row 1 so
-        // `Y -> A` is a 2-tap shortcut to the running/focused game.
         let initial_ix = match current_scope {
             PerfScope::Global if all_entries.len() > 1 => 1,
             _ => all_entries
@@ -213,37 +204,31 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) {
         match input {
-            GamepadInput::Up => {
-                if let Some(picker) = self
+            GamepadInput::Up | GamepadInput::Down => {
+                if let Some(p) = self
                     .perf_studio
                     .as_mut()
                     .and_then(|s| s.scope_picker.as_mut())
                 {
-                    picker.ix = picker.ix.saturating_sub(1);
-                    picker.scroll.scroll_to_item(picker.ix);
-                }
-            }
-            GamepadInput::Down => {
-                if let Some(picker) = self
-                    .perf_studio
-                    .as_mut()
-                    .and_then(|s| s.scope_picker.as_mut())
-                {
-                    let last = picker.visible_entries().len().saturating_sub(1);
-                    picker.ix = (picker.ix + 1).min(last);
-                    picker.scroll.scroll_to_item(picker.ix);
+                    let last = p.visible_entries().len().saturating_sub(1);
+                    p.ix = if input == GamepadInput::Up {
+                        p.ix.saturating_sub(1)
+                    } else {
+                        (p.ix + 1).min(last)
+                    };
+                    p.scroll.scroll_to_item(p.ix);
                 }
             }
             GamepadInput::Left
             | GamepadInput::Right
             | GamepadInput::PrevPage
             | GamepadInput::NextPage => {
-                if let Some(picker) = self
+                if let Some(p) = self
                     .perf_studio
                     .as_mut()
                     .and_then(|s| s.scope_picker.as_mut())
                 {
-                    picker.toggle_filter();
+                    p.toggle_filter();
                 }
                 self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
             }
@@ -270,7 +255,6 @@ impl BigPictureView {
     pub(crate) fn render_perf_scope_picker(
         &self,
         c: Colors,
-        is_dark: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let st = self.perf_studio.as_ref()?;
@@ -282,30 +266,12 @@ impl BigPictureView {
 
         let filter_pill =
             |id: &'static str, label: SharedString, target: ScopePickerFilter, active: bool| {
-                h_flex()
-                    .id(id)
-                    .px_3()
-                    .h(rems(1.9))
-                    .items_center()
-                    .rounded_full()
-                    .border_1()
-                    .cursor_pointer()
-                    .text_xs()
-                    .font_semibold()
-                    .map(|d| {
-                        if active {
-                            d.bg(c.primary.opacity(if is_dark { 0.24 } else { 0.16 }))
-                                .border_color(c.primary.opacity(0.75))
-                                .text_color(c.foreground)
-                        } else {
-                            d.bg(c.foreground.opacity(0.06))
-                                .border_color(gpui_kit::transparent_black())
-                                .text_color(c.muted_foreground)
-                                .hover(|s| s.bg(c.foreground.opacity(0.12)))
-                        }
-                    })
-                    .child(label)
-                    .on_click(cx.listener(move |this, _, window, cx| {
+                bp_filter_pill(
+                    id,
+                    label,
+                    active,
+                    c,
+                    Box::new(cx.listener(move |this, _, window, cx| {
                         if let Some(p) = this
                             .perf_studio
                             .as_mut()
@@ -317,15 +283,9 @@ impl BigPictureView {
                         }
                         this.focus.focus(window, cx);
                         cx.notify();
-                    }))
+                    })),
+                )
             };
-
-        let all_label = SharedString::from(format!(
-            "{} ({})",
-            t("bigpicture.perf.scope_all"),
-            picker.all_entries.len().saturating_sub(1)
-        ));
-        let steam_label = SharedString::from(format!("Steam ({steam_count})"));
 
         let list = v_flex()
             .id("bp-perf-scope-list")
@@ -344,45 +304,34 @@ impl BigPictureView {
                     PerfScope::Global => t("bigpicture.perf.scope_global"),
                     PerfScope::Game(_, name) => SharedString::from(name.clone()),
                 };
-                let store_badge: Option<SharedString> = if entry.is_running {
+                let store_badge = if entry.is_running {
                     Some(t("bigpicture.badge.playing"))
                 } else {
                     entry.runner.map(store_name)
                 };
-                let thumb: AnyElement = match &entry.game {
-                    Some(game) => div()
-                        .flex_shrink_0()
-                        .w(rems(2.05))
-                        .h(rems(2.75))
-                        .rounded(rems(0.35))
-                        .overflow_hidden()
-                        .border_1()
-                        .border_color(if focused {
-                            c.primary.opacity(0.7)
-                        } else {
-                            c.foreground.opacity(0.14)
-                        })
-                        .child(
-                            GameCover::new(game.clone())
-                                .width(rems(2.05))
-                                .radius(gpui_kit::px(6.0)),
-                        )
-                        .into_any_element(),
-                    None => div()
-                        .flex_shrink_0()
-                        .w(rems(2.05))
-                        .h(rems(2.75))
-                        .rounded(rems(0.35))
+                let thumb_box = div()
+                    .flex_shrink_0()
+                    .w(rems(2.05))
+                    .h(rems(2.75))
+                    .rounded(rems(0.35))
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(if focused {
+                        c.primary.opacity(0.65)
+                    } else {
+                        c.foreground.opacity(0.14)
+                    });
+                let thumb = match &entry.game {
+                    Some(game) => thumb_box.child(
+                        GameCover::new(game.clone())
+                            .width(rems(2.05))
+                            .radius(gpui_kit::px(6.0)),
+                    ),
+                    None => thumb_box
                         .bg(if focused {
                             c.primary.opacity(0.20)
                         } else {
                             c.foreground.opacity(0.08)
-                        })
-                        .border_1()
-                        .border_color(if focused {
-                            c.primary.opacity(0.55)
-                        } else {
-                            c.foreground.opacity(0.12)
                         })
                         .flex()
                         .items_center()
@@ -391,36 +340,26 @@ impl BigPictureView {
                             c.primary
                         } else {
                             c.muted_foreground
-                        }))
-                        .into_any_element(),
+                        })),
                 };
-                h_flex()
-                    .id(SharedString::from(format!("bp-perf-scope-row-{ix}")))
-                    .role(Role::MenuItem)
-                    .aria_selected(focused)
-                    .w_full()
-                    .h(rems(3.55))
-                    .px_3()
-                    .gap_3()
-                    .items_center()
-                    .justify_between()
-                    .rounded(rems(0.75))
-                    .border_1()
-                    .cursor_pointer()
-                    .map(|d| {
-                        if focused {
-                            d.bg(c.primary.opacity(if is_dark { 0.24 } else { 0.16 }))
-                                .border_color(c.primary.opacity(0.85))
-                                .text_color(c.foreground)
-                                .font_bold()
-                        } else {
-                            d.bg(c.foreground.opacity(if is_dark { 0.04 } else { 0.03 }))
-                                .border_color(gpui_kit::transparent_black())
-                                .text_color(c.foreground.opacity(0.9))
-                                .font_medium()
-                                .hover(|s| s.bg(c.foreground.opacity(0.10)))
-                        }
-                    })
+                let row = bp_h_box(
+                    0.75,
+                    if focused {
+                        gpui_kit::transparent_black()
+                    } else {
+                        bp_tint(c.foreground, c, 0.04, 0.03)
+                    },
+                    gpui_kit::transparent_black(),
+                )
+                .id(SharedString::from(format!("bp-perf-scope-row-{ix}")))
+                .role(Role::MenuItem)
+                .aria_selected(focused)
+                .h(rems(3.55))
+                .px_3()
+                .gap_3()
+                .justify_between()
+                .cursor_pointer();
+                bp_selectable_style(row, focused, false, c)
                     .child(
                         h_flex()
                             .flex_1()
@@ -428,7 +367,7 @@ impl BigPictureView {
                             .gap_3()
                             .items_center()
                             .child(thumb)
-                            .child(div().flex_1().min_w_0().truncate().text_base().child(title)),
+                            .child(bp_trunc(title, c.foreground).text_base()),
                     )
                     .child(
                         h_flex()
@@ -441,6 +380,9 @@ impl BigPictureView {
                                 } else {
                                     c.muted_foreground
                                 };
+                                let logo = (!entry.is_running)
+                                    .then(|| entry.runner.and_then(StoreLogo::of_runner))
+                                    .flatten();
                                 d.child(
                                     h_flex()
                                         .gap_1()
@@ -456,18 +398,9 @@ impl BigPictureView {
                                         .text_xs()
                                         .font_semibold()
                                         .text_color(badge_color)
-                                        .when_some(
-                                            (!entry.is_running)
-                                                .then(|| {
-                                                    entry.runner.and_then(StoreLogo::of_runner)
-                                                })
-                                                .flatten(),
-                                            |d, logo| {
-                                                d.child(
-                                                    logo.icon().xsmall().text_color(badge_color),
-                                                )
-                                            },
-                                        )
+                                        .when_some(logo, |d, l| {
+                                            d.child(l.icon().xsmall().text_color(badge_color))
+                                        })
                                         .child(badge),
                                 )
                             })
@@ -486,7 +419,7 @@ impl BigPictureView {
                 .id("bp-perf-scope-backdrop")
                 .absolute()
                 .inset_0()
-                .bg(gpui_kit::black().opacity(if is_dark { 0.56 } else { 0.32 }))
+                .bg(bp_tint(gpui_kit::black(), c, 0.56, 0.32))
                 .rounded(rems(1.1))
                 .flex()
                 .items_center()
@@ -499,16 +432,12 @@ impl BigPictureView {
                     cx.notify();
                 }))
                 .child(
-                    v_flex()
+                    bp_v_box(1.0, c.popover, c.primary.opacity(0.45))
                         .id("bp-perf-scope-dialog")
                         .w(rems(34.0))
                         .max_h(rems(28.0))
                         .p_5()
                         .gap_3()
-                        .rounded(rems(1.0))
-                        .bg(c.popover)
-                        .border_1()
-                        .border_color(c.primary.opacity(0.45))
                         .shadow_2xl()
                         .on_click(|_, _, cx| cx.stop_propagation())
                         .child(
@@ -531,13 +460,18 @@ impl BigPictureView {
                                             .child(glyph(GamepadInput::PrevPage, kind, c, cx))
                                             .child(filter_pill(
                                                 "bp-perf-scope-all",
-                                                all_label,
+                                                format!(
+                                                    "{} ({})",
+                                                    t("bigpicture.perf.scope_all"),
+                                                    picker.all_entries.len().saturating_sub(1)
+                                                )
+                                                .into(),
                                                 ScopePickerFilter::All,
                                                 picker.filter == ScopePickerFilter::All,
                                             ))
                                             .child(filter_pill(
                                                 "bp-perf-scope-steam",
-                                                steam_label,
+                                                format!("Steam ({steam_count})").into(),
                                                 ScopePickerFilter::Steam,
                                                 picker.filter == ScopePickerFilter::Steam,
                                             ))

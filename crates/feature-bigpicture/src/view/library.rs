@@ -8,21 +8,20 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnimationExt as _, AnyElement, Context, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, SpringAnimation, StatefulInteractiveElement as _,
-    Styled as _, Window, div, rems,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_ui::i18n::{t, t_args};
-use irori_ui::models;
 
-use super::home::SCROLL_SPRING;
+use super::home::spring_scroll_y;
+use super::tab_rail::bp_neutral_pill;
 use super::tile::{Cover, CoverSlot};
 use super::{BigPictureView, Colors, LibraryFocus};
 use crate::layout::{
     CHIPS, GRID_FOCUS_SCALE, GRID_HEADER, Metrics, TILE_GAP, strip_range, strip_start,
 };
 use crate::model::{Chip, Show, Sort, StatusFilter};
-use crate::text::{self, store_name};
+use crate::text::store_name;
 
 impl BigPictureView {
     fn chip_value(&self, chip: Chip) -> SharedString {
@@ -60,6 +59,23 @@ impl BigPictureView {
         } else {
             SharedString::from(format!("{}: {value}", chip.label()))
         };
+        let (bg, border, fg, hover_bg) = if focused {
+            (c.foreground, c.foreground, c.background, None)
+        } else if filtered {
+            (
+                c.primary.opacity(0.16),
+                c.primary.opacity(0.45),
+                c.foreground,
+                Some(c.primary.opacity(0.24)),
+            )
+        } else {
+            (
+                c.foreground.opacity(0.08),
+                c.foreground.opacity(0.1),
+                c.foreground,
+                Some(c.foreground.opacity(0.14)),
+            )
+        };
         h_flex()
             .id(chip.id())
             .role(Role::Button)
@@ -69,33 +85,19 @@ impl BigPictureView {
             .flex_shrink_0()
             .max_w(rems(22.))
             .min_w_0()
-            .when(is_search, |d| d.min_w(rems(13.)))
+            .when(is_search, |d| d.min_w(rems(13.)).justify_between())
             .h(rems(2.5))
             .px_3p5()
             .gap_2()
             .items_center()
-            .when(is_search, |d| d.justify_between())
             .rounded_full()
             .border_1()
             .cursor_pointer()
             .text_sm()
-            .map(|d| {
-                if focused {
-                    d.bg(c.foreground)
-                        .border_color(c.foreground)
-                        .text_color(c.background)
-                } else if filtered {
-                    d.bg(c.primary.opacity(0.16))
-                        .border_color(c.primary.opacity(0.45))
-                        .text_color(c.foreground)
-                        .hover(|s| s.bg(c.primary.opacity(0.24)))
-                } else {
-                    d.bg(c.foreground.opacity(0.08))
-                        .border_color(c.foreground.opacity(0.1))
-                        .text_color(c.foreground)
-                        .hover(|s| s.bg(c.foreground.opacity(0.14)))
-                }
-            })
+            .bg(bg)
+            .border_color(border)
+            .text_color(fg)
+            .when_some(hover_bg, |d, h| d.hover(move |s| s.bg(h)))
             .child(
                 h_flex()
                     .min_w_0()
@@ -184,30 +186,19 @@ impl BigPictureView {
             .items_center()
             .bg(c.background)
             .child(
-                h_flex()
+                div()
                     .flex_1()
+                    .min_w_0()
                     .max_w(rems(42.))
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_xl()
-                            .child(Input::new(&self.library.search).large().cleanable(true)),
-                    ),
+                    .text_xl()
+                    .child(Input::new(&self.library.search).large().cleanable(true)),
             )
             .child(
-                div()
+                bp_neutral_pill(match_label, c)
                     .flex_shrink_0()
                     .px_3()
                     .py_1()
-                    .rounded_full()
-                    .bg(c.foreground.opacity(0.1))
-                    .text_sm()
-                    .font_semibold()
-                    .text_color(c.foreground.opacity(0.8))
-                    .child(match_label),
+                    .text_sm(),
             )
     }
 
@@ -240,48 +231,32 @@ impl BigPictureView {
         let range = strip_range(start, rows, shown + 1, 1);
         let first = range.start;
         let row_h = m.grid_row();
-        let mut grid_rows = Vec::with_capacity(range.len());
-        for row in range {
-            let mut tiles = Vec::with_capacity(cols);
-            for i in row * cols..((row + 1) * cols).min(len) {
-                let game = self.library.games[i].clone();
-                let key = game.id().key();
-                let cover = Cover {
-                    game,
-                    id: SharedString::from(format!("bp-grid-{key}")),
-                    width: m.grid_tile,
-                    scale: GRID_FOCUS_SCALE,
-                    shape: self.look.theme().covers.shape,
-                    gap: TILE_GAP,
-                    focused: in_grid && i == ix && self.overlay.is_none(),
-                    slot: CoverSlot::Grid(i),
-                };
-                tiles.push(self.render_cover(cover, c, window, cx));
-            }
-            grid_rows.push(h_flex().h(rems(row_h)).items_center().children(tiles));
-        }
-
-        let meta_pill = |label: SharedString, accent: Option<Hsla>| {
-            div()
-                .flex_shrink_0()
-                .px_2p5()
-                .py_0p5()
-                .rounded_full()
-                .border_1()
-                .text_xs()
-                .font_semibold()
-                .map(|d| match accent {
-                    Some(color) => d
-                        .bg(color.opacity(0.16))
-                        .border_color(color.opacity(0.36))
-                        .text_color(c.foreground),
-                    None => d
-                        .bg(c.foreground.opacity(0.09))
-                        .border_color(c.foreground.opacity(0.12))
-                        .text_color(c.foreground.opacity(0.8)),
-                })
-                .child(label)
-        };
+        let grid_rows: Vec<_> = range
+            .map(|row| {
+                let tiles: Vec<AnyElement> = (row * cols..((row + 1) * cols).min(len))
+                    .map(|i| {
+                        let game = self.library.games[i].clone();
+                        let key = game.id().key();
+                        self.render_cover(
+                            Cover {
+                                game,
+                                id: SharedString::from(format!("bp-grid-{key}")),
+                                width: m.grid_tile,
+                                scale: GRID_FOCUS_SCALE,
+                                shape: self.look.theme().covers.shape,
+                                gap: TILE_GAP,
+                                focused: in_grid && i == ix && self.overlay.is_none(),
+                                slot: CoverSlot::Grid(i),
+                            },
+                            c,
+                            window,
+                            cx,
+                        )
+                    })
+                    .collect();
+                h_flex().h(rems(row_h)).items_center().children(tiles)
+            })
+            .collect();
 
         let header = h_flex()
             .h(rems(GRID_HEADER))
@@ -293,22 +268,7 @@ impl BigPictureView {
             .min_w_0()
             .when_some(focused_game, |d, game| {
                 let state = Self::game_state(&game, cx);
-                let lib = models(cx).library.read(cx);
-                let minutes = lib.playtime_minutes(&game.id());
-                let played = minutes > 0 || lib.last_played(&game.id()).is_some();
-                let playtime = if played {
-                    t_args(
-                        "bigpicture.info.played",
-                        &[("playtime", text::playtime(minutes).as_str())],
-                    )
-                } else {
-                    t("bigpicture.info.never_played")
-                };
-                let installed_label = if state.installed {
-                    t("bigpicture.state.installed")
-                } else {
-                    t("bigpicture.state.not_installed")
-                };
+                let (installed_label, playtime) = Self::game_facts_labels(&game, state, cx);
                 let ach_badge = irori_ui::backend(cx)
                     .cached_achievement_index()
                     .games
@@ -343,42 +303,24 @@ impl BigPictureView {
                                 .child(game.title.clone()),
                         )
                         .when(!m.compact, |h| {
-                            h.child(meta_pill(store_name(game.runner()), None))
-                                .child(meta_pill(
+                            let pill =
+                                |label, accent, icon| Self::meta_pill(label, accent, icon, true, c);
+                            h.child(pill(store_name(game.runner()), None, None))
+                                .child(pill(
                                     installed_label,
                                     state.installed.then_some(c.green),
+                                    None,
                                 ))
-                                .child(meta_pill(playtime, None))
+                                .child(pill(playtime, None, None))
                                 .when_some(ach_badge, |h, (label, accent)| {
-                                    let icon_color = accent.unwrap_or(c.muted_foreground);
-                                    h.child(
-                                        h_flex()
-                                            .flex_shrink_0()
-                                            .px_2p5()
-                                            .py_0p5()
-                                            .gap_1p5()
-                                            .items_center()
-                                            .rounded_full()
-                                            .border_1()
-                                            .text_xs()
-                                            .font_semibold()
-                                            .map(|d| match accent {
-                                                Some(color) => d
-                                                    .bg(color.opacity(0.16))
-                                                    .border_color(color.opacity(0.36))
-                                                    .text_color(c.foreground),
-                                                None => d
-                                                    .bg(c.foreground.opacity(0.09))
-                                                    .border_color(c.foreground.opacity(0.12))
-                                                    .text_color(c.foreground.opacity(0.8)),
-                                            })
-                                            .child(
-                                                Icon::new(IconName::Trophy)
-                                                    .xsmall()
-                                                    .text_color(icon_color),
-                                            )
-                                            .child(label),
-                                    )
+                                    h.child(pill(
+                                        label,
+                                        accent,
+                                        Some((
+                                            IconName::Trophy,
+                                            accent.unwrap_or(c.muted_foreground),
+                                        )),
+                                    ))
                                 })
                         }),
                 )
@@ -433,18 +375,16 @@ impl BigPictureView {
                                     .child(t("bigpicture.library.empty")),
                             )
                         } else {
-                            d.child(
+                            d.child(spring_scroll_y(
+                                "bp-grid-scroll",
+                                start as f32,
+                                move |v| (first as f32 - v) * row_h,
                                 v_flex()
                                     .absolute()
                                     .left(rems(m.gutter - (m.grid_slot() - m.grid_tile) / 2.0))
                                     .right_0()
-                                    .children(grid_rows)
-                                    .with_spring(
-                                        "bp-grid-scroll",
-                                        SpringAnimation::new(SCROLL_SPRING).to(start as f32),
-                                        move |el, v: f32| el.top(rems((first as f32 - v) * row_h)),
-                                    ),
-                            )
+                                    .children(grid_rows),
+                            ))
                         }
                     }),
             )

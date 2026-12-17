@@ -21,14 +21,12 @@
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity,
-    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Render, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, point, px, rems,
-    size,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, WindowKind, div, point, px, rems, size,
 };
 use irori_core::{Achievement, GameId};
 use irori_ui::art::LruImageCache;
@@ -37,14 +35,12 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
 use super::model::{Toast, ToastLine};
+use super::window::passive_window_options;
 
 /// How long one notice shows.
 pub(super) const TOAST_TIME: Duration = Duration::from_secs(5);
-/// The card's width and the room kept from the screen's edges, in logical
-/// pixels (the window exists before any rem does).
 const WIDTH: f32 = 380.;
 const MARGIN: f32 = 24.;
-/// Achievement picture size, in rem.
 const ICON_REM: f32 = 3.;
 
 /// The card's window while it shows.
@@ -53,8 +49,6 @@ pub(super) struct Shown {
     pub view: Entity<NoticeView>,
 }
 
-/// Whether the settings ask for unlocks over the game and this system can
-/// show them there.
 fn allowed(cx: &App) -> bool {
     let Some(models) = cx.try_global::<irori_ui::Models>() else {
         return false;
@@ -66,16 +60,10 @@ fn allowed(cx: &App) -> bool {
         && !super::window::covered_by_exclusive_fullscreen()
 }
 
-/// Whether unlocks show over the running game now: they may, and Irori's
-/// own window isn't the one in front (they are notices in it then).
-fn wanted(cx: &App) -> bool {
-    allowed(cx) && cx.active_window().is_none()
-}
-
 /// Show `unlocks` of the running game `game` over it. Returns false when
 /// they can't show there (see the module docs), so they become a notice.
 pub fn show_unlocks(game: GameId, unlocks: Vec<Achievement>, cx: &mut App) -> bool {
-    if !wanted(cx) {
+    if !allowed(cx) || cx.active_window().is_some() {
         return false;
     }
     let backend = irori_ui::backend(cx);
@@ -101,7 +89,6 @@ pub fn show_unlocks(game: GameId, unlocks: Vec<Achievement>, cx: &mut App) -> bo
     true
 }
 
-/// How many lines under the name a card may have with `prefs`.
 fn lines_shown(prefs: &irori_core::AchievementToastPrefs) -> usize {
     [
         prefs.show_game,
@@ -115,47 +102,24 @@ fn lines_shown(prefs: &irori_core::AchievementToastPrefs) -> usize {
     .count()
 }
 
-/// The card's height for `lines` lines under the name, in logical pixels:
-/// the "Unlocked" label, the name and the lines, or the picture if taller.
 fn height(lines: usize) -> f32 {
-    let text = 18. + 22. + 18. * lines as f32;
-    text.max(48.) + 2. * 12. + 2.
+    (18. + 22. + 18. * lines as f32).max(48.) + 26.
 }
 
-fn options(kind: WindowKind, bounds: Bounds<gpui_kit::Pixels>) -> WindowOptions {
-    WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: None,
-        focus: false,
-        show: true,
-        kind,
-        is_movable: false,
-        is_resizable: false,
-        is_minimizable: false,
-        app_id: Some("irori".into()),
-        window_background: WindowBackgroundAppearance::Transparent,
-        window_decorations: Some(gpui_kit::WindowDecorations::Client),
-        ..WindowOptions::default()
-    }
-}
-
-/// Open the card's surface.
 fn open(lines: usize, cx: &mut App) -> anyhow::Result<Shown> {
     let card = size(px(WIDTH), px(height(lines)));
     let build = |_: &mut Window, cx: &mut App| cx.new(NoticeView::new);
     #[cfg(target_os = "linux")]
     if cx.compositor_name() == "Wayland" {
-        use gpui_kit::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
-        let kind = WindowKind::LayerShell(LayerShellOptions {
-            namespace: "irori-notice".into(),
-            layer: Layer::Overlay,
-            anchor: Anchor::TOP | Anchor::RIGHT,
-            margin: Some((px(MARGIN), px(MARGIN), px(0.), px(0.))),
-            keyboard_interactivity: KeyboardInteractivity::None,
-            ..LayerShellOptions::default()
-        });
+        use gpui_kit::layer_shell::Anchor;
+        let kind = super::window::wayland_overlay_layer(
+            "irori-notice",
+            Anchor::TOP | Anchor::RIGHT,
+            (px(MARGIN), px(MARGIN), px(0.), px(0.)),
+        );
         let bounds = Bounds::new(point(px(0.), px(0.)), card);
-        let (window, view) = gpui_kit::open_window(options(kind, bounds), cx, build)?;
+        let (window, view) =
+            gpui_kit::open_window(passive_window_options(kind, bounds), cx, build)?;
         return Ok(Shown { window, view });
     }
     let screen = cx
@@ -166,19 +130,20 @@ fn open(lines: usize, cx: &mut App) -> anyhow::Result<Shown> {
         screen.origin.x + screen.size.width - card.width - px(MARGIN),
         screen.origin.y + px(MARGIN),
     );
-    let bounds = Bounds::new(origin, card);
-    let (window, view) = gpui_kit::open_window(options(WindowKind::PopUp, bounds), cx, build)?;
+    let (window, view) = gpui_kit::open_window(
+        passive_window_options(WindowKind::PopUp, Bounds::new(origin, card)),
+        cx,
+        build,
+    )?;
     Ok(Shown { window, view })
 }
 
-/// Take the card's surface away.
 pub(super) fn close(shown: Shown, cx: &mut App) {
     let _ = shown
         .window
         .update(cx, |_, window, _| window.remove_window());
 }
 
-/// The card's window: the notice shown now, from the shared queue.
 pub(super) struct NoticeView {
     image_cache: Entity<LruImageCache>,
 }
@@ -203,14 +168,12 @@ impl Render for NoticeView {
                 card("irori-unlock-notice", &toast, waiting, window, cx)
                     .size_full()
                     .cursor_pointer()
-                    // A click puts it away early.
                     .on_click(|_, _, cx| super::next_toast(cx))
             }))
     }
 }
 
-/// One unlock notice: the picture, "Achievement unlocked", the name and the
-/// lines chosen, and how many wait behind it.
+/// One unlock notice: picture, "Achievement unlocked", name, chosen lines, and queue count.
 pub(super) fn card<V: 'static>(
     id: &'static str,
     toast: &Toast,
@@ -224,17 +187,11 @@ pub(super) fn card<V: 'static>(
         .flatten();
     let theme = cx.theme();
     let muted = theme.muted_foreground;
+    let muted_line = |text: SharedString| div().text_xs().text_color(muted).truncate().child(text);
     let lines: Vec<AnyElement> = toast
         .lines
         .iter()
-        .map(|line| {
-            div()
-                .text_xs()
-                .text_color(muted)
-                .truncate()
-                .child(line_text(line))
-                .into_any_element()
-        })
+        .map(|line| muted_line(line_text(line)).into_any_element())
         .collect();
     h_flex()
         .id(id)
@@ -254,54 +211,35 @@ pub(super) fn card<V: 'static>(
         .text_color(theme.popover_foreground)
         .shadow(irori_ui::surface::elevation_shadow(cx))
         .child(
-            div()
-                .size(rems(ICON_REM))
-                .flex_shrink_0()
-                .rounded(theme.radius)
-                .overflow_hidden()
-                .bg(theme.muted)
-                .map(|d| match image {
-                    Some(img) => d.child(img.size_full().object_fit(ObjectFit::Cover)),
-                    None => d
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(Icon::new(IconName::Trophy)),
-                }),
+            crate::view::row_helpers::bp_art_box(
+                image,
+                IconName::Trophy,
+                theme.popover_foreground,
+                theme.muted,
+                theme.radius,
+            )
+            .size(rems(ICON_REM)),
         )
         .child(
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .truncate()
-                        .child(t("bigpicture.overlay.unlocked")),
-                )
+                .child(muted_line(t("bigpicture.overlay.unlocked")))
                 .child(div().font_semibold().truncate().child(toast.name.clone()))
                 .children(lines)
                 .when(waiting > 0, |d| {
-                    d.child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .truncate()
-                            .child(if waiting == 1 {
-                                t("bigpicture.overlay.more_unlocks_one")
-                            } else {
-                                t_args(
-                                    "bigpicture.overlay.more_unlocks_other",
-                                    &[("count", waiting.to_string().as_str())],
-                                )
-                            }),
-                    )
+                    d.child(muted_line(if waiting == 1 {
+                        t("bigpicture.overlay.more_unlocks_one")
+                    } else {
+                        t_args(
+                            "bigpicture.overlay.more_unlocks_other",
+                            &[("count", waiting.to_string().as_str())],
+                        )
+                    }))
                 }),
         )
 }
 
-/// A line of a notice in words.
 fn line_text(line: &ToastLine) -> SharedString {
     match line {
         ToastLine::Game(title) => title.clone().into(),

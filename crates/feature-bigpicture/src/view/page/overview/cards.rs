@@ -13,13 +13,14 @@ use irori_ui::components::{ArtImage, art_image, art_img, art_loading, physical_w
 use irori_ui::i18n::{t, t_args};
 
 use super::super::HltbSummary;
-use super::super::preview::{card_box, trunc};
+use super::super::preview::{AchIconStyle, ach_icon_box, card_box, trunc};
+use super::overview_screenshots;
 use crate::gamepad::GamepadInput;
 use crate::text;
 use crate::view::glyphs::{active_kind, glyph};
-use crate::view::{AchFocus, BigPictureView, Colors, PageView};
-
-use super::overview_screenshots;
+use crate::view::row_helpers::{bp_dot, bp_h_box, bp_muted_xs, bp_subtext};
+use crate::view::tab_rail::{bp_icon_cap, bp_neutral_pill, bp_progress_bar};
+use crate::view::{BigPictureView, Colors};
 
 fn fmt_hours(hours: f32) -> String {
     if hours >= 10.0 || (hours - hours.round()).abs() < 0.05 {
@@ -56,16 +57,12 @@ pub(super) fn hltb_card(hltb: HltbSummary, played_minutes: u64, c: Colors) -> Op
     let played_badge: AnyElement = if played_minutes > 0 {
         let played_str = text::playtime(played_minutes);
         let accent = if past_max { c.green } else { c.primary };
-        h_flex()
+        bp_h_box(999.0, accent.opacity(0.16), accent.opacity(0.40))
+            .w_auto()
             .flex_shrink_0()
-            .items_center()
             .gap_1()
             .px_2p5()
             .py_0p5()
-            .rounded_full()
-            .bg(accent.opacity(0.16))
-            .border_1()
-            .border_color(accent.opacity(0.40))
             .child(Icon::new(IconName::Clock).xsmall().text_color(accent))
             .child(div().text_xs().font_bold().text_color(accent).child(t_args(
                 "bigpicture.info.played",
@@ -73,40 +70,34 @@ pub(super) fn hltb_card(hltb: HltbSummary, played_minutes: u64, c: Colors) -> Op
             )))
             .into_any_element()
     } else {
-        div()
-            .flex_shrink_0()
-            .px_2p5()
-            .py_0p5()
-            .rounded_full()
-            .bg(c.foreground.opacity(0.07))
-            .text_xs()
+        bp_neutral_pill(t("bigpicture.info.never_played"), c)
             .font_medium()
             .text_color(c.muted_foreground)
-            .child(t("bigpicture.info.never_played"))
             .into_any_element()
     };
 
-    // Proportional segmented timeline bar with white progress marker dot.
     let mut prev_h = 0.0_f32;
-    let mut seg_els: Vec<AnyElement> = Vec::with_capacity(entries.len());
-    for (idx, &(_, target)) in entries.iter().enumerate() {
-        let seg_span = (target - prev_h).max(0.1);
-        let weight = (seg_span / max_h).max(0.06);
-        let fill_frac = ((played - prev_h) / seg_span).clamp(0.0, 1.0);
-        let is_completion = idx == last_idx && entries.len() > 1;
-        let fill_color = if is_completion { c.green } else { c.primary };
-        let track_color = if is_completion {
-            c.green.opacity(if dark { 0.24 } else { 0.20 })
-        } else {
-            c.primary.opacity(if dark { 0.20 } else { 0.18 })
-        };
-        seg_els.push(
+    let seg_els: Vec<AnyElement> = entries
+        .iter()
+        .enumerate()
+        .map(|(idx, &(_, target))| {
+            let seg_span = (target - prev_h).max(0.1);
+            let weight = (seg_span / max_h).max(0.06);
+            let fill_frac = ((played - prev_h) / seg_span).clamp(0.0, 1.0);
+            prev_h = target;
+            let is_completion = idx == last_idx && entries.len() > 1;
+            let fill_color = if is_completion { c.green } else { c.primary };
+            let track_alpha = match (dark, is_completion) {
+                (true, true) => 0.24,
+                (false, false) => 0.18,
+                _ => 0.20,
+            };
             div()
                 .flex_grow(weight)
                 .h(px(6.0))
                 .rounded_full()
                 .overflow_hidden()
-                .bg(track_color)
+                .bg(fill_color.opacity(track_alpha))
                 .when(fill_frac > 0.0, |d| {
                     d.child(
                         div()
@@ -116,10 +107,9 @@ pub(super) fn hltb_card(hltb: HltbSummary, played_minutes: u64, c: Colors) -> Op
                             .bg(fill_color),
                     )
                 })
-                .into_any_element(),
-        );
-        prev_h = target;
-    }
+                .into_any_element()
+        })
+        .collect();
 
     let segmented_bar = div()
         .relative()
@@ -129,7 +119,6 @@ pub(super) fn hltb_card(hltb: HltbSummary, played_minutes: u64, c: Colors) -> Op
         .items_center()
         .child(h_flex().w_full().gap_1().items_center().children(seg_els))
         .when(played > 0.0, |d| {
-            let dot_color = if past_max { c.green } else { c.primary };
             d.child(
                 div()
                     .absolute()
@@ -140,7 +129,7 @@ pub(super) fn hltb_card(hltb: HltbSummary, played_minutes: u64, c: Colors) -> Op
                     .rounded_full()
                     .bg(gpui_kit::white())
                     .border_2()
-                    .border_color(dot_color),
+                    .border_color(if past_max { c.green } else { c.primary }),
             )
         });
 
@@ -148,69 +137,47 @@ pub(super) fn hltb_card(hltb: HltbSummary, played_minutes: u64, c: Colors) -> Op
         .then(|| entries.iter().position(|&(_, target)| played < target))
         .flatten();
 
-    let pills: Vec<AnyElement> = entries
-        .into_iter()
-        .enumerate()
-        .map(|(idx, (key, target))| {
-            let done = played >= target;
-            let is_active = active_idx == Some(idx);
-            let is_completion = idx == last_idx && last_idx > 0;
-            let dot_color = if is_completion { c.green } else { c.primary };
-
-            h_flex()
-                .flex_grow(1.0)
-                .items_center()
-                .justify_center()
-                .gap_1p5()
-                .px_2p5()
-                .py_1p5()
-                .rounded_full()
-                .border_1()
-                .map(|d| {
-                    if done {
-                        d.bg(c.green.opacity(0.10))
-                            .border_color(c.green.opacity(0.45))
-                    } else if is_active {
-                        d.bg(c.primary.opacity(0.10))
-                            .border_color(c.primary.opacity(0.42))
-                    } else {
-                        d.bg(c.foreground.opacity(0.03))
-                            .border_color(c.foreground.opacity(0.11))
-                    }
-                })
-                .child(if done {
-                    Icon::new(IconName::Check)
-                        .xsmall()
-                        .flex_shrink_0()
-                        .text_color(c.green)
-                        .into_any_element()
-                } else {
-                    div()
-                        .size(px(6.0))
-                        .flex_shrink_0()
-                        .rounded_full()
-                        .bg(dot_color)
-                        .into_any_element()
-                })
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .text_xs()
-                        .font_bold()
-                        .text_color(if done { c.green } else { c.foreground })
-                        .child(fmt_hours(target)),
-                )
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .text_xs()
-                        .font_medium()
-                        .text_color(c.muted_foreground)
-                        .child(t(key)),
-                )
-                .into_any_element()
-        })
-        .collect();
+    let pills = entries.into_iter().enumerate().map(|(idx, (key, target))| {
+        let done = played >= target;
+        let is_active = active_idx == Some(idx);
+        let dot_color = if idx == last_idx && last_idx > 0 {
+            c.green
+        } else {
+            c.primary
+        };
+        let (pill_bg, pill_bd) = if done {
+            (c.green.opacity(0.10), c.green.opacity(0.45))
+        } else if is_active {
+            (c.primary.opacity(0.10), c.primary.opacity(0.42))
+        } else {
+            (c.foreground.opacity(0.03), c.foreground.opacity(0.11))
+        };
+        bp_h_box(999.0, pill_bg, pill_bd)
+            .w_auto()
+            .flex_grow(1.0)
+            .justify_center()
+            .gap_1p5()
+            .px_2p5()
+            .py_1p5()
+            .child(if done {
+                Icon::new(IconName::Check)
+                    .xsmall()
+                    .flex_shrink_0()
+                    .text_color(c.green)
+                    .into_any_element()
+            } else {
+                bp_dot(0.375, dot_color).into_any_element()
+            })
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_xs()
+                    .font_bold()
+                    .text_color(if done { c.green } else { c.foreground })
+                    .child(fmt_hours(target)),
+            )
+            .child(bp_muted_xs(t(key), c).flex_shrink_0().font_medium())
+    });
 
     Some(
         card_box(c)
@@ -222,20 +189,11 @@ pub(super) fn hltb_card(hltb: HltbSummary, played_minutes: u64, c: Colors) -> Op
                     .justify_between()
                     .items_center()
                     .gap_2()
-                    .child(
-                        h_flex()
-                            .gap_1p5()
-                            .items_center()
-                            .text_xs()
-                            .font_bold()
-                            .text_color(c.muted_foreground)
-                            .child(
-                                Icon::new(IconName::Hourglass)
-                                    .xsmall()
-                                    .text_color(c.primary),
-                            )
-                            .child(SharedString::new_static("HOWLONGTOBEAT")),
-                    )
+                    .child(bp_icon_cap(
+                        IconName::Hourglass,
+                        SharedString::new_static("HOWLONGTOBEAT"),
+                        c,
+                    ))
                     .child(played_badge),
             )
             .child(segmented_bar)
@@ -261,16 +219,14 @@ impl BigPictureView {
             .as_deref()
             .filter(|l| !l.is_empty())
         {
-            let total = full.len();
-            let unlocked = full.iter().filter(|a| a.is_unlocked()).count();
             let latest = full.iter().filter(|a| a.is_unlocked()).max_by_key(|a| {
                 a.unlock_time()
                     .and_then(irori_core::util::parse_rfc3339)
                     .unwrap_or(i64::MIN)
             });
             (
-                unlocked,
-                total,
+                full.iter().filter(|a| a.is_unlocked()).count(),
+                full.len(),
                 latest.map(|a| a.name.clone()),
                 latest.map(|a| a.image_unlocked.clone()),
                 latest.and_then(|a| a.unlock_time().and_then(text::last_played)),
@@ -297,36 +253,20 @@ impl BigPictureView {
             .and_then(|url| art_img(url, icon_px, true, cx));
 
         Some(
-            card_box(c)
-                .id("bp-hero-achievements")
-                .p_4()
+            super::focusable_hero_card("bp-hero-achievements", focused, c)
                 .gap_3()
                 .cursor_pointer()
-                .border_2()
-                .border_color(if focused {
-                    c.primary
-                } else {
-                    c.foreground.opacity(0.10)
-                })
-                .when(focused, |d| d.shadow_lg())
                 .child(
                     h_flex()
                         .w_full()
                         .items_center()
                         .justify_between()
                         .gap_2()
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap_1p5()
-                                .text_xs()
-                                .font_bold()
-                                .text_color(c.muted_foreground)
-                                .child(Icon::new(IconName::Trophy).xsmall().text_color(c.primary))
-                                .child(SharedString::from(
-                                    t("bigpicture.page.tab.achievements").to_uppercase(),
-                                )),
-                        )
+                        .child(bp_icon_cap(
+                            IconName::Trophy,
+                            t("bigpicture.page.tab.achievements"),
+                            c,
+                        ))
                         .child(
                             h_flex()
                                 .items_center()
@@ -358,21 +298,7 @@ impl BigPictureView {
                             ],
                         )),
                 )
-                .child(
-                    div()
-                        .w_full()
-                        .h(px(7.0))
-                        .rounded_full()
-                        .bg(c.foreground.opacity(0.12))
-                        .overflow_hidden()
-                        .child(
-                            div()
-                                .h_full()
-                                .w(relative(fraction))
-                                .rounded_full()
-                                .bg(c.primary),
-                        ),
-                )
+                .child(bp_progress_bar(fraction, 0.44, c.primary, c))
                 .when_some(latest_name, |d, name| {
                     d.child(
                         h_flex()
@@ -383,30 +309,11 @@ impl BigPictureView {
                             .p_2()
                             .rounded(rems(0.6))
                             .bg(c.foreground.opacity(0.05))
-                            .child(
-                                div()
-                                    .size(rems(2.35))
-                                    .flex_shrink_0()
-                                    .rounded(rems(0.45))
-                                    .overflow_hidden()
-                                    .bg(c.primary.opacity(0.15))
-                                    .border_1()
-                                    .border_color(c.primary.opacity(0.4))
-                                    .map(|box_el| match latest_img {
-                                        Some(img) => box_el.child(
-                                            img.image_cache(&self.image_cache)
-                                                .size_full()
-                                                .object_fit(ObjectFit::Cover),
-                                        ),
-                                        None => {
-                                            box_el.flex().items_center().justify_center().child(
-                                                Icon::new(IconName::Trophy)
-                                                    .small()
-                                                    .text_color(c.primary),
-                                            )
-                                        }
-                                    }),
-                            )
+                            .child(ach_icon_box(
+                                latest_img,
+                                &self.image_cache,
+                                AchIconStyle::trophy(2.35, Some(0.4), c),
+                            ))
                             .child(
                                 v_flex()
                                     .flex_1()
@@ -415,20 +322,14 @@ impl BigPictureView {
                                         trunc(name).text_xs().font_bold().text_color(c.foreground),
                                     )
                                     .when_some(latest_at, |v, when| {
-                                        v.child(
-                                            trunc(when).text_xs().text_color(c.muted_foreground),
-                                        )
+                                        v.child(bp_subtext(when, c.muted_foreground))
                                     }),
                             ),
                     )
                 })
                 .on_click(cx.listener(|this, _, window, cx| {
                     if let Some(page) = &mut this.page {
-                        page.view = PageView::Achievements;
-                        page.ach_focus = AchFocus::Grid;
-                        page.ach_ix = 0;
-                        page.ach_scroll
-                            .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
+                        page.enter_achievements();
                     }
                     this.focus.focus(window, cx);
                     cx.notify();
@@ -470,41 +371,46 @@ impl BigPictureView {
         } else {
             gpui_kit::black().opacity(0.68)
         };
-        let floating_pill = h_flex()
+        let step_btn = |id: &'static str, icon: IconName, target: usize| {
+            div()
+                .id(id)
+                .cursor_pointer()
+                .p_1()
+                .rounded_full()
+                .hover(|s| s.bg(gpui_kit::white().opacity(0.14)))
+                .child(Icon::new(icon).small().text_color(gpui_kit::white()))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if let Some(page) = &mut this.page {
+                        page.screenshot_lightbox = Some(target);
+                        page.screenshot_ix = target;
+                    }
+                    this.focus.focus(window, cx);
+                    cx.notify();
+                }))
+        };
+        let close_lb = || {
+            cx.listener(|this, _, window, cx| {
+                if let Some(page) = &mut this.page {
+                    page.screenshot_lightbox = None;
+                }
+                this.focus.focus(window, cx);
+                cx.notify();
+            })
+        };
+        let floating_pill = bp_h_box(999.0, pill_bg, gpui_kit::white().opacity(0.16))
+            .w_auto()
             .id("bp-lb-controls")
             .gap_3()
-            .items_center()
             .px_4()
             .py_1p5()
-            .rounded_full()
-            .bg(pill_bg)
-            .border_1()
-            .border_color(gpui_kit::white().opacity(0.16))
             .shadow_xl()
             .on_click(|_, _, cx| cx.stop_propagation())
             .when(total > 1, |d| {
-                d.child(
-                    div()
-                        .id("bp-lb-prev")
-                        .cursor_pointer()
-                        .p_1()
-                        .rounded_full()
-                        .hover(|s| s.bg(gpui_kit::white().opacity(0.14)))
-                        .child(
-                            Icon::new(IconName::ChevronLeft)
-                                .small()
-                                .text_color(gpui_kit::white()),
-                        )
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if let Some(page) = &mut this.page {
-                                let prev = (shown_ix + total - 1) % total;
-                                page.screenshot_lightbox = Some(prev);
-                                page.screenshot_ix = prev;
-                            }
-                            this.focus.focus(window, cx);
-                            cx.notify();
-                        })),
-                )
+                d.child(step_btn(
+                    "bp-lb-prev",
+                    IconName::ChevronLeft,
+                    (shown_ix + total - 1) % total,
+                ))
             })
             .child(
                 div()
@@ -514,28 +420,11 @@ impl BigPictureView {
                     .child(format!("{} / {}", shown_ix + 1, total)),
             )
             .when(total > 1, |d| {
-                d.child(
-                    div()
-                        .id("bp-lb-next")
-                        .cursor_pointer()
-                        .p_1()
-                        .rounded_full()
-                        .hover(|s| s.bg(gpui_kit::white().opacity(0.14)))
-                        .child(
-                            Icon::new(IconName::ChevronRight)
-                                .small()
-                                .text_color(gpui_kit::white()),
-                        )
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if let Some(page) = &mut this.page {
-                                let next = (shown_ix + 1) % total;
-                                page.screenshot_lightbox = Some(next);
-                                page.screenshot_ix = next;
-                            }
-                            this.focus.focus(window, cx);
-                            cx.notify();
-                        })),
-                )
+                d.child(step_btn(
+                    "bp-lb-next",
+                    IconName::ChevronRight,
+                    (shown_ix + 1) % total,
+                ))
             })
             .child(
                 div()
@@ -574,13 +463,7 @@ impl BigPictureView {
                             .text_color(gpui_kit::white().opacity(0.86))
                             .child(t("bigpicture.hint.close")),
                     )
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        if let Some(page) = &mut this.page {
-                            page.screenshot_lightbox = None;
-                        }
-                        this.focus.focus(window, cx);
-                        cx.notify();
-                    })),
+                    .on_click(close_lb()),
             );
 
         Some(
@@ -590,13 +473,7 @@ impl BigPictureView {
                 .inset_0()
                 .size_full()
                 .bg(gpui_kit::black())
-                .on_click(cx.listener(|this, _, window, cx| {
-                    if let Some(page) = &mut this.page {
-                        page.screenshot_lightbox = None;
-                    }
-                    this.focus.focus(window, cx);
-                    cx.notify();
-                }))
+                .on_click(close_lb())
                 .child(
                     div()
                         .id("bp-lb-stage")

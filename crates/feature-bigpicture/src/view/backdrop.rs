@@ -15,7 +15,7 @@
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, App, ElementId, Hsla, IntoElement, ObjectFit,
+    Animation, AnimationExt as _, AnyElement, App, Div, ElementId, Hsla, IntoElement, ObjectFit,
     ParentElement as _, Styled as _, StyledImage as _, Window, div, linear_color_stop,
     linear_gradient,
 };
@@ -45,9 +45,47 @@ fn art_opacity(bg: Hsla, inks: &[Hsla], tones: Option<[[u8; 3]; 2]>) -> f32 {
     strongest_legible_weight(bg, inks, tones, ART_OPACITY * (1. - VEIL)) / (1. - VEIL)
 }
 
+fn full_layer() -> Div {
+    div().absolute().inset_0().size_full()
+}
+
+fn cover_img(img: gpui_kit::Img) -> gpui_kit::Img {
+    img.absolute()
+        .inset_0()
+        .size_full()
+        .object_fit(ObjectFit::Cover)
+}
+
+fn bg_grad(angle: f32, from: (f32, f32), to: (f32, f32), c: Colors) -> Div {
+    div().absolute().inset_0().bg(linear_gradient(
+        angle,
+        linear_color_stop(c.background.opacity(from.0), from.1),
+        linear_color_stop(c.background.opacity(to.0), to.1),
+    ))
+}
+
+fn hero_width_px(window: &Window) -> u32 {
+    (f32::from(visible_size(window).width) * window.scale_factor())
+        .round()
+        .clamp(640.0, 3840.0) as u32
+}
+
+fn crossfade(el: Div, animate: bool, generation: u64) -> AnyElement {
+    if animate {
+        el.with_animation(
+            ElementId::NamedInteger("bp-hero".into(), generation),
+            Animation::new(STANDARD * 2).with_easing(gpui_kit::ease_in_out),
+            |el, t| el.opacity(t),
+        )
+        .into_any_element()
+    } else {
+        el.into_any_element()
+    }
+}
+
 /// One layer of art: the blurred backdrop of `game` (or its stand-in) on the
 /// page colour, so a layer without art still covers the one below it.
-fn layer(game: Option<&GameInfo>, c: Colors, cx: &mut App) -> gpui_kit::Div {
+fn layer(game: Option<&GameInfo>, c: Colors, cx: &mut App) -> Div {
     let url = game.and_then(|g| g.hero_art().map(str::to_owned));
     let ambient = url
         .as_deref()
@@ -62,20 +100,9 @@ fn layer(game: Option<&GameInfo>, c: Colors, cx: &mut App) -> gpui_kit::Div {
         ambient.as_ref().map(|a| [a.darkest, a.lightest]),
     );
     let tint = ambient.map(|a| art_tint(a.rgb, cx));
-    div()
-        .absolute()
-        .inset_0()
-        .size_full()
+    full_layer()
         .bg(c.background)
-        .when_some(image, |d, img| {
-            d.child(
-                img.absolute()
-                    .inset_0()
-                    .size_full()
-                    .object_fit(ObjectFit::Cover)
-                    .opacity(opacity),
-            )
-        })
+        .when_some(image, |d, img| d.child(cover_img(img).opacity(opacity)))
         // The art's colour rising from the bottom, behind the covers.
         .when_some(tint, |d, tint| {
             d.child(div().absolute().inset_0().bg(linear_gradient(
@@ -86,116 +113,33 @@ fn layer(game: Option<&GameInfo>, c: Colors, cx: &mut App) -> gpui_kit::Div {
         })
 }
 
-/// Crisp full-bleed hero artwork for Home layouts, falling back to the
-/// blurred ambient copy while the full image decodes.
-fn home_crisp_layer(
+/// Crisp full-bleed hero artwork with ambient fallback while full decode finishes.
+fn crisp_art_layer(
     game: Option<&GameInfo>,
     width_px: u32,
     image_cache: &gpui_kit::Entity<irori_ui::art::LruImageCache>,
+    fallback_alpha: f32,
     c: Colors,
     cx: &mut App,
-) -> gpui_kit::Div {
+) -> Div {
     let url = game.and_then(|g| g.hero_art().map(str::to_owned));
     let crisp = url.as_deref().and_then(|u| art_img(u, width_px, false, cx));
-    let fallback = crisp.is_none().then(|| {
-        url.as_deref()
-            .and_then(|u| irori_ui::art::ambient(u, cx))
-            .map(|a| gpui_kit::img(a.backdrop))
-    });
-    div()
-        .absolute()
-        .inset_0()
-        .size_full()
+    let fallback = crisp
+        .is_none()
+        .then(|| {
+            url.as_deref()
+                .and_then(|u| irori_ui::art::ambient(u, cx))
+                .map(|a| gpui_kit::img(a.backdrop))
+        })
+        .flatten();
+    full_layer()
         .bg(c.background)
         .when_some(crisp, |d, img| {
-            d.child(
-                img.image_cache(image_cache)
-                    .absolute()
-                    .inset_0()
-                    .size_full()
-                    .object_fit(ObjectFit::Cover),
-            )
+            d.child(cover_img(img.image_cache(image_cache)))
         })
-        .when_some(fallback.flatten(), |d, img| {
-            d.child(
-                img.absolute()
-                    .inset_0()
-                    .size_full()
-                    .object_fit(ObjectFit::Cover)
-                    .opacity(0.8),
-            )
+        .when_some(fallback, |d, img| {
+            d.child(cover_img(img).opacity(fallback_alpha))
         })
-}
-
-/// Crisp full-resolution game hero art for the Game Page and its sub-views
-/// (Options, Achievements, News), falling back to the blurred ambient copy
-/// while the full image decodes.
-fn crisp_hero_layer(
-    game: Option<&GameInfo>,
-    width_px: u32,
-    image_cache: &gpui_kit::Entity<irori_ui::art::LruImageCache>,
-    c: Colors,
-    subview: bool,
-    cx: &mut App,
-) -> gpui_kit::Div {
-    let url = game.and_then(|g| g.hero_art().map(str::to_owned));
-    let crisp = url.as_deref().and_then(|u| art_img(u, width_px, false, cx));
-    let fallback = crisp.is_none().then(|| {
-        url.as_deref()
-            .and_then(|u| irori_ui::art::ambient(u, cx))
-            .map(|a| gpui_kit::img(a.backdrop))
-    });
-    let is_dark = c.background.l < 0.5;
-    let left_start = if subview {
-        if is_dark { 0.88 } else { 0.90 }
-    } else if is_dark {
-        0.90
-    } else {
-        0.92
-    };
-    let left_end = if subview {
-        if is_dark { 0.34 } else { 0.50 }
-    } else if is_dark {
-        0.22
-    } else {
-        0.42
-    };
-    let bottom_start = if subview { 0.30 } else { 0.22 };
-    let bottom_end = if subview { 0.84 } else { 0.96 };
-
-    div()
-        .absolute()
-        .inset_0()
-        .size_full()
-        .bg(c.background)
-        .when_some(crisp, |d, img| {
-            d.child(
-                img.image_cache(image_cache)
-                    .absolute()
-                    .inset_0()
-                    .size_full()
-                    .object_fit(ObjectFit::Cover),
-            )
-        })
-        .when_some(fallback.flatten(), |d, img| {
-            d.child(
-                img.absolute()
-                    .inset_0()
-                    .size_full()
-                    .object_fit(ObjectFit::Cover)
-                    .opacity(0.75),
-            )
-        })
-        .child(div().absolute().inset_0().bg(linear_gradient(
-            90.,
-            linear_color_stop(c.background.opacity(left_start), 0.),
-            linear_color_stop(c.background.opacity(left_end), 0.78),
-        )))
-        .child(div().absolute().inset_0().bg(linear_gradient(
-            180.,
-            linear_color_stop(c.background.opacity(bottom_start), 0.),
-            linear_color_stop(c.background.opacity(bottom_end), 0.88),
-        )))
 }
 
 impl BigPictureView {
@@ -225,29 +169,15 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        let veiled = |d: gpui_kit::Div| {
-            d
-                // Legibility: a light veil overall, soft top edge vignette for
-                // the transparent header, deep shade along the bottom (shelves
-                // and hints) and the left (titles and lists).
-                .child(div().absolute().inset_0().bg(c.background.opacity(VEIL)))
-                .child(div().absolute().inset_0().bg(linear_gradient(
-                    180.,
-                    linear_color_stop(c.background.opacity(0.55), 0.),
-                    linear_color_stop(c.background.opacity(0.), 0.22),
-                )))
-                .child(div().absolute().inset_0().bg(linear_gradient(
-                    180.,
-                    linear_color_stop(c.background.opacity(0.), 0.3),
-                    linear_color_stop(c.background.opacity(0.92), 1.),
-                )))
-                .child(div().absolute().inset_0().bg(linear_gradient(
-                    90.,
-                    linear_color_stop(c.background.opacity(0.85), 0.),
-                    linear_color_stop(c.background.opacity(0.), 0.6),
-                )))
+        let veiled = |d: Div| {
+            // Legibility: a light veil overall, soft top edge vignette for the
+            // transparent header, deep shade along the bottom and left.
+            d.child(div().absolute().inset_0().bg(c.background.opacity(VEIL)))
+                .child(bg_grad(180., (0.55, 0.), (0., 0.22), c))
+                .child(bg_grad(180., (0., 0.3), (0.92, 1.), c))
+                .child(bg_grad(90., (0.85, 0.), (0., 0.6), c))
         };
-        let base = div().absolute().inset_0().size_full().bg(c.background);
+        let base = full_layer().bg(c.background);
         let theme_bg = self.look.theme().background.clone();
         match &theme_bg {
             Background::Picture(picture) => {
@@ -267,116 +197,65 @@ impl BigPictureView {
                 .into_any_element();
             }
             Background::Picture(picture) => {
-                return veiled(
-                    base.child(
-                        gpui_kit::img(picture.image)
-                            .absolute()
-                            .inset_0()
-                            .size_full()
-                            .object_fit(ObjectFit::Cover),
-                    ),
-                )
-                .into_any_element();
+                return veiled(base.child(cover_img(gpui_kit::img(picture.image))))
+                    .into_any_element();
             }
         }
         if let Some(page) = self.page.as_ref() {
             let subview = page.view != PageView::Hero;
-            let width_px = (f32::from(visible_size(window).width) * window.scale_factor())
-                .round()
-                .clamp(640.0, 3840.0) as u32;
+            let is_dark = c.background.l < 0.5;
+            let (left_start, left_end) = match (subview, is_dark) {
+                (true, true) => (0.88, 0.34),
+                (true, false) => (0.90, 0.50),
+                (false, true) => (0.90, 0.22),
+                (false, false) => (0.92, 0.42),
+            };
+            let (bottom_start, bottom_end) = if subview { (0.30, 0.84) } else { (0.22, 0.96) };
             let page_game = self.page_game(cx);
             let target = page_game.as_deref().or(self.hero.as_deref());
-            return crisp_hero_layer(target, width_px, &self.hero_image_cache, c, subview, cx)
-                .into_any_element();
+            return crisp_art_layer(
+                target,
+                hero_width_px(window),
+                &self.hero_image_cache,
+                0.75,
+                c,
+                cx,
+            )
+            .child(bg_grad(90., (left_start, 0.), (left_end, 0.78), c))
+            .child(bg_grad(180., (bottom_start, 0.), (bottom_end, 0.88), c))
+            .into_any_element();
         }
         let animate = !reduce_motion(cx) && self.hero_gen > 0;
+        let stack = |prev: Option<Div>, current: Div| {
+            full_layer()
+                .when_some(prev.filter(|_| animate), |d, p| d.child(p))
+                .child(crossfade(current, animate, self.hero_gen))
+        };
         if self.tab == Tab::Home {
-            let width_px = (f32::from(visible_size(window).width) * window.scale_factor())
-                .round()
-                .clamp(640.0, 3840.0) as u32;
-            let current = home_crisp_layer(
+            let width_px = hero_width_px(window);
+            let prev = self
+                .hero_prev
+                .as_deref()
+                .map(|p| crisp_art_layer(Some(p), width_px, &self.hero_image_cache, 0.8, c, cx));
+            let cur = crisp_art_layer(
                 self.hero.as_deref(),
                 width_px,
                 &self.hero_image_cache,
+                0.8,
                 c,
                 cx,
             );
-            let current: AnyElement = if animate {
-                current
-                    .with_animation(
-                        ElementId::NamedInteger("bp-hero".into(), self.hero_gen),
-                        Animation::new(STANDARD * 2).with_easing(gpui_kit::ease_in_out),
-                        |el, t| el.opacity(t),
-                    )
-                    .into_any_element()
-            } else {
-                current.into_any_element()
-            };
-            let reduce_t = irori_ui::theme::reduce_transparency(cx);
-            return div()
-                .absolute()
-                .inset_0()
-                .size_full()
-                .when(animate, |d| {
-                    d.when_some(self.hero_prev.as_deref(), |d, prev| {
-                        d.child(home_crisp_layer(
-                            Some(prev),
-                            width_px,
-                            &self.hero_image_cache,
-                            c,
-                            cx,
-                        ))
-                    })
-                })
-                .child(current)
-                .when(reduce_t, |d| {
+            return stack(prev, cur)
+                .when(irori_ui::theme::reduce_transparency(cx), |d| {
                     d.child(div().absolute().inset_0().bg(c.background.opacity(0.45)))
                 })
-                // Soft top edge vignette for transparent header legibility.
-                .child(div().absolute().inset_0().bg(linear_gradient(
-                    180.,
-                    linear_color_stop(c.background.opacity(0.76), 0.),
-                    linear_color_stop(c.background.opacity(0.), 0.24),
-                )))
-                // Smooth bottom edge vignette behind shelves and transparent footer.
-                .child(div().absolute().inset_0().bg(linear_gradient(
-                    0.,
-                    linear_color_stop(c.background.opacity(0.92), 0.),
-                    linear_color_stop(c.background.opacity(0.), 0.36),
-                )))
-                // Gentle left-side vignette for titles and Compact list readability.
-                .child(div().absolute().inset_0().bg(linear_gradient(
-                    90.,
-                    linear_color_stop(c.background.opacity(0.62), 0.),
-                    linear_color_stop(c.background.opacity(0.), 0.45),
-                )))
+                .child(bg_grad(180., (0.76, 0.), (0., 0.24), c))
+                .child(bg_grad(0., (0.92, 0.), (0., 0.36), c))
+                .child(bg_grad(90., (0.62, 0.), (0., 0.45), c))
                 .into_any_element();
         }
-        let current = layer(self.hero.as_deref(), c, cx);
-        let current: AnyElement = if animate {
-            current
-                .with_animation(
-                    ElementId::NamedInteger("bp-hero".into(), self.hero_gen),
-                    Animation::new(STANDARD * 2).with_easing(gpui_kit::ease_in_out),
-                    |el, t| el.opacity(t),
-                )
-                .into_any_element()
-        } else {
-            current.into_any_element()
-        };
-        veiled(
-            div()
-                .absolute()
-                .inset_0()
-                .size_full()
-                .when(animate, |d| {
-                    d.when_some(self.hero_prev.as_deref(), |d, prev| {
-                        d.child(layer(Some(prev), c, cx))
-                    })
-                })
-                .child(current),
-        )
-        .into_any_element()
+        let prev = self.hero_prev.as_deref().map(|p| layer(Some(p), c, cx));
+        veiled(stack(prev, layer(self.hero.as_deref(), c, cx))).into_any_element()
     }
 }
 

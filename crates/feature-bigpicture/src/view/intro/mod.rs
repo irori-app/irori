@@ -16,6 +16,7 @@ use std::f32::consts::TAU;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, AnyWindowHandle, App, Context, Hsla,
@@ -86,17 +87,16 @@ impl IntroState {
             audio.stop();
         }
         if let IntroPhase::Playing { assets, .. } = self.phase {
-            let all = assets.all();
-            let wordmark = assets.wordmark;
-            let dropped = self
+            let (all, wordmark) = (assets.all(), assets.wordmark);
+            if self
                 .window_handle
                 .update(cx, |_, window, cx| {
                     for image in all.iter().cloned() {
                         cx.drop_image(image, Some(window));
                     }
                 })
-                .is_ok();
-            if !dropped {
+                .is_err()
+            {
                 for image in all {
                     cx.drop_image(image, None);
                 }
@@ -116,37 +116,32 @@ pub(crate) fn should_play_startup_intro(mode: StartupIntroMode, running_games: u
 /// [`SKIP_GRACE_PERIOD`]. Excludes `Guide` (the Home button used to open Big
 /// Picture) and directional/shoulder inputs so thumb bumps never skip the logo.
 pub(super) fn is_skip_gamepad_input(input: GamepadInput) -> bool {
-    matches!(
-        input,
-        GamepadInput::Confirm
-            | GamepadInput::Back
-            | GamepadInput::Alt
-            | GamepadInput::Search
-            | GamepadInput::Menu
-    )
+    use GamepadInput::*;
+    matches!(input, Confirm | Back | Alt | Search | Menu)
 }
 
 /// Deliberate keyboard presses allowed to skip the startup splash. Ignores
 /// controller-synthesized `f24` pointer-hide events, auto-repeat held keys,
 /// modifier chords, and OS/HID Home keys emitted by controller Guide buttons.
 pub(super) fn is_skip_key(event: &KeyDownEvent) -> bool {
-    if crate::gamepad::is_synthesizing() || event.is_held {
-        return false;
-    }
     let m = event.keystroke.modifiers;
-    if m.control || m.alt || m.platform || m.function {
-        return false;
-    }
-    let key = event.keystroke.key.as_str();
-    if key.eq_ignore_ascii_case("f24")
-        || key.eq_ignore_ascii_case("home")
-        || key.eq_ignore_ascii_case("super")
-        || key.eq_ignore_ascii_case("meta")
-        || key.to_ascii_lowercase().starts_with("xf86")
+    if crate::gamepad::is_synthesizing()
+        || event.is_held
+        || m.control
+        || m.alt
+        || m.platform
+        || m.function
     {
         return false;
     }
-    matches!(key, "escape" | "enter" | "space" | "backspace" | "tab") || key.chars().count() == 1
+    let key = event.keystroke.key.as_str();
+    let ignored = ["f24", "home", "super", "meta"]
+        .iter()
+        .any(|k| key.eq_ignore_ascii_case(k))
+        || key.to_ascii_lowercase().starts_with("xf86");
+    !ignored
+        && (matches!(key, "escape" | "enter" | "space" | "backspace" | "tab")
+            || key.chars().count() == 1)
 }
 
 fn next_generation() -> u64 {
@@ -160,25 +155,24 @@ fn clamp01(v: f32) -> f32 {
 
 fn seg(t: f32, start: f32, end: f32) -> f32 {
     if end <= start {
-        return if t >= end { 1.0 } else { 0.0 };
+        f32::from(t >= end)
+    } else {
+        clamp01((t - start) / (end - start))
     }
-    clamp01((t - start) / (end - start))
 }
 
 fn ease_out_quint(u: f32) -> f32 {
-    let x = 1.0 - clamp01(u);
-    1.0 - x * x * x * x * x
+    1.0 - (1.0 - clamp01(u)).powi(5)
 }
 
 fn ease_in_cubic(u: f32) -> f32 {
-    let x = clamp01(u);
-    x * x * x
+    clamp01(u).powi(3)
 }
 
 fn ease_in_out_cubic(u: f32) -> f32 {
     let x = clamp01(u);
     if x < 0.5 {
-        4.0 * x * x * x
+        4.0 * x.powi(3)
     } else {
         1.0 - (-2.0 * x + 2.0).powi(3) / 2.0
     }
@@ -440,9 +434,7 @@ fn render_reduced_frame(
     let wordmark_rems = rems((mark_size * 0.285) / rem_px);
 
     el.opacity(fade_out).child(
-        div()
-            .flex()
-            .flex_col()
+        v_flex()
             .items_center()
             .gap(px(mark_size * 0.09))
             .opacity(alpha)
@@ -525,22 +517,6 @@ fn render_full_frame(
     };
     let flash_size = (110.0 + 240.0 * ease_out_quint(flash_u)) * scale;
 
-    let ring1_u = seg(t, IMPACT_T, 0.54);
-    let ring1_size = mark_size * 0.42 + (vh * 1.08) * ease_out_quint(ring1_u);
-    let ring1_alpha = if t >= IMPACT_T && ring1_u < 1.0 {
-        (1.0 - ring1_u).powi(2) * 0.56
-    } else {
-        0.0
-    };
-
-    let ring2_u = seg(t, IMPACT_T + 0.045, 0.62);
-    let ring2_size = mark_size * 0.34 + (vh * 1.32) * ease_out_quint(ring2_u);
-    let ring2_alpha = if t >= IMPACT_T + 0.045 && ring2_u < 1.0 {
-        (1.0 - ring2_u).powi(2) * 0.36
-    } else {
-        0.0
-    };
-
     let word_u = ease_out_quint(seg(t, 0.26, 0.44));
     let word_y = 14.0 * scale * (1.0 - word_u);
     let accent_w = 124.0 * scale * ease_out_quint(seg(t, 0.29, 0.50));
@@ -548,6 +524,16 @@ fn render_full_frame(
     let wordmark_rems = rems((mark_size * 0.285) / rem_px);
 
     let mut sparks_layer = div().absolute().inset_0();
+    let dot = |left: f32, top: f32, w: f32, h: f32, color: Hsla| {
+        div()
+            .absolute()
+            .left(px(left))
+            .top(px(top))
+            .w(px(w))
+            .h(px(h))
+            .rounded_full()
+            .bg(color)
+    };
     for &e in &EMBERS {
         let su = seg(t, e.2, e.2 + e.3);
         if su > 0.0 && su < 1.0 {
@@ -560,29 +546,47 @@ fn render_full_frame(
             let halo = sz * 2.8;
             let base_color = lerp_rgb(e.9, e.10, su);
             sparks_layer = sparks_layer
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(sx - (halo - sz) * 0.5))
-                        .top(px(sy - (halo - sz * 1.45) * 0.5))
-                        .w(px(halo))
-                        .h(px(halo))
-                        .rounded_full()
-                        .bg(base_color.opacity(fade * 0.24)),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(sx))
-                        .top(px(sy))
-                        .w(px(sz))
-                        .h(px(sz * 1.45))
-                        .rounded_full()
-                        .bg(base_color.opacity(fade * 0.92)),
-                );
+                .child(dot(
+                    sx - (halo - sz) * 0.5,
+                    sy - (halo - sz * 1.45) * 0.5,
+                    halo,
+                    halo,
+                    base_color.opacity(fade * 0.24),
+                ))
+                .child(dot(sx, sy, sz, sz * 1.45, base_color.opacity(fade * 0.92)));
         }
     }
 
+    let ring =
+        |start: f32, end: f32, (base_k, vh_k): (f32, f32), (peak, stroke, hex): (f32, f32, u32)| {
+            let u = seg(t, start, end);
+            let alpha = if t >= start && u < 1.0 {
+                (1.0 - u).powi(2) * peak
+            } else {
+                0.0
+            };
+            (alpha > 0.005).then(|| {
+                let size = mark_size * base_k + (vh * vh_k) * ease_out_quint(u);
+                div()
+                    .absolute()
+                    .left(px(impact_x - size * 0.5))
+                    .top(px(impact_y - size * 0.5))
+                    .w(px(size))
+                    .h(px(size))
+                    .rounded_full()
+                    .border(px(stroke))
+                    .border_color(Hsla::from(rgb(hex)).opacity(alpha))
+            })
+        };
+
+    let emblem_layer = |frame: Arc<RenderImage>, top: f32, alpha: f32| {
+        img(frame)
+            .absolute()
+            .left_0()
+            .top(px(top))
+            .size(px(mark_size))
+            .opacity(alpha)
+    };
     let emblem_stage = div()
         .relative()
         .w(px(mark_size))
@@ -594,57 +598,24 @@ fn render_full_frame(
             glow_size,
             glow_alpha,
         ))
-        .when(ring1_alpha > 0.005, |d| {
-            d.child(
-                div()
-                    .absolute()
-                    .left(px(impact_x - ring1_size * 0.5))
-                    .top(px(impact_y - ring1_size * 0.5))
-                    .w(px(ring1_size))
-                    .h(px(ring1_size))
-                    .rounded_full()
-                    .border(px(2.0))
-                    .border_color(Hsla::from(rgb(0xf5a623)).opacity(ring1_alpha)),
-            )
-        })
-        .when(ring2_alpha > 0.005, |d| {
-            d.child(
-                div()
-                    .absolute()
-                    .left(px(impact_x - ring2_size * 0.5))
-                    .top(px(impact_y - ring2_size * 0.5))
-                    .w(px(ring2_size))
-                    .h(px(ring2_size))
-                    .rounded_full()
-                    .border(px(1.5))
-                    .border_color(Hsla::from(rgb(0xf06430)).opacity(ring2_alpha)),
-            )
-        })
+        .when_some(
+            ring(IMPACT_T, 0.54, (0.42, 1.08), (0.56, 2.0, 0xf5a623)),
+            |d, r| d.child(r),
+        )
+        .when_some(
+            ring(IMPACT_T + 0.045, 0.62, (0.34, 1.32), (0.36, 1.5, 0xf06430)),
+            |d, r| d.child(r),
+        )
         .when(t < IMPACT_T, |d| {
-            d.child(
-                img(assets.sword.clone())
-                    .absolute()
-                    .left_0()
-                    .top(px(sword_y))
-                    .size(px(mark_size))
-                    .opacity(sword_alpha),
-            )
-            .child(
-                img(assets.logs.clone())
-                    .absolute()
-                    .inset_0()
-                    .size(px(mark_size))
-                    .opacity(logs_alpha),
-            )
+            d.child(emblem_layer(assets.sword.clone(), sword_y, sword_alpha))
+                .child(emblem_layer(assets.logs.clone(), 0.0, logs_alpha))
         })
         .when(t >= IMPACT_T, |d| {
-            d.child(
-                img(assets.active_bonfire_frame(t))
-                    .absolute()
-                    .left_0()
-                    .top(px(impact_recoil))
-                    .size(px(mark_size)),
-            )
+            d.child(emblem_layer(
+                assets.active_bonfire_frame(t),
+                impact_recoil,
+                1.0,
+            ))
             .child(sparks_layer)
         })
         .when(flash_alpha > 0.005, |d| {
@@ -658,21 +629,17 @@ fn render_full_frame(
         });
 
     el.opacity(exit_alpha).child(
-        div()
+        v_flex()
             .relative()
-            .flex()
-            .flex_col()
             .items_center()
             .gap(px(18.0 * scale))
             .pb(px(16.0 * scale))
             .child(emblem_stage)
             .child(
-                div()
+                v_flex()
                     .relative()
                     .top(px(word_y))
                     .opacity(word_u)
-                    .flex()
-                    .flex_col()
                     .items_center()
                     .gap(px(10.0 * scale))
                     .child(lcd_wordmark(wordmark_rems, assets))

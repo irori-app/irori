@@ -1,25 +1,13 @@
 //! What the in-game overlay can do on each system, in one table so the
 //! panel, the settings and the docs say the same thing.
 //!
-//! The panel and its tabs are the same everywhere; what differs is what the
-//! system lets a program do above another one:
-//!
-//! - **Holding the controller** from the game needs a grab only Linux's
-//!   evdev offers. Windows has no exclusive mode for XInput or
-//!   Windows.Gaming.Input pads, and seizing a HID device on macOS takes it
-//!   from Irori's own reader too, so there the game also sees the presses
-//!   made in the overlay.
-//! - **A game's own volume** needs per-program volume: PulseAudio/PipeWire
-//!   streams on Linux, Core Audio sessions on Windows. macOS has no
-//!   per-program volume, so only the system's changes there.
-//! - **A keyboard shortcut** opens the overlay where a program may register
-//!   one for the whole desktop without extra permissions: `RegisterHotKey`
-//!   on Windows, `RegisterEventHotKey` on macOS. Linux has the Guide button
-//!   only (a portal shortcut would ask the user to bind it first).
-//! - **Back + Start** stands in for Guide on Windows, whose
-//!   Windows.Gaming.Input says nothing to a program in the background and
-//!   whose XInput hides Guide; XInput is read for the chord while a game
-//!   runs (`gamepad::xinput`).
+//! - **Holding the controller** needs Linux evdev (`EVIOCGRAB`); Windows and
+//!   macOS have no non-disruptive exclusive grab.
+//! - **A game's own volume** works on Linux (PulseAudio/PipeWire) and Windows
+//!   (Core Audio); macOS only changes system volume.
+//! - **A keyboard shortcut** uses `RegisterHotKey` on Windows and
+//!   `RegisterEventHotKey` on macOS without extra permissions.
+//! - **Back + Start** stands in for Guide on Windows via XInput (`gamepad::xinput`).
 
 /// A system Irori runs on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,59 +34,43 @@ impl Os {
 }
 
 /// The keyboard shortcut that opens and closes the overlay while a game
-/// Irori started runs: Ctrl+Shift+O (Control+Shift+O on a Mac). Only
-/// registered while such a game runs, so other programs keep it otherwise.
+/// Irori started runs: Ctrl+Shift+O (Control+Shift+O on a Mac).
 pub const SHORTCUT_KEY: char = 'O';
 
 /// What the overlay does on one system.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Support {
-    /// The overlay is offered at all.
     pub available: bool,
-    /// The controllers are held from the game while it is open.
     pub holds_controllers: bool,
-    /// The game's own volume can be changed, not only the system's.
     pub game_volume: bool,
-    /// Ctrl+Shift+O opens it too.
     pub shortcut: bool,
-    /// Back + Start on the controller stands in for Guide, which the system
-    /// doesn't report to a program in the background (see
-    /// `gamepad::xinput`).
     pub back_start: bool,
 }
 
 impl Support {
+    const fn row(
+        available: bool,
+        holds_controllers: bool,
+        game_volume: bool,
+        shortcut: bool,
+        back_start: bool,
+    ) -> Self {
+        Self {
+            available,
+            holds_controllers,
+            game_volume,
+            shortcut,
+            back_start,
+        }
+    }
+
     /// The table.
     pub const fn of(os: Os) -> Support {
         match os {
-            Os::Linux => Support {
-                available: true,
-                holds_controllers: true,
-                game_volume: true,
-                shortcut: false,
-                back_start: false,
-            },
-            Os::Windows => Support {
-                available: true,
-                holds_controllers: false,
-                game_volume: true,
-                shortcut: true,
-                back_start: true,
-            },
-            Os::MacOs => Support {
-                available: true,
-                holds_controllers: false,
-                game_volume: false,
-                shortcut: true,
-                back_start: false,
-            },
-            Os::Other => Support {
-                available: false,
-                holds_controllers: false,
-                game_volume: false,
-                shortcut: false,
-                back_start: false,
-            },
+            Os::Linux => Self::row(true, true, true, false, false),
+            Os::Windows => Self::row(true, false, true, true, true),
+            Os::MacOs => Self::row(true, false, false, true, false),
+            Os::Other => Self::row(false, false, false, false, false),
         }
     }
 

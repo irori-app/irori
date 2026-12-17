@@ -7,26 +7,60 @@
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnimationExt as _, AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement,
-    ObjectFit, ParentElement as _, Role, SharedString, SpringAnimation,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, rems,
+    AnyElement, ClickEvent, Context, Div, InteractiveElement as _, IntoElement, ObjectFit,
+    ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, Window, div, rems,
 };
+use irori_core::GameInfo;
 use irori_ui::components::{art_img_cover, physical_width};
 use irori_ui::models;
 use irori_ui::motion::rise_in;
 
 use super::glyphs::{active_kind, glyph};
-use super::home::{InfoStyle, SCROLL_SPRING};
+use super::home::{InfoStyle, spring_scroll_y};
 use super::tile::CoverSlot;
 use super::{BigPictureView, Colors};
 use crate::gamepad::GamepadInput;
 use crate::layout::home::{LIST_ROW, SHELF_CHIPS};
 use crate::layout::{Metrics, end_scroll, list_scroll, strip_start};
+use crate::theme::CoverShape;
 
 /// Shelf chips shown before the focused one when there are many.
 const CHIPS_BEFORE: usize = 2;
 
 impl BigPictureView {
+    pub(super) fn cover_art_box(
+        &self,
+        game: &GameInfo,
+        shape: CoverShape,
+        (w, h, radius): (f32, f32, Pixels),
+        c: Colors,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let art = shape.art(game).and_then(|url| {
+            art_img_cover(
+                url,
+                physical_width(rems(w), window),
+                physical_width(rems(h), window),
+                false,
+                cx,
+            )
+        });
+        div()
+            .flex_shrink_0()
+            .w(rems(w))
+            .h(rems(h))
+            .overflow_hidden()
+            .rounded(radius)
+            .bg(c.muted)
+            .children(art.map(|img| {
+                img.image_cache(&self.image_cache)
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+            }))
+    }
+
     pub(super) fn render_compact(
         &mut self,
         c: Colors,
@@ -35,25 +69,25 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let layout = m.compact_layout();
-        let focused = self.home_focused();
-        let (row_ix, col) = focused.unwrap_or((0, 0));
+        let (row_ix, col) = self.home_focused().unwrap_or((0, 0));
         let shape = self.look.theme().covers.shape;
         let game = self.tab_game().cloned();
         let key = game.as_ref().map(|g| g.id().key()).unwrap_or_default();
 
-        // Chips: the shelves and user collections with their icons, from a little
-        // before the focused one.
         let user = models(cx).library.read(cx).user.clone();
-        let first_chip = row_ix.saturating_sub(CHIPS_BEFORE);
         let chips: Vec<AnyElement> = self
             .rows
             .iter()
             .enumerate()
-            .skip(first_chip)
+            .skip(row_ix.saturating_sub(CHIPS_BEFORE))
             .map(|(i, row)| {
                 let current = i == row_ix;
-                let icon = row.kind.icon(&user);
                 let tint = row.kind.colour(&user, cx);
+                let icon_color = if current {
+                    c.background
+                } else {
+                    tint.unwrap_or_else(|| c.foreground.opacity(0.75))
+                };
                 h_flex()
                     .id(SharedString::from(format!(
                         "bp-compact-chip-{}",
@@ -77,27 +111,19 @@ impl BigPictureView {
                                 .text_color(c.foreground.opacity(0.8))
                         }
                     })
-                    .child(Icon::new(icon).xsmall().text_color(if current {
-                        c.background
-                    } else if let Some(color) = tint {
-                        color
-                    } else {
-                        c.foreground.opacity(0.75)
-                    }))
+                    .child(
+                        Icon::new(row.kind.icon(&user))
+                            .xsmall()
+                            .text_color(icon_color),
+                    )
                     .child(row.kind.title())
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.clear_home_search(window, cx);
-                        let lens = this.lens();
-                        let col = this.grid.column(i);
-                        this.grid.set(i, col, &lens);
-                        this.after_focus_change(cx);
-                        this.focus.focus(window, cx);
+                        this.select_shelf(i, window, cx);
                     }))
                     .into_any_element()
             })
             .collect();
 
-        // The list of the focused shelf.
         let mut rows: Vec<AnyElement> = Vec::new();
         let games = self.home_games(row_ix);
         let len = games.len();
@@ -109,23 +135,12 @@ impl BigPictureView {
         if let Some(row) = self.rows.get(row_ix) {
             let shown = (layout.list_h / LIST_ROW).ceil() as usize;
             let start = strip_start((scroll / LIST_ROW) as usize, len, shown);
-            let from = start.saturating_sub(3);
-            let to = (start + shown + 3).min(len);
-            let thumb_w = LIST_ROW * 0.8 / shape.ratio().max(0.75);
+            let (from, to) = (start.saturating_sub(3), (start + shown + 3).min(len));
+            let thumb_h = LIST_ROW * 0.8;
+            let thumb_w = thumb_h / shape.ratio().max(0.75);
             for (ix, game) in games.iter().enumerate().take(to).skip(from) {
-                let game = game.clone();
                 let current = ix == col && self.overlay.is_none() && self.look.editor.is_none();
-                let state = Self::game_state(&game, cx);
-                let thumb_h = LIST_ROW * 0.8;
-                let thumb = shape.art(&game).and_then(|url| {
-                    art_img_cover(
-                        url,
-                        physical_width(rems(thumb_w), window),
-                        physical_width(rems(thumb_h), window),
-                        false,
-                        cx,
-                    )
-                });
+                let state = Self::game_state(game, cx);
                 let slot = CoverSlot::Shelf {
                     row: row_ix,
                     col: ix,
@@ -151,27 +166,16 @@ impl BigPictureView {
                         .items_center()
                         .rounded(c.radius_lg)
                         .cursor_pointer()
-                        .map(|d| {
-                            if current {
-                                d.bg(c.foreground).text_color(c.background)
-                            } else {
-                                d.text_color(c.foreground)
-                            }
-                        })
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .w(rems(thumb_w))
-                                .h(rems(LIST_ROW * 0.8))
-                                .overflow_hidden()
-                                .rounded(c.radius)
-                                .bg(c.muted)
-                                .children(thumb.map(|img| {
-                                    img.image_cache(&self.image_cache)
-                                        .size_full()
-                                        .object_fit(ObjectFit::Cover)
-                                })),
-                        )
+                        .text_color(if current { c.background } else { c.foreground })
+                        .when(current, |d| d.bg(c.foreground))
+                        .child(self.cover_art_box(
+                            game,
+                            shape,
+                            (thumb_w, thumb_h, c.radius),
+                            c,
+                            window,
+                            cx,
+                        ))
                         .child(
                             v_flex()
                                 .flex_1()
@@ -190,7 +194,7 @@ impl BigPictureView {
                                         .truncate()
                                         .text_sm()
                                         .opacity(if current { 0.85 } else { 0.65 })
-                                        .child(Self::meta_line(&game, state, true, cx)),
+                                        .child(Self::meta_line(game, state, true, cx)),
                                 ),
                         )
                         .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
@@ -203,15 +207,6 @@ impl BigPictureView {
         }
 
         let detail = game.as_ref().map(|game| {
-            let art = shape.art(game).and_then(|url| {
-                art_img_cover(
-                    url,
-                    physical_width(rems(layout.cover_w), window),
-                    physical_width(rems(layout.cover_w * shape.ratio()), window),
-                    false,
-                    cx,
-                )
-            });
             let style = InfoStyle {
                 title: 2.0,
                 logo: 0.0,
@@ -224,19 +219,15 @@ impl BigPictureView {
                 .min_w_0()
                 .gap_4()
                 .child(
-                    div()
-                        .flex_shrink_0()
-                        .w(rems(layout.cover_w))
-                        .h(rems(layout.cover_w * shape.ratio()))
-                        .overflow_hidden()
-                        .rounded(c.radius_lg)
-                        .bg(c.muted)
-                        .shadow_lg()
-                        .children(art.map(|img| {
-                            img.image_cache(&self.image_cache)
-                                .size_full()
-                                .object_fit(ObjectFit::Cover)
-                        })),
+                    self.cover_art_box(
+                        game,
+                        shape,
+                        (layout.cover_w, layout.cover_w * shape.ratio(), c.radius_lg),
+                        c,
+                        window,
+                        cx,
+                    )
+                    .shadow_lg(),
                 )
                 .child(self.game_info(game, style, c, window, cx))
         });
@@ -277,18 +268,12 @@ impl BigPictureView {
                             .h(rems(layout.list_h))
                             .relative()
                             .overflow_hidden()
-                            .child(
-                                div()
-                                    .absolute()
-                                    .left_0()
-                                    .right_0()
-                                    .children(rows)
-                                    .with_spring(
-                                        "bp-compact-scroll",
-                                        SpringAnimation::new(SCROLL_SPRING).to(scroll),
-                                        |el, v: f32| el.top(rems(-v)),
-                                    ),
-                            ),
+                            .child(spring_scroll_y(
+                                "bp-compact-scroll",
+                                scroll,
+                                |v| -v,
+                                div().absolute().left_0().right_0().children(rows),
+                            )),
                     )
                     .children(detail.map(|d| {
                         rise_in(

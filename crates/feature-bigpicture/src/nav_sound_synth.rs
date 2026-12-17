@@ -22,32 +22,24 @@ pub(crate) fn synth_samples(style: NavSounds, cue: Cue, gain: f32) -> Vec<i16> {
     let peak = (0.34 * cue_trim * gain.clamp(0.0, 1.0) * f32::from(i16::MAX))
         .min(0.45 * f32::from(i16::MAX));
 
-    let total_ms: usize = match (style, cue) {
-        (NavSounds::Soft, Cue::Move) => 38,
-        (NavSounds::Soft, Cue::Bump) => 46,
-        (NavSounds::Soft, Cue::Confirm) => 145,
-        (NavSounds::Soft, Cue::Back) => 115,
-        (NavSounds::Soft, Cue::Tab) => 95,
-        (NavSounds::Soft, Cue::MenuOpen) => 135,
-        (NavSounds::Soft, Cue::MenuClose) => 100,
-        (NavSounds::Soft, Cue::KeyboardOpen) => 112,
-        (NavSounds::Soft, Cue::KeyboardKey) => 26,
-        (NavSounds::Soft, Cue::KeyboardBackspace) => 36,
-        (NavSounds::Soft, Cue::Toggle) => 52,
-        (NavSounds::Soft, Cue::Launch) => 390,
-        (NavSounds::Classic, Cue::Move) => 30,
-        (NavSounds::Classic, Cue::Bump) => 42,
-        (NavSounds::Classic, Cue::Confirm) => 125,
-        (NavSounds::Classic, Cue::Back) => 105,
-        (NavSounds::Classic, Cue::Tab) => 85,
-        (NavSounds::Classic, Cue::MenuOpen) => 125,
-        (NavSounds::Classic, Cue::MenuClose) => 95,
-        (NavSounds::Classic, Cue::KeyboardOpen) => 105,
-        (NavSounds::Classic, Cue::KeyboardKey) => 22,
-        (NavSounds::Classic, Cue::KeyboardBackspace) => 32,
-        (NavSounds::Classic, Cue::Toggle) => 48,
-        (NavSounds::Classic, Cue::Launch) => 390,
-        (NavSounds::Off, _) => 0,
+    let (soft_ms, classic_ms): (usize, usize) = match cue {
+        Cue::Move => (38, 30),
+        Cue::Bump => (46, 42),
+        Cue::Confirm => (145, 125),
+        Cue::Back => (115, 105),
+        Cue::Tab => (95, 85),
+        Cue::MenuOpen => (135, 125),
+        Cue::MenuClose => (100, 95),
+        Cue::KeyboardOpen => (112, 105),
+        Cue::KeyboardKey => (26, 22),
+        Cue::KeyboardBackspace => (36, 32),
+        Cue::Toggle => (52, 48),
+        Cue::Launch => (390, 390),
+    };
+    let total_ms = match style {
+        NavSounds::Soft => soft_ms,
+        NavSounds::Classic => classic_ms,
+        NavSounds::Off => 0,
     };
     let len = (RATE as usize * total_ms) / 1000;
     let mut buf = vec![0.0_f32; len];
@@ -75,191 +67,152 @@ pub(crate) fn synth_samples(style: NavSounds, cue: Cue, gain: f32) -> Vec<i16> {
         .collect()
 }
 
-fn synth_soft(buf: &mut [f32], cue: Cue) {
-    match cue {
-        Cue::Move => {
-            // Crisp woody/ceramic tick: subtle pitch drop + warm 2nd harmonic.
-            add_chirp(buf, 0, 36, 940.0, 520.0, 0.009, 0.0018, 0.82, 0.22);
-        }
-        Cue::Bump => {
-            // Soft muted low edge-thud (Switch/PS5 boundary feel).
-            add_chirp(buf, 0, 44, 240.0, 138.0, 0.013, 0.0025, 0.85, 0.14);
-        }
-        Cue::Confirm => {
-            // Tactile tap into warm crystalline fifth (C6 -> G6).
-            add_chirp(buf, 0, 55, 860.0, 523.25, 0.015, 0.002, 0.45, 0.15);
-            add_bell(buf, 22, 120, 1046.5, 0.036, 0.003, 0.62, 0.26);
-            add_bell(buf, 46, 98, 1568.0, 0.034, 0.003, 0.44, 0.18);
-        }
-        Cue::Back => {
-            // Gentle muted descending drop (G5 -> D5).
-            add_bell(buf, 0, 62, 783.99, 0.020, 0.0025, 0.56, 0.16);
-            add_bell(buf, 34, 80, 587.33, 0.026, 0.003, 0.50, 0.12);
-        }
-        Cue::Tab => {
-            // Sleek shoulder-bumper glassy tap (E5 -> B5).
-            add_chirp(buf, 0, 40, 740.0, 659.25, 0.012, 0.0018, 0.52, 0.18);
-            add_bell(buf, 26, 68, 987.77, 0.022, 0.0025, 0.54, 0.24);
-        }
-        Cue::MenuOpen => {
-            // Airy rising console drawer chord (D5 -> A5 -> D6).
-            add_bell(buf, 0, 75, 587.33, 0.024, 0.003, 0.48, 0.18);
-            add_bell(buf, 22, 90, 880.00, 0.030, 0.003, 0.54, 0.22);
-            add_bell(buf, 46, 88, 1174.66, 0.034, 0.003, 0.46, 0.26);
-        }
-        Cue::MenuClose => {
-            // Soft settling reverse drawer dock (A5 -> D5).
-            add_bell(buf, 0, 52, 880.00, 0.018, 0.0025, 0.48, 0.16);
-            add_bell(buf, 26, 72, 587.33, 0.024, 0.003, 0.56, 0.14);
-        }
-        Cue::KeyboardOpen => {
-            // Bubbly rising OSK pop-up triad (G5 -> C6 -> E6).
-            add_chirp(buf, 0, 36, 620.0, 783.99, 0.012, 0.0018, 0.46, 0.20);
-            add_bell(buf, 24, 65, 1046.50, 0.022, 0.002, 0.52, 0.24);
-            add_bell(buf, 48, 62, 1318.51, 0.024, 0.0025, 0.48, 0.24);
-        }
-        Cue::KeyboardKey => {
-            // Ultra-tight crisp mechanical keycap pop.
-            add_chirp(buf, 0, 24, 1280.0, 690.0, 0.0065, 0.0012, 0.85, 0.28);
-        }
-        Cue::KeyboardBackspace => {
-            // Soft low muted delete pluck.
-            add_chirp(buf, 0, 34, 510.0, 290.0, 0.010, 0.0018, 0.82, 0.16);
-        }
-        Cue::Toggle => {
-            // Tactile mechanical detent switch snap (two tight clicks).
-            add_chirp(buf, 0, 20, 820.0, 580.0, 0.0055, 0.001, 0.52, 0.20);
-            add_bell(buf, 16, 36, 1318.51, 0.012, 0.0014, 0.68, 0.26);
-        }
-        Cue::Launch => {
-            // Sleek sword unsheathe matching the Irori bonfire blade: crisp 0 ms
-            // guard-unlock click, hollow scabbard body + 5 upward-sweeping steel
-            // resonators, silky 6.4 kHz roll-off, and light room air.
-            synth_sword_draw(buf);
-        }
-    }
-}
-
-fn synth_classic(buf: &mut [f32], cue: Cue) {
-    match cue {
-        Cue::Move => {
-            add_fm_chime(buf, 0, 28, 1174.66, 2.0, 0.65, 0.008, 0.0015, 0.78);
-        }
-        Cue::Bump => {
-            add_fm_chime(buf, 0, 40, 196.00, 1.5, 0.45, 0.012, 0.002, 0.82);
-        }
-        Cue::Confirm => {
-            add_fm_chime(buf, 0, 60, 1046.50, 2.0, 0.75, 0.022, 0.002, 0.62);
-            add_fm_chime(buf, 36, 88, 1568.00, 2.0, 0.60, 0.032, 0.002, 0.66);
-        }
-        Cue::Back => {
-            add_fm_chime(buf, 0, 54, 783.99, 2.0, 0.55, 0.018, 0.002, 0.58);
-            add_fm_chime(buf, 32, 72, 523.25, 2.0, 0.45, 0.025, 0.002, 0.54);
-        }
-        Cue::Tab => {
-            add_fm_chime(buf, 0, 42, 880.00, 2.0, 0.60, 0.014, 0.0018, 0.55);
-            add_fm_chime(buf, 24, 60, 1318.51, 2.0, 0.55, 0.020, 0.002, 0.58);
-        }
-        Cue::MenuOpen => {
-            add_fm_chime(buf, 0, 55, 587.33, 2.0, 0.65, 0.020, 0.002, 0.52);
-            add_fm_chime(buf, 24, 65, 880.00, 2.0, 0.60, 0.024, 0.002, 0.56);
-            add_fm_chime(buf, 48, 76, 1174.66, 2.0, 0.55, 0.028, 0.002, 0.58);
-        }
-        Cue::MenuClose => {
-            add_fm_chime(buf, 0, 46, 880.00, 2.0, 0.50, 0.016, 0.002, 0.52);
-            add_fm_chime(buf, 24, 68, 587.33, 2.0, 0.45, 0.022, 0.002, 0.56);
-        }
-        Cue::KeyboardOpen => {
-            add_fm_chime(buf, 0, 40, 783.99, 2.0, 0.65, 0.014, 0.0015, 0.54);
-            add_fm_chime(buf, 24, 48, 1046.50, 2.0, 0.60, 0.018, 0.0015, 0.56);
-            add_fm_chime(buf, 48, 56, 1318.51, 2.0, 0.55, 0.022, 0.0018, 0.58);
-        }
-        Cue::KeyboardKey => {
-            add_fm_chime(buf, 0, 20, 1479.98, 2.0, 0.70, 0.006, 0.001, 0.80);
-        }
-        Cue::KeyboardBackspace => {
-            add_fm_chime(buf, 0, 30, 440.00, 1.5, 0.55, 0.009, 0.0015, 0.76);
-        }
-        Cue::Toggle => {
-            add_fm_chime(buf, 0, 20, 987.77, 2.0, 0.65, 0.006, 0.001, 0.54);
-            add_fm_chime(buf, 14, 32, 1318.51, 2.0, 0.60, 0.010, 0.0012, 0.68);
-        }
-        Cue::Launch => {
-            synth_sword_draw(buf);
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn add_chirp(
-    buf: &mut [f32],
+struct Env {
     start_ms: usize,
     len_ms: usize,
-    f_start: f32,
-    f_end: f32,
     decay_s: f32,
     attack_s: f32,
     amp: f32,
-    h2: f32,
-) {
-    let start = (RATE as usize * start_ms) / 1000;
-    let count = ((RATE as usize * len_ms) / 1000).min(buf.len().saturating_sub(start));
-    let mut phase = 0.0_f32;
+}
+
+fn add_env(buf: &mut [f32], e: Env, mut wave: impl FnMut(f32) -> f32) {
+    let start = (RATE as usize * e.start_ms) / 1000;
+    let count = ((RATE as usize * e.len_ms) / 1000).min(buf.len().saturating_sub(start));
     for i in 0..count {
         let t = i as f32 / RATE as f32;
+        let env = (1.0 - (-t / e.attack_s).exp()) * (-t / e.decay_s).exp();
+        buf[start + i] += wave(t) * env * e.amp;
+    }
+}
+
+fn add_chirp(buf: &mut [f32], e: Env, f_start: f32, f_end: f32, h2: f32) {
+    let mut phase = 0.0_f32;
+    let decay_h2 = e.decay_s * 0.55;
+    add_env(buf, e, move |t| {
         let freq = f_end + (f_start - f_end) * (-t / 0.0045).exp();
         phase += std::f32::consts::TAU * freq / RATE as f32;
-        let env = (1.0 - (-t / attack_s).exp()) * (-t / decay_s).exp();
-        let w = phase.sin() + h2 * (2.0 * phase).sin() * (-t / (decay_s * 0.55)).exp();
-        buf[start + i] += w * env * amp;
+        phase.sin() + h2 * (2.0 * phase).sin() * (-t / decay_h2).exp()
+    });
+}
+
+fn add_bell(buf: &mut [f32], e: Env, freq: f32, h2: f32) {
+    let (d2, d3) = (e.decay_s * 0.5, e.decay_s * 0.28);
+    add_env(buf, e, move |t| {
+        let p = std::f32::consts::TAU * freq * t;
+        p.sin()
+            + h2 * (2.0 * p).sin() * (-t / d2).exp()
+            + (h2 * 0.35) * (3.0 * p).sin() * (-t / d3).exp()
+    });
+}
+
+fn env(start_ms: usize, len_ms: usize, decay_s: f32, attack_s: f32, amp: f32) -> Env {
+    Env {
+        start_ms,
+        len_ms,
+        decay_s,
+        attack_s,
+        amp,
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn add_bell(
-    buf: &mut [f32],
-    start_ms: usize,
-    len_ms: usize,
-    freq: f32,
-    decay_s: f32,
-    attack_s: f32,
-    amp: f32,
-    h2: f32,
-) {
-    let start = (RATE as usize * start_ms) / 1000;
-    let count = ((RATE as usize * len_ms) / 1000).min(buf.len().saturating_sub(start));
-    for i in 0..count {
-        let t = i as f32 / RATE as f32;
-        let p = std::f32::consts::TAU * freq * t;
-        let env = (1.0 - (-t / attack_s).exp()) * (-t / decay_s).exp();
-        let w = p.sin()
-            + h2 * (2.0 * p).sin() * (-t / (decay_s * 0.5)).exp()
-            + (h2 * 0.35) * (3.0 * p).sin() * (-t / (decay_s * 0.28)).exp();
-        buf[start + i] += w * env * amp;
+fn synth_soft(buf: &mut [f32], cue: Cue) {
+    match cue {
+        Cue::Move => add_chirp(buf, env(0, 36, 0.009, 0.0018, 0.82), 940.0, 520.0, 0.22),
+        Cue::Bump => add_chirp(buf, env(0, 44, 0.013, 0.0025, 0.85), 240.0, 138.0, 0.14),
+        Cue::Confirm => {
+            add_chirp(buf, env(0, 55, 0.015, 0.002, 0.45), 860.0, 523.25, 0.15);
+            add_bell(buf, env(22, 120, 0.036, 0.003, 0.62), 1046.5, 0.26);
+            add_bell(buf, env(46, 98, 0.034, 0.003, 0.44), 1568.0, 0.18);
+        }
+        Cue::Back => {
+            add_bell(buf, env(0, 62, 0.020, 0.0025, 0.56), 783.99, 0.16);
+            add_bell(buf, env(34, 80, 0.026, 0.003, 0.50), 587.33, 0.12);
+        }
+        Cue::Tab => {
+            add_chirp(buf, env(0, 40, 0.012, 0.0018, 0.52), 740.0, 659.25, 0.18);
+            add_bell(buf, env(26, 68, 0.022, 0.0025, 0.54), 987.77, 0.24);
+        }
+        Cue::MenuOpen => {
+            add_bell(buf, env(0, 75, 0.024, 0.003, 0.48), 587.33, 0.18);
+            add_bell(buf, env(22, 90, 0.030, 0.003, 0.54), 880.00, 0.22);
+            add_bell(buf, env(46, 88, 0.034, 0.003, 0.46), 1174.66, 0.26);
+        }
+        Cue::MenuClose => {
+            add_bell(buf, env(0, 52, 0.018, 0.0025, 0.48), 880.00, 0.16);
+            add_bell(buf, env(26, 72, 0.024, 0.003, 0.56), 587.33, 0.14);
+        }
+        Cue::KeyboardOpen => {
+            add_chirp(buf, env(0, 36, 0.012, 0.0018, 0.46), 620.0, 783.99, 0.20);
+            add_bell(buf, env(24, 65, 0.022, 0.002, 0.52), 1046.50, 0.24);
+            add_bell(buf, env(48, 62, 0.024, 0.0025, 0.48), 1318.51, 0.24);
+        }
+        Cue::KeyboardKey => add_chirp(buf, env(0, 24, 0.0065, 0.0012, 0.85), 1280.0, 690.0, 0.28),
+        Cue::KeyboardBackspace => {
+            add_chirp(buf, env(0, 34, 0.010, 0.0018, 0.82), 510.0, 290.0, 0.16);
+        }
+        Cue::Toggle => {
+            add_chirp(buf, env(0, 20, 0.0055, 0.001, 0.52), 820.0, 580.0, 0.20);
+            add_bell(buf, env(16, 36, 0.012, 0.0014, 0.68), 1318.51, 0.26);
+        }
+        Cue::Launch => synth_sword_draw(buf),
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn add_fm_chime(
-    buf: &mut [f32],
-    start_ms: usize,
-    len_ms: usize,
-    freq: f32,
-    ratio: f32,
-    index: f32,
-    decay_s: f32,
-    attack_s: f32,
-    amp: f32,
-) {
-    let start = (RATE as usize * start_ms) / 1000;
-    let count = ((RATE as usize * len_ms) / 1000).min(buf.len().saturating_sub(start));
-    for i in 0..count {
-        let t = i as f32 / RATE as f32;
-        let p = std::f32::consts::TAU * freq * t;
-        let mod_idx = index * (-t / (decay_s * 0.45)).exp();
-        let env = (1.0 - (-t / attack_s).exp()) * (-t / decay_s).exp();
-        let w = (p + mod_idx * (p * ratio).sin()).sin();
-        buf[start + i] += w * env * amp;
+type ClassicNote = (usize, usize, f32, f32, f32, f32, f32, f32);
+
+fn synth_classic(buf: &mut [f32], cue: Cue) {
+    if cue == Cue::Launch {
+        synth_sword_draw(buf);
+        return;
+    }
+    // (start_ms, len_ms, freq, ratio, index, decay_s, attack_s, amp)
+    let notes: &[ClassicNote] = match cue {
+        Cue::Move => &[(0, 28, 1174.66, 2.0, 0.65, 0.008, 0.0015, 0.78)],
+        Cue::Bump => &[(0, 40, 196.00, 1.5, 0.45, 0.012, 0.002, 0.82)],
+        Cue::Confirm => &[
+            (0, 60, 1046.50, 2.0, 0.75, 0.022, 0.002, 0.62),
+            (36, 88, 1568.00, 2.0, 0.60, 0.032, 0.002, 0.66),
+        ],
+        Cue::Back => &[
+            (0, 54, 783.99, 2.0, 0.55, 0.018, 0.002, 0.58),
+            (32, 72, 523.25, 2.0, 0.45, 0.025, 0.002, 0.54),
+        ],
+        Cue::Tab => &[
+            (0, 42, 880.00, 2.0, 0.60, 0.014, 0.0018, 0.55),
+            (24, 60, 1318.51, 2.0, 0.55, 0.020, 0.002, 0.58),
+        ],
+        Cue::MenuOpen => &[
+            (0, 55, 587.33, 2.0, 0.65, 0.020, 0.002, 0.52),
+            (24, 65, 880.00, 2.0, 0.60, 0.024, 0.002, 0.56),
+            (48, 76, 1174.66, 2.0, 0.55, 0.028, 0.002, 0.58),
+        ],
+        Cue::MenuClose => &[
+            (0, 46, 880.00, 2.0, 0.50, 0.016, 0.002, 0.52),
+            (24, 68, 587.33, 2.0, 0.45, 0.022, 0.002, 0.56),
+        ],
+        Cue::KeyboardOpen => &[
+            (0, 40, 783.99, 2.0, 0.65, 0.014, 0.0015, 0.54),
+            (24, 48, 1046.50, 2.0, 0.60, 0.018, 0.0015, 0.56),
+            (48, 56, 1318.51, 2.0, 0.55, 0.022, 0.0018, 0.58),
+        ],
+        Cue::KeyboardKey => &[(0, 20, 1479.98, 2.0, 0.70, 0.006, 0.001, 0.80)],
+        Cue::KeyboardBackspace => &[(0, 30, 440.00, 1.5, 0.55, 0.009, 0.0015, 0.76)],
+        Cue::Toggle => &[
+            (0, 20, 987.77, 2.0, 0.65, 0.006, 0.001, 0.54),
+            (14, 32, 1318.51, 2.0, 0.60, 0.010, 0.0012, 0.68),
+        ],
+        Cue::Launch => &[],
+    };
+    for &(start_ms, len_ms, freq, ratio, index, decay_s, attack_s, amp) in notes {
+        let mod_decay = decay_s * 0.45;
+        add_env(
+            buf,
+            env(start_ms, len_ms, decay_s, attack_s, amp),
+            move |t| {
+                let p = std::f32::consts::TAU * freq * t;
+                (p + index * (-t / mod_decay).exp() * (p * ratio).sin()).sin()
+            },
+        );
     }
 }
 

@@ -95,7 +95,7 @@ impl BigPictureView {
         let install = game.install.as_ref();
 
         let mut rows: Vec<(SharedString, AnyElement)> = Vec::new();
-        let push_text = |rows: &mut Vec<(SharedString, AnyElement)>, k: &str, v: Option<String>| {
+        let push = |rows: &mut Vec<(SharedString, AnyElement)>, k: &str, v: Option<String>| {
             if let Some(val) = v.filter(|s| !s.trim().is_empty()) {
                 rows.push((t(k), trunc(val).into_any_element()));
             }
@@ -106,13 +106,15 @@ impl BigPictureView {
                 .filter(|e| !e.developers.is_empty())
                 .map(|e| e.developers.join(", "))
         });
-        let publisher = game.publisher.clone();
-        push_text(&mut rows, "bigpicture.details.developer", developer);
-        push_text(&mut rows, "bigpicture.details.publisher", publisher);
+        push(&mut rows, "bigpicture.details.developer", developer);
+        push(
+            &mut rows,
+            "bigpicture.details.publisher",
+            game.publisher.clone(),
+        );
 
         if let Some(tier) = compat.and_then(|cc| cc.protondb) {
-            let pill = protondb_pill(tier, None, c, cx);
-            rows.push(("ProtonDB".into(), pill));
+            rows.push(("ProtonDB".into(), protondb_pill(tier, None, c, cx)));
         }
         if let Some((icon, label, color)) = compat
             .and_then(|cc| cc.steam_deck)
@@ -129,14 +131,14 @@ impl BigPictureView {
                 ControllerSupport::Full => "bigpicture.details.controller_full",
                 ControllerSupport::Partial => "bigpicture.details.controller_partial",
             };
-            push_text(
+            push(
                 &mut rows,
                 "bigpicture.details.controller",
                 Some(t(key).to_string()),
             );
         }
 
-        push_text(
+        push(
             &mut rows,
             "bigpicture.page.compat_platform",
             Some(platform_compat_label(game).to_string()),
@@ -149,7 +151,7 @@ impl BigPictureView {
             .map(|p| p.label())
             .collect();
         if game.platforms.len() > 1 && !multi.is_empty() {
-            push_text(
+            push(
                 &mut rows,
                 "bigpicture.details.platform",
                 Some(multi.join(", ")),
@@ -158,24 +160,24 @@ impl BigPictureView {
 
         let ok = t("bigpicture.page.compat_supported").to_string();
         if game.can_run_offline {
-            push_text(
+            push(
                 &mut rows,
                 "bigpicture.page.compat_offline",
                 Some(ok.clone()),
             );
         }
         if game.cloud_save_enabled {
-            push_text(&mut rows, "bigpicture.page.compat_cloud_saves", Some(ok));
+            push(&mut rows, "bigpicture.page.compat_cloud_saves", Some(ok));
         }
-        push_text(&mut rows, "bigpicture.details.system", system_name(game));
+        push(&mut rows, "bigpicture.details.system", system_name(game));
 
         // Technical installation info (moved from Overview KPIs to here).
-        push_text(
+        push(
             &mut rows,
             "bigpicture.page.install_size",
             raw_install_size(game),
         );
-        push_text(
+        push(
             &mut rows,
             "bigpicture.details.version",
             install.map(|i| i.version.clone()),
@@ -183,7 +185,7 @@ impl BigPictureView {
         let path = install
             .filter(|i| !i.install_path.trim().is_empty())
             .map(|i| shorten_path(&i.install_path));
-        push_text(&mut rows, "bigpicture.page.install_path", path);
+        push(&mut rows, "bigpicture.page.install_path", path);
 
         col()
             .gap_2()

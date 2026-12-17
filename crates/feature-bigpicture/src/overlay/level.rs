@@ -13,20 +13,20 @@ use std::time::Duration;
 
 use anyhow::Result;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme as _, Icon, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, Global,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, Role,
-    StatefulInteractiveElement as _, Styled as _, Task, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowKind, WindowOptions, div, point, px, rems, size,
+    StatefulInteractiveElement as _, Styled as _, Task, Window, WindowKind, WindowOptions, div,
+    point, px, rems, size,
 };
 use irori_services::Volume;
 use irori_ui::i18n::t;
 
+use super::window::passive_window_options;
+
 /// How long the level stays after the last change.
 pub(crate) const SHOWN_FOR: Duration = Duration::from_millis(1500);
-/// The surface's size and its distance from the top of the screen, in
-/// logical pixels.
 const WIDTH: f32 = 320.;
 const HEIGHT: f32 = 64.;
 const TOP: f32 = 32.;
@@ -55,28 +55,22 @@ struct LevelView {
 impl Render for LevelView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let text = if self.volume.muted {
-            t("bigpicture.overlay.muted")
+        let (icon, text) = if self.volume.muted {
+            (IconName::VolumeX, t("bigpicture.overlay.muted"))
         } else {
-            format!("{}%", self.volume.percent).into()
+            (
+                IconName::Volume2,
+                format!("{}%", self.volume.percent).into(),
+            )
         };
-        let icon = if self.volume.muted {
-            IconName::VolumeX
-        } else {
-            IconName::Volume2
-        };
-        h_flex()
+        crate::view::row_helpers::bp_h_box(0.0, theme.popover, theme.border)
             .id("irori-volume-level")
             .role(Role::Status)
             .aria_label(t("bigpicture.overlay.system_volume"))
             .size_full()
             .px_4()
             .gap_3()
-            .items_center()
             .rounded(theme.radius_lg)
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.popover)
             .text_color(theme.popover_foreground)
             .child(Icon::new(icon))
             .child(
@@ -124,35 +118,19 @@ fn options(kind: WindowKind, cx: &App) -> WindowOptions {
             point(px(0.), px(0.)),
             size(px(WIDTH), px(HEIGHT)),
         ));
-    WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(placement(screen))),
-        titlebar: None,
-        focus: false,
-        show: true,
-        kind,
-        is_movable: false,
-        is_resizable: false,
-        is_minimizable: false,
-        app_id: Some("irori".into()),
-        window_background: WindowBackgroundAppearance::Transparent,
-        window_decorations: Some(gpui_kit::WindowDecorations::Client),
-        ..WindowOptions::default()
-    }
+    passive_window_options(kind, placement(screen))
 }
 
 fn open(volume: Volume, cx: &mut App) -> Result<(AnyWindowHandle, Entity<LevelView>)> {
     let build = move |_: &mut Window, cx: &mut App| cx.new(|_| LevelView { volume });
     #[cfg(target_os = "linux")]
     if cx.compositor_name() == "Wayland" {
-        use gpui_kit::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
-        let layer = WindowKind::LayerShell(LayerShellOptions {
-            namespace: "irori-volume".into(),
-            layer: Layer::Overlay,
-            anchor: Anchor::TOP,
-            margin: Some((px(TOP), px(0.), px(0.), px(0.))),
-            keyboard_interactivity: KeyboardInteractivity::None,
-            ..LayerShellOptions::default()
-        });
+        use gpui_kit::layer_shell::Anchor;
+        let layer = super::window::wayland_overlay_layer(
+            "irori-volume",
+            Anchor::TOP,
+            (px(TOP), px(0.), px(0.), px(0.)),
+        );
         if let Ok(opened) = gpui_kit::open_window(options(layer, cx), cx, build) {
             return Ok(opened);
         }
@@ -175,19 +153,18 @@ pub(crate) fn show(volume: Volume, cx: &mut App) {
             }
         });
     });
-    if let Some(shown) = cx.default_global::<LevelState>().shown.take() {
-        // The compositor may have taken the surface away meanwhile.
-        if shown.window.update(cx, |_, _, _| ()).is_ok() {
-            shown.view.update(cx, |view, cx| {
-                view.volume = volume;
-                cx.notify();
-            });
-            cx.default_global::<LevelState>().shown = Some(Shown {
-                _hide: hide,
-                ..shown
-            });
-            return;
-        }
+    if let Some(shown) = cx.default_global::<LevelState>().shown.take()
+        && shown.window.update(cx, |_, _, _| ()).is_ok()
+    {
+        shown.view.update(cx, |view, cx| {
+            view.volume = volume;
+            cx.notify();
+        });
+        cx.default_global::<LevelState>().shown = Some(Shown {
+            _hide: hide,
+            ..shown
+        });
+        return;
     }
     match open(volume, cx) {
         Ok((window, view)) => {

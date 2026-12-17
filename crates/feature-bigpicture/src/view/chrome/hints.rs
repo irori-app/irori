@@ -9,6 +9,11 @@ use gpui_kit::{
 use irori_ui::i18n::t;
 use irori_ui::models;
 
+use super::super::media_activity::MediaActivityTab;
+use super::super::mod_store::{ModSourceTab, ModStoreFocus};
+use super::super::perf_studio::steam_sync::SteamSyncStatus;
+use super::super::picker::PickerKind;
+use super::super::welcome::WelcomeStep;
 use super::super::{
     BigPictureView, Colors, HomeFocus, LibraryFocus, Overlay, PageView, Tab, uses_shelf_rail,
 };
@@ -23,6 +28,13 @@ impl BigPictureView {
     pub(crate) fn hints(&self, cx: &App) -> Vec<Hint> {
         use GamepadInput::*;
         let one = |input: GamepadInput, key: &str| (vec![input], t(key));
+        let pair = |a: GamepadInput, b: GamepadInput, key: &str| (vec![a, b], t(key));
+        let select = || one(Confirm, "bigpicture.hint.select");
+        let back = || one(Back, "bigpicture.hint.back");
+        let close = || one(Back, "bigpicture.hint.close");
+        let cancel = || one(Back, "bigpicture.hint.cancel");
+        let switch_tab = || pair(PrevPage, NextPage, "bigpicture.hint.switch_tab");
+        let choose = || pair(Up, Down, "bigpicture.hint.choose");
         let main_hint = |out: &mut Vec<Hint>, game: Option<&irori_core::GameInfo>| {
             if let Some(game) = game {
                 let state = Self::game_state(game, cx);
@@ -39,20 +51,18 @@ impl BigPictureView {
                 }
             }
         };
+
         if let Some(welcome) = self.welcome {
-            let mut out = vec![(vec![Up, Down], t("bigpicture.hint.choose"))];
-            if welcome.step == super::super::welcome::WelcomeStep::Intro && welcome.ix == 0 {
-                out.push((vec![Left, Right], t("bigpicture.hint.change")));
+            let mut out = vec![choose()];
+            if welcome.step == WelcomeStep::Intro && welcome.ix == 0 {
+                out.push(pair(Left, Right, "bigpicture.hint.change"));
             }
-            out.push(one(Confirm, "bigpicture.hint.select"));
-            out.push(one(
-                Back,
-                if welcome.step == super::super::welcome::WelcomeStep::Intro {
-                    "bigpicture.hint.skip"
-                } else {
-                    "bigpicture.hint.back"
-                },
-            ));
+            let back_h = if welcome.step == WelcomeStep::Intro {
+                one(Back, "bigpicture.hint.skip")
+            } else {
+                back()
+            };
+            out.extend([select(), back_h]);
             return out;
         }
         if let Some((_, osk)) = self.active_osk() {
@@ -65,194 +75,128 @@ impl BigPictureView {
                 one(Confirm, "bigpicture.osk.type"),
                 one(Alt, "bigpicture.osk.backspace"),
                 one(Search, "bigpicture.osk.space"),
-                (vec![PrevPage, NextPage], t(layer_key)),
+                pair(PrevPage, NextPage, layer_key),
                 one(Back, "bigpicture.hint.done"),
             ];
         }
         if self.library.searching || self.home_search.searching || self.log_filter.editing {
             return vec![one(Confirm, "bigpicture.hint.done")];
         }
-        match &self.overlay {
-            Some(
+        if let Some(overlay) = &self.overlay {
+            return match overlay {
                 Overlay::Uninstall { .. }
                 | Overlay::DeleteTheme { .. }
                 | Overlay::Power { .. }
-                | Overlay::PowerMenu { .. },
-            ) => {
-                return vec![
-                    one(Confirm, "bigpicture.hint.select"),
-                    one(Back, "bigpicture.hint.cancel"),
-                ];
-            }
-            Some(Overlay::ChooseExecutable { .. }) => {
-                return vec![
-                    (vec![Up, Down], t("bigpicture.hint.choose")),
-                    one(Confirm, "bigpicture.hint.select"),
-                    one(Back, "bigpicture.hint.cancel"),
-                ];
-            }
-            Some(Overlay::InstallSheet { .. } | Overlay::ManageGame { .. }) => {
-                return vec![
-                    one(Confirm, "bigpicture.hint.select"),
-                    one(Back, "bigpicture.hint.close"),
-                ];
-            }
-            Some(Overlay::FilePicker) => {
-                return vec![
-                    one(Confirm, "bigpicture.hint.select"),
-                    one(Alt, "bigpicture.picker.select_folder"),
-                    one(Back, "bigpicture.hint.back"),
-                ];
-            }
-            Some(Overlay::ModStore) => {
-                let Some(ms) = self.mod_store.as_ref() else {
-                    return vec![one(Back, "bigpicture.hint.close")];
-                };
-                if ms.detail.is_some() || ms.confirm_remove.is_some() {
-                    return vec![
-                        one(Confirm, "bigpicture.hint.select"),
-                        one(Back, "bigpicture.hint.back"),
-                    ];
+                | Overlay::PowerMenu { .. } => vec![select(), cancel()],
+                Overlay::ChooseExecutable { .. } => vec![choose(), select(), cancel()],
+                Overlay::InstallSheet { .. } | Overlay::ManageGame { .. } => {
+                    vec![select(), close()]
                 }
-                if ms.focus == super::super::mod_store::ModStoreFocus::Games {
-                    return vec![
+                Overlay::FilePicker => {
+                    vec![
+                        select(),
+                        one(Alt, "bigpicture.picker.select_folder"),
+                        back(),
+                    ]
+                }
+                Overlay::ModStore => match self.mod_store.as_ref() {
+                    None => vec![close()],
+                    Some(ms) if ms.detail.is_some() || ms.confirm_remove.is_some() => {
+                        vec![select(), back()]
+                    }
+                    Some(ms) if ms.focus == ModStoreFocus::Games => vec![
                         one(Confirm, "bigpicture.mods.browse_mods"),
                         one(Search, "bigpicture.mods.filter_games"),
-                        (vec![PrevPage, NextPage], t("bigpicture.hint.switch_tab")),
-                        one(Back, "bigpicture.hint.close"),
-                    ];
-                }
-                let back_key = if ms.opened_from_menu {
-                    "bigpicture.mods.change_game"
-                } else {
-                    "bigpicture.hint.close"
-                };
-                if ms.tab == super::super::mod_store::ModSourceTab::Installed {
-                    return vec![
-                        one(Confirm, "bigpicture.mods.toggle_hint"),
-                        one(Alt, "bigpicture.mods.remove"),
-                        one(Search, "bigpicture.hint.search"),
-                        (vec![PrevPage, NextPage], t("bigpicture.hint.switch_tab")),
-                        one(Back, back_key),
-                    ];
-                }
-                return vec![
-                    one(Confirm, "bigpicture.hint.details"),
-                    one(Alt, "bigpicture.action.install"),
-                    one(Search, "bigpicture.hint.search"),
-                    (vec![PrevPage, NextPage], t("bigpicture.hint.switch_tab")),
-                    one(Back, back_key),
-                ];
-            }
-            Some(Overlay::MediaActivity) => {
-                let Some(st) = self.media_activity.as_ref() else {
-                    return vec![one(Back, "bigpicture.hint.close")];
-                };
-                if st.lightbox.is_some() {
-                    return vec![
-                        (vec![Left, Right], t("bigpicture.activity.hint.step")),
+                        switch_tab(),
+                        close(),
+                    ],
+                    Some(ms) => {
+                        let (confirm_key, alt_key) = if ms.tab == ModSourceTab::Installed {
+                            ("bigpicture.mods.toggle_hint", "bigpicture.mods.remove")
+                        } else {
+                            ("bigpicture.hint.details", "bigpicture.action.install")
+                        };
+                        let back_hint = if ms.opened_from_menu {
+                            one(Back, "bigpicture.mods.change_game")
+                        } else {
+                            close()
+                        };
+                        vec![
+                            one(Confirm, confirm_key),
+                            one(Alt, alt_key),
+                            one(Search, "bigpicture.hint.search"),
+                            switch_tab(),
+                            back_hint,
+                        ]
+                    }
+                },
+                Overlay::MediaActivity => match self.media_activity.as_ref() {
+                    None => vec![close()],
+                    Some(st) if st.lightbox.is_some() => vec![
+                        pair(Left, Right, "bigpicture.activity.hint.step"),
                         one(Alt, "bigpicture.activity.open_game"),
-                        one(Back, "bigpicture.hint.back"),
-                    ];
+                        back(),
+                    ],
+                    Some(st) if st.note_reader.is_some() => {
+                        vec![one(Confirm, "bigpicture.activity.open_game"), back()]
+                    }
+                    Some(st) => {
+                        let mut out = match st.tab {
+                            MediaActivityTab::Activity => vec![
+                                one(Confirm, "bigpicture.activity.open_game"),
+                                one(Alt, "bigpicture.activity.hint.period"),
+                                one(Search, "bigpicture.activity.hint.filter"),
+                            ],
+                            MediaActivityTab::Media => vec![
+                                one(Confirm, "bigpicture.activity.hint.view"),
+                                one(Alt, "bigpicture.activity.hint.filter"),
+                                one(Search, "bigpicture.mods.filter_games"),
+                            ],
+                            MediaActivityTab::Achievements => {
+                                vec![one(Confirm, "bigpicture.activity.open_game")]
+                            }
+                            MediaActivityTab::JournalBacklog => {
+                                vec![select(), one(Alt, "bigpicture.activity.hint.filter")]
+                            }
+                        };
+                        out.extend([switch_tab(), close()]);
+                        out
+                    }
+                },
+                Overlay::PerfStudio => {
+                    let mut out = vec![select()];
+                    if self
+                        .perf_studio
+                        .as_ref()
+                        .is_some_and(|s| s.candidate_game.is_some())
+                    {
+                        out.push(one(Search, "bigpicture.perf.scope"));
+                    }
+                    out.extend([switch_tab(), close()]);
+                    out
                 }
-                if st.note_reader.is_some() {
-                    return vec![
-                        one(Confirm, "bigpicture.activity.open_game"),
-                        one(Back, "bigpicture.hint.back"),
-                    ];
-                }
-                return match st.tab {
-                    super::super::media_activity::MediaActivityTab::Activity => vec![
-                        one(Confirm, "bigpicture.activity.open_game"),
-                        one(Alt, "bigpicture.activity.hint.period"),
-                        one(Search, "bigpicture.activity.hint.filter"),
-                        (vec![PrevPage, NextPage], t("bigpicture.hint.switch_tab")),
-                        one(Back, "bigpicture.hint.close"),
-                    ],
-                    super::super::media_activity::MediaActivityTab::Media => vec![
-                        one(Confirm, "bigpicture.activity.hint.view"),
-                        one(Alt, "bigpicture.activity.hint.filter"),
-                        one(Search, "bigpicture.mods.filter_games"),
-                        (vec![PrevPage, NextPage], t("bigpicture.hint.switch_tab")),
-                        one(Back, "bigpicture.hint.close"),
-                    ],
-                    super::super::media_activity::MediaActivityTab::Achievements => vec![
-                        one(Confirm, "bigpicture.activity.open_game"),
-                        (vec![PrevPage, NextPage], t("bigpicture.hint.switch_tab")),
-                        one(Back, "bigpicture.hint.close"),
-                    ],
-                    super::super::media_activity::MediaActivityTab::JournalBacklog => vec![
-                        one(Confirm, "bigpicture.hint.select"),
-                        one(Alt, "bigpicture.activity.hint.filter"),
-                        (vec![PrevPage, NextPage], t("bigpicture.hint.switch_tab")),
-                        one(Back, "bigpicture.hint.close"),
-                    ],
-                };
-            }
-            Some(Overlay::PerfStudio) => {
-                let mut out = vec![one(Confirm, "bigpicture.hint.select")];
-                if self
-                    .perf_studio
-                    .as_ref()
-                    .is_some_and(|s| s.candidate_game.is_some())
-                {
-                    out.push(one(Search, "bigpicture.perf.scope"));
-                }
-                out.push((vec![PrevPage, NextPage], t("bigpicture.hint.switch_tab")));
-                out.push(one(Back, "bigpicture.hint.close"));
-                return out;
-            }
-            Some(Overlay::HudCustomizer) => {
-                return vec![
-                    one(Confirm, "bigpicture.hint.select"),
-                    (vec![PrevPage, NextPage], t("bigpicture.perf.preset")),
+                Overlay::HudCustomizer => vec![
+                    select(),
+                    pair(PrevPage, NextPage, "bigpicture.perf.preset"),
                     one(Alt, "bigpicture.perf.reset"),
                     one(Back, "bigpicture.hint.done"),
-                ];
-            }
-            Some(Overlay::Picker) => {
-                let is_slider = self.picker.as_ref().is_some_and(|p| {
-                    matches!(p.kind, super::super::picker::PickerKind::Slider { .. })
-                });
-                if is_slider {
-                    return vec![
-                        (vec![Left, Right], t("bigpicture.hint.change")),
-                        one(Confirm, "bigpicture.hint.select"),
-                        one(Back, "bigpicture.hint.cancel"),
-                    ];
-                }
-                let is_confirm = self.picker.as_ref().is_some_and(|p| {
-                    matches!(
-                        p.kind,
-                        super::super::picker::PickerKind::RestoreConfirm { .. }
-                    )
-                });
-                if is_confirm {
-                    return vec![
-                        one(Confirm, "bigpicture.hint.select"),
-                        one(Back, "bigpicture.hint.cancel"),
-                    ];
-                }
-                return vec![
-                    (vec![Up, Down], t("bigpicture.hint.choose")),
-                    one(Confirm, "bigpicture.hint.select"),
-                    one(Back, "bigpicture.hint.cancel"),
-                ];
-            }
-            Some(Overlay::Menu { .. }) => {
-                return vec![
-                    one(Confirm, "bigpicture.hint.select"),
-                    (vec![PrevPage, NextPage], t("bigpicture.hint.switch_tab")),
-                    one(Back, "bigpicture.hint.close"),
-                ];
-            }
-            None => {}
+                ],
+                Overlay::Picker => match self.picker.as_ref().map(|p| &p.kind) {
+                    Some(PickerKind::Slider { .. }) => {
+                        vec![
+                            pair(Left, Right, "bigpicture.hint.change"),
+                            select(),
+                            cancel(),
+                        ]
+                    }
+                    Some(PickerKind::RestoreConfirm { .. }) => vec![select(), cancel()],
+                    _ => vec![choose(), select(), cancel()],
+                },
+                Overlay::Menu { .. } => vec![select(), switch_tab(), close()],
+            };
         }
         if let Some(editor) = &self.look.editor {
-            let mut out = vec![
-                (vec![Up, Down], t("bigpicture.hint.choose")),
-                one(Confirm, "bigpicture.hint.select"),
-            ];
+            let mut out = vec![choose(), select()];
             if !editor.history.is_empty() {
                 out.push(one(PrevPage, "bigpicture.hint.undo"));
             }
@@ -264,8 +208,8 @@ impl BigPictureView {
         }
         if models(cx).library.read(cx).snapshot.games.is_empty() {
             return vec![
-                (vec![Up, Down], t("bigpicture.hint.choose")),
-                one(Confirm, "bigpicture.hint.select"),
+                choose(),
+                select(),
                 one(Menu, "bigpicture.hint.menu"),
                 one(Back, "bigpicture.hint.exit"),
             ];
@@ -274,44 +218,40 @@ impl BigPictureView {
         if let Some(page) = &self.page {
             if page.screenshot_lightbox.is_some() {
                 return vec![
-                    (vec![Left, Right], t("bigpicture.activity.hint.step")),
-                    (vec![PrevPage, NextPage], t("bigpicture.activity.hint.step")),
-                    one(Back, "bigpicture.hint.close"),
+                    pair(Left, Right, "bigpicture.activity.hint.step"),
+                    pair(PrevPage, NextPage, "bigpicture.activity.hint.step"),
+                    close(),
                 ];
             }
-            match page.view {
+            return match page.view {
                 PageView::Hero => {
-                    out.push(one(Confirm, "bigpicture.hint.select"));
+                    let mut out = vec![select()];
                     if let Some(game) = self.page_game(cx) {
-                        let state = Self::game_state(&game, cx);
                         main_hint(&mut out, Some(&game));
-                        if main_action(state) == GameAction::Play {
+                        if main_action(Self::game_state(&game, cx)) == GameAction::Play {
                             out.push(one(Search, "bigpicture.action.play_with_log"));
                         }
                     }
                     if self.log.is_some() {
-                        out.push((vec![PrevPage, NextPage], t("bigpicture.hint.scroll_log")));
+                        out.push(pair(PrevPage, NextPage, "bigpicture.hint.scroll_log"));
                     }
-                    out.push(one(Back, "bigpicture.hint.back"));
-                    out.push(one(Menu, "bigpicture.hint.menu"));
+                    out.extend([back(), one(Menu, "bigpicture.hint.menu")]);
+                    out
                 }
                 PageView::Options => {
-                    out.push(one(Confirm, "bigpicture.hint.select"));
+                    let mut out = vec![select()];
                     if page.opt_tab.is_perf() {
                         out.push(one(Alt, "bigpicture.perf.reset"));
                     }
-                    let needs_restart = self
-                        .page_game(cx)
-                        .is_some_and(|g| Self::game_state(&g, cx).playing)
-                        && self.enhancer_restart_needed;
+                    let needs_restart = self.enhancer_restart_needed
+                        && self
+                            .page_game(cx)
+                            .is_some_and(|g| Self::game_state(&g, cx).playing);
                     if needs_restart {
                         out.push(one(Search, "bigpicture.quick.save_and_restart"));
-                    } else if let Some(
-                        super::super::perf_studio::steam_sync::SteamSyncStatus::OutOfSync {
-                            can_close_steam,
-                            ..
-                        },
-                    ) = self.perf_studio.as_ref().map(|s| &s.steam_sync)
+                    } else if let Some(SteamSyncStatus::OutOfSync {
+                        can_close_steam, ..
+                    }) = self.perf_studio.as_ref().map(|s| &s.steam_sync)
                     {
                         out.push(one(
                             Search,
@@ -322,40 +262,30 @@ impl BigPictureView {
                             },
                         ));
                     }
-                    out.push((vec![PrevPage, NextPage], t("bigpicture.hint.switch_tab")));
-                    out.push(one(Back, "bigpicture.hint.back"));
+                    out.extend([switch_tab(), back()]);
+                    out
                 }
-                PageView::Achievements => {
-                    out.push(one(Confirm, "bigpicture.hint.select"));
-                    out.push((
-                        vec![PrevPage, NextPage],
-                        t("bigpicture.activity.hint.filter"),
-                    ));
-                    out.push(one(Back, "bigpicture.hint.back"));
-                }
-                PageView::News => {
-                    out.push((vec![Left, Right], t("bigpicture.news.hint_switch")));
-                    out.push((
-                        vec![PrevPage, NextPage],
-                        t("bigpicture.activity.hint.filter"),
-                    ));
-                    out.push(one(Back, "bigpicture.hint.back"));
-                }
-            }
-            return out;
+                PageView::Achievements => vec![
+                    select(),
+                    pair(PrevPage, NextPage, "bigpicture.activity.hint.filter"),
+                    back(),
+                ],
+                PageView::News => vec![
+                    pair(Left, Right, "bigpicture.news.hint_switch"),
+                    pair(PrevPage, NextPage, "bigpicture.activity.hint.filter"),
+                    back(),
+                ],
+            };
         }
         let on_shelf_rail = self.tab == Tab::Home
             && uses_shelf_rail(self.look.layout())
             && self.home_focus == HomeFocus::ShelfBar;
         match (self.tab, self.library.focus) {
-            (Tab::Home, _) if on_shelf_rail => {
-                out.push(one(Confirm, "bigpicture.hint.select"));
-            }
+            (Tab::Home, _) if on_shelf_rail => out.push(select()),
             (Tab::Library, LibraryFocus::Chips(ix)) => {
-                let search = Chip::ALL.get(ix) == Some(&Chip::Search);
                 out.push(one(
                     Confirm,
-                    if search {
+                    if Chip::ALL.get(ix) == Some(&Chip::Search) {
                         "bigpicture.hint.search"
                     } else {
                         "bigpicture.hint.change"
@@ -367,14 +297,18 @@ impl BigPictureView {
                 main_hint(&mut out, self.tab_game().map(|g| &**g));
             }
         }
-        out.push(one(Search, "bigpicture.hint.search"));
-        out.push(match self.tab {
-            Tab::Home if on_shelf_rail => one(Back, "bigpicture.hint.back"),
-            Tab::Home if !self.home_search.query.is_empty() => one(Back, "bigpicture.osk.clear"),
-            Tab::Home => one(Back, "bigpicture.hint.exit"),
-            Tab::Library => one(Back, "bigpicture.hint.back"),
-        });
-        out.push(one(Menu, "bigpicture.hint.menu"));
+        out.extend([
+            one(Search, "bigpicture.hint.search"),
+            match self.tab {
+                Tab::Home if on_shelf_rail => back(),
+                Tab::Home if !self.home_search.query.is_empty() => {
+                    one(Back, "bigpicture.osk.clear")
+                }
+                Tab::Home => one(Back, "bigpicture.hint.exit"),
+                Tab::Library => back(),
+            },
+            one(Menu, "bigpicture.hint.menu"),
+        ]);
         out
     }
 

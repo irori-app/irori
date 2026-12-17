@@ -19,6 +19,9 @@ use irori_ui::i18n::{LANGUAGES, resolve_locale, t, t_args};
 use irori_ui::{Route, backend, models, navigate};
 
 use super::chrome::{active_kind, glyph};
+use super::overlay::step_index;
+use super::row_helpers::{bp_muted, bp_v_box};
+use super::tab_rail::bp_sheet_box;
 use super::{BigPictureView, Colors};
 use crate::gamepad::GamepadInput;
 use crate::layout::Metrics;
@@ -43,12 +46,14 @@ pub(crate) fn mark_welcome_done() -> anyhow::Result<()> {
 pub(crate) fn open_desktop_setup(cx: &mut App) {
     let onboarding_done = Paths::get().state_dir().join("onboarding-done").exists();
     let any_logged_in = models(cx).accounts.read(cx).any_logged_in();
-    let target = if !onboarding_done && !any_logged_in {
-        Route::Onboarding
-    } else {
-        Route::Stores
-    };
-    navigate(target, cx);
+    navigate(
+        if !onboarding_done && !any_logged_in {
+            Route::Onboarding
+        } else {
+            Route::Stores
+        },
+        cx,
+    );
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,18 +81,66 @@ impl Default for WelcomeState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SourceAction {
+enum WelcomeAction {
     AddRoms,
     Start,
-    DesktopSetup,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum EmptyAction {
-    AddRoms,
     Emulation,
     DesktopSetup,
     Exit,
+}
+
+impl WelcomeAction {
+    fn meta(
+        self,
+        in_welcome: bool,
+        rom_count: usize,
+        adding: bool,
+    ) -> (&'static str, IconName, SharedString, bool) {
+        match self {
+            Self::AddRoms => (
+                if in_welcome {
+                    "bp-welcome-add-roms"
+                } else {
+                    "bp-empty-roms"
+                },
+                IconName::Joystick,
+                count_msg(
+                    rom_count,
+                    "bigpicture.welcome.add_roms_one",
+                    "bigpicture.welcome.add_roms_other",
+                ),
+                adding,
+            ),
+            Self::Start => (
+                "bp-welcome-start",
+                IconName::Play,
+                t("bigpicture.welcome.start"),
+                false,
+            ),
+            Self::Emulation => (
+                "bp-empty-emulation",
+                IconName::Joystick,
+                t("bigpicture.menu.set_up_emulation"),
+                false,
+            ),
+            Self::DesktopSetup => (
+                if in_welcome {
+                    "bp-welcome-desktop"
+                } else {
+                    "bp-empty-desktop"
+                },
+                IconName::Monitor,
+                t("bigpicture.welcome.desktop_setup"),
+                false,
+            ),
+            Self::Exit => (
+                "bp-empty-exit",
+                IconName::LogOut,
+                t("bigpicture.exit"),
+                false,
+            ),
+        }
+    }
 }
 
 fn language_index(code: &str) -> usize {
@@ -99,10 +152,37 @@ fn language_index(code: &str) -> usize {
 }
 
 fn cycle_language(current: &str, delta: isize) -> &'static str {
-    let len = LANGUAGES.len() as isize;
-    let ix = language_index(current) as isize;
-    let next = (ix + delta).rem_euclid(len) as usize;
-    LANGUAGES[next].code
+    let next = (language_index(current) as isize + delta).rem_euclid(LANGUAGES.len() as isize);
+    LANGUAGES[next as usize].code
+}
+
+fn count_msg(count: usize, one: &'static str, other: &'static str) -> SharedString {
+    if count == 1 {
+        t(one)
+    } else {
+        t_args(other, &[("count", &count.to_string())])
+    }
+}
+
+fn intro_heading(title: SharedString, body: SharedString, c: Colors) -> gpui_kit::Div {
+    v_flex()
+        .gap_1p5()
+        .child(div().text_3xl().font_extrabold().child(title))
+        .child(div().text_base().text_color(c.muted_foreground).child(body))
+}
+
+fn centered_card(id: Option<&'static str>, m: Metrics, child: AnyElement) -> AnyElement {
+    let base = div()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .px(rems(m.gutter))
+        .child(child);
+    match id {
+        Some(id) => base.id(id).into_any_element(),
+        None => base.into_any_element(),
+    }
 }
 
 impl BigPictureView {
@@ -112,17 +192,15 @@ impl BigPictureView {
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
             let (_, plan) = b.rom_sources().await;
-            let folders: Vec<PathBuf> = plan.add.into_iter().map(|(_, path)| path).collect();
-            Ok(folders)
+            Ok(plan.add.into_iter().map(|(_, path)| path).collect())
         });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(folders) = task.await else {
-                return;
-            };
-            let _ = this.update(cx, |this, cx| {
-                this.found_roms = folders;
-                cx.notify();
-            });
+            if let Ok(folders) = task.await {
+                let _ = this.update(cx, |this, cx| {
+                    this.found_roms = folders;
+                    cx.notify();
+                });
+            }
         })
         .detach();
     }
@@ -165,23 +243,18 @@ impl BigPictureView {
                 match result {
                     Ok(()) => {
                         this.found_roms.clear();
-                        let msg = if count == 1 {
-                            t("bigpicture.welcome.roms_added_one")
-                        } else {
-                            t_args(
-                                "bigpicture.welcome.roms_added_other",
-                                &[("count", &count.to_string())],
-                            )
-                        };
+                        let msg = count_msg(
+                            count,
+                            "bigpicture.welcome.roms_added_one",
+                            "bigpicture.welcome.roms_added_other",
+                        );
                         window.push_notification(Notification::success(msg), cx);
                     }
-                    Err(e) => {
-                        window.push_notification(
-                            Notification::error(format!("{e:#}"))
-                                .title(t("bigpicture.welcome.roms_failed")),
-                            cx,
-                        );
-                    }
+                    Err(e) => window.push_notification(
+                        Notification::error(format!("{e:#}"))
+                            .title(t("bigpicture.welcome.roms_failed")),
+                        cx,
+                    ),
                 }
                 cx.notify();
             });
@@ -189,65 +262,80 @@ impl BigPictureView {
         .detach();
     }
 
-    fn source_actions(&self, cx: &App) -> Vec<SourceAction> {
+    fn source_actions(&self, cx: &App) -> Vec<WelcomeAction> {
         let has_games = !models(cx).library.read(cx).snapshot.games.is_empty();
         let mut actions = Vec::with_capacity(3);
         if !self.found_roms.is_empty() {
-            actions.push(SourceAction::AddRoms);
+            actions.push(WelcomeAction::AddRoms);
         }
-        if has_games {
-            actions.push(SourceAction::Start);
-            actions.push(SourceAction::DesktopSetup);
+        actions.extend(if has_games {
+            [WelcomeAction::Start, WelcomeAction::DesktopSetup]
         } else {
-            actions.push(SourceAction::DesktopSetup);
-            actions.push(SourceAction::Start);
-        }
+            [WelcomeAction::DesktopSetup, WelcomeAction::Start]
+        });
         actions
     }
 
-    fn empty_actions(&self) -> Vec<EmptyAction> {
-        let mut actions = Vec::with_capacity(3);
-        if !self.found_roms.is_empty() {
-            actions.push(EmptyAction::AddRoms);
+    fn empty_actions(&self) -> [WelcomeAction; 3] {
+        let first = if self.found_roms.is_empty() {
+            WelcomeAction::Emulation
         } else {
-            actions.push(EmptyAction::Emulation);
-        }
-        actions.push(EmptyAction::DesktopSetup);
-        actions.push(EmptyAction::Exit);
-        actions
+            WelcomeAction::AddRoms
+        };
+        [first, WelcomeAction::DesktopSetup, WelcomeAction::Exit]
     }
 
-    fn run_source_action(
+    fn run_welcome_action(
         &mut self,
-        action: SourceAction,
+        action: WelcomeAction,
+        in_welcome: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match action {
-            SourceAction::AddRoms => self.add_found_roms(window, cx),
-            SourceAction::Start => self.finish_welcome(cx),
-            SourceAction::DesktopSetup => {
-                self.finish_welcome(cx);
-                open_desktop_setup(cx);
-            }
-        }
-    }
-
-    fn run_empty_action(
-        &mut self,
-        action: EmptyAction,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        match action {
-            EmptyAction::AddRoms => self.add_found_roms(window, cx),
-            EmptyAction::Emulation => {
+            WelcomeAction::AddRoms => self.add_found_roms(window, cx),
+            WelcomeAction::Start => self.finish_welcome(cx),
+            WelcomeAction::Emulation => {
                 crate::exit_big_picture(cx);
                 irori_ui::hooks::open_emulation_setup(window, cx);
             }
-            EmptyAction::DesktopSetup => open_desktop_setup(cx),
-            EmptyAction::Exit => crate::exit_big_picture(cx),
+            WelcomeAction::DesktopSetup => {
+                if in_welcome {
+                    self.finish_welcome(cx);
+                }
+                open_desktop_setup(cx);
+            }
+            WelcomeAction::Exit => crate::exit_big_picture(cx),
         }
+    }
+
+    fn action_rows(
+        &self,
+        actions: &[WelcomeAction],
+        ix: usize,
+        in_welcome: bool,
+        c: Colors,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
+        let ix = ix.min(actions.len().saturating_sub(1));
+        let rom_count = self.found_roms.len();
+        v_flex()
+            .gap_2()
+            .children(actions.iter().copied().enumerate().map(|(i, action)| {
+                let (id, icon, label, loading) =
+                    action.meta(in_welcome, rom_count, self.adding_roms);
+                Self::overlay_row(
+                    id.into(),
+                    icon,
+                    label,
+                    i == ix,
+                    false,
+                    loading,
+                    c,
+                    move |this, window, cx| this.run_welcome_action(action, in_welcome, window, cx),
+                    cx,
+                )
+            }))
     }
 
     pub(super) fn welcome_input(
@@ -261,59 +349,41 @@ impl BigPictureView {
         };
         match state.step {
             WelcomeStep::Intro => match input {
-                GamepadInput::Up => {
-                    state.ix = state.ix.saturating_sub(1);
-                    self.welcome = Some(state);
-                    cx.notify();
-                }
-                GamepadInput::Down => {
-                    state.ix = (state.ix + 1).min(1);
+                GamepadInput::Up | GamepadInput::Down => {
+                    state.ix = usize::from(input == GamepadInput::Down);
                     self.welcome = Some(state);
                     cx.notify();
                 }
                 GamepadInput::Left if state.ix == 0 => self.set_language_delta(-1, window, cx),
                 GamepadInput::Right if state.ix == 0 => self.set_language_delta(1, window, cx),
                 GamepadInput::Confirm => {
-                    if state.ix == 0 {
-                        state.ix = 1;
-                        self.welcome = Some(state);
-                        cx.notify();
+                    self.welcome = Some(if state.ix == 0 {
+                        WelcomeState { ix: 1, ..state }
                     } else {
-                        self.welcome = Some(WelcomeState {
+                        WelcomeState {
                             step: WelcomeStep::Sources,
                             ix: 0,
-                        });
-                        cx.notify();
-                    }
+                        }
+                    });
+                    cx.notify();
                 }
                 GamepadInput::Back => self.finish_welcome(cx),
                 _ => {}
             },
             WelcomeStep::Sources => {
                 let actions = self.source_actions(cx);
-                let max = actions.len().saturating_sub(1);
-                state.ix = state.ix.min(max);
-                match input {
-                    GamepadInput::Up => {
-                        state.ix = state.ix.saturating_sub(1);
-                        self.welcome = Some(state);
-                        cx.notify();
+                state.ix = state.ix.min(actions.len().saturating_sub(1));
+                if let Some(next) = step_index(state.ix, actions.len(), input) {
+                    state.ix = next;
+                    self.welcome = Some(state);
+                    cx.notify();
+                } else if input == GamepadInput::Confirm {
+                    if let Some(&action) = actions.get(state.ix) {
+                        self.run_welcome_action(action, true, window, cx);
                     }
-                    GamepadInput::Down => {
-                        state.ix = (state.ix + 1).min(max);
-                        self.welcome = Some(state);
-                        cx.notify();
-                    }
-                    GamepadInput::Confirm => {
-                        if let Some(&action) = actions.get(state.ix) {
-                            self.run_source_action(action, window, cx);
-                        }
-                    }
-                    GamepadInput::Back => {
-                        self.welcome = Some(WelcomeState::default());
-                        cx.notify();
-                    }
-                    _ => {}
+                } else if input == GamepadInput::Back {
+                    self.welcome = Some(WelcomeState::default());
+                    cx.notify();
                 }
             }
         }
@@ -326,24 +396,14 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) {
         let actions = self.empty_actions();
-        let max = actions.len().saturating_sub(1);
-        self.empty_ix = self.empty_ix.min(max);
-        match input {
-            GamepadInput::Up => {
-                self.empty_ix = self.empty_ix.saturating_sub(1);
-                cx.notify();
-            }
-            GamepadInput::Down => {
-                self.empty_ix = (self.empty_ix + 1).min(max);
-                cx.notify();
-            }
-            GamepadInput::Confirm | GamepadInput::Alt => {
-                if let Some(&action) = actions.get(self.empty_ix) {
-                    self.run_empty_action(action, window, cx);
-                }
-            }
-            GamepadInput::Back => crate::exit_big_picture(cx),
-            _ => {}
+        self.empty_ix = self.empty_ix.min(actions.len().saturating_sub(1));
+        if let Some(next) = step_index(self.empty_ix, actions.len(), input) {
+            self.empty_ix = next;
+            cx.notify();
+        } else if matches!(input, GamepadInput::Confirm | GamepadInput::Alt) {
+            self.run_welcome_action(actions[self.empty_ix], false, window, cx);
+        } else if input == GamepadInput::Back {
+            crate::exit_big_picture(cx);
         }
     }
 
@@ -378,6 +438,17 @@ impl BigPictureView {
         let lang_code = models(cx).settings.read(cx).app.ui_language.clone();
         let lang_name = LANGUAGES[language_index(&lang_code)].native_name;
         let lang_focused = ix == 0;
+        let lang_arrow =
+            |id: &'static str, icon: IconName, delta: isize, cx: &mut Context<Self>| {
+                div()
+                    .id(id)
+                    .cursor_pointer()
+                    .p_1()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.set_language_delta(delta, window, cx);
+                    }))
+                    .child(Icon::new(icon).small())
+            };
         let lang_row = h_flex()
             .id("bp-welcome-language")
             .role(Role::MenuItem)
@@ -411,27 +482,19 @@ impl BigPictureView {
                 h_flex()
                     .gap_2()
                     .items_center()
-                    .child(
-                        div()
-                            .id("bp-welcome-lang-prev")
-                            .cursor_pointer()
-                            .p_1()
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.set_language_delta(-1, window, cx);
-                            }))
-                            .child(Icon::new(IconName::ChevronLeft).small()),
-                    )
+                    .child(lang_arrow(
+                        "bp-welcome-lang-prev",
+                        IconName::ChevronLeft,
+                        -1,
+                        cx,
+                    ))
                     .child(div().font_semibold().child(lang_name))
-                    .child(
-                        div()
-                            .id("bp-welcome-lang-next")
-                            .cursor_pointer()
-                            .p_1()
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.set_language_delta(1, window, cx);
-                            }))
-                            .child(Icon::new(IconName::ChevronRight).small()),
-                    ),
+                    .child(lang_arrow(
+                        "bp-welcome-lang-next",
+                        IconName::ChevronRight,
+                        1,
+                        cx,
+                    )),
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 if let Some(w) = &mut this.welcome {
@@ -440,50 +503,38 @@ impl BigPictureView {
                 }
             }));
 
-        let controls = v_flex()
-            .gap_2p5()
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_2p5()
-                    .child(Self::control_card(
-                        &[GamepadInput::PrevPage, GamepadInput::NextPage],
-                        t("bigpicture.welcome.controls.tabs"),
-                        c,
-                        cx,
-                    ))
-                    .child(Self::control_card(
-                        &[GamepadInput::Menu],
-                        t("bigpicture.welcome.controls.menu"),
-                        c,
-                        cx,
-                    )),
-            )
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_2p5()
-                    .child(Self::control_card(
-                        &[GamepadInput::Guide],
-                        t("bigpicture.welcome.controls.guide"),
-                        c,
-                        cx,
-                    ))
-                    .child(Self::control_card(
-                        &[GamepadInput::Confirm, GamepadInput::Back],
-                        t("bigpicture.welcome.controls.play"),
-                        c,
-                        cx,
-                    )),
-            );
+        let control_rows: [[(&[GamepadInput], &str); 2]; 2] = [
+            [
+                (
+                    &[GamepadInput::PrevPage, GamepadInput::NextPage],
+                    "bigpicture.welcome.controls.tabs",
+                ),
+                (&[GamepadInput::Menu], "bigpicture.welcome.controls.menu"),
+            ],
+            [
+                (&[GamepadInput::Guide], "bigpicture.welcome.controls.guide"),
+                (
+                    &[GamepadInput::Confirm, GamepadInput::Back],
+                    "bigpicture.welcome.controls.play",
+                ),
+            ],
+        ];
+        let controls =
+            v_flex()
+                .gap_2p5()
+                .children(control_rows.into_iter().map(|[left, right]| {
+                    h_flex()
+                        .flex_wrap()
+                        .gap_2p5()
+                        .child(Self::control_card(left.0, t(left.1), c, cx))
+                        .child(Self::control_card(right.0, t(right.1), c, cx))
+                }));
 
-        let next_row = Self::overlay_row(
+        let next_row = Self::simple_row(
             "bp-welcome-continue".into(),
             IconName::ArrowRight,
             t("bigpicture.welcome.continue"),
             ix == 1,
-            false,
-            false,
             c,
             |this, _, cx| {
                 this.welcome = Some(WelcomeState {
@@ -497,104 +548,34 @@ impl BigPictureView {
 
         v_flex()
             .gap_5()
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .text_3xl()
-                            .font_extrabold()
-                            .child(t("bigpicture.welcome.title")),
-                    )
-                    .child(
-                        div()
-                            .text_base()
-                            .text_color(c.muted_foreground)
-                            .child(t("bigpicture.welcome.intro_body")),
-                    ),
-            )
+            .child(intro_heading(
+                t("bigpicture.welcome.title"),
+                t("bigpicture.welcome.intro_body"),
+                c,
+            ))
             .child(controls)
             .child(v_flex().gap_2().child(lang_row).child(next_row))
             .into_any_element()
     }
 
     fn render_welcome_sources(&self, ix: usize, c: Colors, cx: &mut Context<Self>) -> AnyElement {
-        let game_count = models(cx).library.read(cx).snapshot.games.len();
-        let summary = match game_count {
+        let summary = match models(cx).library.read(cx).snapshot.games.len() {
             0 => t("bigpicture.welcome.no_games"),
-            1 => t("bigpicture.welcome.games_ready_one"),
-            n => t_args(
+            n => count_msg(
+                n,
+                "bigpicture.welcome.games_ready_one",
                 "bigpicture.welcome.games_ready_other",
-                &[("count", &n.to_string())],
             ),
         };
         let actions = self.source_actions(cx);
-        let ix = ix.min(actions.len().saturating_sub(1));
-        let rom_count = self.found_roms.len();
-        let rows: Vec<AnyElement> = actions
-            .into_iter()
-            .enumerate()
-            .map(|(i, action)| {
-                let (id, icon, label, loading) = match action {
-                    SourceAction::AddRoms => (
-                        "bp-welcome-add-roms",
-                        IconName::Joystick,
-                        if rom_count == 1 {
-                            t("bigpicture.welcome.add_roms_one")
-                        } else {
-                            t_args(
-                                "bigpicture.welcome.add_roms_other",
-                                &[("count", &rom_count.to_string())],
-                            )
-                        },
-                        self.adding_roms,
-                    ),
-                    SourceAction::Start => (
-                        "bp-welcome-start",
-                        IconName::Play,
-                        t("bigpicture.welcome.start"),
-                        false,
-                    ),
-                    SourceAction::DesktopSetup => (
-                        "bp-welcome-desktop",
-                        IconName::Monitor,
-                        t("bigpicture.welcome.desktop_setup"),
-                        false,
-                    ),
-                };
-                Self::overlay_row(
-                    id.into(),
-                    icon,
-                    label,
-                    i == ix,
-                    false,
-                    loading,
-                    c,
-                    move |this, window, cx| this.run_source_action(action, window, cx),
-                    cx,
-                )
-            })
-            .collect();
-
         v_flex()
             .gap_5()
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .text_3xl()
-                            .font_extrabold()
-                            .child(t("bigpicture.welcome.sources_title")),
-                    )
-                    .child(
-                        div()
-                            .text_base()
-                            .text_color(c.muted_foreground)
-                            .child(summary),
-                    ),
-            )
-            .child(v_flex().gap_2().children(rows))
+            .child(intro_heading(
+                t("bigpicture.welcome.sources_title"),
+                summary,
+                c,
+            ))
+            .child(self.action_rows(&actions, ix, true, c, cx))
             .into_any_element()
     }
 
@@ -613,47 +594,42 @@ impl BigPictureView {
             WelcomeStep::Intro => self.render_welcome_intro(state.ix, c, cx),
             WelcomeStep::Sources => self.render_welcome_sources(state.ix, c, cx),
         };
-        let width = 46.0_f32.min(m.width - 2.0 * m.gutter);
-        let card = v_flex()
-            .id("bp-welcome")
-            .role(Role::Dialog)
-            .aria_label(t("bigpicture.welcome.title"))
-            .w(rems(width))
-            .p_8()
-            .gap_5()
-            .rounded(c.radius_lg)
-            .bg(c.popover)
-            .border_1()
-            .border_color(c.border)
-            .shadow_lg()
-            .child(
-                h_flex()
-                    .justify_between()
-                    .items_center()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2p5()
-                            .child(BrandMark::new(rems(2.75)))
-                            .child(BrandWordmark::new(rems(1.35), c.foreground)),
-                    )
-                    .child(div().text_sm().text_color(c.muted_foreground).child(t_args(
+        let max_w = m.width - 2.0 * m.gutter;
+        let card = bp_sheet_box(
+            "bp-welcome",
+            Role::Dialog,
+            t("bigpicture.welcome.title"),
+            46.0_f32.min(max_w),
+            max_w,
+            c,
+        )
+        .p_8()
+        .gap_5()
+        .child(
+            h_flex()
+                .justify_between()
+                .items_center()
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_2p5()
+                        .child(BrandMark::new(rems(2.75)))
+                        .child(BrandWordmark::new(rems(1.35), c.foreground)),
+                )
+                .child(bp_muted(
+                    t_args(
                         "bigpicture.welcome.step",
                         &[("current", step_num), ("total", "2")],
-                    ))),
-            )
-            .child(body);
-        Some(
-            div()
-                .id("bp-welcome-layer")
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .px(rems(m.gutter))
-                .child(irori_ui::motion::fade_in("bp-welcome-in", card))
-                .into_any_element(),
+                    ),
+                    c,
+                )),
         )
+        .child(body);
+        Some(centered_card(
+            Some("bp-welcome-layer"),
+            m,
+            irori_ui::motion::fade_in("bp-welcome-in", card),
+        ))
     }
 
     pub(super) fn render_empty_screen(
@@ -664,69 +640,13 @@ impl BigPictureView {
     ) -> AnyElement {
         let refreshing = models(cx).library.read(cx).refreshing;
         let actions = self.empty_actions();
-        let ix = self.empty_ix.min(actions.len().saturating_sub(1));
-        let rom_count = self.found_roms.len();
-        let rows: Vec<AnyElement> = actions
-            .into_iter()
-            .enumerate()
-            .map(|(i, action)| {
-                let (id, icon, label, loading) = match action {
-                    EmptyAction::AddRoms => (
-                        "bp-empty-roms",
-                        IconName::Joystick,
-                        if rom_count == 1 {
-                            t("bigpicture.welcome.add_roms_one")
-                        } else {
-                            t_args(
-                                "bigpicture.welcome.add_roms_other",
-                                &[("count", &rom_count.to_string())],
-                            )
-                        },
-                        self.adding_roms,
-                    ),
-                    EmptyAction::Emulation => (
-                        "bp-empty-emulation",
-                        IconName::Joystick,
-                        t("bigpicture.menu.set_up_emulation"),
-                        false,
-                    ),
-                    EmptyAction::DesktopSetup => (
-                        "bp-empty-desktop",
-                        IconName::Monitor,
-                        t("bigpicture.welcome.desktop_setup"),
-                        false,
-                    ),
-                    EmptyAction::Exit => (
-                        "bp-empty-exit",
-                        IconName::LogOut,
-                        t("bigpicture.exit"),
-                        false,
-                    ),
-                };
-                Self::overlay_row(
-                    id.into(),
-                    icon,
-                    label,
-                    i == ix,
-                    false,
-                    loading,
-                    c,
-                    move |this, window, cx| this.run_empty_action(action, window, cx),
-                    cx,
-                )
-            })
-            .collect();
-
         let width = 38.0_f32.min(m.width - 2.0 * m.gutter);
-        let card = v_flex()
+        let card = bp_v_box(0.0, c.popover, c.border)
             .id("bp-empty")
             .w(rems(width))
             .p_8()
             .gap_5()
             .rounded(c.radius_lg)
-            .bg(c.popover)
-            .border_1()
-            .border_color(c.border)
             .shadow_lg()
             .child(
                 v_flex()
@@ -735,19 +655,19 @@ impl BigPictureView {
                         h_flex()
                             .gap_3()
                             .items_center()
-                            .when(refreshing, |d| d.child(Spinner::new()))
-                            .when(!refreshing, |d| {
-                                d.child(
-                                    Icon::new(IconName::Gamepad2)
-                                        .large()
-                                        .text_color(c.muted_foreground),
-                                )
-                            })
-                            .child(div().text_2xl().font_bold().child(if refreshing {
-                                t("bigpicture.empty.loading")
+                            .child(if refreshing {
+                                Spinner::new().into_any_element()
                             } else {
-                                t("bigpicture.empty.title")
-                            })),
+                                Icon::new(IconName::Gamepad2)
+                                    .large()
+                                    .text_color(c.muted_foreground)
+                                    .into_any_element()
+                            })
+                            .child(div().text_2xl().font_bold().child(t(if refreshing {
+                                "bigpicture.empty.loading"
+                            } else {
+                                "bigpicture.empty.title"
+                            }))),
                     )
                     .child(
                         div()
@@ -756,16 +676,9 @@ impl BigPictureView {
                             .child(t("bigpicture.empty.description")),
                     ),
             )
-            .child(v_flex().gap_2().children(rows));
+            .child(self.action_rows(&actions, self.empty_ix, false, c, cx));
 
-        div()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .px(rems(m.gutter))
-            .child(card)
-            .into_any_element()
+        centered_card(None, m, card.into_any_element())
     }
 }
 

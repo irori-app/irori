@@ -14,6 +14,7 @@ use super::Overlay;
 use super::editor::EditorRow;
 use super::perf_studio::PerfRow;
 use super::perf_studio::actions::PerfSnapshot;
+use super::row_helpers::label_only;
 
 mod extra_choices;
 mod input;
@@ -40,40 +41,21 @@ impl SyncMethod {
     pub(crate) const ALL: [Self; 4] = [Self::Ntsync, Self::Fsync, Self::Esync, Self::Off];
 
     pub(crate) fn from_settings(gs: &GameSettings) -> Self {
-        if gs.ntsync {
-            Self::Ntsync
-        } else if gs.enable_fsync {
-            Self::Fsync
-        } else if gs.enable_esync {
-            Self::Esync
-        } else {
-            Self::Off
+        match (gs.ntsync, gs.enable_fsync, gs.enable_esync) {
+            (true, _, _) => Self::Ntsync,
+            (_, true, _) => Self::Fsync,
+            (_, _, true) => Self::Esync,
+            _ => Self::Off,
         }
     }
 
     pub(crate) fn apply(self, gs: &mut GameSettings) {
-        match self {
-            Self::Ntsync => {
-                gs.ntsync = true;
-                gs.enable_fsync = true;
-                gs.enable_esync = true;
-            }
-            Self::Fsync => {
-                gs.ntsync = false;
-                gs.enable_fsync = true;
-                gs.enable_esync = true;
-            }
-            Self::Esync => {
-                gs.ntsync = false;
-                gs.enable_fsync = false;
-                gs.enable_esync = true;
-            }
-            Self::Off => {
-                gs.ntsync = false;
-                gs.enable_fsync = false;
-                gs.enable_esync = false;
-            }
-        }
+        (gs.ntsync, gs.enable_fsync, gs.enable_esync) = match self {
+            Self::Ntsync => (true, true, true),
+            Self::Fsync => (false, true, true),
+            Self::Esync => (false, false, true),
+            Self::Off => (false, false, false),
+        };
     }
 
     pub(crate) fn label(self) -> SharedString {
@@ -111,11 +93,14 @@ pub(crate) fn save_interval_label(minutes: u32) -> SharedString {
 
 /// Format a Ludusavi RFC 3339 backup timestamp as local date & time (`YYYY-MM-DD HH:MM`).
 pub(crate) fn format_backup_when(rfc3339: &str) -> SharedString {
-    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(rfc3339) {
-        let local = dt.with_timezone(&chrono::Local);
-        return SharedString::from(local.format("%Y-%m-%d · %H:%M").to_string());
-    }
-    SharedString::from(rfc3339.to_string())
+    chrono::DateTime::parse_from_rfc3339(rfc3339)
+        .map(|dt| {
+            dt.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d · %H:%M")
+                .to_string()
+        })
+        .unwrap_or_else(|_| rfc3339.to_string())
+        .into()
 }
 
 /// Continuous percentage controls in Performance tabs that open the centered
@@ -152,13 +137,7 @@ impl PerfSliderRow {
         match self {
             Self::FontScale => (75, 150),
             Self::LsfgFlowScale => (25, 100),
-            Self::VkCas
-            | Self::VkFxaa
-            | Self::VkSmaa
-            | Self::VkDls
-            | Self::BgAlpha
-            | Self::MakoScalingSharpness
-            | Self::MediaVolume => (0, 100),
+            _ => (0, 100),
         }
     }
 
@@ -166,13 +145,7 @@ impl PerfSliderRow {
         match self {
             Self::FontScale => &[75, 90, 100, 115, 130, 150],
             Self::LsfgFlowScale => &[25, 50, 75, 100],
-            Self::VkCas
-            | Self::VkFxaa
-            | Self::VkSmaa
-            | Self::VkDls
-            | Self::BgAlpha
-            | Self::MakoScalingSharpness
-            | Self::MediaVolume => &[0, 25, 50, 75, 100],
+            _ => &[0, 25, 50, 75, 100],
         }
     }
 
@@ -185,13 +158,10 @@ impl PerfSliderRow {
             Self::VkDls => u32::from(snap.vkbasalt.dls),
             Self::FontScale => (snap.hud_profile.font_scale * 100.0).round().max(0.0) as u32,
             Self::BgAlpha => (snap.hud_profile.background_alpha * 100.0).round().max(0.0) as u32,
-            Self::LsfgFlowScale => {
-                if snap.lsfg.flow_scale == 0 {
-                    100
-                } else {
-                    u32::from(snap.lsfg.flow_scale)
-                }
-            }
+            Self::LsfgFlowScale => match snap.lsfg.flow_scale {
+                0 => 100,
+                v => u32::from(v),
+            },
             Self::MakoScalingSharpness => u32::from(snap.lsfg.scaling_sharpness),
             Self::MediaVolume => 100,
         };
@@ -199,30 +169,19 @@ impl PerfSliderRow {
     }
 
     pub(crate) fn title(self) -> SharedString {
-        match self {
-            Self::VkCas => t("bigpicture.perf.vk_cas"),
-            Self::VkFxaa => t("bigpicture.perf.vk_fxaa"),
-            Self::VkSmaa => t("bigpicture.perf.vk_smaa"),
-            Self::VkDls => t("bigpicture.perf.vk_dls"),
-            Self::FontScale => t("bigpicture.perf.font_size"),
-            Self::BgAlpha => t("bigpicture.perf.opacity"),
-            Self::LsfgFlowScale => t("bigpicture.perf.flow_scale"),
-            Self::MakoScalingSharpness => t("bigpicture.perf.sharpness"),
-            Self::MediaVolume => picker_label_only("bigpicture.media.volume", "value"),
-        }
+        let key = match self {
+            Self::VkCas => "bigpicture.perf.vk_cas",
+            Self::VkFxaa => "bigpicture.perf.vk_fxaa",
+            Self::VkSmaa => "bigpicture.perf.vk_smaa",
+            Self::VkDls => "bigpicture.perf.vk_dls",
+            Self::FontScale => "bigpicture.perf.font_size",
+            Self::BgAlpha => "bigpicture.perf.opacity",
+            Self::LsfgFlowScale => "bigpicture.perf.flow_scale",
+            Self::MakoScalingSharpness => "bigpicture.perf.sharpness",
+            Self::MediaVolume => return label_only("bigpicture.media.volume", "value"),
+        };
+        t(key)
     }
-}
-
-/// Extract a clean modal title from a `"Label: {placeholder}"` catalog string.
-pub(super) fn picker_label_only(key: &str, placeholder: &str) -> SharedString {
-    let raw = t_args(key, &[(placeholder, "")]);
-    let trimmed = raw
-        .trim()
-        .trim_end_matches([':', '：', '%'])
-        .trim()
-        .trim_end_matches([':', '：'])
-        .trim();
-    SharedString::from(trimmed.to_string())
 }
 
 /// Discrete multi-choice controls in Quick Access sidebar that open `Overlay::Picker`.
@@ -328,6 +287,7 @@ pub(crate) struct PickerState {
     pub(crate) return_overlay: Option<Overlay>,
 }
 
+#[derive(Default)]
 pub(super) struct PickerOption {
     pub(super) label: SharedString,
     subtitle: Option<SharedString>,

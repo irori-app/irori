@@ -2,22 +2,18 @@
 //! title, facts and description) above one shelf in a strip. Up and Down
 //! change the shelf the strip shows.
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, BoxShadow, ClickEvent, Context, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, point, px, rems,
+    AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, rems,
 };
-use irori_ui::components::{art_img_cover, physical_width};
 use irori_ui::motion::rise_in;
 
 use super::home::InfoStyle;
-use super::osk;
+use super::tile::drop_shadow;
 use super::{BigPictureView, Colors};
 use crate::layout::Metrics;
-use crate::layout::home::RAIL_GAP;
 
 impl BigPictureView {
     pub(super) fn render_spotlight(
@@ -33,53 +29,28 @@ impl BigPictureView {
         let shape = self.look.theme().covers.shape;
         let game = self.tab_game().cloned();
         let key = game.as_ref().map(|g| g.id().key()).unwrap_or_default();
-        let osk_h = if self.home_search.osk.is_some() {
-            osk::dock_height(m)
-        } else {
-            0.0
-        };
+        let osk_h = self.home_osk_height(m);
         let hero_h = (s.hero - osk_h).max(0.0);
 
         let feature = game.as_ref().map(|game| {
-            let art = shape.art(game).and_then(|url| {
-                art_img_cover(
-                    url,
-                    physical_width(rems(s.feature_w), window),
-                    physical_width(rems(s.feature_h), window),
-                    false,
-                    cx,
-                )
-            });
             let id = game.id();
-            div()
-                .id("bp-spotlight-cover")
-                .role(Role::Button)
-                .aria_label(SharedString::from(game.title.clone()))
-                .flex_shrink_0()
-                .w(rems(s.feature_w))
-                .h(rems(s.feature_h))
-                .overflow_hidden()
-                .rounded(c.radius_lg)
-                .bg(c.muted)
-                .cursor_pointer()
-                .shadow(vec![BoxShadow {
-                    color: c.ring.opacity(0.35),
-                    offset: point(px(0.), px(16.)),
-                    blur_radius: px(64.),
-                    spread_radius: px(0.),
-                    inset: false,
-                }])
-                .when_some(art, |d, img| {
-                    d.child(
-                        img.image_cache(&self.image_cache)
-                            .size_full()
-                            .object_fit(ObjectFit::Cover),
-                    )
-                })
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    this.open_page(id.clone(), cx);
-                    this.focus.focus(window, cx);
-                }))
+            self.cover_art_box(
+                game,
+                shape,
+                (s.feature_w, s.feature_h, c.radius_lg),
+                c,
+                window,
+                cx,
+            )
+            .id("bp-spotlight-cover")
+            .role(Role::Button)
+            .aria_label(SharedString::from(game.title.clone()))
+            .cursor_pointer()
+            .shadow(vec![drop_shadow(c.ring.opacity(0.35), 16., 64., 0.)])
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.open_page(id.clone(), cx);
+                this.focus.focus(window, cx);
+            }))
         });
         let info = game.as_ref().map(|game| {
             let style = InfoStyle {
@@ -108,27 +79,6 @@ impl BigPictureView {
             )
             .when(osk_h == 0.0, |d| d.when_some(feature, |d, f| d.child(f)));
 
-        let strip = v_flex()
-            .w_full()
-            .h(rems(s.strip))
-            .flex_shrink_0()
-            .gap(rems(RAIL_GAP))
-            .child(div().px(rems(m.gutter)).child(self.shelf_switcher(
-                row,
-                (IconName::ChevronUp, IconName::ChevronDown),
-                false,
-                c,
-                cx,
-            )))
-            .when(!self.rows.is_empty(), |d| {
-                d.child(
-                    // The strip's own heading is the switcher above.
-                    div().flex_1().min_h_0().overflow_hidden().child(
-                        self.render_strip_covers(row, focused, s.tile, shape, c, m, window, cx),
-                    ),
-                )
-            });
-
         v_flex()
             .size_full()
             .when(osk_h > 0.0, |d| d.pb(rems(osk_h)))
@@ -137,7 +87,14 @@ impl BigPictureView {
                 hero,
                 12.,
             ))
-            .child(strip)
+            .child(self.single_shelf_strip(
+                row,
+                focused,
+                (s.strip, s.tile, shape),
+                (c, m),
+                window,
+                cx,
+            ))
             .into_any_element()
     }
 }
