@@ -69,6 +69,82 @@ async fn discover_blocking<T: Send + 'static>(
         .with_context(|| format!("looking for {label} stopped"))
 }
 
+struct ImportCtx<'a> {
+    backend: &'a Backend,
+    sideload: Option<&'a SideloadStore>,
+    emulation: Option<&'a irori_emulation::EmulationStore>,
+    launcher: &'static str,
+    only_new: bool,
+    folders: Vec<std::path::PathBuf>,
+    summary: LutrisSummary,
+}
+
+impl<'a> ImportCtx<'a> {
+    fn new(
+        backend: &'a Backend,
+        sideload: Option<&'a SideloadStore>,
+        emulation: Option<&'a irori_emulation::EmulationStore>,
+        launcher: &'static str,
+        only_new: bool,
+    ) -> Self {
+        let mut summary = LutrisSummary::default();
+        if launcher != LUTRIS {
+            summary.launcher = Some(launcher.into());
+        }
+        Self {
+            backend,
+            sideload,
+            emulation,
+            launcher,
+            only_new,
+            folders: Vec::new(),
+            summary,
+        }
+    }
+
+    async fn apply(&mut self, plan: LutrisPlan) {
+        self.folders.extend(plan.folders());
+        let known = InLibrary::read(self.backend, self.sideload, self.emulation);
+        let plan = crate::launcher_sync::take_unseen(self.launcher, plan, self.only_new, &|g| {
+            known.has(g)
+        })
+        .await;
+        self.summary.warnings.extend(plan.warnings);
+        for game in plan.games {
+            self.summary.found += 1;
+            apply_game(
+                self.backend,
+                self.sideload,
+                self.emulation,
+                game,
+                &mut self.summary,
+            )
+            .await;
+        }
+    }
+
+    async fn finish(self) -> Result<LutrisSummary> {
+        let (launcher, folders) = (self.launcher, self.folders);
+        if let Ok(Err(e)) = irori_core::task::spawn_blocking(move || {
+            irori_core::fs_guard::OtherLaunchers::set_found(launcher, folders)
+        })
+        .await
+        {
+            tracing::warn!("recording {launcher}'s folders: {e:#}");
+        }
+        if !self.only_new {
+            self.backend.refresh_all(false).await;
+        } else if self.summary.imported > 0 {
+            for runner in [Runner::Sideload, Runner::Emulation] {
+                if let Err(e) = self.backend.refresh_store(runner, false).await {
+                    tracing::info!("refreshing after a launcher sync: {e:#}");
+                }
+            }
+        }
+        Ok(self.summary)
+    }
+}
+
 /// [`import`]; with `only_new`, only the games no import or sync of this
 /// launcher has seen ([`crate::launcher_sync`]).
 pub(crate) async fn import_lutris(
@@ -87,72 +163,23 @@ pub(crate) async fn import_lutris(
         !installs.is_empty(),
         "No Lutris library was found on this computer"
     );
-    let mut summary = LutrisSummary::default();
-    let mut folders = Vec::new();
+    let mut ctx = ImportCtx::new(
+        backend,
+        sideload.as_deref(),
+        emulation.as_deref(),
+        LUTRIS,
+        only_new,
+    );
     for dirs in installs {
-        folders.push(dirs.data_dir.join("runners"));
-        let plan = lutris_import::plan_async(dirs).await?;
-        folders.extend(plan.folders());
-        let known = InLibrary::read(backend, sideload.as_deref(), emulation.as_deref());
-        let plan =
-            crate::launcher_sync::take_unseen(LUTRIS, plan, only_new, &|g| known.has(g)).await;
-        apply_plan(
-            backend,
-            sideload.as_deref(),
-            emulation.as_deref(),
-            plan,
-            &mut summary,
-        )
-        .await;
+        ctx.folders.push(dirs.data_dir.join("runners"));
+        ctx.apply(lutris_import::plan_async(dirs).await?).await;
     }
-    note_found(LUTRIS, folders).await;
-    refresh_after(backend, only_new, &summary).await;
-    Ok(summary)
+    ctx.finish().await
 }
 
 pub(crate) const LUTRIS: &str = "Lutris";
 pub(crate) const BOTTLES: &str = "Bottles";
 pub(crate) const FAUGUS: &str = "Faugus Launcher";
-
-/// Show what an import added. A sync refreshes only the libraries it
-/// adds to, and only when it added something: it runs every quarter of an
-/// hour, and a whole refresh asks every store's servers.
-async fn refresh_after(backend: &Backend, only_new: bool, summary: &LutrisSummary) {
-    if !only_new {
-        backend.refresh_all(false).await;
-        return;
-    }
-    if summary.imported == 0 {
-        return;
-    }
-    for runner in [Runner::Sideload, Runner::Emulation] {
-        if let Err(e) = backend.refresh_store(runner, false).await {
-            tracing::info!("refreshing after a launcher sync: {e:#}");
-        }
-    }
-}
-
-/// Record what a launcher keeps, as just read from it.
-async fn note_found(launcher: &'static str, folders: Vec<std::path::PathBuf>) {
-    let done = irori_core::task::spawn_blocking(move || {
-        irori_core::fs_guard::OtherLaunchers::set_found(launcher, folders)
-    })
-    .await;
-    if let Ok(Err(e)) = done {
-        tracing::warn!("recording {launcher}'s folders: {e:#}");
-    }
-}
-
-/// Record the folder and prefix of a game imported from `launcher`.
-async fn note_imported(launcher: String, folders: Vec<std::path::PathBuf>) {
-    let done = irori_core::task::spawn_blocking(move || {
-        irori_core::fs_guard::OtherLaunchers::note_imported(&launcher, folders)
-    })
-    .await;
-    if let Ok(Err(e)) = done {
-        tracing::warn!("recording an imported game's folders: {e:#}");
-    }
-}
 
 /// Import the programs of every bottle of every Bottles installation.
 pub async fn import_bottles(
@@ -178,13 +205,9 @@ pub(crate) async fn import_bottles_with(
         !installs.is_empty(),
         "No Bottles bottles were found on this computer"
     );
-    let mut summary = LutrisSummary {
-        launcher: Some(BOTTLES.into()),
-        ..Default::default()
-    };
-    let mut folders = Vec::new();
+    let mut ctx = ImportCtx::new(backend, sideload.as_deref(), None, BOTTLES, only_new);
     for dirs in installs {
-        folders.push(dirs.runners_dir.clone());
+        ctx.folders.push(dirs.runners_dir.clone());
         let (plan, bottles) = irori_core::task::spawn_blocking(move || {
             let (mut plan, bottles) = bottles::plan(&dirs)?;
             plan.games.extend(start_menu_games(&bottles, &plan));
@@ -192,16 +215,10 @@ pub(crate) async fn import_bottles_with(
         })
         .await
         .context("reading Bottles stopped")??;
-        folders.extend(bottles.into_iter().map(|b| b.path));
-        folders.extend(plan.folders());
-        let known = InLibrary::read(backend, sideload.as_deref(), None);
-        let plan =
-            crate::launcher_sync::take_unseen(BOTTLES, plan, only_new, &|g| known.has(g)).await;
-        apply_plan(backend, sideload.as_deref(), None, plan, &mut summary).await;
+        ctx.folders.extend(bottles.into_iter().map(|b| b.path));
+        ctx.apply(plan).await;
     }
-    note_found(BOTTLES, folders).await;
-    refresh_after(backend, only_new, &summary).await;
-    Ok(summary)
+    ctx.finish().await
 }
 
 /// Import the games of every Faugus Launcher installation.
@@ -228,24 +245,14 @@ pub(crate) async fn import_faugus_with(
         !files.is_empty(),
         "No Faugus Launcher game list was found on this computer"
     );
-    let mut summary = LutrisSummary {
-        launcher: Some(FAUGUS.into()),
-        ..Default::default()
-    };
-    let mut folders = Vec::new();
+    let mut ctx = ImportCtx::new(backend, sideload.as_deref(), None, FAUGUS, only_new);
     for file in files {
         let plan = irori_core::task::spawn_blocking(move || faugus::plan(&file))
             .await
             .context("reading Faugus Launcher stopped")??;
-        folders.extend(plan.folders());
-        let known = InLibrary::read(backend, sideload.as_deref(), None);
-        let plan =
-            crate::launcher_sync::take_unseen(FAUGUS, plan, only_new, &|g| known.has(g)).await;
-        apply_plan(backend, sideload.as_deref(), None, plan, &mut summary).await;
+        ctx.apply(plan).await;
     }
-    note_found(FAUGUS, folders).await;
-    refresh_after(backend, only_new, &summary).await;
-    Ok(summary)
+    ctx.finish().await
 }
 
 /// Games in a bottle's Start menus (where installers put their shortcuts)
@@ -329,21 +336,6 @@ fn collect_folders(dir: &Path, depth: usize, out: &mut Vec<std::path::PathBuf>) 
     }
 }
 
-/// Apply every game of one plan.
-async fn apply_plan(
-    backend: &Backend,
-    sideload: Option<&SideloadStore>,
-    emulation: Option<&irori_emulation::EmulationStore>,
-    plan: LutrisPlan,
-    summary: &mut LutrisSummary,
-) {
-    summary.warnings.extend(plan.warnings);
-    for game in plan.games {
-        summary.found += 1;
-        apply_game(backend, sideload, emulation, game, summary).await;
-    }
-}
-
 async fn apply_game(
     backend: &Backend,
     sideload: Option<&SideloadStore>,
@@ -358,74 +350,20 @@ async fn apply_game(
             detail,
         });
     };
-    let id: Option<GameId> = match &game.kind {
+    let set_str = |id: &GameId, key: &str, val: String| {
+        backend
+            .settings
+            .set_game_value(id, key, Some(Value::String(val)));
+    };
+    let id: GameId = match &game.kind {
         ImportKind::Windows {
             exe,
             args,
             working_dir,
-            prefix,
-            wine_version,
             env,
-            dll_overrides,
             ..
-        } => {
-            let Some(store) = sideload else {
-                skip(summary, "unavailable", None);
-                return;
-            };
-            match add_app(
-                store,
-                &game.name,
-                exe,
-                SideloadPlatform::Windows,
-                args.clone(),
-                working_dir.as_deref(),
-            )
-            .await
-            {
-                Ok(id) => {
-                    if let Some(prefix) = prefix {
-                        backend.settings.set_game_value(
-                            &id,
-                            "winePrefix",
-                            Some(Value::String(prefix.display().to_string())),
-                        );
-                    }
-                    if let Some(version) = wine_version {
-                        let app = backend.settings.app();
-                        let builds = irori_runtime::wine_installations(&app).await;
-                        let key = wine_key(version);
-                        match builds.iter().find(|b| {
-                            let name = wine_key(&b.name);
-                            name == key || name.contains(&key) || key.contains(&name)
-                        }) {
-                            Some(build) => backend.settings.set_game_value(
-                                &id,
-                                "wineVersion",
-                                serde_json::to_value(build).ok(),
-                            ),
-                            None => summary
-                                .wine_missing
-                                .push((game.name.clone(), version.clone())),
-                        }
-                    }
-                    set_env(backend, &id, env);
-                    if !dll_overrides.is_empty() {
-                        backend.settings.set_game_value(
-                            &id,
-                            "iroriDllOverrides",
-                            serde_json::to_value(dll_overrides).ok(),
-                        );
-                    }
-                    Some(id)
-                }
-                Err(e) => {
-                    skip(summary, "failed", Some(format!("{e:#}")));
-                    return;
-                }
-            }
         }
-        ImportKind::Native {
+        | ImportKind::Native {
             exe,
             args,
             working_dir,
@@ -435,12 +373,12 @@ async fn apply_game(
                 skip(summary, "unavailable", None);
                 return;
             };
-            let platform = if cfg!(target_os = "macos") {
-                SideloadPlatform::Mac
-            } else {
-                SideloadPlatform::Linux
+            let platform = match &game.kind {
+                ImportKind::Windows { .. } => SideloadPlatform::Windows,
+                _ if cfg!(target_os = "macos") => SideloadPlatform::Mac,
+                _ => SideloadPlatform::Linux,
             };
-            match add_app(
+            let id = match add_app(
                 store,
                 &game.name,
                 exe,
@@ -450,15 +388,50 @@ async fn apply_game(
             )
             .await
             {
-                Ok(id) => {
-                    set_env(backend, &id, env);
-                    Some(id)
-                }
+                Ok(id) => id,
                 Err(e) => {
                     skip(summary, "failed", Some(format!("{e:#}")));
                     return;
                 }
+            };
+            set_env(backend, &id, env);
+            if let ImportKind::Windows {
+                prefix,
+                wine_version,
+                dll_overrides,
+                ..
+            } = &game.kind
+            {
+                if let Some(prefix) = prefix {
+                    set_str(&id, "winePrefix", prefix.display().to_string());
+                }
+                if let Some(version) = wine_version {
+                    let app = backend.settings.app();
+                    let builds = irori_runtime::wine_installations(&app).await;
+                    let key = wine_key(version);
+                    match builds.iter().find(|b| {
+                        let name = wine_key(&b.name);
+                        name == key || name.contains(&key) || key.contains(&name)
+                    }) {
+                        Some(build) => backend.settings.set_game_value(
+                            &id,
+                            "wineVersion",
+                            serde_json::to_value(build).ok(),
+                        ),
+                        None => summary
+                            .wine_missing
+                            .push((game.name.clone(), version.clone())),
+                    }
+                }
+                if !dll_overrides.is_empty() {
+                    backend.settings.set_game_value(
+                        &id,
+                        "iroriDllOverrides",
+                        serde_json::to_value(dll_overrides).ok(),
+                    );
+                }
             }
+            id
         }
         ImportKind::Emulated {
             system,
@@ -482,13 +455,9 @@ async fn apply_game(
                     if irori_engines::EngineRef::parse(engine)
                         .is_some_and(|r| irori_engines::engine(&r.engine).is_some())
                     {
-                        backend.settings.set_game_value(
-                            &id,
-                            "iroriEngine",
-                            Some(Value::String(engine.clone())),
-                        );
+                        set_str(&id, "iroriEngine", engine.clone());
                     }
-                    Some(id)
+                    id
                 }
                 Err(e) => {
                     skip(summary, "failed", Some(format!("{e:#}")));
@@ -506,14 +475,10 @@ async fn apply_game(
             if let Some(args) = args
                 && backend.settings.game(&id).launcher_args.trim().is_empty()
             {
-                backend.settings.set_game_value(
-                    &id,
-                    "launcherArgs",
-                    Some(Value::String(args.clone())),
-                );
+                set_str(&id, "launcherArgs", args.clone());
             }
             summary.matched += 1;
-            Some(id)
+            id
         }
         ImportKind::StoreGame {
             service,
@@ -523,7 +488,7 @@ async fn apply_game(
                 let id = GameId::new(runner, service_id.as_str());
                 if backend.library().get(&id).is_some() {
                     summary.matched += 1;
-                    Some(id)
+                    id
                 } else {
                     summary
                         .store_games
@@ -547,11 +512,16 @@ async fn apply_game(
             return;
         }
     };
-    let Some(id) = id else { return };
     let folders = game.folders();
     if !folders.is_empty() {
         let launcher = summary.launcher.clone().unwrap_or_else(|| LUTRIS.into());
-        note_imported(launcher, folders).await;
+        if let Ok(Err(e)) = irori_core::task::spawn_blocking(move || {
+            irori_core::fs_guard::OtherLaunchers::note_imported(&launcher, folders)
+        })
+        .await
+        {
+            tracing::warn!("recording an imported game's folders: {e:#}");
+        }
     }
     apply_commands(backend, &id, &game.commands);
     if !matches!(
@@ -560,7 +530,19 @@ async fn apply_game(
     ) {
         summary.imported += 1;
     }
-    apply_user_data(backend, &id, &game, summary);
+    apply_imported_user_data(
+        backend,
+        &id,
+        ImportedUserData {
+            favourite: game.favourite,
+            hidden: game.hidden,
+            categories: &game.categories,
+            playtime_minutes: game.playtime_minutes,
+            last_played: game.last_played.as_deref(),
+            cover: game.cover.as_deref(),
+        },
+        summary,
+    );
 }
 
 /// What of a launcher's games Irori already has, matched the way an import
@@ -738,43 +720,53 @@ fn set_env(backend: &Backend, id: &GameId, env: &std::collections::BTreeMap<Stri
         .set_game_value(id, "enviromentOptions", Some(Value::Array(vars)));
 }
 
-fn apply_user_data(
+pub(crate) struct ImportedUserData<'a> {
+    pub favourite: bool,
+    pub hidden: bool,
+    pub categories: &'a [String],
+    pub playtime_minutes: u64,
+    pub last_played: Option<&'a str>,
+    pub cover: Option<&'a Path>,
+}
+
+pub(crate) fn apply_imported_user_data(
     backend: &Backend,
     id: &GameId,
-    game: &PlannedGame,
+    data: ImportedUserData<'_>,
     summary: &mut LutrisSummary,
 ) {
     let key = id.key();
-    if game.favourite {
+    if data.favourite {
         summary.favourites += 1;
     }
-    if !game.categories.is_empty() {
-        summary.categories += game.categories.len();
+    summary.categories += data.categories.len();
+    if data.playtime_minutes > 0 {
+        summary.playtime_games += 1;
     }
     backend.userdata.update(Some(id), |d| {
-        if game.favourite {
+        if data.favourite {
             d.favourites.insert(key.clone());
         }
-        if game.hidden {
+        if data.hidden {
             d.hidden.insert(key.clone());
         }
-        for category in &game.categories {
+        for category in data.categories {
             d.categories
                 .entry(category.clone())
                 .or_default()
                 .insert(key.clone());
         }
-        if game.playtime_minutes > 0 || game.last_played.is_some() {
+        if data.playtime_minutes > 0 || data.last_played.is_some() {
             let rec = d.playtime.entry(key.clone()).or_default();
             // Keep the larger total: playing in both launchers isn't double counted.
-            rec.total_minutes = rec.total_minutes.max(game.playtime_minutes);
-            if let Some(last) = &game.last_played
-                && rec.last_played.as_deref().is_none_or(|l| l < last.as_str())
+            rec.total_minutes = rec.total_minutes.max(data.playtime_minutes);
+            if let Some(last) = data.last_played
+                && rec.last_played.as_deref().is_none_or(|l| l < last)
             {
-                rec.last_played = Some(last.clone());
+                rec.last_played = Some(last.to_string());
             }
         }
-        if let Some(cover) = &game.cover {
+        if let Some(cover) = data.cover {
             let o = d
                 .overrides
                 .entry(key.clone())
@@ -784,9 +776,6 @@ fn apply_user_data(
             }
         }
     });
-    if game.playtime_minutes > 0 {
-        summary.playtime_games += 1;
-    }
 }
 
 #[cfg(test)]

@@ -1076,6 +1076,94 @@ async fn accepts_chunk_with_larger_container_header_than_manifest_download_size(
     assert_eq!(server.requests().len(), 1);
 }
 
+/// Strips nothing and declares padding past the chunk size (Epic's layout).
+struct Padded;
+
+impl Decoder for Padded {
+    fn decode(&self, data: Vec<u8>) -> anyhow::Result<Vec<u8>> {
+        Ok(data)
+    }
+
+    fn pads(&self) -> bool {
+        true
+    }
+}
+
+fn padded_chunk(server: &TestServer, codec: Codec, size: u64, wire_len: usize) -> Arc<Chunk> {
+    Arc::new(Chunk {
+        key: "padded.chunk".into(),
+        urls: vec![server.url("/f/padded.chunk")],
+        download_size: wire_len as u64,
+        size,
+        hash: None,
+        codec,
+        range: None,
+    })
+}
+
+#[tokio::test]
+async fn accepts_padded_chunk_from_padding_decoder() {
+    let payload = data(4096, 23);
+    let mut wire = payload.clone();
+    wire.resize(16 * 1024, 0);
+    let server = file_server(vec![("padded.chunk", wire.clone())]);
+    let chunk = padded_chunk(
+        &server,
+        Codec::Custom(Arc::new(Padded)),
+        payload.len() as u64,
+        wire.len(),
+    );
+    let file = FileEntry {
+        path: "tail.pak".into(),
+        size: payload.len() as u64,
+        hash: Some(sha256(&payload)),
+        parts: vec![Part::new(chunk, 0, payload.len() as u64)],
+        executable: false,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let opts = Options {
+        workers: 1,
+        retries: 0,
+        ..Default::default()
+    };
+    run(dir.path(), &[file], &[], &opts).await.unwrap();
+    assert_eq!(std::fs::read(dir.path().join("tail.pak")).unwrap(), payload);
+    assert_eq!(server.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn rejects_longer_chunk_from_strict_decoder() {
+    let payload = data(4096, 23);
+    let mut wire = payload.clone();
+    wire.resize(16 * 1024, 0);
+    let server = file_server(vec![("padded.chunk", wire.clone())]);
+    let chunk = padded_chunk(
+        &server,
+        Codec::Custom(Arc::new(StripHeader(0))),
+        payload.len() as u64,
+        wire.len(),
+    );
+    let file = FileEntry {
+        path: "tail.pak".into(),
+        size: payload.len() as u64,
+        hash: Some(sha256(&payload)),
+        parts: vec![Part::new(chunk, 0, payload.len() as u64)],
+        executable: false,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let opts = Options {
+        workers: 1,
+        retries: 0,
+        ..Default::default()
+    };
+    let err = run(dir.path(), &[file], &[], &opts).await.unwrap_err();
+    assert!(
+        format!("{err:#}").contains("16384 bytes instead of 4096"),
+        "unexpected error: {err:#}"
+    );
+    assert!(!dir.path().join("tail.pak").exists());
+}
+
 #[tokio::test]
 async fn rejects_oversized_chunk_and_does_not_multiply_file_retries() {
     let oversized = vec![0u8; 100 + 64 * 1024 + 1];

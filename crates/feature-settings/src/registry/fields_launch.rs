@@ -1,19 +1,43 @@
 use super::options::{AURELIA_STEAM_MODE, GOG_LAUNCH_MODE, LUDUSAVI_INTERVAL, STEAM_RUNTIME};
 use super::types::{
     CustomKind,
-    FieldKind::{Choice, Custom, Panel, Text, Toggle},
+    FieldKind::{self, Choice, Custom, Panel, Text, Toggle},
     FieldSection::{Artwork, CloudSaves, Launch},
     FieldSpec,
     Label::{Key, Verbatim},
     PanelKind, TextKind, game, game_only,
 };
 
+const G_CMD: &str = "settings.group.command";
+const G_INT: &str = "settings.group.integrations";
+const G_WRAP: &str = "settings.group.wrappers_and_environment";
+const G_SCR: &str = "settings.group.scripts";
+const G_ONL: &str = "settings.group.online";
+const G_SBX: &str = "settings.group.sandbox";
+const G_LOC: &str = "settings.group.locations";
+const G_LUDU: &str = "settings.group.ludusavi";
+
+const fn lnch(p: &'static str, l: &'static str, g: &'static str, k: FieldKind) -> FieldSpec {
+    game(p, l, Launch, g, k)
+}
+
+const fn lnch_only(p: &'static str, l: &'static str, g: &'static str, k: FieldKind) -> FieldSpec {
+    game_only(p, l, Launch, g, k)
+}
+
+const fn cloud(p: &'static str, l: &'static str, g: &'static str, k: FieldKind) -> FieldSpec {
+    game(p, l, CloudSaves, g, k)
+}
+
+const fn cloud_only(p: &'static str, l: &'static str, g: &'static str, k: FieldKind) -> FieldSpec {
+    game_only(p, l, CloudSaves, g, k)
+}
+
 pub(super) const FIELDS: &[FieldSpec] = &[
     // ---- Launch ----
-    game(
+    lnch(
         "panel.launchPresets",
         "settings.field.panel_launch_presets.label",
-        Launch,
         "settings.group.presets",
         Panel(PanelKind::LaunchPresets),
     )
@@ -28,21 +52,19 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "32-bit",
         "apply",
     ]),
-    game(
+    lnch(
         "launcherArgs",
         "settings.field.launcher_args.label",
-        Launch,
-        "settings.group.command",
+        G_CMD,
         Text(TextKind::Plain),
     )
     .tooltip("settings.field.launcher_args.tip")
     .placeholder(Verbatim("-nolauncher"))
     .keywords(&["arguments", "args", "parameters", "command line"]),
-    game_only(
+    lnch_only(
         "panel.howItStarts",
         "settings.field.panel_how_it_starts.label",
-        Launch,
-        "settings.group.command",
+        G_CMD,
         Panel(PanelKind::HowItStarts),
     )
     .tooltip("settings.field.panel_how_it_starts.help")
@@ -55,11 +77,10 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "wrappers",
         "copy",
     ]),
-    game_only(
+    lnch_only(
         "panel.steamLaunchOptions",
         "settings.field.panel_steam_launch.label",
-        Launch,
-        "settings.group.command",
+        G_CMD,
         Panel(PanelKind::SteamLaunchOptions),
     )
     .tooltip("settings.field.panel_steam_launch.tip")
@@ -71,11 +92,10 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "variables",
         "properties",
     ]),
-    game_only(
+    lnch_only(
         "iroriAureliaSteamMode",
         "settings.field.aurelia_steam_mode.label",
-        Launch,
-        "settings.group.command",
+        G_CMD,
         Choice(AURELIA_STEAM_MODE),
     )
     .help("settings.field.aurelia_steam_mode.help")
@@ -90,11 +110,10 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "launch target",
         "steamclient",
     ]),
-    game_only(
+    lnch_only(
         "iroriGogLaunchMode",
         "settings.field.gog_launch_mode.label",
-        Launch,
-        "settings.group.command",
+        G_CMD,
         Choice(GOG_LAUNCH_MODE),
     )
     .help("settings.field.gog_launch_mode.help")
@@ -107,31 +126,28 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "launcher",
         "handoff",
     ]),
-    game_only(
+    lnch_only(
         "targetExe",
         "settings.field.target_exe.label",
-        Launch,
-        "settings.group.command",
+        G_CMD,
         Text(TextKind::File),
     )
     .tooltip("settings.field.target_exe.tip")
     .placeholder(Key("settings.field.target_exe.placeholder"))
     .keywords(&["exe", "executable", "override", "alternative"]),
-    game(
+    lnch(
         "language",
         "settings.field.language.label",
-        Launch,
-        "settings.group.command",
+        G_CMD,
         Text(TextKind::Plain),
     )
     .tooltip("settings.field.language.tip")
     .placeholder(Key("settings.field.language.placeholder"))
     .keywords(&["language", "locale", "translation"]),
-    game_only(
+    lnch_only(
         "iroriControllerProfile",
         "settings.field.controller_profile.label",
-        Launch,
-        "settings.group.command",
+        G_CMD,
         Custom(CustomKind::ControllerProfile),
     )
     .tooltip("settings.field.controller_profile.help")
@@ -144,10 +160,9 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "sdl",
         "controle",
     ]),
-    game_only(
+    lnch_only(
         "iroriSteamAppId",
         "settings.field.steam_app_id.label",
-        Launch,
         "settings.group.achievements",
         // An app id, or `none` for a game Steam doesn't sell.
         Text(TextKind::Plain),
@@ -165,10 +180,9 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "tags",
         "protondb",
     ]),
-    game_only(
+    lnch_only(
         "iroriInSunshine",
         "settings.field.in_sunshine.label",
-        Launch,
         "settings.group.streaming",
         Toggle,
     )
@@ -181,28 +195,25 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "hide",
         "exclude",
     ]),
-    game_only(
+    lnch_only(
         "iroriDiscordPresence",
         "settings.field.discord_presence.label",
-        Launch,
-        "settings.group.integrations",
+        G_INT,
         Toggle,
     )
     .tooltip("settings.field.discord_presence.tip")
     .keywords(&["discord", "presence", "rpc", "rich presence", "hide"]),
-    game_only(
+    lnch_only(
         "iroriSteamOverlay",
         "settings.field.steam_overlay.label",
-        Launch,
-        "settings.group.integrations",
+        G_INT,
         Toggle,
     )
     .help("settings.field.steam_overlay.help")
     .keywords(&["steam", "overlay", "shortcut", "non-steam", "game mode"]),
-    game(
+    lnch(
         "steamRuntime",
         "settings.field.steam_runtime.label",
-        Launch,
         "settings.group.native_linux",
         Choice(STEAM_RUNTIME),
     )
@@ -217,10 +228,9 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "steam",
     ])
     .native_only(),
-    game_only(
+    lnch_only(
         "iroriRosetta",
         "settings.field.rosetta.label",
-        Launch,
         "settings.group.native_mac",
         Toggle,
     )
@@ -228,38 +238,34 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     .tooltip("settings.field.rosetta.help")
     .keywords(&["rosetta", "intel", "x86", "apple silicon", "arch", "mac"])
     .native_only(),
-    game(
+    lnch(
         "wrapperOptions",
         "settings.field.wrapper_options.label",
-        Launch,
-        "settings.group.wrappers_and_environment",
+        G_WRAP,
         Custom(CustomKind::Wrappers),
     )
     .tooltip("settings.field.wrapper_options.tip")
     .keywords(&["wrapper", "prefix command", "strace", "obs-gamecapture"]),
-    game(
+    lnch(
         "enviromentOptions",
         "settings.field.environment_options.label",
-        Launch,
-        "settings.group.wrappers_and_environment",
+        G_WRAP,
         Custom(CustomKind::EnvVars),
     )
     .tooltip("settings.field.environment_options.tip")
     .keywords(&["environment", "env", "variables", "dll overrides"]),
-    game(
+    lnch(
         "beforeLaunchScriptPath",
         "settings.field.before_launch_script_path.label",
-        Launch,
-        "settings.group.scripts",
+        G_SCR,
         Text(TextKind::File),
     )
     .tooltip("settings.field.before_launch_script_path.tip")
     .keywords(&["script", "before", "pre-launch"]),
-    game(
+    lnch(
         "iroriBeforeLaunchScriptAlongside",
         "settings.field.before_launch_script_alongside.label",
-        Launch,
-        "settings.group.scripts",
+        G_SCR,
         Toggle,
     )
     .tooltip("settings.field.before_launch_script_alongside.tip")
@@ -272,19 +278,17 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "wait",
         "server",
     ]),
-    game(
+    lnch(
         "afterLaunchScriptPath",
         "settings.field.after_launch_script_path.label",
-        Launch,
-        "settings.group.scripts",
+        G_SCR,
         Text(TextKind::File),
     )
     .tooltip("settings.field.after_launch_script_path.tip")
     .keywords(&["script", "after", "post-exit"]),
-    game_only(
+    lnch_only(
         "panel.actions",
         "settings.field.panel_actions.label",
-        Launch,
         "settings.group.actions",
         Panel(PanelKind::UserActions),
     )
@@ -299,10 +303,9 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "wiki",
         "beside play",
     ]),
-    game(
+    lnch(
         "panel.launchPrograms",
         "settings.field.panel_launch_programs.label",
-        Launch,
         "settings.group.programs",
         Panel(PanelKind::LaunchPrograms),
     )
@@ -318,30 +321,27 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "companion",
         "start with",
     ]),
-    game_only(
+    lnch_only(
         "offlineMode",
         "settings.field.offline_mode.label",
-        Launch,
-        "settings.group.online",
+        G_ONL,
         Toggle,
     )
     .tag(Verbatim("Epic"))
     .tooltip("settings.field.offline_mode.tip")
     .keywords(&["offline", "network", "internet"]),
-    game_only(
+    lnch_only(
         "ignoreGameUpdates",
         "settings.field.ignore_game_updates.label",
-        Launch,
-        "settings.group.online",
+        G_ONL,
         Toggle,
     )
     .tooltip("settings.field.ignore_game_updates.tip")
     .keywords(&["update", "ignore", "pin", "version"]),
-    game(
+    lnch(
         "panel.windows-sandbox",
         "settings.field.windows_sandbox.label",
-        Launch,
-        "settings.group.sandbox",
+        G_SBX,
         Panel(PanelKind::WindowsSandbox),
     )
     .tooltip("settings.field.windows_sandbox.tip")
@@ -358,11 +358,10 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "persistent",
         "temporary",
     ]),
-    game(
+    lnch(
         "iroriSandbox.noNetwork",
         "settings.field.sandbox_no_network.label",
-        Launch,
-        "settings.group.sandbox",
+        G_SBX,
         Toggle,
     )
     .tooltip("settings.field.sandbox_no_network.tip")
@@ -377,11 +376,10 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "untrusted",
         "isolate",
     ]),
-    game(
+    lnch(
         "iroriSandbox.noHome",
         "settings.field.sandbox_no_home.label",
-        Launch,
-        "settings.group.sandbox",
+        G_SBX,
         Toggle,
     )
     .tooltip("settings.field.sandbox_no_home.tip")
@@ -397,11 +395,10 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "untrusted",
         "isolate",
     ]),
-    game(
+    lnch(
         "panel.store-sandbox",
         "settings.field.store_sandbox.label",
-        Launch,
-        "settings.group.sandbox",
+        G_SBX,
         Panel(PanelKind::StoreSandbox),
     )
     .tooltip("settings.field.store_sandbox.tip")
@@ -417,70 +414,63 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "default",
         "per-store",
     ]),
-    game(
+    lnch(
         "verboseLogs",
         "settings.field.verbose_logs.label",
-        Launch,
         "settings.group.logging",
         Toggle,
     )
     .tooltip("settings.field.verbose_logs.tip")
     .keywords(&["log", "verbose", "debug"]),
     // ---- Cloud saves ----
-    game(
+    cloud(
         "autoSyncSaves",
         "settings.field.auto_sync_saves.label",
-        CloudSaves,
         "settings.group.save_sync",
         Toggle,
     )
     .tooltip("settings.field.auto_sync_saves.tip")
     .keywords(&["cloud", "save", "sync"]),
-    game_only(
+    cloud_only(
         "savesPath",
         "settings.field.saves_path.label",
-        CloudSaves,
-        "settings.group.locations",
+        G_LOC,
         Text(TextKind::Directory),
     )
     .tooltip("settings.field.saves_path.tip")
     .tag(Verbatim("Epic"))
     .placeholder(Key("settings.field.saves_path.placeholder"))
     .keywords(&["save", "cloud", "path"]),
-    game_only(
+    cloud_only(
         "gogSaves",
         "settings.field.gog_saves.label",
-        CloudSaves,
-        "settings.group.locations",
+        G_LOC,
         Custom(CustomKind::GogSaves),
     )
     .tooltip("settings.field.gog_saves.tip")
     .tag(Verbatim("GOG"))
     .keywords(&["save", "cloud", "path", "gog"]),
-    game_only(
+    cloud_only(
         "panel.sync-saves",
         "settings.field.panel_sync_saves.label",
-        CloudSaves,
         "settings.group.sync_now",
         Panel(PanelKind::SaveSync),
     )
     .tooltip("settings.field.panel_sync_saves.tip")
     .keywords(&["cloud", "save", "sync", "upload", "download", "force"]),
-    game(
+    cloud(
         "iroriLudusaviAutoBackup",
         "settings.field.ludusavi_auto_backup.label",
-        CloudSaves,
-        "settings.group.ludusavi",
+        G_LUDU,
         Toggle,
     )
     .tag(Verbatim("Ludusavi"))
     .tooltip("settings.field.ludusavi_auto_backup.tip")
     .keywords(&["ludusavi", "backup", "save", "session", "exit"]),
-    game(
+    cloud(
         "iroriLudusaviInterval",
         "settings.field.ludusavi_interval.label",
-        CloudSaves,
-        "settings.group.ludusavi",
+        G_LUDU,
         Choice(LUDUSAVI_INTERVAL),
     )
     .tag(Verbatim("Ludusavi"))
@@ -488,11 +478,10 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     .keywords(&[
         "ludusavi", "backup", "save", "periodic", "interval", "minutes",
     ]),
-    game_only(
+    cloud_only(
         "panel.save-backups",
         "settings.field.panel_save_backups.label",
-        CloudSaves,
-        "settings.group.ludusavi",
+        G_LUDU,
         Panel(PanelKind::SaveBackups),
     )
     .tooltip("settings.field.panel_save_backups.tip")

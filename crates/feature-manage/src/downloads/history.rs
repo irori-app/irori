@@ -2,7 +2,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -11,14 +11,13 @@ use gpui_kit::{
 use irori_core::StatusKind;
 use irori_core::util::unix_now;
 use irori_services::{DownloadState, FileState};
-use irori_ui::components::{GameCover, SectionTitle, StoreBadge};
+use irori_ui::components::{GameCover, Pill, PillTone, SectionTitle};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{TEXT_CONTRAST, legible};
-use irori_ui::surface::{hairline_color, hover_wash};
+use irori_ui::theme::UiColors;
 use irori_ui::{Route, backend, models, navigate};
 
-use super::{DownloadsView, HistoryFilter, list_card, queue};
-use crate::common::backend_op;
+use super::{DownloadsView, HistoryFilter, game_row_body, list_card, list_row, queue};
+use crate::common::{backend_op, segmented_pill, segmented_track};
 use crate::format;
 
 /// History rows rendered per "Show more" step.
@@ -33,21 +32,17 @@ impl DownloadsView {
         }
         let library = models(cx).library.read(cx).snapshot.clone();
         let any_finished = files.iter().any(|f| !f.is_active());
+        let c = UiColors::of(cx);
         let rows = files.iter().rev().enumerate().map(|(ix, f)| {
-            let theme = cx.theme();
-            let border = hairline_color(cx);
             let key = f.key.clone();
             let game = library.get(&f.game).cloned();
             let name = f.name.clone().unwrap_or_else(|| f.file.name.clone());
             let (state, color) = match f.state {
-                FileState::Queued => (t("manage.downloads.files.queued"), theme.muted_foreground),
-                FileState::Running => (t("manage.downloads.files.running"), theme.muted_foreground),
-                FileState::Done => (t("manage.downloads.history.done"), theme.success),
-                FileState::Failed => (t("manage.downloads.history.failed"), theme.danger),
-                FileState::Canceled => (
-                    t("manage.downloads.history.canceled"),
-                    theme.muted_foreground,
-                ),
+                FileState::Queued => (t("manage.downloads.files.queued"), c.muted),
+                FileState::Running => (t("manage.downloads.files.running"), c.muted),
+                FileState::Done => (t("manage.downloads.history.done"), c.success),
+                FileState::Failed => (t("manage.downloads.history.failed"), c.danger),
+                FileState::Canceled => (t("manage.downloads.history.canceled"), c.muted),
             };
             let progress = (f.state == FileState::Running && f.file.size > 0)
                 .then(|| (f.downloaded as f32 / f.file.size as f32 * 100.0).clamp(0.0, 100.0));
@@ -73,7 +68,7 @@ impl DownloadsView {
                 .gap_3()
                 .px_4()
                 .py_3()
-                .when(ix > 0, |d| d.border_t_1().border_color(border))
+                .when(ix > 0, |d| d.border_t_1().border_color(c.hairline))
                 .child(match game {
                     Some(g) => GameCover::new(g).width(rems(3.5)).into_any_element(),
                     None => div().w(rems(3.5)).into_any_element(),
@@ -183,61 +178,21 @@ impl DownloadsView {
                 Entry::Web(item) => self.render_completed_web_row(item, ix, now, cx),
             })
             .collect();
-        let (rail_bg, pill_active_bg, pill_active_border, pill_active_fg, pill_muted, pill_hover) = {
-            let theme = cx.theme();
-            let active_fg = legible(
-                theme.primary,
-                &[theme.background, theme.secondary],
-                TEXT_CONTRAST,
-                cx,
-            );
-            (
-                theme.secondary.opacity(0.45),
-                theme.primary.opacity(0.18),
-                theme.primary.opacity(0.45),
-                active_fg,
-                theme.muted_foreground,
-                hover_wash(cx),
-            )
-        };
-        let rail_border = hairline_color(cx);
-        let filters = h_flex()
-            .id("history-filter")
-            .items_center()
-            .gap_0p5()
-            .p_0p5()
-            .rounded_full()
-            .bg(rail_bg)
-            .border_1()
-            .border_color(rail_border)
-            .children(HistoryFilter::ALL.iter().enumerate().map(|(ix, f)| {
-                let selected = *f == filter;
+        let primary = cx.theme().primary;
+        let filters = segmented_track(cx).id("history-filter").children(
+            HistoryFilter::ALL.iter().enumerate().map(|(ix, f)| {
                 let target = *f;
-                div()
-                    .id(ElementId::Name(format!("history-filter-{ix}").into()))
-                    .px_2p5()
-                    .py_0p5()
-                    .rounded_full()
-                    .text_xs()
-                    .font_medium()
-                    .cursor_pointer()
-                    .when(selected, |d| {
-                        d.bg(pill_active_bg)
-                            .border_1()
-                            .border_color(pill_active_border)
-                            .text_color(pill_active_fg)
-                    })
-                    .when(!selected, |d| {
-                        d.border_1()
-                            .border_color(gpui_kit::transparent_black())
-                            .text_color(pill_muted)
-                            .hover(move |s| s.bg(pill_hover))
-                    })
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.set_history_filter(target, cx)),
-                    )
-                    .child(f.label())
-            }));
+                segmented_pill(
+                    ElementId::Name(format!("history-filter-{ix}").into()),
+                    *f == filter,
+                    primary,
+                    cx,
+                )
+                .py_0p5()
+                .on_click(cx.listener(move |this, _, _, cx| this.set_history_filter(target, cx)))
+                .child(f.label())
+            }),
+        );
         v_flex()
             .gap_2()
             .child(super::section_header(
@@ -305,29 +260,19 @@ impl DownloadsView {
         let launching = status == Some(StatusKind::Launching);
         let playable =
             row.is_playable() && !status.is_some_and(|k| k.is_busy() && k != StatusKind::Launching);
-        let theme = cx.theme();
-        let border = hairline_color(cx);
+        let c = UiColors::of(cx);
         let id = row.item.id.clone();
         let key = format!("{}-{}", id.key(), row.item.finished_at.unwrap_or(0));
-        let (icon, color, pill_bg, state) = match row.item.state {
-            DownloadState::Done => (
-                IconName::CircleCheck,
-                theme.success,
-                theme.success.opacity(0.14),
-                t("manage.downloads.history.done"),
-            ),
-            DownloadState::Failed => (
-                IconName::CircleX,
-                theme.danger,
-                theme.danger.opacity(0.14),
-                t("manage.downloads.history.failed"),
-            ),
-            _ => (
-                IconName::Ban,
-                theme.muted_foreground,
-                theme.muted,
-                t("manage.downloads.history.canceled"),
-            ),
+        let status_pill = match row.item.state {
+            DownloadState::Done => {
+                Pill::tonal(t("manage.downloads.history.done"), PillTone::Success)
+                    .icon(IconName::CircleCheck)
+            }
+            DownloadState::Failed => {
+                Pill::tonal(t("manage.downloads.history.failed"), PillTone::Danger)
+                    .icon(IconName::CircleX)
+            }
+            _ => Pill::neutral(t("manage.downloads.history.canceled")).icon(IconName::Ban),
         };
         let when = row
             .item
@@ -349,83 +294,31 @@ impl DownloadsView {
         let retryable = row.is_retryable();
         let is_done = row.item.state == DownloadState::Done;
         let open_key = format!("history-open-{key}");
-        let open_sel = open_key.clone();
-        h_flex()
-            .id(ElementId::Name(format!("history-{key}").into()))
-            .gap_3()
-            .px_4()
-            .py_3()
-            .when(ix > 0, |d| d.border_t_1().border_color(border))
-            .hover(|s| s.bg(theme.muted.opacity(0.35)))
-            .child(
-                h_flex()
-                    .id(ElementId::Name(open_key.into()))
-                    .debug_selector(move || open_sel.clone())
-                    .flex_1()
-                    .min_w_0()
-                    .items_center()
-                    .gap_3()
-                    .cursor_pointer()
-                    .on_click(move |_, _, cx| navigate(Route::Game(open_id.clone()), cx))
-                    .child(GameCover::new(row.game.clone()).width(rems(3.5)))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_1()
-                            .child(
-                                h_flex()
-                                    .gap_2()
-                                    .items_center()
-                                    .min_w_0()
-                                    .child(
-                                        div()
-                                            .text_base()
-                                            .font_semibold()
-                                            .truncate()
-                                            .child(row.item.title.clone()),
-                                    )
-                                    .child(StoreBadge::new(id.runner).medium()),
-                            )
-                            .child(
-                                h_flex()
-                                    .gap_2()
-                                    .items_center()
-                                    .min_w_0()
-                                    .child(
-                                        h_flex()
-                                            .gap_1()
-                                            .items_center()
-                                            .flex_shrink_0()
-                                            .px_2()
-                                            .py_0p5()
-                                            .rounded_full()
-                                            .bg(pill_bg)
-                                            .text_xs()
-                                            .font_medium()
-                                            .text_color(color)
-                                            .child(Icon::new(icon).xsmall().text_color(color))
-                                            .child(state),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .text_color(theme.muted_foreground)
-                                            .truncate()
-                                            .child(meta),
-                                    ),
-                            )
-                            .when_some(row.item.error.clone(), |this, err| {
-                                this.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.danger)
-                                        .line_clamp(2)
-                                        .child(err),
-                                )
-                            }),
-                    ),
-            )
+        let subtitle = h_flex()
+            .gap_2()
+            .items_center()
+            .min_w_0()
+            .child(status_pill)
+            .child(div().text_sm().text_color(c.muted).truncate().child(meta))
+            .into_any_element();
+        let error_el = row.item.error.clone().map(|err| {
+            div()
+                .text_xs()
+                .text_color(c.danger)
+                .line_clamp(2)
+                .child(err)
+                .into_any_element()
+        });
+        list_row(ElementId::Name(format!("history-{key}").into()), ix, &c)
+            .child(game_row_body(
+                ElementId::Name(open_key.clone().into()),
+                Some(open_key),
+                open_id,
+                row.game.clone(),
+                row.item.title.clone(),
+                subtitle,
+                error_el,
+            ))
             .child(
                 h_flex()
                     .gap_1p5()

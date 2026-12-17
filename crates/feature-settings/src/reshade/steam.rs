@@ -10,20 +10,29 @@ use irori_steam::{LaunchOptionsState, SteamRunning, SteamStore};
 use irori_ui::i18n::{t, t_args};
 
 use super::ReshadePanel;
+use crate::graphics_mods::spawn_task;
 
 pub(super) struct SteamLine {
     pub(super) store: Arc<SteamStore>,
     pub(super) state: Option<LaunchOptionsState>,
-    /// The DLLs a ReShade that was removed had Steam load, to take out.
     pub(super) removed: Vec<String>,
-    /// Bring the line in step on the next read when Steam is closed.
     pub(super) follow: bool,
     pub(super) saving: bool,
 }
 
-/// The launch line ReShade's install wants: its DLLs loaded from the game
-/// folder while it is on and complete, nothing about them otherwise (or
-/// about those of a ReShade just removed). `None` when the line is right.
+impl SteamLine {
+    pub(super) fn new(store: Arc<SteamStore>) -> Self {
+        Self {
+            store,
+            state: None,
+            removed: Vec::new(),
+            follow: false,
+            saving: false,
+        }
+    }
+}
+
+/// The launch line ReShade's install wants, or `None` when Steam already matches.
 pub(super) fn wanted_line(
     current: Option<&str>,
     manifest: Option<&Manifest>,
@@ -39,22 +48,21 @@ pub(super) fn wanted_line(
         .copied()
         .chain(removed.iter().map(String::as_str))
         .collect();
-    let set: &[&str] = if on { &ours } else { &[] };
-    let next = irori_steam::with_dll_overrides(line, set, &unset);
+    let next = irori_steam::with_dll_overrides(line, if on { &ours } else { &[] }, &unset);
     (next != line.trim()).then(|| (!next.is_empty()).then_some(next))
 }
 
 impl ReshadePanel {
     pub(super) fn read_steam_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(steam) = &self.steam else { return };
-        let store = steam.store.clone();
-        let app = self.id.app_name.to_string();
-        let task = irori_ui::run(cx, async move { store.launch_options(&app).await });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            this.update_in(cx, |this, window, cx| {
+        let (store, app) = (steam.store.clone(), self.id.app_name.to_string());
+        spawn_task(
+            window,
+            cx,
+            async move { store.launch_options(&app).await },
+            |this, res, window, cx| {
                 let Some(steam) = &mut this.steam else { return };
-                match result {
+                match res {
                     Ok(state) => steam.state = Some(state),
                     Err(e) => tracing::info!("Steam's launch options: {e:#}"),
                 }
@@ -64,13 +72,10 @@ impl ReshadePanel {
                     this.write_steam_line(false, window, cx);
                 }
                 cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+            },
+        );
     }
 
-    /// The line to write into Steam, when it differs from Steam's.
     pub(super) fn steam_change(&self) -> Option<Option<String>> {
         let steam = self.steam.as_ref()?;
         let state = steam.state.as_ref()?;
@@ -92,25 +97,28 @@ impl ReshadePanel {
             return;
         }
         steam.saving = true;
-        let store = steam.store.clone();
-        let app = self.id.app_name.to_string();
-        let task = irori_ui::run(cx, async move {
-            if close_steam {
-                store.close_steam().await?;
-            }
-            store.set_launch_options(&app, line).await
-        });
-        let title = self.title(cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            this.update_in(cx, |this, window, cx| {
+        let (store, app, title) = (
+            steam.store.clone(),
+            self.id.app_name.to_string(),
+            self.title(cx),
+        );
+        spawn_task(
+            window,
+            cx,
+            async move {
+                if close_steam {
+                    store.close_steam().await?;
+                }
+                store.set_launch_options(&app, line).await
+            },
+            move |this, res, window, cx| {
                 if let Some(steam) = &mut this.steam {
                     steam.saving = false;
-                    if result.is_ok() {
+                    if res.is_ok() {
                         steam.removed.clear();
                     }
                 }
-                match result {
+                match res {
                     Ok(()) => window.push_notification(
                         Notification::success(t_args(
                             "settings.reshade.steam.updated",
@@ -126,10 +134,8 @@ impl ReshadePanel {
                     ),
                 }
                 this.read_steam_line(window, cx);
-            })
-            .ok();
-        })
-        .detach();
+            },
+        );
         cx.notify();
     }
 

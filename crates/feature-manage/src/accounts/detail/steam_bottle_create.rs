@@ -2,23 +2,24 @@
 //! chosen Wine/Sikarugir runtime and optional folder name so users can keep
 //! multiple managed Steam prefixes side by side.
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::IndexPath;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::select::SelectState;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Styled as _, WeakEntity, Window, div,
 };
 use irori_core::WineInstallation;
+use irori_ui::components::{
+    CapsuleBtn, ModalShellSpec, close_modal_button, modal_footer, open_modal_shell,
+};
 use irori_ui::i18n::t;
-use irori_ui::style::visible_size;
-use irori_ui::surface::hairline_color;
 
 use crate::common::{capsule_input, capsule_select, info_tip};
 use crate::launchers::WineChoice;
@@ -34,18 +35,43 @@ pub(super) fn open_create_steam_bottle_dialog(
     cx: &mut App,
 ) {
     let view = cx.new(|cx| CreateSteamBottleDialog::new(owner, online, window, cx));
-    let title = t("manage.steam_bottle.create_dialog.title");
-    let rem = window.rem_size();
-    let vis = visible_size(window);
-    let width = (rem * 32.).min((vis.width - rem * 4.).max(rem * 20.));
-    window.open_dialog(cx, move |d, _, _| {
-        d.title(title.clone()).w(width).child(view.clone())
-    });
+    let submit_view = view.clone();
+    open_modal_shell(
+        ModalShellSpec::new(t("manage.steam_bottle.create_dialog.title"), 32.0),
+        Rc::new(move |_, _| view.clone().into_any_element()),
+        Some(Rc::new(move |_, cx| {
+            let submit_view = submit_view.clone();
+            modal_footer(
+                None,
+                vec![
+                    close_modal_button(
+                        "steam-bottle-create-cancel",
+                        t("manage.steam_bottle.create_dialog.cancel"),
+                    ),
+                    CapsuleBtn {
+                        debug_id: Some("steam-bottle-create-submit".into()),
+                        icon: Some(IconName::Plus),
+                        disabled: !online,
+                        on_click: Some(Box::new(move |_, window, cx| {
+                            submit_view.update(cx, |this, cx| this.submit(window, cx));
+                        })),
+                        ..CapsuleBtn::primary(
+                            "steam-bottle-create-submit",
+                            t("manage.steam_bottle.create_dialog.submit"),
+                        )
+                    }
+                    .into_any_element(),
+                ],
+                cx,
+            )
+        })),
+        window,
+        cx,
+    );
 }
 
 struct CreateSteamBottleDialog {
     owner: WeakEntity<AccountsView>,
-    online: bool,
     runtimes: Vec<WineInstallation>,
     runtime_select: Entity<SelectState<Vec<WineChoice>>>,
     name_input: Entity<InputState>,
@@ -54,7 +80,7 @@ struct CreateSteamBottleDialog {
 impl CreateSteamBottleDialog {
     fn new(
         owner: WeakEntity<AccountsView>,
-        online: bool,
+        _online: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -107,7 +133,6 @@ impl CreateSteamBottleDialog {
 
         Self {
             owner,
-            online,
             runtimes: Vec::new(),
             runtime_select,
             name_input,
@@ -139,7 +164,6 @@ impl CreateSteamBottleDialog {
 impl Render for CreateSteamBottleDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
-        let hairline = hairline_color(cx);
         v_flex()
             .id("steam-bottle-create-dialog")
             .debug_selector(|| "steam-bottle-create-dialog".into())
@@ -203,33 +227,6 @@ impl Render for CreateSteamBottleDialog {
                         window,
                         cx,
                     )),
-            )
-            .child(
-                h_flex()
-                    .justify_end()
-                    .gap_2()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(hairline)
-                    .child(
-                        Button::new("steam-bottle-create-cancel")
-                            .small()
-                            .outline()
-                            .rounded_full()
-                            .label(t("manage.steam_bottle.create_dialog.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("steam-bottle-create-submit")
-                            .debug_selector(|| "steam-bottle-create-submit".into())
-                            .small()
-                            .primary()
-                            .rounded_full()
-                            .icon(IconName::Plus)
-                            .label(t("manage.steam_bottle.create_dialog.submit"))
-                            .disabled(!self.online)
-                            .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
-                    ),
             )
     }
 }

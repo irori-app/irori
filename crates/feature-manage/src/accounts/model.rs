@@ -3,14 +3,15 @@
 use std::collections::BTreeMap;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex};
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, Window, div,
+    AnyElement, App, Div, ElementId, IntoElement, ParentElement as _, SharedString, Styled as _,
+    Window, div,
 };
 use irori_core::{Runner, StoreAccount};
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
 use crate::common::{notify_error, notify_success};
@@ -194,22 +195,21 @@ pub(super) fn render_storefront_buttons(
 ) -> Option<AnyElement> {
     let (url, _) = website_url_and_blurb(runner)?;
     let open_id = ElementId::Name(format!("open-store-{}", runner.id()).into());
-    let selector = format!("store-open-{}", runner.id());
+    let selector: SharedString = format!("store-open-{}", runner.id()).into();
     let open_store = move |cx: &mut App| {
         if let Some(valid) = irori_ui::web_url(url) {
             cx.open_url(&valid);
         }
     };
     let el = match style {
-        StorefrontStyle::Full => Button::new(open_id)
-            .debug_selector(move || selector.clone())
-            .small()
-            .outline()
-            .rounded_full()
-            .icon(IconName::Store)
-            .label(t("manage.stores.open_store"))
-            .on_click(move |_, _, cx| open_store(cx))
-            .into_any_element(),
+        StorefrontStyle::Full => CapsuleBtn {
+            debug_id: Some(selector),
+            icon: Some(IconName::Store),
+            label: Some(t("manage.stores.open_store")),
+            on_click: Some(Box::new(move |_, _, cx| open_store(cx))),
+            ..CapsuleBtn::new(open_id, CapsuleBtnVariant::Outline)
+        }
+        .into_any_element(),
     };
     Some(el)
 }
@@ -224,33 +224,32 @@ pub(super) enum StatusTone {
 
 /// Low-glare status pill with a leading indicator dot, using theme tokens only.
 pub(super) fn status_pill(label: SharedString, tone: StatusTone, cx: &App) -> Div {
-    let theme = cx.theme();
-    let surfaces = [theme.background, theme.secondary];
+    let c = UiColors::of(cx);
     let (dot, fg, bg, border) = match tone {
         StatusTone::Connected => (
-            theme.success,
-            irori_ui::style::legible(theme.success, &surfaces, irori_ui::style::TEXT_CONTRAST, cx),
-            theme.success.opacity(0.16),
-            theme.success.opacity(0.45),
+            c.success,
+            c.success_fg,
+            c.success.opacity(0.16),
+            c.success.opacity(0.45),
         ),
         StatusTone::Local => (
-            theme.info,
-            irori_ui::style::legible(theme.info, &surfaces, irori_ui::style::TEXT_CONTRAST, cx),
-            theme.info.opacity(0.16),
-            theme.info.opacity(0.45),
+            c.info,
+            irori_ui::style::legible(
+                c.info,
+                &[c.bg, c.secondary],
+                irori_ui::style::TEXT_CONTRAST,
+                cx,
+            ),
+            c.info.opacity(0.16),
+            c.info.opacity(0.45),
         ),
         StatusTone::Warning => (
-            theme.warning,
-            irori_ui::style::legible(theme.warning, &surfaces, irori_ui::style::TEXT_CONTRAST, cx),
-            theme.warning.opacity(0.16),
-            theme.warning.opacity(0.45),
+            c.warning,
+            c.warn_fg,
+            c.warning.opacity(0.16),
+            c.warning.opacity(0.45),
         ),
-        StatusTone::Muted => (
-            theme.muted_foreground,
-            theme.muted_foreground,
-            theme.muted.opacity(0.55),
-            irori_ui::surface::hairline_color(cx),
-        ),
+        StatusTone::Muted => (c.muted, c.muted, c.muted_bg.opacity(0.55), c.hairline),
     };
     h_flex()
         .items_center()

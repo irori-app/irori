@@ -19,7 +19,8 @@ use irori_runtime::{DxTool, Target};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
-use irori_ui::surface::{hairline_color, hover_wash, icon_halo};
+use irori_ui::surface::icon_halo;
+use irori_ui::theme::UiColors;
 
 use super::GameSettingsView;
 use crate::widgets::{
@@ -27,8 +28,15 @@ use crate::widgets::{
     semantic_pill_tag,
 };
 
-/// Callback invoked when a prefix tool tile is clicked.
-type ToolAction = Box<dyn Fn(&mut GameSettingsView, &mut Window, &mut Context<GameSettingsView>)>;
+struct PrefixTileSpec {
+    id: &'static str,
+    debug_id: &'static str,
+    icon: IconName,
+    tone: Hsla,
+    label_key: &'static str,
+    help_key: &'static str,
+    tool: Option<Tool>,
+}
 
 /// Prefix tools offered for Windows games managed by Irori.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -331,59 +339,48 @@ impl GameSettingsView {
         let viewport_rem =
             f32::from(irori_ui::style::visible_size(window).width) / f32::from(window.rem_size());
         let two_cols = viewport_rem >= 64.0;
-        let border = hairline_color(cx);
-        let hover = hover_wash(cx);
-        let (tile_bg, fg, muted_fg, primary, magenta, green, cyan) = {
-            let theme = cx.theme();
-            (
-                theme.background.opacity(0.35),
-                theme.foreground,
-                theme.muted_foreground,
-                theme.primary,
-                theme.magenta,
-                theme.green,
-                theme.cyan,
-            )
+        let c = UiColors::of(cx);
+        let hover = irori_ui::surface::hover_wash(cx);
+        let tile_bg = c.bg.opacity(0.35);
+        let (magenta, green, cyan) = {
+            let th = cx.theme();
+            (th.magenta, th.green, th.cyan)
         };
         let enabled = self.uses_wine(cx);
         let is_proton = backend(cx).settings.game(&self.id).wine_version.is_proton();
         let reason = (!enabled).then(|| t("settings.tools.windows_only"));
 
-        let action_tile = |id: &'static str,
-                           debug_id: &'static str,
-                           icon: IconName,
-                           tone: Hsla,
-                           label: SharedString,
-                           tip: SharedString,
-                           loading: bool,
-                           disabled: bool,
-                           on_click: ToolAction,
-                           cx: &mut Context<Self>| {
+        let render_tile = |spec: PrefixTileSpec, cx: &mut Context<Self>| {
+            let loading = spec.tool.is_some_and(|t| self.running.contains(&t));
+            let disabled = !enabled || loading;
+            let tip = t(spec.help_key);
+            let tool = spec.tool;
             let icon_el = if loading {
                 Icon::new(IconName::LoaderCircle)
                     .small()
-                    .text_color(muted_fg)
+                    .text_color(c.muted)
                     .into_any_element()
             } else {
-                icon_halo(icon, tone, rems(1.9), cx).into_any_element()
+                icon_halo(spec.icon, spec.tone, rems(1.9), cx).into_any_element()
             };
             v_flex()
-                .id(ElementId::Name(id.into()))
-                .debug_selector(move || debug_id.to_string())
+                .id(ElementId::Name(spec.id.into()))
+                .debug_selector(move || spec.debug_id.to_string())
                 .flex_1()
                 .min_w_0()
                 .gap_2()
                 .p_3()
                 .rounded_lg()
                 .border_1()
-                .border_color(border)
+                .border_color(c.hairline)
                 .bg(tile_bg)
                 .when(!disabled, |el| {
                     el.cursor_pointer()
                         .keyboard_focusable(cx)
                         .hover(move |s| s.bg(hover))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            on_click(this, window, cx);
+                        .on_click(cx.listener(move |this, _, window, cx| match tool {
+                            Some(t) => this.run_tool(t, window, cx),
+                            None => this.open_prefix_folder(window, cx),
                         }))
                 })
                 .when(disabled, |el| el.opacity(0.5))
@@ -393,60 +390,75 @@ impl GameSettingsView {
                     div()
                         .text_xs()
                         .font_medium()
-                        .text_color(fg)
+                        .text_color(c.fg)
                         .truncate()
-                        .child(label),
+                        .child(t(spec.label_key)),
                 )
         };
 
-        let tile_winecfg = action_tile(
-            "prefix-tile-winecfg",
-            "tool-Winecfg",
-            IconName::SlidersHorizontal,
-            primary,
-            t("settings.tools.winecfg.label"),
-            t("settings.tools.winecfg.help"),
-            self.running.contains(&Tool::Winecfg),
-            !enabled || self.running.contains(&Tool::Winecfg),
-            Box::new(|this, window, cx| this.run_tool(Tool::Winecfg, window, cx)),
-            cx,
-        );
-        let tile_regedit = action_tile(
-            "prefix-tile-regedit",
-            "tool-Regedit",
-            IconName::FileBraces,
-            magenta,
-            t("settings.tools.regedit.label"),
-            t("settings.tools.regedit.help"),
-            self.running.contains(&Tool::Regedit),
-            !enabled || self.running.contains(&Tool::Regedit),
-            Box::new(|this, window, cx| this.run_tool(Tool::Regedit, window, cx)),
-            cx,
-        );
-        let tile_run_exe = action_tile(
-            "prefix-tile-run-exe",
-            "tool-RunExe",
-            IconName::Play,
-            green,
-            t("settings.tools.run_exe.label"),
-            t("settings.tools.run_exe.help"),
-            self.running.contains(&Tool::RunExe),
-            !enabled || self.running.contains(&Tool::RunExe),
-            Box::new(|this, window, cx| this.run_tool(Tool::RunExe, window, cx)),
-            cx,
-        );
-        let tile_folder = action_tile(
-            "prefix-tile-folder",
-            "tool-open-prefix",
-            IconName::FolderOpen,
-            cyan,
-            t("settings.tools.open_prefix.label"),
-            t("settings.tools.open_prefix.help"),
-            false,
-            !enabled,
-            Box::new(|this, window, cx| this.open_prefix_folder(window, cx)),
-            cx,
-        );
+        let [tile_winecfg, tile_regedit, tile_run_exe, tile_folder] = [
+            PrefixTileSpec {
+                id: "prefix-tile-winecfg",
+                debug_id: "tool-Winecfg",
+                icon: IconName::SlidersHorizontal,
+                tone: c.primary,
+                label_key: "settings.tools.winecfg.label",
+                help_key: "settings.tools.winecfg.help",
+                tool: Some(Tool::Winecfg),
+            },
+            PrefixTileSpec {
+                id: "prefix-tile-regedit",
+                debug_id: "tool-Regedit",
+                icon: IconName::FileBraces,
+                tone: magenta,
+                label_key: "settings.tools.regedit.label",
+                help_key: "settings.tools.regedit.help",
+                tool: Some(Tool::Regedit),
+            },
+            PrefixTileSpec {
+                id: "prefix-tile-run-exe",
+                debug_id: "tool-RunExe",
+                icon: IconName::Play,
+                tone: green,
+                label_key: "settings.tools.run_exe.label",
+                help_key: "settings.tools.run_exe.help",
+                tool: Some(Tool::RunExe),
+            },
+            PrefixTileSpec {
+                id: "prefix-tile-folder",
+                debug_id: "tool-open-prefix",
+                icon: IconName::FolderOpen,
+                tone: cyan,
+                label_key: "settings.tools.open_prefix.label",
+                help_key: "settings.tools.open_prefix.help",
+                tool: None,
+            },
+        ]
+        .map(|spec| render_tile(spec, cx));
+
+        let lifecycle_btn = |id: &'static str,
+                             icon,
+                             label_key,
+                             help_key,
+                             tool,
+                             outline: bool,
+                             cx: &mut Context<Self>| {
+            let busy = self.running.contains(&tool);
+            let btn = Button::new(id)
+                .debug_selector(move || id.to_string())
+                .flex_1()
+                .small()
+                .rounded(CAPSULE_RADIUS)
+                .icon(icon)
+                .label(t(label_key))
+                .tooltip(t(help_key))
+                .loading(busy)
+                .disabled(!enabled || busy)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.run_tool(tool, window, cx);
+                }));
+            if outline { btn.outline() } else { btn.ghost() }
+        };
 
         let lifecycle_footer = h_flex()
             .w_full()
@@ -454,39 +466,25 @@ impl GameSettingsView {
             .py_2p5()
             .gap_2()
             .border_t_1()
-            .border_color(border)
-            .child(
-                Button::new("tool-CreatePrefix")
-                    .debug_selector(|| "tool-CreatePrefix".into())
-                    .flex_1()
-                    .outline()
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::FolderPlus)
-                    .label(t("settings.tools.create_prefix.action"))
-                    .tooltip(t("settings.tools.create_prefix.help"))
-                    .loading(self.running.contains(&Tool::CreatePrefix))
-                    .disabled(!enabled || self.running.contains(&Tool::CreatePrefix))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.run_tool(Tool::CreatePrefix, window, cx);
-                    })),
-            )
-            .child(
-                Button::new("tool-KillPrefix")
-                    .debug_selector(|| "tool-KillPrefix".into())
-                    .flex_1()
-                    .ghost()
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::CircleStop)
-                    .label(t("settings.tools.kill_prefix.action"))
-                    .tooltip(t("settings.tools.kill_prefix.help"))
-                    .loading(self.running.contains(&Tool::KillPrefix))
-                    .disabled(!enabled || self.running.contains(&Tool::KillPrefix))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.run_tool(Tool::KillPrefix, window, cx);
-                    })),
-            );
+            .border_color(c.hairline)
+            .child(lifecycle_btn(
+                "tool-CreatePrefix",
+                IconName::FolderPlus,
+                "settings.tools.create_prefix.action",
+                "settings.tools.create_prefix.help",
+                Tool::CreatePrefix,
+                true,
+                cx,
+            ))
+            .child(lifecycle_btn(
+                "tool-KillPrefix",
+                IconName::CircleStop,
+                "settings.tools.kill_prefix.action",
+                "settings.tools.kill_prefix.help",
+                Tool::KillPrefix,
+                false,
+                cx,
+            ));
 
         let prefix_card = group_panel(cx)
             .when_some(reason.clone(), |card, note| {
@@ -495,7 +493,7 @@ impl GameSettingsView {
                         .px_4()
                         .py_2p5()
                         .border_b_1()
-                        .border_color(border)
+                        .border_color(c.hairline)
                         .child(muted(note, cx).text_xs()),
                 )
             })
@@ -531,8 +529,6 @@ impl GameSettingsView {
             ))
             .child(prefix_card);
 
-        // Manual DXVK / VKD3D-Proton / DXVK-NVAPI installation only applies to
-        // plain Wine builds; Proton bundles its own translation layers.
         let dx_block = (!is_proton).then(|| {
             let dx_card =
                 DxTool::ALL
@@ -546,44 +542,32 @@ impl GameSettingsView {
                         };
                         let busy = self.running.contains(&Tool::Dx(dx, true))
                             || self.running.contains(&Tool::Dx(dx, false));
+                        let dx_btn = |install: bool, cx: &mut Context<Self>| {
+                            let (prefix, key) = if install {
+                                ("dx-install-", "settings.common.install")
+                            } else {
+                                ("dx-remove-", "settings.common.remove")
+                            };
+                            let btn =
+                                Button::new(ElementId::Name(format!("{prefix}{}", dx.id()).into()))
+                                    .xsmall()
+                                    .rounded(CAPSULE_RADIUS)
+                                    .label(t(key))
+                                    .loading(self.running.contains(&Tool::Dx(dx, install)))
+                                    .disabled(!enabled || busy)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.run_tool(Tool::Dx(dx, install), window, cx)
+                                    }));
+                            if install { btn.outline() } else { btn.ghost() }
+                        };
                         let buttons = h_flex()
                             .gap_1p5()
-                            .child(
-                                Button::new(ElementId::Name(
-                                    format!("dx-install-{}", dx.id()).into(),
-                                ))
-                                .outline()
-                                .xsmall()
-                                .rounded(CAPSULE_RADIUS)
-                                .label(t("settings.common.install"))
-                                .loading(self.running.contains(&Tool::Dx(dx, true)))
-                                .disabled(!enabled || busy)
-                                .on_click(cx.listener(
-                                    move |this, _, window, cx| {
-                                        this.run_tool(Tool::Dx(dx, true), window, cx)
-                                    },
-                                )),
-                            )
-                            .child(
-                                Button::new(ElementId::Name(
-                                    format!("dx-remove-{}", dx.id()).into(),
-                                ))
-                                .ghost()
-                                .xsmall()
-                                .rounded(CAPSULE_RADIUS)
-                                .label(t("settings.common.remove"))
-                                .loading(self.running.contains(&Tool::Dx(dx, false)))
-                                .disabled(!enabled || busy)
-                                .on_click(cx.listener(
-                                    move |this, _, window, cx| {
-                                        this.run_tool(Tool::Dx(dx, false), window, cx)
-                                    },
-                                )),
-                            )
+                            .child(dx_btn(true, cx))
+                            .child(dx_btn(false, cx))
                             .into_any_element();
                         card.child(
                             div()
-                                .when(ix > 0, |d| d.border_t_1().border_color(border))
+                                .when(ix > 0, |d| d.border_t_1().border_color(c.hairline))
                                 .child(field_row(row, buttons, cx)),
                         )
                     });
@@ -612,39 +596,38 @@ impl GameSettingsView {
                 this.run_tool(Tool::Winetricks, window, cx);
             }));
 
-        let winetricks_header = h_flex()
+        let winetricks_block = v_flex()
             .w_full()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .pt(if two_cols { rems(0.25) } else { rems(1.25) })
-            .pb_2()
+            .min_w_0()
             .child(
-                div()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(muted_fg)
-                    .child(t("settings.tools.group.winetricks").to_uppercase()),
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .pt(if two_cols { rems(0.25) } else { rems(1.25) })
+                    .pb_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(c.muted)
+                            .child(t("settings.tools.group.winetricks").to_uppercase()),
+                    )
+                    .child(winetricks_gui_btn),
             )
-            .child(winetricks_gui_btn);
-
-        let winetricks_block =
-            v_flex()
-                .w_full()
-                .min_w_0()
-                .child(winetricks_header)
-                .child(if enabled {
-                    self.winetricks.clone().into_any_element()
-                } else {
-                    group_panel(cx)
-                        .child(
-                            div()
-                                .px_4()
-                                .py_3()
-                                .child(muted(t("settings.tools.windows_only"), cx)),
-                        )
-                        .into_any_element()
-                });
+            .child(if enabled {
+                self.winetricks.clone().into_any_element()
+            } else {
+                group_panel(cx)
+                    .child(
+                        div()
+                            .px_4()
+                            .py_3()
+                            .child(muted(t("settings.tools.windows_only"), cx)),
+                    )
+                    .into_any_element()
+            });
 
         if two_cols {
             h_flex()

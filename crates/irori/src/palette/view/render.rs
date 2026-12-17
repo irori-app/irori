@@ -9,57 +9,57 @@ impl Render for PaletteView {
         let weak = cx.entity().downgrade();
         let host = self.host;
         let on_query = {
-            let weak = weak.clone();
-            move |query: &str, _: &mut Window, cx: &mut App| {
-                let _ = weak.update(cx, |v, cx| v.set_query(query, cx));
+            let w = weak.clone();
+            move |q: &str, _: &mut Window, cx: &mut App| {
+                let _ = w.update(cx, |v, cx| v.set_query(q, cx));
             }
         };
         let on_select = {
-            let weak = weak.clone();
+            let w = weak.clone();
             move |ix: IndexPath, _: &mut Window, cx: &mut App| {
-                let Some(view) = weak.upgrade() else { return };
+                let Some(view) = w.upgrade() else { return };
                 let (row, preview) = {
                     let v = view.read(cx);
                     (v.row_at(ix).cloned(), v.preview.clone())
                 };
                 preview.update(cx, |p, cx| p.show(row, cx));
-                // Keep the bottom footer legend synced with the newly highlighted row.
                 view.update(cx, |_, cx| cx.notify());
             }
         };
         let on_confirm = {
-            let weak = weak.clone();
+            let w = weak.clone();
             move |ix: IndexPath, window: &mut Window, cx: &mut App| {
-                let Some(view) = weak.upgrade() else { return };
-                let row = view.read(cx).row_at(ix).cloned();
-                if let Some(row) = row {
+                let Some(view) = w.upgrade() else { return };
+                if let Some(row) = view.read(cx).row_at(ix).cloned() {
                     Self::confirm(&view, host, row, window, cx);
                 }
             }
         };
         let on_scope: rows::ScopeCallback = {
-            let weak = weak.clone();
-            Rc::new(move |scope, window, cx| {
-                let _ = weak.update(cx, |v, cx| v.apply_scope(scope, window, cx));
+            let w = weak.clone();
+            Rc::new(move |s, window, cx| {
+                let _ = w.update(cx, |v, cx| v.apply_scope(s, window, cx));
             })
         };
         let on_back: rows::UiCallback = {
-            let weak = weak.clone();
+            let w = weak.clone();
             Rc::new(move |window, cx| {
-                let _ = weak.update(cx, |v, cx| v.set_level(Level::Root, window, cx));
+                let _ = w.update(cx, |v, cx| v.set_level(Level::Root, window, cx));
             })
         };
-        let on_reset: rows::UiCallback = {
-            let weak = weak.clone();
-            Rc::new(move |window, cx| {
-                let _ = weak.update(cx, |v, cx| v.clear_search(window, cx));
-            })
-        };
+        let on_reset: rows::UiCallback = Rc::new(move |window, cx| {
+            let _ = weak.update(cx, |v, cx| v.clear_search(window, cx));
+        });
 
         let parsed = parse_input(&self.query);
         let active_scope = parsed.scope;
         let has_query = !parsed.text.is_empty();
-
+        let game_title = |id| {
+            irori_ui::backend(cx)
+                .game(id)
+                .map(|g| g.title.clone())
+                .unwrap_or_default()
+        };
         let placeholder = match &self.level {
             Level::Root => match active_scope {
                 ScopeFilter::Settings => t("shell.palette.placeholder.settings"),
@@ -67,21 +67,15 @@ impl Render for PaletteView {
                 ScopeFilter::Categories => t("shell.palette.placeholder.views"),
                 ScopeFilter::All | ScopeFilter::PlayIntent => t("shell.search.placeholder"),
             },
-            Level::Game(id) => {
-                let title = irori_ui::backend(cx)
-                    .game(id)
-                    .map(|g| g.title.clone())
-                    .unwrap_or_default();
-                t_args("shell.palette.actions_placeholder", &[("title", &title)])
-            }
+            Level::Game(id) => t_args(
+                "shell.palette.actions_placeholder",
+                &[("title", &game_title(id))],
+            ),
             Level::Random => t("shell.palette.random_placeholder"),
-            Level::Picked(_, id) => {
-                let title = irori_ui::backend(cx)
-                    .game(id)
-                    .map(|g| g.title.clone())
-                    .unwrap_or_default();
-                t_args("shell.palette.picked_placeholder", &[("title", &title)])
-            }
+            Level::Picked(_, id) => t_args(
+                "shell.palette.picked_placeholder",
+                &[("title", &game_title(id))],
+            ),
         };
 
         let launcher = self.host == Host::Window;
@@ -175,7 +169,7 @@ impl Render for PaletteView {
                         .map(|g| g.id())
                 {
                     cx.stop_propagation();
-                    this.enter_game(id, window, cx);
+                    this.set_level(Level::Game(id), window, cx);
                 }
             }))
             .capture_action(cx.listener(|this, _: &MoveLeft, window, cx| {

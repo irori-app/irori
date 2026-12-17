@@ -6,10 +6,7 @@
 //! screenshots remain configurable).
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Size, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -17,9 +14,10 @@ use gpui_kit::{
 };
 use irori_core::settings::OverlayChordAction;
 use irori_services::ShortcutState;
+use irori_ui::UiColors;
+use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
-use irori_ui::surface::hairline_color;
 
 use crate::widgets::{CAPSULE_RADIUS, disclosure_row, group_panel, info_tip_icon, muted};
 
@@ -27,18 +25,31 @@ use super::{ReplayPanel, inset_bg};
 
 impl ReplayPanel {
     fn keycap(label: impl Into<SharedString>, cx: &Context<Self>) -> AnyElement {
-        let theme = cx.theme();
+        let c = UiColors::of(cx);
         div()
             .px_2()
             .py(px(1.5))
             .rounded(CAPSULE_RADIUS)
             .bg(inset_bg(cx))
             .border_1()
-            .border_color(hairline_color(cx))
+            .border_color(c.hairline)
             .text_xs()
-            .font_family(theme.mono_font_family.clone())
-            .text_color(theme.foreground)
+            .font_family(cx.theme().mono_font_family.clone())
+            .text_color(c.fg)
             .child(label.into())
+            .into_any_element()
+    }
+
+    fn key_label(
+        key: impl Into<SharedString>,
+        label: SharedString,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        h_flex()
+            .items_center()
+            .gap_1()
+            .child(Self::keycap(key, cx))
+            .child(muted(label, cx).text_xs())
             .into_any_element()
     }
 
@@ -54,96 +65,76 @@ impl ReplayPanel {
         match &self.shortcut {
             ShortcutState::Portal { clip, screenshot } => {
                 let mut row = h_flex().flex_wrap().justify_end().gap_x_3().gap_y_1();
-                match clip {
-                    Some(k) if !k.is_empty() => {
-                        row = row.child(
-                            h_flex()
-                                .items_center()
-                                .gap_1()
-                                .child(Self::keycap(k.clone(), cx))
-                                .child(
-                                    muted(t("settings.replay.shortcut_clip_short"), cx).text_xs(),
-                                ),
-                        );
-                    }
+                row = match clip {
+                    Some(k) if !k.is_empty() => row.child(Self::key_label(
+                        k.clone(),
+                        t("settings.replay.shortcut_clip_short"),
+                        cx,
+                    )),
                     Some(_) => {
-                        row = row
-                            .child(muted(t("settings.replay.shortcut_clip_ready"), cx).text_xs());
+                        row.child(muted(t("settings.replay.shortcut_clip_ready"), cx).text_xs())
                     }
-                    None => {
-                        row = row.child(
-                            muted(t("settings.replay.shortcut_clip_unassigned"), cx).text_xs(),
-                        );
-                    }
-                }
+                    None => row
+                        .child(muted(t("settings.replay.shortcut_clip_unassigned"), cx).text_xs()),
+                };
                 match screenshot {
-                    Some(k) if !k.is_empty() => {
-                        row = row.child(
-                            h_flex()
-                                .items_center()
-                                .gap_1()
-                                .child(Self::keycap(k.clone(), cx))
-                                .child(
-                                    muted(t("settings.replay.shortcut_screenshot_short"), cx)
-                                        .text_xs(),
-                                ),
-                        );
-                    }
-                    Some(_) => {
-                        row = row.child(
-                            muted(t("settings.replay.shortcut_screenshot_ready"), cx).text_xs(),
-                        );
-                    }
-                    None => {}
+                    Some(k) if !k.is_empty() => row
+                        .child(Self::key_label(
+                            k.clone(),
+                            t("settings.replay.shortcut_screenshot_short"),
+                            cx,
+                        ))
+                        .into_any_element(),
+                    Some(_) => row
+                        .child(muted(t("settings.replay.shortcut_screenshot_ready"), cx).text_xs())
+                        .into_any_element(),
+                    None => row.into_any_element(),
                 }
-                row.into_any_element()
             }
             ShortcutState::Grabbed { clip, screenshot } => h_flex()
                 .flex_wrap()
                 .justify_end()
                 .gap_x_3()
                 .gap_y_1()
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_1()
-                        .child(Self::keycap(clip.clone(), cx))
-                        .child(muted(t("settings.replay.shortcut_clip_short"), cx).text_xs()),
-                )
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_1()
-                        .child(Self::keycap(screenshot.clone(), cx))
-                        .child(muted(t("settings.replay.shortcut_screenshot_short"), cx).text_xs()),
-                )
+                .child(Self::key_label(
+                    clip.clone(),
+                    t("settings.replay.shortcut_clip_short"),
+                    cx,
+                ))
+                .child(Self::key_label(
+                    screenshot.clone(),
+                    t("settings.replay.shortcut_screenshot_short"),
+                    cx,
+                ))
                 .into_any_element(),
             ShortcutState::Commands(binding) => {
                 let intro = match binding.compositor {
-                    Some(c) => t_args(
+                    Some(comp) => t_args(
                         "settings.replay.shortcut_commands_file",
-                        &[("desktop", c.name()), ("file", c.config_file())],
+                        &[("desktop", comp.name()), ("file", comp.config_file())],
                     ),
                     None => t("settings.replay.shortcut_commands_other"),
                 };
                 let lines = binding.lines.clone();
-                let theme = cx.theme();
-                let code = div()
-                    .w_full()
-                    .min_w_0()
-                    .p_2()
-                    .rounded(theme.radius)
-                    .bg(inset_bg(cx))
-                    .border_1()
-                    .border_color(hairline_color(cx))
-                    .text_xs()
-                    .font_family(theme.mono_font_family.clone())
-                    .children(
-                        binding
-                            .lines
-                            .lines()
-                            .map(|line| div().min_w_0().child(line.to_string())),
-                    );
+                let c = UiColors::of(cx);
+                let mut copy_btn = CapsuleBtn::outline(
+                    "replay-copy-binding",
+                    if self.copied {
+                        t("settings.common.copied")
+                    } else {
+                        t("settings.replay.copy_lines")
+                    },
+                );
+                copy_btn.size = Size::XSmall;
+                copy_btn.icon = Some(if self.copied {
+                    IconName::Check
+                } else {
+                    IconName::Copy
+                });
+                copy_btn.on_click = Some(Box::new(cx.listener(move |this, _, w, cx| {
+                    this.copy_binding(lines.clone(), w, cx);
+                })));
+
                 v_flex()
                     .w_full()
                     .gap_1p5()
@@ -155,47 +146,48 @@ impl ReplayPanel {
                             .justify_between()
                             .gap_2()
                             .child(muted(intro, cx).text_xs().flex_1().min_w_0())
-                            .child(
-                                Button::new("replay-copy-binding")
-                                    .outline()
-                                    .xsmall()
-                                    .rounded(CAPSULE_RADIUS)
-                                    .icon(if self.copied {
-                                        IconName::Check
-                                    } else {
-                                        IconName::Copy
-                                    })
-                                    .label(if self.copied {
-                                        t("settings.common.copied")
-                                    } else {
-                                        t("settings.replay.copy_lines")
-                                    })
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.copy_binding(lines.clone(), window, cx);
-                                    })),
+                            .child(copy_btn),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .min_w_0()
+                            .p_2()
+                            .rounded(cx.theme().radius)
+                            .bg(inset_bg(cx))
+                            .border_1()
+                            .border_color(c.hairline)
+                            .text_xs()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .children(
+                                binding
+                                    .lines
+                                    .lines()
+                                    .map(|line| div().min_w_0().child(line.to_string())),
                             ),
                     )
-                    .child(code)
                     .into_any_element()
             }
             ShortcutState::Unavailable => muted(t("settings.replay.shortcut_unavailable"), cx)
                 .text_xs()
                 .into_any_element(),
-            ShortcutState::Off => Button::new("replay-shortcut")
-                .outline()
-                .xsmall()
-                .rounded(CAPSULE_RADIUS)
-                .icon(IconName::Keyboard)
-                .label(t("settings.replay.set_up_shortcuts"))
-                .loading(self.asking)
-                .disabled(self.asking)
-                .on_click(cx.listener(|this, _, _, cx| this.ask_for_shortcut(cx)))
-                .into_any_element(),
+            ShortcutState::Off => {
+                let mut btn =
+                    CapsuleBtn::outline("replay-shortcut", t("settings.replay.set_up_shortcuts"));
+                btn.size = Size::XSmall;
+                btn.icon = Some(IconName::Keyboard);
+                btn.loading = self.asking;
+                btn.disabled = self.asking;
+                btn.on_click = Some(Box::new(
+                    cx.listener(|this, _, _, cx| this.ask_for_shortcut(cx)),
+                ));
+                btn.into_any_element()
+            }
         }
     }
 
     fn render_shortcuts_rows(&self, cx: &mut Context<Self>) -> AnyElement {
-        let border = hairline_color(cx);
+        let c = UiColors::of(cx);
         let chord_el: AnyElement = match self.active_clip_chord(cx) {
             Some((guide, btn)) => h_flex()
                 .items_center()
@@ -210,14 +202,15 @@ impl ReplayPanel {
         };
 
         let is_commands = matches!(self.shortcut, ShortcutState::Commands(_));
+        let kb_label = t("settings.controller_map.overview.col_keyboard");
         let keyboard_row: AnyElement = if is_commands {
             v_flex()
                 .w_full()
                 .pt_2()
                 .border_t_1()
-                .border_color(border)
+                .border_color(c.hairline)
                 .gap_1p5()
-                .child(muted(t("settings.controller_map.overview.col_keyboard"), cx).text_xs())
+                .child(muted(kb_label, cx).text_xs())
                 .child(self.render_keyboard_slot(cx))
                 .into_any_element()
         } else {
@@ -225,15 +218,11 @@ impl ReplayPanel {
                 .w_full()
                 .pt_2()
                 .border_t_1()
-                .border_color(border)
+                .border_color(c.hairline)
                 .items_center()
                 .justify_between()
                 .gap_3()
-                .child(
-                    muted(t("settings.controller_map.overview.col_keyboard"), cx)
-                        .text_xs()
-                        .flex_shrink_0(),
-                )
+                .child(muted(kb_label, cx).text_xs().flex_shrink_0())
                 .child(
                     div()
                         .flex_1()
@@ -266,7 +255,7 @@ impl ReplayPanel {
                     .w_full()
                     .pt_2()
                     .border_t_1()
-                    .border_color(border)
+                    .border_color(c.hairline)
                     .items_center()
                     .justify_between()
                     .gap_2()
@@ -337,7 +326,7 @@ impl ReplayPanel {
                         .pb_4()
                         .pt_3()
                         .border_t_1()
-                        .border_color(hairline_color(cx))
+                        .border_color(UiColors::of(cx).hairline)
                         .child(self.render_shortcuts_rows(cx)),
                 )
             })

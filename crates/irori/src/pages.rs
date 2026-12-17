@@ -74,14 +74,25 @@ fn settings_busy(settings: &Entity<irori_settings::SettingsView>, cx: &App) -> b
     settings.read(cx).has_active_work(cx) || irori_manage::has_active_engine_ops(cx)
 }
 
+fn clear_media_caches(window: &mut Window, cx: &mut App) {
+    irori_ui::rich_text::clear_caches();
+    irori_ui::rich_text::clear_image_caches_in(window, cx);
+    irori_ui::surface::clear_backdrop_cache_in(window, cx);
+}
+
+fn clear_steam_and_anticheat() {
+    if let Some(steam) = crate::stores::STEAM.get() {
+        steam.clear_details_cache();
+    }
+    irori_extras::anticheat::clear_cache();
+}
+
 fn clear_store_auxiliary_caches(window: &mut Window, cx: &mut App) {
     irori_manage::clear_deals_cache(cx);
     if let Some(recomp) = crate::stores::RECOMP.get() {
         recomp.clear_catalog_cache();
     }
-    irori_ui::rich_text::clear_caches();
-    irori_ui::rich_text::clear_image_caches_in(window, cx);
-    irori_ui::surface::clear_backdrop_cache_in(window, cx);
+    clear_media_caches(window, cx);
     irori_ui::components::clear_wordmark_cache(cx);
     irori_ui::components::clear_system_logo_cache(cx);
     irori_ui::backend(cx).clear_volatile_caches();
@@ -217,9 +228,7 @@ impl Pages {
         if let Some(recomp) = crate::stores::RECOMP.get() {
             recomp.clear_catalog_cache();
         }
-        irori_ui::rich_text::clear_caches();
-        irori_ui::rich_text::clear_image_caches_in(window, cx);
-        irori_ui::surface::clear_backdrop_cache_in(window, cx);
+        clear_media_caches(window, cx);
         irori_settings::clear_winetricks_cache();
         irori_ui::backend(cx).clear_volatile_caches();
         cx.defer(move |cx| crate::tray_hide::sweep_executors(cx, reason));
@@ -257,14 +266,9 @@ impl Pages {
         }
         if matches!(prev, Route::Game(_)) {
             self.game_subscription = None;
-            irori_ui::rich_text::clear_caches();
-            irori_ui::rich_text::clear_image_caches_in(window, cx);
-            irori_ui::surface::clear_backdrop_cache_in(window, cx);
+            clear_media_caches(window, cx);
             if matches!(next, Route::Library | Route::BigPicture) {
-                if let Some(steam) = crate::stores::STEAM.get() {
-                    steam.clear_details_cache();
-                }
-                irori_extras::anticheat::clear_cache();
+                clear_steam_and_anticheat();
             }
         }
         if matches!(prev, Route::BigPicture) {
@@ -273,13 +277,8 @@ impl Pages {
             {
                 bp.update(cx, |v, cx| v.clear_image_cache(window, cx));
             }
-            irori_ui::rich_text::clear_caches();
-            irori_ui::rich_text::clear_image_caches_in(window, cx);
-            irori_ui::surface::clear_backdrop_cache_in(window, cx);
-            if let Some(steam) = crate::stores::STEAM.get() {
-                steam.clear_details_cache();
-            }
-            irori_extras::anticheat::clear_cache();
+            clear_media_caches(window, cx);
+            clear_steam_and_anticheat();
         }
     }
 

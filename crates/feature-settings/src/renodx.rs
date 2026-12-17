@@ -1,51 +1,32 @@
-//! RenoDX HDR mods for one game, in the game's Tools section below ReShade:
-//! pick a mod from RenoDX's official list (the game's own preselected when
-//! the list names it) or choose a mod file, install it (asking first when
-//! the game has anticheat; ReShade's build with add-on support comes with
-//! it), turn it on or off, update it when RenoDX rebuilt it, and remove it.
+//! RenoDX HDR mods for one game: pick from RenoDX's list or choose a file,
+//! install, toggle, update, and remove.
 
 mod render;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::{
-    AppContext as _, Context, Entity, EventEmitter, PathPromptOptions, SharedString, Subscription,
-    Window,
+    AppContext as _, Context, Entity, EventEmitter, SharedString, Subscription, Window,
 };
 use irori_core::GameId;
-use irori_core::process::CancellationToken;
-use irori_reshade::{GraphicsMod, Step};
-use irori_services::{RenodxChoice, RenodxStatus, supports_reshade};
+use irori_reshade::GraphicsMod;
+use irori_services::{RenodxChoice, RenodxStatus};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 
 use crate::form::ChoiceItem;
 use crate::graphics_mods::{
-    self, GraphicsModsChanged, Report, progress_channel, removed_notification,
+    self, GraphicsModsChanged, ModBusy, ModLoad, ModState, confirm_panel_action, confirm_spec,
+    game_supports_reshade, game_title, notify_install_result, notify_remove_result,
+    pick_single_file, spawn_progress_drain, spawn_task,
 };
-
-enum Load {
-    Idle,
-    Loading,
-    Ready(Box<RenodxStatus>),
-    Failed(SharedString),
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Busy {
-    Installing,
-    Toggling,
-    Removing,
-}
 
 fn error_text(e: &anyhow::Error) -> SharedString {
     graphics_mods::error_text(e, GraphicsMod::Renodx)
 }
 
-/// The mod preselected in the list: the one picked before when it is still
-/// offered, else the best one the list names for the game.
 pub(crate) fn preselect(status: &RenodxStatus, picked: Option<&str>) -> Option<String> {
     let catalog = status.catalog.as_ref()?;
     picked
@@ -54,8 +35,6 @@ pub(crate) fn preselect(status: &RenodxStatus, picked: Option<&str>) -> Option<S
         .or_else(|| status.suggested.first().cloned())
 }
 
-/// The help under the not-installed row: what RenoDX is, what installing
-/// changes about ReShade, and how the list matched the game.
 #[cfg(test)]
 pub(crate) fn not_installed_help(status: &RenodxStatus) -> String {
     let mut lines = vec![t("settings.renodx.help").to_string()];
@@ -77,27 +56,18 @@ pub(crate) fn not_installed_help(status: &RenodxStatus) -> String {
     lines.join("\n")
 }
 
-/// The RenoDX rows of one game.
 pub(crate) struct RenodxPanel {
     id: GameId,
-    load: Load,
-    busy: Option<Busy>,
-    step: Option<Step>,
-    percent: Option<f32>,
-    cancel: Option<CancellationToken>,
+    state: ModState<RenodxStatus>,
     select: Entity<SelectState<Vec<ChoiceItem>>>,
-    /// The mod picked in the list.
     picked: Option<String>,
-    /// Cached ReShade overlay shortcut label (`ReShade.ini` `[INPUT] KeyOverlay`).
     overlay_key: SharedString,
-    /// Whether the manual mod picker drawer is expanded under a 1-click hero card.
     show_picker: bool,
     #[cfg(test)]
     force_applies: bool,
     _subscriptions: Vec<Subscription>,
 }
 
-/// Emitted when the user clicks `Turn on` inside RenoDX's "ReShade is off" bar.
 pub(crate) struct EnableReshadeRequested;
 
 impl EventEmitter<GraphicsModsChanged> for RenodxPanel {}
@@ -108,29 +78,25 @@ impl RenodxPanel {
         let select = cx.new(|cx| {
             SelectState::new(Vec::<ChoiceItem>::new(), None, window, cx).searchable(true)
         });
-        let subscription = cx.subscribe_in(
+        let sub = cx.subscribe_in(
             &select,
             window,
-            |this, _, event: &SelectEvent<Vec<ChoiceItem>>, _, cx| {
-                let SelectEvent::Confirm(key) = event;
+            |this, _, ev: &SelectEvent<Vec<ChoiceItem>>, _, cx| {
+                let SelectEvent::Confirm(key) = ev;
                 this.picked = key.as_ref().map(|k| k.to_string());
                 cx.notify();
             },
         );
         Self {
             id,
-            load: Load::Idle,
-            busy: None,
-            step: None,
-            percent: None,
-            cancel: None,
+            state: ModState::default(),
             select,
             picked: None,
             overlay_key: irori_reshade::ReshadeKey::HOME.display_label().into(),
             show_picker: false,
             #[cfg(test)]
             force_applies: false,
-            _subscriptions: vec![subscription],
+            _subscriptions: vec![sub],
         }
     }
 
@@ -143,7 +109,7 @@ impl RenodxPanel {
     ) {
         self.force_applies = true;
         self.fill_list(&status, window, cx);
-        self.load = Load::Ready(Box::new(status));
+        self.state.load = ModLoad::Ready(Box::new(status));
         cx.notify();
     }
 
@@ -152,66 +118,56 @@ impl RenodxPanel {
         if self.force_applies {
             return true;
         }
-        backend(cx)
-            .game(&self.id)
-            .is_some_and(|g| supports_reshade(&g))
+        game_supports_reshade(&self.id, cx)
     }
 
     fn title(&self, cx: &Context<Self>) -> String {
-        backend(cx)
-            .game(&self.id)
-            .map(|g| g.title.clone())
-            .unwrap_or_else(|| self.id.app_name.to_string())
+        game_title(&self.id, cx)
     }
 
-    /// Read the install state the first time the panel is shown.
     pub(crate) fn activate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.load, Load::Idle) && self.applies(cx) {
+        if matches!(self.state.load, ModLoad::Idle) && self.applies(cx) {
             self.reload(window, cx);
         }
     }
 
-    /// Read the install state again when it was read before: ReShade
-    /// changed.
     pub(crate) fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(self.load, Load::Idle) && self.busy.is_none() {
+        if !matches!(self.state.load, ModLoad::Idle) && self.state.busy.is_none() {
             self.reload(window, cx);
         }
     }
 
     fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.load = Load::Loading;
-        let b = backend(cx);
-        let id = self.id.clone();
-        let task = irori_ui::run(cx, async move {
-            let status = b.renodx_status(&id).await?;
-            let overlay_key: SharedString = status
-                .reshade
-                .as_ref()
-                .or(status.manifest.as_ref())
-                .and_then(|m| irori_reshade::reshade_ini::read_config(&m.dir).ok())
-                .and_then(|cfg| cfg.overlay_key)
-                .unwrap_or(irori_reshade::ReshadeKey::HOME)
-                .display_label()
-                .into();
-            Ok((status, overlay_key))
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            this.update_in(cx, |this, window, cx| {
-                match result {
-                    Ok((status, overlay_key)) => {
-                        this.overlay_key = overlay_key;
-                        this.fill_list(&status, window, cx);
-                        this.load = Load::Ready(Box::new(status));
+        self.state.load = ModLoad::Loading;
+        let (b, id) = (backend(cx), self.id.clone());
+        spawn_task(
+            window,
+            cx,
+            async move {
+                let status = b.renodx_status(&id).await?;
+                let key: SharedString = status
+                    .reshade
+                    .as_ref()
+                    .or(status.manifest.as_ref())
+                    .and_then(|m| irori_reshade::reshade_ini::read_config(&m.dir).ok())
+                    .and_then(|cfg| cfg.overlay_key)
+                    .unwrap_or(irori_reshade::ReshadeKey::HOME)
+                    .display_label()
+                    .into();
+                Ok((status, key))
+            },
+            |this, res, w, cx| {
+                match res {
+                    Ok((status, key)) => {
+                        this.overlay_key = key;
+                        this.fill_list(&status, w, cx);
+                        this.state.load = ModLoad::Ready(Box::new(status));
                     }
-                    Err(e) => this.load = Load::Failed(error_text(&e)),
+                    Err(e) => this.state.load = ModLoad::Failed(error_text(&e)),
                 }
                 cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+            },
+        );
         cx.notify();
     }
 
@@ -232,47 +188,30 @@ impl RenodxPanel {
         self.picked = picked;
     }
 
-    fn status(&self) -> Option<&RenodxStatus> {
-        match &self.load {
-            Load::Ready(s) => Some(s),
-            _ => None,
-        }
-    }
-
-    /// Install, after asking when the game has anticheat.
     fn ask_install(&mut self, choice: RenodxChoice, window: &mut Window, cx: &mut Context<Self>) {
         let anticheat = self
+            .state
             .status()
             .map(|s| s.anticheat.join(", "))
             .unwrap_or_default();
-        let installed = self.status().is_some_and(|s| s.manifest.is_some());
-        if anticheat.is_empty() || installed {
+        if anticheat.is_empty() || self.state.status().is_some_and(|s| s.manifest.is_some()) {
             self.install(choice, window, cx);
             return;
         }
         let title = self.title(cx);
-        let this = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let this = this.clone();
-            let choice = choice.clone();
-            alert
-                .title(t_args(
-                    "settings.renodx.anticheat.title",
-                    &[("title", &title)],
-                ))
-                .description(t_args(
-                    "settings.renodx.anticheat.description",
-                    &[("title", &title), ("anticheat", &anticheat)],
-                ))
-                .show_cancel(true)
-                .cancel_text(t("settings.common.cancel"))
-                .ok_text(t("settings.renodx.anticheat.confirm"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    this.update(cx, |this, cx| this.install(choice.clone(), window, cx))
-                        .ok();
-                    true
-                })
+        let spec = confirm_spec(
+            "renodx-anticheat",
+            IconName::TriangleAlert,
+            t_args("settings.renodx.anticheat.title", &[("title", &title)]),
+            t_args(
+                "settings.renodx.anticheat.description",
+                &[("title", &title), ("anticheat", &anticheat)],
+            ),
+            t("settings.renodx.anticheat.confirm"),
+            true,
+        );
+        confirm_panel_action(spec, window, cx, move |this, w, cx| {
+            this.install(choice.clone(), w, cx)
         });
     }
 
@@ -283,170 +222,109 @@ impl RenodxPanel {
     }
 
     fn choose_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(t("settings.renodx.choose_prompt")),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = rx.await
-                && let Some(file) = paths.into_iter().next()
-            {
-                this.update_in(cx, |this, window, cx| {
-                    this.ask_install(RenodxChoice::File(file), window, cx)
-                })
-                .ok();
-            }
-        })
-        .detach();
+        pick_single_file(
+            t("settings.renodx.choose_prompt"),
+            window,
+            cx,
+            |this, file, w, cx| {
+                this.ask_install(RenodxChoice::File(file), w, cx);
+            },
+        );
     }
 
     fn install(&mut self, choice: RenodxChoice, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy.is_some() {
+        if self.state.busy.is_some() {
             return;
         }
-        self.busy = Some(Busy::Installing);
-        self.step = None;
-        self.percent = None;
-        let cancel = CancellationToken::new();
-        self.cancel = Some(cancel.clone());
-        let (step, progress, mut rx) = progress_channel();
-        let b = backend(cx);
-        let id = self.id.clone();
-        let task = irori_ui::run(cx, async move {
-            b.install_renodx(&id, choice, step, progress, cancel).await
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            while let Some(report) = rx.recv().await {
-                let alive = this.update(cx, |this, cx| {
-                    match report {
-                        Report::Step(s) => {
-                            this.step = Some(s);
-                            this.percent = None;
-                        }
-                        Report::Percent(p) => this.percent = p,
-                    }
-                    cx.notify();
-                });
-                if alive.is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
-        let title = self.title(cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            this.update_in(cx, |this, window, cx| {
-                this.busy = None;
-                this.cancel = None;
-                this.step = None;
-                match result {
-                    Ok(_) => window.push_notification(
-                        Notification::success(t_args(
-                            "settings.renodx.installed_notice",
-                            &[("title", &title)],
-                        )),
-                        cx,
-                    ),
-                    Err(e) if irori_runtime::is_cancelled(&e) => window
-                        .push_notification(Notification::info(t("settings.renodx.cancelled")), cx),
-                    Err(e) => window.push_notification(
-                        Notification::error(error_text(&e))
-                            .title(t("settings.renodx.install_failed")),
-                        cx,
-                    ),
-                }
-                this.reload(window, cx);
+        let (step, progress, rx, cancel) = self.state.begin_install();
+        let (b, id, title) = (backend(cx), self.id.clone(), self.title(cx));
+        spawn_progress_drain(rx, window, cx, |this, r| this.state.apply_report(r));
+        spawn_task(
+            window,
+            cx,
+            async move { b.install_renodx(&id, choice, step, progress, cancel).await },
+            move |this, res, w, cx| {
+                this.state.finish();
+                notify_install_result(
+                    res,
+                    t_args("settings.renodx.installed_notice", &[("title", &title)]),
+                    t("settings.renodx.cancelled"),
+                    t("settings.renodx.install_failed"),
+                    GraphicsMod::Renodx,
+                    w,
+                    cx,
+                );
+                this.reload(w, cx);
                 cx.emit(GraphicsModsChanged);
-            })
-            .ok();
-        })
-        .detach();
+            },
+        );
         cx.notify();
     }
 
     fn set_enabled(&mut self, enabled: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy.is_some() {
+        if self.state.busy.is_some() {
             return;
         }
-        self.busy = Some(Busy::Toggling);
-        let b = backend(cx);
-        let id = self.id.clone();
-        let task = irori_ui::run(cx, async move {
-            b.set_graphics_mod_enabled(&id, GraphicsMod::Renodx, enabled)
-                .await
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            this.update_in(cx, |this, window, cx| {
-                this.busy = None;
-                if let Err(e) = result {
-                    window.push_notification(
+        self.state.busy = Some(ModBusy::Toggling);
+        let (b, id) = (backend(cx), self.id.clone());
+        spawn_task(
+            window,
+            cx,
+            async move {
+                b.set_graphics_mod_enabled(&id, GraphicsMod::Renodx, enabled)
+                    .await
+            },
+            |this, res, w, cx| {
+                this.state.busy = None;
+                if let Err(e) = res {
+                    w.push_notification(
                         Notification::error(error_text(&e)).title(t("settings.renodx.failed")),
                         cx,
                     );
                 }
-                this.reload(window, cx);
-            })
-            .ok();
-        })
-        .detach();
+                this.reload(w, cx);
+            },
+        );
         cx.notify();
     }
 
     fn confirm_remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let title = self.title(cx);
-        let this = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let this = this.clone();
-            alert
-                .title(t_args("settings.renodx.remove.title", &[("title", &title)]))
-                .description(t("settings.renodx.remove.description"))
-                .show_cancel(true)
-                .cancel_text(t("settings.common.cancel"))
-                .ok_text(t("settings.renodx.remove.confirm"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    this.update(cx, |this, cx| this.remove(window, cx)).ok();
-                    true
-                })
-        });
+        let spec = confirm_spec(
+            "renodx-remove",
+            IconName::Trash,
+            t_args("settings.renodx.remove.title", &[("title", &title)]),
+            t("settings.renodx.remove.description"),
+            t("settings.renodx.remove.confirm"),
+            true,
+        );
+        confirm_panel_action(spec, window, cx, Self::remove);
     }
 
     fn remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy.is_some() {
+        if self.state.busy.is_some() {
             return;
         }
-        self.busy = Some(Busy::Removing);
-        let b = backend(cx);
-        let id = self.id.clone();
-        let title = self.title(cx);
-        let task = irori_ui::run(cx, async move {
-            b.remove_graphics_mod(&id, GraphicsMod::Renodx).await
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            this.update_in(cx, |this, window, cx| {
-                this.busy = None;
-                match result {
-                    Ok(report) => {
-                        let removed =
-                            t_args("settings.renodx.removed_notice", &[("title", &title)]);
-                        window.push_notification(removed_notification(removed, &report), cx);
-                    }
-                    Err(e) => window.push_notification(
-                        Notification::error(error_text(&e)).title(t("settings.renodx.failed")),
-                        cx,
-                    ),
-                }
-                this.reload(window, cx);
+        self.state.busy = Some(ModBusy::Removing);
+        let (b, id, title) = (backend(cx), self.id.clone(), self.title(cx));
+        spawn_task(
+            window,
+            cx,
+            async move { b.remove_graphics_mod(&id, GraphicsMod::Renodx).await },
+            move |this, res, w, cx| {
+                this.state.busy = None;
+                notify_remove_result(
+                    res,
+                    t_args("settings.renodx.removed_notice", &[("title", &title)]),
+                    t("settings.renodx.failed"),
+                    GraphicsMod::Renodx,
+                    w,
+                    cx,
+                );
+                this.reload(w, cx);
                 cx.emit(GraphicsModsChanged);
-            })
-            .ok();
-        })
-        .detach();
+            },
+        );
         cx.notify();
     }
 }

@@ -12,92 +12,69 @@ use gpui_kit::{
     StyledImage as _, Window, div, rems,
 };
 use irori_core::settings::CoverShape;
-use irori_core::{ClientAction, GameId, GameInfo, InstallPlatform, Runner};
-use irori_services::LaunchParams;
+use irori_core::{GameId, GameInfo};
 use irori_ui::art::LruImageCache;
-use irori_ui::backend;
 use irori_ui::components::{ArtImage, GameCover, art_image};
-use irori_ui::i18n::{t, t_args};
+use irori_ui::i18n::t;
+use irori_ui::theme::UiColors;
 
-use super::helpers::{group, submenu};
-use super::recent::ManageFlags;
-use super::{PLAY_VARIANTS, launch};
+use super::helpers::{self, IdItems, MenuFlags, submenu};
+use super::id_item;
 use crate::ops;
-
-fn can_prepare_prefix(game: &GameInfo, flags: ManageFlags) -> bool {
-    game.is_installed
-        && !flags.viewer
-        && game.browser_url.is_none()
-        && flags.idle
-        && game.runner().manages_installs()
-        && game.runner() != Runner::Emulation
-        && game
-            .installed_platform()
-            .is_none_or(|p| p == InstallPlatform::Windows)
-}
+use crate::page::ui::{trunc_sm, trunc_xs};
 
 pub(super) fn build_manage_submenu(
     mut sub: PopupMenu,
-    id: &GameId,
+    id: &Arc<GameId>,
     game: &Arc<GameInfo>,
-    flags: ManageFlags,
+    flags: MenuFlags,
     window: &mut Window,
     cx: &mut App,
 ) -> PopupMenu {
-    let item = |key: &str, icon: IconName| PopupMenuItem::new(t(key)).icon(icon);
-
     // Group 1: Diagnostics/Logs, Folders, Verify, Check & prepare prefix.
-    let mut has_files_group = false;
+    let has_files_group = game.is_installed;
     if game.is_installed {
-        has_files_group = true;
-        if id.runner.manages_installs() {
-            let i = id.clone();
-            sub = sub.item(
-                item("game.menu.diagnostics", IconName::Stethoscope)
-                    .on_click(move |_, window, cx| crate::open_diagnostics(i.clone(), window, cx)),
-            );
-        }
-        let i = id.clone();
-        sub = sub.item(
-            item("game.menu.open_install_folder", IconName::FolderOpen)
-                .disabled(game.install_path().is_none())
-                .on_click(move |_, window, cx| ops::open_install_folder(&i, window, cx)),
+        let mut g1 = IdItems::new(id, false);
+        g1.push_owned(
+            id.runner.manages_installs(),
+            "game.menu.diagnostics",
+            IconName::Stethoscope,
+            crate::open_diagnostics,
         );
-        let i = id.clone();
-        sub = sub.item(
-            item("game.menu.captures_folder", IconName::Camera)
-                .on_click(move |_, window, cx| ops::open_captures_folder(&i, window, cx)),
+        g1.push(id_item(
+            id,
+            t("game.menu.open_install_folder"),
+            IconName::FolderOpen,
+            game.install_path().is_none(),
+            ops::open_install_folder,
+        ));
+        g1.push_ref(
+            true,
+            "game.menu.captures_folder",
+            IconName::Camera,
+            ops::open_captures_folder,
         );
+        sub = g1.into_vec().into_iter().fold(sub, |m, i| m.item(i));
         if !flags.viewer {
-            let store_managed = !flags.sideload
-                && id.runner != Runner::Emulation
-                && game.third_party_managed_app.is_none()
-                && flags.manages_installs;
-            if store_managed {
-                let i = id.clone();
-                sub = sub.item(
-                    item("game.menu.verify", IconName::ShieldCheck)
-                        .disabled(!flags.idle)
-                        .on_click(move |_, window, cx| ops::verify(&i, window, cx).detach()),
-                );
+            if helpers::store_managed_install(
+                flags.sideload,
+                id.runner,
+                game,
+                flags.manages_installs,
+            ) {
+                sub = sub.item(id_item(
+                    id,
+                    t("game.menu.verify"),
+                    IconName::ShieldCheck,
+                    !flags.idle,
+                    |id, w, cx| ops::verify(id, w, cx).detach(),
+                ));
             } else if flags.client {
-                let i = id.clone();
-                sub = sub.item(
-                    PopupMenuItem::new(t_args(
-                        "game.menu.verify_in_client",
-                        &[("store", id.runner.store_name())],
-                    ))
-                    .icon(IconName::ShieldCheck)
-                    .disabled(!flags.idle)
-                    .on_click(move |_, window, cx| {
-                        ops::client_action(&i, ClientAction::Verify, window, cx)
-                    }),
-                );
+                sub = sub.item(helpers::verify_client_item(id, !flags.idle));
             }
         }
-        if can_prepare_prefix(game, flags) {
-            let i = id.clone();
-            let info = cx.theme().info;
+        if !flags.viewer && flags.idle && helpers::can_prepare_windows_install(id, game) {
+            let (i, info) = (Arc::clone(id), cx.theme().info);
             sub = sub.item(
                 PopupMenuItem::element(move |_, cx| {
                     h_flex()
@@ -109,7 +86,7 @@ pub(super) fn build_manage_submenu(
                 })
                 .icon(Icon::new(IconName::Wrench).text_color(info))
                 .on_click(move |_, window, cx| {
-                    irori_ui::hooks::prepare_game(i.clone(), window, cx)
+                    irori_ui::hooks::prepare_game((*i).clone(), window, cx)
                 }),
             );
         }
@@ -123,118 +100,39 @@ pub(super) fn build_manage_submenu(
             sub = sub.separator();
         }
         if show_mod_store {
-            let i = id.clone();
-            sub = sub.item(item("game.menu.mods_store", IconName::Puzzle).on_click(
-                move |_, window, cx| irori_ui::hooks::open_mod_store(i.clone(), window, cx),
+            sub = sub.item(super::id_item_owned(
+                id,
+                t("game.menu.mods_store"),
+                IconName::Puzzle,
+                false,
+                irori_ui::hooks::open_mod_store,
             ));
         }
         if !flags.viewer && game.is_installed {
-            let mut shortcuts = vec![
-                {
-                    let i = id.clone();
-                    item("game.menu.add_shortcuts", IconName::Link).on_click(
-                        move |_, window, cx| ops::add_shortcuts(&i, false, window, cx).detach(),
-                    )
-                },
-                {
-                    let i = id.clone();
-                    item("game.menu.remove_shortcuts", IconName::Link2Off).on_click(
-                        move |_, window, cx| ops::remove_shortcuts(&i, window, cx).detach(),
-                    )
-                },
-            ];
-            if id.runner != Runner::Steam {
-                let i = id.clone();
-                shortcuts.push(item("game.menu.add_to_steam", IconName::Gamepad2).on_click(
-                    move |_, window, cx| ops::add_shortcuts(&i, true, window, cx).detach(),
-                ));
-                let i = id.clone();
-                shortcuts.push(
-                    item("game.menu.remove_from_steam", IconName::CircleMinus).on_click(
-                        move |_, window, cx| ops::remove_from_steam(&i, window, cx).detach(),
-                    ),
-                );
-            }
-            sub = group(
-                sub,
-                IconName::FolderSymlink,
-                t("game.menu.shortcuts"),
-                shortcuts,
-                window,
-                cx,
-            );
-
-            let offers_sync = crate::sync_saves::offers_sync(game, cx);
-            let offers_backups = irori_ui::save_backups::offers_backups(game);
-            if offers_sync || offers_backups {
-                let saves_id = id.clone();
-                let saves_game = game.clone();
-                sub = submenu(
-                    sub,
-                    IconName::DatabaseBackup,
-                    t("game.menu.group_saves"),
-                    window,
-                    cx,
-                    move |ssub, _, cx| {
-                        let sync_cb = offers_sync.then(
-                            || -> irori_ui::save_backups_menu::SyncSavesCallback {
-                                let i = saves_id.clone();
-                                Box::new(move |window, cx| {
-                                    crate::sync_saves::sync_saves_now(&i, window, cx)
-                                })
-                            },
-                        );
-                        irori_ui::save_backups_menu::populate_saves_submenu(
-                            ssub,
-                            &saves_id,
-                            &saves_game,
-                            true,
-                            sync_cb,
-                            cx,
-                        )
-                    },
-                );
-            }
-
-            let mut launch_items: Vec<PopupMenuItem> = Vec::new();
-            if id.runner.manages_installs() {
-                for &(label, icon, params) in &PLAY_VARIANTS {
-                    let i = id.clone();
-                    launch_items.push(item(label, icon).disabled(!flags.playable).on_click(
-                        move |_, window, cx| {
-                            launch(None, &i, params(LaunchParams::default()), window, cx)
-                        },
-                    ));
-                }
-            }
-            if irori_runtime::sandbox::applies_to(id.runner) && game.browser_url.is_none() {
-                let (i, cfg) = (id.clone(), backend(cx).sandbox_of(id));
-                launch_items.push(
-                    item("game.menu.play_sandboxed", IconName::ShieldCheck)
-                        .disabled(!flags.playable)
-                        .on_click(move |_, window, cx| {
-                            let p = super::super::sandbox::run_sandboxed_params(cfg, None);
-                            launch(None, &i, p, window, cx)
-                        }),
-                );
+            sub = helpers::append_shortcuts_submenu(sub, id, None, window, cx);
+            sub = helpers::append_saves_submenu(sub, id, game, true, window, cx);
+            let mut launch_items = helpers::play_variant_items(id, None, None, flags.playable);
+            if let Some(sb) =
+                helpers::sandbox_launch_item(id, game, None, None, None, flags.playable, cx)
+            {
+                launch_items.push(sb);
             }
             let user_actions = !irori_ui::user_actions::list(id, cx).is_empty();
             if !launch_items.is_empty() || user_actions {
-                let action_id = id.clone();
+                let action_id = Arc::clone(id);
                 sub = submenu(
                     sub,
                     IconName::SquareTerminal,
                     t("game.menu.launch_group"),
                     window,
                     cx,
-                    move |mut lsub, _, cx| {
-                        for li in launch_items {
-                            lsub = lsub.item(li);
-                        }
+                    move |lsub, _, cx| {
+                        let lsub = launch_items.into_iter().fold(lsub, |m, li| m.item(li));
                         if user_actions {
-                            lsub = irori_ui::user_actions::menu_items(lsub, &action_id, false, cx);
+                            irori_ui::user_actions::menu_items(lsub, &action_id, false, cx)
+                        } else {
+                            lsub
                         }
-                        lsub
                     },
                 );
             }
@@ -245,58 +143,11 @@ pub(super) fn build_manage_submenu(
     if has_files_group || has_mid_group {
         sub = sub.separator();
     }
-    {
-        let i = id.clone();
-        sub = sub.item(item("game.menu.edit_playtime", IconName::Timer).on_click(
-            move |_, window, cx| crate::playtime_edit::open_playtime_dialog(i.clone(), window, cx),
-        ));
-    }
-    {
-        let i = id.clone();
-        sub =
-            sub.item(item("game.menu.links", IconName::ExternalLink).on_click(
-                move |_, window, cx| crate::links::open_links_dialog(i.clone(), window, cx),
-            ));
-    }
-    if !matches!(id.runner, Runner::Steam | Runner::Emulation) {
-        let i = id.clone();
-        sub = sub.item(item("game.menu.steam_link", IconName::Link).on_click(
-            move |_, window, cx| crate::steam_match::open_steam_link_dialog(i.clone(), window, cx),
-        ));
-    }
-    if id.runner == Runner::Emulation {
-        let i = id.clone();
-        sub = sub.item(item("game.menu.ra_link", IconName::Trophy).on_click(
-            move |_, window, cx| crate::ra_link::open_ra_link_dialog(i.clone(), window, cx),
-        ));
-    }
-    if irori_ui::copies::of(id, cx).len() > 1 {
-        let copy_id = id.clone();
-        sub = submenu(
-            sub,
-            IconName::Layers,
-            t("game.menu.copies"),
-            window,
-            cx,
-            move |csub, _, cx| irori_ui::copies::menu_items(csub, &copy_id, cx),
-        );
-    }
-    let i = id.clone();
-    sub.item(
-        item(
-            if flags.hidden {
-                "game.menu.show_in_library"
-            } else {
-                "game.menu.hide_from_library"
-            },
-            if flags.hidden {
-                IconName::Eye
-            } else {
-                IconName::EyeOff
-            },
-        )
-        .on_click(move |_, _, cx| ops::set_hidden(&i, !flags.hidden, cx)),
-    )
+    let mut edit_items = Vec::new();
+    helpers::push_common_edit_items(&mut edit_items, id, true);
+    sub = edit_items.into_iter().fold(sub, |m, i| m.item(i));
+    sub = helpers::append_copies_submenu(sub, id, None, window, cx);
+    sub.item(helpers::hide_toggle_item(id, flags.hidden))
 }
 
 pub(super) fn identity_header(
@@ -320,24 +171,16 @@ fn render_identity(
     images: &Entity<LruImageCache>,
     cx: &mut App,
 ) -> AnyElement {
-    let (fg, muted, muted_bg, mono, icon_radius, warning, dot_color) = {
+    let c = UiColors::of(cx);
+    let (mono, icon_radius) = {
         let theme = cx.theme();
-        let dot_color = if playing || game.is_installed {
-            theme.success
-        } else {
-            theme.muted_foreground.opacity(0.45)
-        };
-        (
-            theme.foreground,
-            theme.muted_foreground,
-            theme.muted,
-            theme.mono_font_family.clone(),
-            theme.radius * 0.55,
-            theme.warning,
-            dot_color,
-        )
+        (theme.mono_font_family.clone(), theme.radius * 0.55)
     };
-    let hairline = irori_ui::surface::hairline_color(cx);
+    let dot_color = if playing || game.is_installed {
+        c.success
+    } else {
+        c.muted.opacity(0.45)
+    };
     let thumb_rem = 2.15;
     let icon_img =
         game.art_icon
@@ -354,8 +197,8 @@ fn render_identity(
             .rounded(icon_radius)
             .overflow_hidden()
             .border_1()
-            .border_color(hairline)
-            .bg(muted_bg)
+            .border_color(c.hairline)
+            .bg(c.muted_bg)
             .child(
                 img.image_cache(images)
                     .size_full()
@@ -366,7 +209,7 @@ fn render_identity(
             .image_cache(images.clone())
             .rounded(icon_radius)
             .border_1()
-            .border_color(hairline)
+            .border_color(c.hairline)
             .child(
                 GameCover::new(game.clone())
                     .shape(CoverShape::Square)
@@ -391,9 +234,9 @@ fn render_identity(
     if playtime_minutes > 0 {
         let hrs = playtime_minutes as f64 / 60.0;
         let pt = if hrs >= 10.0 {
-            format!("{:.0}h", hrs)
+            format!("{hrs:.0}h")
         } else if playtime_minutes >= 60 {
-            format!("{:.1}h", hrs)
+            format!("{hrs:.1}h")
         } else {
             format!("{playtime_minutes}m")
         };
@@ -417,18 +260,9 @@ fn render_identity(
                         .w_full()
                         .items_center()
                         .gap_1()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_sm()
-                                .font_semibold()
-                                .text_color(fg)
-                                .child(game.title.clone()),
-                        )
+                        .child(trunc_sm(game.title.clone(), c.fg).flex_1().font_semibold())
                         .when(favourite, |r| {
-                            r.child(Icon::new(IconName::StarFill).xsmall().text_color(warning))
+                            r.child(Icon::new(IconName::StarFill).xsmall().text_color(c.warning))
                         }),
                 )
                 .child(
@@ -436,16 +270,7 @@ fn render_identity(
                         .items_center()
                         .gap_1p5()
                         .child(div().size_1p5().rounded_full().bg(dot_color))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .font_family(mono)
-                                .text_xs()
-                                .text_color(muted)
-                                .child(meta),
-                        ),
+                        .child(trunc_xs(meta, c.muted).flex_1().font_family(mono)),
                 ),
         )
         .into_any_element()

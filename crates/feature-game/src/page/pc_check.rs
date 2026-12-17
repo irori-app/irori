@@ -5,19 +5,21 @@
 //! are both read, never per frame.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _,
     Window, div, px, rems,
 };
 use irori_extras::pc_check::{self, Fit, PartCheck, PartKind, PcCheck, ThisPc, Verdict};
+use irori_ui::components::{Pill, PillTone, pill_div};
 use irori_ui::i18n::t;
-use irori_ui::surface::{hairline_color, icon_halo};
+use irori_ui::surface::icon_halo;
+use irori_ui::theme::UiColors;
 
 use super::GamePage;
+use super::ui::{between_row, ghost_icon_btn, sm, tag_pill, trunc_sm, trunc_xs};
 
 /// What this computer has, from the system details Irori reads once.
 async fn this_pc() -> ThisPc {
@@ -52,7 +54,7 @@ pub(super) fn verdict_tag(verdict: Verdict) -> Tag {
         Verdict::Below => (Tag::danger(), "game.pc_check.verdict.below"),
         Verdict::Unknown => (Tag::secondary(), "game.pc_check.verdict.unknown"),
     };
-    tag.xsmall().rounded_full().child(t(key))
+    tag_pill(tag, t(key))
 }
 
 fn verdict_visual(verdict: Verdict, cx: &App) -> (IconName, Hsla) {
@@ -123,16 +125,17 @@ impl GamePage {
             return;
         }
         let task = irori_ui::run(cx, async move { Ok(this_pc().await) });
-        cx.spawn_in(window, async move |this, cx| {
-            if let Ok(pc) = task.await {
-                let _ = this.update(cx, |this, cx| {
+        self.spawn_task(
+            task,
+            |this, res, _, _| {
+                if let Ok(pc) = res {
                     this.this_pc = Some(pc);
                     this.refresh_pc_check();
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
+                }
+            },
+            window,
+            cx,
+        );
     }
 
     /// Compare again when the store page or this computer's details change.
@@ -146,12 +149,12 @@ impl GamePage {
     /// The comparison card, when the page names any part it compares.
     pub(super) fn render_pc_check(&self, cx: &App) -> Option<AnyElement> {
         let check = self.pc_check.as_ref()?;
+        let c = UiColors::of(cx);
         let theme = cx.theme();
-        let hairline = hairline_color(cx);
         let tip = summary(check);
         let (v_icon, v_tone) = verdict_visual(check.verdict, cx);
         let cols = check.parts.len().clamp(1, 3) as u16;
-        let card_bg = theme
+        let card_bg = c
             .secondary
             .opacity(if theme.mode.is_dark() { 0.42 } else { 0.55 });
         Some(
@@ -162,13 +165,9 @@ impl GamePage {
                 .rounded(theme.radius_lg)
                 .bg(card_bg)
                 .border_1()
-                .border_color(hairline)
+                .border_color(c.hairline)
                 .child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
+                    between_row()
                         .child(
                             h_flex()
                                 .items_center()
@@ -176,38 +175,13 @@ impl GamePage {
                                 .flex_wrap()
                                 .min_w_0()
                                 .child(icon_halo(v_icon, v_tone, rems(1.85), cx))
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .font_bold()
-                                        .text_color(theme.foreground)
-                                        .child(t("game.pc_check.title")),
-                                )
+                                .child(sm(t("game.pc_check.title"), c.fg).font_bold())
                                 .child(verdict_tag(check.verdict))
                                 .when_some(check.system.clone(), |row, sys| {
-                                    row.child(
-                                        div()
-                                            .px_2()
-                                            .py_0p5()
-                                            .rounded_full()
-                                            .bg(theme.muted.opacity(0.65))
-                                            .border_1()
-                                            .border_color(hairline)
-                                            .text_xs()
-                                            .text_color(theme.muted_foreground)
-                                            .child(sys),
-                                    )
+                                    row.child(Pill::neutral(sys.into()))
                                 }),
                         )
-                        .child(
-                            Button::new("pc-check-info")
-                                .ghost()
-                                .xsmall()
-                                .rounded_full()
-                                .icon(IconName::Info)
-                                .accessibility_label(tip.clone())
-                                .tooltip(tip),
-                        ),
+                        .child(ghost_icon_btn("pc-check-info", IconName::Info, tip)),
                 )
                 .child(
                     div()
@@ -215,7 +189,7 @@ impl GamePage {
                         .grid()
                         .grid_cols(cols)
                         .gap_2p5()
-                        .children(check.parts.iter().map(|p| part_tile(p, hairline, cx))),
+                        .children(check.parts.iter().map(|p| part_tile(p, &c, cx))),
                 )
                 .into_any_element(),
         )
@@ -240,22 +214,22 @@ fn summary(check: &PcCheck) -> SharedString {
     text.into()
 }
 
-fn part_tile(part: &PartCheck, hairline: Hsla, cx: &App) -> AnyElement {
+fn part_tile(part: &PartCheck, c: &UiColors, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let dark = theme.mode.is_dark();
     let (fit, icon) = fit_text(part);
     let accent = match (part.at_minimum, part.at_recommended) {
-        (Fit::Short, _) => theme.danger,
-        (_, Fit::Meets) => theme.success,
-        (Fit::Meets, _) => theme.warning,
-        _ => theme.muted_foreground,
+        (Fit::Short, _) => c.danger,
+        (_, Fit::Meets) => c.success,
+        (Fit::Meets, _) => c.warning,
+        _ => c.muted,
     };
-    let track = theme.foreground.opacity(if dark { 0.11 } else { 0.10 });
+    let track = c.fg.opacity(if dark { 0.11 } else { 0.10 });
     let (min_bar, rec_bar) = match (part.at_minimum, part.at_recommended) {
-        (Fit::Short, _) => (theme.danger.opacity(0.85), track),
-        (_, Fit::Meets) => (theme.success, theme.success),
-        (Fit::Meets, _) => (theme.warning, track),
-        (Fit::NotGiven, Fit::Short) => (track, theme.warning.opacity(0.65)),
+        (Fit::Short, _) => (c.danger.opacity(0.85), track),
+        (_, Fit::Meets) => (c.success, c.success),
+        (Fit::Meets, _) => (c.warning, track),
+        (Fit::NotGiven, Fit::Short) => (track, c.warning.opacity(0.65)),
         _ => (track, track),
     };
     let known = part.have.is_some();
@@ -263,7 +237,7 @@ fn part_tile(part: &PartCheck, hairline: Hsla, cx: &App) -> AnyElement {
         .have
         .clone()
         .unwrap_or_else(|| t("game.pc_check.have_unknown").to_string());
-    let tile_bg = theme.background.opacity(if dark { 0.42 } else { 0.72 });
+    let tile_bg = c.bg.opacity(if dark { 0.42 } else { 0.72 });
     v_flex()
         .min_w_0()
         .p_3()
@@ -271,64 +245,23 @@ fn part_tile(part: &PartCheck, hairline: Hsla, cx: &App) -> AnyElement {
         .rounded(theme.radius)
         .bg(tile_bg)
         .border_1()
-        .border_color(hairline)
+        .border_color(c.hairline)
         .child(
-            h_flex()
-                .w_full()
-                .items_center()
-                .justify_between()
-                .gap_2()
+            between_row()
                 .child(
                     h_flex()
                         .items_center()
                         .gap_1p5()
                         .min_w_0()
                         .child(icon_halo(part_icon(part.kind), accent, rems(1.6), cx))
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(theme.muted_foreground)
-                                .truncate()
-                                .child(part_label(part.kind)),
-                        ),
+                        .child(trunc_xs(part_label(part.kind), c.muted).font_semibold()),
                 )
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_1()
-                        .px_2()
-                        .py_0p5()
-                        .rounded_full()
-                        .bg(accent.opacity(0.14))
-                        .border_1()
-                        .border_color(accent.opacity(0.24))
-                        .flex_shrink_0()
-                        .max_w(rems(11.))
-                        .children(icon.map(|ic| Icon::new(ic).size(rems(0.72)).text_color(accent)))
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_medium()
-                                .text_color(accent)
-                                .truncate()
-                                .child(fit),
-                        ),
-                ),
+                .child(pill_div(fit, PillTone::Custom(accent), icon, false, cx).max_w(rems(11.))),
         )
         .child(
-            div()
+            trunc_sm(have, if known { c.fg } else { c.muted })
                 .w_full()
-                .min_w_0()
-                .truncate()
-                .text_sm()
-                .font_bold()
-                .text_color(if known {
-                    theme.foreground
-                } else {
-                    theme.muted_foreground
-                })
-                .child(have),
+                .font_bold(),
         )
         .child(
             h_flex()
@@ -338,15 +271,7 @@ fn part_tile(part: &PartCheck, hairline: Hsla, cx: &App) -> AnyElement {
                 .child(div().flex_1().h(px(4.)).rounded_full().bg(rec_bar)),
         )
         .when_some(target_line(part), |col, target| {
-            col.child(
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .truncate()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(target),
-            )
+            col.child(trunc_xs(target, c.muted).w_full())
         })
         .into_any_element()
 }
@@ -393,30 +318,31 @@ fn requirement_sections(requirements: &[irori_core::Requirement]) -> Vec<SpecSec
     let mut sections: Vec<SpecSection> = Vec::new();
     let mut flat_rows: Vec<SpecRow> = Vec::new();
 
+    let flush_flat = |sections: &mut Vec<SpecSection>, flat: &mut Vec<SpecRow>| {
+        if !flat.is_empty() {
+            sections.push(SpecSection {
+                heading: None,
+                notes: Vec::new(),
+                rows: std::mem::take(flat),
+            });
+        }
+    };
     for req in requirements {
         let (min_fields, min_notes) = split_requirement_lines(&req.minimum);
         let (rec_fields, rec_notes) = split_requirement_lines(&req.recommended);
         if min_fields.len() > 1 || rec_fields.len() > 1 {
-            if !flat_rows.is_empty() {
-                sections.push(SpecSection {
-                    heading: None,
-                    notes: Vec::new(),
-                    rows: std::mem::take(&mut flat_rows),
-                });
-            }
-            let mut rows: Vec<SpecRow> = Vec::new();
-            for (label, value) in &min_fields {
-                let rec = rec_fields
-                    .iter()
-                    .find(|(rl, _)| rl.eq_ignore_ascii_case(label))
-                    .map(|(_, rv)| (*rv).to_string())
-                    .unwrap_or_default();
-                rows.push(SpecRow {
+            flush_flat(&mut sections, &mut flat_rows);
+            let mut rows: Vec<SpecRow> = min_fields
+                .iter()
+                .map(|(label, value)| SpecRow {
                     label: (*label).to_string(),
                     minimum: (*value).to_string(),
-                    recommended: rec,
-                });
-            }
+                    recommended: rec_fields
+                        .iter()
+                        .find(|(rl, _)| rl.eq_ignore_ascii_case(label))
+                        .map_or_else(String::new, |(_, rv)| (*rv).to_string()),
+                })
+                .collect();
             for (label, value) in &rec_fields {
                 if !rows.iter().any(|r| r.label.eq_ignore_ascii_case(label)) {
                     rows.push(SpecRow {
@@ -446,14 +372,7 @@ fn requirement_sections(requirements: &[irori_core::Requirement]) -> Vec<SpecSec
             });
         }
     }
-
-    if !flat_rows.is_empty() {
-        sections.push(SpecSection {
-            heading: None,
-            notes: Vec::new(),
-            rows: flat_rows,
-        });
-    }
+    flush_flat(&mut sections, &mut flat_rows);
     sections
 }
 
@@ -462,26 +381,38 @@ impl GamePage {
         let Some(extra) = self.extra.ready() else {
             return div().into_any_element();
         };
+        let c = UiColors::of(cx);
         let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let hairline = hairline_color(cx);
-        let zebra = theme
+        let zebra = c
             .secondary
             .opacity(if theme.mode.is_dark() { 0.24 } else { 0.42 });
         let sections = requirement_sections(&extra.requirements);
-        let single_heading = (sections.len() == 1)
-            .then(|| sections[0].heading.clone())
-            .flatten();
+        let single_heading = sections
+            .first()
+            .filter(|_| sections.len() == 1)
+            .and_then(|s| s.heading.clone());
+        let cell = |value: &str| {
+            let empty = value.is_empty();
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_color(if empty { c.muted } else { c.fg })
+                .child(if empty {
+                    SharedString::new_static("-")
+                } else {
+                    SharedString::from(value.to_owned())
+                })
+        };
 
         let header = h_flex()
             .w_full()
             .gap_4()
             .px_3p5()
             .py_2p5()
-            .bg(theme.secondary.opacity(0.65))
+            .bg(c.secondary.opacity(0.65))
             .text_xs()
             .font_bold()
-            .text_color(muted)
+            .text_color(c.muted)
             .child(
                 div()
                     .w(rems(8.5))
@@ -502,6 +433,14 @@ impl GamePage {
                     .child(t("game.info.requirements_recommended")),
             );
 
+        let sep_row = || {
+            h_flex()
+                .w_full()
+                .px_3p5()
+                .border_t_1()
+                .border_color(c.hairline)
+                .text_xs()
+        };
         let mut body_rows: Vec<AnyElement> = Vec::new();
         let mut row_index = 0usize;
         for section in &sections {
@@ -509,79 +448,42 @@ impl GamePage {
                 && let Some(heading) = &section.heading
             {
                 body_rows.push(
-                    h_flex()
-                        .w_full()
-                        .px_3p5()
+                    sep_row()
                         .py_1p5()
-                        .bg(theme.secondary.opacity(0.45))
-                        .border_t_1()
-                        .border_color(hairline)
-                        .text_xs()
+                        .bg(c.secondary.opacity(0.45))
                         .font_bold()
-                        .text_color(theme.foreground)
+                        .text_color(c.fg)
                         .child(heading.clone())
                         .into_any_element(),
                 );
             }
             for row in &section.rows {
-                let min_empty = row.minimum.is_empty();
-                let rec_empty = row.recommended.is_empty();
                 body_rows.push(
-                    h_flex()
-                        .w_full()
+                    sep_row()
                         .gap_4()
-                        .px_3p5()
                         .py_2()
                         .items_start()
-                        .border_t_1()
-                        .border_color(hairline)
-                        .text_xs()
                         .when(row_index % 2 == 1, |el| el.bg(zebra))
                         .child(
                             div()
                                 .w(rems(8.5))
                                 .flex_shrink_0()
                                 .font_semibold()
-                                .text_color(muted)
+                                .text_color(c.muted)
                                 .child(row.label.clone()),
                         )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_color(if min_empty { muted } else { theme.foreground })
-                                .child(if min_empty {
-                                    "-".to_string()
-                                } else {
-                                    row.minimum.clone()
-                                }),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_color(if rec_empty { muted } else { theme.foreground })
-                                .child(if rec_empty {
-                                    "-".to_string()
-                                } else {
-                                    row.recommended.clone()
-                                }),
-                        )
+                        .child(cell(&row.minimum))
+                        .child(cell(&row.recommended))
                         .into_any_element(),
                 );
                 row_index += 1;
             }
             if !section.notes.is_empty() {
                 body_rows.push(
-                    div()
-                        .w_full()
-                        .px_3p5()
+                    sep_row()
                         .py_2()
-                        .border_t_1()
-                        .border_color(hairline)
-                        .bg(theme.secondary.opacity(0.22))
-                        .text_xs()
-                        .text_color(muted)
+                        .bg(c.secondary.opacity(0.22))
+                        .text_color(c.muted)
                         .child(section.notes.join(" · "))
                         .into_any_element(),
                 );
@@ -593,7 +495,7 @@ impl GamePage {
             .rounded(theme.radius_lg)
             .overflow_hidden()
             .border_1()
-            .border_color(hairline)
+            .border_color(c.hairline)
             .child(header)
             .children(body_rows);
         v_flex()

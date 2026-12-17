@@ -4,8 +4,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _,
+    h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -13,41 +13,39 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, div,
 };
 use irori_core::{Runner, StoreAccount};
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, PillTone, pill_div};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, danger_menu_item, legible};
+use irori_ui::style::{ICON_CONTRAST, danger_menu_item, legible};
+use irori_ui::theme::UiColors;
 
 use crate::common::{backend_op, plain_tooltip};
 use crate::login::open_account_login_dialog;
 
 use super::AccountsView;
 use super::model::*;
+use super::widgets::tip_wrap;
 
 impl AccountsView {
     pub(super) fn turn_off_button(runner: Runner) -> Option<AnyElement> {
         store_is_opt_in(runner).then(|| {
-            let tip_id = ElementId::Name(format!("turn-off-tip-{}", runner.id()).into());
-            let btn_id = format!("turn-off-{}", runner.id());
-            div()
-                .id(tip_id)
-                .tooltip(move |window, cx| {
-                    plain_tooltip(t("manage.accounts.turn_off_tooltip"), window, cx)
-                })
-                .child(
-                    Button::new(ElementId::Name(btn_id.clone().into()))
-                        .debug_selector(move || btn_id.clone())
-                        .small()
-                        .ghost()
-                        .rounded_full()
-                        .icon(IconName::PowerOff)
-                        .label(t("manage.accounts.turn_off"))
-                        .on_click(move |_, _, cx| {
-                            backend_op(cx, move |b| {
-                                b.settings
-                                    .update_app(|s| set_store_enabled(s, runner, false))
-                            })
-                        }),
-                )
-                .into_any_element()
+            let id: SharedString = format!("turn-off-{}", runner.id()).into();
+            tip_wrap(
+                format!("turn-off-tip-{}", runner.id()).into(),
+                t("manage.accounts.turn_off_tooltip"),
+                CapsuleBtn {
+                    debug_id: Some(id.clone()),
+                    icon: Some(IconName::PowerOff),
+                    label: Some(t("manage.accounts.turn_off")),
+                    on_click: Some(Box::new(move |_, _, cx| {
+                        backend_op(cx, move |b| {
+                            b.settings
+                                .update_app(|s| set_store_enabled(s, runner, false))
+                        })
+                    })),
+                    ..CapsuleBtn::new(ElementId::Name(id), CapsuleBtnVariant::Ghost)
+                }
+                .into_any_element(),
+            )
         })
     }
 
@@ -62,7 +60,7 @@ impl AccountsView {
         steam_auto_switch_ready: Option<bool>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
+        let c = UiColors::of(cx);
         let key = (runner, account.slot.clone());
         let refreshing = self.refreshing.contains(&key) || self.syncing_all;
         let logging_out = self.logging_out.contains(&key);
@@ -87,17 +85,22 @@ impl AccountsView {
         };
         let login = |id: &'static str, label: SharedString, primary: bool| {
             let slot = account.slot.clone();
-            Button::new(id)
-                .small()
-                .rounded_full()
-                .when(primary, |b| b.primary())
-                .when(!primary, |b| b.outline())
-                .icon(IconName::LogIn)
-                .label(label)
-                .disabled(!self.online)
-                .on_click(move |_, window, cx| {
+            CapsuleBtn {
+                icon: Some(IconName::LogIn),
+                label: Some(label),
+                disabled: !self.online,
+                on_click: Some(Box::new(move |_, window, cx| {
                     open_account_login_dialog(runner, Some(slot.clone()), window, cx)
-                })
+                })),
+                ..CapsuleBtn::new(
+                    id.into(),
+                    if primary {
+                        CapsuleBtnVariant::Primary
+                    } else {
+                        CapsuleBtnVariant::Outline
+                    },
+                )
+            }
         };
         let account_overflow = {
             let view = cx.entity().downgrade();
@@ -113,18 +116,18 @@ impl AccountsView {
                 .tooltip(t("manage.accounts.account_actions"))
                 .loading(logging_out)
                 .disabled(logging_out)
-                .dropdown_menu(move |menu, _, cx| {
+                .dropdown_menu(move |mut menu, _, cx| {
                     let theme = cx.theme();
-                    let star_color = legible(theme.warning, &[theme.popover], ICON_CONTRAST, cx);
-                    let danger_color = legible(theme.danger, &[theme.popover], ICON_CONTRAST, cx);
-                    let view_default = view.clone();
-                    let account_id = account.account_id.clone();
-                    let menu = if show_set_default {
-                        menu.item(
+                    let star_c = legible(theme.warning, &[theme.popover], ICON_CONTRAST, cx);
+                    let danger_c = legible(theme.danger, &[theme.popover], ICON_CONTRAST, cx);
+                    if show_set_default {
+                        let v = view.clone();
+                        let account_id = account.account_id.clone();
+                        menu = menu.item(
                             PopupMenuItem::new(t("manage.accounts.set_default"))
-                                .icon(Icon::new(IconName::Star).text_color(star_color))
+                                .icon(Icon::new(IconName::Star).text_color(star_c))
                                 .on_click(move |_, _, cx| {
-                                    let _ = view_default.update(cx, |this, cx| {
+                                    let _ = v.update(cx, |this, cx| {
                                         this.set_store_default_account(
                                             runner,
                                             Some(account_id.clone()),
@@ -132,21 +135,19 @@ impl AccountsView {
                                         )
                                     });
                                 }),
-                        )
-                    } else {
-                        menu
-                    };
-                    let view = view.clone();
-                    let account = account.clone();
+                        );
+                    }
+                    let v = view.clone();
+                    let acc = account.clone();
                     menu.item(
                         danger_menu_item(
                             t("manage.accounts.logout"),
-                            Icon::new(IconName::LogOut).text_color(danger_color),
+                            Icon::new(IconName::LogOut).text_color(danger_c),
                             logging_out,
                         )
                         .on_click(move |_, window, cx| {
-                            let _ = view.update(cx, |this, cx| {
-                                this.confirm_logout(runner, account.clone(), several, window, cx)
+                            let _ = v.update(cx, |this, cx| {
+                                this.confirm_logout(runner, acc.clone(), several, window, cx)
                             });
                         }),
                     )
@@ -161,64 +162,57 @@ impl AccountsView {
         } else if account.signed_in {
             let slot = account.slot.clone();
             let show_set_default = several && !is_default;
-            let set_default_id = format!("set-default-{}-{}", runner.id(), account.slot);
+            let set_default_id: SharedString =
+                format!("set-default-{}-{}", runner.id(), account.slot).into();
             let default_account_id = account.account_id.clone();
             h_flex()
                 .flex_wrap()
                 .gap_1p5()
                 .items_center()
                 .when(show_set_default, |row| {
-                    let selector = set_default_id.clone();
                     let account_id = default_account_id.clone();
-                    row.child(
-                        Button::new(ElementId::Name(set_default_id.clone().into()))
-                            .debug_selector(move || selector.clone())
-                            .small()
-                            .outline()
-                            .rounded_full()
-                            .icon(IconName::Star)
-                            .label(t("manage.accounts.set_default"))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.set_store_default_account(
-                                    runner,
-                                    Some(account_id.clone()),
-                                    cx,
-                                );
-                            })),
-                    )
+                    row.child(CapsuleBtn {
+                        debug_id: Some(set_default_id.clone()),
+                        icon: Some(IconName::Star),
+                        label: Some(t("manage.accounts.set_default")),
+                        on_click: Some(Box::new(cx.listener(move |this, _, _, cx| {
+                            this.set_store_default_account(runner, Some(account_id.clone()), cx);
+                        }))),
+                        ..CapsuleBtn::new(
+                            ElementId::Name(set_default_id.clone()),
+                            CapsuleBtnVariant::Outline,
+                        )
+                    })
                 })
                 .when(
                     runner == Runner::Xbox
                         && account.slot == irori_core::store::MAIN_ACCOUNT
                         && crate::xbox::xbox_offline_available(cx),
                     |row| {
-                        row.child(
-                            Button::new("xbox-offline-play")
-                                .small()
-                                .ghost()
-                                .rounded_full()
-                                .icon(IconName::HardDrive)
-                                .label(t("manage.xbox.offline.button"))
-                                .on_click(|_, window, cx| {
-                                    crate::xbox::open_offline_play_dialog(window, cx)
-                                }),
-                        )
+                        row.child(CapsuleBtn {
+                            icon: Some(IconName::HardDrive),
+                            on_click: Some(Box::new(|_, window, cx| {
+                                crate::xbox::open_offline_play_dialog(window, cx)
+                            })),
+                            ..CapsuleBtn::ghost(
+                                "xbox-offline-play",
+                                t("manage.xbox.offline.button"),
+                            )
+                        })
                     },
                 )
-                .child(
-                    Button::new("refresh")
-                        .xsmall()
-                        .ghost()
-                        .rounded_full()
-                        .icon(IconName::RefreshCw)
-                        .accessibility_label(t("manage.accounts.sync"))
-                        .tooltip(t("manage.accounts.refresh"))
-                        .loading(refreshing)
-                        .disabled(!self.online || refreshing)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.refresh(runner, slot.clone(), window, cx)
-                        })),
-                )
+                .child(CapsuleBtn {
+                    size: Size::XSmall,
+                    icon: Some(IconName::RefreshCw),
+                    a11y_label: Some(t("manage.accounts.sync")),
+                    tooltip: Some(t("manage.accounts.refresh")),
+                    loading: refreshing,
+                    disabled: !self.online || refreshing,
+                    on_click: Some(Box::new(cx.listener(move |this, _, window, cx| {
+                        this.refresh(runner, slot.clone(), window, cx)
+                    }))),
+                    ..CapsuleBtn::new("refresh".into(), CapsuleBtnVariant::Ghost)
+                })
                 .child(account_overflow)
         } else {
             h_flex()
@@ -226,84 +220,55 @@ impl AccountsView {
                 .items_center()
                 .child(login("login", t("manage.accounts.login"), false))
         };
-        let primary_fg = legible(theme.primary, &[theme.secondary], TEXT_CONTRAST, cx);
-        let success_fg = legible(theme.success, &[theme.secondary], TEXT_CONTRAST, cx);
-        let warning_fg = legible(theme.warning, &[theme.secondary], TEXT_CONTRAST, cx);
-        let default_badge = (several && is_default && account.signed_in).then(|| {
-            div()
-                .px_2()
-                .py_0p5()
-                .rounded_full()
-                .bg(theme.primary.opacity(0.16))
-                .border_1()
-                .border_color(theme.primary.opacity(0.45))
-                .text_xs()
-                .font_semibold()
-                .text_color(primary_fg)
-                .child(t("manage.accounts.default_badge"))
-        });
+        let default_badge = (several && is_default && account.signed_in)
+            .then(|| Pill::tonal(t("manage.accounts.default_badge"), PillTone::Primary));
         let auto_switch_indicator = steam_auto_switch_ready.map(|ready| {
             let tip_id = ElementId::Name(
                 format!("steam-autoswitch-{}-{}", runner.id(), account.slot).into(),
             );
             if ready {
-                div()
-                    .id(tip_id)
-                    .px_2()
-                    .py_0p5()
-                    .rounded_full()
-                    .bg(theme.success.opacity(0.16))
-                    .border_1()
-                    .border_color(theme.success.opacity(0.45))
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(success_fg)
-                    .child(t("manage.accounts.steam_auto_switch_ready"))
-                    .into_any_element()
+                pill_div(
+                    t("manage.accounts.steam_auto_switch_ready"),
+                    PillTone::Success,
+                    None,
+                    false,
+                    cx,
+                )
+                .id(tip_id)
+                .into_any_element()
             } else {
                 let setup_selector =
                     format!("steam-autoswitch-setup-{}-{}", runner.id(), account.slot);
-                let warning = theme.warning;
-                h_flex()
-                    .id(tip_id)
-                    .debug_selector(move || setup_selector.clone())
-                    .cursor_pointer()
-                    .items_center()
-                    .gap_1()
-                    .px_2()
-                    .py_0p5()
-                    .rounded_full()
-                    .bg(warning.opacity(0.16))
-                    .border_1()
-                    .border_color(warning.opacity(0.45))
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(warning_fg)
-                    .hover(move |s| s.bg(warning.opacity(0.24)))
-                    .tooltip(|window, cx| {
-                        plain_tooltip(t("manage.accounts.steam_auto_switch_setup"), window, cx)
-                    })
-                    .on_click(|_, window, cx| {
-                        window.open_alert_dialog(cx, |alert, _, _| {
-                            alert
-                                .title(t("manage.accounts.steam_auto_switch_dialog_title"))
-                                .description(t("manage.accounts.steam_auto_switch_setup"))
-                                .show_cancel(true)
-                                .cancel_text(t("manage.login.cancel"))
-                                .ok_text(t("manage.accounts.steam_auto_switch_open_steam"))
-                                .on_ok(|_, _, cx| {
-                                    cx.open_url("steam://open/main");
-                                    true
-                                })
-                        });
-                    })
-                    .child(
-                        Icon::new(IconName::TriangleAlert)
-                            .xsmall()
-                            .text_color(warning_fg),
-                    )
-                    .child(t("manage.accounts.steam_auto_switch_action"))
-                    .into_any_element()
+                let warning = c.warning;
+                pill_div(
+                    t("manage.accounts.steam_auto_switch_action"),
+                    PillTone::Warning,
+                    Some(IconName::TriangleAlert),
+                    false,
+                    cx,
+                )
+                .id(tip_id)
+                .debug_selector(move || setup_selector.clone())
+                .cursor_pointer()
+                .hover(move |s| s.bg(warning.opacity(0.24)))
+                .tooltip(|window, cx| {
+                    plain_tooltip(t("manage.accounts.steam_auto_switch_setup"), window, cx)
+                })
+                .on_click(|_, window, cx| {
+                    window.open_alert_dialog(cx, |alert, _, _| {
+                        alert
+                            .title(t("manage.accounts.steam_auto_switch_dialog_title"))
+                            .description(t("manage.accounts.steam_auto_switch_setup"))
+                            .show_cancel(true)
+                            .cancel_text(t("manage.login.cancel"))
+                            .ok_text(t("manage.accounts.steam_auto_switch_open_steam"))
+                            .on_ok(|_, _, cx| {
+                                cx.open_url("steam://open/main");
+                                true
+                            })
+                    });
+                })
+                .into_any_element()
             }
         });
         let id = format!("account-{}-{}", runner.id(), account.slot);
@@ -313,7 +278,7 @@ impl AccountsView {
             .gap_3()
             .px_3p5()
             .py_3()
-            .when(warn, |row| row.bg(theme.warning.opacity(0.08)))
+            .when(warn, |row| row.bg(c.warning.opacity(0.08)))
             .items_center()
             .child(
                 v_flex()
@@ -333,11 +298,7 @@ impl AccountsView {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(if warn {
-                                theme.warning
-                            } else {
-                                theme.muted_foreground
-                            })
+                            .text_color(if warn { c.warning } else { c.muted })
                             .child(detail),
                     ),
             )

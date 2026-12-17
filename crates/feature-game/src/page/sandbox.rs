@@ -16,9 +16,11 @@ use gpui_kit::{
 use irori_core::SandboxSettings;
 use irori_ui::i18n::t;
 use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
 use super::GamePage;
+use super::ui::{trunc_sm, xs};
 use crate::ops;
 
 /// The sandbox `id` starts in as its settings stand now (`Default` where
@@ -63,13 +65,17 @@ impl GamePage {
             return None;
         }
         let ink = self.ink;
-        let theme = cx.theme();
-        let accent = legible(theme.success, &[ink.panel], ICON_CONTRAST, cx);
-        let title = if running.is_some() {
-            t("game.sandbox.running")
-        } else {
-            t("game.sandbox.title")
+        let c = UiColors::of(cx);
+        let (radius_lg, list_hover) = {
+            let t = cx.theme();
+            (t.radius_lg, t.list_hover)
         };
+        let accent = legible(c.success, &[ink.panel], ICON_CONTRAST, cx);
+        let title = t(if running.is_some() {
+            "game.sandbox.running"
+        } else {
+            "game.sandbox.title"
+        });
         let blocked: Vec<SharedString> = [
             sandbox.no_network.then(|| t("game.sandbox.no_network")),
             sandbox.no_home.then(|| t("game.sandbox.no_home")),
@@ -88,10 +94,10 @@ impl GamePage {
             .gap_3()
             .px_3()
             .py_2()
-            .rounded(theme.radius_lg)
+            .rounded(radius_lg)
             .cursor_pointer()
             .keyboard_focusable(cx)
-            .hover(|s| s.bg(theme.list_hover))
+            .hover(move |s| s.bg(list_hover))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.sandbox_open = !this.sandbox_open;
                 cx.notify();
@@ -105,21 +111,8 @@ impl GamePage {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_semibold()
-                            .text_color(ink.text)
-                            .truncate()
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(ink.panel_muted)
-                            .line_clamp(2)
-                            .child(summary),
-                    ),
+                    .child(trunc_sm(title, ink.text).font_semibold())
+                    .child(xs(summary, ink.panel_muted).line_clamp(2)),
             )
             .child(
                 Icon::new(if open {
@@ -132,12 +125,8 @@ impl GamePage {
                 .flex_shrink_0(),
             );
         Some(
-            v_flex()
-                .w_full()
-                .rounded(theme.radius_lg)
-                .bg(ink.panel)
-                .border_1()
-                .border_color(theme.border)
+            super::panel(ink.panel, cx)
+                .border_color(c.border)
                 .child(header)
                 .when(open, |card| {
                     card.child(self.render_sandbox_details(sandbox, cx))
@@ -151,10 +140,9 @@ impl GamePage {
         sandbox: SandboxSettings,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let ink = self.ink;
-        let theme = cx.theme();
-        let blocked = legible(theme.danger, &[ink.panel], ICON_CONTRAST, cx);
-        let allowed = legible(theme.success, &[ink.panel], ICON_CONTRAST, cx);
+        let (ink, c) = (self.ink, UiColors::of(cx));
+        let blocked = legible(c.danger, &[ink.panel], ICON_CONTRAST, cx);
+        let allowed = legible(c.success, &[ink.panel], ICON_CONTRAST, cx);
         let item = |icon: IconName, color, text: SharedString| {
             h_flex()
                 .items_start()
@@ -167,13 +155,6 @@ impl GamePage {
                         .child(Icon::new(icon).xsmall().text_color(color)),
                 )
                 .child(div().flex_1().min_w_0().text_color(ink.text).child(text))
-        };
-        let heading = |text: SharedString| {
-            div()
-                .text_xs()
-                .font_semibold()
-                .text_color(ink.panel_muted)
-                .child(text)
         };
         let mut cant = vec![];
         if sandbox.no_network {
@@ -190,11 +171,11 @@ impl GamePage {
         let mut can = vec![item(
             IconName::FolderOpen,
             allowed,
-            if cfg!(windows) {
-                t("game.sandbox.can_game_windows")
+            t(if cfg!(windows) {
+                "game.sandbox.can_game_windows"
             } else {
-                t("game.sandbox.can_game")
-            },
+                "game.sandbox.can_game"
+            }),
         )];
         if sandbox.no_home {
             can.push(item(IconName::Folder, allowed, t("game.sandbox.can_home")));
@@ -208,10 +189,10 @@ impl GamePage {
         // to draw at all.
         let x11 = cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_none();
         let note = x11.then(|| {
-            div()
-                .text_xs()
-                .text_color(legible(theme.warning, &[ink.panel], TEXT_CONTRAST, cx))
-                .child(t("game.sandbox.x11"))
+            xs(
+                t("game.sandbox.x11"),
+                legible(c.warning, &[ink.panel], TEXT_CONTRAST, cx),
+            )
         });
         let home = irori_runtime::sandbox::sandbox_home(&self.id);
         let settings_id = self.id.clone();
@@ -220,9 +201,9 @@ impl GamePage {
             .pb_3()
             .pt_1()
             .gap_2()
-            .child(heading(t("game.sandbox.cant_reach")))
+            .child(xs(t("game.sandbox.cant_reach"), ink.panel_muted).font_semibold())
             .children(cant)
-            .child(heading(t("game.sandbox.can_reach")))
+            .child(xs(t("game.sandbox.can_reach"), ink.panel_muted).font_semibold())
             .children(can)
             .children(note)
             .child(

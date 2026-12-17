@@ -8,8 +8,7 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::skeleton::Skeleton;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -21,9 +20,11 @@ use irori_services::{FileDownload, FileState, file_download_key};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::motion::gliding_progress;
 use irori_ui::style::{caption, panel};
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
 use super::GamePage;
+use super::ui::{load_failed, skeleton_lines, sm, xs};
 use crate::i18n::platform_label;
 use crate::load::Load;
 use crate::ops;
@@ -46,14 +47,12 @@ impl GamePage {
                 .ok_or_else(|| crate::i18n::store_unavailable(id.runner))?;
             store.extras(&id.app_name).await
         });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.extras = Load::from_result(result.map(Arc::new));
-                cx.notify();
-            });
-        })
-        .detach();
+        self.spawn_task(
+            task,
+            |this, res, _, _| this.extras = Load::from_result(res.map(Arc::new)),
+            window,
+            cx,
+        );
         cx.notify();
     }
 
@@ -69,41 +68,26 @@ impl GamePage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
+        let muted = UiColors::of(cx).muted;
         let files = match &self.extras {
             Load::Idle | Load::Loading => {
-                return v_flex()
-                    .gap_2()
-                    .child(Skeleton::new().h_8().w_full())
-                    .child(Skeleton::new().h_8().w_full())
-                    .child(Skeleton::new().h_8().w(rems(20.)))
-                    .into_any_element();
+                return skeleton_lines(&[None, None, Some(20.)], rems(2.));
             }
             Load::Failed(e) => {
-                return v_flex()
-                    .gap_2()
-                    .items_start()
-                    .child(div().text_sm().child(t("game.extras.load_failed")))
-                    .child(div().text_xs().text_color(muted).child(e.clone()))
-                    .child(
-                        Button::new("extras-retry")
-                            .outline()
-                            .small()
-                            .label(t("game.extras.retry"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.load_extras(window, cx)),
-                            ),
-                    )
-                    .into_any_element();
+                return load_failed(
+                    "extras-retry",
+                    Some(t("game.extras.load_failed")),
+                    e.clone(),
+                    t("game.extras.retry"),
+                    None,
+                    cx.listener(|this, _, window, cx| this.load_extras(window, cx)),
+                    cx,
+                );
             }
             Load::Ready(files) => files.clone(),
         };
         if files.is_empty() {
-            return div()
-                .text_sm()
-                .text_color(muted)
-                .child(t("game.extras.empty"))
-                .into_any_element();
+            return sm(t("game.extras.empty"), muted).into_any_element();
         }
 
         let folder = self.extras_folder(game, cx);
@@ -226,7 +210,7 @@ impl GamePage {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
+        let muted = UiColors::of(cx).muted;
         let open = folder.to_path_buf();
         h_flex()
             .w_full()
@@ -287,10 +271,10 @@ impl GamePage {
         folder: &std::path::Path,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
+        let c = UiColors::of(cx);
+        let muted = c.muted;
         let key = file_download_key(&self.id, file);
-        let row_id = ElementId::Name(format!("extra:{key}").into());
+        let eid = |prefix: &str| ElementId::Name(format!("{prefix}:{key}").into());
         let start = {
             let (game_id, file, dest) = (self.id.clone(), file.clone(), folder.to_path_buf());
             move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut App| {
@@ -298,9 +282,8 @@ impl GamePage {
             }
         };
         let size = format_bytes(file.size);
-        let action: AnyElement = match state.as_ref().map(|s| s.state) {
-            Some(FileState::Queued | FileState::Running) => {
-                let s = state.clone().unwrap_or_else(|| unreachable!());
+        let action: AnyElement = match state.as_ref() {
+            Some(s) if matches!(s.state, FileState::Queued | FileState::Running) => {
                 let running = s.state == FileState::Running;
                 let percent = (file.size > 0 && running)
                     .then(|| (s.downloaded as f32 / file.size as f32 * 100.0).clamp(0.0, 100.0));
@@ -308,23 +291,24 @@ impl GamePage {
                 h_flex()
                     .gap_2()
                     .w(rems(18.))
-                    .child(div().flex_1().child(gliding_progress(
-                        ElementId::Name(format!("extra-progress:{key}").into()),
-                        percent,
-                    )))
                     .child(
                         div()
-                            .w(rems(4.))
-                            .text_xs()
-                            .text_right()
-                            .text_color(muted)
-                            .child(match percent {
-                                Some(p) => format!("{p:.0}%"),
-                                None => t("game.extras.queued").to_string(),
-                            }),
+                            .flex_1()
+                            .child(gliding_progress(eid("extra-progress"), percent)),
                     )
                     .child(
-                        Button::new(ElementId::Name(format!("extra-cancel:{key}").into()))
+                        xs(
+                            match percent {
+                                Some(p) => format!("{p:.0}%").into(),
+                                None => t("game.extras.queued"),
+                            },
+                            muted,
+                        )
+                        .w(rems(4.))
+                        .text_right(),
+                    )
+                    .child(
+                        Button::new(eid("extra-cancel"))
                             .ghost()
                             .xsmall()
                             .icon(IconName::X)
@@ -333,20 +317,20 @@ impl GamePage {
                     )
                     .into_any_element()
             }
-            Some(FileState::Done) => {
-                let path = state.as_ref().and_then(FileDownload::path);
+            Some(s) if s.state == FileState::Done => {
+                let path = s.path();
                 h_flex()
                     .gap_2()
                     .child(
                         h_flex()
                             .gap_1()
                             .text_xs()
-                            .text_color(theme.success)
+                            .text_color(c.success)
                             .child(Icon::new(IconName::Check).xsmall())
                             .child(t("game.extras.done")),
                     )
                     .children(path.map(|path| {
-                        Button::new(ElementId::Name(format!("extra-show:{key}").into()))
+                        Button::new(eid("extra-show"))
                             .ghost()
                             .xsmall()
                             .label(t("game.extras.show"))
@@ -354,34 +338,27 @@ impl GamePage {
                     }))
                     .into_any_element()
             }
-            Some(FileState::Failed) => h_flex()
+            Some(s) if s.state == FileState::Failed => h_flex()
                 .gap_2()
+                .child(xs(t("game.extras.failed"), c.danger))
                 .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.danger)
-                        .child(t("game.extras.failed")),
-                )
-                .child(
-                    Button::new(ElementId::Name(format!("extra-retry:{key}").into()))
+                    Button::new(eid("extra-retry"))
                         .outline()
                         .xsmall()
                         .label(t("game.extras.retry"))
                         .on_click(start),
                 )
                 .into_any_element(),
-            Some(FileState::Canceled) | None => {
-                Button::new(ElementId::Name(format!("extra-get:{key}").into()))
-                    .outline()
-                    .small()
-                    .icon(IconName::Download)
-                    .label(t("game.extras.download"))
-                    .on_click(start)
-                    .into_any_element()
-            }
+            _ => Button::new(eid("extra-get"))
+                .outline()
+                .small()
+                .icon(IconName::Download)
+                .label(t("game.extras.download"))
+                .on_click(start)
+                .into_any_element(),
         };
         h_flex()
-            .id(row_id)
+            .id(eid("extra"))
             .w_full()
             .gap_3()
             .py_1()
@@ -422,19 +399,17 @@ impl GamePage {
                 .ok()
                 .flatten()
         });
-        cx.spawn_in(window, async move |this, cx| {
-            let next = task.await.flatten();
-            let _ = this.update_in(cx, |this, window, cx| {
-                let changed = std::mem::replace(&mut this.ra_game_id, next) != next;
-                if changed {
-                    if reload_if_changed {
-                        this.load_achievements(window, cx);
-                    }
-                    cx.notify();
+        self.spawn_task(
+            task,
+            move |this, next, window, cx| {
+                let next = next.flatten();
+                if std::mem::replace(&mut this.ra_game_id, next) != next && reload_if_changed {
+                    this.load_achievements(window, cx);
                 }
-            });
-        })
-        .detach();
+            },
+            window,
+            cx,
+        );
     }
 }
 

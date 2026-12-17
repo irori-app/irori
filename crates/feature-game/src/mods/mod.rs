@@ -15,20 +15,24 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use futures::future::BoxFuture;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariant};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, v_flex};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement, Pixels, Render, SharedString, Size, Styled, Subscription, Task, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, InteractiveElement as _,
+    IntoElement, ParentElement, Pixels, Render, SharedString, Size, Styled, Subscription, Task,
+    Window, div, px, size,
 };
 use irori_core::{Event, GameId, GameInfo};
 use irori_mods::DeployMethod;
 use irori_mods::thunderstore::Community;
-use irori_services::{InstallOutcome, ModProgress, ModsView};
+use irori_services::{Backend, InstallOutcome, ModProgress, ModsView};
 use irori_ui::art::{LruImageCache, art_store};
 use irori_ui::backend;
+use irori_ui::components::{CAPSULE_RADIUS, ConfirmModalSpec, open_confirm_modal};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::theme::UiColors;
 
 use crate::load::Load;
 use crate::ops::{notify_error, notify_success, pick_path};
@@ -74,14 +78,14 @@ impl ModsPanel {
         let events = cx.spawn_in(window, async move |this, cx| {
             loop {
                 match rx.recv().await {
-                    Ok(Event::ModsChanged(changed)) if changed == watched => {}
+                    Ok(Event::ModsChanged(c)) if c == watched => {}
                     Ok(Event::GameExited { id, .. }) if id == watched => {}
                     Ok(_) => continue,
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
                     Err(_) => break,
                 }
                 if this
-                    .update_in(cx, |this, window, cx| this.reload(window, cx))
+                    .update_in(cx, |this, w, cx| this.reload(w, cx))
                     .is_err()
                 {
                     break;
@@ -89,7 +93,6 @@ impl ModsPanel {
             }
         });
         let store = art_store(cx);
-        let _art = cx.observe(&store, |_, _, cx| cx.notify());
         let mut this = Self {
             id,
             view: Load::Idle,
@@ -101,7 +104,7 @@ impl ModsPanel {
             sizes: Rc::new(Vec::new()),
             sized_for: (usize::MAX, px(0.)),
             images: LruImageCache::new(32, cx),
-            _art,
+            _art: cx.observe(&store, |_, _, cx| cx.notify()),
             _events: events,
             _ticker: None,
         };
@@ -114,75 +117,56 @@ impl ModsPanel {
         if self.view.ready().is_none() {
             self.view = Load::Loading;
         }
-        let b = backend(cx);
-        let id = self.id.clone();
+        let (b, id) = (backend(cx), self.id.clone());
         let task = irori_ui::run(cx, async move { b.mods(&id).await });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |this, cx| {
-                match result {
-                    Ok(view) => {
-                        if this
-                            .selected
-                            .as_ref()
-                            .is_some_and(|s| view.list.get(s).is_none())
-                        {
-                            this.selected = None;
-                        }
-                        this.view = Load::Ready(Arc::new(view));
-                    }
-                    Err(e) => this.view = Load::Failed(format!("{e:#}").into()),
+        spawn_update(task, window, cx, |this, result, _| match result {
+            Ok(view) => {
+                if this
+                    .selected
+                    .as_ref()
+                    .is_some_and(|s| view.list.get(s).is_none())
+                {
+                    this.selected = None;
                 }
-                cx.notify();
-            });
-        })
-        .detach();
+                this.view = Load::Ready(Arc::new(view));
+            }
+            Err(e) => this.view = Load::Failed(format!("{e:#}").into()),
+        });
     }
 
     fn load_community(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.community = Load::Loading;
-        let b = backend(cx);
-        let id = self.id.clone();
+        let (b, id) = (backend(cx), self.id.clone());
         let task = irori_ui::run(cx, async move { b.mod_community(&id).await });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.community = Load::from_result(result);
-                cx.notify();
-            });
-        })
-        .detach();
+        spawn_update(task, window, cx, |this, res, _| {
+            this.community = Load::from_result(res);
+        });
     }
 
-    pub(crate) fn running(&self, cx: &App) -> bool {
+    pub(super) fn running(&self, cx: &App) -> bool {
         backend(cx).is_running(&self.id)
     }
 
-    /// Run a change to the mods and report failure; the bus reloads.
-    pub(crate) fn change(
+    pub(super) fn change(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
         failed: SharedString,
-        f: impl FnOnce(
-            irori_services::Backend,
-            GameId,
-        ) -> futures::future::BoxFuture<'static, anyhow::Result<()>>,
+        f: impl FnOnce(Backend, GameId) -> BoxFuture<'static, anyhow::Result<()>>,
     ) {
-        let fut = f(backend(cx), self.id.clone());
-        let task = irori_ui::run(cx, fut);
+        let task = irori_ui::run(cx, f(backend(cx), self.id.clone()));
         cx.spawn_in(window, async move |this, cx| {
             if let Err(e) = task.await {
-                let _ = this.update_in(cx, |this, window, cx| {
-                    notify_error(window, cx, failed, &e);
-                    this.reload(window, cx);
+                let _ = this.update_in(cx, |this, w, cx| {
+                    notify_error(w, cx, failed, &e);
+                    this.reload(w, cx);
                 });
             }
         })
         .detach();
     }
 
-    pub(crate) fn set_enabled(
+    pub(super) fn set_enabled(
         &mut self,
         mod_id: String,
         on: bool,
@@ -199,8 +183,7 @@ impl ModsPanel {
         });
     }
 
-    /// Move `mod_id` to position `to` in the load order.
-    pub(crate) fn move_mod(
+    pub(super) fn move_mod(
         &mut self,
         mod_id: &str,
         to: usize,
@@ -224,8 +207,6 @@ impl ModsPanel {
         });
     }
 
-    /// Apply a change to the shown list right away; the backend's answer
-    /// replaces it.
     fn edit_local(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut ModsView)) {
         if let Load::Ready(view) = &mut self.view {
             f(Arc::make_mut(view));
@@ -233,7 +214,37 @@ impl ModsPanel {
         }
     }
 
-    pub(crate) fn confirm_remove(
+    fn confirm_action(
+        id_prefix: &'static str,
+        title: SharedString,
+        desc: SharedString,
+        confirm: SharedString,
+        on_ok: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (this, on_ok) = (cx.entity(), Rc::new(on_ok));
+        let spec = ConfirmModalSpec::new(
+            id_prefix,
+            IconName::Trash,
+            title,
+            desc,
+            t("game.common.cancel"),
+            confirm,
+        )
+        .danger(true);
+        open_confirm_modal(
+            spec,
+            Rc::new(move |w, cx| {
+                let on_ok = Rc::clone(&on_ok);
+                this.update(cx, |p, cx| on_ok(p, w, cx));
+            }),
+            window,
+            cx,
+        );
+    }
+
+    pub(super) fn confirm_remove(
         &mut self,
         mod_id: String,
         window: &mut Window,
@@ -247,47 +258,36 @@ impl ModsPanel {
         else {
             return;
         };
-        let this = cx.entity();
-        let title = t_args("game.mods.remove_title", &[("name", &name)]);
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let (this, mod_id) = (this.clone(), mod_id.clone());
-            alert
-                .title(title.clone())
-                .description(t("game.mods.remove_description"))
-                .confirm()
-                .ok_text(t("game.mods.remove"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    let mod_id = mod_id.clone();
-                    this.update(cx, |p, cx| {
-                        p.change(window, cx, t("game.mods.remove_failed"), move |b, id| {
-                            Box::pin(async move { b.remove_mod(&id, &mod_id).await })
-                        })
-                    });
-                    true
-                })
-        });
+        Self::confirm_action(
+            "mod-remove",
+            t_args("game.mods.remove_title", &[("name", &name)]),
+            t("game.mods.remove_description"),
+            t("game.mods.remove"),
+            move |p, w, cx| {
+                let mod_id = mod_id.clone();
+                p.change(w, cx, t("game.mods.remove_failed"), move |b, id| {
+                    Box::pin(async move { b.remove_mod(&id, &mod_id).await })
+                });
+            },
+            window,
+            cx,
+        );
     }
 
     fn confirm_clear_written(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let this = cx.entity();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let this = this.clone();
-            alert
-                .title(t("game.mods.clear_written_title"))
-                .description(t("game.mods.clear_written_description"))
-                .confirm()
-                .ok_text(t("game.mods.clear_written"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    this.update(cx, |p, cx| {
-                        p.change(window, cx, t("game.mods.change_failed"), |b, id| {
-                            Box::pin(async move { b.clear_written_mod_files(&id).await })
-                        })
-                    });
-                    true
-                })
-        });
+        Self::confirm_action(
+            "mod-clear-written",
+            t("game.mods.clear_written_title"),
+            t("game.mods.clear_written_description"),
+            t("game.mods.clear_written"),
+            |p, w, cx| {
+                p.change(w, cx, t("game.mods.change_failed"), |b, id| {
+                    Box::pin(async move { b.clear_written_mod_files(&id).await })
+                });
+            },
+            window,
+            cx,
+        );
     }
 
     fn set_method(&mut self, links: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -302,117 +302,133 @@ impl ModsPanel {
         });
     }
 
+    /// Start a tracked mod download/install and report how it went.
+    pub(super) fn start_download(
+        &mut self,
+        label: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(
+            Backend,
+            GameId,
+            ModProgress,
+        ) -> BoxFuture<'static, anyhow::Result<InstallOutcome>>,
+    ) {
+        let progress = ModProgress::default();
+        let task = irori_ui::run(cx, f(backend(cx), self.id.clone(), progress.clone()));
+        self.run_install(
+            Busy {
+                label,
+                progress: Some(progress),
+            },
+            task,
+            window,
+            cx,
+        );
+    }
+
     /// Show `busy` until `task` ends, then report how it went.
-    pub(crate) fn run_install(
+    pub(super) fn run_install(
         &mut self,
         busy: Busy,
         task: irori_ui::BackendTask<anyhow::Result<InstallOutcome>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.start_busy(busy, window, cx);
+        let ticks = busy.progress.is_some();
+        self.busy = Some(busy);
+        if ticks {
+            self._ticker = Some(spawn_progress_ticker(window, cx));
+        }
+        cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.stop_busy(cx);
-                match result {
-                    Ok(InstallOutcome::Installed { name }) => notify_success(
-                        window,
-                        cx,
-                        t_args("game.mods.installed", &[("name", &name)]),
-                    ),
-                    Ok(InstallOutcome::Choose(prompt)) => {
-                        fomod::open_fomod_dialog(prompt, window, cx)
-                    }
-                    Err(e) => notify_error(window, cx, t("game.mods.install_failed"), &e),
-                }
+            let _ = this.update_in(cx, |this, w, cx| {
+                this.busy = None;
+                this._ticker = None;
+                cx.notify();
+                handle_install_outcome(result, false, w, cx);
             });
         })
         .detach();
     }
 
-    pub(crate) fn start_busy(&mut self, busy: Busy, window: &mut Window, cx: &mut Context<Self>) {
-        let ticks = busy.progress.is_some();
-        self.busy = Some(busy);
-        if ticks {
-            self._ticker = Some(cx.spawn_in(window, async move |this, cx| {
-                loop {
-                    cx.background_executor()
-                        .timer(std::time::Duration::from_millis(250))
-                        .await;
-                    if this.update(cx, |_, cx| cx.notify()).is_err() {
-                        break;
-                    }
-                }
-            }));
-        }
-        cx.notify();
-    }
-
-    pub(crate) fn stop_busy(&mut self, cx: &mut Context<Self>) {
-        self.busy = None;
-        self._ticker = None;
-        cx.notify();
-    }
-
-    pub(crate) fn is_busy(&self) -> bool {
+    pub(super) fn is_busy(&self) -> bool {
         self.busy.is_some()
     }
 
     fn add_from_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let pick = pick_path(window, cx, false, t("game.mods.pick_archive"));
         cx.spawn_in(window, async move |this, cx| {
-            let Some(path) = pick.await else { return };
-            let _ = this.update_in(cx, |this, window, cx| this.install_file(path, window, cx));
+            if let Some(path) = pick.await {
+                let _ = this.update_in(cx, |this, w, cx| this.install_file(path, w, cx));
+            }
         })
         .detach();
     }
 
     fn install_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let b = backend(cx);
-        let id = self.id.clone();
+        let (b, id) = (backend(cx), self.id.clone());
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let task = irori_ui::run(cx, async move { b.install_mod_archive(&id, path).await });
-        let busy = Busy {
-            label: t_args("game.mods.installing", &[("name", &name)]),
-            progress: None,
-        };
-        self.run_install(busy, task, window, cx);
+        self.run_install(
+            Busy {
+                label: t_args("game.mods.installing", &[("name", &name)]),
+                progress: None,
+            },
+            task,
+            window,
+            cx,
+        );
     }
 
     fn open_thunderstore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let community = self.community.ready().cloned().flatten();
-        thunderstore::open_browser(cx.entity(), community, window, cx);
+        thunderstore::open_browser(
+            cx.entity(),
+            self.community.ready().cloned().flatten(),
+            window,
+            cx,
+        );
     }
 
     fn open_nexus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         nexus::open_nexus_dialog(cx.entity(), window, cx);
     }
 
-    pub(super) fn ensure_workshop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let panel = self.workshop.get_or_insert_with(|| {
-            let id = self.id.clone();
-            cx.new(|cx| workshop::WorkshopPanel::new(id, window, cx))
-        });
-        panel.update(cx, |ws, cx| ws.ensure_loaded(window, cx));
+    fn workshop_panel(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<workshop::WorkshopPanel> {
+        self.workshop
+            .get_or_insert_with(|| {
+                let id = self.id.clone();
+                cx.new(|cx| workshop::WorkshopPanel::new(id, window, cx))
+            })
+            .clone()
     }
 
-    pub(crate) fn id(&self) -> &GameId {
+    pub(super) fn ensure_workshop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.workshop_panel(window, cx)
+            .update(cx, |ws, cx| ws.ensure_loaded(window, cx));
+    }
+
+    pub(super) fn id(&self) -> &GameId {
         &self.id
     }
 
-    pub(crate) fn view(&self) -> Option<&Arc<ModsView>> {
+    pub(super) fn view(&self) -> Option<&Arc<ModsView>> {
         self.view.ready()
     }
 
-    pub(crate) fn community(&self) -> Option<&Community> {
+    pub(super) fn community(&self) -> Option<&Community> {
         self.community.ready().and_then(Option::as_ref)
     }
 
-    pub(crate) fn set_community(
+    pub(super) fn set_community(
         &mut self,
         community: Option<Community>,
         window: &mut Window,
@@ -435,41 +451,22 @@ impl ModsPanel {
 
 impl Render for ModsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let header = self.render_header(cx);
-        let status = self.render_status(cx);
+        let (header, status) = (self.render_header(cx), self.render_status(cx));
         let show_workshop = self.id.runner == irori_core::Runner::Steam;
         let tab_bar = show_workshop.then(|| workshop::render_mods_tab_bar(self.tab, cx));
         let body: AnyElement = if show_workshop && self.tab == workshop::ModsTab::Workshop {
-            let ws = self.workshop.get_or_insert_with(|| {
-                let id = self.id.clone();
-                cx.new(|cx| workshop::WorkshopPanel::new(id, window, cx))
-            });
-            ws.clone().into_any_element()
+            self.workshop_panel(window, cx).into_any_element()
         } else {
             match self.view.clone() {
-                Load::Idle | Load::Loading => div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(t("game.mods.loading"))
-                    .into_any_element(),
-                Load::Failed(e) => v_flex()
-                    .gap_2()
-                    .items_start()
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(t_args("game.mods.load_failed", &[("error", e.as_ref())])),
-                    )
-                    .child(
-                        Button::new("mods-retry")
-                            .small()
-                            .outline()
-                            .icon(IconName::RefreshCw)
-                            .label(t("game.common.retry"))
-                            .on_click(cx.listener(|this, _, window, cx| this.reload(window, cx))),
-                    )
-                    .into_any_element(),
+                Load::Idle | Load::Loading => {
+                    muted_sm(t("game.mods.loading"), cx).into_any_element()
+                }
+                Load::Failed(e) => load_error_retry(
+                    "mods-retry",
+                    t_args("game.mods.load_failed", &[("error", e.as_ref())]),
+                    cx.listener(|this, _, w, cx| this.reload(w, cx)),
+                    cx,
+                ),
                 Load::Ready(view) if view.list.mods.is_empty() => v_flex()
                     .gap_4()
                     .child(self.render_empty(cx))
@@ -500,10 +497,130 @@ impl Render for ModsPanel {
     }
 }
 
+fn cap_btn(id: impl Into<ElementId>, label: SharedString) -> Button {
+    Button::new(id).small().rounded(CAPSULE_RADIUS).label(label)
+}
+
+pub(super) fn btn_primary(id: impl Into<ElementId>, label: SharedString) -> Button {
+    cap_btn(id, label).primary()
+}
+
+pub(super) fn btn_outline(id: impl Into<ElementId>, label: SharedString) -> Button {
+    cap_btn(id, label).outline()
+}
+
+pub(super) fn btn_ghost(id: impl Into<ElementId>, label: SharedString) -> Button {
+    cap_btn(id, label).ghost()
+}
+
+pub(super) fn muted_sm(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .text_sm()
+        .text_color(UiColors::of(cx).muted)
+        .child(text.into())
+}
+
+pub(super) fn muted_xs(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .text_xs()
+        .text_color(UiColors::of(cx).muted)
+        .child(text.into())
+}
+
+pub(super) fn icon_note(icon: IconName, text: SharedString, cx: &App) -> Div {
+    h_flex()
+        .gap_2()
+        .items_start()
+        .child(Icon::new(icon).small().text_color(UiColors::of(cx).muted))
+        .child(muted_xs(text, cx).flex_1().min_w_0())
+}
+
+pub(super) fn load_error_retry(
+    id: &'static str,
+    message: SharedString,
+    on_retry: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let btn = btn_outline(id, t("game.common.retry"))
+        .icon(IconName::RefreshCw)
+        .on_click(on_retry);
+    v_flex()
+        .gap_2()
+        .items_start()
+        .child(muted_sm(message, cx))
+        .child(btn)
+        .into_any_element()
+}
+
+pub(super) fn spawn_update<V: 'static, T: 'static>(
+    task: irori_ui::BackendTask<T>,
+    window: &mut Window,
+    cx: &mut Context<V>,
+    apply: impl FnOnce(&mut V, T, &mut Context<V>) + 'static,
+) {
+    cx.spawn_in(window, async move |this, cx| {
+        let result = task.await;
+        let _ = this.update(cx, |this, cx| {
+            apply(this, result, cx);
+            cx.notify();
+        });
+    })
+    .detach();
+}
+
+pub(super) fn spawn_progress_ticker<V: 'static>(
+    window: &mut Window,
+    cx: &mut Context<V>,
+) -> Task<()> {
+    cx.spawn_in(window, async move |this, cx| {
+        loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(250))
+                .await;
+            if this.update(cx, |_, cx| cx.notify()).is_err() {
+                break;
+            }
+        }
+    })
+}
+
+pub(super) fn vlist_sizes(count: usize, row_rems: f32, window: &Window) -> Rc<Vec<Size<Pixels>>> {
+    Rc::new(vec![size(px(0.), window.rem_size() * row_rems); count])
+}
+
+pub(super) fn handle_install_outcome(
+    result: anyhow::Result<InstallOutcome>,
+    close_dialog: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    match result {
+        Ok(InstallOutcome::Installed { name }) => {
+            if close_dialog {
+                window.close_dialog(cx);
+            }
+            notify_success(
+                window,
+                cx,
+                t_args("game.mods.installed", &[("name", &name)]),
+            );
+        }
+        Ok(InstallOutcome::Choose(prompt)) => {
+            if close_dialog {
+                window.close_dialog(cx);
+                window.defer(cx, move |w, cx| fomod::open_fomod_dialog(prompt, w, cx));
+            } else {
+                fomod::open_fomod_dialog(prompt, window, cx);
+            }
+        }
+        Err(e) => notify_error(window, cx, t("game.mods.install_failed"), &e),
+    }
+}
+
 /// `one` or `other` for `count`, with `{count}` and `args` filled in.
 pub(crate) fn counted(one: &str, other: &str, count: usize, args: &[(&str, &str)]) -> SharedString {
     let count_text = count.to_string();
-    let mut all: Vec<(&str, &str)> = vec![("count", &count_text)];
+    let mut all = vec![("count", count_text.as_str())];
     all.extend_from_slice(args);
     t_args(if count == 1 { one } else { other }, &all)
 }
@@ -521,8 +638,8 @@ pub(crate) fn source_label(source: &irori_mods::ModSource) -> SharedString {
 
 /// Open the Mods tab's panel for `game` in a sheet (from the game menu).
 pub fn open_mods_sheet(game: Arc<GameInfo>, window: &mut Window, cx: &mut App) {
-    let title: SharedString = t_args("game.mods.sheet_title", &[("title", &game.title)]);
-    let panel: Entity<ModsPanel> = cx.new(|cx| ModsPanel::new(game, window, cx));
+    let title = t_args("game.mods.sheet_title", &[("title", &game.title)]);
+    let panel = cx.new(|cx| ModsPanel::new(game, window, cx));
     window.open_sheet(cx, move |sheet, _, _| {
         sheet
             .title(title.clone())

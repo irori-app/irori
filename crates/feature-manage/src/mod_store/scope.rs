@@ -4,9 +4,8 @@
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _};
+use gpui_kit::component::{Icon, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -16,6 +15,8 @@ use irori_core::GameInfo;
 use irori_services::CategoryRef;
 use irori_ui::i18n::t;
 use irori_ui::{backend, models};
+
+use crate::common::tonal_secondary_btn;
 
 use super::{CatalogLoad, ModStoreSection};
 
@@ -89,11 +90,6 @@ impl ModStoreSection {
     }
 
     pub(super) fn render_scope_toggle(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let track = theme.secondary;
-        let border = irori_ui::surface::hairline_strong(cx);
-        let fg = theme.foreground;
-
         let (scope_label, scope_icon): (SharedString, IconName) = match &self.scope {
             GameScope::InstalledOnly => (
                 t("manage.mod_store.installed_games_only"),
@@ -116,112 +112,89 @@ impl ModStoreSection {
         let scope_label = SharedString::from(format!("{scope_label} ({})", self.games.len()));
         let sec = cx.entity().downgrade();
         let active_scope = self.scope.clone();
-        let variant = ButtonCustomVariant::new(cx)
-            .color(track)
-            .foreground(fg)
-            .hover(theme.secondary_hover)
-            .active(theme.secondary_active);
 
         div()
             .id("mod-store-scope")
             .w_full()
             .flex()
             .child(
-                Button::new("mod-store-scope-collections")
-                    .w_full()
-                    .small()
-                    .custom(variant)
-                    .border_1()
-                    .border_color(border)
-                    .h_auto()
-                    .px_3()
-                    .py_1()
-                    .rounded_full()
-                    .font_medium()
-                    .cursor_pointer()
-                    .icon(scope_icon)
-                    .label(scope_label)
-                    .dropdown_caret(true)
-                    .dropdown_menu(move |mut menu, _, cx| {
-                        menu = menu.scrollable(true).max_h(gpui_kit::px(320.0));
-                        let installed_count = backend(cx).moddable_games(true).len();
-                        let sec_inst = sec.clone();
-                        menu = menu.item(
-                            PopupMenuItem::new(format!(
-                                "{} ({installed_count})",
-                                t("manage.mod_store.installed_games_only")
-                            ))
-                            .icon(Icon::new(IconName::HardDrive))
-                            .checked(active_scope == GameScope::InstalledOnly)
+                tonal_secondary_btn(
+                    "mod-store-scope-collections",
+                    scope_icon,
+                    scope_label,
+                    1.0,
+                    cx,
+                )
+                .w_full()
+                .h_auto()
+                .px_3()
+                .py_1()
+                .font_medium()
+                .cursor_pointer()
+                .dropdown_caret(true)
+                .dropdown_menu(move |mut menu, _, cx| {
+                    let scope_item = |label: String, icon: Icon, target: GameScope| {
+                        let checked = active_scope == target;
+                        let sec = sec.clone();
+                        PopupMenuItem::new(label)
+                            .icon(icon)
+                            .checked(checked)
                             .on_click(move |_, w, cx| {
-                                let _ = sec_inst.update(cx, |this, cx| {
-                                    this.set_scope(GameScope::InstalledOnly, w, cx);
-                                });
-                            }),
-                        );
+                                let target = target.clone();
+                                let _ = sec.update(cx, |this, cx| this.set_scope(target, w, cx));
+                            })
+                    };
+                    menu = menu.scrollable(true).max_h(gpui_kit::px(320.0));
+                    let installed_count = backend(cx).moddable_games(true).len();
+                    menu = menu.item(scope_item(
+                        format!(
+                            "{} ({installed_count})",
+                            t("manage.mod_store.installed_games_only")
+                        ),
+                        Icon::new(IconName::HardDrive),
+                        GameScope::InstalledOnly,
+                    ));
 
-                        let all_games = backend(cx).moddable_games(false);
-                        let all_count = all_games.len();
-                        let sec_all = sec.clone();
-                        menu = menu.item(
-                            PopupMenuItem::new(format!(
-                                "{} ({all_count})",
-                                t("manage.mod_store.all_games")
-                            ))
-                            .icon(Icon::new(IconName::Gamepad2))
-                            .checked(active_scope == GameScope::AllGames)
-                            .on_click(move |_, w, cx| {
-                                let _ = sec_all.update(cx, |this, cx| {
-                                    this.set_scope(GameScope::AllGames, w, cx);
-                                });
-                            }),
-                        );
+                    let all_games = backend(cx).moddable_games(false);
+                    menu = menu.item(scope_item(
+                        format!("{} ({})", t("manage.mod_store.all_games"), all_games.len()),
+                        Icon::new(IconName::Gamepad2),
+                        GameScope::AllGames,
+                    ));
 
-                        let lib = models(cx).library.read(cx);
-                        let entries = irori_ui::categories::entries(&lib.user, &lib.categories);
-                        if entries.is_empty() {
-                            menu = menu.separator().label(t("manage.mod_store.no_collections"));
-                        } else {
-                            menu = menu.separator();
-                            for entry in entries {
-                                let count = all_games
-                                    .iter()
-                                    .filter(|g| {
-                                        irori_ui::categories::in_entry(
-                                            &entry.category,
-                                            g,
-                                            &lib.snapshot,
-                                            &lib.user,
-                                            &lib.categories,
-                                        )
-                                    })
-                                    .count();
-                                let icon_name = irori_ui::categories::icon_for(
+                    let lib = models(cx).library.read(cx);
+                    let entries = irori_ui::categories::entries(&lib.user, &lib.categories);
+                    menu = menu.separator();
+                    if entries.is_empty() {
+                        return menu.label(t("manage.mod_store.no_collections"));
+                    }
+                    for entry in entries {
+                        let count = all_games
+                            .iter()
+                            .filter(|g| {
+                                irori_ui::categories::in_entry(
                                     &entry.category,
-                                    entry.icon.as_deref(),
-                                );
-                                let icon_color =
-                                    irori_ui::categories::colour(entry.colour.as_deref(), cx);
-                                let icon = Icon::new(icon_name)
-                                    .when_some(icon_color, |el, c| el.text_color(c));
-                                let target = GameScope::Collection(entry.category);
-                                let checked = active_scope == target;
-                                let sec_col = sec.clone();
-                                menu = menu.item(
-                                    PopupMenuItem::new(format!("{} ({count})", entry.name))
-                                        .icon(icon)
-                                        .checked(checked)
-                                        .on_click(move |_, w, cx| {
-                                            let target = target.clone();
-                                            let _ = sec_col.update(cx, |this, cx| {
-                                                this.set_scope(target, w, cx);
-                                            });
-                                        }),
-                                );
-                            }
-                        }
-                        menu
-                    }),
+                                    g,
+                                    &lib.snapshot,
+                                    &lib.user,
+                                    &lib.categories,
+                                )
+                            })
+                            .count();
+                        let icon_name =
+                            irori_ui::categories::icon_for(&entry.category, entry.icon.as_deref());
+                        let icon = Icon::new(icon_name).when_some(
+                            irori_ui::categories::colour(entry.colour.as_deref(), cx),
+                            |el, c| el.text_color(c),
+                        );
+                        menu = menu.item(scope_item(
+                            format!("{} ({count})", entry.name),
+                            icon,
+                            GameScope::Collection(entry.category),
+                        ));
+                    }
+                    menu
+                }),
             )
             .into_any_element()
     }

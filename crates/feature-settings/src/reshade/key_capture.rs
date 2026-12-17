@@ -1,37 +1,27 @@
-//! Interactive GPUI key-capture control for ReShade's `[INPUT]` hotkeys
-//! (`KeyOverlay`, `KeyEffects`).
-//!
-//! Zero background hooks or polling: attaches `.capture_key_down` only while
-//! focused in listening mode, converting the keystroke and Ctrl/Shift/Alt
-//! modifiers through `irori_reshade::ReshadeKey::from_gpui_key`.
+//! Interactive GPUI key-capture control for ReShade's `[INPUT]` hotkeys.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Disableable as _, Sizable as _, h_flex};
+use gpui_kit::component::h_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, ElementId, EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
+    Context, EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
     KeyDownEvent, ParentElement as _, Render, SharedString, Styled as _, Window, div,
 };
 use irori_reshade::ReshadeKey;
 use irori_reshade::optiscaler_keys::is_modifier_key;
+use irori_ui::components::CapsuleBtnVariant;
 use irori_ui::i18n::{t, t_args};
 
-use crate::widgets::CAPSULE_RADIUS;
+use crate::graphics_mods::{CapsuleBtnExt as _, dyn_btn, dyn_id};
 
-/// Emitted when the user captures a new key or resets/clears the binding.
 pub(super) struct ReshadeKeyCaptured(pub(super) Option<ReshadeKey>);
 
-/// Interactive button that listens for one keystroke (with optional
-/// Ctrl/Shift/Alt modifiers) and formats it for `ReShade.ini`.
 pub(super) struct ReshadeKeyCapture {
     id: SharedString,
     focus: FocusHandle,
     listening: bool,
     disabled: bool,
     value: Option<ReshadeKey>,
-    /// When `Some`, resetting restores this built-in default (for example
-    /// `Home` for `KeyOverlay`). When `None`, resetting clears the shortcut.
     default_key: Option<ReshadeKey>,
 }
 
@@ -70,37 +60,20 @@ impl ReshadeKeyCapture {
     pub(super) fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
         if self.disabled != disabled {
             self.disabled = disabled;
-            if disabled {
-                self.listening = false;
-            }
+            self.listening &= !disabled;
             cx.notify();
         }
     }
 
-    fn start_listening(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.disabled {
-            return;
-        }
-        self.listening = true;
-        self.focus.focus(window, cx);
-        cx.notify();
-    }
-
-    fn cancel_listening(&mut self, cx: &mut Context<Self>) {
-        if self.listening {
-            self.listening = false;
-            cx.notify();
-        }
-    }
-
-    fn on_key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         if !self.listening {
             return;
         }
         cx.stop_propagation();
         let key = event.keystroke.key.as_str();
         if key.eq_ignore_ascii_case("escape") {
-            self.cancel_listening(cx);
+            self.listening = false;
+            cx.notify();
             return;
         }
         if is_modifier_key(key) {
@@ -115,37 +88,26 @@ impl ReshadeKeyCapture {
         }
     }
 
-    fn reset(&mut self, cx: &mut Context<Self>) {
-        self.listening = false;
-        self.value = self.default_key;
-        cx.emit(ReshadeKeyCaptured(None));
-        cx.notify();
-    }
-
     fn button_label(&self) -> SharedString {
         if self.listening {
             return t("settings.reshade.config.hotkey_listening");
         }
         match (self.value, self.default_key) {
+            (None, Some(def)) => t_args(
+                "settings.reshade.config.hotkey_default",
+                &[("key", &def.display_label())],
+            ),
             (Some(k), Some(def)) if k == def => t_args(
                 "settings.reshade.config.hotkey_default",
                 &[("key", &def.display_label())],
             ),
             (Some(k), _) => k.display_label().into(),
-            (None, Some(def)) => t_args(
-                "settings.reshade.config.hotkey_default",
-                &[("key", &def.display_label())],
-            ),
             (None, None) => t("settings.reshade.config.hotkey_unset"),
         }
     }
 
     fn can_reset(&self) -> bool {
-        match (self.value, self.default_key) {
-            (Some(k), Some(def)) => k != def,
-            (Some(_), None) => true,
-            (None, _) => false,
-        }
+        self.value.is_some() && self.value != self.default_key
     }
 }
 
@@ -154,39 +116,32 @@ impl Render for ReshadeKeyCapture {
         if self.listening && !self.focus.is_focused(window) {
             self.listening = false;
         }
-        let listening = self.listening;
-        let disabled = self.disabled;
-        let can_reset = self.can_reset();
-        let label = self.button_label();
+        let (listening, disabled, can_reset) = (self.listening, self.disabled, self.can_reset());
+        let variant = if listening {
+            CapsuleBtnVariant::Primary
+        } else {
+            CapsuleBtnVariant::Outline
+        };
+        let capture_btn = dyn_btn(format!("{}-btn", self.id), variant, self.button_label())
+            .with_icon(IconName::Keyboard)
+            .with_disabled(disabled)
+            .on_click_fn(cx.listener(|this, _, w, cx| {
+                if this.listening {
+                    this.listening = false;
+                } else if !this.disabled {
+                    this.listening = true;
+                    this.focus.focus(w, cx);
+                }
+                cx.notify();
+            }));
         let reset_label = if self.default_key.is_some() {
             t("settings.reshade.config.hotkey_reset")
         } else {
             t("settings.reshade.config.hotkey_clear")
         };
-        let btn_id = ElementId::Name(format!("{}-btn", self.id).into());
-        let reset_id = ElementId::Name(format!("{}-reset", self.id).into());
-
-        let mut capture_btn = Button::new(btn_id)
-            .small()
-            .rounded(CAPSULE_RADIUS)
-            .icon(IconName::Keyboard)
-            .label(label)
-            .disabled(disabled)
-            .on_click(cx.listener(|this, _, window, cx| {
-                if this.listening {
-                    this.cancel_listening(cx);
-                } else {
-                    this.start_listening(window, cx);
-                }
-            }));
-        capture_btn = if listening {
-            capture_btn.primary()
-        } else {
-            capture_btn.outline()
-        };
 
         div()
-            .id(ElementId::Name(self.id.clone()))
+            .id(dyn_id(self.id.clone()))
             .track_focus(&self.focus)
             .when(listening, |el| {
                 el.capture_key_down(cx.listener(Self::on_key_down))
@@ -195,13 +150,18 @@ impl Render for ReshadeKeyCapture {
                 can_reset && !listening,
                 |row| {
                     row.child(
-                        Button::new(reset_id)
-                            .ghost()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .label(reset_label)
-                            .disabled(disabled)
-                            .on_click(cx.listener(|this, _, _, cx| this.reset(cx))),
+                        dyn_btn(
+                            format!("{}-reset", self.id),
+                            CapsuleBtnVariant::Ghost,
+                            reset_label,
+                        )
+                        .with_disabled(disabled)
+                        .on_click_fn(cx.listener(|this, _, _, cx| {
+                            this.listening = false;
+                            this.value = this.default_key;
+                            cx.emit(ReshadeKeyCaptured(None));
+                            cx.notify();
+                        })),
                     )
                 },
             ))

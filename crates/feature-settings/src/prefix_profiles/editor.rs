@@ -12,16 +12,18 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, div, rems, uniform_list,
+    App, ClickEvent, Context, ElementId, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
+    uniform_list,
 };
 use irori_core::prefix_profiles::PREFIX_VERB_GROUPS;
+use irori_ui::components::Pill;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
-use irori_ui::surface::{hairline_color, hairline_strong, hover_wash};
-use irori_ui::{Route, backend, navigate};
+use irori_ui::surface::{hairline_strong, hover_wash};
+use irori_ui::{Route, UiColors, backend, navigate};
 
-use crate::widgets::{CAPSULE_RADIUS, capsule_input_shell, muted, neutral_pill_tag};
+use crate::widgets::{CAPSULE_RADIUS, capsule_input_shell, muted};
 use crate::winetricks::filter_verbs;
 
 use super::{PrefixProfilePicker, group_label};
@@ -31,25 +33,45 @@ const CATALOG_ROW_REM: f32 = 1.9;
 /// Maximum catalog rows visible at once before scrolling.
 const MAX_VISIBLE_ROWS: usize = 7;
 
+fn toggle_chip(
+    id: ElementId,
+    selected: bool,
+    (active_fg, pill_border, hover): (Hsla, Hsla, Hsla),
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Stateful<gpui_kit::Div> {
+    let c = UiColors::of(cx);
+    h_flex()
+        .id(id)
+        .keyboard_focusable(cx)
+        .cursor_pointer()
+        .items_center()
+        .gap_1()
+        .px_2p5()
+        .rounded_full()
+        .border_1()
+        .text_xs()
+        .when(selected, |el| {
+            el.bg(c.primary.opacity(0.16))
+                .border_color(c.primary)
+                .text_color(active_fg)
+                .font_medium()
+        })
+        .when(!selected, |el| {
+            el.border_color(pill_border)
+                .text_color(c.muted)
+                .hover(move |s| s.bg(hover).text_color(c.fg))
+        })
+        .on_click(on_click)
+}
+
 impl PrefixProfilePicker {
     pub(super) fn render_custom_editor(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (muted_fg, fg, danger, primary) = (
-            theme.muted_foreground,
-            theme.foreground,
-            theme.danger,
-            theme.primary,
-        );
-        let border = hairline_color(cx);
+        let c = UiColors::of(cx);
         let pill_border = hairline_strong(cx);
         let hover = hover_wash(cx);
-        let active_fg = legible(
-            primary,
-            &[theme.background, theme.secondary],
-            TEXT_CONTRAST,
-            cx,
-        );
-        let mono = theme.mono_font_family.clone();
+        let active_fg = legible(c.primary, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
+        let mono = cx.theme().mono_font_family.clone();
 
         let group_chips = h_flex()
             .gap_1p5()
@@ -57,47 +79,30 @@ impl PrefixProfilePicker {
             .children(PREFIX_VERB_GROUPS.iter().map(|group| {
                 let all_on = group.verbs.iter().all(|v| self.has_draft_verb(v));
                 let verbs = group.verbs;
-                h_flex()
-                    .id(ElementId::Name(format!("prefix-group-{}", group.id).into()))
-                    .keyboard_focusable(cx)
-                    .cursor_pointer()
-                    .items_center()
-                    .gap_1()
-                    .px_2p5()
-                    .py_1()
-                    .rounded_full()
-                    .border_1()
-                    .text_xs()
-                    .when(all_on, |el| {
-                        el.bg(primary.opacity(0.16))
-                            .border_color(primary)
-                            .text_color(active_fg)
-                            .font_medium()
+                toggle_chip(
+                    ElementId::Name(format!("prefix-group-{}", group.id).into()),
+                    all_on,
+                    (active_fg, pill_border, hover),
+                    cx.listener(move |this, _, _, cx| this.toggle_draft_group(verbs, cx)),
+                    cx,
+                )
+                .py_1()
+                .child(
+                    Icon::new(if all_on {
+                        IconName::Check
+                    } else {
+                        IconName::Plus
                     })
-                    .when(!all_on, |el| {
-                        el.border_color(pill_border)
-                            .text_color(muted_fg)
-                            .hover(move |s| s.bg(hover).text_color(fg))
-                    })
-                    .child(
-                        Icon::new(if all_on {
-                            IconName::Check
-                        } else {
-                            IconName::Plus
-                        })
-                        .xsmall(),
-                    )
-                    .child(group_label(group.id))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(if all_on { active_fg } else { muted_fg })
-                            .opacity(0.8)
-                            .child(group.verbs.len().to_string()),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.toggle_draft_group(verbs, cx);
-                    }))
+                    .xsmall(),
+                )
+                .child(group_label(group.id))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(if all_on { active_fg } else { c.muted })
+                        .opacity(0.8)
+                        .child(group.verbs.len().to_string()),
+                )
             }));
 
         // Currently selected draft verbs shown as compact removable chips.
@@ -107,27 +112,17 @@ impl PrefixProfilePicker {
                 .flex_wrap()
                 .children(self.draft_verbs.iter().map(|verb| {
                     let v_click = verb.clone();
-                    h_flex()
-                        .id(ElementId::Name(format!("prefix-sel-{verb}").into()))
-                        .keyboard_focusable(cx)
-                        .cursor_pointer()
-                        .items_center()
-                        .gap_1()
-                        .px_2p5()
-                        .py_0p5()
-                        .rounded_full()
-                        .border_1()
-                        .bg(primary.opacity(0.16))
-                        .border_color(primary)
-                        .text_color(active_fg)
-                        .text_xs()
-                        .font_family(mono.clone())
-                        .font_medium()
-                        .child(verb.clone())
-                        .child(Icon::new(IconName::Close).size(rems(0.65)))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle_draft_verb(&v_click, cx);
-                        }))
+                    toggle_chip(
+                        ElementId::Name(format!("prefix-sel-{verb}").into()),
+                        true,
+                        (active_fg, pill_border, hover),
+                        cx.listener(move |this, _, _, cx| this.toggle_draft_verb(&v_click, cx)),
+                        cx,
+                    )
+                    .py_0p5()
+                    .font_family(mono.clone())
+                    .child(verb.clone())
+                    .child(Icon::new(IconName::Close).size(rems(0.65)))
                 }))
         });
 
@@ -155,25 +150,15 @@ impl PrefixProfilePicker {
                     "prefix-verb-catalog-list",
                     count,
                     cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                        let theme = cx.theme();
-                        let (muted_fg, fg, primary) =
-                            (theme.muted_foreground, theme.foreground, theme.primary);
-                        let border = hairline_color(cx);
+                        let c = UiColors::of(cx);
                         let hover = hover_wash(cx);
-                        let active_fg = legible(
-                            primary,
-                            &[theme.background, theme.secondary],
-                            TEXT_CONTRAST,
-                            cx,
-                        );
-                        let mono = theme.mono_font_family.clone();
+                        let active_fg = legible(c.primary, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
+                        let mono = cx.theme().mono_font_family.clone();
                         range
                             .map(|row_ix| {
-                                let idx = hits_arc[row_ix];
-                                let v = &catalog_arc[idx];
+                                let v = &catalog_arc[hits_arc[row_ix]];
                                 let name = v.name.clone();
                                 let name_click = name.clone();
-                                let desc = v.description.clone();
                                 let selected = this.has_draft_verb(&name);
                                 h_flex()
                                     .id(ElementId::Name(format!("prefix-cat-{name}").into()))
@@ -185,8 +170,8 @@ impl PrefixProfilePicker {
                                     .pr_4()
                                     .gap_2()
                                     .items_center()
-                                    .when(row_ix > 0, |d| d.border_t_1().border_color(border))
-                                    .when(selected, |d| d.bg(primary.opacity(0.14)))
+                                    .when(row_ix > 0, |d| d.border_t_1().border_color(c.hairline))
+                                    .when(selected, |d| d.bg(c.primary.opacity(0.14)))
                                     .hover(move |s| s.bg(hover))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.toggle_draft_verb(&name_click, cx);
@@ -198,7 +183,7 @@ impl PrefixProfilePicker {
                                             IconName::Plus
                                         })
                                         .xsmall()
-                                        .text_color(if selected { active_fg } else { muted_fg }),
+                                        .text_color(if selected { active_fg } else { c.muted }),
                                     )
                                     .child(
                                         div()
@@ -206,7 +191,7 @@ impl PrefixProfilePicker {
                                             .font_family(mono.clone())
                                             .font_medium()
                                             .flex_shrink_0()
-                                            .text_color(if selected { active_fg } else { fg })
+                                            .text_color(if selected { active_fg } else { c.fg })
                                             .child(name),
                                     )
                                     .child(
@@ -215,8 +200,8 @@ impl PrefixProfilePicker {
                                             .min_w_0()
                                             .truncate()
                                             .text_xs()
-                                            .text_color(muted_fg)
-                                            .child(desc),
+                                            .text_color(c.muted)
+                                            .child(v.description.clone()),
                                     )
                             })
                             .collect()
@@ -233,9 +218,9 @@ impl PrefixProfilePicker {
                         .h(list_h)
                         .overflow_hidden()
                         .rounded_md()
-                        .bg(theme.background.opacity(0.55))
+                        .bg(c.bg.opacity(0.55))
                         .border_1()
-                        .border_color(border)
+                        .border_color(c.hairline)
                         .child(list)
                         .child(
                             div().absolute().inset_0().child(
@@ -261,34 +246,17 @@ impl PrefixProfilePicker {
                 v_flex()
                     .w_full()
                     .child(h_flex().gap_1p5().flex_wrap().children(curated.map(|verb| {
-                        let selected = self.has_draft_verb(verb);
                         let v_str = verb.to_string();
-                        h_flex()
-                            .id(ElementId::Name(format!("prefix-verb-{verb}").into()))
-                            .keyboard_focusable(cx)
-                            .cursor_pointer()
-                            .items_center()
-                            .px_2p5()
-                            .py_0p5()
-                            .rounded_full()
-                            .border_1()
-                            .text_xs()
-                            .font_family(mono.clone())
-                            .when(selected, |el| {
-                                el.bg(primary.opacity(0.16))
-                                    .border_color(primary)
-                                    .text_color(active_fg)
-                                    .font_medium()
-                            })
-                            .when(!selected, |el| {
-                                el.border_color(pill_border)
-                                    .text_color(muted_fg)
-                                    .hover(move |s| s.bg(hover).text_color(fg))
-                            })
-                            .child(verb)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.toggle_draft_verb(&v_str, cx);
-                            }))
+                        toggle_chip(
+                            ElementId::Name(format!("prefix-verb-{verb}").into()),
+                            self.has_draft_verb(verb),
+                            (active_fg, pill_border, hover),
+                            cx.listener(move |this, _, _, cx| this.toggle_draft_verb(&v_str, cx)),
+                            cx,
+                        )
+                        .py_0p5()
+                        .font_family(mono.clone())
+                        .child(verb)
                     })))
             }
         });
@@ -339,7 +307,7 @@ impl PrefixProfilePicker {
             .flex_col()
             .w_full()
             .rounded_lg()
-            .bg(theme.muted.opacity(0.45))
+            .bg(c.muted_bg.opacity(0.45))
             .gap_3()
             .p_3()
             .child(
@@ -383,7 +351,7 @@ impl PrefixProfilePicker {
                             })),
                     ),
             )
-            .child(div().h_px().w_full().bg(border))
+            .child(div().h_px().w_full().bg(c.hairline))
             .child(
                 v_flex()
                     .gap_1p5()
@@ -395,17 +363,14 @@ impl PrefixProfilePicker {
                                 div()
                                     .text_xs()
                                     .font_medium()
-                                    .text_color(muted_fg)
+                                    .text_color(c.muted)
                                     .child(t("settings.prefix_profile.presets_heading")),
                             )
                             .when(!self.draft_verbs.is_empty(), |row| {
-                                row.child(neutral_pill_tag(
-                                    t_args(
-                                        "settings.prefix_profile.selected_count",
-                                        &[("count", &self.draft_verbs.len().to_string())],
-                                    ),
-                                    cx,
-                                ))
+                                row.child(Pill::neutral(t_args(
+                                    "settings.prefix_profile.selected_count",
+                                    &[("count", &self.draft_verbs.len().to_string())],
+                                )))
                             }),
                     )
                     .child(group_chips)
@@ -448,7 +413,7 @@ impl PrefixProfilePicker {
                     h_flex()
                         .gap_1()
                         .text_xs()
-                        .text_color(danger)
+                        .text_color(c.danger)
                         .child(Icon::new(IconName::CircleAlert).xsmall())
                         .child(err),
                 )

@@ -6,17 +6,9 @@
 //! - Local backups (`Ludusavi`) render once with zero duplicated switches,
 //!   capsule actions, and a segmented interval rail (`Off | 15m | 30m | 1h | 2h`).
 //! - Adaptive Bento layout capped at `max_w(rems(84.))` (2 columns) or
-//!   `max_w(rems(48.))` (single column when non-cloud with 0 backups):
-//!   - Epic / GOG with cloud saves: `Local backups` (with integrated history
-//!     footer) on the left + unified `Cloud saves` card on the right.
-//!   - Non-cloud games with backups: `Local backups` config on the left +
-//!     standalone `Backups` history card on the right.
-//!   - Non-cloud games with 0 backups (or missing Ludusavi): focused single
-//!     column capped at `48 rem` with zero empty cards.
+//!   `max_w(rems(48.))` (single column when non-cloud with 0 backups).
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -24,38 +16,45 @@ use gpui_kit::{
 };
 use irori_core::Runner;
 use irori_ui::i18n::t;
-use irori_ui::surface::hairline_color;
 
 use crate::registry::FieldSpec;
-use crate::widgets::{CAPSULE_RADIUS, RowState, field_row, group_panel, neutral_pill_tag};
+use crate::widgets::{RowState, field_row, group_panel, neutral_pill_tag};
 
+use super::render::{divided_card, viewport_rem};
 use super::{FormTarget, SettingsForm};
 
 /// Minimum viewport width (in `rem`) for 2-column Saves Bento layout.
 const TWO_COL_MIN_REM: f32 = 76.0;
 
-fn saves_card_header(
+fn saves_card(
     title: SharedString,
     badge: Option<SharedString>,
     first_tight: bool,
+    card: Div,
     cx: &gpui_kit::App,
 ) -> Div {
     let muted = cx.theme().muted_foreground;
-    h_flex()
+    v_flex()
         .w_full()
-        .items_center()
-        .gap_2()
-        .px_1()
-        .pb_2()
-        .when(!first_tight, |d| d.pt_4())
+        .min_w_0()
         .child(
-            div()
-                .text_xs()
-                .font_semibold()
-                .text_color(muted)
-                .child(title.to_uppercase()),
+            h_flex()
+                .w_full()
+                .items_center()
+                .gap_2()
+                .px_1()
+                .pb_2()
+                .when(!first_tight, |d| d.pt_4())
+                .child(
+                    div()
+                        .text_xs()
+                        .font_semibold()
+                        .text_color(muted)
+                        .child(title.to_uppercase()),
+                )
+                .when_some(badge, |row, tag| row.child(neutral_pill_tag(tag, cx))),
         )
-        .when_some(badge, |row, tag| row.child(neutral_pill_tag(tag, cx)))
+        .child(card)
 }
 
 fn is_handled_saves_field(spec: &FieldSpec) -> bool {
@@ -83,14 +82,13 @@ impl SettingsForm {
         if !matches!(self.target, FormTarget::Game(_)) || fields.is_empty() {
             return None;
         }
-        let find = |path: &str| fields.iter().copied().find(|f| f.path == path);
-        let has_local = find("panel.save-backups").is_some()
-            || find("iroriLudusaviAutoBackup").is_some()
-            || find("iroriLudusaviInterval").is_some();
-        let has_cloud = find("autoSyncSaves").is_some()
-            || find("panel.sync-saves").is_some()
-            || find("savesPath").is_some()
-            || find("gogSaves").is_some();
+        let has = |paths: &[&str]| fields.iter().any(|f| paths.contains(&f.path));
+        let has_local = has(&[
+            "panel.save-backups",
+            "iroriLudusaviAutoBackup",
+            "iroriLudusaviInterval",
+        ]);
+        let has_cloud = has(&["autoSyncSaves", "panel.sync-saves", "savesPath", "gogSaves"]);
 
         let (ludusavi_missing, has_history, backup_count) = self
             .save_backups_panel
@@ -102,7 +100,6 @@ impl SettingsForm {
             .unwrap_or((false, false, 0));
 
         let show_standalone_history = !has_cloud && has_history && !ludusavi_missing;
-
         let local_card = has_local.then(|| {
             self.render_local_backups_card(
                 fields,
@@ -121,35 +118,20 @@ impl SettingsForm {
             None
         };
 
-        let extra_fields: Vec<&'static FieldSpec> = fields
+        let extra_rows: Vec<AnyElement> = fields
             .iter()
             .copied()
             .filter(|f| !is_handled_saves_field(f))
+            .map(|spec| self.render_field(spec, true, window, cx))
             .collect();
-        let extra_card = (!extra_fields.is_empty()).then(|| {
-            let border = hairline_color(cx);
-            extra_fields
-                .into_iter()
-                .enumerate()
-                .fold(group_panel(cx), |card, (ix, spec)| {
-                    card.child(
-                        div()
-                            .when(ix > 0, |d| d.border_t_1().border_color(border))
-                            .child(self.render_field(spec, true, window, cx)),
-                    )
-                })
-        });
+        let extra_card = (!extra_rows.is_empty()).then(|| divided_card(extra_rows, cx));
 
         if local_card.is_none() && right_card.is_none() && extra_card.is_none() {
             return None;
         }
 
-        let viewport_rem =
-            f32::from(irori_ui::style::visible_size(window).width) / f32::from(window.rem_size());
         let has_both = local_card.is_some() && right_card.is_some();
-        let two_col = viewport_rem >= TWO_COL_MIN_REM && has_both;
-
-        let body: AnyElement = if two_col {
+        let body: AnyElement = if viewport_rem(window) >= TWO_COL_MIN_REM && has_both {
             h_flex()
                 .w_full()
                 .max_w(rems(84.))
@@ -159,10 +141,9 @@ impl SettingsForm {
                 .children(right_card.map(|c| v_flex().flex_1().min_w_0().child(c)))
                 .into_any_element()
         } else {
-            let capped = !has_both;
             v_flex()
                 .w_full()
-                .when(capped, |d| d.max_w(rems(48.)))
+                .when(!has_both, |d| d.max_w(rems(48.)))
                 .gap_4()
                 .children(local_card)
                 .children(right_card)
@@ -185,19 +166,7 @@ impl SettingsForm {
         let path = spec.path;
         let overridden = self.is_overridden(spec);
         let changed_from_default = self.is_changed_from_default(spec);
-        let reset = (overridden || changed_from_default).then(|| {
-            Button::new(ElementId::Name(format!("reset-{path}").into()))
-                .debug_selector(move || format!("reset-{path}"))
-                .ghost()
-                .xsmall()
-                .rounded(CAPSULE_RADIUS)
-                .icon(IconName::RotateCcw)
-                .tooltip(t("settings.field.use_default"))
-                .on_click(
-                    cx.listener(move |this, _, window, cx| this.reset_field(path, window, cx)),
-                )
-                .into_any_element()
-        });
+        let reset = (overridden || changed_from_default).then(|| self.reset_path_btn(path, cx));
         let tooltip = spec.tooltip_text();
         let mut row = RowState {
             label: label_override.unwrap_or_else(|| spec.label_text()),
@@ -213,12 +182,11 @@ impl SettingsForm {
             ..RowState::default()
         };
         let control = self.render_control(spec, disabled, false, Some(&mut row), window, cx);
-        let highlighted = self.highlighted_field == Some(path);
         let theme = cx.theme();
         field_row(row, control, cx)
             .id(ElementId::Name(format!("row-{path}").into()))
             .debug_selector(move || format!("row-{path}"))
-            .when(highlighted, |d| {
+            .when(self.highlighted_field == Some(path), |d| {
                 d.rounded(theme.radius)
                     .bg(theme.primary.opacity(0.14))
                     .border_1()
@@ -237,7 +205,6 @@ impl SettingsForm {
         cx: &mut Context<Self>,
     ) -> Div {
         let find = |path: &str| fields.iter().copied().find(|f| f.path == path);
-        let border = hairline_color(cx);
         let mut rows: Vec<AnyElement> = Vec::new();
 
         if find("panel.save-backups").is_some()
@@ -281,27 +248,13 @@ impl SettingsForm {
             }
         }
 
-        let card = rows
-            .into_iter()
-            .enumerate()
-            .fold(group_panel(cx), |panel, (ix, el)| {
-                panel.child(
-                    div()
-                        .when(ix > 0, |d| d.border_t_1().border_color(border))
-                        .child(el),
-                )
-            });
-
-        v_flex()
-            .w_full()
-            .min_w_0()
-            .child(saves_card_header(
-                t("settings.group.local_backups"),
-                Some(SharedString::new_static("Ludusavi")),
-                first_tight,
-                cx,
-            ))
-            .child(card)
+        saves_card(
+            t("settings.group.local_backups"),
+            Some(SharedString::new_static("Ludusavi")),
+            first_tight,
+            divided_card(rows, cx),
+            cx,
+        )
     }
 
     fn render_standalone_history_card(
@@ -313,18 +266,13 @@ impl SettingsForm {
         let panel = self.save_backups_panel.as_ref()?;
         let history = panel.read(cx).render_history(panel.clone(), false, cx)?;
         let badge = (backup_count > 0).then(|| SharedString::from(backup_count.to_string()));
-        Some(
-            v_flex()
-                .w_full()
-                .min_w_0()
-                .child(saves_card_header(
-                    t("settings.group.backups"),
-                    badge,
-                    first_tight,
-                    cx,
-                ))
-                .child(group_panel(cx).child(history)),
-        )
+        Some(saves_card(
+            t("settings.group.backups"),
+            badge,
+            first_tight,
+            group_panel(cx).child(history),
+            cx,
+        ))
     }
 
     fn render_cloud_saves_card(
@@ -335,7 +283,6 @@ impl SettingsForm {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let find = |path: &str| fields.iter().copied().find(|f| f.path == path);
-        let border = hairline_color(cx);
         let mut rows: Vec<AnyElement> = Vec::new();
 
         if let Some(spec) = find("autoSyncSaves") {
@@ -367,42 +314,24 @@ impl SettingsForm {
         if let Some(spec) = find("gogSaves") {
             rows.push(self.render_launch_pair_section(spec, cx));
         }
-
         if rows.is_empty() {
             return None;
         }
 
         let store_badge = match &self.target {
-            FormTarget::Game(id) => match id.runner {
-                Runner::Legendary => Some(SharedString::new_static("Epic")),
-                Runner::Gog => Some(SharedString::new_static("GOG")),
-                other => Some(SharedString::new_static(other.store_name())),
-            },
+            FormTarget::Game(id) => Some(SharedString::new_static(match id.runner {
+                Runner::Legendary => "Epic",
+                Runner::Gog => "GOG",
+                other => other.store_name(),
+            })),
             _ => None,
         };
-
-        let card = rows
-            .into_iter()
-            .enumerate()
-            .fold(group_panel(cx), |panel, (ix, el)| {
-                panel.child(
-                    div()
-                        .when(ix > 0, |d| d.border_t_1().border_color(border))
-                        .child(el),
-                )
-            });
-
-        Some(
-            v_flex()
-                .w_full()
-                .min_w_0()
-                .child(saves_card_header(
-                    t("settings.group.cloud_saves"),
-                    store_badge,
-                    first_tight,
-                    cx,
-                ))
-                .child(card),
-        )
+        Some(saves_card(
+            t("settings.group.cloud_saves"),
+            store_badge,
+            first_tight,
+            divided_card(rows, cx),
+            cx,
+        ))
     }
 }

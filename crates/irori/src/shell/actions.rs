@@ -1,13 +1,13 @@
 //! Shell-level route, launch, install, glass, and Viewer-mode action helpers.
 
-use gpui_kit::component::button::Button;
-use gpui_kit::component::{Sizable as _, WindowExt as _};
-use gpui_kit::{App, InteractiveElement as _, SharedString, Window};
+use gpui_kit::{App, SharedString, Window};
 use irori_core::{GameId, Runner, StatusKind};
 use irori_ui::glass::{self, Glass};
 use irori_ui::i18n::t;
 use irori_ui::models::models;
 use irori_ui::nav::Route;
+
+use super::notices::with_dismiss_action;
 
 /// The glass the window should have on `route`, fullscreen aside. Big Picture
 /// covers the screen with its own art, so it is opaque.
@@ -24,22 +24,34 @@ struct ViewerModeBlockedNote;
 /// Notify the user that Viewer mode blocked a launch or install action, with a
 /// one-click button to exit Viewer mode immediately.
 pub fn notify_viewer_mode_blocked(window: &mut Window, cx: &mut App) {
-    irori_ui::toast::Toast::info(t("shell.viewer_mode.blocked_body"))
+    let toast = irori_ui::toast::Toast::info(t("shell.viewer_mode.blocked_body"))
         .id::<ViewerModeBlockedNote>()
-        .title(t("shell.viewer_mode.blocked_title"))
-        .action(|_, _, _| {
-            Button::new("viewer-mode-exit-notice")
-                .debug_selector(|| "viewer-mode-exit-notice".into())
-                .small()
-                .outline()
-                .label(t("shell.viewer_mode.exit_action"))
-                .on_click(|_, window, cx| {
-                    cx.stop_propagation();
-                    irori_ui::models::set_viewer_mode(false, cx);
-                    window.remove_notification::<ViewerModeBlockedNote>(cx);
-                })
-        })
+        .title(t("shell.viewer_mode.blocked_title"));
+    with_dismiss_action(
+        toast,
+        "viewer-mode-exit-notice",
+        t("shell.viewer_mode.exit_action"),
+        false,
+        |_, cx| irori_ui::models::set_viewer_mode(false, cx),
+    )
+    .push(window, cx);
+}
+
+/// Resolve a launch failure via the save-conflict/fix sheet, or push an error
+/// toast. Returns `true` when an interactive recovery sheet was shown.
+pub(crate) fn report_launch_error(
+    id: &GameId,
+    e: &anyhow::Error,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    if irori_ui::save_conflict::resolve_launch_error(id, Default::default(), e, window, cx) {
+        return true;
+    }
+    irori_ui::toast::Toast::error(format!("{e:#}"))
+        .title(t("shell.launch_failed"))
         .push(window, cx);
+    false
 }
 
 /// If Viewer mode is active, notify the user with a one-click exit button and
@@ -86,18 +98,7 @@ pub fn launch_game(id: GameId, window: &mut Window, cx: &mut App) {
         .spawn(cx, async move |cx| {
             if let Err(e) = task.await {
                 let _ = cx.update(|window, cx| {
-                    if irori_ui::save_conflict::resolve_launch_error(
-                        &id,
-                        Default::default(),
-                        &e,
-                        window,
-                        cx,
-                    ) {
-                        return;
-                    }
-                    irori_ui::toast::Toast::error(format!("{e:#}"))
-                        .title(t("shell.launch_failed"))
-                        .push(window, cx);
+                    report_launch_error(&id, &e, window, cx);
                 });
             }
         })

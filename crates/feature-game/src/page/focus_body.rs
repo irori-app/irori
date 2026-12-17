@@ -8,9 +8,8 @@
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::progress::Progress;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement, ObjectFit,
@@ -22,9 +21,11 @@ use irori_core::util::unix_now;
 use irori_ui::components::{ArtImage, art_image};
 use irori_ui::i18n::t;
 use irori_ui::style::KeyboardFocusable as _;
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
 use super::kpi::{hltb_kpi_body, hltb_status_text};
+use super::ui::{ghost_icon_btn, pill_shell, sm, trunc_xs};
 use super::{GamePage, InfoTab};
 use crate::detail_rows::DetailRow;
 use crate::i18n::playtime_label;
@@ -33,19 +34,13 @@ use crate::ops;
 use crate::state::completion_percent;
 
 mod parts;
-pub(super) use parts::header_pill;
+pub(super) use parts::{ach_pct_pill, copy_path_button, header_pill};
 use parts::{card, card_header, card_value, focus_tracks, mini_capsule, path_pill};
 
-/// Page width (in rem) where the stacked Focus cards use 2 columns.
 const BENTO_TWO_COL_REM: f32 = 42.0;
-/// Gap between the Focus body's tracks and cards (`gap_5`), in rem.
 const TRACK_GAP_REM: f32 = 1.25;
-/// Narrowest card (in rem) that fits the HowLongToBeat milestone labels.
 const HLTB_LABELS_MIN_REM: f32 = 21.0;
-/// Height of a card's header row, so a button, a pill or plain text take the
-/// same room and every card's value starts at the same height.
 const CARD_HEADER_REM: f32 = 1.5;
-/// Height of a card's bottom row of capsules, shared by every card.
 pub(super) const CAPSULE_ROW_REM: f32 = 1.75;
 
 impl GamePage {
@@ -77,16 +72,13 @@ impl GamePage {
         let two_col = page >= super::info::TWO_COLUMN_REM;
         let side_w = super::side_column_rem(page);
         let (bento, card_cols) = self.render_focus_bento(game, page, two_col, side_w, cx);
-        // Twice the cards' columns: the gutters still meet the card edges,
-        // and the thumbnails stay small.
-        let shot_cols = card_cols * 2;
         let is_focus = self.panel == Some(super::GamePanel::Focus);
         let left_off = self.render_left_off_callout(game, cx);
-        let screenshots = self.render_focus_screenshots_strip(shot_cols, window, cx);
+        let about = self.render_about_card(game, window, cx);
+        let screenshots = self.render_focus_screenshots_strip(card_cols * 2, window, cx);
         let timeline = (!is_focus).then(|| self.render_timeline(game, window, cx));
         let related = self.render_related(game, window, cx);
         let details = self.render_details_panel(game, cx);
-        // Avoid duplicating News in Overview when the dedicated News capsule tab is present.
         let focus_news = (!self.has_news_tab(cx))
             .then(|| self.render_focus_news_card(window, cx))
             .flatten();
@@ -95,9 +87,6 @@ impl GamePage {
         let install_setup =
             (!game.runner().is_read_only()).then(|| self.render_install_setup_card(game, cx));
 
-        // Two columns that each flow on their own, so play history and
-        // related games flow cleanly beside the inspector.
-        let about = self.render_about_card(game, window, cx);
         let main = v_flex()
             .w_full()
             .gap_5()
@@ -107,27 +96,17 @@ impl GamePage {
             .children(screenshots)
             .children(timeline)
             .children(related);
-        let inspector = if game.is_installed {
-            v_flex()
-                .w_full()
-                .gap_4()
-                .children(install_setup)
-                .child(details)
-                .children(focus_news)
-                .children(copies)
-                .children(possible)
-                .children(self.overlay.clone())
+        let mut inspector = v_flex().w_full().gap_4();
+        inspector = if game.is_installed {
+            inspector.children(install_setup).child(details)
         } else {
-            v_flex()
-                .w_full()
-                .gap_4()
-                .child(details)
-                .children(install_setup)
-                .children(focus_news)
-                .children(copies)
-                .children(possible)
-                .children(self.overlay.clone())
+            inspector.child(details).children(install_setup)
         };
+        let inspector = inspector
+            .children(focus_news)
+            .children(copies)
+            .children(possible)
+            .children(self.overlay.clone());
         let columns = focus_tracks(
             two_col,
             side_w,
@@ -135,15 +114,13 @@ impl GamePage {
             inspector.into_any_element(),
         );
 
-        let pad_x = super::page_pad_x_rem(page);
-        // Room for the controller hint bar, which only the page shows.
         let has_hints = irori_ui::controller_hint::current(cx).active && self.panel.is_none();
         v_flex()
             .id("game-body")
             .debug_selector(|| "game-focus-body".into())
             .w_full()
             .flex_shrink_0()
-            .px(rems(pad_x))
+            .px(rems(super::page_pad_x_rem(page)))
             .pt_3()
             .when_else(has_hints, |d| d.pb_16(), |d| d.pb_8())
             .gap_5()
@@ -190,7 +167,6 @@ impl GamePage {
         .collect();
         let odd = cols == 2 && cards.len() % 2 == 1;
         let last = cards.len().saturating_sub(1);
-        // A lone last card spans the row instead of leaving an empty cell.
         let cards = cards.into_iter().enumerate().map(|(ix, c)| {
             if odd && ix == last {
                 v_flex().col_span(2).child(c).into_any_element()
@@ -234,17 +210,15 @@ impl GamePage {
             .map_or(0, |tl| tl.played)
             .to_string();
 
-        let (pt_id, tip) = (self.id.clone(), t("game.menu.edit_playtime"));
-        let edit = Button::new("bento-edit-playtime")
-            .ghost()
-            .xsmall()
-            .rounded_full()
-            .icon(IconName::Pencil)
-            .accessibility_label(tip.clone())
-            .tooltip(tip)
-            .on_click(move |_, w, cx| {
-                crate::playtime_edit::open_playtime_dialog(pt_id.clone(), w, cx);
-            });
+        let pt_id = self.id.clone();
+        let edit = ghost_icon_btn(
+            "bento-edit-playtime",
+            IconName::Pencil,
+            t("game.menu.edit_playtime"),
+        )
+        .on_click(move |_, w, cx| {
+            crate::playtime_edit::open_playtime_dialog(pt_id.clone(), w, cx);
+        });
 
         let capsules = h_flex()
             .w_full()
@@ -263,7 +237,7 @@ impl GamePage {
                 tx,
                 cx,
             ));
-        let primary = cx.theme().primary;
+        let primary = UiColors::of(cx).primary;
         card(
             super::panel(self.ink.panel, cx),
             card_header(
@@ -271,6 +245,7 @@ impl GamePage {
                 Some((IconName::Clock, primary)),
                 [edit.into_any_element()],
                 pm,
+                cx,
             ),
             card_value(playtime_label(mins, played), tx, cx),
             capsules.into_any_element(),
@@ -291,185 +266,115 @@ impl GamePage {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (pm, tx) = (self.ink.panel_muted, self.ink.text);
-        let (primary, sec_bg, bg) = {
-            let theme = cx.theme();
-            (theme.primary, theme.secondary, theme.background)
-        };
-        let hairline = irori_ui::surface::hairline_color(cx);
-
-        if done > 0 {
+        let c = UiColors::of(cx);
+        let (row_ix, ach, locked, pill_text) = if done > 0 {
             let latest = super::achievements::latest_unlocked(items)?;
-            let icon_el: AnyElement = (!latest.image_unlocked.is_empty())
-                .then(|| match art_image(&latest.image_unlocked, 96, true, cx) {
-                    ArtImage::Ready(img) => Some(
-                        img.image_cache(&self.image_cache)
-                            .size_full()
-                            .object_fit(ObjectFit::Cover)
-                            .into_any_element(),
-                    ),
-                    _ => None,
+            let extra = done.saturating_sub(1);
+            (
+                0usize,
+                latest,
+                false,
+                (extra > 0).then(|| SharedString::from(format!("+{extra}"))),
+            )
+        } else {
+            let next = super::achievements::next_up_achievement(items)?;
+            (
+                1usize,
+                next,
+                true,
+                (next.rarity > 0.0).then(|| SharedString::from(format!("{:.1}%", next.rarity))),
+            )
+        };
+        let img_url = if locked && !ach.image_locked.is_empty() {
+            ach.image_locked.as_str()
+        } else {
+            ach.image_unlocked.as_str()
+        };
+        let icon_el: AnyElement = (!img_url.is_empty())
+            .then(|| match art_image(img_url, 96, true, cx) {
+                ArtImage::Ready(img) => Some(
+                    img.image_cache(&self.image_cache)
+                        .size_full()
+                        .object_fit(ObjectFit::Cover)
+                        .when(locked, |i| i.opacity(0.65))
+                        .into_any_element(),
+                ),
+                _ => None,
+            })
+            .flatten()
+            .unwrap_or_else(|| {
+                Icon::new(if locked {
+                    IconName::Lock
+                } else {
+                    IconName::Trophy
                 })
-                .flatten()
-                .unwrap_or_else(|| {
-                    Icon::new(IconName::Trophy)
-                        .small()
-                        .text_color(primary)
-                        .into_any_element()
-                });
-            let extra_count = done.saturating_sub(1);
-            let mut row = h_flex()
-                .id((id_prefix, 0usize))
+                .small()
+                .text_color(if locked { pm } else { c.primary })
+                .into_any_element()
+            });
+        let tile = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .relative()
+            .size(rems(2.1))
+            .flex_shrink_0()
+            .rounded(rems(0.45))
+            .overflow_hidden()
+            .bg(c.secondary)
+            .border_1()
+            .border_color(c.hairline)
+            .child(icon_el)
+            .when(locked, |d| {
+                d.child(
+                    pill_shell(c.bg.opacity(0.9), c.hairline)
+                        .absolute()
+                        .bottom(px(1.))
+                        .right(px(1.))
+                        .size(rems(0.85))
+                        .justify_center()
+                        .child(Icon::new(IconName::Lock).size(rems(0.5)).text_color(pm)),
+                )
+            });
+        let name_el = trunc_xs(ach.name.clone(), tx).font_semibold();
+        let label_el: AnyElement = if locked {
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    trunc_xs(t("game.achievements.up_next"), pm)
+                        .text_size(rems(0.65))
+                        .font_semibold(),
+                )
+                .child(name_el)
+                .into_any_element()
+        } else {
+            name_el.flex_1().into_any_element()
+        };
+        let pill = pill_text.map(|lbl| header_pill(lbl, None, pm, cx));
+        Some(
+            h_flex()
+                .id((id_prefix, row_ix))
                 .w_full()
                 .min_w_0()
                 .items_center()
                 .gap_2()
-                .child(
-                    div()
-                        .size(rems(2.1))
-                        .flex_shrink_0()
-                        .rounded(rems(0.45))
-                        .overflow_hidden()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(sec_bg)
-                        .border_1()
-                        .border_color(hairline)
-                        .child(icon_el),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(tx)
-                        .child(latest.name.clone()),
-                );
-            if extra_count > 0 {
-                row = row.child(header_pill(format!("+{extra_count}").into(), None, pm, cx));
-            }
-            Some(row.into_any_element())
-        } else {
-            let next = super::achievements::next_up_achievement(items)?;
-            let img_url = if !next.image_locked.is_empty() {
-                next.image_locked.as_str()
-            } else {
-                next.image_unlocked.as_str()
-            };
-            let icon_el: AnyElement = (!img_url.is_empty())
-                .then(|| match art_image(img_url, 96, true, cx) {
-                    ArtImage::Ready(img) => Some(
-                        img.image_cache(&self.image_cache)
-                            .size_full()
-                            .object_fit(ObjectFit::Cover)
-                            .opacity(0.65)
-                            .into_any_element(),
-                    ),
-                    _ => None,
-                })
-                .flatten()
-                .unwrap_or_else(|| {
-                    Icon::new(IconName::Lock)
-                        .small()
-                        .text_color(pm)
-                        .into_any_element()
-                });
-            let lock_badge = div()
-                .absolute()
-                .bottom(px(1.))
-                .right(px(1.))
-                .size(rems(0.85))
-                .rounded_full()
-                .bg(bg.opacity(0.9))
-                .border_1()
-                .border_color(hairline)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(Icon::new(IconName::Lock).size(rems(0.5)).text_color(pm));
-            let pct_pill = (next.rarity > 0.0)
-                .then(|| header_pill(format!("{:.1}%", next.rarity).into(), None, pm, cx));
-            Some(
-                h_flex()
-                    .id((id_prefix, 1usize))
-                    .w_full()
-                    .min_w_0()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .relative()
-                            .size(rems(2.1))
-                            .flex_shrink_0()
-                            .rounded(rems(0.45))
-                            .overflow_hidden()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .bg(sec_bg)
-                            .border_1()
-                            .border_color(hairline)
-                            .child(icon_el)
-                            .child(lock_badge),
-                    )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(rems(0.65))
-                                    .font_semibold()
-                                    .text_color(pm)
-                                    .child(t("game.achievements.up_next")),
-                            )
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(tx)
-                                    .child(next.name.clone()),
-                            ),
-                    )
-                    .children(pct_pill)
-                    .into_any_element(),
-            )
-        }
+                .child(tile)
+                .child(label_el)
+                .children(pill)
+                .into_any_element(),
+        )
     }
 
     fn render_bento_achievements(&self, cx: &mut Context<Self>) -> AnyElement {
         let (pm, tx) = (self.ink.panel_muted, self.ink.text);
-        let (success, primary) = {
-            let theme = cx.theme();
-            (theme.success, theme.primary)
-        };
+        let c = UiColors::of(cx);
         let list = self.achievements.ready().filter(|a| !a.is_empty()).cloned();
 
         let (pct_pill, center, footer): (AnyElement, AnyElement, Option<AnyElement>) = match list {
             Some(ref items) => {
                 let done = items.iter().filter(|a| a.is_unlocked()).count();
                 let pct = completion_percent(done, items.len());
-                let complete = pct >= 100;
-                let pill = header_pill(
-                    if complete {
-                        format!("{pct}% ✓").into()
-                    } else {
-                        format!("{pct}%").into()
-                    },
-                    Some(if complete {
-                        success.opacity(0.55)
-                    } else {
-                        primary.opacity(0.45)
-                    }),
-                    if complete { success } else { tx },
-                    cx,
-                );
                 let center = v_flex()
                     .w_full()
                     .gap_1p5()
@@ -477,35 +382,31 @@ impl GamePage {
                     .child(Progress::new("focus-bento-ach-bar").value(pct as f32))
                     .into_any_element();
                 let footer = self.render_achievement_highlight_row(items, done, "bento-ach", cx);
-                (pill, center, footer)
+                (ach_pct_pill(pct, tx, cx), center, footer)
             }
             None => (
                 header_pill("—".into(), None, pm, cx),
-                div()
-                    .text_sm()
+                sm(t("game.kpi.no_achievements"), pm)
                     .font_semibold()
-                    .text_color(pm)
-                    .child(t("game.kpi.no_achievements"))
                     .into_any_element(),
                 None,
             ),
         };
 
         let hbg = irori_ui::surface::hover_wash(cx);
-        // Kept even when empty, so the bar lines up with the other cards.
         let footer = h_flex()
             .w_full()
             .min_h(rems(2.15))
             .items_center()
             .children(footer);
-        let warning = cx.theme().warning;
         let card = card(
             super::panel(self.ink.panel, cx),
             card_header(
                 t("game.header.achievements"),
-                Some((IconName::Trophy, warning)),
+                Some((IconName::Trophy, c.warning)),
                 [pct_pill],
                 pm,
+                cx,
             ),
             center,
             footer.into_any_element(),
@@ -546,18 +447,15 @@ impl GamePage {
             .map(|path| {
                 let id = self.id.clone();
                 path_pill(
-                    "setup-open-folder",
-                    "setup-copy-folder",
+                    ("setup-open-folder", "setup-copy-folder"),
                     IconName::FolderOpen,
                     &path,
-                    false,
                     None,
                     move |_, w, cx| ops::open_install_folder(&id, w, cx),
                     cx,
                 )
             });
         let b = backend(cx);
-        // Irori's own prefix for Wine games; Steam's Proton prefix for Steam's.
         let proton = cfg!(target_os = "linux") && self.id.runner == irori_core::Runner::Steam;
         let prefix = if !show_prefix {
             None
@@ -579,15 +477,12 @@ impl GamePage {
             None
         };
         let prefix_pill = prefix.map(|path| {
-            let pending = self.needs_prepare;
             let id = self.id.clone();
             path_pill(
-                "setup-open-prefix",
-                "setup-copy-prefix",
+                ("setup-open-prefix", "setup-copy-prefix"),
                 IconName::Wine,
                 &path,
-                pending,
-                pending.then(|| t("game.focus.prefix_pending")),
+                self.needs_prepare.then(|| t("game.focus.prefix_pending")),
                 move |_, w, cx| {
                     if proton {
                         ops::open_proton_prefix(&id, w, cx)
@@ -604,15 +499,7 @@ impl GamePage {
                 .w_full()
                 .min_w_0()
                 .gap_1()
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(muted)
-                        .child(label),
-                )
+                .child(trunc_xs(label, muted).font_semibold())
                 .child(pill)
         };
         let install = install_pill.map(|p| labelled(t("game.setup.install_path"), p));
@@ -652,45 +539,30 @@ impl GamePage {
 
         let edit_btn = compat_ready.then(|| {
             let (page, id, title) = (cx.entity().downgrade(), self.id.clone(), game.title.clone());
-            let tip = t("game.hltb.change_match");
-            Button::new("bento-hltb-edit")
-                .ghost()
-                .xsmall()
-                .rounded_full()
-                .icon(IconName::Pencil)
-                .accessibility_label(tip.clone())
-                .tooltip(tip)
-                .on_click(
-                    move |_: &ClickEvent, w: &mut Window, cx: &mut gpui_kit::App| {
-                        let p = page.clone();
-                        let cb: crate::hltb_match::OnChosen = std::rc::Rc::new(move |w, cx| {
-                            p.update(cx, |this, cx| this.reload_compat(w, cx)).ok();
-                        });
-                        crate::hltb_match::open_hltb_match_dialog(
-                            id.clone(),
-                            title.clone(),
-                            cb,
-                            w,
-                            cx,
-                        );
-                    },
-                )
+            ghost_icon_btn(
+                "bento-hltb-edit",
+                IconName::Pencil,
+                t("game.hltb.change_match"),
+            )
+            .on_click(
+                move |_: &ClickEvent, w: &mut Window, cx: &mut gpui_kit::App| {
+                    let p = page.clone();
+                    let cb: crate::hltb_match::OnChosen = std::rc::Rc::new(move |w, cx| {
+                        p.update(cx, |this, cx| this.reload_compat(w, cx)).ok();
+                    });
+                    crate::hltb_match::open_hltb_match_dialog(id.clone(), title.clone(), cb, w, cx);
+                },
+            )
         });
 
         let unplayed_target = h_ref.and_then(|h| {
-            h.main
-                .filter(|&v| v > 0.)
-                .map(|v| (v, "game.details.hltb_main"))
-                .or_else(|| {
-                    h.main_extra
-                        .filter(|&v| v > 0.)
-                        .map(|v| (v, "game.details.hltb_extra"))
-                })
-                .or_else(|| {
-                    h.completionist
-                        .filter(|&v| v > 0.)
-                        .map(|v| (v, "game.details.hltb_complete"))
-                })
+            [
+                (h.main, "game.details.hltb_main"),
+                (h.main_extra, "game.details.hltb_extra"),
+                (h.completionist, "game.details.hltb_complete"),
+            ]
+            .into_iter()
+            .find_map(|(v, key)| v.filter(|&x| x > 0.).map(|x| (x, key)))
         });
         let value = match (&body, status) {
             (Some(_), Some(status)) => card_value(status, tx, cx),
@@ -700,27 +572,14 @@ impl GamePage {
                     .items_baseline()
                     .gap_2()
                     .child(card_value(super::compat::hours(Some(hrs)), tx, cx))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_xs()
-                            .font_medium()
-                            .text_color(pm)
-                            .child(t(key)),
-                    )
+                    .child(trunc_xs(t(key), pm).font_medium())
                     .into_any_element(),
                 None => card_value("—", pm, cx),
             },
-            (None, _) if compat_ready => div()
-                .text_sm()
-                .text_color(pm)
-                .child(t("game.hltb.none_found"))
-                .into_any_element(),
+            (None, _) if compat_ready => sm(t("game.hltb.none_found"), pm).into_any_element(),
             (None, _) => card_value("—", pm, cx),
         };
-        let info_color = cx.theme().info;
-        let footer = body.unwrap_or_else(|| div().into_any_element());
+        let info_color = UiColors::of(cx).info;
         card(
             super::panel(self.ink.panel, cx),
             card_header(
@@ -728,9 +587,10 @@ impl GamePage {
                 Some((IconName::Hourglass, info_color)),
                 edit_btn.map(IntoElement::into_any_element),
                 pm,
+                cx,
             ),
             value,
-            footer,
+            body.unwrap_or_else(|| div().into_any_element()),
         )
         .id("focus-bento-hltb")
         .debug_selector(|| "focus-bento-hltb".into())

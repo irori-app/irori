@@ -4,7 +4,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
     App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     Styled as _, Subscription, Window, div, rems,
@@ -12,7 +12,8 @@ use gpui_kit::{
 use irori_core::settings::{CoverCorners, CoverShape, LibraryLayout};
 use irori_ui::i18n::t;
 use irori_ui::models;
-use irori_ui::style::{ICON_CONTRAST, legible};
+use irori_ui::surface::icon_halo;
+use irori_ui::theme::UiColors;
 
 use super::ui_prefs;
 
@@ -53,18 +54,7 @@ impl LibraryLookShortcut {
 
 impl Render for LibraryLookShortcut {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let primary = theme.primary;
-        let muted = theme.muted_foreground;
-        let halo_bg = primary.opacity(if theme.mode.is_dark() { 0.18 } else { 0.14 });
-        let halo_fg = legible(
-            primary,
-            &[theme.secondary, theme.background],
-            ICON_CONTRAST,
-            cx,
-        );
-        let summary = live_look_summary(cx);
-
+        let c = UiColors::of(cx);
         h_flex()
             .w_full()
             .flex_wrap()
@@ -77,17 +67,7 @@ impl Render for LibraryLookShortcut {
                     .min_w_0()
                     .items_center()
                     .gap_2p5()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_shrink_0()
-                            .items_center()
-                            .justify_center()
-                            .size(rems(1.9))
-                            .rounded_full()
-                            .bg(halo_bg)
-                            .child(Icon::new(IconName::Palette).small().text_color(halo_fg)),
-                    )
+                    .child(icon_halo(IconName::Palette, c.primary, rems(1.9), cx))
                     .child(
                         v_flex()
                             .flex_1()
@@ -100,7 +80,13 @@ impl Render for LibraryLookShortcut {
                                     .truncate()
                                     .child(t("settings.appearance.look_shortcut_title")),
                             )
-                            .child(div().text_xs().text_color(muted).truncate().child(summary)),
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(c.muted)
+                                    .truncate()
+                                    .child(live_look_summary(cx)),
+                            ),
                     ),
             )
             .child(

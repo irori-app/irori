@@ -4,7 +4,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window, px,
@@ -12,7 +12,8 @@ use gpui_kit::{
 use irori_core::{AppSettings, HostPlatform, Runner};
 use irori_ui::components::runner_icon;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::{hairline_color, surface_inset};
+use irori_ui::surface::surface_inset;
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
 use crate::widgets::{CAPSULE_RADIUS, neutral_pill_tag, semantic_pill_tag};
@@ -131,44 +132,25 @@ impl Render for StoreSandboxPanel {
             .filter(|runner| app.store_sandbox.contains_key(runner.id()))
             .count();
 
-        let info = cx.theme().info;
+        let c = UiColors::of(cx);
         let summary_tag = match customized_count {
             0 => neutral_pill_tag(t("settings.store_sandbox.using_global"), cx),
-            1 => semantic_pill_tag(t("settings.store_sandbox.customized_one"), info, cx),
+            1 => semantic_pill_tag(t("settings.store_sandbox.customized_one"), c.info, cx),
             count => semantic_pill_tag(
                 t_args(
                     "settings.store_sandbox.customized_other",
                     &[("count", &count.to_string())],
                 ),
-                info,
+                c.info,
                 cx,
             ),
         };
 
-        let toggle_button = if self.expanded {
-            Button::new("store-sandbox-toggle")
-                .outline()
-                .small()
-                .rounded(CAPSULE_RADIUS)
-                .icon(IconName::ChevronUp)
-                .label(t("settings.store_sandbox.hide"))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.expanded = false;
-                    cx.notify();
-                }))
+        let (icon, label) = if self.expanded {
+            (IconName::ChevronUp, t("settings.store_sandbox.hide"))
         } else {
-            Button::new("store-sandbox-toggle")
-                .outline()
-                .small()
-                .rounded(CAPSULE_RADIUS)
-                .icon(IconName::ChevronDown)
-                .label(t("settings.store_sandbox.customize"))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.expanded = true;
-                    cx.notify();
-                }))
+            (IconName::ChevronDown, t("settings.store_sandbox.customize"))
         };
-
         let header = h_flex()
             .w_full()
             .flex_wrap()
@@ -176,25 +158,27 @@ impl Render for StoreSandboxPanel {
             .justify_between()
             .gap_2()
             .child(summary_tag)
-            .child(toggle_button);
+            .child(
+                Button::new("store-sandbox-toggle")
+                    .outline()
+                    .small()
+                    .rounded(CAPSULE_RADIUS)
+                    .icon(icon)
+                    .label(label)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.expanded = !this.expanded;
+                        cx.notify();
+                    })),
+            );
 
         if !self.expanded {
             return v_flex().w_full().child(header).into_any_element();
         }
 
-        let theme = cx.theme();
-        let fg = theme.foreground;
-        let muted_fg = theme.muted_foreground;
-        let hairline = hairline_color(cx);
-
         let rows = runners.into_iter().enumerate().map(|(index, runner)| {
             let customized = app.store_sandbox.contains_key(runner.id());
             let effective = app.store_sandbox_for(runner);
             let runner_id = runner.id();
-
-            let status_tag =
-                customized.then(|| semantic_pill_tag(t("settings.store_sandbox.custom"), info, cx));
-
             let store_header = h_flex()
                 .w_full()
                 .flex_wrap()
@@ -209,16 +193,22 @@ impl Render for StoreSandboxPanel {
                         .child(
                             runner_icon(runner, IconName::Folder)
                                 .small()
-                                .text_color(muted_fg),
+                                .text_color(c.muted),
                         )
                         .child(
                             gpui_kit::div()
                                 .text_sm()
                                 .font_medium()
-                                .text_color(fg)
+                                .text_color(c.fg)
                                 .child(runner.store_name()),
                         )
-                        .children(status_tag),
+                        .when(customized, |r| {
+                            r.child(semantic_pill_tag(
+                                t("settings.store_sandbox.custom"),
+                                c.info,
+                                cx,
+                            ))
+                        }),
                 )
                 .when(customized, |row| {
                     row.child(
@@ -239,23 +229,31 @@ impl Render for StoreSandboxPanel {
                 .flex_wrap()
                 .items_center()
                 .gap_4()
-                .child(
-                    Switch::new((runner_id, 2u32))
-                        .small()
-                        .checked(effective.no_network)
-                        .label(t("settings.store_sandbox.no_network"))
-                        .on_change(cx.listener(move |this, checked: &bool, _, cx| {
-                            this.toggle_flag(runner, StoreSandboxFlag::NoNetwork, *checked, cx);
-                        })),
-                )
-                .child(
-                    Switch::new((runner_id, 3u32))
-                        .small()
-                        .checked(effective.no_home)
-                        .label(t("settings.store_sandbox.no_home"))
-                        .on_change(cx.listener(move |this, checked: &bool, _, cx| {
-                            this.toggle_flag(runner, StoreSandboxFlag::NoHome, *checked, cx);
-                        })),
+                .children(
+                    [
+                        (
+                            2u32,
+                            effective.no_network,
+                            "settings.store_sandbox.no_network",
+                            StoreSandboxFlag::NoNetwork,
+                        ),
+                        (
+                            3u32,
+                            effective.no_home,
+                            "settings.store_sandbox.no_home",
+                            StoreSandboxFlag::NoHome,
+                        ),
+                    ]
+                    .into_iter()
+                    .map(|(sub_id, checked, key, flag)| {
+                        Switch::new((runner_id, sub_id))
+                            .small()
+                            .checked(checked)
+                            .label(t(key))
+                            .on_change(cx.listener(move |this, checked: &bool, _, cx| {
+                                this.toggle_flag(runner, flag, *checked, cx);
+                            }))
+                    }),
                 );
 
             v_flex()
@@ -264,7 +262,7 @@ impl Render for StoreSandboxPanel {
                 .py_2p5()
                 .gap_2()
                 .when(index > 0, |row| {
-                    row.border_t(px(1.0)).border_color(hairline)
+                    row.border_t(px(1.0)).border_color(c.hairline)
                 })
                 .child(store_header)
                 .child(switches)

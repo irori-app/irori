@@ -1,6 +1,7 @@
 //! Load Order card, mod rows, and conflict badge renderer for
 //! [`ModsQuickPanel`].
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
@@ -9,28 +10,56 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, ElementId, InteractiveElement as _, IntoElement,
-    ObjectFit, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, rems,
+    AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, InteractiveElement as _,
+    IntoElement, ObjectFit, ParentElement as _, SharedString, StatefulInteractiveElement as _,
+    Styled as _, StyledImage as _, Window, div, rems,
 };
 use irori_services::{ModsView, StoreModEntry};
-use irori_ui::components::{DraggedItem, art_img_path, physical_width};
+use irori_ui::UiColors;
+use irori_ui::components::{DraggedItem, Pill, PillTone, art_img_path, physical_width, pill_div};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::hairline_color;
 
 use crate::widgets::{
-    CAPSULE_RADIUS, SegmentedOption, capsule_choice, capsule_input_shell, group_panel,
-    label_with_tooltip, plain_tooltip, semantic_pill_tag,
+    CAPSULE_RADIUS, capsule_choice, capsule_input_shell, group_panel, label_with_tooltip,
+    plain_tooltip,
 };
 
+use super::render_hero::seg_opt;
 use super::{ModFilter, ModsQuickPanel, source_label};
 
 struct QuickModDrag;
 type DraggedQuickMod = DraggedItem<QuickModDrag>;
+
+struct RowCtx {
+    vis_ix: usize,
+    ix: usize,
+    total: usize,
+    running: bool,
+    filtered: bool,
+}
+
+fn reorder_btn(
+    id: ElementId,
+    icon: IconName,
+    tip: SharedString,
+    size: Size,
+    disabled: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Button {
+    Button::new(id)
+        .ghost()
+        .with_size(size)
+        .rounded(CAPSULE_RADIUS)
+        .icon(icon)
+        .tooltip(tip.clone())
+        .accessibility_label(tip)
+        .disabled(disabled)
+        .on_click(on_click)
+}
 
 impl ModsQuickPanel {
     pub(super) fn render_mods_card(
@@ -40,9 +69,7 @@ impl ModsQuickPanel {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let border = hairline_color(cx);
-        let muted_fg = theme.muted_foreground;
+        let c = UiColors::of(cx);
         let total = view.list.mods.len();
         let enabled_count = view.list.mods.iter().filter(|m| m.enabled).count();
         let has_conflicts = !view.conflicts.is_empty();
@@ -52,47 +79,41 @@ impl ModsQuickPanel {
 
         let filter_rail = show_filters.then(|| {
             let mut opts = vec![
-                SegmentedOption {
-                    id: ElementId::Name("mq-filter-all".into()),
-                    debug_id: "mq-filter-all".into(),
-                    label: t_args(
+                seg_opt(
+                    "mq-filter-all",
+                    t_args(
                         "settings.mods_quick.filter_all",
                         &[("count", &total.to_string())],
                     ),
-                    tooltip: None,
-                    selected: self.filter == ModFilter::All,
-                    on_click: Box::new(cx.listener(|this, _, _, cx| {
+                    self.filter == ModFilter::All,
+                    cx.listener(|this, _, _, cx| {
                         this.filter = ModFilter::All;
                         cx.notify();
-                    })),
-                },
-                SegmentedOption {
-                    id: ElementId::Name("mq-filter-active".into()),
-                    debug_id: "mq-filter-active".into(),
-                    label: t_args(
+                    }),
+                ),
+                seg_opt(
+                    "mq-filter-active",
+                    t_args(
                         "settings.mods_quick.filter_active",
                         &[("count", &enabled_count.to_string())],
                     ),
-                    tooltip: None,
-                    selected: self.filter == ModFilter::Active,
-                    on_click: Box::new(cx.listener(|this, _, _, cx| {
+                    self.filter == ModFilter::Active,
+                    cx.listener(|this, _, _, cx| {
                         this.filter = ModFilter::Active;
                         cx.notify();
-                    })),
-                },
+                    }),
+                ),
             ];
             if has_conflicts {
-                opts.push(SegmentedOption {
-                    id: ElementId::Name("mq-filter-conflicts".into()),
-                    debug_id: "mq-filter-conflicts".into(),
-                    label: t("settings.mods_quick.filter_conflicts"),
-                    tooltip: None,
-                    selected: self.filter == ModFilter::Conflicts,
-                    on_click: Box::new(cx.listener(|this, _, _, cx| {
+                opts.push(seg_opt(
+                    "mq-filter-conflicts",
+                    t("settings.mods_quick.filter_conflicts"),
+                    self.filter == ModFilter::Conflicts,
+                    cx.listener(|this, _, _, cx| {
                         this.filter = ModFilter::Conflicts;
                         cx.notify();
-                    })),
-                });
+                    }),
+                ));
             }
             capsule_choice(opts, false, cx)
         });
@@ -106,23 +127,18 @@ impl ModsQuickPanel {
                         .id("mq-mod-search")
                         .small()
                         .appearance(false)
-                        .prefix(Icon::new(IconName::Search).xsmall().text_color(muted_fg))
+                        .prefix(Icon::new(IconName::Search).xsmall().text_color(c.muted))
                         .aria_label(t("settings.mods_quick.search_placeholder")),
                 )
             });
 
         let all_enabled = enabled_count == total;
         let bulk_btn = (!filtered).then(|| {
+            let count_s = total.to_string();
             let label = if all_enabled {
-                t_args(
-                    "settings.mods_quick.disable_all",
-                    &[("count", &total.to_string())],
-                )
+                t_args("settings.mods_quick.disable_all", &[("count", &count_s)])
             } else {
-                t_args(
-                    "settings.mods_quick.enable_all",
-                    &[("count", &total.to_string())],
-                )
+                t_args("settings.mods_quick.enable_all", &[("count", &count_s)])
             };
             Button::new("mq-toggle-all")
                 .ghost()
@@ -143,9 +159,9 @@ impl ModsQuickPanel {
             .gap_2()
             .px_4()
             .py_2p5()
-            .bg(theme.secondary.opacity(0.32))
+            .bg(c.secondary.opacity(0.32))
             .border_b_1()
-            .border_color(border)
+            .border_color(c.hairline)
             .child(
                 h_flex()
                     .flex_wrap()
@@ -157,7 +173,7 @@ impl ModsQuickPanel {
                             SharedString::new_static("mq-load-order"),
                             t("settings.mods_quick.later_wins"),
                         )),
-                        muted_fg,
+                        c.muted,
                     ))
                     .children(filter_rail),
             )
@@ -219,7 +235,7 @@ impl ModsQuickPanel {
                 .px_4()
                 .py_4()
                 .text_xs()
-                .text_color(muted_fg)
+                .text_color(c.muted)
                 .child(t("settings.mods_quick.filter_empty"))
                 .into_any_element()
         } else {
@@ -227,9 +243,14 @@ impl ModsQuickPanel {
                 .into_iter()
                 .enumerate()
                 .map(|(vis_ix, (ix, entry))| {
-                    self.render_mod_row(
-                        vis_ix, ix, total, entry, view, running, filtered, window, cx,
-                    )
+                    let rctx = RowCtx {
+                        vis_ix,
+                        ix,
+                        total,
+                        running,
+                        filtered,
+                    };
+                    self.render_mod_row(rctx, entry, view, window, cx)
                 })
                 .collect();
             v_flex().w_full().children(rows).into_any_element()
@@ -242,32 +263,19 @@ impl ModsQuickPanel {
             .into_any_element()
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn render_mod_row(
         &self,
-        vis_ix: usize,
-        ix: usize,
-        total: usize,
+        r: RowCtx,
         entry: &StoreModEntry,
         view: &ModsView,
-        running: bool,
-        filtered: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (radius, bg, muted_fg, warning, info, danger, mono_font) = {
-            let theme = cx.theme();
-            (
-                theme.radius,
-                theme.background,
-                theme.muted_foreground,
-                theme.warning,
-                theme.info,
-                theme.danger,
-                theme.mono_font_family.clone(),
-            )
+        let c = UiColors::of(cx);
+        let (radius, mono_font) = {
+            let th = cx.theme();
+            (th.radius, th.mono_font_family.clone())
         };
-        let border = hairline_color(cx);
 
         let icon_px = physical_width(rems(2.), window);
         let thumb: AnyElement = view
@@ -286,44 +294,35 @@ impl ModsQuickPanel {
                     .size(rems(2.))
                     .flex_shrink_0()
                     .rounded(radius)
-                    .bg(bg)
+                    .bg(c.bg)
                     .border_1()
-                    .border_color(border)
+                    .border_color(c.hairline)
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(Icon::new(IconName::Puzzle).small().text_color(muted_fg))
+                    .child(Icon::new(IconName::Puzzle).small().text_color(c.muted))
                     .into_any_element()
             });
 
-        let conflict_badge = if entry.enabled {
-            conflict_badge_for(entry, view, warning, info, cx)
-        } else {
-            None
-        };
+        let conflict_badge = entry
+            .enabled
+            .then(|| conflict_badge_for(entry, view, cx))
+            .flatten();
 
         let update_badge = self.updates.get(&entry.id).map(|upd| {
             let latest = upd.latest_version.clone();
-            let tip = t_args(
-                "settings.mods_quick.update_tip",
-                &[("version", latest.as_str())],
-            );
-            let gid = self.id.clone();
-            let page_url = entry.source.page_url();
-            let embedded = self.embedded;
-            Button::new(ElementId::Name(format!("mq-upd-{ix}").into()))
+            let tip = t_args("settings.mods_quick.update_tip", &[("version", &latest)]);
+            let (gid, page_url, embedded) =
+                (self.id.clone(), entry.source.page_url(), self.embedded);
+            Button::new(ElementId::Name(format!("mq-upd-{}", r.ix).into()))
                 .ghost()
                 .xsmall()
                 .compact()
                 .rounded(CAPSULE_RADIUS)
                 .tooltip(tip)
-                .child(semantic_pill_tag(
-                    t_args(
-                        "settings.mods_quick.update_badge",
-                        &[("version", latest.as_str())],
-                    ),
-                    info,
-                    cx,
+                .child(Pill::tonal(
+                    t_args("settings.mods_quick.update_badge", &[("version", &latest)]),
+                    PillTone::Info,
                 ))
                 .on_click(move |_, w, cx| {
                     if !embedded {
@@ -357,55 +356,48 @@ impl ModsQuickPanel {
         }
         let meta_line: SharedString = meta_parts.join(" · ").into();
 
-        let id_up = entry.id.clone();
-        let id_down = entry.id.clone();
-        // A filtered list hides places, so dragging waits until it is cleared.
-        let can_drag = !running && !filtered && total > 1;
-        let id_toggle = entry.id.clone();
-        let id_remove = entry.id.clone();
+        let can_drag = !r.running && !r.filtered && r.total > 1;
+        let (id_up, id_down, id_toggle, id_remove) = (
+            entry.id.clone(),
+            entry.id.clone(),
+            entry.id.clone(),
+            entry.id.clone(),
+        );
         let name_remove = entry.name.clone();
         let page_url = entry.source.page_url();
         let src_name = source_label(&entry.source);
         let weak_menu = cx.entity().downgrade();
-
-        let up_tip = if filtered {
-            t("settings.mods_quick.clear_filter_to_reorder")
+        let btn_size = if self.embedded {
+            Size::Small
         } else {
-            t("settings.mods_quick.move_up")
-        };
-        let down_tip = if filtered {
-            t("settings.mods_quick.clear_filter_to_reorder")
-        } else {
-            t("settings.mods_quick.move_down")
+            Size::XSmall
         };
 
-        let mut up_btn = Button::new(ElementId::Name(format!("mq-up-{ix}").into()))
-            .ghost()
-            .rounded(CAPSULE_RADIUS)
-            .icon(IconName::ChevronUp)
-            .tooltip(up_tip.clone())
-            .accessibility_label(up_tip)
-            .disabled(running || filtered || ix == 0)
-            .on_click(cx.listener(move |this, _, w, cx| {
-                this.move_mod(&id_up, ix.saturating_sub(1), w, cx);
-            }));
-        let mut down_btn = Button::new(ElementId::Name(format!("mq-down-{ix}").into()))
-            .ghost()
-            .rounded(CAPSULE_RADIUS)
-            .icon(IconName::ChevronDown)
-            .tooltip(down_tip.clone())
-            .accessibility_label(down_tip)
-            .disabled(running || filtered || ix + 1 >= total)
-            .on_click(cx.listener(move |this, _, w, cx| {
-                this.move_mod(&id_down, ix + 1, w, cx);
-            }));
-        if self.embedded {
-            up_btn = up_btn.small();
-            down_btn = down_btn.small();
-        } else {
-            up_btn = up_btn.xsmall();
-            down_btn = down_btn.xsmall();
-        }
+        let ix = r.ix;
+        let up_btn = reorder_btn(
+            ElementId::Name(format!("mq-up-{ix}").into()),
+            IconName::ChevronUp,
+            if r.filtered {
+                t("settings.mods_quick.clear_filter_to_reorder")
+            } else {
+                t("settings.mods_quick.move_up")
+            },
+            btn_size,
+            r.running || r.filtered || ix == 0,
+            cx.listener(move |this, _, w, cx| this.move_mod(&id_up, ix.saturating_sub(1), w, cx)),
+        );
+        let down_btn = reorder_btn(
+            ElementId::Name(format!("mq-down-{ix}").into()),
+            IconName::ChevronDown,
+            if r.filtered {
+                t("settings.mods_quick.clear_filter_to_reorder")
+            } else {
+                t("settings.mods_quick.move_down")
+            },
+            btn_size,
+            r.running || r.filtered || ix + 1 >= r.total,
+            cx.listener(move |this, _, w, cx| this.move_mod(&id_down, ix + 1, w, cx)),
+        );
 
         h_flex()
             .id(ElementId::Name(format!("mq-row-{}", entry.id).into()))
@@ -416,10 +408,10 @@ impl ModsQuickPanel {
             .gap_3()
             .px_4()
             .py_2p5()
-            .when(vis_ix > 0, |d| d.border_t_1().border_color(border))
-            .when(can_drag, |r| {
+            .when(r.vis_ix > 0, |d| d.border_t_1().border_color(c.hairline))
+            .when(can_drag, |row| {
                 let dragged = DraggedQuickMod::new(entry.id.clone(), entry.name.clone());
-                r.on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
+                row.on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
                     .drag_over::<DraggedQuickMod>(|style, _, _, cx| {
                         style.bg(cx.theme().drop_target)
                     })
@@ -438,14 +430,14 @@ impl ModsQuickPanel {
                             .id(ElementId::Name(format!("mq-grip-{ix}").into()))
                             .flex_shrink_0()
                             .when(!can_drag, |d| d.opacity(0.4))
-                            .when(filtered, |d| {
+                            .when(r.filtered, |d| {
                                 let tip = t("settings.mods_quick.clear_filter_to_reorder");
                                 d.tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
                             })
                             .child(
                                 Icon::new(IconName::GripVertical)
                                     .small()
-                                    .text_color(muted_fg),
+                                    .text_color(c.muted),
                             ),
                     )
                     .child(
@@ -454,7 +446,7 @@ impl ModsQuickPanel {
                             .flex_shrink_0()
                             .text_xs()
                             .font_family(mono_font)
-                            .text_color(muted_fg)
+                            .text_color(c.muted)
                             .child(format!("{}", ix + 1)),
                     )
                     .child(thumb)
@@ -473,7 +465,7 @@ impl ModsQuickPanel {
                                             .text_sm()
                                             .font_medium()
                                             .truncate()
-                                            .when(!entry.enabled, |d| d.text_color(muted_fg))
+                                            .when(!entry.enabled, |d| d.text_color(c.muted))
                                             .child(entry.name.clone()),
                                     )
                                     .children(conflict_badge)
@@ -482,7 +474,7 @@ impl ModsQuickPanel {
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(muted_fg)
+                                    .text_color(c.muted)
                                     .truncate()
                                     .child(meta_line),
                             ),
@@ -499,7 +491,7 @@ impl ModsQuickPanel {
                         div().px_1().child(
                             Switch::new(ElementId::Name(format!("mq-en-{ix}").into()))
                                 .checked(entry.enabled)
-                                .disabled(running)
+                                .disabled(r.running)
                                 .on_click(cx.listener(move |this, checked: &bool, w, cx| {
                                     this.toggle_mod(id_toggle.clone(), *checked, w, cx);
                                 })),
@@ -516,8 +508,7 @@ impl ModsQuickPanel {
                                 .accessibility_label(t("settings.mods_quick.mod_actions"))
                                 .dropdown_menu(move |menu, _, _| {
                                     let w_rm = weak_menu.clone();
-                                    let rm_id = id_remove.clone();
-                                    let rm_name = name_remove.clone();
+                                    let (rm_id, rm_name) = (id_remove.clone(), name_remove.clone());
                                     let menu = if let Some(url) = page_url.clone() {
                                         let open_lbl = t_args(
                                             "settings.mods_quick.open_source",
@@ -534,11 +525,11 @@ impl ModsQuickPanel {
                                     };
                                     menu.item(
                                         PopupMenuItem::new(t("settings.mods_quick.remove_mod"))
-                                            .icon(Icon::new(IconName::Trash).text_color(danger))
-                                            .disabled(running)
+                                            .icon(Icon::new(IconName::Trash).text_color(c.danger))
+                                            .disabled(r.running)
                                             .on_click(move |_, w, cx| {
-                                                let rm_id = rm_id.clone();
-                                                let rm_name = rm_name.clone();
+                                                let (rm_id, rm_name) =
+                                                    (rm_id.clone(), rm_name.clone());
                                                 let _ = w_rm.update(cx, |this, cx| {
                                                     this.request_remove_mod(rm_id, rm_name, w, cx);
                                                 });
@@ -552,33 +543,32 @@ impl ModsQuickPanel {
     }
 }
 
-fn conflict_badge_for(
-    entry: &StoreModEntry,
-    view: &ModsView,
-    warning: gpui_kit::Hsla,
-    info: gpui_kit::Hsla,
-    cx: &gpui_kit::App,
-) -> Option<AnyElement> {
+fn format_conflict_list(map: &BTreeMap<String, usize>, view: &ModsView) -> String {
+    map.iter()
+        .map(|(id, n)| {
+            let name = view.list.get(id).map(|m| m.name.as_str()).unwrap_or(id);
+            format!("{name} ({n})")
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn conflict_badge_for(entry: &StoreModEntry, view: &ModsView, cx: &App) -> Option<AnyElement> {
     let c = view.conflicts.of(&entry.id)?;
-    let mod_name = |id: &str| {
-        view.list
-            .get(id)
-            .map(|m| m.name.as_str())
-            .unwrap_or(id)
-            .to_string()
-    };
+    let id = ElementId::Name(format!("mq-conf-{}", entry.id).into());
     if c.hidden {
         let tip = t("settings.mods_quick.overridden_tip");
         return Some(
-            h_flex()
-                .id(ElementId::Name(format!("mq-conf-{}", entry.id).into()))
-                .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
-                .child(semantic_pill_tag(
-                    t("settings.mods_quick.overridden"),
-                    warning,
-                    cx,
-                ))
-                .into_any_element(),
+            pill_div(
+                t("settings.mods_quick.overridden"),
+                PillTone::Warning,
+                None,
+                false,
+                cx,
+            )
+            .id(id)
+            .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+            .into_any_element(),
         );
     }
     let won: usize = c.wins_over.values().sum();
@@ -604,42 +594,30 @@ fn conflict_badge_for(
     };
     let mut tip_parts = Vec::new();
     if !c.wins_over.is_empty() {
-        let names = c
-            .wins_over
-            .iter()
-            .map(|(id, n)| format!("{} ({n})", mod_name(id)))
-            .collect::<Vec<_>>()
-            .join(", ");
-        tip_parts.push(
-            t_args(
-                "settings.mods_quick.conflict_tip_wins",
-                &[("mods", names.as_str())],
-            )
-            .to_string(),
-        );
+        let names = format_conflict_list(&c.wins_over, view);
+        tip_parts
+            .push(t_args("settings.mods_quick.conflict_tip_wins", &[("mods", &names)]).to_string());
     }
     if !c.loses_to.is_empty() {
-        let names = c
-            .loses_to
-            .iter()
-            .map(|(id, n)| format!("{} ({n})", mod_name(id)))
-            .collect::<Vec<_>>()
-            .join(", ");
+        let names = format_conflict_list(&c.loses_to, view);
         tip_parts.push(
             t_args(
                 "settings.mods_quick.conflict_tip_loses",
-                &[("mods", names.as_str())],
+                &[("mods", &names)],
             )
             .to_string(),
         );
     }
     let tip: SharedString = tip_parts.join(" | ").into();
-    let tone = if lost > 0 { warning } else { info };
+    let tone = if lost > 0 {
+        PillTone::Warning
+    } else {
+        PillTone::Info
+    };
     Some(
-        h_flex()
-            .id(ElementId::Name(format!("mq-conf-{}", entry.id).into()))
+        pill_div(label, tone, None, false, cx)
+            .id(id)
             .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
-            .child(semantic_pill_tag(label, tone, cx))
             .into_any_element(),
     )
 }

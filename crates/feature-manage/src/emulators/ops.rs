@@ -127,7 +127,7 @@ pub fn start_install(target: InstallTarget, cx: &mut App) {
     });
     let b = backend(cx);
     let task = irori_ui::run(cx, async move {
-        match target {
+        let outcome: Result<Option<String>, (String, anyhow::Error, bool)> = match target {
             InstallTarget::Engine {
                 id,
                 release,
@@ -136,52 +136,55 @@ pub fn start_install(target: InstallTarget, cx: &mut App) {
                 let name = irori_engines::engine(&id)
                     .map(|m| m.name.clone())
                     .unwrap_or_else(|| id.clone());
-                match b.install_engine(&id, release, make_default, &ctx).await {
-                    Ok(Some(installed)) => b.bus.notice(Notice::new(
-                        NoticeLevel::Success,
-                        t_args(
-                            "manage.emulators.installed_notice",
-                            &[("engine", &name), ("version", &installed.version)],
-                        )
-                        .to_string(),
-                    )),
-                    Ok(None) => {}
-                    Err(_) if ctx.cancel.is_cancelled() => {}
-                    Err(e) => {
-                        let mut notice = Notice::new(
-                            NoticeLevel::Error,
-                            t_args("manage.emulators.install_failed", &[("engine", &name)])
-                                .to_string(),
-                        )
-                        .message(format!("{e:#}"));
-                        if irori_core::github_releases::rate_limited(&e).is_some()
-                            || irori_core::github_releases::invalid_token(&e)
-                        {
-                            notice = notice.with_github_token_action();
-                        }
-                        b.bus.notice(notice);
-                    }
-                }
+                b.install_engine(&id, release, make_default, &ctx)
+                    .await
+                    .map(|opt| {
+                        opt.map(|inst| {
+                            t_args(
+                                "manage.emulators.installed_notice",
+                                &[("engine", &name), ("version", &inst.version)],
+                            )
+                            .to_string()
+                        })
+                    })
+                    .map_err(|e| {
+                        let title = t_args("manage.emulators.install_failed", &[("engine", &name)])
+                            .to_string();
+                        let gh_hint = irori_core::github_releases::rate_limited(&e).is_some()
+                            || irori_core::github_releases::invalid_token(&e);
+                        (title, e, gh_hint)
+                    })
             }
             InstallTarget::Core { id } => {
                 let name = core_name(&id);
-                match b.install_core(&id, &ctx).await {
-                    Ok(Some(_)) => b.bus.notice(Notice::new(
-                        NoticeLevel::Success,
-                        t_args("manage.emulators.core.installed_notice", &[("core", &name)])
-                            .to_string(),
-                    )),
-                    Ok(None) => {}
-                    Err(_) if ctx.cancel.is_cancelled() => {}
-                    Err(e) => b.bus.notice(
-                        Notice::new(
-                            NoticeLevel::Error,
+                b.install_core(&id, &ctx)
+                    .await
+                    .map(|opt| {
+                        opt.map(|_| {
+                            t_args("manage.emulators.core.installed_notice", &[("core", &name)])
+                                .to_string()
+                        })
+                    })
+                    .map_err(|e| {
+                        (
                             t_args("manage.emulators.core.install_failed", &[("core", &name)])
                                 .to_string(),
+                            e,
+                            false,
                         )
-                        .message(format!("{e:#}")),
-                    ),
+                    })
+            }
+        };
+        match outcome {
+            Ok(Some(msg)) => b.bus.notice(Notice::new(NoticeLevel::Success, msg)),
+            Ok(None) => {}
+            Err(_) if ctx.cancel.is_cancelled() => {}
+            Err((title, e, gh_hint)) => {
+                let mut notice = Notice::new(NoticeLevel::Error, title).message(format!("{e:#}"));
+                if gh_hint {
+                    notice = notice.with_github_token_action();
                 }
+                b.bus.notice(notice);
             }
         }
         Ok(())

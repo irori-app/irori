@@ -602,4 +602,47 @@ fn an_accent_that_reads_stays_exactly_as_the_desktop_has_it(cx: &mut TestAppCont
     }
 }
 
+#[gpui_kit::test]
+fn ui_colors_matches_theme_tokens_and_meets_wcag_contrast(cx: &mut TestAppContext) {
+    setup(cx);
+    for (mode, name) in [
+        (ThemePreference::Dark, ""),
+        (ThemePreference::Light, ""),
+        (ThemePreference::Dark, "Catppuccin Mocha"),
+        (ThemePreference::Light, "Catppuccin Latte"),
+    ] {
+        cx.update(|cx| apply(&prefs(mode, name), None, cx));
+        cx.read(|cx| {
+            let c = UiColors::of(cx);
+            let t = cx.theme();
+            assert_eq!(c.fg, t.foreground);
+            assert_eq!(c.muted, t.muted_foreground);
+            assert_eq!(c.bg, t.background);
+            assert_eq!(c.secondary, t.secondary);
+            assert_eq!(c.muted_bg, t.muted);
+            assert_eq!(c.border, t.border);
+            assert_eq!(c.hairline, crate::surface::hairline_color(cx));
+            assert_eq!(c.primary, t.primary);
+            assert_eq!(c.info, t.info);
+            assert_eq!(c.success, t.success);
+            assert_eq!(c.warning, t.warning);
+            assert_eq!(c.danger, t.danger);
+
+            for (label, ink) in [
+                ("warn_fg", c.warn_fg),
+                ("success_fg", c.success_fg),
+                ("danger_fg", c.danger_fg),
+            ] {
+                for (surface_name, surface) in [("bg", c.bg), ("secondary", c.secondary)] {
+                    let ratio = contrast(ink, surface);
+                    assert!(
+                        ratio >= TEXT_CONTRAST,
+                        "{mode:?}/{name} {label} on {surface_name}: contrast {ratio:.2} < {TEXT_CONTRAST}"
+                    );
+                }
+            }
+        });
+    }
+}
+
 mod desktop;

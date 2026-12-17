@@ -6,15 +6,15 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
+use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::{
     AnyElement, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     Styled as _, Window, div,
 };
 use irori_services::steam_reception::SteamReception;
 use irori_ui::backend;
+use irori_ui::components::{PillTone, pill_div};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{TEXT_CONTRAST, legible};
 
 use super::GamePage;
 use crate::load::Load;
@@ -86,14 +86,12 @@ impl GamePage {
         let b = backend(cx);
         let task = irori_ui::run(cx, async move { b.steam_reception(&game).await });
         self.reception = Load::Loading;
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.reception = Load::from_result(result);
-                cx.notify();
-            });
-        })
-        .detach();
+        self.spawn_task(
+            task,
+            |this, res, _, _| this.reception = Load::from_result(res),
+            window,
+            cx,
+        );
     }
 
     /// The review and player rows, when Steam said anything.
@@ -121,36 +119,21 @@ impl GamePage {
             .reviews
             .as_ref()
             .filter(|r| r.total > 0)?;
-        let theme = cx.theme();
-        let (acc, icon) = match reviews.score {
-            7.. => (theme.success, IconName::CircleCheck),
-            5..7 => (theme.warning, IconName::CircleAlert),
-            1..5 => (theme.danger, IconName::CircleX),
-            0 => (theme.muted_foreground, IconName::Info),
+        let (tone, icon) = match reviews.score {
+            7.. => (PillTone::Success, IconName::CircleCheck),
+            5..7 => (PillTone::Warning, IconName::CircleAlert),
+            1..5 => (PillTone::Danger, IconName::CircleX),
+            0 => (PillTone::Neutral, IconName::Info),
         };
-        let fg = legible(acc, &[self.ink.panel], TEXT_CONTRAST, cx);
         let verdict = t(verdict_key(reviews.score));
         let label: gpui_kit::SharedString = match reviews.percent() {
             Some(pct) => format!("{verdict} · {pct}%").into(),
             None => verdict,
         };
         Some(
-            h_flex()
+            pill_div(label, tone, Some(icon), false, cx)
                 .id("about-badge-steam-reviews")
                 .debug_selector(|| "about-badge-steam-reviews".into())
-                .items_center()
-                .gap_1p5()
-                .px_2p5()
-                .py_0p5()
-                .rounded_full()
-                .bg(acc.opacity(0.13))
-                .border_1()
-                .border_color(acc.opacity(0.42))
-                .text_xs()
-                .font_semibold()
-                .text_color(fg)
-                .child(Icon::new(icon).xsmall().text_color(acc))
-                .child(label)
                 .into_any_element(),
         )
     }

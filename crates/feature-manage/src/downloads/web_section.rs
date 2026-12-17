@@ -3,21 +3,21 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, div, rems,
 };
 use irori_core::util::format_bytes;
 use irori_services::{WebDownload, WebDownloadKind, WebDownloadState};
-use irori_ui::components::SectionTitle;
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, PillTone, SectionTitle};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
-use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
+use irori_ui::style::{ICON_CONTRAST, legible};
+use irori_ui::theme::UiColors;
 
-use super::{DownloadsView, list_card};
+use super::{DownloadsView, list_card, list_row};
 use crate::common::backend_op;
 use crate::format;
 
@@ -66,50 +66,25 @@ fn active_status_right(item: &WebDownload, globally_paused: bool) -> SharedStrin
     }
 }
 
-fn active_phase_pill(item: &WebDownload, paused: bool, cx: &App) -> Option<AnyElement> {
-    let theme = cx.theme();
-    let surface = theme.secondary;
-    let bg = theme.background;
+fn active_phase_pill(item: &WebDownload, paused: bool) -> Option<AnyElement> {
     if let Some(provider) = item.transport.debrid_provider() {
         let (label, tone) = match item.state {
             WebDownloadState::CloudResolving if !paused => {
-                (t("manage.downloads.web.pill.resolving"), theme.info)
+                (t("manage.downloads.web.pill.resolving"), PillTone::Info)
             }
             WebDownloadState::CloudCaching if !paused => {
-                (t("manage.downloads.web.pill.caching"), theme.warning)
+                (t("manage.downloads.web.pill.caching"), PillTone::Warning)
             }
             _ => (
                 SharedString::new_static(provider.display_name()),
-                theme.success,
+                PillTone::Success,
             ),
         };
-        let fg = legible(tone, &[bg, surface], TEXT_CONTRAST, cx);
-        return Some(
-            Tag::custom(tone.opacity(0.14), fg, tone.opacity(0.32))
-                .xsmall()
-                .rounded_full()
-                .flex_shrink_0()
-                .whitespace_nowrap()
-                .child(label)
-                .into_any_element(),
-        );
+        return Some(Pill::tonal(label, tone).into_any_element());
     }
-    if item.kind.is_bittorrent() {
-        return Some(
-            Tag::custom(
-                bg,
-                theme.muted_foreground,
-                irori_ui::surface::hairline_color(cx),
-            )
-            .xsmall()
-            .rounded_full()
-            .flex_shrink_0()
-            .whitespace_nowrap()
-            .child(t("manage.downloads.web.pill.p2p"))
-            .into_any_element(),
-        );
-    }
-    None
+    item.kind
+        .is_bittorrent()
+        .then(|| Pill::neutral(t("manage.downloads.web.pill.p2p")).into_any_element())
 }
 
 fn active_meta_line(item: &WebDownload, globally_paused: bool) -> String {
@@ -276,13 +251,8 @@ impl DownloadsView {
         globally_paused: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let border = irori_ui::surface::hairline_color(cx);
-        let muted = theme.muted_foreground;
-        let hover_bg = theme.muted.opacity(0.35);
-        let badge_bg = theme.muted;
-        let radius_lg = theme.radius_lg;
-        let fg = theme.foreground;
+        let c = UiColors::of(cx);
+        let radius_lg = cx.theme().radius_lg;
         let id = item.id.clone();
         let key = id.as_str().to_string();
         let paused = is_row_paused(item, globally_paused);
@@ -307,22 +277,19 @@ impl DownloadsView {
         };
         let status_right = active_status_right(item, globally_paused);
         let meta = active_meta_line(item, globally_paused);
-        let phase_pill = active_phase_pill(item, paused, cx);
+        let phase_pill = active_phase_pill(item, paused);
         let (icon_bg, icon_fg) = if item.transport.is_debrid() {
             let tone = match item.state {
-                WebDownloadState::CloudResolving => theme.info,
-                WebDownloadState::CloudCaching => theme.warning,
-                _ => theme.success,
+                WebDownloadState::CloudResolving => c.info,
+                WebDownloadState::CloudCaching => c.warning,
+                _ => c.success,
             };
-            let ink = legible(
-                tone,
-                &[theme.background, theme.secondary],
-                ICON_CONTRAST,
-                cx,
-            );
-            (tone.opacity(0.14), ink)
+            (
+                tone.opacity(0.14),
+                legible(tone, &[c.bg, c.secondary], ICON_CONTRAST, cx),
+            )
         } else {
-            (badge_bg, muted)
+            (c.muted_bg, c.muted)
         };
         let toggle_id = id.clone();
         let cancel_install_id = id.clone();
@@ -330,15 +297,9 @@ impl DownloadsView {
         let menu_id = id.clone();
         let title = item.title.clone();
 
-        h_flex()
-            .id(ElementId::Name(format!("web-active-{key}").into()))
+        list_row(ElementId::Name(format!("web-active-{key}").into()), ix, &c)
             .debug_selector(move || format!("web-active-{key}"))
-            .gap_3()
-            .px_4()
             .py_3p5()
-            .items_center()
-            .when(ix > 0, |d| d.border_t_1().border_color(border))
-            .hover(move |s| s.bg(hover_bg))
             .child(
                 div()
                     .size(rems(2.25))
@@ -374,7 +335,7 @@ impl DownloadsView {
                                     .flex_shrink_0()
                                     .text_xs()
                                     .font_medium()
-                                    .text_color(if paused { muted } else { fg })
+                                    .text_color(if paused { c.muted } else { c.fg })
                                     .child(status_right),
                             ),
                     )
@@ -385,7 +346,7 @@ impl DownloadsView {
                         );
                         col.child(div().w_full().when(paused, |d| d.opacity(0.45)).child(bar))
                     })
-                    .child(div().text_xs().text_color(muted).truncate().child(meta)),
+                    .child(div().text_xs().text_color(c.muted).truncate().child(meta)),
             )
             .child(
                 h_flex()
@@ -394,50 +355,44 @@ impl DownloadsView {
                     .items_center()
                     .when(installing, |row| {
                         let cancel_id = cancel_install_id.clone();
-                        let sel_key = cancel_install_key.clone();
-                        row.child(
-                            Button::new(ElementId::Name(
-                                format!("web-cancel-install-{cancel_install_key}").into(),
-                            ))
-                            .debug_selector(move || format!("web-cancel-install-{sel_key}"))
-                            .outline()
-                            .small()
-                            .rounded_full()
-                            .icon(IconName::X)
-                            .label(t("manage.downloads.cancel"))
-                            .on_click(move |_, _, cx| {
+                        let sel: SharedString =
+                            format!("web-cancel-install-{cancel_install_key}").into();
+                        row.child(CapsuleBtn {
+                            debug_id: Some(sel.clone()),
+                            icon: Some(IconName::X),
+                            label: Some(t("manage.downloads.cancel")),
+                            on_click: Some(Box::new(move |_, _, cx| {
                                 let id = cancel_id.clone();
                                 backend_op(cx, move |b| b.cancel_web_download(&id, false));
-                            }),
-                        )
+                            })),
+                            ..CapsuleBtn::new(ElementId::Name(sel), CapsuleBtnVariant::Outline)
+                        })
                     })
                     .when(pausable, |row| {
-                        row.child(
-                            Button::new(ElementId::Name(
-                                format!("web-toggle-{}", id.as_str()).into(),
-                            ))
-                            .ghost()
-                            .small()
-                            .rounded_full()
-                            .icon(if paused {
+                        row.child(CapsuleBtn {
+                            icon: Some(if paused {
                                 IconName::Play
                             } else {
                                 IconName::Pause
-                            })
-                            .tooltip(if paused {
+                            }),
+                            tooltip: Some(if paused {
                                 t("manage.downloads.web.resume_one")
                             } else {
                                 t("manage.downloads.web.pause_one")
-                            })
-                            .on_click(move |_, _, cx| {
+                            }),
+                            on_click: Some(Box::new(move |_, _, cx| {
                                 let id = toggle_id.clone();
                                 if paused {
                                     backend_op(cx, move |b| b.resume_web_download(&id));
                                 } else {
                                     backend_op(cx, move |b| b.pause_web_download(&id));
                                 }
-                            }),
-                        )
+                            })),
+                            ..CapsuleBtn::new(
+                                ElementId::Name(format!("web-toggle-{}", id.as_str()).into()),
+                                CapsuleBtnVariant::Ghost,
+                            )
+                        })
                     })
                     .child(
                         Button::new(ElementId::Name(

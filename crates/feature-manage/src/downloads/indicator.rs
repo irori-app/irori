@@ -615,25 +615,9 @@ impl Render for DownloadsPill {
             PillMode::Updates => Some(Rc::new(|_, cx| navigate(Route::Downloads, cx))),
             _ => None,
         };
-        if let Some(direct_action) = direct_action {
-            return PillTrigger {
-                selected: false,
-                compact_icon: idle_ghost,
-                bg: pill_bg,
-                hover_bg: pill_hover,
-                fg: pill_fg,
-                hover_fg,
-                border,
-                hover_border,
-                tooltip,
-                content,
-                on_click: Some(direct_action),
-            }
-            .into_any_element();
-        }
         let trigger = PillTrigger {
-            selected: self.open,
-            compact_icon: false,
+            selected: direct_action.is_none() && self.open,
+            compact_icon: direct_action.is_some() && idle_ghost,
             bg: pill_bg,
             hover_bg: pill_hover,
             fg: pill_fg,
@@ -642,8 +626,11 @@ impl Render for DownloadsPill {
             hover_border,
             tooltip,
             content,
-            on_click: None,
+            on_click: direct_action,
         };
+        if trigger.on_click.is_some() {
+            return trigger.into_any_element();
+        }
         let pill = cx.entity().downgrade();
         let panel = self.panel.clone();
         Popover::new("title-downloads-popover")

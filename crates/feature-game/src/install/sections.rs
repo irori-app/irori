@@ -3,6 +3,7 @@
 //! [`super::options`].
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use gpui_kit::StatefulInteractiveElement as _;
 use gpui_kit::assets::IconName;
@@ -11,7 +12,6 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::Confirm;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::skeleton::Skeleton;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _,
     alert::Alert, h_flex, v_flex,
@@ -24,19 +24,34 @@ use gpui_kit::{
 use irori_core::InstallInfo;
 use irori_core::util::format_bytes;
 use irori_extras::anticheat::InstallGate;
-use irori_ui::components::divided_stack;
+use irori_ui::components::{Pill, capsule_input_shell, divided_stack};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::theme::UiColors;
 use irori_ui::{Route, navigate};
 
 use super::{InstallSheet, nothing_to_install_text};
 use crate::hooks::AnticheatStatus;
 use crate::load::Load;
-use crate::sizes::{DiskVerdict, bar_summary, disk_bar_fractions, drive_label, same_dir};
+use crate::sizes::{
+    DiskSpace, DiskVerdict, bar_summary, disk_bar_fractions, drive_label, same_dir,
+};
 use crate::state::is_unsupported_third_party;
 
+fn cap_btn(id: &'static str, label: SharedString) -> Button {
+    Button::new(id).small().rounded_full().label(label)
+}
+
+fn card_heading(icon: IconName, title: SharedString, c: UiColors) -> gpui_kit::Div {
+    h_flex()
+        .items_center()
+        .gap_2()
+        .child(Icon::new(icon).small().text_color(c.muted))
+        .child(div().text_sm().font_semibold().child(title))
+}
+
 /// Shared card layout for checkbox lists (optional SDL components and DLCs)
-/// using Wave 3's non-generic [`divided_stack`].
+/// using [`divided_stack`].
 fn checkbox_list_card(
     icon: IconName,
     title: SharedString,
@@ -46,9 +61,7 @@ fn checkbox_list_card(
     rows: Vec<AnyElement>,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let border = theme.border;
-    let muted = theme.muted_foreground;
+    let c = UiColors::of(cx);
     InstallSheet::card(cx)
         .child(
             h_flex()
@@ -60,35 +73,94 @@ fn checkbox_list_card(
                 .gap_2()
                 .flex_wrap()
                 .border_b_1()
-                .border_color(border)
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_2()
-                        .child(Icon::new(icon).small().text_color(muted))
-                        .child(div().text_sm().font_semibold().child(title))
-                        .child(
-                            Tag::secondary()
-                                .xsmall()
-                                .outline()
-                                .child(format!("{selected_count} / {total_count}")),
-                        ),
-                )
-                .when_some(header_trailing, |row, trailing| row.child(trailing)),
+                .border_color(c.border)
+                .child(card_heading(icon, title, c).child(Pill::neutral(
+                    format!("{selected_count} / {total_count}").into(),
+                )))
+                .children(header_trailing),
         )
         .child(divided_stack(rows, cx))
         .into_any_element()
 }
 
+fn checkbox_row(checkbox: Checkbox, trailing: Option<String>, cx: &App) -> AnyElement {
+    let muted = UiColors::of(cx).muted;
+    h_flex()
+        .w_full()
+        .px_3p5()
+        .py_2()
+        .gap_3()
+        .items_center()
+        .justify_between()
+        .child(div().flex_1().min_w_0().child(checkbox))
+        .when_some(trailing, |r, sz| {
+            r.child(div().flex_shrink_0().text_xs().text_color(muted).child(sz))
+        })
+        .into_any_element()
+}
+
+fn toggle_set(set: &mut BTreeSet<String>, key: &str, on: bool) {
+    if on {
+        set.insert(key.to_string());
+    } else {
+        set.remove(key);
+    }
+}
+
+fn render_disk_bar(
+    space: Option<DiskSpace>,
+    loading: bool,
+    disk_bytes: u64,
+    verdict: DiskVerdict,
+    c: UiColors,
+) -> AnyElement {
+    match space {
+        Some(s) => {
+            let (used, install) = disk_bar_fractions(s, disk_bytes);
+            let install_color = match verdict {
+                DiskVerdict::TooSmall { .. } | DiskVerdict::NotWritable => c.danger,
+                _ => c.primary,
+            };
+            h_flex()
+                .id("disk-bar")
+                .w_full()
+                .h(px(7.))
+                .rounded_full()
+                .overflow_hidden()
+                .bg(c.muted_bg)
+                .child(div().h_full().w(relative(used)).bg(c.muted.opacity(0.45)))
+                .child(
+                    div()
+                        .h_full()
+                        .w(relative(install))
+                        .when(disk_bytes > 0 && s.free > 0, |el| el.min_w(px(3.)))
+                        .bg(install_color),
+                )
+                .into_any_element()
+        }
+        None if loading => Skeleton::new()
+            .w_full()
+            .h(px(7.))
+            .rounded_full()
+            .into_any_element(),
+        None => div()
+            .w_full()
+            .h(px(7.))
+            .rounded_full()
+            .bg(c.muted_bg)
+            .into_any_element(),
+    }
+}
+
 impl InstallSheet {
     pub(super) fn card(cx: &App) -> gpui_kit::Div {
-        let theme = cx.theme();
+        let c = UiColors::of(cx);
         v_flex()
             .w_full()
-            .rounded(theme.radius_lg)
-            .bg(theme.secondary.opacity(0.45))
+            .rounded(cx.theme().radius_lg)
+            .bg(c.secondary.opacity(0.45))
             .border_1()
-            .border_color(theme.border)
+            .border_color(c.border)
             .overflow_hidden()
     }
 
@@ -96,7 +168,7 @@ impl InstallSheet {
         div()
             .text_xs()
             .font_medium()
-            .text_color(cx.theme().muted_foreground)
+            .text_color(UiColors::of(cx).muted)
             .child(label)
             .into_any_element()
     }
@@ -104,6 +176,16 @@ impl InstallSheet {
     pub(super) fn render_notices(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut out = Vec::new();
         if let Load::Failed(e) = &self.info {
+            let login = self.info_auth_required.then(|| {
+                cap_btn("install-info-aurelia-login", t("game.aurelia.login_button"))
+                    .primary()
+                    .icon(IconName::LogIn)
+                    .on_click(|_, w, cx| irori_ui::hooks::open_aurelia_login(w, cx))
+            });
+            let retry = cap_btn("retry-install-info", t("game.common.retry"))
+                .outline()
+                .icon(IconName::RefreshCw)
+                .on_click(cx.listener(|this, _, w, cx| this.fetch_info(w, cx)));
             out.push(
                 v_flex()
                     .gap_2()
@@ -111,35 +193,7 @@ impl InstallSheet {
                         "install-info-error",
                         t_args("game.install.info_failed", &[("error", e.as_ref())]),
                     ))
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .when(self.info_auth_required, |row| {
-                                row.child(
-                                    Button::new("install-info-aurelia-login")
-                                        .small()
-                                        .primary()
-                                        .rounded_full()
-                                        .icon(IconName::LogIn)
-                                        .label(t("game.aurelia.login_button"))
-                                        .on_click(|_, window, cx| {
-                                            irori_ui::hooks::open_aurelia_login(window, cx);
-                                        }),
-                                )
-                            })
-                            .child(
-                                Button::new("retry-install-info")
-                                    .small()
-                                    .outline()
-                                    .rounded_full()
-                                    .icon(IconName::RefreshCw)
-                                    .label(t("game.common.retry"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.fetch_info(window, cx)
-                                    })),
-                            ),
-                    )
+                    .child(h_flex().items_center().gap_2().children(login).child(retry))
                     .into_any_element(),
             );
         }
@@ -153,132 +207,96 @@ impl InstallSheet {
             );
         }
         if let Some(app) = self.third_party() {
-            if is_unsupported_third_party(&self.game) {
-                out.push(
-                    Alert::error(
-                        "third-party",
-                        t_args("game.install.third_party_unsupported", &[("app", &app)]),
-                    )
-                    .into_any_element(),
-                );
+            let alert = if is_unsupported_third_party(&self.game) {
+                Alert::error(
+                    "third-party",
+                    t_args("game.install.third_party_unsupported", &[("app", &app)]),
+                )
             } else {
-                out.push(
-                    Alert::info(
-                        "third-party",
-                        t_args("game.install.third_party", &[("app", &app)]),
-                    )
-                    .into_any_element(),
-                );
-            }
+                Alert::info(
+                    "third-party",
+                    t_args("game.install.third_party", &[("app", &app)]),
+                )
+            };
+            out.push(alert.into_any_element());
         }
         let gate = self.anticheat_gate(cx);
-        if let Some(report) = self.compat.as_ref().and_then(|c| c.anticheat.as_ref())
-            && gate != InstallGate::Allowed
-        {
-            let allowed = gate == InstallGate::Confirm;
-            let mut col = v_flex().gap_2().child(Alert::warning(
-                "anticheat",
-                anticheat_warning(report.status, &report.anticheats),
-            ));
-            if allowed {
-                col = col.child(
-                    Checkbox::new("anticheat-ack")
-                        .label(t("game.install.install_anyway"))
-                        .checked(self.anticheat_ack)
-                        .on_change(cx.listener(|this, v: &bool, _, cx| {
-                            this.anticheat_ack = *v;
-                            cx.notify();
-                        })),
-                );
-            } else {
-                col = col
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(t("game.install.anticheat_disabled")),
-                    )
-                    .child(
-                        Button::new("open-advanced")
-                            .small()
-                            .outline()
-                            .rounded_full()
-                            .label(t("game.install.open_settings"))
-                            .on_click(|_, window, cx| {
-                                window.close_dialog(cx);
-                                navigate(Route::Settings("advanced/compat".into()), cx);
-                            }),
+        if let Some(report) = self.compat.as_ref().and_then(|c| c.anticheat.as_ref()) {
+            if gate != InstallGate::Allowed {
+                let mut col = v_flex().gap_2().child(Alert::warning(
+                    "anticheat",
+                    anticheat_warning(report.status, &report.anticheats),
+                ));
+                if gate == InstallGate::Confirm {
+                    col = col.child(
+                        Checkbox::new("anticheat-ack")
+                            .label(t("game.install.install_anyway"))
+                            .checked(self.anticheat_ack)
+                            .on_change(cx.listener(|this, v: &bool, _, cx| {
+                                this.anticheat_ack = *v;
+                                cx.notify();
+                            })),
                     );
+                } else {
+                    col = col
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(UiColors::of(cx).muted)
+                                .child(t("game.install.anticheat_disabled")),
+                        )
+                        .child(
+                            cap_btn("open-advanced", t("game.install.open_settings"))
+                                .outline()
+                                .on_click(|_, w, cx| {
+                                    w.close_dialog(cx);
+                                    navigate(Route::Settings("advanced/compat".into()), cx);
+                                }),
+                        );
+                }
+                out.push(col.into_any_element());
+            } else if let Some(note) = report.online_only_note() {
+                out.push(Alert::info("anticheat-online-only", note).into_any_element());
             }
-            out.push(col.into_any_element());
-        } else if let Some(note) = self
-            .compat
-            .as_ref()
-            .and_then(|c| c.anticheat.as_ref())
-            .and_then(|r| r.online_only_note())
-        {
-            out.push(Alert::info("anticheat-online-only", note).into_any_element());
         }
         out
     }
 
-    pub(super) fn render_location(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.is_modify() {
+    fn render_target_chips(
+        &self,
+        dir: &Path,
+        c: UiColors,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if self.install_targets.len() <= 1 {
             return None;
         }
-        let size = self.size();
-        let space = self.disk.ready().copied();
-        let verdict = DiskVerdict::evaluate(space, size.disk);
-        let dir = self.install_dir(cx);
-        let label = drive_label(&dir);
-
-        let theme = cx.theme();
-        let border = theme.border;
-        let muted = theme.muted_foreground;
-        let fg = theme.foreground;
-        let primary = theme.primary;
-        let primary_text = legible(
-            primary,
-            &[theme.background, theme.secondary],
-            TEXT_CONTRAST,
-            cx,
-        );
-        let danger = theme.danger;
-        let success = legible(theme.success, &[theme.background], TEXT_CONTRAST, cx);
-        let danger_text = legible(theme.danger, &[theme.background], TEXT_CONTRAST, cx);
-        let chip_active_bg = primary.opacity(0.14);
-        let chip_idle_bg = theme.background.opacity(0.55);
-        let chip_hover_bg = theme.secondary;
-
-        // Borrow `AppSettings` rather than cloning the whole struct on every render.
-        let chip_specs: Vec<(usize, SharedString, Option<SharedString>, bool)> =
-            if self.install_targets.len() > 1 {
-                let settings = irori_ui::models(cx).settings.read(cx);
-                let app = &settings.app;
-                self.install_targets
-                    .iter()
-                    .enumerate()
-                    .map(|(ix, target)| {
-                        let resolved = irori_core::paths::expand_home(
-                            &app.install_folder_in(&target.base_path, self.id.runner),
-                        );
-                        let active = same_dir(&resolved, &dir);
-                        let free_text = target.free.map(|free| {
-                            t_args("game.disk.chip_free", &[("free", &format_bytes(free))])
-                        });
-                        (ix, target.label.clone(), free_text, active)
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
-
-        let chips = (!chip_specs.is_empty()).then(|| {
+        let primary_text = legible(c.primary, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
+        let (active_bg, idle_bg) = (c.primary.opacity(0.14), c.bg.opacity(0.55));
+        let specs: Vec<_> = {
+            let settings = irori_ui::models(cx).settings.read(cx);
+            self.install_targets
+                .iter()
+                .enumerate()
+                .map(|(ix, target)| {
+                    let resolved = irori_core::paths::expand_home(
+                        &settings
+                            .app
+                            .install_folder_in(&target.base_path, self.id.runner),
+                    );
+                    let free = target
+                        .free
+                        .map(|f| t_args("game.disk.chip_free", &[("free", &format_bytes(f))]));
+                    (ix, target.label.clone(), free, same_dir(&resolved, dir))
+                })
+                .collect()
+        };
+        Some(
             h_flex()
                 .items_center()
                 .gap_1p5()
                 .flex_wrap()
-                .children(chip_specs.into_iter().map(|(ix, name, free_text, active)| {
+                .children(specs.into_iter().map(|(ix, name, free_text, active)| {
                     h_flex()
                         .id(("library-folder-chip", ix))
                         .debug_selector(move || format!("library-folder-chip-{ix}"))
@@ -293,91 +311,135 @@ impl InstallSheet {
                         .border_1()
                         .text_xs()
                         .when(active, |el| {
-                            el.bg(chip_active_bg)
-                                .border_color(primary.opacity(0.65))
-                                .text_color(fg)
+                            el.bg(active_bg)
+                                .border_color(c.primary.opacity(0.65))
+                                .text_color(c.fg)
                                 .font_semibold()
                         })
                         .when(!active, |el| {
-                            el.bg(chip_idle_bg)
-                                .border_color(border)
-                                .text_color(muted)
-                                .hover(move |s| s.bg(chip_hover_bg).text_color(fg))
+                            el.bg(idle_bg)
+                                .border_color(c.border)
+                                .text_color(c.muted)
+                                .hover(move |s| s.bg(c.secondary).text_color(c.fg))
                         })
                         .child(Icon::new(IconName::HardDrive).xsmall())
                         .child(name)
                         .when_some(free_text, |el, free| {
                             el.child(
                                 div()
-                                    .text_color(if active { primary_text } else { muted })
+                                    .text_color(if active { primary_text } else { c.muted })
                                     .child(free),
                             )
                         })
-                        .on_action(cx.listener(move |this, _: &Confirm, window, cx| {
-                            this.select_install_target(ix, window, cx);
+                        .on_action(cx.listener(move |this, _: &Confirm, w, cx| {
+                            this.select_install_target(ix, w, cx);
                         }))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.select_install_target(ix, window, cx);
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.select_install_target(ix, w, cx);
                         }))
                 }))
-        });
+                .into_any_element(),
+        )
+    }
 
-        let bar: AnyElement = match space {
-            Some(s) => {
-                let (used, install) = disk_bar_fractions(s, size.disk);
-                let install_color = match verdict {
-                    DiskVerdict::TooSmall { .. } | DiskVerdict::NotWritable => danger,
-                    _ => primary,
-                };
-                h_flex()
-                    .id("disk-bar")
-                    .w_full()
-                    .h(px(7.))
-                    .rounded_full()
-                    .overflow_hidden()
-                    .bg(theme.muted)
-                    .child(div().h_full().w(relative(used)).bg(muted.opacity(0.45)))
+    pub(super) fn render_location(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.is_modify() {
+            return None;
+        }
+        let (size, space, dir) = (
+            self.size(),
+            self.disk.ready().copied(),
+            self.install_dir(cx),
+        );
+        let (verdict, label) = (DiskVerdict::evaluate(space, size.disk), drive_label(&dir));
+        let c = UiColors::of(cx);
+        let chips = self.render_target_chips(&dir, c, cx);
+        let bar = render_disk_bar(space, self.disk.is_loading(), size.disk, verdict, c);
+        let (strip_summary, strip_color, error_line): (String, Hsla, Option<String>) =
+            match &self.disk {
+                Load::Failed(e) => (String::new(), c.danger_fg, Some(e.to_string())),
+                _ => match verdict {
+                    DiskVerdict::Fits { .. } => {
+                        (bar_summary(verdict, space, size.disk), c.success_fg, None)
+                    }
+                    DiskVerdict::TooSmall { missing } => (
+                        format!("{} {}", t("game.install.short_by"), format_bytes(missing)),
+                        c.danger_fg,
+                        Some(bar_summary(verdict, space, size.disk)),
+                    ),
+                    DiskVerdict::NotWritable => (
+                        String::new(),
+                        c.danger_fg,
+                        Some(bar_summary(verdict, space, size.disk)),
+                    ),
+                    DiskVerdict::Unknown => (bar_summary(verdict, space, size.disk), c.muted, None),
+                },
+            };
+
+        let path_row = h_flex()
+            .w_full()
+            .items_center()
+            .gap_2()
+            .child(
+                capsule_input_shell(cx)
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .px_3()
+                    .py_0p5()
                     .child(
                         div()
-                            .h_full()
-                            .w(relative(install))
-                            .when(size.disk > 0 && s.free > 0, |el| el.min_w(px(3.)))
-                            .bg(install_color),
-                    )
-                    .into_any_element()
-            }
-            None if self.disk.is_loading() => Skeleton::new()
-                .w_full()
-                .h(px(7.))
-                .rounded_full()
-                .into_any_element(),
-            None => div()
-                .w_full()
-                .h(px(7.))
-                .rounded_full()
-                .bg(theme.muted)
-                .into_any_element(),
-        };
+                            .flex_1()
+                            .min_w_0()
+                            .child(Input::new(&self.path).appearance(false)),
+                    ),
+            )
+            .child(
+                Button::new("browse-install-dir")
+                    .outline()
+                    .rounded_full()
+                    .icon(IconName::FolderOpen)
+                    .label(t("game.common.browse"))
+                    .on_click(cx.listener(|this, _, w, cx| this.browse_folder(false, w, cx))),
+            );
 
-        let (strip_summary, strip_color, error_line): (String, Hsla, Option<String>) = match &self
-            .disk
-        {
-            Load::Failed(e) => (String::new(), danger_text, Some(e.to_string())),
-            _ => match verdict {
-                DiskVerdict::Fits { .. } => (bar_summary(verdict, space, size.disk), success, None),
-                DiskVerdict::TooSmall { missing } => (
-                    format!("{} {}", t("game.install.short_by"), format_bytes(missing)),
-                    danger_text,
-                    Some(bar_summary(verdict, space, size.disk)),
-                ),
-                DiskVerdict::NotWritable => (
-                    String::new(),
-                    danger_text,
-                    Some(bar_summary(verdict, space, size.disk)),
-                ),
-                DiskVerdict::Unknown => (bar_summary(verdict, space, size.disk), muted, None),
-            },
+        let xs_med = |text: String, color: Hsla| {
+            div()
+                .flex_shrink_0()
+                .text_xs()
+                .font_medium()
+                .text_color(color)
+                .child(text)
         };
+        let disk_strip = v_flex()
+            .w_full()
+            .border_t_1()
+            .border_color(c.border)
+            .bg(c.bg.opacity(0.45))
+            .px_4()
+            .py_2p5()
+            .gap_1p5()
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        h_flex()
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap_1p5()
+                            .child(Icon::new(IconName::HardDrive).xsmall().text_color(c.muted))
+                            .when(!label.is_empty(), |row| row.child(xs_med(label, c.muted))),
+                    )
+                    .child(div().flex_1().min_w(rems(4.)).child(bar))
+                    .when(!strip_summary.is_empty(), |row| {
+                        row.child(xs_med(strip_summary, strip_color))
+                    }),
+            )
+            .when_some(error_line, |col, msg| {
+                col.child(div().text_xs().text_color(c.danger_fg).child(msg))
+            });
 
         Some(
             Self::card(cx)
@@ -392,106 +454,16 @@ impl InstallSheet {
                                 .justify_between()
                                 .gap_2()
                                 .flex_wrap()
-                                .child(
-                                    h_flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(
-                                            Icon::new(IconName::Folder).small().text_color(muted),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .font_semibold()
-                                                .child(t("game.install.location_heading")),
-                                        ),
-                                )
+                                .child(card_heading(
+                                    IconName::Folder,
+                                    t("game.install.location_heading"),
+                                    c,
+                                ))
                                 .children(chips),
                         )
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    h_flex()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .px_3()
-                                        .py_0p5()
-                                        .rounded_full()
-                                        .bg(theme.background.opacity(0.6))
-                                        .border_1()
-                                        .border_color(irori_ui::surface::hairline_color(cx))
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .child(Input::new(&self.path).appearance(false)),
-                                        ),
-                                )
-                                .child(
-                                    Button::new("browse-install-dir")
-                                        .outline()
-                                        .rounded_full()
-                                        .icon(IconName::FolderOpen)
-                                        .label(t("game.common.browse"))
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.browse_install_dir(window, cx)
-                                        })),
-                                ),
-                        ),
+                        .child(path_row),
                 )
-                .child(
-                    v_flex()
-                        .w_full()
-                        .border_t_1()
-                        .border_color(border)
-                        .bg(theme.background.opacity(0.45))
-                        .px_4()
-                        .py_2p5()
-                        .gap_1p5()
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .items_center()
-                                .gap_3()
-                                .child(
-                                    h_flex()
-                                        .flex_shrink_0()
-                                        .items_center()
-                                        .gap_1p5()
-                                        .child(
-                                            Icon::new(IconName::HardDrive)
-                                                .xsmall()
-                                                .text_color(muted),
-                                        )
-                                        .when(!label.is_empty(), |row| {
-                                            row.child(
-                                                div()
-                                                    .text_xs()
-                                                    .font_medium()
-                                                    .text_color(muted)
-                                                    .child(label),
-                                            )
-                                        }),
-                                )
-                                .child(div().flex_1().min_w(rems(4.)).child(bar))
-                                .when(!strip_summary.is_empty(), |row| {
-                                    row.child(
-                                        div()
-                                            .flex_shrink_0()
-                                            .text_xs()
-                                            .font_medium()
-                                            .text_color(strip_color)
-                                            .child(strip_summary),
-                                    )
-                                }),
-                        )
-                        .when_some(error_line, |col, msg| {
-                            col.child(div().text_xs().text_color(danger_text).child(msg))
-                        }),
-                )
+                .child(disk_strip)
                 .into_any_element(),
         )
     }
@@ -501,7 +473,6 @@ impl InstallSheet {
         info: &InstallInfo,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        // Optional components are chosen at install time only.
         if info.sdl.is_empty() || self.is_modify() {
             return None;
         }
@@ -510,30 +481,20 @@ impl InstallSheet {
             .iter()
             .filter(|o| o.mandatory || self.sdl.contains(&o.id))
             .count();
-        let rows: Vec<AnyElement> = info
+        let rows = info
             .sdl
             .iter()
             .map(|opt| {
                 let id = opt.id.clone();
-                h_flex()
-                    .w_full()
-                    .px_3p5()
-                    .py_2()
-                    .child(
-                        Checkbox::new(SharedString::from(format!("sdl-{}", opt.id)))
-                            .label(opt.name.clone())
-                            .checked(opt.mandatory || self.sdl.contains(&opt.id))
-                            .disabled(opt.mandatory)
-                            .on_change(cx.listener(move |this, v: &bool, _, cx| {
-                                if *v {
-                                    this.sdl.insert(id.clone());
-                                } else {
-                                    this.sdl.remove(&id);
-                                }
-                                cx.notify();
-                            })),
-                    )
-                    .into_any_element()
+                let cb = Checkbox::new(SharedString::from(format!("sdl-{}", opt.id)))
+                    .label(opt.name.clone())
+                    .checked(opt.mandatory || self.sdl.contains(&opt.id))
+                    .disabled(opt.mandatory)
+                    .on_change(cx.listener(move |this, v: &bool, _, cx| {
+                        toggle_set(&mut this.sdl, &id, *v);
+                        cx.notify();
+                    }));
+                checkbox_row(cb, None, cx)
             })
             .collect();
         Some(checkbox_list_card(
@@ -555,7 +516,6 @@ impl InstallSheet {
         if info.dlcs.is_empty() {
             return None;
         }
-        let muted = cx.theme().muted_foreground;
         let all: BTreeSet<String> = info.dlcs.iter().map(|d| d.app_name.clone()).collect();
         let all_selected = all.is_subset(&self.selected_dlcs);
         let selected_count = info
@@ -563,8 +523,7 @@ impl InstallSheet {
             .iter()
             .filter(|d| self.selected_dlcs.contains(&d.app_name))
             .count();
-
-        let rows: Vec<AnyElement> = info
+        let rows = info
             .dlcs
             .iter()
             .map(|dlc| {
@@ -572,43 +531,17 @@ impl InstallSheet {
                 let size = self
                     .dlc_sizes
                     .get(&dlc.app_name)
-                    .map(|s| format_bytes(s.download))
-                    .unwrap_or_default();
-                h_flex()
-                    .w_full()
-                    .px_3p5()
-                    .py_2()
-                    .gap_3()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div().flex_1().min_w_0().child(
-                            Checkbox::new(SharedString::from(format!("dlc-{}", dlc.app_name)))
-                                .label(dlc.title.clone())
-                                .checked(self.selected_dlcs.contains(&dlc.app_name))
-                                .on_change(cx.listener(move |this, v: &bool, _, cx| {
-                                    if *v {
-                                        this.selected_dlcs.insert(app.clone());
-                                    } else {
-                                        this.selected_dlcs.remove(&app);
-                                    }
-                                    cx.notify();
-                                })),
-                        ),
-                    )
-                    .when(!size.is_empty(), |r| {
-                        r.child(
-                            div()
-                                .flex_shrink_0()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(size),
-                        )
-                    })
-                    .into_any_element()
+                    .map(|s| format_bytes(s.download));
+                let cb = Checkbox::new(SharedString::from(format!("dlc-{}", dlc.app_name)))
+                    .label(dlc.title.clone())
+                    .checked(self.selected_dlcs.contains(&dlc.app_name))
+                    .on_change(cx.listener(move |this, v: &bool, _, cx| {
+                        toggle_set(&mut this.selected_dlcs, &app, *v);
+                        cx.notify();
+                    }));
+                checkbox_row(cb, size, cx)
             })
             .collect();
-
         let select_all = Checkbox::new("dlc-all")
             .label(t("game.install.dlc_all"))
             .checked(all_selected)
@@ -621,7 +554,6 @@ impl InstallSheet {
                 cx.notify();
             }))
             .into_any_element();
-
         Some(checkbox_list_card(
             IconName::Package,
             t("game.install.dlc"),

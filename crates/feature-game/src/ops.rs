@@ -7,12 +7,18 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::{App, PathPromptOptions, SharedString, Task, Window};
-use irori_core::{ClientAction, GameId, LaunchOption, PrepareMode, Runner, UpdateRequest};
+use irori_core::{
+    ClientAction, GameId, LaunchOption, PrepareMode, PrepareReport, Runner, UpdateRequest,
+};
 use irori_extras::shortcuts::{self, ShortcutTargets};
 use irori_services::LaunchParams;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::toast::Toast;
 use irori_ui::{Route, backend, navigate};
+
+pub(crate) use crate::choice::{
+    match_save_fn, muted_sm, muted_xs, open_entity_modal, open_entity_sheet,
+};
 
 /// Run a backend future; on failure show `failure` with the error. Resolves
 /// to whether it succeeded, after `on_ok` ran.
@@ -69,7 +75,7 @@ pub(crate) fn notify_success(window: &mut Window, cx: &mut App, message: impl In
     window.push_notification(Toast::success(message.into()).build(cx), cx);
 }
 
-fn title_of(id: &GameId, cx: &App) -> String {
+pub(crate) fn title_of(id: &GameId, cx: &App) -> String {
     backend(cx)
         .game(id)
         .map(|g| g.title.clone())
@@ -177,36 +183,24 @@ pub fn prepare_game(id: &GameId, window: &mut Window, cx: &mut App) -> Task<bool
     prepare_with_bundled(id, Vec::new(), window, cx)
 }
 
-/// Prepare `id`'s prefix/store prerequisites and, when the user explicitly
-/// approved PE-matched bundled redistributables, install them right afterward.
-pub(crate) fn prepare_with_bundled(
+fn run_prepare_report<F>(
     id: &GameId,
-    bundled_paths: Vec<PathBuf>,
+    replace_notice: bool,
     window: &mut Window,
     cx: &mut App,
-) -> Task<bool> {
+    fut: F,
+) -> Task<bool>
+where
+    F: Future<Output = anyhow::Result<PrepareReport>> + Send + 'static,
+{
     if irori_ui::models::viewer_mode(cx) {
         return Task::ready(false);
     }
-    let b = backend(cx);
     let title = title_of(id, cx);
     let failure = t_args("game.prepare.failed_toast", &[("title", &title)]);
     let ready = t_args("game.prepare.ready", &[("title", &title)]);
     let id = id.clone();
-    let task = {
-        let id = id.clone();
-        irori_ui::run(cx, async move {
-            let mut report = b.prepare_game(&id, PrepareMode::Interactive).await?;
-            if !bundled_paths.is_empty() {
-                let extra = b.install_bundled_redists(&id, bundled_paths).await?;
-                report.steps.extend(extra.steps);
-                if report.log_file.is_none() {
-                    report.log_file = extra.log_file;
-                }
-            }
-            Ok(report)
-        })
-    };
+    let task = irori_ui::run(cx, fut);
     window.spawn(cx, async move |cx| {
         let result = task.await;
         cx.update(|window, cx| match result {
@@ -215,10 +209,14 @@ pub(crate) fn prepare_with_bundled(
                 false
             }
             Ok(_) => {
-                window.push_notification(
-                    Toast::success(ready).id::<GamePrepareNotice>().build(cx),
-                    cx,
-                );
+                if replace_notice {
+                    window.push_notification(
+                        Toast::success(ready).id::<GamePrepareNotice>().build(cx),
+                        cx,
+                    );
+                } else {
+                    notify_success(window, cx, ready);
+                }
                 true
             }
             Err(e) if irori_services::LaunchCancelled::of(&e) => false,
@@ -228,6 +226,28 @@ pub(crate) fn prepare_with_bundled(
             }
         })
         .unwrap_or(false)
+    })
+}
+
+/// Prepare `id`'s prefix/store prerequisites and, when the user explicitly
+/// approved PE-matched bundled redistributables, install them right afterward.
+pub(crate) fn prepare_with_bundled(
+    id: &GameId,
+    bundled_paths: Vec<PathBuf>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Task<bool> {
+    let (b, game_id) = (backend(cx), id.clone());
+    run_prepare_report(id, true, window, cx, async move {
+        let mut report = b.prepare_game(&game_id, PrepareMode::Interactive).await?;
+        if !bundled_paths.is_empty() {
+            let extra = b.install_bundled_redists(&game_id, bundled_paths).await?;
+            report.steps.extend(extra.steps);
+            if report.log_file.is_none() {
+                report.log_file = extra.log_file;
+            }
+        }
+        Ok(report)
     })
 }
 
@@ -244,38 +264,9 @@ pub fn install_bundled_redists(
     window: &mut Window,
     cx: &mut App,
 ) -> Task<bool> {
-    if irori_ui::models::viewer_mode(cx) {
-        return Task::ready(false);
-    }
-    let b = backend(cx);
-    let title = title_of(id, cx);
-    let failure = t_args("game.prepare.failed_toast", &[("title", &title)]);
-    let ready = t_args("game.prepare.ready", &[("title", &title)]);
-    let id = id.clone();
-    let task = {
-        let id = id.clone();
-        irori_ui::run(cx, async move {
-            b.install_bundled_redists(&id, rel_paths).await
-        })
-    };
-    window.spawn(cx, async move |cx| {
-        let result = task.await;
-        cx.update(|window, cx| match result {
-            Ok(report) if report.has_failures() => {
-                crate::prepare_sheet::open_prepare_result_sheet(id, report, window, cx);
-                false
-            }
-            Ok(_) => {
-                notify_success(window, cx, ready);
-                true
-            }
-            Err(e) if irori_services::LaunchCancelled::of(&e) => false,
-            Err(e) => {
-                notify_error(window, cx, failure, &e);
-                false
-            }
-        })
-        .unwrap_or(false)
+    let (b, game_id) = (backend(cx), id.clone());
+    run_prepare_report(id, false, window, cx, async move {
+        b.install_bundled_redists(&game_id, rel_paths).await
     })
 }
 
@@ -619,56 +610,45 @@ pub fn run_exe_in_prefix(id: &GameId, window: &mut Window, cx: &mut App) {
         .detach();
 }
 
-/// Open `winecfg` for the game's prefix.
-pub fn winecfg(id: &GameId, window: &mut Window, cx: &mut App) -> Task<bool> {
+fn run_prefix_tool<F>(
+    failure_key: &'static str,
+    window: &mut Window,
+    cx: &mut App,
+    fut: F,
+) -> Task<bool>
+where
+    F: Future<Output = anyhow::Result<()>> + Send + 'static,
+{
     if irori_ui::models::viewer_mode(cx) {
         return Task::ready(false);
     }
-    let b = backend(cx);
-    let id = id.clone();
-    run_reporting(
-        window,
-        cx,
-        t("game.ops.winecfg_failed"),
-        async move {
-            b.run_in_prefix(&id, vec!["winecfg".into()])
-                .await
-                .map(|_| ())
-        },
-        |_, _, _| {},
-    )
+    run_reporting(window, cx, t(failure_key), fut, |_, _, _| {})
+}
+
+/// Open `winecfg` for the game's prefix.
+pub fn winecfg(id: &GameId, window: &mut Window, cx: &mut App) -> Task<bool> {
+    let (b, id) = (backend(cx), id.clone());
+    run_prefix_tool("game.ops.winecfg_failed", window, cx, async move {
+        b.run_in_prefix(&id, vec!["winecfg".into()])
+            .await
+            .map(|_| ())
+    })
 }
 
 /// Open the Winetricks GUI for the game's prefix.
 pub fn winetricks(id: &GameId, window: &mut Window, cx: &mut App) -> Task<bool> {
-    if irori_ui::models::viewer_mode(cx) {
-        return Task::ready(false);
-    }
-    let b = backend(cx);
-    let id = id.clone();
-    run_reporting(
-        window,
-        cx,
-        t("game.ops.winetricks_failed"),
-        async move { b.winetricks(&id, Vec::new()).await.map(|_| ()) },
-        |_, _, _| {},
-    )
+    let (b, id) = (backend(cx), id.clone());
+    run_prefix_tool("game.ops.winetricks_failed", window, cx, async move {
+        b.winetricks(&id, Vec::new()).await.map(|_| ())
+    })
 }
 
 /// Open protontricks on the Proton prefix of a Steam game (Linux).
 pub fn protontricks(id: &GameId, window: &mut Window, cx: &mut App) -> Task<bool> {
-    if irori_ui::models::viewer_mode(cx) {
-        return Task::ready(false);
-    }
-    let b = backend(cx);
-    let id = id.clone();
-    run_reporting(
-        window,
-        cx,
-        t("game.ops.protontricks_failed"),
-        async move { b.protontricks(&id, Vec::new()).await.map(|_| ()) },
-        |_, _, _| {},
-    )
+    let (b, id) = (backend(cx), id.clone());
+    run_prefix_tool("game.ops.protontricks_failed", window, cx, async move {
+        b.protontricks(&id, Vec::new()).await.map(|_| ())
+    })
 }
 
 /// Ask the client of a store that installs its own games (Steam) to install,
@@ -720,30 +700,34 @@ pub fn install(id: &GameId, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// Point an added game at its program's new place (a file, or a folder with
-/// one program in it). Its title, art, settings and playtime stay.
-pub fn locate_program(id: &GameId, window: &mut Window, cx: &mut App) {
+fn pick_and_run_path<F, Fut>(
+    id: &GameId,
+    directories: bool,
+    prompt_key: &'static str,
+    failed_key: &'static str,
+    window: &mut Window,
+    cx: &mut App,
+    op: F,
+) where
+    F: FnOnce(irori_services::Backend, GameId, PathBuf) -> Fut + 'static,
+    Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
+{
     if irori_ui::models::viewer_mode(cx) {
         return;
     }
     let id = id.clone();
-    let platform = backend(cx)
-        .game(&id)
-        .and_then(|g| g.installed_platform())
-        .unwrap_or_else(|| irori_core::HostPlatform::current().native());
-    let pick = pick_path(window, cx, false, t("game.ops.pick_program"));
+    let pick = pick_path(window, cx, directories, t(prompt_key));
     window
         .spawn(cx, async move |cx| {
             let Some(path) = pick.await else { return };
             let _ = cx.update(|window, cx| {
-                let b = backend(cx);
                 let title = title_of(&id, cx);
-                let id = id.clone();
+                let fut = op(backend(cx), id.clone(), path);
                 run_reporting(
                     window,
                     cx,
-                    t_args("game.ops.locate_failed", &[("title", &title)]),
-                    async move { b.import(&id, &path, platform).await },
+                    t_args(failed_key, &[("title", &title)]),
+                    fut,
                     |_, _, _| {},
                 )
                 .detach();
@@ -752,35 +736,39 @@ pub fn locate_program(id: &GameId, window: &mut Window, cx: &mut App) {
         .detach();
 }
 
+/// Point an added game at its program's new place (a file, or a folder with
+/// one program in it). Its title, art, settings and playtime stay.
+pub fn locate_program(id: &GameId, window: &mut Window, cx: &mut App) {
+    let platform = backend(cx)
+        .game(id)
+        .and_then(|g| g.installed_platform())
+        .unwrap_or_else(|| irori_core::HostPlatform::current().native());
+    pick_and_run_path(
+        id,
+        false,
+        "game.ops.pick_program",
+        "game.ops.locate_failed",
+        window,
+        cx,
+        move |b, id, path| async move { b.import(&id, &path, platform).await },
+    );
+}
+
 /// Point the install record at another folder without moving files (for
 /// installs whose drive moved or that were copied elsewhere).
 pub fn change_install_location(id: &GameId, window: &mut Window, cx: &mut App) {
-    if irori_ui::models::viewer_mode(cx) {
-        return;
-    }
     if id.runner == Runner::Sideload {
         return locate_program(id, window, cx);
     }
-    let id = id.clone();
-    let pick = pick_path(window, cx, true, t("game.ops.pick_use_folder"));
-    window
-        .spawn(cx, async move |cx| {
-            let Some(path) = pick.await else { return };
-            let _ = cx.update(|window, cx| {
-                let b = backend(cx);
-                let title = title_of(&id, cx);
-                let id = id.clone();
-                run_reporting(
-                    window,
-                    cx,
-                    t_args("game.ops.change_location_failed", &[("title", &title)]),
-                    async move { b.set_install_path(&id, &path).await },
-                    |_, _, _| {},
-                )
-                .detach();
-            });
-        })
-        .detach();
+    pick_and_run_path(
+        id,
+        true,
+        "game.ops.pick_use_folder",
+        "game.ops.change_location_failed",
+        window,
+        cx,
+        |b, id, path| async move { b.set_install_path(&id, &path).await },
+    );
 }
 
 #[cfg(test)]

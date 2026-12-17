@@ -6,13 +6,10 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, Context, Entity, IntoElement, ParentElement, Render, SharedString, Styled,
@@ -20,10 +17,11 @@ use gpui_kit::{
 };
 use irori_services::prefixes::PrefixEntry;
 use irori_ui::backend;
+use irori_ui::components::{CapsuleBtn, inline_empty_state};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::visible_size;
+use irori_ui::theme::UiColors;
 
-use crate::ops::{notify_error, notify_success};
+use crate::ops::{notify_error, notify_success, open_entity_modal};
 
 /// Ask which Wine prefix opens `file`, then open it there.
 pub fn open_windows_file_dialog(file: PathBuf, window: &mut Window, cx: &mut gpui_kit::App) {
@@ -42,13 +40,7 @@ fn open_picker(opened: Opened, window: &mut Window, cx: &mut gpui_kit::App) {
         Opened::Uri(_) => t("game.windows_file.uri_title"),
     };
     let picker = cx.new(|cx| WindowsFilePicker::new(opened, window, cx));
-    window.open_dialog(cx, move |d, window, _| {
-        let rem = window.rem_size();
-        let max_w = (visible_size(window).width - rem * 4.).max(rem * 20.);
-        d.title(title.clone())
-            .w((rem * 32.).min(max_w))
-            .child(picker.clone())
-    });
+    open_entity_modal(title, 32.0, picker, window, cx);
 }
 
 /// What the picker opens in the chosen Wine prefix.
@@ -250,8 +242,7 @@ const PREFIX_ROW_REMS: f32 = 3.25;
 
 impl Render for WindowsFilePicker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
+        let colors = UiColors::of(cx);
         let starting = self.starting;
         let stores_ready = backend(cx).stores_ready();
         let waiting = (self.loading || !stores_ready) && self.prefixes.is_empty();
@@ -305,7 +296,7 @@ impl Render for WindowsFilePicker {
                                                             .min_w_0()
                                                             .truncate()
                                                             .text_xs()
-                                                            .text_color(muted)
+                                                            .text_color(colors.muted)
                                                             .child(sub),
                                                     )
                                                 }),
@@ -320,32 +311,38 @@ impl Render for WindowsFilePicker {
         .w_full()
         .h(rems(PREFIX_ROW_REMS * count.clamp(1, 6) as f32));
         let is_uri = matches!(self.opened, Opened::Uri(_));
-        let body = if waiting {
+        let loading_row = |small: bool| {
             h_flex()
-                .py_3()
                 .gap_2()
                 .items_center()
-                .text_sm()
-                .text_color(muted)
+                .text_color(colors.muted)
+                .when(small, |r| r.text_xs())
+                .when(!small, |r| r.py_3().text_sm())
                 .child(Spinner::new().small())
                 .child(t("game.windows_file.loading"))
-                .into_any_element()
+        };
+        let body = if waiting {
+            loading_row(false).into_any_element()
         } else if self.prefixes.is_empty() {
-            div()
-                .text_sm()
-                .child(if is_uri {
+            inline_empty_state(
+                IconName::Info,
+                if is_uri {
                     t("game.windows_file.uri_no_games")
                 } else {
                     t("game.windows_file.no_games")
-                })
-                .into_any_element()
+                },
+                None,
+                cx,
+            )
+            .into_any_element()
         } else if self.shown.is_empty() {
-            div()
-                .h(rems(PREFIX_ROW_REMS))
-                .text_sm()
-                .text_color(muted)
-                .child(t("game.windows_file.no_matches"))
-                .into_any_element()
+            inline_empty_state(
+                IconName::Search,
+                t("game.windows_file.no_matches"),
+                None,
+                cx,
+            )
+            .into_any_element()
         } else {
             list.into_any_element()
         };
@@ -355,7 +352,7 @@ impl Render for WindowsFilePicker {
                 div()
                     .min_w_0()
                     .text_sm()
-                    .text_color(muted)
+                    .text_color(colors.muted)
                     .child(match &self.opened {
                         Opened::File(_) => {
                             t_args("game.windows_file.body", &[("file", &self.opened.name())])
@@ -371,28 +368,27 @@ impl Render for WindowsFilePicker {
             })
             .child(body)
             .when(!stores_ready && !self.prefixes.is_empty(), |col| {
-                col.child(
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(Spinner::new().small())
-                        .child(t("game.windows_file.loading")),
-                )
+                col.child(loading_row(true))
             })
-            .child(
-                h_flex().justify_end().child(
-                    Button::new("windows-file-open")
-                        .primary()
-                        .icon(IconName::Play)
-                        .label(t("game.windows_file.open"))
-                        .loading(starting)
-                        .disabled(starting || self.chosen.is_none())
-                        .on_click(cx.listener(|this, _, window, cx| this.open(window, cx))),
-                ),
-            )
+            .child(h_flex().justify_end().child(CapsuleBtn {
+                icon: Some(IconName::Play),
+                loading: starting,
+                disabled: starting || self.chosen.is_none(),
+                on_click: Some(Box::new(
+                    cx.listener(|this, _, window, cx| this.open(window, cx)),
+                )),
+                ..CapsuleBtn::primary("windows-file-open", t("game.windows_file.open"))
+            }))
     }
+}
+
+fn join_game_titles(entry: &PrefixEntry) -> String {
+    entry
+        .games
+        .iter()
+        .map(|(_, title)| title.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Primary label for one prefix row: the installed game titles when games own
@@ -400,12 +396,7 @@ impl Render for WindowsFilePicker {
 /// default, former-game prefixes, and standalone folders).
 fn primary_label(entry: &PrefixEntry) -> String {
     if !entry.games.is_empty() && !entry.is_launcher && !entry.is_default {
-        entry
-            .games
-            .iter()
-            .map(|(_, title)| title.as_str())
-            .collect::<Vec<_>>()
-            .join(", ")
+        join_game_titles(entry)
     } else {
         entry.name()
     }
@@ -414,15 +405,7 @@ fn primary_label(entry: &PrefixEntry) -> String {
 /// Secondary muted line for one prefix row.
 fn subtitle_label(entry: &PrefixEntry, home: Option<&Path>) -> Option<SharedString> {
     if !entry.games.is_empty() && (entry.is_launcher || entry.is_default) {
-        Some(
-            entry
-                .games
-                .iter()
-                .map(|(_, title)| title.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
-                .into(),
-        )
+        Some(join_game_titles(entry).into())
     } else if !entry.games.is_empty() {
         Some(shorten_home(&entry.path, home).into())
     } else if !entry.former.is_empty() {

@@ -29,6 +29,8 @@ mod lutris;
 mod menu_theme;
 mod pages;
 mod palette;
+#[cfg(test)]
+mod pass2_ui_tests;
 mod placement;
 mod playing;
 mod playnite;
@@ -344,42 +346,38 @@ fn main() -> Result<()> {
             start_tray(&backend, tx.clone(), app.clone(), cx);
         }
         tray_hide::install(app.clone(), cx);
-        {
-            let (show, window, launch) = (app.clone(), app.clone(), app.clone());
-            quick_launch::install(
-                quick_launch::ShellAccess {
-                    show: std::rc::Rc::new(move |cx| open_main_window(&show, cx)),
-                    window: std::rc::Rc::new(move || window.lock().window.map(Into::into)),
-                    launch: std::rc::Rc::new(move |id, cx| launch_from_outside(id, &launch, cx)),
-                },
-                cx,
-            );
-            let tx = tx.clone();
-            quick_launch::follow_shortcut(
-                move || {
-                    let _ = tx.unbounded_send(ShellCommand::QuickLaunch);
-                },
-                cx,
-            );
-        }
-        {
-            // The in-game overlay's "Back to Irori".
-            let app = app.clone();
-            irori_bigpicture::overlay::install_show_irori(move |cx| open_main_window(&app, cx), cx);
-        }
-        {
-            let (open, launch) = (app.clone(), app.clone());
-            irori_ui::system_notify::install(
-                move |route, cx| {
-                    open_main_window(&open, cx);
-                    if let Some(route) = route {
-                        nav::navigate(route, cx);
-                    }
-                },
-                move |id, cx| launch_from_outside(id, &launch, cx),
-                cx,
-            );
-        }
+        let (show, window, launch, overlay, open, notify_launch) = (
+            app.clone(),
+            app.clone(),
+            app.clone(),
+            app.clone(),
+            app.clone(),
+            app.clone(),
+        );
+        quick_launch::install(
+            quick_launch::ShellAccess {
+                show: std::rc::Rc::new(move |cx| open_main_window(&show, cx)),
+                window: std::rc::Rc::new(move || window.lock().window.map(Into::into)),
+                launch: std::rc::Rc::new(move |id, cx| launch_from_outside(id, &launch, cx)),
+            },
+            cx,
+        );
+        let ql_tx = tx.clone();
+        quick_launch::follow_shortcut(
+            move || _ = ql_tx.unbounded_send(ShellCommand::QuickLaunch),
+            cx,
+        );
+        irori_bigpicture::overlay::install_show_irori(move |cx| open_main_window(&overlay, cx), cx);
+        irori_ui::system_notify::install(
+            move |route, cx| {
+                open_main_window(&open, cx);
+                if let Some(route) = route {
+                    nav::navigate(route, cx);
+                }
+            },
+            move |id, cx| launch_from_outside(id, &notify_launch, cx),
+            cx,
+        );
 
         // Pre-warm Linux HUD hardware detection in the background so opening
         // Performance HUD settings shows real GPU/CPU names on the first frame.
@@ -580,6 +578,26 @@ fn open_main_window(app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     }
 }
 
+fn open_route(app: &Arc<Mutex<AppHandles>>, route: Route, cx: &mut App) {
+    open_main_window(app, cx);
+    nav::navigate(route, cx);
+}
+
+fn open_deferred_dialog(
+    app: &Arc<Mutex<AppHandles>>,
+    cx: &mut App,
+    open: impl FnOnce(&mut gpui_kit::Window, &mut App) + 'static,
+) {
+    if blocked_by_viewer_mode(app, cx) {
+        return;
+    }
+    open_main_window(app, cx);
+    if let Some(handle) = app.lock().window {
+        // Dialogs live on the window's root, which `update` holds: defer opening.
+        let _ = handle.update(cx, |_, window, cx| window.defer(cx, open));
+    }
+}
+
 fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     if cli.quick_launch {
         quick_launch::toggle(cx);
@@ -592,96 +610,44 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
         backend.take_screenshot(backend.running_games().into_iter().next());
     }
     if let Some(id) = &cli.open {
-        open_main_window(app, cx);
-        nav::navigate(Route::Game(id.clone()), cx);
+        open_route(app, Route::Game(id.clone()), cx);
     }
     if let Some(tab) = &cli.stores_tab {
         irori_manage::request_stores_tab(tab, cx);
     }
     if let Some(route) = &cli.route {
-        open_main_window(app, cx);
-        nav::navigate(route.clone(), cx);
+        open_route(app, route.clone(), cx);
     }
     if cli.big_picture {
-        open_main_window(app, cx);
-        nav::navigate(Route::BigPicture, cx);
+        open_route(app, Route::BigPicture, cx);
     }
-    if let Some(slug) = &cli.lutris
-        && !blocked_by_viewer_mode(app, cx)
-    {
-        open_main_window(app, cx);
-        let window = app.lock().window;
-        if let Some(handle) = window {
-            let slug = slug.clone();
-            // The dialog lives on the window's root, which `update` holds:
-            // open it once this update is over.
-            let _ = handle.update(cx, |_, window, cx| {
-                window.defer(cx, move |window, cx| {
-                    irori_library::open_lutris_installer(Some(slug), window, cx)
-                })
-            });
-        }
+    if let Some(slug) = cli.lutris.clone() {
+        open_deferred_dialog(app, cx, move |w, cx| {
+            irori_library::open_lutris_installer(Some(slug), w, cx)
+        });
     }
-    if let Some(link) = &cli.nxm
-        && !blocked_by_viewer_mode(app, cx)
-    {
-        open_main_window(app, cx);
-        let window = app.lock().window;
-        if let Some(handle) = window {
-            let link = link.clone();
-            let _ = handle.update(cx, |_, window, cx| {
-                window.defer(cx, move |window, cx| {
-                    irori_game::open_nxm_dialog(&link, window, cx)
-                })
-            });
-        }
+    if let Some(link) = cli.nxm.clone() {
+        open_deferred_dialog(app, cx, move |w, cx| {
+            irori_game::open_nxm_dialog(&link, w, cx)
+        });
     }
-    if let Some(link) = &cli.thunderstore
-        && !blocked_by_viewer_mode(app, cx)
-    {
-        open_main_window(app, cx);
-        let window = app.lock().window;
-        if let Some(handle) = window {
-            let link = link.clone();
-            let _ = handle.update(cx, |_, window, cx| {
-                window.defer(cx, move |window, cx| {
-                    irori_game::open_thunderstore_link_dialog(&link, window, cx)
-                })
-            });
-        }
+    if let Some(link) = cli.thunderstore.clone() {
+        open_deferred_dialog(app, cx, move |w, cx| {
+            irori_game::open_thunderstore_link_dialog(&link, w, cx)
+        });
     }
-    if let Some(file) = &cli.windows_file
-        && !blocked_by_viewer_mode(app, cx)
-    {
-        open_main_window(app, cx);
-        let window = app.lock().window;
-        if let Some(handle) = window {
-            let file = file.clone();
-            let _ = handle.update(cx, |_, window, cx| {
-                window.defer(cx, move |window, cx| {
-                    irori_game::open_windows_file_dialog(file, window, cx)
-                })
-            });
-        }
+    if let Some(file) = cli.windows_file.clone() {
+        open_deferred_dialog(app, cx, move |w, cx| {
+            irori_game::open_windows_file_dialog(file, w, cx)
+        });
     }
-    if let Some(uri) = &cli.windows_uri
-        && !blocked_by_viewer_mode(app, cx)
-    {
-        open_main_window(app, cx);
-        let window = app.lock().window;
-        if let Some(handle) = window {
-            let uri = uri.clone();
-            let _ = handle.update(cx, |_, window, cx| {
-                window.defer(cx, move |window, cx| {
-                    // Any web page can open a link: one opening links in a
-                    // loop must not pile up pickers, or cover a question the
-                    // user is already answering.
-                    if !window.has_active_dialog(cx) {
-                        irori_game::open_windows_uri_dialog(uri, window, cx)
-                    }
-                })
-            });
-        }
+    if let Some(uri) = cli.windows_uri.clone() {
+        open_deferred_dialog(app, cx, move |w, cx| {
+            // Avoid piling up pickers or covering an active prompt from a looping page.
+            if !w.has_active_dialog(cx) {
+                irori_game::open_windows_uri_dialog(uri, w, cx)
+            }
+        });
     }
     if let Some(id) = &cli.open_launcher {
         open_launcher(id, app, cx);
@@ -706,16 +672,10 @@ fn listen(
             let app = app.clone();
             cx.update(|cx| match cmd {
                 ShellCommand::Show => open_main_window(&app, cx),
-                ShellCommand::OpenRoute(route) => {
-                    open_main_window(&app, cx);
-                    nav::navigate(route, cx);
-                }
+                ShellCommand::OpenRoute(route) => open_route(&app, route, cx),
                 ShellCommand::Quit => cx.quit(),
                 ShellCommand::Launch(id) => launch_from_outside(id, &app, cx),
-                ShellCommand::BigPicture => {
-                    open_main_window(&app, cx);
-                    nav::navigate(Route::BigPicture, cx);
-                }
+                ShellCommand::BigPicture => open_route(&app, Route::BigPicture, cx),
                 ShellCommand::SaveClip => irori_ui::backend(cx).save_clip(),
                 ShellCommand::QuickLaunch => quick_launch::toggle(cx),
                 ShellCommand::Wait(args, waiter) => {

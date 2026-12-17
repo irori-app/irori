@@ -26,10 +26,12 @@ use irori_ui::components::{art_img, clip_mark, is_clip, physical_width};
 use irori_ui::i18n::t;
 use irori_ui::journal::{shot_url, time_label};
 use irori_ui::style::{TEXT_CONTRAST, legible};
-use irori_ui::surface::{hairline_color, hover_wash};
+use irori_ui::surface::hover_wash;
+use irori_ui::theme::UiColors;
 
 use super::GamePage;
 use super::timeline::{Timeline, TimelineRow, duration};
+use super::ui::{pill_shell, sm, trunc_sm, xs};
 use crate::load::calendar_date;
 
 /// Height of a day without notes, in rem.
@@ -149,91 +151,72 @@ impl GamePage {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let hairline = hairline_color(cx);
+        let c = UiColors::of(cx);
         let hover = hover_wash(cx);
         let focused = self.journal_query.focus_handle(cx).is_focused(window);
         let notes_only = self.timeline.filter.notes_only;
-        let (search_bg, search_border, primary, secondary, muted, active_fg) = {
-            let theme = cx.theme();
-            let fg = legible(
-                theme.primary,
-                &[theme.background, theme.secondary],
-                TEXT_CONTRAST,
-                cx,
-            );
-            (
-                theme.secondary.opacity(0.45),
-                if focused {
-                    theme.primary.opacity(0.65)
-                } else {
-                    hairline
-                },
-                theme.primary,
-                theme.secondary,
-                theme.muted_foreground,
-                fg,
-            )
-        };
-        let search_capsule = h_flex()
-            .w(rems(15.))
-            .min_w_0()
-            .h(rems(2.0))
-            .px_3()
-            .gap_2()
-            .items_center()
-            .rounded_full()
-            .bg(search_bg)
-            .border_1()
-            .border_color(search_border)
-            .child(Icon::new(IconName::Search).xsmall().text_color(if focused {
-                primary
+        let active_fg = legible(c.primary, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
+        let search_capsule = pill_shell(
+            c.secondary.opacity(0.45),
+            if focused {
+                c.primary.opacity(0.65)
             } else {
-                muted
-            }))
-            .child(
-                div().flex_1().min_w_0().child(
-                    Input::new(&self.journal_query)
-                        .appearance(false)
-                        .small()
-                        .cleanable(true),
-                ),
-            );
-        let filter_pill = h_flex()
-            .id("journal-notes-only")
-            .h(rems(2.0))
-            .px_3()
-            .gap_1p5()
-            .items_center()
-            .rounded_full()
-            .cursor_pointer()
-            .text_xs()
-            .font_medium()
-            .border_1()
-            .when(notes_only, |d| {
-                d.bg(primary.opacity(0.16))
-                    .border_color(primary.opacity(0.45))
-                    .text_color(active_fg)
+                c.hairline
+            },
+        )
+        .w(rems(15.))
+        .min_w_0()
+        .h(rems(2.0))
+        .px_3()
+        .gap_2()
+        .child(Icon::new(IconName::Search).xsmall().text_color(if focused {
+            c.primary
+        } else {
+            c.muted
+        }))
+        .child(
+            div().flex_1().min_w_0().child(
+                Input::new(&self.journal_query)
+                    .appearance(false)
+                    .small()
+                    .cleanable(true),
+            ),
+        );
+        let filter_pill = pill_shell(
+            if notes_only {
+                c.primary.opacity(0.16)
+            } else {
+                c.secondary.opacity(0.35)
+            },
+            if notes_only {
+                c.primary.opacity(0.45)
+            } else {
+                c.hairline
+            },
+        )
+        .id("journal-notes-only")
+        .h(rems(2.0))
+        .px_3()
+        .gap_1p5()
+        .cursor_pointer()
+        .text_xs()
+        .font_medium()
+        .text_color(if notes_only { active_fg } else { c.muted })
+        .when(!notes_only, |d| d.hover(move |s| s.bg(hover)))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.timeline.filter.notes_only = !this.timeline.filter.notes_only;
+            cx.notify();
+        }))
+        .child(
+            Icon::new(if notes_only {
+                IconName::Check
+            } else {
+                IconName::NotebookPen
             })
-            .when(!notes_only, |d| {
-                d.bg(secondary.opacity(0.35))
-                    .border_color(hairline)
-                    .text_color(muted)
-                    .hover(move |s| s.bg(hover))
-            })
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.timeline.filter.notes_only = !this.timeline.filter.notes_only;
-                cx.notify();
-            }))
-            .child(
-                Icon::new(if notes_only {
-                    IconName::Check
-                } else {
-                    IconName::NotebookPen
-                })
-                .xsmall()
-                .text_color(if notes_only { active_fg } else { muted }),
-            )
-            .child(t("game.journal.notes_only"));
+            .xsmall()
+            .text_color(if notes_only { active_fg } else { c.muted }),
+        )
+        .child(t("game.journal.notes_only"));
 
         h_flex()
             .w_full()
@@ -310,7 +293,6 @@ impl GamePage {
                 .pt(rems(if row.first { 0.5 } else { 0.25 }))
                 .gap_2()
                 .items_center()
-                .text_sm()
                 .text_color(ink.panel_muted)
                 .child(
                     Icon::new(if row.first {
@@ -320,11 +302,14 @@ impl GamePage {
                     })
                     .small(),
                 )
-                .child(div().min_w_0().truncate().child(if row.first {
-                    t("game.journal.write")
-                } else {
-                    t("game.journal.add")
-                }))
+                .child(trunc_sm(
+                    t(if row.first {
+                        "game.journal.write"
+                    } else {
+                        "game.journal.add"
+                    }),
+                    ink.panel_muted,
+                ))
                 .into_any_element(),
             Some(entry) => {
                 let width = physical_width(rems(SHOT_REM), window);
@@ -363,25 +348,10 @@ impl GamePage {
                             .gap_2()
                             .items_center()
                             .when_some(time, |r, time| {
-                                r.child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .text_xs()
-                                        .font_semibold()
-                                        .text_color(ink.panel_muted)
-                                        .child(time),
-                                )
+                                r.child(xs(time, ink.panel_muted).flex_shrink_0().font_semibold())
                             })
                             .when_some(heading, |r, h| {
-                                r.child(
-                                    div()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_sm()
-                                        .font_semibold()
-                                        .text_color(ink.text)
-                                        .child(h),
-                                )
+                                r.child(trunc_sm(h, ink.text).font_semibold())
                             })
                             .when(waiting, |r| {
                                 r.child(
@@ -403,12 +373,9 @@ impl GamePage {
                     )
                     .when(!entry.text.is_empty(), |c| {
                         c.child(
-                            div()
+                            sm(entry.text.clone(), ink.text)
                                 .w_full()
-                                .text_sm()
-                                .text_color(ink.text)
-                                .line_clamp(if entry.title.is_empty() { 3 } else { 2 })
-                                .child(entry.text.clone()),
+                                .line_clamp(if entry.title.is_empty() { 3 } else { 2 }),
                         )
                     })
                     .when(!shots.is_empty(), |c| {

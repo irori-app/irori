@@ -3,38 +3,37 @@
 //! and Post-Processing so every `Copy for Steam` button produces the exact same
 //! combined command reflecting every active feature.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClipboardItem, IntoElement as _, ParentElement as _, SharedString,
-    Styled as _, Window, div, rems,
+    Styled as _, Window, div,
 };
 use irori_core::GameId;
 use irori_services::steam_launch_compose::{
     SteamGameLaunchExtras, SteamLaunchComposition, SteamLaunchFeature, SteamLaunchScope,
 };
-use irori_steam::SteamRunning;
-use irori_ui::components::{ModalShell, StoreLogo, clamped_modal_width};
+use irori_steam::{SteamRunning, SteamStore};
+use irori_ui::components::{
+    CapsuleBtn, ModalShellSpec, PillTone, close_modal_button, modal_footer, open_modal_shell,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::perf::perf_probes::has_mangohud_bin;
-use irori_ui::surface::{hairline_color, surface_inset};
+use irori_ui::surface::surface_inset;
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
-use crate::widgets::CAPSULE_RADIUS;
+use crate::launch_programs::CapsuleBtnExt as _;
 
-/// Process-cached lookup for `mako-launch` / `mako-run` so render stays
-/// non-blocking.
 pub(crate) fn cached_mako_bin() -> Option<&'static str> {
     irori_services::steam_launch_compose::cached_mako_bin()
 }
 
-/// Compose the canonical Steam Launch Options for `scope` synchronously using
-/// pre-loaded extras and cached host probes (zero blocking I/O on UI thread).
 pub(crate) fn compose_for_ui_with_extras(
     scope: &SteamLaunchScope,
     extras: &SteamGameLaunchExtras,
@@ -48,8 +47,6 @@ pub(crate) fn compose_for_ui_with_extras(
     )
 }
 
-/// Compose the canonical Steam Launch Options for `scope` synchronously using
-/// cached host probes (zero blocking I/O on the UI thread).
 pub(crate) fn compose_for_ui(
     scope: &SteamLaunchScope,
     extra_mod_args: &[String],
@@ -63,9 +60,6 @@ pub(crate) fn compose_for_ui(
     )
 }
 
-/// Ensure sidecar config files referenced by `comp` (SDL controller profile
-/// `.txt`, `vkBasalt.conf`, `MangoHud.conf` + `presets.conf`) are written on
-/// disk off the UI thread when the user copies or saves Steam Launch Options.
 pub(crate) fn flush_sidecars(comp: &SteamLaunchComposition, scope: &SteamLaunchScope, cx: &App) {
     let b = backend(cx);
     if let Some((profile_id, path)) = comp.controller_file.clone() {
@@ -75,13 +69,9 @@ pub(crate) fn flush_sidecars(comp: &SteamLaunchComposition, scope: &SteamLaunchS
         });
     }
     if comp.vkbasalt_file.is_some() {
-        let vk_settings = match scope {
-            SteamLaunchScope::PerGame(id) => b.settings.game(id).vkbasalt,
-            SteamLaunchScope::Global => b.settings.app().game.vkbasalt.clone(),
-        };
-        let game_id = match scope {
-            SteamLaunchScope::PerGame(id) => Some(id.clone()),
-            SteamLaunchScope::Global => None,
+        let (game_id, vk_settings) = match scope {
+            SteamLaunchScope::PerGame(id) => (Some(id.clone()), b.settings.game(id).vkbasalt),
+            SteamLaunchScope::Global => (None, b.settings.app().game.vkbasalt.clone()),
         };
         let b2 = b.clone();
         b.spawn(async move {
@@ -104,14 +94,20 @@ pub(crate) fn flush_sidecars(comp: &SteamLaunchComposition, scope: &SteamLaunchS
 
 pub(crate) type OnSteamSaved = Arc<dyn Fn(Option<String>, &mut Window, &mut App) + Send + Sync>;
 
-/// Save `line` directly into Steam's `localconfig.vdf` for a Steam game, asking
-/// to close Steam first if Steam is currently running.
+#[derive(Clone)]
+struct SteamSaveReq {
+    steam: Arc<SteamStore>,
+    app_id: String,
+    title: SharedString,
+    line: Option<String>,
+    can_close_steam: bool,
+    on_saved: Option<OnSteamSaved>,
+}
+
 pub(crate) fn save_to_steam(id: GameId, line: String, window: &mut Window, cx: &mut App) {
     save_to_steam_with_callback(id, Some(line), None, window, cx);
 }
 
-/// Save or clear (`None`) a Steam game's `LaunchOptions` in `localconfig.vdf`,
-/// notifying `on_saved` on success so UI surfaces stay in sync.
 pub(crate) fn save_to_steam_with_callback(
     id: GameId,
     line: Option<String>,
@@ -128,8 +124,7 @@ pub(crate) fn save_to_steam_with_callback(
         .unwrap_or_else(|| id.app_name.to_string())
         .into();
     let app_id = id.app_name.to_string();
-    let steam_check = steam.clone();
-    let app_check = app_id.clone();
+    let (steam_check, app_check) = (steam.clone(), app_id.clone());
     let check_task = irori_ui::run(
         cx,
         async move { steam_check.launch_options(&app_check).await },
@@ -139,8 +134,8 @@ pub(crate) fn save_to_steam_with_callback(
             let state = match check_task.await {
                 Ok(s) => s,
                 Err(e) => {
-                    let _ = cx.update(|window, cx| {
-                        window.push_notification(
+                    let _ = cx.update(|w, cx| {
+                        w.push_notification(
                             Notification::error(format!("{e:#}"))
                                 .title(t("settings.steam_launch.save_failed")),
                             cx,
@@ -149,208 +144,116 @@ pub(crate) fn save_to_steam_with_callback(
                     return;
                 }
             };
-            let _ = cx.update(|window, cx| {
+            let req = SteamSaveReq {
+                steam,
+                app_id,
+                title,
+                line,
+                can_close_steam: state.can_close_steam,
+                on_saved,
+            };
+            let _ = cx.update(|w, cx| {
                 if state.steam_running {
-                    open_close_steam_confirm(
-                        steam,
-                        app_id,
-                        title,
-                        line,
-                        state.can_close_steam,
-                        on_saved,
-                        window,
-                        cx,
-                    );
+                    open_close_steam_confirm(req, w, cx);
                 } else {
-                    run_steam_save(
-                        steam,
-                        app_id,
-                        title,
-                        line,
-                        false,
-                        state.can_close_steam,
-                        on_saved,
-                        window,
-                        cx,
-                    );
+                    run_steam_save(req, false, w, cx);
                 }
             });
         })
         .detach();
 }
 
-#[allow(clippy::too_many_arguments)]
-fn open_close_steam_confirm(
-    steam: std::sync::Arc<irori_steam::SteamStore>,
-    app_id: String,
-    title: SharedString,
-    line: Option<String>,
-    can_close_steam: bool,
-    on_saved: Option<OnSteamSaved>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let title_dialog = title.clone();
-    let width = clamped_modal_width(32.0, window);
-    window.open_dialog(cx, move |dialog, _, cx| {
-        let (warning, fg, muted_fg, mono_font) = {
-            let th = cx.theme();
-            (
-                th.warning,
-                th.foreground,
-                th.muted_foreground,
-                th.mono_font_family.clone(),
-            )
+fn open_close_steam_confirm(req: SteamSaveReq, window: &mut Window, cx: &mut App) {
+    let spec = ModalShellSpec {
+        icon: Some((IconName::TriangleAlert, PillTone::Warning)),
+        ..ModalShellSpec::new(t("settings.steam_launch.close.title_short"), 32.0)
+    };
+    let body_req = req.clone();
+    let body = Rc::new(move |_: &mut Window, cx: &mut App| {
+        let (c, mono) = (UiColors::of(cx), cx.theme().mono_font_family.clone());
+        let desc = match (body_req.can_close_steam, body_req.line.is_none()) {
+            (true, true) => t("settings.steam_launch.close.body_clear"),
+            (true, false) => t("settings.steam_launch.close.body_short"),
+            (false, _) => t("settings.steam_launch.session"),
         };
-        let border = hairline_color(cx);
-        let steam = steam.clone();
-        let app_id = app_id.clone();
-        let line_for_save = line.clone();
-        let line_for_copy = line.clone();
-        let title_save = title_dialog.clone();
-        let on_saved = on_saved.clone();
-
-        let title_el = h_flex()
-            .items_center()
-            .gap_2p5()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .flex_shrink_0()
-                    .size(rems(1.9))
-                    .rounded_full()
-                    .bg(warning.opacity(0.14))
-                    .border_1()
-                    .border_color(warning.opacity(0.35))
-                    .child(StoreLogo::Steam.icon().small().text_color(warning)),
-            )
-            .child(t("settings.steam_launch.close.title_short"));
-
-        let is_clear = line.is_none();
-        let description: SharedString = if can_close_steam {
-            if is_clear {
-                t("settings.steam_launch.close.body_clear")
-            } else {
-                t("settings.steam_launch.close.body_short")
-            }
-        } else {
-            t("settings.steam_launch.session")
-        };
-
-        let command_preview = line.as_ref().map(|cmd| {
-            let cmd_text: SharedString = cmd.clone().into();
-            v_flex()
-                .w_full()
-                .gap_1p5()
-                .child(
-                    surface_inset(cx)
+        v_flex()
+            .w_full()
+            .gap_3()
+            .child(div().text_sm().text_color(c.muted).child(desc))
+            .when_some(body_req.line.as_ref(), |col, cmd| {
+                col.child(
+                    v_flex()
                         .w_full()
-                        .p_3()
-                        .rounded_lg()
-                        .border_1()
-                        .border_color(border)
-                        .font_family(mono_font)
-                        .text_xs()
-                        .text_color(fg)
-                        .child(cmd_text),
+                        .gap_1p5()
+                        .child(
+                            surface_inset(cx)
+                                .w_full()
+                                .p_3()
+                                .rounded_lg()
+                                .border_1()
+                                .border_color(c.hairline)
+                                .font_family(mono)
+                                .text_xs()
+                                .text_color(c.fg)
+                                .child(SharedString::from(cmd.clone())),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(c.muted)
+                                .child(t("settings.steam_launch.close.manual_hint")),
+                        ),
                 )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted_fg)
-                        .child(t("settings.steam_launch.close.manual_hint")),
-                )
-        });
-
-        let copy_btn = line_for_copy.map(|cmd| {
-            Button::new("steam-close-copy-manual")
-                .outline()
-                .rounded(CAPSULE_RADIUS)
-                .icon(IconName::Copy)
-                .label(t("settings.common.copy"))
-                .on_click(move |_, window, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(cmd.clone()));
-                    window.push_notification(
-                        Notification::success(t("settings.hud.steam.copied")),
-                        cx,
-                    );
-                    window.close_dialog(cx);
-                })
-        });
-
-        let close_and_save_btn = can_close_steam.then(|| {
-            let confirm_label = if is_clear {
+            })
+            .into_any_element()
+    });
+    let footer = Rc::new(move |_: &mut Window, cx: &mut App| {
+        let mut actions: Vec<AnyElement> = vec![close_modal_button(
+            "steam-close-cancel",
+            t("settings.common.cancel"),
+        )];
+        if let Some(cmd) = req.line.clone() {
+            actions.push(
+                CapsuleBtn::outline("steam-close-copy-manual", t("settings.common.copy"))
+                    .md()
+                    .btn_icon(IconName::Copy)
+                    .on_press(move |_, w, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(cmd.clone()));
+                        w.push_notification(
+                            Notification::success(t("settings.hud.steam.copied")),
+                            cx,
+                        );
+                        w.close_dialog(cx);
+                    })
+                    .into_any_element(),
+            );
+        }
+        if req.can_close_steam {
+            let label = if req.line.is_none() {
                 t("settings.steam_launch.close.confirm_clear")
             } else {
                 t("settings.steam_launch.close.confirm_short")
             };
-            Button::new("steam-close-and-save")
-                .danger()
-                .rounded(CAPSULE_RADIUS)
-                .icon(IconName::Check)
-                .label(confirm_label)
-                .on_click(move |_, window, cx| {
-                    window.close_dialog(cx);
-                    run_steam_save(
-                        steam.clone(),
-                        app_id.clone(),
-                        title_save.clone(),
-                        line_for_save.clone(),
-                        true,
-                        true,
-                        on_saved.clone(),
-                        window,
-                        cx,
-                    );
-                })
-        });
-
-        let mut footer: Vec<AnyElement> = vec![
-            Button::new("steam-close-cancel")
-                .ghost()
-                .rounded(CAPSULE_RADIUS)
-                .label(t("settings.common.cancel"))
-                .on_click(|_, window, cx| window.close_dialog(cx))
-                .into_any_element(),
-        ];
-        if let Some(btn) = copy_btn {
-            footer.push(btn.into_any_element());
+            let save_req = req.clone();
+            actions.push(
+                CapsuleBtn::danger("steam-close-and-save", label)
+                    .md()
+                    .btn_icon(IconName::Check)
+                    .on_press(move |_, w, cx| {
+                        w.close_dialog(cx);
+                        let save_req = save_req.clone();
+                        w.defer(cx, move |w, cx| run_steam_save(save_req, true, w, cx));
+                    })
+                    .into_any_element(),
+            );
         }
-        if let Some(btn) = close_and_save_btn {
-            footer.push(btn.into_any_element());
-        }
-
-        let body = v_flex()
-            .w_full()
-            .gap_3()
-            .child(div().text_sm().text_color(muted_fg).child(description))
-            .when_some(command_preview, |col, preview| col.child(preview))
-            .into_any_element();
-
-        dialog
-            .title(title_el)
-            .w(width)
-            .child(ModalShell::new(body).footer_actions(footer))
+        modal_footer(None, actions, cx)
     });
+    open_modal_shell(spec, body, Some(footer), window, cx);
 }
 
-#[allow(clippy::too_many_arguments)]
-fn run_steam_save(
-    steam: std::sync::Arc<irori_steam::SteamStore>,
-    app_id: String,
-    title: SharedString,
-    line: Option<String>,
-    close_steam: bool,
-    can_close_steam: bool,
-    on_saved: Option<OnSteamSaved>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let steam_bg = steam.clone();
-    let app_bg = app_id.clone();
-    let line_bg = line.clone();
+fn run_steam_save(req: SteamSaveReq, close_steam: bool, window: &mut Window, cx: &mut App) {
+    let (steam_bg, app_bg, line_bg) = (req.steam.clone(), req.app_id.clone(), req.line.clone());
     let task = irori_ui::run(cx, async move {
         if close_steam {
             steam_bg.close_steam().await?;
@@ -360,34 +263,22 @@ fn run_steam_save(
     window
         .spawn(cx, async move |cx| {
             let res = task.await;
-            let _ = cx.update(|window, cx| match res {
+            let _ = cx.update(|w, cx| match res {
                 Ok(()) => {
-                    if let Some(cb) = &on_saved {
-                        cb(line.clone(), window, cx);
+                    if let Some(cb) = &req.on_saved {
+                        cb(req.line.clone(), w, cx);
                     }
-                    let key = if line.is_some() {
-                        "settings.steam_launch.saved"
+                    let msg = if req.line.is_some() {
+                        t_args("settings.steam_launch.saved", &[("title", &req.title)])
                     } else {
-                        "settings.steam_launch.cleared"
+                        t_args("settings.steam_launch.cleared", &[("title", &req.title)])
                     };
-                    window.push_notification(
-                        Notification::success(t_args(key, &[("title", &title)])),
-                        cx,
-                    );
+                    w.push_notification(Notification::success(msg), cx);
                 }
                 Err(e) if e.downcast_ref::<SteamRunning>().is_some() && !close_steam => {
-                    open_close_steam_confirm(
-                        steam,
-                        app_id,
-                        title,
-                        line,
-                        can_close_steam,
-                        on_saved,
-                        window,
-                        cx,
-                    );
+                    open_close_steam_confirm(req, w, cx);
                 }
-                Err(e) => window.push_notification(
+                Err(e) => w.push_notification(
                     Notification::error(format!("{e:#}"))
                         .title(t("settings.steam_launch.save_failed")),
                     cx,
@@ -397,7 +288,6 @@ fn run_steam_save(
         .detach();
 }
 
-/// Human-readable short pill text for one included feature badge.
 pub(crate) fn feature_badge_label(feat: &SteamLaunchFeature) -> SharedString {
     match feat {
         SteamLaunchFeature::Controller(name) => {
@@ -410,8 +300,9 @@ pub(crate) fn feature_badge_label(feat: &SteamLaunchFeature) -> SharedString {
             &[("fps", &fps.to_string())],
         ),
         SteamLaunchFeature::Vsync => t("settings.steam_bar.badge_vsync"),
-        SteamLaunchFeature::Hud(name) => format!("+ {name}").into(),
-        SteamLaunchFeature::FrameGen(name) => format!("+ {name}").into(),
+        SteamLaunchFeature::Hud(name) | SteamLaunchFeature::FrameGen(name) => {
+            format!("+ {name}").into()
+        }
         SteamLaunchFeature::VkBasalt => SharedString::new_static("+ vkBasalt"),
         SteamLaunchFeature::OptiScaler => t("settings.steam_bar.badge_optiscaler"),
         SteamLaunchFeature::ReShade => t("settings.steam_bar.badge_reshade"),
@@ -421,4 +312,36 @@ pub(crate) fn feature_badge_label(feat: &SteamLaunchFeature) -> SharedString {
         SteamLaunchFeature::GpuOffload => t("settings.steam_bar.badge_gpu"),
         SteamLaunchFeature::ModArgs => t("settings.steam_bar.badge_args"),
     }
+}
+
+#[cfg(test)]
+pub(crate) fn open_close_steam_confirm_for_test(
+    line: Option<String>,
+    can_close_steam: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let tmp = tempfile::tempdir().expect("temp dir").keep();
+    let data = tmp.join("irori");
+    let b = backend(cx);
+    let settings = b.settings.clone();
+    let steam = SteamStore::with_layout(
+        b.bus.clone(),
+        Arc::new(move || settings.app()),
+        tmp,
+        &data,
+        irori_steam_api::Endpoints::default(),
+    );
+    open_close_steam_confirm(
+        SteamSaveReq {
+            steam,
+            app_id: "620".into(),
+            title: SharedString::new_static("Portal 2"),
+            line,
+            can_close_steam,
+            on_saved: None,
+        },
+        window,
+        cx,
+    );
 }

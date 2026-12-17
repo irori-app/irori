@@ -6,9 +6,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
@@ -16,9 +14,10 @@ use gpui_kit::{
     Subscription, Window, div,
 };
 use irori_core::{GameId, Runner};
+use irori_ui::components::Pill;
 use irori_ui::i18n::t;
 use irori_ui::models;
-use irori_ui::surface::hairline_color;
+use irori_ui::theme::UiColors;
 
 use crate::accounts::AccountsView;
 use crate::common::{segmented_pill, segmented_track};
@@ -177,6 +176,18 @@ struct StoresTabRequest {
     deals_wishlist: bool,
 }
 
+impl StoresTabRequest {
+    fn for_tab(tab: StoresTab) -> Self {
+        Self {
+            tab,
+            game: None,
+            runner: None,
+            launcher: None,
+            deals_wishlist: false,
+        }
+    }
+}
+
 struct StoresTabSignal(Entity<Option<StoresTabRequest>>);
 impl gpui_kit::Global for StoresTabSignal {}
 
@@ -187,6 +198,13 @@ fn tab_signal(cx: &mut gpui_kit::App) -> Entity<Option<StoresTabRequest>> {
     let entity = cx.new(|_| None);
     cx.set_global(StoresTabSignal(entity.clone()));
     entity
+}
+
+fn post_tab_request(req: StoresTabRequest, cx: &mut gpui_kit::App) {
+    tab_signal(cx).update(cx, |pending, cx| {
+        *pending = Some(req);
+        cx.notify();
+    });
 }
 
 /// Request that [`StoresView`] select a specific tab (`"stores"`, `"deals"`,
@@ -201,33 +219,25 @@ pub fn request_stores_tab(tab: &str, cx: &mut gpui_kit::App) {
     let Some(parsed) = StoresTab::parse(tab_key) else {
         return;
     };
-    let sig = tab_signal(cx);
-    sig.update(cx, |pending, cx| {
-        *pending = Some(StoresTabRequest {
-            tab: parsed,
-            game: None,
-            runner: None,
-            launcher: None,
+    post_tab_request(
+        StoresTabRequest {
             deals_wishlist,
-        });
-        cx.notify();
-    });
+            ..StoresTabRequest::for_tab(parsed)
+        },
+        cx,
+    );
 }
 
 /// Open `Stores > Stores` pre-selected on `runner` (for example `Runner::Steam`
 /// from the Game Page's macOS Steam bottle CTA).
 pub fn request_store_runner(runner: Runner, cx: &mut gpui_kit::App) {
-    let sig = tab_signal(cx);
-    sig.update(cx, |pending, cx| {
-        *pending = Some(StoresTabRequest {
-            tab: StoresTab::Stores,
-            game: None,
+    post_tab_request(
+        StoresTabRequest {
             runner: Some(runner),
-            launcher: None,
-            deals_wishlist: false,
-        });
-        cx.notify();
-    });
+            ..StoresTabRequest::for_tab(StoresTab::Stores)
+        },
+        cx,
+    );
 }
 
 /// Open `Stores > Stores` pre-selected on a PC launcher (`Battle.net`, `EA app`,
@@ -236,32 +246,24 @@ pub(crate) fn request_store_launcher(
     launcher: irori_launchers::LauncherKind,
     cx: &mut gpui_kit::App,
 ) {
-    let sig = tab_signal(cx);
-    sig.update(cx, |pending, cx| {
-        *pending = Some(StoresTabRequest {
-            tab: StoresTab::Stores,
-            game: None,
-            runner: None,
+    post_tab_request(
+        StoresTabRequest {
             launcher: Some(launcher),
-            deals_wishlist: false,
-        });
-        cx.notify();
-    });
+            ..StoresTabRequest::for_tab(StoresTab::Stores)
+        },
+        cx,
+    );
 }
 
 /// Open `Stores > Mods` optionally pre-filtered to a specific game.
 pub fn request_mod_store(game: Option<GameId>, cx: &mut gpui_kit::App) {
-    let sig = tab_signal(cx);
-    sig.update(cx, |pending, cx| {
-        *pending = Some(StoresTabRequest {
-            tab: StoresTab::Mods,
+    post_tab_request(
+        StoresTabRequest {
             game,
-            runner: None,
-            launcher: None,
-            deals_wishlist: false,
-        });
-        cx.notify();
-    });
+            ..StoresTabRequest::for_tab(StoresTab::Mods)
+        },
+        cx,
+    );
 }
 
 /// Lightweight metadata preserved across event-driven [`StoresView`] evictions
@@ -317,22 +319,11 @@ impl StoresView {
         let subscriptions = vec![
             cx.observe(&accounts, |_, _, cx| cx.notify()),
             cx.observe_in(&m.settings, window, |this, _, _, cx| {
-                this.show_deals(cx);
-                this.show_news(cx);
-                this.sync_recomps(cx);
-                this.sync_mod_store(cx);
+                this.sync_tabs(cx);
             }),
             cx.observe_in(&sig, window, |this, sig, window, cx| {
                 if let Some(req) = sig.update(cx, |p, _| p.take()) {
-                    this.select_tab_with_target(
-                        req.tab,
-                        req.game,
-                        req.runner,
-                        req.launcher,
-                        req.deals_wishlist,
-                        window,
-                        cx,
-                    );
+                    this.select_tab_with_target(req, window, cx);
                 }
             }),
         ];
@@ -346,15 +337,7 @@ impl StoresView {
             _subscriptions: subscriptions,
         };
         if let Some(req) = sig.update(cx, |p, _| p.take()) {
-            this.select_tab_with_target(
-                req.tab,
-                req.game,
-                req.runner,
-                req.launcher,
-                req.deals_wishlist,
-                window,
-                cx,
-            );
+            this.select_tab_with_target(req, window, cx);
         } else if let Some(mem) = memory
             && mem.tab != StoresTab::Stores
         {
@@ -369,20 +352,16 @@ impl StoresView {
     }
 
     fn select_tab(&mut self, tab: StoresTab, window: &mut Window, cx: &mut Context<Self>) {
-        self.select_tab_with_target(tab, None, None, None, false, window, cx);
+        self.select_tab_with_target(StoresTabRequest::for_tab(tab), window, cx);
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn select_tab_with_target(
         &mut self,
-        tab: StoresTab,
-        game: Option<GameId>,
-        runner: Option<Runner>,
-        launcher: Option<irori_launchers::LauncherKind>,
-        deals_wishlist: bool,
+        req: StoresTabRequest,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let tab = req.tab;
         let allowed = match tab {
             StoresTab::Stores => true,
             StoresTab::Deals => deals_shown(cx),
@@ -393,30 +372,52 @@ impl StoresView {
         if !allowed {
             return;
         }
-        let prev = self.tab;
-        if prev != tab {
-            self.evict_tab(prev, window, cx);
+        if self.tab != tab {
+            self.evict_tab(self.tab, window, cx);
         }
         self.tab = tab;
         match tab {
             StoresTab::Stores => {
-                if let Some(runner) = runner {
+                if let Some(runner) = req.runner {
                     self.accounts
                         .update(cx, |a, cx| a.select_store_runner(runner, cx));
-                } else if let Some(launcher) = launcher {
+                } else if let Some(launcher) = req.launcher {
                     self.accounts
                         .update(cx, |a, cx| a.select_wine_launcher(launcher, cx));
                 }
             }
             StoresTab::Deals => {
-                self.ensure_deals(window, cx);
-                if deals_wishlist && let Some(deals) = &self.deals {
+                if self.deals.is_none() {
+                    self.deals = Some(cx.new(|cx| DealsSection::embedded(window, cx)));
+                }
+                if req.deals_wishlist
+                    && let Some(deals) = &self.deals
+                {
                     deals.update(cx, |d, cx| d.open_wishlist(window, cx));
                 }
             }
-            StoresTab::News => self.ensure_news(window, cx),
-            StoresTab::Recomp => self.ensure_recomps(window, cx),
-            StoresTab::Mods => self.ensure_mod_store(game, window, cx),
+            StoresTab::News => {
+                if self.news.is_none() {
+                    self.news = Some(cx.new(|cx| NewsSection::embedded(window, cx)));
+                }
+            }
+            StoresTab::Recomp => {
+                if self.recomps.is_none() {
+                    self.recomps = Some(cx.new(|cx| RecompsSection::new(window, cx)));
+                }
+            }
+            StoresTab::Mods => {
+                if let Some(existing) = &self.mod_store {
+                    if let Some(gid) = req.game {
+                        existing.update(cx, |m, cx| m.select_game(gid, window, cx));
+                    }
+                } else {
+                    let mods = cx.new(|cx| ModStoreSection::new(req.game, window, cx));
+                    self._subscriptions
+                        .push(cx.observe(&mods, |_, _, cx| cx.notify()));
+                    self.mod_store = Some(mods);
+                }
+            }
         }
         cx.notify();
     }
@@ -496,93 +497,31 @@ impl StoresView {
         }
     }
 
-    fn ensure_deals(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if deals_shown(cx) && self.deals.is_none() {
-            self.deals = Some(cx.new(|cx| DealsSection::embedded(window, cx)));
-        }
-    }
-
-    fn ensure_news(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if news_shown(cx) && self.news.is_none() {
-            self.news = Some(cx.new(|cx| NewsSection::embedded(window, cx)));
-        }
-    }
-
-    /// Drops the lazy Recomp section when `iroriRecomps` is turned off.
-    fn sync_recomps(&mut self, cx: &mut Context<Self>) {
-        if !recomps_shown(cx) {
-            let changed = self.recomps.take().is_some() || self.tab == StoresTab::Recomp;
-            if let Some(store) = crate::recomps::recomp_store(cx) {
-                store.clear_catalog_cache();
-            }
-            if self.tab == StoresTab::Recomp {
-                self.tab = StoresTab::Stores;
-            }
-            if changed {
-                cx.notify();
-            }
-        } else {
-            cx.notify();
-        }
-    }
-
-    fn ensure_recomps(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if recomps_shown(cx) && self.recomps.is_none() {
-            self.recomps = Some(cx.new(|cx| RecompsSection::new(window, cx)));
-        }
-    }
-
-    fn sync_mod_store(&mut self, cx: &mut Context<Self>) {
-        if !mod_store_shown(cx) {
-            let changed = self.mod_store.take().is_some() || self.tab == StoresTab::Mods;
-            if self.tab == StoresTab::Mods {
-                self.tab = StoresTab::Stores;
-            }
-            if changed {
-                cx.notify();
-            }
-        } else {
-            cx.notify();
-        }
-    }
-
-    fn ensure_mod_store(
-        &mut self,
-        game: Option<GameId>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !mod_store_shown(cx) {
-            return;
-        }
-        if let Some(existing) = &self.mod_store {
-            if let Some(gid) = game {
-                existing.update(cx, |m, cx| m.select_game(gid, window, cx));
-            }
-        } else {
-            let mods = cx.new(|cx| ModStoreSection::new(game, window, cx));
-            self._subscriptions
-                .push(cx.observe(&mods, |_, _, cx| cx.notify()));
-            self.mod_store = Some(mods);
-        }
-    }
-
-    /// Drops the lazy deals section when `iroriDeals` turns off and updates tabs.
-    fn show_deals(&mut self, cx: &mut Context<Self>) {
+    fn sync_tabs(&mut self, cx: &mut Context<Self>) {
         if !deals_shown(cx) {
             self.deals = None;
             if self.tab == StoresTab::Deals {
                 self.tab = StoresTab::Stores;
             }
         }
-        cx.notify();
-    }
-
-    /// Drops the News section when `iroriNews` turns off and updates tabs.
-    fn show_news(&mut self, cx: &mut Context<Self>) {
         if !news_shown(cx) {
             self.news = None;
             if self.tab == StoresTab::News {
+                self.tab = StoresTab::Stores;
+            }
+        }
+        if !recomps_shown(cx) {
+            self.recomps = None;
+            if let Some(store) = crate::recomps::recomp_store(cx) {
+                store.clear_catalog_cache();
+            }
+            if self.tab == StoresTab::Recomp {
+                self.tab = StoresTab::Stores;
+            }
+        }
+        if !mod_store_shown(cx) {
+            self.mod_store = None;
+            if self.tab == StoresTab::Mods {
                 self.tab = StoresTab::Stores;
             }
         }
@@ -611,33 +550,25 @@ impl StoresView {
 impl Render for StoresView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tabs = self.tabs(cx);
-        let hairline = hairline_color(cx);
-        let (primary, muted, summary_bg) = {
-            let theme = cx.theme();
-            (
-                theme.primary,
-                theme.muted_foreground,
-                theme.secondary.opacity(0.5),
-            )
-        };
+        let c = UiColors::of(cx);
         let body: AnyElement = match self.tab {
             StoresTab::Stores => self.accounts.clone().into_any_element(),
-            StoresTab::Deals => match &self.deals {
-                Some(deals) => deals.clone().into_any_element(),
-                None => div().into_any_element(),
-            },
-            StoresTab::News => match &self.news {
-                Some(news) => news.clone().into_any_element(),
-                None => div().into_any_element(),
-            },
-            StoresTab::Recomp => match &self.recomps {
-                Some(recomps) => recomps.clone().into_any_element(),
-                None => div().into_any_element(),
-            },
-            StoresTab::Mods => match &self.mod_store {
-                Some(mods) => mods.clone().into_any_element(),
-                None => div().into_any_element(),
-            },
+            StoresTab::Deals => self.deals.as_ref().map_or_else(
+                || div().into_any_element(),
+                |e| e.clone().into_any_element(),
+            ),
+            StoresTab::News => self.news.as_ref().map_or_else(
+                || div().into_any_element(),
+                |e| e.clone().into_any_element(),
+            ),
+            StoresTab::Recomp => self.recomps.as_ref().map_or_else(
+                || div().into_any_element(),
+                |e| e.clone().into_any_element(),
+            ),
+            StoresTab::Mods => self.mod_store.as_ref().map_or_else(
+                || div().into_any_element(),
+                |e| e.clone().into_any_element(),
+            ),
         };
 
         let mut actions: Vec<AnyElement> = Vec::new();
@@ -647,16 +578,7 @@ impl Render for StoresView {
                 actions.push(
                     div()
                         .debug_selector(|| "accounts-summary".into())
-                        .px_2p5()
-                        .py_1()
-                        .rounded_full()
-                        .bg(summary_bg)
-                        .border_1()
-                        .border_color(hairline)
-                        .text_xs()
-                        .font_medium()
-                        .text_color(muted)
-                        .child(summary)
+                        .child(Pill::neutral(summary))
                         .into_any_element(),
                 );
             }
@@ -722,7 +644,7 @@ impl Render for StoresView {
                 .children(tabs.iter().map(|&tab| {
                     let selected = tab == current_tab;
                     let selector = tab.selector();
-                    segmented_pill(selector, selected, primary, cx)
+                    segmented_pill(selector, selected, c.primary, cx)
                         .debug_selector(move || selector.to_string())
                         .px_3()
                         .text_sm()
@@ -760,7 +682,7 @@ impl Render for StoresView {
                 .gap_3()
                 .pb_3()
                 .border_b_1()
-                .border_color(hairline)
+                .border_color(c.hairline)
                 .children(tab_bar)
                 .children(trailing_actions)
                 .into_any_element()

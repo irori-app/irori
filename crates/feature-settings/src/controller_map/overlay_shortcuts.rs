@@ -1,15 +1,12 @@
-//! Reusable Big Picture and in-game shortcut controls (Open Big Picture
-//! trigger picker, Guide chord pickers, volume chord mode selector, inline
-//! `2% / 5% / 10%` volume step pills, and inline volume indicator switch)
-//! used by `Settings -> Controller -> Shortcuts`.
+//! Reusable Big Picture and in-game shortcut controls used by
+//! `Settings -> Controller -> Shortcuts`.
 
-use gpui_kit::component::button::Button;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex};
+use gpui_kit::component::{Sizable as _, Size, StyledExt as _};
 use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, div,
+    StatefulInteractiveElement as _, Styled as _,
 };
 use irori_bigpicture::gamepad::bindings::REBINDABLE;
 use irori_bigpicture::gamepad::{ControllerKind, PadButton};
@@ -17,11 +14,14 @@ use irori_core::settings::{HoldButton, OverlayChordAction, OverlayPrefs, VolumeC
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
-use irori_ui::surface::hairline_color;
+use irori_ui::theme::UiColors;
 
 use crate::widgets::{CAPSULE_RADIUS, info_tip_icon};
 
-use super::{guide_label, render_button_badge, render_text_keycap};
+use super::{
+    capsule_dropdown, card_box, guide_label, menu_choice, render_button_badge, render_text_keycap,
+    row, txt_xs, wrap_row,
+};
 
 const VOLUME_STEP_PRESETS: [u32; 3] = [2, 5, 10];
 
@@ -35,25 +35,57 @@ fn save_open_big_picture(cx: &mut App, button: HoldButton) {
         .update_app(|s| s.ui.big_picture_hold_button = button);
 }
 
+fn off_label(cx: &App) -> AnyElement {
+    txt_xs(
+        t("settings.controller_map.overview.off"),
+        UiColors::of(cx).muted,
+    )
+    .into_any_element()
+}
+
+fn guide_chord_preview(shown: ControllerKind, badge: AnyElement, cx: &App) -> AnyElement {
+    let muted = UiColors::of(cx).muted;
+    row()
+        .gap_1p5()
+        .child(txt_xs(guide_label(shown), muted))
+        .child(txt_xs("+", muted))
+        .child(badge)
+        .into_any_element()
+}
+
+fn shortcut_dropdown(
+    id: &'static str,
+    full_width: bool,
+    content: AnyElement,
+    build_menu: impl Fn(PopupMenu) -> PopupMenu + 'static,
+) -> AnyElement {
+    let mut btn = capsule_dropdown(id, Size::Small).child(content);
+    if full_width {
+        btn = btn.debug_selector(move || id.to_owned()).w_full();
+    }
+    btn.dropdown_menu(move |menu, _, _| build_menu(menu))
+        .into_any_element()
+}
+
 pub(crate) fn open_big_picture_description(
     current: HoldButton,
     shown: ControllerKind,
 ) -> SharedString {
     match current {
-        HoldButton::Start => t_args(
-            "settings.overlay.open_with_desc_hold",
-            &[
-                ("button", shown.button_label(PadButton::Start)),
-                ("guide", guide_label(shown)),
-            ],
-        ),
-        HoldButton::Select => t_args(
-            "settings.overlay.open_with_desc_hold",
-            &[
-                ("button", shown.button_label(PadButton::Select)),
-                ("guide", guide_label(shown)),
-            ],
-        ),
+        HoldButton::Start | HoldButton::Select => {
+            let btn = if current == HoldButton::Start {
+                PadButton::Start
+            } else {
+                PadButton::Select
+            };
+            t_args(
+                "settings.overlay.open_with_desc_hold",
+                &[
+                    ("button", shown.button_label(btn)),
+                    ("guide", guide_label(shown)),
+                ],
+            )
+        }
         HoldButton::Guide => t_args(
             "settings.overlay.open_with_desc_guide",
             &[("guide", guide_label(shown))],
@@ -67,145 +99,72 @@ pub(crate) fn render_open_big_picture_dropdown(
     shown: ControllerKind,
     cx: &App,
 ) -> AnyElement {
-    let (fg, muted_fg) = {
-        let theme = cx.theme();
-        (theme.foreground, theme.muted_foreground)
+    let c = UiColors::of(cx);
+    let (start_l, select_l, guide_n) = (
+        shown.button_label(PadButton::Start),
+        shown.button_label(PadButton::Select),
+        guide_label(shown),
+    );
+    let pair = |prefix_key: &'static str, name: &'static str| {
+        row()
+            .gap_1()
+            .child(txt_xs(t(prefix_key), c.muted))
+            .child(txt_xs(name, c.fg).font_medium())
+            .into_any_element()
     };
-    let start_label = shown.button_label(PadButton::Start);
-    let select_label = shown.button_label(PadButton::Select);
-    let guide_name = guide_label(shown);
-
     let content = match current {
-        HoldButton::Start => h_flex()
-            .items_center()
-            .gap_1()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted_fg)
-                    .child(t("settings.overlay.trigger_hold")),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .font_medium()
-                    .text_color(fg)
-                    .child(start_label),
-            )
-            .into_any_element(),
-        HoldButton::Select => h_flex()
-            .items_center()
-            .gap_1()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted_fg)
-                    .child(t("settings.overlay.trigger_hold")),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .font_medium()
-                    .text_color(fg)
-                    .child(select_label),
-            )
-            .into_any_element(),
-        HoldButton::Guide => h_flex()
-            .items_center()
-            .gap_1()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted_fg)
-                    .child(t("settings.overlay.trigger_press")),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .font_medium()
-                    .text_color(fg)
-                    .child(guide_name),
-            )
-            .into_any_element(),
-        HoldButton::Off => div()
-            .text_xs()
-            .text_color(muted_fg)
-            .child(t("settings.controller_map.overview.off"))
-            .into_any_element(),
+        HoldButton::Start => pair("settings.overlay.trigger_hold", start_l),
+        HoldButton::Select => pair("settings.overlay.trigger_hold", select_l),
+        HoldButton::Guide => pair("settings.overlay.trigger_press", guide_n),
+        HoldButton::Off => off_label(cx),
     };
-
-    let hold_start_menu = t_args(
-        "settings.overlay.open_with_hold_option",
-        &[("button", start_label)],
-    );
-    let hold_select_menu = t_args(
-        "settings.overlay.open_with_hold_option",
-        &[("button", select_label)],
-    );
-    let press_guide_menu = t_args(
-        "settings.overlay.open_with_press_option",
-        &[("button", guide_name)],
-    );
-
-    Button::new("overlay-open-with")
-        .debug_selector(|| "overlay-open-with".into())
-        .w_full()
-        .outline()
-        .small()
-        .rounded(CAPSULE_RADIUS)
-        .dropdown_caret(true)
-        .child(content)
-        .dropdown_menu(move |menu, _, _| {
-            menu.item(
-                PopupMenuItem::new(hold_start_menu.clone())
-                    .checked(current == HoldButton::Start)
-                    .on_click(|_, _, cx| save_open_big_picture(cx, HoldButton::Start)),
-            )
-            .item(
-                PopupMenuItem::new(hold_select_menu.clone())
-                    .checked(current == HoldButton::Select)
-                    .on_click(|_, _, cx| save_open_big_picture(cx, HoldButton::Select)),
-            )
-            .item(
-                PopupMenuItem::new(press_guide_menu.clone())
-                    .checked(current == HoldButton::Guide)
-                    .on_click(|_, _, cx| save_open_big_picture(cx, HoldButton::Guide)),
-            )
-            .item(
-                PopupMenuItem::new(t("settings.controller_map.overview.off"))
-                    .checked(current == HoldButton::Off)
-                    .on_click(|_, _, cx| save_open_big_picture(cx, HoldButton::Off)),
-            )
+    let opt = |key, btn| t_args(key, &[("button", btn)]);
+    let options = [
+        (
+            HoldButton::Start,
+            opt("settings.overlay.open_with_hold_option", start_l),
+        ),
+        (
+            HoldButton::Select,
+            opt("settings.overlay.open_with_hold_option", select_l),
+        ),
+        (
+            HoldButton::Guide,
+            opt("settings.overlay.open_with_press_option", guide_n),
+        ),
+        (HoldButton::Off, t("settings.controller_map.overview.off")),
+    ];
+    shortcut_dropdown("overlay-open-with", true, content, move |menu| {
+        options.iter().fold(menu, |m, (choice, label)| {
+            let choice = *choice;
+            m.item(menu_choice(label.clone(), current == choice, move |cx| {
+                save_open_big_picture(cx, choice);
+            }))
         })
-        .into_any_element()
+    })
 }
 
 pub(crate) fn render_volume_indicator_toggle(enabled: bool, cx: &App) -> AnyElement {
-    let muted_fg = cx.theme().muted_foreground;
-    h_flex()
+    let sw = Switch::new("overlay-vol-indicator-switch")
+        .small()
+        .checked(enabled)
+        .on_click(|checked: &bool, _, cx| {
+            let next = *checked;
+            save_overlay(cx, |o| o.level_notice = next);
+        });
+    row()
         .debug_selector(|| "overlay-vol-indicator".into())
-        .items_center()
         .gap_1p5()
-        .child(
-            div()
-                .text_xs()
-                .text_color(muted_fg)
-                .child(t("settings.field.overlay_level_notice.label")),
-        )
+        .child(txt_xs(
+            t("settings.field.overlay_level_notice.label"),
+            UiColors::of(cx).muted,
+        ))
         .child(info_tip_icon(
             "overlay-vol-osd",
             t("settings.field.overlay_level_notice.help"),
             cx,
         ))
-        .child(
-            Switch::new("overlay-vol-indicator-switch")
-                .small()
-                .checked(enabled)
-                .on_click(|checked: &bool, _, cx| {
-                    let next = *checked;
-                    save_overlay(cx, |o| o.level_notice = next);
-                }),
-        )
+        .child(sw)
         .into_any_element()
 }
 
@@ -253,63 +212,29 @@ pub(crate) fn render_single_chord_dropdown(
     shown: ControllerKind,
     cx: &App,
 ) -> AnyElement {
-    let muted_fg = cx.theme().muted_foreground;
-    let current_btn = overlay
+    let cur = overlay
         .chord_button(action)
         .and_then(PadButton::from_any_id);
-
-    let content = match current_btn {
-        Some(btn) => h_flex()
-            .items_center()
-            .gap_1p5()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted_fg)
-                    .child(guide_label(shown)),
-            )
-            .child(div().text_xs().text_color(muted_fg).child("+"))
-            .child(render_button_badge(btn, shown, cx))
-            .into_any_element(),
-        None => div()
-            .text_xs()
-            .text_color(muted_fg)
-            .child(t("settings.controller_map.overview.off"))
-            .into_any_element(),
+    let content = match cur {
+        Some(btn) => guide_chord_preview(shown, render_button_badge(btn, shown, cx), cx),
+        None => off_label(cx),
     };
-
-    let current_id = current_btn.map(PadButton::id);
-    Button::new(id)
-        .debug_selector(move || id.to_owned())
-        .w_full()
-        .outline()
-        .small()
-        .rounded(CAPSULE_RADIUS)
-        .dropdown_caret(true)
-        .child(content)
-        .dropdown_menu(move |mut menu, _, _| {
-            menu = menu.item(
-                PopupMenuItem::new(t("settings.controller_map.overview.off"))
-                    .checked(current_id.is_none())
-                    .on_click(move |_, _, cx| {
-                        save_overlay(cx, |o| o.set_chord_button(action, None));
-                    }),
-            );
-            for btn in REBINDABLE {
-                let btn_id = btn.id();
-                let label: SharedString =
-                    format!("{} + {}", guide_label(shown), shown.button_label(btn)).into();
-                menu = menu.item(
-                    PopupMenuItem::new(label)
-                        .checked(current_id == Some(btn_id))
-                        .on_click(move |_, _, cx| {
-                            save_overlay(cx, |o| o.set_chord_button(action, Some(btn_id)));
-                        }),
-                );
-            }
-            menu
-        })
-        .into_any_element()
+    let cur_id = cur.map(PadButton::id);
+    shortcut_dropdown(id, true, content, move |mut menu| {
+        menu = menu.item(menu_choice(
+            t("settings.controller_map.overview.off"),
+            cur_id.is_none(),
+            move |cx| save_overlay(cx, |o| o.set_chord_button(action, None)),
+        ));
+        for btn in REBINDABLE {
+            let btn_id = btn.id();
+            let label = format!("{} + {}", guide_label(shown), shown.button_label(btn));
+            menu = menu.item(menu_choice(label, cur_id == Some(btn_id), move |cx| {
+                save_overlay(cx, |o| o.set_chord_button(action, Some(btn_id)));
+            }));
+        }
+        menu
+    })
 }
 
 pub(crate) fn render_volume_chord_dropdown(
@@ -317,114 +242,63 @@ pub(crate) fn render_volume_chord_dropdown(
     shown: ControllerKind,
     cx: &App,
 ) -> AnyElement {
-    let muted_fg = cx.theme().muted_foreground;
-    let current_mode = overlay.volume_chord_mode();
-
-    let content = match current_mode {
-        Some(mode) => h_flex()
-            .items_center()
-            .gap_1p5()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted_fg)
-                    .child(guide_label(shown)),
-            )
-            .child(div().text_xs().text_color(muted_fg).child("+"))
-            .child(render_text_keycap(volume_mode_glyph(mode, shown), cx))
-            .into_any_element(),
-        None => div()
-            .text_xs()
-            .text_color(muted_fg)
-            .child(t("settings.controller_map.overview.off"))
-            .into_any_element(),
+    let cur = overlay.volume_chord_mode();
+    let content = match cur {
+        Some(mode) => guide_chord_preview(
+            shown,
+            render_text_keycap(volume_mode_glyph(mode, shown), cx),
+            cx,
+        ),
+        None => off_label(cx),
     };
-
-    Button::new("overlay-chord-volume")
-        .debug_selector(|| "overlay-chord-volume".into())
-        .w_full()
-        .outline()
-        .small()
-        .rounded(CAPSULE_RADIUS)
-        .dropdown_caret(true)
-        .child(content)
-        .dropdown_menu(move |mut menu, _, _| {
-            menu = menu.item(
-                PopupMenuItem::new(t("settings.controller_map.overview.off"))
-                    .checked(current_mode.is_none())
-                    .on_click(|_, _, cx| {
-                        save_overlay(cx, |o| o.set_volume_chord_mode(None));
-                    }),
-            );
-            for mode in VolumeChordMode::ALL {
-                menu = menu.item(
-                    PopupMenuItem::new(volume_mode_menu_label(mode, shown))
-                        .checked(current_mode == Some(mode))
-                        .on_click(move |_, _, cx| {
-                            save_overlay(cx, |o| o.set_volume_chord_mode(Some(mode)));
-                        }),
-                );
-            }
-            menu
-        })
-        .into_any_element()
+    shortcut_dropdown("overlay-chord-volume", true, content, move |mut menu| {
+        menu = menu.item(menu_choice(
+            t("settings.controller_map.overview.off"),
+            cur.is_none(),
+            |cx| save_overlay(cx, |o| o.set_volume_chord_mode(None)),
+        ));
+        for mode in VolumeChordMode::ALL {
+            menu = menu.item(menu_choice(
+                volume_mode_menu_label(mode, shown),
+                cur == Some(mode),
+                move |cx| save_overlay(cx, |o| o.set_volume_chord_mode(Some(mode))),
+            ));
+        }
+        menu
+    })
 }
 
 pub(crate) fn render_volume_step_pills(overlay: &OverlayPrefs, cx: &App) -> AnyElement {
-    let (fg, muted_fg, primary, bg) = {
-        let theme = cx.theme();
-        (
-            theme.foreground,
-            theme.muted_foreground,
-            theme.primary,
-            theme.background,
-        )
-    };
-    let border = hairline_color(cx);
+    let c = UiColors::of(cx);
     let current_step = overlay.volume_step() as u32;
-    VOLUME_STEP_PRESETS
-        .into_iter()
-        .fold(
-            h_flex().gap_1().flex_wrap().items_center().child(
-                div()
-                    .text_xs()
-                    .text_color(muted_fg)
-                    .mr_1()
-                    .child(t("settings.controller_map.overview.in_steps_of")),
-            ),
-            |row, step| {
-                let active = current_step == step;
-                row.child(
-                    div()
-                        .id(("overlay-vol-step", step as usize))
-                        .debug_selector(move || format!("overlay-vol-step-{step}"))
-                        .keyboard_focusable(cx)
-                        .cursor_pointer()
-                        .px_2()
-                        .py_0p5()
-                        .rounded(CAPSULE_RADIUS)
-                        .text_xs()
-                        .font_medium()
-                        .text_color(if active { fg } else { muted_fg })
-                        .bg(if active {
-                            primary.opacity(0.20)
-                        } else {
-                            bg.opacity(0.5)
-                        })
-                        .border_1()
-                        .border_color(if active { primary } else { border })
-                        .on_click(move |_, _, cx| {
-                            save_overlay(cx, |o| o.volume_step = step);
-                        })
-                        .child(format!("{step}%")),
-                )
-            },
-        )
+    wrap_row()
+        .gap_1()
+        .child(txt_xs(t("settings.controller_map.overview.in_steps_of"), c.muted).mr_1())
+        .children(VOLUME_STEP_PRESETS.into_iter().map(|step| {
+            let active = current_step == step;
+            let bg = if active {
+                c.primary.opacity(0.20)
+            } else {
+                c.bg.opacity(0.5)
+            };
+            let bd = if active { c.primary } else { c.hairline };
+            card_box(CAPSULE_RADIUS, bg, bd)
+                .id(("overlay-vol-step", step as usize))
+                .debug_selector(move || format!("overlay-vol-step-{step}"))
+                .keyboard_focusable(cx)
+                .cursor_pointer()
+                .px_2()
+                .py_0p5()
+                .text_xs()
+                .font_medium()
+                .text_color(if active { c.fg } else { c.muted })
+                .on_click(move |_, _, cx| save_overlay(cx, |o| o.volume_step = step))
+                .child(format!("{step}%"))
+        }))
         .into_any_element()
 }
 
 pub(crate) fn render_screenshot_key_dropdown(enabled: bool, cx: &App) -> AnyElement {
-    let muted_fg = cx.theme().muted_foreground;
     let key_text = if cfg!(target_os = "macos") {
         "⌃⇧S"
     } else {
@@ -433,35 +307,18 @@ pub(crate) fn render_screenshot_key_dropdown(enabled: bool, cx: &App) -> AnyElem
     let content = if enabled {
         render_text_keycap(key_text, cx)
     } else {
-        div()
-            .text_xs()
-            .text_color(muted_fg)
-            .child(t("settings.controller_map.overview.off"))
-            .into_any_element()
+        off_label(cx)
     };
-    Button::new("overlay-kb-screenshot")
-        .outline()
-        .small()
-        .rounded(CAPSULE_RADIUS)
-        .dropdown_caret(true)
-        .child(content)
-        .dropdown_menu(move |menu, _, _| {
-            menu.item(
-                PopupMenuItem::new(key_text)
-                    .checked(enabled)
-                    .on_click(|_, _, cx| {
-                        save_overlay(cx, |o| o.screenshot_key = true);
-                    }),
-            )
-            .item(
-                PopupMenuItem::new(t("settings.controller_map.overview.off"))
-                    .checked(!enabled)
-                    .on_click(|_, _, cx| {
-                        save_overlay(cx, |o| o.screenshot_key = false);
-                    }),
-            )
-        })
-        .into_any_element()
+    shortcut_dropdown("overlay-kb-screenshot", false, content, move |menu| {
+        menu.item(menu_choice(key_text, enabled, |cx| {
+            save_overlay(cx, |o| o.screenshot_key = true)
+        }))
+        .item(menu_choice(
+            t("settings.controller_map.overview.off"),
+            !enabled,
+            |cx| save_overlay(cx, |o| o.screenshot_key = false),
+        ))
+    })
 }
 
 #[cfg(test)]

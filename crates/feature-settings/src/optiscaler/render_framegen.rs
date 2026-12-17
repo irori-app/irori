@@ -3,51 +3,39 @@
 //! Anti-Lag 2 + native FSR FG conflict hint) for [`OptiscalerPanel`].
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{Disableable as _, Size, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    AnyElement, Context, ElementId, IntoElement as _, ParentElement as _, Styled as _, div,
-};
+use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, div};
 use irori_reshade::optiscaler::{FgInput, FgOutput, GpuDriverMode, LowLatencyOutput};
-use irori_ui::components::divided_stack;
-use irori_ui::i18n::t_args;
-use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::UiColors;
+use irori_ui::components::{CapsuleBtn, PillTone, divided_stack, status_banner};
+use irori_ui::i18n::{t, t_args};
 
-use crate::widgets::{CAPSULE_RADIUS, SegmentedOption, capsule_choice};
+use crate::widgets::capsule_choice;
 
-use super::labels::{fg_input_label, fg_output_label};
-use super::render_ready::{opti_inline_row, opti_stacked_row};
+use super::labels::{fg_input_label, fg_output_display};
+use super::render_ready::{opti_option, opti_row};
 use super::{OpenFrameGenRequested, OptiscalerPanel};
 
 impl OptiscalerPanel {
     pub(super) fn render_framegen_editor(&self, busy: bool, cx: &mut Context<Self>) -> AnyElement {
-        let (warning, secondary, bg) = {
-            let th = cx.theme();
-            (th.warning, th.secondary, th.background)
-        };
-        let warn_fg = legible(warning, &[bg, secondary], TEXT_CONTRAST, cx);
+        let c = UiColors::of(cx);
         let is_nvidia = self.config.gpu_driver == GpuDriverMode::Nvidia;
         let conflict = self.has_frame_gen_conflict(cx);
 
         let fg_input_chips = capsule_choice(
             FgInput::ALL.iter().map(|&choice| {
-                let id = format!("optiscaler-fg-in-{}", choice.as_ini_value());
-                SegmentedOption {
-                    id: ElementId::Name(id.clone().into()),
-                    debug_id: id,
-                    label: fg_input_label(choice, &self.labels),
-                    tooltip: None,
-                    selected: self.config.fg_input == choice,
-                    on_click: Box::new(cx.listener(move |this, _, _, cx| {
+                opti_option(
+                    format!("optiscaler-fg-in-{}", choice.as_ini_value()),
+                    fg_input_label(choice),
+                    self.config.fg_input == choice,
+                    cx.listener(move |this, _, _, cx| {
                         this.config.fg_input = choice;
                         this.config_initialized = true;
                         cx.notify();
-                    })),
-                }
+                    }),
+                )
             }),
             busy,
             cx,
@@ -55,19 +43,16 @@ impl OptiscalerPanel {
 
         let fg_output_chips = capsule_choice(
             FgOutput::ALL.iter().map(|&choice| {
-                let id = format!("optiscaler-fg-out-{}", choice.as_ini_value());
-                SegmentedOption {
-                    id: ElementId::Name(id.clone().into()),
-                    debug_id: id,
-                    label: fg_output_label(choice, &self.labels),
-                    tooltip: None,
-                    selected: self.config.fg_output == choice,
-                    on_click: Box::new(cx.listener(move |this, _, _, cx| {
+                opti_option(
+                    format!("optiscaler-fg-out-{}", choice.as_ini_value()),
+                    fg_output_display(choice),
+                    self.config.fg_output == choice,
+                    cx.listener(move |this, _, _, cx| {
                         this.config.fg_output = choice;
                         this.config_initialized = true;
                         cx.notify();
-                    })),
-                }
+                    }),
+                )
             }),
             busy,
             cx,
@@ -75,25 +60,33 @@ impl OptiscalerPanel {
 
         let streamline_group = capsule_choice(
             [
-                ("optiscaler-streamline-auto", &self.labels.tri_auto, None),
-                ("optiscaler-streamline-on", &self.labels.tri_on, Some(true)),
+                (
+                    "optiscaler-streamline-auto",
+                    t("settings.optiscaler.tri.auto"),
+                    None,
+                ),
+                (
+                    "optiscaler-streamline-on",
+                    t("settings.optiscaler.tri.on"),
+                    Some(true),
+                ),
                 (
                     "optiscaler-streamline-off",
-                    &self.labels.tri_off,
+                    t("settings.optiscaler.tri.off"),
                     Some(false),
                 ),
             ]
-            .map(|(id, label, val)| SegmentedOption {
-                id: ElementId::Name(id.into()),
-                debug_id: id.into(),
-                label: label.clone(),
-                tooltip: None,
-                selected: self.config.streamline_spoofing == val,
-                on_click: Box::new(cx.listener(move |this, _, _, cx| {
-                    this.config.streamline_spoofing = val;
-                    this.config_initialized = true;
-                    cx.notify();
-                })),
+            .map(|(id, label, val)| {
+                opti_option(
+                    id,
+                    label,
+                    self.config.streamline_spoofing == val,
+                    cx.listener(move |this, _, _, cx| {
+                        this.config.streamline_spoofing = val;
+                        this.config_initialized = true;
+                        cx.notify();
+                    }),
+                )
             }),
             busy,
             cx,
@@ -105,44 +98,45 @@ impl OptiscalerPanel {
             && (self.config.fg_input == FgInput::FsrFg || self.config.fg_output == FgOutput::FsrFg);
 
         let mut rows = vec![
-            opti_stacked_row(
-                self.labels.fg_input_label.clone(),
+            opti_row(
+                t("settings.optiscaler.fg_input.label"),
                 "opti-fg-input",
-                self.labels.fg_input_help.clone(),
+                t("settings.optiscaler.fg_input.help"),
+                true,
                 fg_input_chips,
-                cx,
             ),
-            opti_stacked_row(
-                self.labels.fg_output_label.clone(),
+            opti_row(
+                t("settings.optiscaler.fg_output.label"),
                 "opti-fg-output",
-                self.labels.fg_output_help.clone(),
+                t("settings.optiscaler.fg_output.help"),
+                true,
                 fg_output_chips,
-                cx,
             ),
-            opti_inline_row(
-                self.labels.streamline_label.clone(),
+            opti_row(
+                t("settings.optiscaler.streamline.label"),
                 "opti-streamline",
-                self.labels.streamline_help.clone(),
+                t("settings.optiscaler.streamline.help"),
+                false,
                 streamline_group,
-                cx,
             ),
         ];
         if show_mlfg {
-            rows.push(opti_inline_row(
-                self.labels.mlfg_label.clone(),
+            let mlfg_label = t("settings.optiscaler.mlfg_rdna3.label");
+            rows.push(opti_row(
+                mlfg_label.clone(),
                 "opti-mlfg-rdna3",
-                self.labels.mlfg_help.clone(),
+                t("settings.optiscaler.mlfg_rdna3.help"),
+                false,
                 Switch::new("optiscaler-force-mlfg-rdna3")
                     .checked(self.config.force_mlfg_rdna3)
                     .disabled(busy)
-                    .accessibility_label(self.labels.mlfg_label.clone())
+                    .accessibility_label(mlfg_label)
                     .on_change(cx.listener(|this, on: &bool, _, cx| {
                         this.config.force_mlfg_rdna3 = *on;
                         this.config_initialized = true;
                         cx.notify();
                     }))
                     .into_any_element(),
-                cx,
             ));
         }
         if show_al2_conflict {
@@ -151,10 +145,10 @@ impl OptiscalerPanel {
                     .w_full()
                     .px_4()
                     .py_2p5()
-                    .bg(secondary.opacity(0.32))
+                    .bg(c.secondary.opacity(0.32))
                     .text_xs()
-                    .text_color(warn_fg)
-                    .child(self.labels.fg_al2_conflict.clone())
+                    .text_color(c.warn_fg)
+                    .child(t("settings.optiscaler.fg_al2_conflict"))
                     .into_any_element(),
             );
         }
@@ -166,43 +160,29 @@ impl OptiscalerPanel {
                     "settings.optiscaler.fg_conflict",
                     &[("engine", engine.as_ref())],
                 );
+                let mut open_fg = CapsuleBtn::outline(
+                    "optiscaler-open-frame-gen",
+                    t("settings.optiscaler.open_frame_gen"),
+                );
+                open_fg.size = Size::XSmall;
+                open_fg.icon = Some(IconName::ArrowRight);
+                open_fg.on_click = Some(Box::new(cx.listener(|_, _, _, cx| {
+                    cx.emit(OpenFrameGenRequested);
+                })));
                 col.child(
-                    h_flex()
+                    div()
                         .w_full()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .px_4()
-                        .py_3()
-                        .bg(warning.opacity(0.10))
+                        .p_3()
                         .border_b_1()
-                        .border_color(warning.opacity(0.40))
-                        .child(
-                            h_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    Icon::new(IconName::TriangleAlert)
-                                        .small()
-                                        .flex_shrink_0()
-                                        .text_color(warn_fg),
-                                )
-                                .child(div().min_w_0().text_xs().font_medium().child(msg)),
-                        )
-                        .child(
-                            Button::new("optiscaler-open-frame-gen")
-                                .outline()
-                                .xsmall()
-                                .rounded(CAPSULE_RADIUS)
-                                .icon(IconName::ArrowRight)
-                                .label(self.labels.open_frame_gen.clone())
-                                .on_click(cx.listener(|_, _, _, cx| {
-                                    cx.emit(OpenFrameGenRequested);
-                                })),
-                        ),
+                        .border_color(c.hairline)
+                        .child(status_banner(
+                            "optiscaler-fg-conflict-banner".into(),
+                            IconName::TriangleAlert,
+                            PillTone::Warning,
+                            msg,
+                            Some(open_fg.into_any_element()),
+                            cx,
+                        )),
                 )
             })
             .child(divided_stack(rows, cx))

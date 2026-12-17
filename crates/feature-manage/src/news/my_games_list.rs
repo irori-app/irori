@@ -4,29 +4,54 @@
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, StyledImage as _, div, list,
-    point, px, rems,
+    AnyElement, App, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
+    Stateful, StatefulInteractiveElement as _, Styled as _, div, list, point, px, rems,
 };
 use irori_services::GameNewsEntry;
-use irori_ui::components::{ArtImage, art_image};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
-use irori_ui::style::{KeyboardFocusable as _, panel};
-use irori_ui::surface::{hairline_color, hairline_strong, hover_wash, icon_halo};
+use irori_ui::style::KeyboardFocusable as _;
+use irori_ui::surface::{hairline_strong, hover_wash};
+use irori_ui::theme::UiColors;
 
 use super::my_games::{FeedListItem, FeedRow, TimeBucket, format_date, store_chip_label};
+use super::widgets::{art_box, clear_filters_card, eid, news_empty_card, pill_btn, status_dot};
 use super::{NewsSection, badge_style, tonal_badge};
-use crate::common::backend_op;
+use crate::common::{backend_op, heading_xs, muted_xs, row_between};
 
-/// Small thumbnail decode bucket for feed list covers (~10x fewer bytes than 720px).
 const FEED_COVER_PX: u32 = 128;
 
+fn bucket_header(bucket: TimeBucket, pad_bottom: bool, cx: &App) -> AnyElement {
+    heading_xs(bucket.label(), cx)
+        .w_full()
+        .pt_1()
+        .when(pad_bottom, |d| d.pb_2p5())
+        .px_1()
+        .into_any_element()
+}
+
 impl NewsSection {
+    fn selectable_feed_row(
+        &self,
+        gid: String,
+        selected: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let hover_bg = hover_wash(cx);
+        h_flex()
+            .id(eid(format!("news-row-{gid}")))
+            .keyboard_focusable(cx)
+            .cursor_pointer()
+            .w_full()
+            .when(!selected, |el| el.hover(move |s| s.bg(hover_bg)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.select_update_gid(&gid, window, cx);
+            }))
+    }
+
     pub(super) fn render_feed_virtual_list(
         &self,
         items: Rc<Vec<FeedListItem>>,
@@ -36,27 +61,12 @@ impl NewsSection {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let weak = cx.entity().downgrade();
-        list(self.my_games.list_state.clone(), move |ix, _, cx| {
-            let Some(view) = weak.upgrade() else {
-                return div().into_any_element();
-            };
-            let Some(item) = items.get(ix).copied() else {
+        list(self.my_games.list_state.0.clone(), move |ix, _, cx| {
+            let (Some(view), Some(item)) = (weak.upgrade(), items.get(ix).copied()) else {
                 return div().into_any_element();
             };
             match item {
-                FeedListItem::BucketHeader(bucket) => {
-                    let muted = cx.theme().muted_foreground;
-                    div()
-                        .w_full()
-                        .pt_1()
-                        .pb_2p5()
-                        .px_1()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(muted)
-                        .child(bucket.label())
-                        .into_any_element()
-                }
+                FeedListItem::BucketHeader(bucket) => bucket_header(bucket, true, cx),
                 FeedListItem::Group(row_idx) => {
                     let Some(row) = rows.get(row_idx) else {
                         return div().into_any_element();
@@ -85,28 +95,17 @@ impl NewsSection {
         now_ts: u64,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
         let mut list = v_flex().w_full().gap_2p5();
-        let mut last_bucket: Option<TimeBucket> = None;
-
+        let mut last_bucket = None;
         for row in rows {
             if last_bucket != Some(row.bucket) {
                 last_bucket = Some(row.bucket);
-                list = list.child(
-                    div()
-                        .pt_1()
-                        .px_1()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(muted)
-                        .child(row.bucket.label()),
-                );
+                list = list.child(bucket_header(row.bucket, false, cx));
             }
             if let Some(entry) = self.my_games.snapshot.entries.get(row.entry_idx) {
                 list = list.child(self.render_feed_group(row, entry, selected_idx, now_ts, cx));
             }
         }
-
         list.into_any_element()
     }
 
@@ -120,32 +119,26 @@ impl NewsSection {
     ) -> AnyElement {
         let selected_primary = selected_idx == Some(row.entry_idx);
         let card_body = self.render_feed_card_body(entry, selected_primary, now_ts, cx);
-
-        let theme = cx.theme();
-        let primary = theme.primary;
-        let muted = theme.muted_foreground;
+        let c = UiColors::of(cx);
+        let dark = cx.theme().mode.is_dark();
         let group_selected = selected_primary
             || row
                 .collapsed_siblings
                 .iter()
-                .any(|&idx| selected_idx == Some(idx));
-        let bg = if group_selected {
-            primary.opacity(if theme.mode.is_dark() { 0.12 } else { 0.08 })
+                .any(|&i| selected_idx == Some(i));
+        let (bg, border) = if group_selected {
+            (
+                c.primary.opacity(if dark { 0.12 } else { 0.08 }),
+                c.primary.opacity(0.55),
+            )
         } else {
-            theme.secondary.opacity(0.60)
+            (c.secondary.opacity(0.60), c.hairline)
         };
-        let border = if group_selected {
-            primary.opacity(0.55)
-        } else {
-            hairline_color(cx)
-        };
-        let hover_border = hairline_strong(cx);
-        let divider = hairline_color(cx);
-        let hover_bg = hover_wash(cx);
+        let (hover_border, hover_bg) = (hairline_strong(cx), hover_wash(cx));
 
         let mut group = v_flex()
             .w_full()
-            .rounded(theme.radius_lg)
+            .rounded(cx.theme().radius_lg)
             .border_1()
             .border_color(border)
             .bg(bg)
@@ -158,114 +151,82 @@ impl NewsSection {
         if !row.collapsed_siblings.is_empty() {
             if row.expanded {
                 for &sib_idx in &row.collapsed_siblings {
-                    if let Some(sib) = self.my_games.snapshot.entries.get(sib_idx) {
-                        let sib_selected = selected_idx == Some(sib_idx);
-                        let sib_gid = sib.item.gid.clone();
-                        let sib_unread = self
-                            .news_state
-                            .is_update_unread(sib.item.date, &sib.item.gid);
-                        let sib_date = format_date(sib.item.date, now_ts);
-                        group = group.child(
-                            h_flex()
-                                .id(ElementId::Name(format!("news-row-{}", sib.item.gid).into()))
-                                .keyboard_focusable(cx)
-                                .cursor_pointer()
-                                .w_full()
-                                .items_center()
-                                .justify_between()
-                                .gap_2()
-                                .px_3()
-                                .py_2()
-                                .border_t_1()
-                                .border_color(divider)
-                                .when(sib_selected, |el| el.bg(primary.opacity(0.14)))
-                                .when(!sib_selected, |el| el.hover(move |s| s.bg(hover_bg)))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.select_update_gid(&sib_gid, window, cx);
-                                }))
-                                .child(
-                                    h_flex()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .items_center()
-                                        .gap_1p5()
-                                        .when(sib_unread, |r| {
-                                            r.child(
-                                                div()
-                                                    .w(px(6.))
-                                                    .h(px(6.))
-                                                    .flex_shrink_0()
-                                                    .rounded_full()
-                                                    .bg(primary),
-                                            )
-                                        })
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .text_xs()
-                                                .font_medium()
-                                                .truncate()
-                                                .child(sib.item.title.clone()),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(sib_date),
-                                ),
+                    let Some(sib) = self.my_games.snapshot.entries.get(sib_idx) else {
+                        continue;
+                    };
+                    let sib_selected = selected_idx == Some(sib_idx);
+                    let sib_unread = self
+                        .news_state
+                        .is_update_unread(sib.item.date, &sib.item.gid);
+                    let sib_title = h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .items_center()
+                        .gap_1p5()
+                        .when(sib_unread, |r| r.child(status_dot(6., c.primary)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_xs()
+                                .font_medium()
+                                .truncate()
+                                .child(sib.item.title.clone()),
                         );
-                    }
+                    let sib_row = self
+                        .selectable_feed_row(sib.item.gid.clone(), sib_selected, cx)
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .px_3()
+                        .py_2()
+                        .border_t_1()
+                        .border_color(c.hairline)
+                        .when(sib_selected, |el| el.bg(c.primary.opacity(0.14)))
+                        .child(sib_title)
+                        .child(muted_xs(format_date(sib.item.date, now_ts), cx).flex_shrink_0());
+                    group = group.child(sib_row);
                 }
             }
 
             let group_key = row.group_key.clone();
-            let toggle_icon = if row.expanded {
-                IconName::ChevronUp
+            let (toggle_icon, toggle_label) = if row.expanded {
+                (IconName::ChevronUp, t("manage.news.earlier_hide"))
             } else {
-                IconName::ChevronDown
-            };
-            let toggle_label = if row.expanded {
-                t("manage.news.earlier_hide")
-            } else {
-                t_args(
-                    "manage.news.earlier_more",
-                    &[("count", &row.collapsed_siblings.len().to_string())],
+                (
+                    IconName::ChevronDown,
+                    t_args(
+                        "manage.news.earlier_more",
+                        &[("count", &row.collapsed_siblings.len().to_string())],
+                    ),
                 )
             };
-            let footer_bg =
-                theme
-                    .foreground
-                    .opacity(if theme.mode.is_dark() { 0.025 } else { 0.03 });
-            group = group.child(
-                h_flex()
-                    .id(ElementId::Name(format!("news-grp-{group_key}").into()))
-                    .keyboard_focusable(cx)
-                    .cursor_pointer()
-                    .w_full()
-                    .items_center()
-                    .justify_center()
-                    .gap_1()
-                    .py_1p5()
-                    .px_3()
-                    .border_t_1()
-                    .border_color(divider)
-                    .bg(footer_bg)
-                    .hover(move |s| s.bg(hover_bg))
-                    .text_xs()
-                    .font_medium()
-                    .text_color(muted)
-                    .child(toggle_label)
-                    .child(Icon::new(toggle_icon).xsmall().text_color(muted))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if !this.my_games.expanded_groups.remove(&group_key) {
-                            this.my_games.expanded_groups.insert(group_key.clone());
-                        }
-                        cx.notify();
-                    })),
-            );
+            let toggle = h_flex()
+                .id(eid(format!("news-grp-{group_key}")))
+                .keyboard_focusable(cx)
+                .cursor_pointer()
+                .w_full()
+                .items_center()
+                .justify_center()
+                .gap_1()
+                .py_1p5()
+                .px_3()
+                .border_t_1()
+                .border_color(c.hairline)
+                .bg(c.fg.opacity(if dark { 0.025 } else { 0.03 }))
+                .hover(move |s| s.bg(hover_bg))
+                .text_xs()
+                .font_medium()
+                .text_color(c.muted)
+                .child(toggle_label)
+                .child(Icon::new(toggle_icon).xsmall().text_color(c.muted))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !this.my_games.expanded_groups.remove(&group_key) {
+                        this.my_games.expanded_groups.insert(group_key.clone());
+                    }
+                    cx.notify();
+                }));
+            group = group.child(toggle);
         }
 
         group.into_any_element()
@@ -284,23 +245,10 @@ impl NewsSection {
             .snapshot
             .get(&entry.game_id)
             .and_then(|g| g.cover_art().map(str::to_owned));
-        let cover_art = cover_url
-            .as_deref()
-            .map(|url| art_image(url, FEED_COVER_PX, false, cx));
-
-        let theme = cx.theme();
-        let primary = theme.primary;
-        let muted = theme.muted_foreground;
-        let radius = theme.radius;
-        let hover_bg = hover_wash(cx);
-        let placeholder_bg = theme.muted.opacity(0.35);
-        let border = hairline_color(cx);
-
+        let c = UiColors::of(cx);
         let unread = self
             .news_state
             .is_update_unread(entry.item.date, &entry.item.gid);
-        let gid = entry.item.gid.clone();
-        let date = format_date(entry.item.date, now_ts);
         let badge = irori_services::classify_news_badge(
             entry.item.kind,
             &entry.item.title,
@@ -308,114 +256,69 @@ impl NewsSection {
         );
         let (kind_tone, kind_label) = badge_style(badge, cx);
 
-        let cover_thumb: AnyElement = match cover_art {
-            Some(ArtImage::Ready(img)) => img
-                .image_cache(&self.images)
-                .w(px(44.))
-                .h(px(58.))
-                .flex_shrink_0()
-                .rounded(radius)
-                .border_1()
-                .border_color(border)
-                .object_fit(ObjectFit::Cover)
-                .into_any_element(),
-            _ => h_flex()
-                .w(px(44.))
-                .h(px(58.))
-                .flex_shrink_0()
-                .rounded(radius)
-                .border_1()
-                .border_color(border)
-                .bg(placeholder_bg)
-                .items_center()
-                .justify_center()
-                .child(
-                    Icon::new(IconName::Gamepad2)
-                        .small()
-                        .text_color(muted.opacity(0.45)),
-                )
-                .into_any_element(),
-        };
+        let cover_thumb = art_box(
+            cover_url.as_deref(),
+            FEED_COVER_PX,
+            Some(&self.images),
+            Some((IconName::Gamepad2, rems(0.875))),
+            false,
+            cx,
+        )
+        .w(px(44.))
+        .h(px(58.))
+        .flex_shrink_0()
+        .rounded(cx.theme().radius)
+        .border_1()
+        .border_color(c.hairline);
 
-        h_flex()
-            .id(ElementId::Name(
-                format!("news-row-{}", entry.item.gid).into(),
-            ))
-            .keyboard_focusable(cx)
-            .cursor_pointer()
-            .w_full()
+        let game_head = h_flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap_1p5()
+            .when(unread, |r| r.child(status_dot(7., c.primary)))
+            .child(
+                heading_xs(entry.title.clone(), cx)
+                    .flex_1()
+                    .min_w_0()
+                    .truncate(),
+            );
+        let top_row = row_between()
+            .gap_2()
+            .child(game_head)
+            .child(muted_xs(format_date(entry.item.date, now_ts), cx).flex_shrink_0());
+        let badges = h_flex()
+            .items_center()
+            .flex_wrap()
+            .gap_1p5()
+            .child(tonal_badge(kind_label, kind_tone, cx))
+            .when(entry.via_steam, |r| {
+                r.child(tonal_badge(
+                    store_chip_label(entry.store, true),
+                    c.muted,
+                    cx,
+                ))
+            });
+        let text_col = v_flex()
+            .flex_1()
+            .min_w_0()
+            .gap_1()
+            .child(top_row)
+            .child(
+                div()
+                    .text_sm()
+                    .font_semibold()
+                    .line_clamp(2)
+                    .child(entry.item.title.clone()),
+            )
+            .child(badges);
+
+        self.selectable_feed_row(entry.item.gid.clone(), selected, cx)
             .items_start()
             .gap_2p5()
             .p_3()
-            .when(!selected, |el| el.hover(move |s| s.bg(hover_bg)))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.select_update_gid(&gid, window, cx);
-            }))
             .child(cover_thumb)
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_1()
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                h_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .when(unread, |r| {
-                                        r.child(
-                                            div()
-                                                .w(px(7.))
-                                                .h(px(7.))
-                                                .flex_shrink_0()
-                                                .rounded_full()
-                                                .bg(primary),
-                                        )
-                                    })
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .text_xs()
-                                            .font_semibold()
-                                            .text_color(muted)
-                                            .truncate()
-                                            .child(entry.title.clone()),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(date),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_semibold()
-                            .line_clamp(2)
-                            .child(entry.item.title.clone()),
-                    )
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .flex_wrap()
-                            .gap_1p5()
-                            .child(tonal_badge(kind_label, kind_tone, cx))
-                            .when(entry.via_steam, |r| {
-                                r.child(tonal_badge(store_chip_label(entry.store, true), muted, cx))
-                            }),
-                    ),
-            )
+            .child(text_col)
             .into_any_element()
     }
 
@@ -435,7 +338,7 @@ impl NewsSection {
             self.my_games_reader_scroll
                 .set_offset(point(px(0.), px(0.)));
         }
-        self.mark_update_read(gid, cx);
+        self.set_update_read(gid, true, cx);
         if changed {
             cx.notify();
         }
@@ -446,84 +349,41 @@ impl NewsSection {
         filtered_out: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
         if filtered_out {
-            return panel(cx)
-                .w_full()
-                .p_6()
-                .gap_3()
-                .items_start()
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_2p5()
-                        .child(icon_halo(IconName::SearchX, theme.info, rems(2.), cx))
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_medium()
-                                .child(t("manage.news.no_match")),
-                        ),
-                )
-                .child(
-                    Button::new("news-clear-filters")
-                        .small()
-                        .outline()
-                        .rounded_full()
-                        .icon(IconName::RotateCcw)
-                        .label(t("manage.news.clear_filters"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.my_games.kind_filter = None;
-                            this.my_games.hide_promos = false;
-                            this.my_games.unread_only = false;
-                            this.my_games.store_filter = None;
-                            this.my_games.query.clear();
-                            backend_op(cx, |b| {
-                                b.settings.update_app(|s| s.news_hide_promos = false);
-                            });
-                            this.search.update(cx, |input, cx| {
-                                input.set_value("", window, cx);
-                            });
-                            this.my_games.sync_selection(&this.news_state);
-                            cx.notify();
-                        })),
-                )
-                .into_any_element();
+            return clear_filters_card(
+                "news-clear-filters",
+                t("manage.news.no_match"),
+                cx.listener(|this, _, window, cx| {
+                    this.my_games.kind_filter = None;
+                    this.my_games.hide_promos = false;
+                    this.my_games.unread_only = false;
+                    this.my_games.store_filter = None;
+                    this.my_games.query.clear();
+                    backend_op(cx, |b| {
+                        b.settings.update_app(|s| s.news_hide_promos = false)
+                    });
+                    this.search
+                        .update(cx, |input, cx| input.set_value("", window, cx));
+                    this.my_games.sync_selection(&this.news_state);
+                    cx.notify();
+                }),
+                cx,
+            );
         }
-        panel(cx)
-            .w_full()
-            .p_6()
-            .gap_3()
-            .items_start()
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_2p5()
-                    .child(icon_halo(IconName::Newspaper, theme.primary, rems(2.), cx))
-                    .child(
-                        v_flex()
-                            .gap_0p5()
-                            .child(div().text_sm().font_medium().child(t("manage.news.empty")))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(t("manage.news.empty_hint")),
-                            ),
-                    ),
-            )
-            .child(
-                Button::new("news-empty-refresh")
-                    .small()
-                    .outline()
-                    .rounded_full()
-                    .icon(IconName::RefreshCw)
-                    .label(t("manage.news.refresh"))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.load_my_games(true, window, cx);
-                    })),
-            )
-            .into_any_element()
+        let btn = pill_btn(
+            "news-empty-refresh",
+            IconName::RefreshCw,
+            t("manage.news.refresh"),
+            false,
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.load_my_games(true, window, cx)));
+        news_empty_card(
+            IconName::Newspaper,
+            UiColors::of(cx).primary,
+            t("manage.news.empty"),
+            Some(t("manage.news.empty_hint")),
+            btn,
+            cx,
+        )
     }
 }

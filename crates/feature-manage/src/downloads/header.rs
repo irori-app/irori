@@ -1,16 +1,16 @@
 //! Header bar and cozy idle empty state for the unified Downloads page.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
     div, px, rems,
 };
 use irori_services::AppUpdateStatus;
-use irori_ui::components::BrandMark;
+use irori_ui::components::{BrandMark, CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::theme::UiColors;
 use irori_ui::{Route, models, navigate};
 
 use super::{DownloadsView, open_add_download_dialog, space, when_done};
@@ -35,94 +35,106 @@ impl DownloadsView {
         let mut primary_actions: Vec<AnyElement> = Vec::new();
         if !is_completely_idle {
             primary_actions.push(
-                Button::new("downloads-add")
-                    .debug_selector(|| "downloads-add".into())
-                    .small()
-                    .outline()
-                    .rounded_full()
-                    .icon(IconName::Plus)
-                    .label(t("manage.downloads.add.button"))
-                    .on_click(|_, window, cx| open_add_download_dialog(None, window, cx))
-                    .into_any_element(),
+                CapsuleBtn {
+                    debug_id: Some("downloads-add".into()),
+                    icon: Some(IconName::Plus),
+                    on_click: Some(Box::new(|_, window, cx| {
+                        open_add_download_dialog(None, window, cx)
+                    })),
+                    ..CapsuleBtn::outline("downloads-add", t("manage.downloads.add.button"))
+                }
+                .into_any_element(),
             );
         }
         if self.pending_updates > 0 {
             primary_actions.push(
-                Button::new("update-all")
-                    .small()
-                    .rounded_full()
-                    .when(!all_paused, |b| b.primary())
-                    .label(t_args(
+                CapsuleBtn {
+                    label: Some(t_args(
                         "manage.downloads.update_all",
                         &[("count", &self.pending_updates.to_string())],
-                    ))
-                    .loading(self.queuing_updates)
-                    .on_click(cx.listener(|this, _, window, cx| this.update_all(window, cx)))
-                    .into_any_element(),
+                    )),
+                    loading: self.queuing_updates,
+                    on_click: Some(Box::new(
+                        cx.listener(|this, _, window, cx| this.update_all(window, cx)),
+                    )),
+                    ..CapsuleBtn::new(
+                        "update-all".into(),
+                        if all_paused {
+                            CapsuleBtnVariant::Outline
+                        } else {
+                            CapsuleBtnVariant::Primary
+                        },
+                    )
+                }
+                .into_any_element(),
             );
         }
         if active {
             primary_actions.push(
-                Button::new("toggle-pause")
-                    .small()
-                    .rounded_full()
-                    .when(all_paused, |b| b.primary())
-                    .when(!all_paused, |b| b.outline())
-                    .icon(if all_paused {
+                CapsuleBtn {
+                    icon: Some(if all_paused {
                         IconName::Play
                     } else {
                         IconName::Pause
-                    })
-                    .label(if all_paused {
+                    }),
+                    label: Some(if all_paused {
                         t("manage.downloads.resume")
                     } else {
                         t("manage.downloads.pause")
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_pause_all(cx)))
-                    .into_any_element(),
+                    }),
+                    on_click: Some(Box::new(
+                        cx.listener(|this, _, _, cx| this.toggle_pause_all(cx)),
+                    )),
+                    ..CapsuleBtn::new(
+                        "toggle-pause".into(),
+                        if all_paused {
+                            CapsuleBtnVariant::Primary
+                        } else {
+                            CapsuleBtnVariant::Outline
+                        },
+                    )
+                }
+                .into_any_element(),
             );
         }
-        if let Some(power) = power_btn {
-            primary_actions.push(power);
-        }
+        primary_actions.extend(power_btn);
 
-        let mut utility_actions: Vec<AnyElement> = Vec::new();
-        let check_btn = Button::new("updates-check")
-            .small()
-            .ghost()
-            .rounded_full()
-            .icon(IconName::RefreshCw)
-            .loading(checking)
-            .on_click(cx.listener(|this, _, window, cx| this.check_now(window, cx)));
-        let check_btn = if active {
-            check_btn
-                .tooltip(t("manage.updates.check_now"))
-                .accessibility_label(t("manage.updates.check_now"))
-        } else {
-            check_btn.label(t("manage.updates.check_now"))
+        let mut check_btn = CapsuleBtn {
+            icon: Some(IconName::RefreshCw),
+            loading: checking,
+            on_click: Some(Box::new(
+                cx.listener(|this, _, window, cx| this.check_now(window, cx)),
+            )),
+            ..CapsuleBtn::new("updates-check".into(), CapsuleBtnVariant::Ghost)
         };
-        utility_actions.push(check_btn.into_any_element());
-        utility_actions.push(
-            Button::new("downloads-settings")
-                .debug_selector(|| "downloads-settings".into())
-                .small()
-                .ghost()
-                .rounded_full()
-                .icon(IconName::Settings)
-                .tooltip(t("manage.downloads.settings"))
-                .accessibility_label(t("manage.downloads.settings"))
-                .on_click(|_, _, cx| navigate(Route::Settings("downloads".into()), cx))
-                .into_any_element(),
-        );
+        if active {
+            let label = t("manage.updates.check_now");
+            check_btn.tooltip = Some(label.clone());
+            check_btn.a11y_label = Some(label);
+        } else {
+            check_btn.label = Some(t("manage.updates.check_now"));
+        }
+        let utility_actions: Vec<AnyElement> = vec![
+            check_btn.into_any_element(),
+            CapsuleBtn {
+                debug_id: Some("downloads-settings".into()),
+                icon: Some(IconName::Settings),
+                tooltip: Some(t("manage.downloads.settings")),
+                a11y_label: Some(t("manage.downloads.settings")),
+                on_click: Some(Box::new(|_, _, cx| {
+                    navigate(Route::Settings("downloads".into()), cx)
+                })),
+                ..CapsuleBtn::new("downloads-settings".into(), CapsuleBtnVariant::Ghost)
+            }
+            .into_any_element(),
+        ];
 
         let has_primary = !primary_actions.is_empty();
-        let border = irori_ui::surface::hairline_color(cx);
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
+        let c = UiColors::of(cx);
         let status_dot = if active || self.running_components > 0 || self.pending_updates > 0 {
-            theme.primary
+            c.primary
         } else {
-            theme.success
+            c.success
         };
         h_flex()
             .debug_selector(|| "downloads-header".into())
@@ -150,7 +162,7 @@ impl DownloadsView {
                         div()
                             .min_w_0()
                             .text_sm()
-                            .text_color(muted)
+                            .text_color(c.muted)
                             .child(self.summary(&web, checked_at, app_update)),
                     ),
             )
@@ -162,7 +174,7 @@ impl DownloadsView {
                     .gap_1p5()
                     .children(primary_actions)
                     .when(has_primary, |row| {
-                        row.child(div().w(px(1.)).h(rems(0.95)).mx_0p5().bg(border))
+                        row.child(div().w(px(1.)).h(rems(0.95)).mx_0p5().bg(c.hairline))
                     })
                     .children(utility_actions),
             )
@@ -171,7 +183,7 @@ impl DownloadsView {
     /// Cozy idle empty state with the static Irori bonfire mark, 1-line title,
     /// primary `+ Add download` CTA, and configured drive pills.
     pub(super) fn render_empty(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
+        let primary = UiColors::of(cx).primary;
         v_flex()
             .id("downloads-empty")
             .debug_selector(|| "downloads-empty".into())
@@ -183,9 +195,9 @@ impl DownloadsView {
                 div()
                     .p_4()
                     .rounded_full()
-                    .bg(theme.primary.opacity(0.10))
+                    .bg(primary.opacity(0.10))
                     .border_1()
-                    .border_color(theme.primary.opacity(0.18))
+                    .border_color(primary.opacity(0.18))
                     .child(BrandMark::new(rems(6.25))),
             )
             .child(
@@ -194,15 +206,13 @@ impl DownloadsView {
                     .font_semibold()
                     .child(t("manage.downloads.empty.title")),
             )
-            .child(
-                Button::new("downloads-empty-add")
-                    .primary()
-                    .small()
-                    .rounded_full()
-                    .icon(IconName::Download)
-                    .label(t("manage.downloads.add.button"))
-                    .on_click(|_, window, cx| open_add_download_dialog(None, window, cx)),
-            )
+            .child(CapsuleBtn {
+                icon: Some(IconName::Download),
+                on_click: Some(Box::new(|_, window, cx| {
+                    open_add_download_dialog(None, window, cx)
+                })),
+                ..CapsuleBtn::primary("downloads-empty-add", t("manage.downloads.add.button"))
+            })
             .children(space::render_idle_pills(&self.install_disks, cx))
     }
 }

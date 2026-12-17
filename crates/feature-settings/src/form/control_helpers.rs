@@ -1,13 +1,140 @@
-//! Choice list and slider serialization helpers for the settings form.
+//! Choice list, slider serialization, and shared UI widget helpers for the settings form.
 
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{Icon, Size, StyledExt as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, Div, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, rems,
+};
 use irori_core::settings::WineInstallation;
 use irori_core::{GameInfo, InstallPlatform, Runner};
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, RowClickFn, SectionCard, divided_stack};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::theme::UiColors;
 use serde_json::Value;
 
 use crate::registry::{self, ChoiceOption, CustomKind, FieldKind, FieldSection, FieldSpec};
+use crate::widgets::{group_panel, plain_tooltip};
 
 use super::ChoiceItem;
+
+/// Shared visual configuration for selectable toggle/preset capsule chips across `form/`.
+pub(super) struct ChipSpec {
+    pub(super) id: SharedString,
+    pub(super) debug_id: Option<SharedString>,
+    pub(super) label: SharedString,
+    pub(super) tooltip: Option<SharedString>,
+    pub(super) active: bool,
+    pub(super) show_check: bool,
+    pub(super) accent_border: bool,
+    pub(super) wide_padding: bool,
+}
+
+pub(super) fn viewport_rem(window: &Window) -> f32 {
+    f32::from(irori_ui::style::visible_size(window).width) / f32::from(window.rem_size())
+}
+
+pub(super) fn capsule_btn(
+    id: impl Into<ElementId>,
+    variant: CapsuleBtnVariant,
+    size: Size,
+    icon: Option<IconName>,
+    label: Option<SharedString>,
+    on_click: RowClickFn,
+) -> CapsuleBtn {
+    let mut btn = CapsuleBtn::new(id.into(), variant);
+    btn.size = size;
+    btn.icon = icon;
+    btn.label = label;
+    btn.on_click = Some(on_click);
+    btn
+}
+
+pub(super) fn reset_icon_btn(
+    id: impl Into<ElementId>,
+    debug_id: Option<SharedString>,
+    on_click: RowClickFn,
+) -> AnyElement {
+    let mut btn = capsule_btn(
+        id,
+        CapsuleBtnVariant::Ghost,
+        Size::XSmall,
+        Some(IconName::RotateCcw),
+        None,
+        on_click,
+    );
+    btn.tooltip = Some(t("settings.field.use_default"));
+    btn.debug_id = debug_id;
+    btn.into_any_element()
+}
+
+pub(super) fn divided_card(rows: Vec<AnyElement>, cx: &App) -> Div {
+    group_panel(cx).child(divided_stack(rows, cx))
+}
+
+pub(super) fn titled_section(title: SharedString, first_tight: bool, rows: Vec<AnyElement>) -> Div {
+    v_flex().w_full().min_w_0().child(
+        SectionCard::new()
+            .title(title)
+            .first(first_tight)
+            .rows(rows),
+    )
+}
+
+pub(super) fn selectable_chip(spec: ChipSpec, on_click: RowClickFn, cx: &App) -> Stateful<Div> {
+    let c = UiColors::of(cx);
+    let active_fg = legible(c.primary, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
+    let border = irori_ui::surface::hairline_strong(cx);
+    let hover = irori_ui::surface::hover_wash(cx);
+    h_flex()
+        .id(ElementId::Name(spec.id))
+        .when_some(spec.debug_id, |d, sel| {
+            d.debug_selector(move || sel.to_string())
+        })
+        .items_center()
+        .justify_center()
+        .gap_1()
+        .when(spec.wide_padding, |d| d.px_3())
+        .when(!spec.wide_padding, |d| d.px_2p5())
+        .py_1()
+        .rounded_full()
+        .border_1()
+        .text_xs()
+        .whitespace_nowrap()
+        .cursor_pointer()
+        .keyboard_focusable(cx)
+        .when(spec.active, |d| {
+            d.bg(c.primary.opacity(0.18))
+                .border_color(c.primary)
+                .text_color(active_fg)
+                .font_semibold()
+                .when(spec.show_check, |d| {
+                    d.child(
+                        Icon::new(IconName::Check)
+                            .size(rems(0.72))
+                            .text_color(active_fg),
+                    )
+                })
+        })
+        .when(!spec.active, |d| {
+            d.when(!spec.wide_padding, |d| d.bg(c.bg.opacity(0.45)))
+                .border_color(if spec.accent_border {
+                    c.primary.opacity(0.6)
+                } else {
+                    border
+                })
+                .text_color(c.muted)
+                .when(spec.wide_padding, |d| d.font_medium())
+                .hover(move |s| s.bg(hover).text_color(c.fg))
+        })
+        .when_some(spec.tooltip, |d, tip| {
+            d.tooltip(move |window, cx| plain_tooltip(tip.clone(), window, cx))
+        })
+        .on_click(move |ev, window, cx| on_click(ev, window, cx))
+        .child(spec.label)
+}
 
 /// Select items of a choice field, labelled in the interface language.
 pub(super) fn choice_items(options: &[ChoiceOption]) -> Vec<ChoiceItem> {

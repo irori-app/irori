@@ -8,25 +8,17 @@ use irori_services::search::{FoldedField, MatchTier, Query};
 
 use super::view::{Host, Row};
 
-/// Semantic category of a palette entry, driving grouping and host-aware
-/// tie-breaking.
+/// Semantic category of a palette entry, driving grouping and host-aware tie-breaking.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum EntryKind {
-    /// Running or launching games, and "Save clip" while recording.
     Live,
-    /// Commands scoped to the currently open game page.
     CurrentGame,
-    /// Top-level pages, all Settings sections, and Settings sub-tabs.
     Page,
-    /// Individual editable settings from `irori_settings::registry`.
     Setting,
-    /// Library games and recent games.
     Game,
-    /// Application, library, category, emulator, and launcher commands.
     Command,
 }
 
-/// Visual section shown in the palette list (`CommandGroup`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum GroupKind {
     Live,
@@ -70,18 +62,16 @@ impl GroupKind {
     }
 }
 
-/// Optional scope prefix parsed from the start of a query.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ScopeFilter {
-    /// Search everything (default).
     All,
-    /// `,` — only Pages and Settings.
+    /// `,` (Pages and Settings).
     Settings,
-    /// `>` — only Commands (and current-game commands).
+    /// `>` (Commands).
     Commands,
-    /// `#` — only Categories and saved library views.
+    /// `#` (Categories and saved views).
     Categories,
-    /// `play <game>` / `jogar <game>` — prioritize launching matching installed games.
+    /// `play <game>` / `jogar <game>`.
     PlayIntent,
 }
 
@@ -155,26 +145,18 @@ pub(super) struct ParsedInput<'a> {
 /// Parse optional prefixes (`,`, `>`, `#`, or `play ` / `jogar `) from `raw`.
 pub(super) fn parse_input(raw: &str) -> ParsedInput<'_> {
     let full = raw.trim();
-    if let Some(rest) = full.strip_prefix(',') {
-        return ParsedInput {
-            scope: ScopeFilter::Settings,
-            text: rest.trim(),
-            full,
-        };
-    }
-    if let Some(rest) = full.strip_prefix('>') {
-        return ParsedInput {
-            scope: ScopeFilter::Commands,
-            text: rest.trim(),
-            full,
-        };
-    }
-    if let Some(rest) = full.strip_prefix('#') {
-        return ParsedInput {
-            scope: ScopeFilter::Categories,
-            text: rest.trim(),
-            full,
-        };
+    for (prefix, scope) in [
+        (',', ScopeFilter::Settings),
+        ('>', ScopeFilter::Commands),
+        ('#', ScopeFilter::Categories),
+    ] {
+        if let Some(rest) = full.strip_prefix(prefix) {
+            return ParsedInput {
+                scope,
+                text: rest.trim(),
+                full,
+            };
+        }
     }
     for verb in ["play ", "jogar "] {
         if full.len() > verb.len()
@@ -182,7 +164,7 @@ pub(super) fn parse_input(raw: &str) -> ParsedInput<'_> {
                 .get(..verb.len())
                 .is_some_and(|p| p.eq_ignore_ascii_case(verb))
         {
-            let rest = full[verb.len()..].trim();
+            let rest = full.get(verb.len()..).unwrap_or_default().trim();
             if !rest.is_empty() {
                 return ParsedInput {
                     scope: ScopeFilter::PlayIntent,
@@ -382,61 +364,53 @@ fn group_boost(host: Host, kind: GroupKind) -> i64 {
 
 /// Deterministic tie-breaker when two groups reach the exact same boosted score.
 fn group_tiebreak(host: Host, kind: GroupKind) -> u8 {
-    match host {
-        Host::Dialog => match kind {
-            GroupKind::Live => 0,
-            GroupKind::Pages => 1,
-            GroupKind::Settings => 2,
-            GroupKind::CurrentGame => 3,
-            GroupKind::Games => 4,
-            GroupKind::Collections => 5,
-            GroupKind::SavedViews => 6,
-            GroupKind::Commands => 7,
-            GroupKind::Recent => 8,
-            GroupKind::QuickActions => 9,
-        },
-        Host::Window => match kind {
-            GroupKind::Live => 0,
-            GroupKind::Games => 1,
-            GroupKind::Recent => 2,
-            GroupKind::Pages => 3,
-            GroupKind::Settings => 4,
-            GroupKind::CurrentGame => 5,
-            GroupKind::Collections => 6,
-            GroupKind::SavedViews => 7,
-            GroupKind::Commands => 8,
-            GroupKind::QuickActions => 9,
-        },
-    }
+    const DIALOG_ORDER: [GroupKind; 10] = [
+        GroupKind::Live,
+        GroupKind::Pages,
+        GroupKind::Settings,
+        GroupKind::CurrentGame,
+        GroupKind::Games,
+        GroupKind::Collections,
+        GroupKind::SavedViews,
+        GroupKind::Commands,
+        GroupKind::Recent,
+        GroupKind::QuickActions,
+    ];
+    const WINDOW_ORDER: [GroupKind; 10] = [
+        GroupKind::Live,
+        GroupKind::Games,
+        GroupKind::Recent,
+        GroupKind::Pages,
+        GroupKind::Settings,
+        GroupKind::CurrentGame,
+        GroupKind::Collections,
+        GroupKind::SavedViews,
+        GroupKind::Commands,
+        GroupKind::QuickActions,
+    ];
+    let order = match host {
+        Host::Dialog => &DIALOG_ORDER,
+        Host::Window => &WINDOW_ORDER,
+    };
+    order.iter().position(|&k| k == kind).unwrap_or(9) as u8
 }
 
 /// Maximum rows kept per group: compact when multiple groups compete, generous
 /// when only one group matched (or when scoped by prefix).
 fn group_cap(host: Host, kind: GroupKind, sole_group: bool) -> usize {
-    if sole_group {
-        return match kind {
-            GroupKind::Live => usize::MAX,
-            GroupKind::Pages => 15,
-            GroupKind::Settings => 20,
-            GroupKind::Games => 25,
-            GroupKind::CurrentGame => 20,
-            GroupKind::Collections | GroupKind::SavedViews => 20,
-            GroupKind::Commands => 20,
-            GroupKind::Recent | GroupKind::QuickActions => 10,
-        };
-    }
-    match kind {
-        GroupKind::Live => usize::MAX,
-        GroupKind::Pages => 6,
-        GroupKind::Settings => 6,
-        GroupKind::Games => match host {
+    match (sole_group, kind) {
+        (_, GroupKind::Live) => usize::MAX,
+        (true, GroupKind::Pages) => 15,
+        (true, GroupKind::Games) => 25,
+        (true, GroupKind::Recent | GroupKind::QuickActions) => 10,
+        (true, _) => 20,
+        (false, GroupKind::Games) => match host {
             Host::Dialog => 8,
             Host::Window => 12,
         },
-        GroupKind::CurrentGame => 5,
-        GroupKind::Collections | GroupKind::SavedViews => 10,
-        GroupKind::Commands => 6,
-        GroupKind::Recent | GroupKind::QuickActions => 6,
+        (false, GroupKind::CurrentGame) => 5,
+        (false, GroupKind::Collections | GroupKind::SavedViews) => 10,
+        (false, _) => 6,
     }
 }
 

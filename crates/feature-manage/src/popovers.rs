@@ -13,7 +13,8 @@ use gpui_kit::{
     rems, transparent_black,
 };
 use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
-use irori_ui::surface::{hairline_color, hover_wash};
+use irori_ui::surface::hover_wash;
+use irori_ui::theme::UiColors;
 
 /// Geometric wireframe miniature style for layout selector popovers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,14 +33,8 @@ pub(crate) fn popover_trigger_pill(
     active: bool,
     cx: &App,
 ) -> Button {
-    let theme = cx.theme();
-    let primary = theme.primary;
-    let active_fg = legible(
-        primary,
-        &[theme.background, theme.secondary],
-        TEXT_CONTRAST,
-        cx,
-    );
+    let c = UiColors::of(cx);
+    let active_fg = legible(c.primary, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
     let mut btn = Button::new(id).small().rounded_full();
     if let Some(lbl) = label {
         btn = btn.icon(icon).label(lbl).dropdown_caret(true);
@@ -57,13 +52,13 @@ pub(crate) fn popover_trigger_pill(
     if active {
         btn.custom(
             ButtonCustomVariant::new(cx)
-                .color(primary.opacity(0.16))
+                .color(c.primary.opacity(0.16))
                 .foreground(active_fg)
-                .hover(primary.opacity(0.24))
-                .active(primary.opacity(0.30)),
+                .hover(c.primary.opacity(0.24))
+                .active(c.primary.opacity(0.30)),
         )
         .border_1()
-        .border_color(primary.opacity(0.55))
+        .border_color(c.primary.opacity(0.55))
     } else {
         btn.outline()
     }
@@ -79,33 +74,22 @@ pub(crate) fn wireframe_layout_card(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let primary = theme.primary;
-    let muted = theme.muted_foreground;
-    let fg = theme.foreground;
-    let hairline = hairline_color(cx);
+    let c = UiColors::of(cx);
     let hover = hover_wash(cx);
-    let active_fg = legible(
-        primary,
-        &[theme.background, theme.secondary],
-        TEXT_CONTRAST,
-        cx,
-    );
+    let active_fg = legible(c.primary, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
 
-    let tile_bg = if active {
-        primary.opacity(0.24)
+    let (tile_bg, tile_border, bar_color) = if active {
+        (
+            c.primary.opacity(0.24),
+            c.primary.opacity(0.45),
+            active_fg.opacity(0.65),
+        )
     } else {
-        muted.opacity(0.20)
-    };
-    let tile_border = if active {
-        primary.opacity(0.45)
-    } else {
-        muted.opacity(0.22)
-    };
-    let bar_color = if active {
-        active_fg.opacity(0.65)
-    } else {
-        muted.opacity(0.45)
+        (
+            c.muted.opacity(0.20),
+            c.muted.opacity(0.22),
+            c.muted.opacity(0.45),
+        )
     };
 
     let tile = |w_flex: bool, bar_w: f32| {
@@ -200,19 +184,19 @@ pub(crate) fn wireframe_layout_card(
         .p_2()
         .gap_1p5()
         .items_center()
-        .rounded(theme.radius)
+        .rounded(cx.theme().radius)
         .border_1()
         .cursor_pointer()
         .when(active, |el| {
-            el.bg(primary.opacity(0.13))
-                .border_color(primary.opacity(0.58))
+            el.bg(c.primary.opacity(0.13))
+                .border_color(c.primary.opacity(0.58))
                 .text_color(active_fg)
         })
         .when(!active, |el| {
-            el.bg(theme.secondary.opacity(0.6))
-                .border_color(hairline)
-                .text_color(muted)
-                .hover(move |s| s.bg(hover).text_color(fg))
+            el.bg(c.secondary.opacity(0.6))
+                .border_color(c.hairline)
+                .text_color(c.muted)
+                .hover(move |s| s.bg(hover).text_color(c.fg))
         })
         .on_click(on_click)
         .child(
@@ -221,9 +205,9 @@ pub(crate) fn wireframe_layout_card(
                 .h(rems(3.2))
                 .p(rems(0.3))
                 .rounded(rems(0.42))
-                .bg(theme.background.opacity(0.8))
+                .bg(c.bg.opacity(0.8))
                 .border_1()
-                .border_color(hairline)
+                .border_color(c.hairline)
                 .child(wireframe),
         )
         .child(div().text_xs().font_semibold().truncate().child(label))
@@ -241,17 +225,11 @@ pub(crate) fn sort_popover_row(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let primary = theme.primary;
-    let fg = theme.foreground;
+    let c = UiColors::of(cx);
     let hover = hover_wash(cx);
-    let icon_fg = legible(tone, &[theme.popover, theme.secondary], ICON_CONTRAST, cx);
-    let active_fg = legible(
-        primary,
-        &[theme.popover, theme.secondary],
-        TEXT_CONTRAST,
-        cx,
-    );
+    let popover = cx.theme().popover;
+    let icon_fg = legible(tone, &[popover, c.secondary], ICON_CONTRAST, cx);
+    let active_fg = legible(c.primary, &[popover, c.secondary], TEXT_CONTRAST, cx);
 
     h_flex()
         .id(id)
@@ -261,13 +239,13 @@ pub(crate) fn sort_popover_row(
         .gap_2()
         .px_2p5()
         .py_1p5()
-        .rounded(theme.radius)
+        .rounded(cx.theme().radius)
         .border_1()
         .text_xs()
         .cursor_pointer()
         .when(active, |el| {
-            el.bg(primary.opacity(0.14))
-                .border_color(primary.opacity(0.45))
+            el.bg(c.primary.opacity(0.14))
+                .border_color(c.primary.opacity(0.45))
                 .font_semibold()
                 .text_color(active_fg)
         })
@@ -275,7 +253,7 @@ pub(crate) fn sort_popover_row(
             el.bg(transparent_black())
                 .border_color(transparent_black())
                 .font_medium()
-                .text_color(fg)
+                .text_color(c.fg)
                 .hover(move |s| s.bg(hover))
         })
         .on_click(on_click)
@@ -301,7 +279,7 @@ pub(crate) fn popover_switch_row(
     on_toggle: impl Fn(&bool, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
+    let c = UiColors::of(cx);
     h_flex()
         .id(id)
         .w_full()
@@ -310,10 +288,10 @@ pub(crate) fn popover_switch_row(
         .gap_3()
         .px_2p5()
         .py_1p5()
-        .rounded(theme.radius)
-        .bg(theme.secondary.opacity(0.55))
+        .rounded(cx.theme().radius)
+        .bg(c.secondary.opacity(0.55))
         .border_1()
-        .border_color(hairline_color(cx))
+        .border_color(c.hairline)
         .child(div().text_xs().font_medium().child(label))
         .child(
             div().debug_selector(move || switch_id.to_string()).child(

@@ -1,90 +1,65 @@
 //! Low latency lane editor (AMD Anti-Lag Vk / Anti-Lag 2, LatencyFlex, XeLL,
 //! and NVIDIA Reflex override via `[fakenvapi]`) for [`OptiscalerPanel`].
 
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, IntoElement as _, ParentElement as _, SharedString, Styled as _,
+    AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _, div,
 };
 use irori_reshade::optiscaler::{GpuDriverMode, LowLatencyOutput};
-use irori_ui::components::divided_stack;
+use irori_ui::UiColors;
+use irori_ui::components::{Pill, PillTone, SettingRow, divided_stack};
+use irori_ui::i18n::t;
 
-use crate::widgets::{SegmentedOption, capsule_choice, label_with_tooltip, semantic_pill_tag};
+use crate::widgets::capsule_choice;
 
 use super::OptiscalerPanel;
-use super::labels::host_has_amd_gpu;
-use super::render_ready::opti_inline_row;
+use super::labels::{host_has_amd_gpu, low_latency_label};
+use super::render_ready::{opti_option, opti_row};
 
 impl OptiscalerPanel {
     pub(super) fn render_latency_editor(&self, busy: bool, cx: &mut Context<Self>) -> AnyElement {
-        let (muted_fg, primary, secondary) = {
-            let th = cx.theme();
-            (th.muted_foreground, th.primary, th.secondary)
-        };
+        let c = UiColors::of(cx);
         let is_nvidia = self.config.gpu_driver == GpuDriverMode::Nvidia;
         let eff_ll = self.config.effective_low_latency();
 
         let mut rows: Vec<AnyElement> = Vec::with_capacity(3);
 
         if !is_nvidia {
-            let mut entries: Vec<(&'static str, &SharedString, LowLatencyOutput, bool)> = vec![
-                (
-                    "optiscaler-ll-auto",
-                    &self.labels.tri_auto,
-                    LowLatencyOutput::Auto,
-                    false,
-                ),
+            let mut entries = vec![
+                ("optiscaler-ll-auto", LowLatencyOutput::Auto, false),
                 (
                     "optiscaler-ll-antilag-vk",
-                    &self.labels.ll_antilag_vk,
                     LowLatencyOutput::AntiLagVk,
                     false,
                 ),
             ];
             if !cfg!(target_os = "linux") || eff_ll == LowLatencyOutput::AntiLag2 {
-                entries.push((
-                    "optiscaler-ll-antilag2",
-                    &self.labels.ll_antilag2,
-                    LowLatencyOutput::AntiLag2,
-                    false,
-                ));
+                entries.push(("optiscaler-ll-antilag2", LowLatencyOutput::AntiLag2, false));
             }
-            entries.push((
-                "optiscaler-ll-lfx",
-                &self.labels.ll_lfx,
-                LowLatencyOutput::LatencyFlex,
-                true,
-            ));
-            entries.push((
-                "optiscaler-ll-xell",
-                &self.labels.ll_xell,
-                LowLatencyOutput::XeLL,
-                false,
-            ));
+            entries.extend([
+                ("optiscaler-ll-lfx", LowLatencyOutput::LatencyFlex, true),
+                ("optiscaler-ll-xell", LowLatencyOutput::XeLL, false),
+            ]);
 
-            let opts = entries
-                .into_iter()
-                .map(|(id, label, out, force_lfx)| SegmentedOption {
-                    id: ElementId::Name(SharedString::new_static(id)),
-                    debug_id: id.into(),
-                    label: label.clone(),
-                    tooltip: None,
-                    selected: eff_ll == out,
-                    on_click: Box::new(cx.listener(move |this, _, _, cx| {
+            let opts = entries.into_iter().map(|(id, out, force_lfx)| {
+                opti_option(
+                    id,
+                    low_latency_label(out),
+                    eff_ll == out,
+                    cx.listener(move |this, _, _, cx| {
                         this.config.low_latency_output = out;
                         this.config.force_latency_flex = force_lfx;
                         this.config_initialized = true;
                         cx.notify();
-                    })),
-                })
-                .collect::<Vec<_>>();
+                    }),
+                )
+            });
 
             let hint: Option<SharedString> = match eff_ll {
                 LowLatencyOutput::Auto => {
                     if cfg!(target_os = "linux") {
-                        host_has_amd_gpu().then(|| self.labels.ll_hint_auto_vk.clone())
+                        host_has_amd_gpu().then(|| t("settings.optiscaler.ll.hint_auto_vk"))
                     } else {
-                        Some(self.labels.ll_hint_auto_al2.clone())
+                        Some(t("settings.optiscaler.ll.hint_auto_al2"))
                     }
                 }
                 LowLatencyOutput::AntiLagVk => Some(SharedString::new_static("VK_AMD_anti_lag")),
@@ -92,34 +67,17 @@ impl OptiscalerPanel {
                 LowLatencyOutput::LatencyFlex | LowLatencyOutput::XeLL => None,
             };
 
-            rows.push(
-                v_flex()
-                    .w_full()
-                    .px_4()
-                    .py_3()
-                    .gap_2()
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .flex_wrap()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(label_with_tooltip(
-                                self.labels.ll_output_label.clone(),
-                                Some((
-                                    SharedString::new_static("opti-ll-output"),
-                                    self.labels.ll_output_help.clone(),
-                                )),
-                                muted_fg,
-                            ))
-                            .when_some(hint, |r, text| {
-                                r.child(semantic_pill_tag(text, primary, cx))
-                            }),
-                    )
-                    .child(capsule_choice(opts, busy, cx))
-                    .into_any_element(),
-            );
+            let mut row = SettingRow::new(
+                t("settings.optiscaler.ll.output.label"),
+                capsule_choice(opts, busy, cx),
+            )
+            .tooltip(
+                SharedString::new_static("opti-ll-output"),
+                t("settings.optiscaler.ll.output.help"),
+            )
+            .stacked(true);
+            row.status = hint.map(|text| Pill::tonal(text, PillTone::Primary).into_any_element());
+            rows.push(row.into_any_element());
         }
 
         if !is_nvidia && eff_ll == LowLatencyOutput::LatencyFlex {
@@ -127,74 +85,89 @@ impl OptiscalerPanel {
                 [
                     (
                         "optiscaler-lfx-conservative",
-                        &self.labels.lfx_conservative,
+                        t("settings.optiscaler.lfx.conservative"),
                         0u8,
                     ),
-                    ("optiscaler-lfx-aggressive", &self.labels.lfx_aggressive, 1),
-                    ("optiscaler-lfx-reflex", &self.labels.lfx_reflex_ids, 2),
+                    (
+                        "optiscaler-lfx-aggressive",
+                        t("settings.optiscaler.lfx.aggressive"),
+                        1,
+                    ),
+                    (
+                        "optiscaler-lfx-reflex",
+                        t("settings.optiscaler.lfx.reflex_ids"),
+                        2,
+                    ),
                 ]
-                .map(|(id, label, mode)| SegmentedOption {
-                    id: ElementId::Name(SharedString::new_static(id)),
-                    debug_id: id.into(),
-                    label: label.clone(),
-                    tooltip: None,
-                    selected: self.config.latency_flex_mode == mode,
-                    on_click: Box::new(cx.listener(move |this, _, _, cx| {
-                        this.config.latency_flex_mode = mode;
-                        this.config_initialized = true;
-                        cx.notify();
-                    })),
+                .map(|(id, label, mode)| {
+                    opti_option(
+                        id,
+                        label,
+                        self.config.latency_flex_mode == mode,
+                        cx.listener(move |this, _, _, cx| {
+                            this.config.latency_flex_mode = mode;
+                            this.config_initialized = true;
+                            cx.notify();
+                        }),
+                    )
                 }),
                 busy,
                 cx,
             );
             rows.push(
-                v_flex()
+                div()
                     .w_full()
-                    .px_4()
-                    .py_3()
-                    .gap_2()
-                    .bg(secondary.opacity(0.32))
-                    .child(label_with_tooltip(
-                        self.labels.lfx_pacing_label.clone(),
-                        Some((
-                            SharedString::new_static("opti-lfx"),
-                            self.labels.lfx_help.clone(),
-                        )),
-                        muted_fg,
+                    .bg(c.secondary.opacity(0.32))
+                    .child(opti_row(
+                        t("settings.optiscaler.lfx.pacing_label"),
+                        "opti-lfx",
+                        t("settings.optiscaler.lfx.help"),
+                        true,
+                        lfx_mode_choice,
                     ))
-                    .child(lfx_mode_choice)
                     .into_any_element(),
             );
         }
 
         let reflex_choice = capsule_choice(
             [
-                ("optiscaler-reflex-auto", &self.labels.reflex_follow, 0u8),
-                ("optiscaler-reflex-off", &self.labels.reflex_disable, 1),
-                ("optiscaler-reflex-on", &self.labels.reflex_enable, 2),
+                (
+                    "optiscaler-reflex-auto",
+                    t("settings.optiscaler.reflex.follow"),
+                    0u8,
+                ),
+                (
+                    "optiscaler-reflex-off",
+                    t("settings.optiscaler.reflex.disable"),
+                    1,
+                ),
+                (
+                    "optiscaler-reflex-on",
+                    t("settings.optiscaler.reflex.enable"),
+                    2,
+                ),
             ]
-            .map(|(id, label, mode)| SegmentedOption {
-                id: ElementId::Name(SharedString::new_static(id)),
-                debug_id: id.into(),
-                label: label.clone(),
-                tooltip: None,
-                selected: self.config.force_reflex == mode,
-                on_click: Box::new(cx.listener(move |this, _, _, cx| {
-                    this.config.force_reflex = mode;
-                    this.config_initialized = true;
-                    cx.notify();
-                })),
+            .map(|(id, label, mode)| {
+                opti_option(
+                    id,
+                    label,
+                    self.config.force_reflex == mode,
+                    cx.listener(move |this, _, _, cx| {
+                        this.config.force_reflex = mode;
+                        this.config_initialized = true;
+                        cx.notify();
+                    }),
+                )
             }),
             busy,
             cx,
         );
-        rows.push(opti_inline_row(
-            self.labels.reflex_label.clone(),
+        rows.push(opti_row(
+            t("settings.optiscaler.reflex.label"),
             "opti-reflex",
-            self.labels.reflex_help.clone(),
+            t("settings.optiscaler.reflex.help"),
+            false,
             reflex_choice,
-            cx,
         ));
 
         divided_stack(rows, cx)

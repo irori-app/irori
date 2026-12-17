@@ -2,16 +2,16 @@
 //! 2-column Bento (`Frame generation` + `Scaling & display`) and collapsible
 //! `Advanced` compatibility & pacing disclosure.
 
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_kit::component::v_flex;
 use gpui_kit::{
-    AnyElement, Context, ElementId, IntoElement as _, ParentElement as _, SharedString,
-    Styled as _, div, rems,
+    AnyElement, Context, ElementId, IntoElement as _, ParentElement as _, SharedString, Styled as _,
 };
 use irori_core::LsfgSettings;
+use irori_ui::components::SettingRow;
 use irori_ui::i18n::t;
 
-use super::FrameGenPanel;
-use crate::widgets::{SegmentedOption, capsule_choice, label_with_tooltip};
+use super::{FrameGenPanel, bento_pair};
+use crate::widgets::{SegmentedOption, capsule_choice};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MakoQuality {
@@ -38,33 +38,17 @@ impl MakoQuality {
     }
 
     fn apply(self, s: &mut LsfgSettings) {
-        match self {
-            Self::Quality => {
-                s.ultra_performance = false;
-                s.performance_mode = false;
-                s.fg_mode = "quality".into();
-            }
-            Self::Balanced => {
-                s.ultra_performance = false;
-                s.performance_mode = false;
-                s.fg_mode.clear();
-            }
-            Self::Performance => {
-                s.ultra_performance = false;
-                s.performance_mode = true;
-                s.fg_mode = "performance".into();
-            }
-            Self::ExtraPerformance => {
-                s.ultra_performance = false;
-                s.performance_mode = true;
-                s.fg_mode = "extra-performance".into();
-            }
-            Self::Ultra => {
-                s.ultra_performance = true;
-                s.performance_mode = true;
-                s.fg_mode.clear();
-            }
-        }
+        s.ultra_performance = self == Self::Ultra;
+        s.performance_mode = matches!(
+            self,
+            Self::Performance | Self::ExtraPerformance | Self::Ultra
+        );
+        s.fg_mode = match self {
+            Self::Quality => "quality".into(),
+            Self::Performance => "performance".into(),
+            Self::ExtraPerformance => "extra-performance".into(),
+            Self::Balanced | Self::Ultra => String::new(),
+        };
     }
 }
 
@@ -74,53 +58,43 @@ impl FrameGenPanel {
         lsfg: &LsfgSettings,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let muted_fg = cx.theme().muted_foreground;
         let off_label = t("settings.framegen.method.none");
 
         // --- Left Bento Column: Frame Generation ---
-        let mode_row = h_flex()
-            .w_full()
-            .flex_wrap()
-            .px_4()
-            .py_3()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .child(label_with_tooltip(
-                t("settings.framegen.mako.mode"),
-                Some((
-                    SharedString::new_static("fg-mako-mode"),
-                    t("settings.framegen.mako.mode_help"),
-                )),
-                muted_fg,
-            ))
-            .child(capsule_choice(
+        let mode_row = SettingRow::new(
+            t("settings.framegen.mako.mode"),
+            capsule_choice(
                 [
-                    SegmentedOption {
-                        id: ElementId::Name(SharedString::new_static("fg-mako-fixed")),
-                        debug_id: "fg-mako-fixed".into(),
-                        label: t("settings.framegen.mako.mode_fixed"),
-                        tooltip: None,
-                        selected: !lsfg.adaptive_mode,
-                        on_click: Box::new(cx.listener(|this, _, _, cx| {
-                            this.update_lsfg(cx, |s| s.adaptive_mode = false);
-                        })),
-                    },
-                    SegmentedOption {
-                        id: ElementId::Name(SharedString::new_static("fg-mako-adaptive")),
-                        debug_id: "fg-mako-adaptive".into(),
-                        label: t("settings.framegen.mako.mode_adaptive"),
-                        tooltip: None,
-                        selected: lsfg.adaptive_mode,
-                        on_click: Box::new(cx.listener(|this, _, _, cx| {
-                            this.update_lsfg(cx, |s| s.adaptive_mode = true);
-                        })),
-                    },
-                ],
+                    (
+                        "fg-mako-fixed",
+                        t("settings.framegen.mako.mode_fixed"),
+                        false,
+                    ),
+                    (
+                        "fg-mako-adaptive",
+                        t("settings.framegen.mako.mode_adaptive"),
+                        true,
+                    ),
+                ]
+                .map(|(id, label, adaptive)| SegmentedOption {
+                    id: ElementId::Name(SharedString::new_static(id)),
+                    debug_id: id.into(),
+                    label,
+                    tooltip: None,
+                    selected: lsfg.adaptive_mode == adaptive,
+                    on_click: Box::new(cx.listener(move |this, _, _, cx| {
+                        this.update_lsfg(cx, |s| s.adaptive_mode = adaptive);
+                    })),
+                }),
                 false,
                 cx,
-            ))
-            .into_any_element();
+            ),
+        )
+        .tooltip(
+            SharedString::new_static("fg-mako-mode"),
+            t("settings.framegen.mako.mode_help"),
+        )
+        .into_any_element();
 
         let mut fg_rows: Vec<AnyElement> = vec![mode_row];
         if !lsfg.adaptive_mode {
@@ -139,14 +113,6 @@ impl FrameGenPanel {
                 cx,
             ));
         } else {
-            fg_rows.push(self.toggle_row(
-                "fg-mako-match-refresh",
-                t("settings.framegen.mako.match_refresh"),
-                t("settings.framegen.mako.match_refresh_help"),
-                lsfg.adaptive_target_refresh_rate,
-                |this, on, cx| this.update_lsfg(cx, |s| s.adaptive_target_refresh_rate = on),
-                cx,
-            ));
             let (target_label, target_help) = if lsfg.adaptive_target_refresh_rate {
                 (
                     t("settings.framegen.mako.fallback_target_fps"),
@@ -158,89 +124,100 @@ impl FrameGenPanel {
                     t("settings.framegen.mako.target_fps_help"),
                 )
             };
-            fg_rows.push(Self::chip_row(
-                "mako-target-fps",
-                target_label,
-                Some(target_help),
-                &[
-                    ("60".into(), 60u16),
-                    ("90".into(), 90),
-                    ("120".into(), 120),
-                    ("144".into(), 144),
-                    ("165".into(), 165),
-                    ("240".into(), 240),
-                ],
-                lsfg.target_fps,
-                |this, v, cx| this.update_lsfg(cx, |s| s.target_fps = v),
-                cx,
-            ));
-            fg_rows.push(Self::chip_row(
-                "mako-max-mult",
-                t("settings.framegen.mako.max_multiplier"),
-                Some(t("settings.framegen.mako.max_multiplier_help")),
-                &[
-                    ("2×".into(), 2u8),
-                    ("3×".into(), 3),
-                    ("4×".into(), 4),
-                    ("5×".into(), 5),
-                ],
-                lsfg.adaptive_max_multiplier.clamp(2, 5),
-                |this, v, cx| this.update_lsfg(cx, |s| s.adaptive_max_multiplier = v),
-                cx,
-            ));
-            fg_rows.push(self.toggle_row(
-                "fg-mako-steady-cap",
-                t("settings.framegen.mako.steady_base_cap"),
-                t("settings.framegen.mako.steady_base_cap_help"),
-                lsfg.adaptive_auto_base_fps_cap,
-                |this, on, cx| this.update_lsfg(cx, |s| s.adaptive_auto_base_fps_cap = on),
-                cx,
-            ));
+            fg_rows.extend([
+                self.toggle_row(
+                    "fg-mako-match-refresh",
+                    t("settings.framegen.mako.match_refresh"),
+                    t("settings.framegen.mako.match_refresh_help"),
+                    lsfg.adaptive_target_refresh_rate,
+                    |this, on, cx| this.update_lsfg(cx, |s| s.adaptive_target_refresh_rate = on),
+                    cx,
+                ),
+                Self::chip_row(
+                    "mako-target-fps",
+                    target_label,
+                    Some(target_help),
+                    &[
+                        ("60".into(), 60u16),
+                        ("90".into(), 90),
+                        ("120".into(), 120),
+                        ("144".into(), 144),
+                        ("165".into(), 165),
+                        ("240".into(), 240),
+                    ],
+                    lsfg.target_fps,
+                    |this, v, cx| this.update_lsfg(cx, |s| s.target_fps = v),
+                    cx,
+                ),
+                Self::chip_row(
+                    "mako-max-mult",
+                    t("settings.framegen.mako.max_multiplier"),
+                    Some(t("settings.framegen.mako.max_multiplier_help")),
+                    &[
+                        ("2×".into(), 2u8),
+                        ("3×".into(), 3),
+                        ("4×".into(), 4),
+                        ("5×".into(), 5),
+                    ],
+                    lsfg.adaptive_max_multiplier.clamp(2, 5),
+                    |this, v, cx| this.update_lsfg(cx, |s| s.adaptive_max_multiplier = v),
+                    cx,
+                ),
+                self.toggle_row(
+                    "fg-mako-steady-cap",
+                    t("settings.framegen.mako.steady_base_cap"),
+                    t("settings.framegen.mako.steady_base_cap_help"),
+                    lsfg.adaptive_auto_base_fps_cap,
+                    |this, on, cx| this.update_lsfg(cx, |s| s.adaptive_auto_base_fps_cap = on),
+                    cx,
+                ),
+            ]);
         }
-
-        fg_rows.push(Self::chip_row(
-            "mako-flow",
-            t("settings.framegen.flow_scale"),
-            Some(t("settings.framegen.flow_scale_help")),
-            &[
-                ("25%".into(), 25u8),
-                ("50%".into(), 50),
-                ("75%".into(), 75),
-                ("85%".into(), 85),
-                ("100%".into(), 100),
-            ],
-            lsfg.flow_scale,
-            |this, v, cx| this.update_lsfg(cx, |s| s.flow_scale = v),
-            cx,
-        ));
-        fg_rows.push(Self::chip_row(
-            "mako-quality",
-            t("settings.framegen.mako.quality_mode"),
-            Some(t("settings.framegen.mako.quality_mode_help")),
-            &[
-                (
-                    t("settings.framegen.afmf.mode_quality"),
-                    MakoQuality::Quality,
-                ),
-                (
-                    t("settings.framegen.mako.mode_balanced"),
-                    MakoQuality::Balanced,
-                ),
-                (
-                    t("settings.framegen.afmf.mode_performance"),
-                    MakoQuality::Performance,
-                ),
-                (
-                    t("settings.framegen.mako.mode_extra_perf"),
-                    MakoQuality::ExtraPerformance,
-                ),
-                (t("settings.framegen.mako.ultra_perf"), MakoQuality::Ultra),
-            ],
-            MakoQuality::from_settings(lsfg),
-            |this, mode, cx| this.update_lsfg(cx, |s| mode.apply(s)),
-            cx,
-        ));
-        let fg_card = self.section_card(Some(t("settings.framegen.card.generation")), fg_rows, cx);
+        fg_rows.extend([
+            Self::chip_row(
+                "mako-flow",
+                t("settings.framegen.flow_scale"),
+                Some(t("settings.framegen.flow_scale_help")),
+                &[
+                    ("25%".into(), 25u8),
+                    ("50%".into(), 50),
+                    ("75%".into(), 75),
+                    ("85%".into(), 85),
+                    ("100%".into(), 100),
+                ],
+                lsfg.flow_scale,
+                |this, v, cx| this.update_lsfg(cx, |s| s.flow_scale = v),
+                cx,
+            ),
+            Self::chip_row(
+                "mako-quality",
+                t("settings.framegen.mako.quality_mode"),
+                Some(t("settings.framegen.mako.quality_mode_help")),
+                &[
+                    (
+                        t("settings.framegen.afmf.mode_quality"),
+                        MakoQuality::Quality,
+                    ),
+                    (
+                        t("settings.framegen.mako.mode_balanced"),
+                        MakoQuality::Balanced,
+                    ),
+                    (
+                        t("settings.framegen.afmf.mode_performance"),
+                        MakoQuality::Performance,
+                    ),
+                    (
+                        t("settings.framegen.mako.mode_extra_perf"),
+                        MakoQuality::ExtraPerformance,
+                    ),
+                    (t("settings.framegen.mako.ultra_perf"), MakoQuality::Ultra),
+                ],
+                MakoQuality::from_settings(lsfg),
+                |this, mode, cx| this.update_lsfg(cx, |s| mode.apply(s)),
+                cx,
+            ),
+        ]);
+        let fg_card = self.section_card(Some(t("settings.framegen.card.generation")), fg_rows);
 
         // --- Right Bento Column: Scaling & display ---
         let scaling_method = match lsfg.scaling_method.trim().to_ascii_lowercase().as_str() {
@@ -320,38 +297,37 @@ impl FrameGenPanel {
                 ));
             }
         }
-        display_rows.push(Self::chip_row(
-            "mako-overlay",
-            t("settings.framegen.mako.overlay"),
-            Some(t("settings.framegen.mako.overlay_help")),
-            &[
-                (off_label.clone(), ""),
-                (t("settings.framegen.mako.overlay_bar"), "bar"),
-                (t("settings.framegen.mako.overlay_panel"), "rectangle"),
-                (SharedString::new_static("FPS"), "fps-only"),
-            ],
-            overlay_style,
-            |this, v, cx| this.update_lsfg(cx, |s| s.overlay_style = v.into()),
-            cx,
-        ));
-        display_rows.push(Self::chip_row(
-            "mako-hdr",
-            t("settings.framegen.mako.hdr_quality"),
-            Some(t("settings.framegen.mako.hdr_quality_help")),
-            &[
-                (t("settings.framegen.afmf.mode_quality"), "quality"),
-                (t("settings.framegen.mako.mode_balanced"), "balanced"),
-                (t("settings.framegen.afmf.mode_performance"), ""),
-            ],
-            hdr_quality,
-            |this, v, cx| this.update_lsfg(cx, |s| s.hdr_quality = v.into()),
-            cx,
-        ));
-        let display_card = self.section_card(
-            Some(t("settings.framegen.mako.card.display")),
-            display_rows,
-            cx,
-        );
+        display_rows.extend([
+            Self::chip_row(
+                "mako-overlay",
+                t("settings.framegen.mako.overlay"),
+                Some(t("settings.framegen.mako.overlay_help")),
+                &[
+                    (off_label.clone(), ""),
+                    (t("settings.framegen.mako.overlay_bar"), "bar"),
+                    (t("settings.framegen.mako.overlay_panel"), "rectangle"),
+                    (SharedString::new_static("FPS"), "fps-only"),
+                ],
+                overlay_style,
+                |this, v, cx| this.update_lsfg(cx, |s| s.overlay_style = v.into()),
+                cx,
+            ),
+            Self::chip_row(
+                "mako-hdr",
+                t("settings.framegen.mako.hdr_quality"),
+                Some(t("settings.framegen.mako.hdr_quality_help")),
+                &[
+                    (t("settings.framegen.afmf.mode_quality"), "quality"),
+                    (t("settings.framegen.mako.mode_balanced"), "balanced"),
+                    (t("settings.framegen.afmf.mode_performance"), ""),
+                ],
+                hdr_quality,
+                |this, v, cx| this.update_lsfg(cx, |s| s.hdr_quality = v.into()),
+                cx,
+            ),
+        ]);
+        let display_card =
+            self.section_card(Some(t("settings.framegen.mako.card.display")), display_rows);
 
         // --- Advanced Disclosure (2-column Bento) ---
         let fg_model = if lsfg
@@ -402,53 +378,55 @@ impl FrameGenPanel {
                 cx,
             ));
         }
-        pacing_rows.push(self.toggle_row(
-            "fg-mako-recovery",
-            t("settings.framegen.mako.dynamic_recovery"),
-            t("settings.framegen.mako.dynamic_recovery_help"),
-            lsfg.dynamic_cadence_recovery,
-            |this, on, cx| {
-                this.update_lsfg(cx, |s| {
-                    s.dynamic_cadence_recovery = on;
-                    if on {
-                        s.gpu_headroom_percent = 0;
-                    }
-                })
-            },
-            cx,
-        ));
-        pacing_rows.push(Self::chip_row(
-            "mako-base-cap",
-            t("settings.framegen.mako.base_fps_cap"),
-            Some(t("settings.framegen.mako.base_fps_cap_help")),
-            &[
-                (off_label.clone(), 0u16),
-                ("30".into(), 30),
-                ("40".into(), 40),
-                ("45".into(), 45),
-                ("60".into(), 60),
-                ("72".into(), 72),
-                ("90".into(), 90),
-            ],
-            lsfg.base_fps_cap,
-            |this, v, cx| this.update_lsfg(cx, |s| s.base_fps_cap = v),
-            cx,
-        ));
-        pacing_rows.push(Self::chip_row(
-            "mako-refresh",
-            t("settings.framegen.mako.refresh_threshold"),
-            Some(t("settings.framegen.mako.refresh_threshold_help")),
-            &[
-                (off_label, 0u16),
-                ("60 Hz".into(), 60),
-                ("90 Hz".into(), 90),
-                ("120 Hz".into(), 120),
-                ("144 Hz".into(), 144),
-            ],
-            lsfg.refresh_threshold,
-            |this, v, cx| this.update_lsfg(cx, |s| s.refresh_threshold = v),
-            cx,
-        ));
+        pacing_rows.extend([
+            self.toggle_row(
+                "fg-mako-recovery",
+                t("settings.framegen.mako.dynamic_recovery"),
+                t("settings.framegen.mako.dynamic_recovery_help"),
+                lsfg.dynamic_cadence_recovery,
+                |this, on, cx| {
+                    this.update_lsfg(cx, |s| {
+                        s.dynamic_cadence_recovery = on;
+                        if on {
+                            s.gpu_headroom_percent = 0;
+                        }
+                    })
+                },
+                cx,
+            ),
+            Self::chip_row(
+                "mako-base-cap",
+                t("settings.framegen.mako.base_fps_cap"),
+                Some(t("settings.framegen.mako.base_fps_cap_help")),
+                &[
+                    (off_label.clone(), 0u16),
+                    ("30".into(), 30),
+                    ("40".into(), 40),
+                    ("45".into(), 45),
+                    ("60".into(), 60),
+                    ("72".into(), 72),
+                    ("90".into(), 90),
+                ],
+                lsfg.base_fps_cap,
+                |this, v, cx| this.update_lsfg(cx, |s| s.base_fps_cap = v),
+                cx,
+            ),
+            Self::chip_row(
+                "mako-refresh",
+                t("settings.framegen.mako.refresh_threshold"),
+                Some(t("settings.framegen.mako.refresh_threshold_help")),
+                &[
+                    (off_label, 0u16),
+                    ("60 Hz".into(), 60),
+                    ("90 Hz".into(), 90),
+                    ("120 Hz".into(), 120),
+                    ("144 Hz".into(), 144),
+                ],
+                lsfg.refresh_threshold,
+                |this, v, cx| this.update_lsfg(cx, |s| s.refresh_threshold = v),
+                cx,
+            ),
+        ]);
         let adv_left =
             self.section_column(t("settings.framegen.mako.card.pacing"), pacing_rows, cx);
 
@@ -497,13 +475,12 @@ impl FrameGenPanel {
             for (ix, card) in adapters.iter().enumerate() {
                 let slot = card.slot.clone();
                 let id = format!("fg-mako-gpu-{ix}");
-                let selected = current_gpu == slot;
                 gpu_opts.push(SegmentedOption {
                     id: ElementId::Name(id.clone().into()),
                     debug_id: id,
                     label: card.name().into(),
                     tooltip: Some(card.slot.clone().into()),
-                    selected,
+                    selected: current_gpu == slot,
                     on_click: Box::new(cx.listener(move |this, _, _, cx| {
                         let target = slot.clone();
                         this.update_lsfg(cx, |s| s.target_gpu = target);
@@ -511,60 +488,46 @@ impl FrameGenPanel {
                 });
             }
             compat_rows.push(
-                v_flex()
-                    .w_full()
-                    .px_4()
-                    .py_3()
-                    .items_start()
-                    .gap_2()
-                    .child(label_with_tooltip(
-                        t("settings.framegen.mako.target_gpu"),
-                        Some((
-                            SharedString::new_static("fg-mako-target-gpu"),
-                            t("settings.framegen.mako.target_gpu_help"),
-                        )),
-                        muted_fg,
-                    ))
-                    .child(capsule_choice(gpu_opts, false, cx))
-                    .into_any_element(),
+                SettingRow::new(
+                    t("settings.framegen.mako.target_gpu"),
+                    capsule_choice(gpu_opts, false, cx),
+                )
+                .tooltip(
+                    SharedString::new_static("fg-mako-target-gpu"),
+                    t("settings.framegen.mako.target_gpu_help"),
+                )
+                .stacked(true)
+                .into_any_element(),
             );
         }
 
         let adv_right =
             self.section_column(t("settings.framegen.mako.card.compat"), compat_rows, cx);
-
-        let adv_overrides = usize::from(!fg_model.is_empty())
-            + usize::from(lsfg.gpu_headroom_percent > 0)
-            + usize::from(lsfg.dynamic_cadence_recovery)
-            + usize::from(lsfg.base_fps_cap > 0)
-            + usize::from(lsfg.refresh_threshold > 0)
-            + usize::from(!lsfg.fp16_acceleration)
-            + usize::from(lsfg.preserve_swapchain_image_count)
-            + usize::from(lsfg.mailbox_presentation_compat)
-            + usize::from(!lsfg.target_gpu.trim().is_empty());
-
-        let adv_bento = h_flex()
-            .w_full()
-            .flex_wrap()
-            .items_start()
-            .gap_3p5()
-            .child(div().flex_1().min_w(rems(20.5)).child(adv_left))
-            .child(div().flex_1().min_w(rems(20.5)).child(adv_right))
-            .into_any_element();
-
-        let primary_bento = h_flex()
-            .w_full()
-            .flex_wrap()
-            .items_start()
-            .gap_3p5()
-            .child(div().flex_1().min_w(rems(20.5)).child(fg_card))
-            .child(div().flex_1().min_w(rems(20.5)).child(display_card));
+        let adv_overrides = [
+            !fg_model.is_empty(),
+            lsfg.gpu_headroom_percent > 0,
+            lsfg.dynamic_cadence_recovery,
+            lsfg.base_fps_cap > 0,
+            lsfg.refresh_threshold > 0,
+            !lsfg.fp16_acceleration,
+            lsfg.preserve_swapchain_image_count,
+            lsfg.mailbox_presentation_compat,
+            !lsfg.target_gpu.trim().is_empty(),
+        ]
+        .into_iter()
+        .filter(|&b| b)
+        .count();
 
         v_flex()
             .w_full()
             .gap_3p5()
-            .child(primary_bento)
-            .child(self.advanced_disclosure("fg-mako-advanced", adv_overrides, adv_bento, cx))
+            .child(bento_pair(fg_card, display_card))
+            .child(self.advanced_disclosure(
+                "fg-mako-advanced",
+                adv_overrides,
+                bento_pair(adv_left, adv_right).into_any_element(),
+                cx,
+            ))
             .into_any_element()
     }
 }

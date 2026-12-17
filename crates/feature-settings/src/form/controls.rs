@@ -459,7 +459,7 @@ impl SettingsForm {
                 ));
                 self.choices.insert(spec.path, state);
             }
-            CustomKind::GpuCard => {
+            CustomKind::GpuCard | CustomKind::HiddenGpu => {
                 let state =
                     cx.new(|cx| SelectState::new(Vec::<ChoiceItem>::new(), None, window, cx));
                 let path = spec.path;
@@ -467,29 +467,17 @@ impl SettingsForm {
                     &state,
                     window,
                     move |this, _, event: &SelectEvent<Vec<ChoiceItem>>, window, cx| {
-                        if let SelectEvent::Confirm(Some(slot)) = event {
-                            this.write(path, Value::String(slot.to_string()), window, cx);
+                        if let SelectEvent::Confirm(Some(val)) = event {
+                            this.write(path, Value::String(val.to_string()), window, cx);
                         }
                     },
                 ));
                 self.choices.insert(spec.path, state);
-                self.sync_gpu_select(window, cx);
-            }
-            CustomKind::HiddenGpu => {
-                let state =
-                    cx.new(|cx| SelectState::new(Vec::<ChoiceItem>::new(), None, window, cx));
-                let path = spec.path;
-                self._subscriptions.push(cx.subscribe_in(
-                    &state,
-                    window,
-                    move |this, _, event: &SelectEvent<Vec<ChoiceItem>>, window, cx| {
-                        if let SelectEvent::Confirm(Some(id)) = event {
-                            this.write(path, Value::String(id.to_string()), window, cx);
-                        }
-                    },
-                ));
-                self.choices.insert(spec.path, state);
-                self.sync_hide_gpu_select(window, cx);
+                if kind == CustomKind::GpuCard {
+                    self.sync_gpu_select(window, cx);
+                } else {
+                    self.sync_hide_gpu_select(window, cx);
+                }
             }
             CustomKind::ThemeName => {
                 let view = cx.new(ThemeGallery::new);

@@ -23,14 +23,70 @@ pub(super) fn cmd(label_key: &'static str, keywords_key: &'static str, icon: Ico
         .icon(icon)
 }
 
+/// Parameterized command entry whose localized label takes one `{arg}` pair.
+pub(super) fn arg_cmd(
+    label_key: &'static str,
+    arg: (&str, &str),
+    keywords_key: &'static str,
+    icon: IconName,
+) -> Entry {
+    Entry::new()
+        .label(t_args(label_key, &[arg]))
+        .keywords(kw(keywords_key))
+        .icon(icon)
+}
+
+pub(super) struct CmdList<'a> {
+    pub(super) items: Vec<Entry>,
+    pub(super) targets: &'a mut Vec<PaletteTarget>,
+}
+
+impl<'a> CmdList<'a> {
+    pub(super) fn new(targets: &'a mut Vec<PaletteTarget>) -> Self {
+        Self {
+            items: Vec::with_capacity(64),
+            targets,
+        }
+    }
+
+    pub(super) fn push(&mut self, item: Entry, target: PaletteTarget) {
+        self.items.push(item.finish());
+        self.targets.push(target);
+    }
+
+    pub(super) fn add(
+        &mut self,
+        label: &'static str,
+        kw_key: &'static str,
+        icon: IconName,
+        target: PaletteTarget,
+    ) {
+        self.push(cmd(label, kw_key, icon), target);
+    }
+
+    pub(super) fn win(
+        &mut self,
+        label: &'static str,
+        kw_key: &'static str,
+        icon: IconName,
+        target: PaletteTarget,
+    ) {
+        self.push(cmd(label, kw_key, icon).window_only(), target);
+    }
+
+    pub(super) fn home(
+        &mut self,
+        label: &'static str,
+        kw_key: &'static str,
+        icon: IconName,
+        target: PaletteTarget,
+    ) {
+        self.push(cmd(label, kw_key, icon).show_when_empty(true), target);
+    }
+}
+
 impl Palette {
-    /// The command rows (games get rows of their own per query, see
-    /// [`super::view`]). `replay` is the game the replay buffer records:
-    /// saving a clip comes first. `open` is the game whose page is shown,
-    /// with its play status: its status commands come next. `library` is
-    /// what the library commands change. `sync` is whether library sync is
-    /// on. `stores` have a store window. `friends`: a Steam and an Xbox
-    /// account can show their friends.
+    /// Core command rows (games are scored per query in [`super::view`]).
     pub(super) fn items(
         replay: Option<&str>,
         open: Option<OpenGame>,
@@ -40,82 +96,60 @@ impl Palette {
         friends: (bool, bool),
         targets: &mut Vec<PaletteTarget>,
     ) -> Vec<Entry> {
-        let LibraryCommands {
-            grouped_by_category,
-            categories,
-            views,
-            layout,
-            ..
-        } = &library;
-        let grouped_by_category = *grouped_by_category;
-        let categories = *categories;
-        let views = *views;
-        let layout = *layout;
-        let mut items = Vec::with_capacity(64);
-        let mut push = |item: Entry, target: PaletteTarget, targets: &mut Vec<PaletteTarget>| {
-            items.push(item.finish());
-            targets.push(target);
-        };
+        use IconName as I;
+        use PaletteTarget as P;
+        let mut b = CmdList::new(targets);
         if let Some(title) = replay {
-            push(
-                Entry::new()
-                    .label(t_args("shell.palette.save_clip", &[("title", title)]))
-                    .keywords(kw("shell.palette.save_clip_keywords"))
-                    .icon(IconName::Clapperboard)
-                    .kind(EntryKind::Live)
-                    .show_when_empty(true),
-                PaletteTarget::SaveClip,
-                targets,
+            b.push(
+                arg_cmd(
+                    "shell.palette.save_clip",
+                    ("title", title),
+                    "shell.palette.save_clip_keywords",
+                    I::Clapperboard,
+                )
+                .kind(EntryKind::Live)
+                .show_when_empty(true),
+                P::SaveClip,
             );
         }
         if let Some((game, current, actions)) = open {
-            push(
-                Entry::new()
-                    .label(t_args(
-                        "shell.palette.game_actions",
-                        &[("title", &game.title)],
-                    ))
-                    .keywords([
-                        t("shell.palette.actions"),
-                        english("shell.palette.actions").into(),
-                    ])
-                    .icon(IconName::ChevronRight)
-                    .kind(EntryKind::CurrentGame)
-                    .show_when_empty(true),
-                PaletteTarget::GameActions(game.id()),
-                targets,
+            b.push(
+                arg_cmd(
+                    "shell.palette.game_actions",
+                    ("title", &game.title),
+                    "shell.palette.actions",
+                    I::ChevronRight,
+                )
+                .kind(EntryKind::CurrentGame)
+                .show_when_empty(true),
+                P::GameActions(game.id()),
             );
             for (item, target) in game::rows(&game, current, &actions) {
-                push(item, target, targets);
+                b.push(item, target);
             }
         }
         // Main sidebar destinations; Settings sections come from `settings::rows`.
         for (label, icon, route) in [
-            ("shell.nav.library", IconName::LibraryBig, Route::Library),
-            ("shell.nav.downloads", IconName::Download, Route::Downloads),
-            ("shell.nav.stores", IconName::Store, Route::Stores),
-            ("shell.nav.stats", IconName::ChartColumn, Route::Stats),
+            ("shell.nav.library", I::LibraryBig, Route::Library),
+            ("shell.nav.downloads", I::Download, Route::Downloads),
+            ("shell.nav.stores", I::Store, Route::Stores),
+            ("shell.nav.stats", I::ChartColumn, Route::Stats),
             (
                 "shell.nav.settings",
-                IconName::Settings,
+                I::Settings,
                 Route::Settings("general".into()),
             ),
-            (
-                "shell.nav.big_picture",
-                IconName::Gamepad2,
-                Route::BigPicture,
-            ),
+            ("shell.nav.big_picture", I::Gamepad2, Route::BigPicture),
         ] {
             let mut keywords = vec![t_args("shell.palette.go_to", &[("place", &t(label))])];
             if route == Route::Downloads {
-                keywords.push(t("shell.nav.updates"));
-                keywords.push(english("shell.nav.updates").into());
+                keywords.extend(kw("shell.nav.updates"));
             } else if route == Route::Stores {
                 keywords.push(
                     "accounts login sign in logout disconnect unlink auto-detect epic gog amazon zoom itch xbox steam friends turn off region market country microsoft store launchers deals".into(),
                 );
             }
-            push(
+            b.push(
                 Entry::new()
                     .label(t(label))
                     .english_label(english(label))
@@ -123,366 +157,273 @@ impl Palette {
                     .icon(icon)
                     .kind(EntryKind::Page)
                     .show_when_empty(true),
-                PaletteTarget::Route(route),
-                targets,
+                P::Route(route),
             );
         }
-        push(
+        b.push(
             cmd(
                 "shell.palette.year_in_review",
                 "shell.palette.year_in_review_keywords",
-                IconName::Sparkles,
+                I::Sparkles,
             )
-            .keywords([t("shell.nav.stats"), english("shell.nav.stats").into()])
+            .keywords(kw("shell.nav.stats"))
             .kind(EntryKind::Page),
-            PaletteTarget::Route(Route::YearInReview(None)),
-            targets,
+            P::Route(Route::YearInReview(None)),
         );
-        push(
-            cmd(
-                "shell.palette.toggle_sidebar",
-                "shell.palette.toggle_sidebar_keywords",
-                IconName::PanelLeftClose,
-            )
-            .window_only(),
-            PaletteTarget::ToggleSidebar,
-            targets,
+        b.win(
+            "shell.palette.toggle_sidebar",
+            "shell.palette.toggle_sidebar_keywords",
+            I::PanelLeftClose,
+            P::ToggleSidebar,
         );
         if !irori_core::platform::in_standalone_session() {
-            push(
-                cmd(
-                    "shell.palette.toggle_fullscreen",
-                    "shell.palette.toggle_fullscreen_keywords",
-                    IconName::Maximize,
-                )
-                .window_only(),
-                PaletteTarget::ToggleFullscreen,
-                targets,
+            b.win(
+                "shell.palette.toggle_fullscreen",
+                "shell.palette.toggle_fullscreen_keywords",
+                I::Maximize,
+                P::ToggleFullscreen,
             );
         }
         for (step, label, icon) in [
             (
                 SizeStep::Larger,
                 "shell.palette.interface_larger",
-                IconName::ZoomIn,
+                I::ZoomIn,
             ),
             (
                 SizeStep::Smaller,
                 "shell.palette.interface_smaller",
-                IconName::ZoomOut,
+                I::ZoomOut,
             ),
             (
                 SizeStep::Reset,
                 "shell.palette.interface_reset",
-                IconName::RotateCcw,
+                I::RotateCcw,
             ),
         ] {
-            push(
-                cmd(label, "shell.palette.interface_size_keywords", icon).window_only(),
-                PaletteTarget::InterfaceSize(step),
-                targets,
+            b.win(
+                label,
+                "shell.palette.interface_size_keywords",
+                icon,
+                P::InterfaceSize(step),
             );
         }
         for way in irori_settings::feedback::Feedback::ALL {
-            push(
+            b.push(
                 Entry::new()
                     .label(t(way.label_key()))
                     .keywords(kw("shell.palette.feedback_keywords"))
                     .icon(way.icon())
                     .window_only(),
-                PaletteTarget::Feedback(way),
-                targets,
+                P::Feedback(way),
             );
         }
         for &runner in stores {
-            push(
-                Entry::new()
-                    .label(t_args(
-                        "shell.palette.open_store",
-                        &[("store", runner.store_name())],
-                    ))
-                    .keywords([t("shell.nav.stores"), english("shell.nav.stores").into()])
-                    .icon(IconName::Store),
-                PaletteTarget::OpenStore(runner),
-                targets,
-            );
-        }
-        let (steam_friends, xbox_friends) = friends;
-        if steam_friends {
-            push(
-                cmd(
-                    "shell.palette.steam_friends",
-                    "shell.palette.steam_friends_keywords",
-                    IconName::Users,
+            b.push(
+                arg_cmd(
+                    "shell.palette.open_store",
+                    ("store", runner.store_name()),
+                    "shell.nav.stores",
+                    I::Store,
                 ),
-                PaletteTarget::SteamFriends,
-                targets,
+                P::OpenStore(runner),
             );
         }
-        if xbox_friends {
-            push(
-                cmd(
-                    "shell.palette.xbox_friends",
-                    "shell.palette.xbox_friends_keywords",
-                    IconName::Users,
-                ),
-                PaletteTarget::XboxFriends,
-                targets,
+        if friends.0 {
+            b.add(
+                "shell.palette.steam_friends",
+                "shell.palette.steam_friends_keywords",
+                I::Users,
+                P::SteamFriends,
             );
         }
-        for (label, kw_key, icon, target, window_only, show_empty) in [
-            (
-                "shell.palette.getting_started",
-                "shell.palette.getting_started_keywords",
-                IconName::Sparkles,
-                PaletteTarget::GettingStarted,
-                true,
-                false,
-            ),
-            (
-                "shell.palette.tour",
-                "shell.palette.getting_started_keywords",
-                IconName::Compass,
-                PaletteTarget::Tour,
-                true,
-                false,
-            ),
-            (
-                "shell.palette.add_game",
-                "shell.palette.add_game_keywords",
-                IconName::Plus,
-                PaletteTarget::AddGame,
-                false,
-                true,
-            ),
-            (
-                "shell.palette.find_roms",
-                "shell.palette.find_roms_keywords",
-                IconName::Search,
-                PaletteTarget::FindRoms,
-                false,
-                false,
-            ),
-            (
-                "shell.palette.set_up_emulation",
-                "shell.palette.set_up_emulation_keywords",
-                IconName::Joystick,
-                PaletteTarget::SetUpEmulation,
-                false,
-                false,
-            ),
-            (
-                "shell.palette.add_emulator",
-                "shell.palette.add_emulator_keywords",
-                IconName::Plus,
-                PaletteTarget::AddEmulator,
-                false,
-                false,
-            ),
-            (
-                "shell.palette.add_folder",
-                "shell.palette.add_folder_keywords",
-                IconName::FolderPlus,
-                PaletteTarget::AddFolder,
-                false,
-                false,
-            ),
-            (
-                "shell.palette.manage_fields",
-                "shell.palette.manage_fields_keywords",
-                IconName::ListFilter,
-                PaletteTarget::ManageFields,
-                true,
-                false,
-            ),
-            (
-                "shell.palette.lutris_script",
-                "shell.palette.lutris_script_keywords",
-                IconName::ScrollText,
-                PaletteTarget::LutrisScript,
-                false,
-                false,
-            ),
-        ] {
-            let mut e = cmd(label, kw_key, icon);
-            if window_only {
-                e = e.window_only();
-            }
-            if show_empty {
-                e = e.show_when_empty(true);
-            }
-            push(e, target, targets);
+        if friends.1 {
+            b.add(
+                "shell.palette.xbox_friends",
+                "shell.palette.xbox_friends_keywords",
+                I::Users,
+                P::XboxFriends,
+            );
         }
-        library::push_items(&library, |item, target| push(item, target, targets));
-        push(
-            cmd(
-                "shell.palette.manage_categories",
-                "shell.palette.category_keywords",
-                IconName::Tags,
-            )
-            .window_only(),
-            PaletteTarget::ManageCategories,
-            targets,
+        b.win(
+            "shell.palette.getting_started",
+            "shell.palette.getting_started_keywords",
+            I::Sparkles,
+            P::GettingStarted,
         );
-        if grouped_by_category.is_some() {
-            push(
-                cmd(
-                    "shell.palette.new_smart_category",
-                    "shell.palette.category_keywords",
-                    IconName::Sparkles,
-                )
-                .window_only(),
-                PaletteTarget::NewSmartCategory,
-                targets,
-            );
-        }
-        if !categories.is_empty() {
-            push(
-                cmd(
-                    "shell.palette.export_categories",
-                    "shell.palette.category_keywords",
-                    IconName::Upload,
-                )
-                .window_only(),
-                PaletteTarget::ExportCategories,
-                targets,
-            );
-        }
-        push(
-            cmd(
-                "shell.palette.import_categories",
-                "shell.palette.category_keywords",
-                IconName::Download,
-            )
-            .window_only(),
-            PaletteTarget::ImportCategories,
-            targets,
+        b.win(
+            "shell.palette.tour",
+            "shell.palette.getting_started_keywords",
+            I::Compass,
+            P::Tour,
         );
-        for entry in categories {
-            push(
-                Entry::new()
-                    .label(t_args(
-                        "shell.palette.show_category",
-                        &[("name", &entry.name)],
-                    ))
-                    .keywords(kw("shell.palette.category_keywords"))
-                    .keywords([entry.name.clone()])
-                    .icon(irori_ui::categories::icon_for(
-                        &entry.category,
-                        entry.icon.as_deref(),
-                    )),
-                PaletteTarget::Category(entry.category.clone()),
-                targets,
+        b.home(
+            "shell.palette.add_game",
+            "shell.palette.add_game_keywords",
+            I::Plus,
+            P::AddGame,
+        );
+        b.add(
+            "shell.palette.find_roms",
+            "shell.palette.find_roms_keywords",
+            I::Search,
+            P::FindRoms,
+        );
+        b.add(
+            "shell.palette.set_up_emulation",
+            "shell.palette.set_up_emulation_keywords",
+            I::Joystick,
+            P::SetUpEmulation,
+        );
+        b.add(
+            "shell.palette.add_emulator",
+            "shell.palette.add_emulator_keywords",
+            I::Plus,
+            P::AddEmulator,
+        );
+        b.add(
+            "shell.palette.add_folder",
+            "shell.palette.add_folder_keywords",
+            I::FolderPlus,
+            P::AddFolder,
+        );
+        b.win(
+            "shell.palette.manage_fields",
+            "shell.palette.manage_fields_keywords",
+            I::ListFilter,
+            P::ManageFields,
+        );
+        b.add(
+            "shell.palette.lutris_script",
+            "shell.palette.lutris_script_keywords",
+            I::ScrollText,
+            P::LutrisScript,
+        );
+        library::push_items(&library, |item, target| b.push(item, target));
+        let cat_kw = "shell.palette.category_keywords";
+        b.win(
+            "shell.palette.manage_categories",
+            cat_kw,
+            I::Tags,
+            P::ManageCategories,
+        );
+        if library.grouped_by_category.is_some() {
+            b.win(
+                "shell.palette.new_smart_category",
+                cat_kw,
+                I::Sparkles,
+                P::NewSmartCategory,
             );
         }
-        for (id, name) in views {
-            push(
-                Entry::new()
-                    .label(t_args("shell.palette.show_view", &[("name", name)]))
-                    .keywords(kw("shell.palette.views_keywords"))
-                    .keywords([name.clone()])
-                    .icon(IconName::Bookmark),
-                PaletteTarget::View(*id),
-                targets,
+        if !library.categories.is_empty() {
+            b.win(
+                "shell.palette.export_categories",
+                cat_kw,
+                I::Upload,
+                P::ExportCategories,
             );
         }
-        push(
-            cmd(
-                "shell.palette.manage_views",
-                "shell.palette.views_keywords",
-                IconName::Bookmark,
-            )
-            .window_only(),
-            PaletteTarget::ManageViews,
-            targets,
+        b.win(
+            "shell.palette.import_categories",
+            cat_kw,
+            I::Download,
+            P::ImportCategories,
+        );
+        for entry in library.categories {
+            b.push(
+                arg_cmd(
+                    "shell.palette.show_category",
+                    ("name", &entry.name),
+                    cat_kw,
+                    irori_ui::categories::icon_for(&entry.category, entry.icon.as_deref()),
+                )
+                .keywords([entry.name.clone()]),
+                P::Category(entry.category.clone()),
+            );
+        }
+        let view_kw = "shell.palette.views_keywords";
+        for (id, name) in library.views {
+            b.push(
+                arg_cmd(
+                    "shell.palette.show_view",
+                    ("name", name),
+                    view_kw,
+                    I::Bookmark,
+                )
+                .keywords([name.clone()]),
+                P::View(*id),
+            );
+        }
+        b.win(
+            "shell.palette.manage_views",
+            view_kw,
+            I::Bookmark,
+            P::ManageViews,
         );
         if library.grouped.is_some() {
-            push(
-                cmd(
-                    "shell.palette.save_view",
-                    "shell.palette.views_keywords",
-                    IconName::BookmarkPlus,
-                )
-                .window_only(),
-                PaletteTarget::SaveView,
-                targets,
+            b.win(
+                "shell.palette.save_view",
+                view_kw,
+                I::BookmarkPlus,
+                P::SaveView,
             );
         }
         for (view, label, icon) in [
             (
                 LibraryLayout::Grid,
                 "shell.palette.show_grid",
-                IconName::LayoutGrid,
+                I::LayoutGrid,
             ),
-            (
-                LibraryLayout::List,
-                "shell.palette.show_list",
-                IconName::List,
-            ),
+            (LibraryLayout::List, "shell.palette.show_list", I::List),
             (
                 LibraryLayout::Focus,
                 "shell.palette.show_focus",
-                IconName::LayoutPanelLeft,
+                I::LayoutPanelLeft,
             ),
         ] {
-            if view == layout {
-                continue;
+            if view != library.layout {
+                b.win(
+                    label,
+                    "shell.palette.layout_keywords",
+                    icon,
+                    P::LibraryView(view),
+                );
             }
-            push(
-                cmd(label, "shell.palette.layout_keywords", icon).window_only(),
-                PaletteTarget::LibraryView(view),
-                targets,
-            );
         }
-        push(
-            Entry::new()
-                .label(t("shell.palette.library_look"))
-                .keywords([t("shell.palette.library_look_keywords")])
-                .icon(IconName::Palette),
-            PaletteTarget::LibraryLook,
-            targets,
+        b.add(
+            "shell.palette.library_look",
+            "shell.palette.library_look_keywords",
+            I::Palette,
+            P::LibraryLook,
         );
-        push(
+        b.push(
             Entry::new()
                 .label(t("shell.palette.refresh"))
                 .english_label(english("shell.palette.refresh"))
-                .icon(IconName::RefreshCw)
+                .icon(I::RefreshCw)
                 .show_when_empty(true),
-            PaletteTarget::Refresh,
-            targets,
+            P::Refresh,
         );
-        push(
-            cmd(
-                "shell.palette.back_up",
-                "shell.palette.back_up_keywords",
-                IconName::Save,
-            )
-            .show_when_empty(true),
-            PaletteTarget::BackUp,
-            targets,
+        b.home(
+            "shell.palette.back_up",
+            "shell.palette.back_up_keywords",
+            I::Save,
+            P::BackUp,
         );
         if sync {
-            push(
-                cmd(
-                    "shell.palette.sync",
-                    "shell.palette.sync_keywords",
-                    IconName::RefreshCw,
-                )
-                .show_when_empty(true),
-                PaletteTarget::Sync,
-                targets,
+            b.home(
+                "shell.palette.sync",
+                "shell.palette.sync_keywords",
+                I::RefreshCw,
+                P::Sync,
             );
         }
-        push(
-            cmd(
-                "shell.palette.random",
-                "shell.palette.random_keywords",
-                IconName::Dices,
-            )
-            .show_when_empty(true),
-            PaletteTarget::Random,
-            targets,
+        b.home(
+            "shell.palette.random",
+            "shell.palette.random_keywords",
+            I::Dices,
+            P::Random,
         );
-        items
+        b.items
     }
 }

@@ -4,12 +4,8 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -18,14 +14,19 @@ use gpui_kit::{
 };
 use irori_core::GameId;
 use irori_recomp::launch::format_path_for_target;
-use irori_recomp::{InstalledPcGame, RecompStatus, RomCandidate};
+use irori_recomp::{RecompStatus, RomCandidate};
 use irori_services::LaunchParams;
+use irori_ui::components::{close_modal_button, modal_footer};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::models;
 use irori_ui::style::max_h_scroll;
+use irori_ui::surface::surface;
+use irori_ui::theme::UiColors;
 
-use super::recomp_store;
-use crate::ops::{notify_error, notify_success, play_with_direct};
+use super::{
+    btn_outline, btn_primary, candidate_row, finish_or_launch, muted_xs, open_folder_btn,
+    open_recomp_modal, recomp_store, run_recomp_save, scanning_row, suggest_copies_task,
+};
+use crate::ops::notify_success;
 
 /// One-time first-run guidance dialog for `self`-setup ports whose own window
 /// asks the player to browse for their ROM/ISO.
@@ -39,10 +40,7 @@ pub(crate) fn open_first_run_dialog(
     crate::i18n::register();
     let title = t_args("game.recomp.first_run.title", &[("title", &status.title)]);
     let view = cx.new(|cx| FirstRunDialog::new(id, status, launch_after, window, cx));
-    let width = window.rem_size() * 44.;
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog.title(title.clone()).width(width).child(view.clone())
-    });
+    open_recomp_modal(title, view, window, cx);
 }
 
 struct FirstRunDialog {
@@ -61,13 +59,7 @@ impl FirstRunDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        if let Some(store) = recomp_store(cx) {
-            let app = id.app_name.clone();
-            let installed_pc =
-                InstalledPcGame::collect_from_library(&models(cx).library.read(cx).snapshot.games);
-            let task = irori_ui::run(cx, async move {
-                Ok(store.suggest_copies(&app, installed_pc).await)
-            });
+        if let Some(task) = suggest_copies_task(id.app_name.clone(), cx) {
             cx.spawn_in(window, async move |this, cx| {
                 let first = task.await.ok().and_then(|v| v.into_iter().next());
                 let _ = this.update(cx, |this, cx| {
@@ -88,39 +80,25 @@ impl FirstRunDialog {
     }
 
     fn continue_and_play(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let id = self.id.clone();
-        let launch_after = self.launch_after.clone();
-        if let Some(store) = recomp_store(cx) {
-            let app = id.app_name.clone();
-            let mark = irori_ui::run(cx, async move { store.mark_first_run_shown(&app).await });
-            window
-                .spawn(cx, async move |cx| {
-                    let _ = mark.await;
-                    let _ = cx.update(|window, cx| {
-                        window.close_dialog(cx);
-                        if let Some(params) = launch_after {
-                            play_with_direct(&id, params, window, cx).detach();
-                        }
-                    });
-                })
-                .detach();
-        } else {
+        let (id, launch_after) = (self.id.clone(), self.launch_after.clone());
+        let Some(store) = recomp_store(cx) else {
             window.close_dialog(cx);
-        }
+            return;
+        };
+        let app = id.app_name.clone();
+        let mark = irori_ui::run(cx, async move { store.mark_first_run_shown(&app).await });
+        window
+            .spawn(cx, async move |cx| {
+                let _ = mark.await;
+                let _ = cx.update(|w, cx| finish_or_launch(&id, launch_after, None, w, cx));
+            })
+            .detach();
     }
 }
 
 impl Render for FirstRunDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (muted, border, card_bg, radius) = {
-            let theme = cx.theme();
-            (
-                theme.muted_foreground,
-                theme.border,
-                theme.group_box,
-                theme.radius,
-            )
-        };
+        let muted = UiColors::of(cx).muted;
         let body = self
             .status
             .requirement
@@ -134,53 +112,46 @@ impl Render for FirstRunDialog {
                 .parent()
                 .map(Path::to_path_buf)
                 .unwrap_or_else(|| cand.path.clone());
-            v_flex()
+            let copy_btn =
+                btn_outline("recomp-firstrun-copy", t("game.recomp.first_run.copy_path"))
+                    .xsmall()
+                    .icon(IconName::Copy)
+                    .on_click(move |_, w, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(copy_path.clone()));
+                        notify_success(w, cx, t("game.recomp.first_run.copied"));
+                    });
+            surface(cx)
                 .p_3()
                 .gap_2()
-                .rounded(radius)
-                .border_1()
-                .border_color(border)
-                .bg(card_bg)
                 .child(
                     div()
                         .text_xs()
                         .font_semibold()
                         .child(t("game.recomp.first_run.found_path")),
                 )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(SharedString::from(display_path)),
-                )
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            Button::new("recomp-firstrun-copy")
-                                .outline()
-                                .xsmall()
-                                .icon(IconName::Copy)
-                                .label(t("game.recomp.first_run.copy_path"))
-                                .on_click(move |_, window, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(
-                                        copy_path.clone(),
-                                    ));
-                                    notify_success(window, cx, t("game.recomp.first_run.copied"));
-                                }),
-                        )
-                        .child(
-                            Button::new("recomp-firstrun-open")
-                                .ghost()
-                                .xsmall()
-                                .icon(IconName::FolderOpen)
-                                .label(t("game.recomp.page.open_folder"))
-                                .on_click(move |_, _, _| {
-                                    let _ = open::that_detached(&folder);
-                                }),
-                        ),
-                )
+                .child(muted_xs(display_path, cx))
+                .child(h_flex().gap_2().child(copy_btn).child(open_folder_btn(
+                    "recomp-firstrun-open",
+                    folder,
+                    false,
+                )))
         });
+
+        let mut actions = vec![close_modal_button(
+            "recomp-firstrun-close",
+            t("game.common.cancel"),
+        )];
+        if self.launch_after.is_some() {
+            actions.push(
+                btn_primary(
+                    "recomp-firstrun-play",
+                    t("game.recomp.first_run.continue_play"),
+                )
+                .icon(IconName::Play)
+                .on_click(cx.listener(|this, _, w, cx| this.continue_and_play(w, cx)))
+                .into_any_element(),
+            );
+        }
 
         v_flex()
             .gap_4()
@@ -191,46 +162,11 @@ impl Render for FirstRunDialog {
                 col.child(div().text_sm().text_color(muted).child(note))
             })
             .when(!self.scanned, |col| {
-                col.child(
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .child(Spinner::new().small())
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(t("game.recomp.byod.scanning")),
-                        ),
-                )
+                col.child(scanning_row(t("game.recomp.byod.scanning"), cx))
             })
-            .when_some(suggested_box, |col, card| col.child(card))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(t("game.recomp.first_run.once_note")),
-            )
-            .child(
-                DialogFooter::new()
-                    .child(
-                        Button::new("recomp-firstrun-close")
-                            .outline()
-                            .label(t("game.common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .when(self.launch_after.is_some(), |f| {
-                        f.child(
-                            Button::new("recomp-firstrun-play")
-                                .primary()
-                                .icon(IconName::Play)
-                                .label(t("game.recomp.first_run.continue_play"))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.continue_and_play(window, cx);
-                                })),
-                        )
-                    }),
-            )
+            .children(suggested_box)
+            .child(muted_xs(t("game.recomp.first_run.once_note"), cx))
+            .child(modal_footer(None, actions, cx))
     }
 }
 
@@ -246,10 +182,7 @@ pub(crate) fn open_exe_picker_dialog(
     crate::i18n::register();
     let title = t_args("game.recomp.exe.title", &[("title", &status.title)]);
     let view = cx.new(|cx| ExePickerDialog::new(id, status, launch_after, window, cx));
-    let width = window.rem_size() * 44.;
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog.title(title.clone()).width(width).child(view.clone())
-    });
+    open_recomp_modal(title, view, window, cx);
 }
 
 struct ExePickerDialog {
@@ -298,50 +231,63 @@ impl ExePickerDialog {
         self.saving = true;
         cx.notify();
         let app = self.id.app_name.clone();
-        let id = self.id.clone();
-        let launch_after = self.launch_after.clone();
         let task = irori_ui::run(cx, async move { store.set_executable(&app, rel).await });
-        cx.spawn_in(window, async move |this, cx| {
-            let res = task.await;
-            let _ = cx.update(|window, cx| match res {
-                Ok(()) => {
-                    window.close_dialog(cx);
-                    if let Some(params) = launch_after {
-                        play_with_direct(&id, params, window, cx).detach();
-                    } else {
-                        notify_success(window, cx, t("game.recomp.exe.saved"));
-                    }
-                }
-                Err(e) => {
-                    let _ = this.update(cx, |this, cx| {
-                        this.saving = false;
-                        cx.notify();
-                    });
-                    notify_error(window, cx, t("game.recomp.exe.save_failed"), &e);
-                }
-            });
-        })
-        .detach();
+        run_recomp_save(
+            task,
+            self.id.clone(),
+            self.launch_after.clone(),
+            (t("game.recomp.exe.saved"), t("game.recomp.exe.save_failed")),
+            |this| this.saving = false,
+            window,
+            cx,
+        );
     }
 }
 
 impl Render for ExePickerDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (muted, border, card_bg, radius) = {
-            let theme = cx.theme();
-            (
-                theme.muted_foreground,
-                theme.border,
-                theme.group_box,
-                theme.radius,
-            )
-        };
+        let muted = UiColors::of(cx).muted;
         let install_dir = PathBuf::from(&self.install_path);
         let btn_label = if self.launch_after.is_some() {
             t("game.recomp.exe.select_play")
         } else {
             t("game.recomp.exe.select")
         };
+
+        let body = match &self.candidates {
+            None => scanning_row(t("game.recomp.exe.scanning"), cx).into_any_element(),
+            Some(list) if list.is_empty() => {
+                muted_xs(t("game.recomp.exe.none_found"), cx).into_any_element()
+            }
+            Some(list) => {
+                let rows = v_flex()
+                    .w_full()
+                    .gap_1p5()
+                    .children(list.iter().enumerate().map(|(ix, path)| {
+                        let rel = path
+                            .strip_prefix(&install_dir)
+                            .unwrap_or(path)
+                            .to_string_lossy()
+                            .into_owned();
+                        let rel_click = rel.clone();
+                        let btn = btn_primary(
+                            ElementId::Name(format!("recomp-exe-{ix}").into()),
+                            btn_label.clone(),
+                        )
+                        .disabled(self.saving)
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.choose(rel_click.clone(), w, cx);
+                        }));
+                        candidate_row(SharedString::from(rel), None, btn, cx)
+                    }));
+                max_h_scroll("recomp-guide-exes", rems(12.), rows).into_any_element()
+            }
+        };
+
+        let actions = vec![
+            open_folder_btn("recomp-exe-open-folder", install_dir, true).into_any_element(),
+            close_modal_button("recomp-exe-cancel", t("game.common.cancel")),
+        ];
 
         v_flex()
             .gap_4()
@@ -351,84 +297,7 @@ impl Render for ExePickerDialog {
                     .text_color(muted)
                     .child(t("game.recomp.exe.intro")),
             )
-            .child(match &self.candidates {
-                None => h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(Spinner::new().small())
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(t("game.recomp.exe.scanning")),
-                    )
-                    .into_any_element(),
-                Some(list) if list.is_empty() => div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(t("game.recomp.exe.none_found"))
-                    .into_any_element(),
-                Some(list) => max_h_scroll(
-                    "recomp-guide-exes",
-                    rems(12.),
-                    v_flex()
-                        .w_full()
-                        .gap_1p5()
-                        .children(list.iter().enumerate().map(|(ix, path)| {
-                            let rel = path
-                                .strip_prefix(&install_dir)
-                                .unwrap_or(path)
-                                .to_string_lossy()
-                                .into_owned();
-                            let rel_click = rel.clone();
-                            h_flex()
-                                .px_3()
-                                .py_2()
-                                .gap_2()
-                                .items_center()
-                                .rounded(radius)
-                                .border_1()
-                                .border_color(border)
-                                .bg(card_bg)
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_xs()
-                                        .truncate()
-                                        .child(SharedString::from(rel)),
-                                )
-                                .child(
-                                    Button::new(ElementId::Name(format!("recomp-exe-{ix}").into()))
-                                        .primary()
-                                        .small()
-                                        .disabled(self.saving)
-                                        .label(btn_label.clone())
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.choose(rel_click.clone(), window, cx);
-                                        })),
-                                )
-                        })),
-                )
-                .into_any_element(),
-            })
-            .child(
-                DialogFooter::new()
-                    .child(
-                        Button::new("recomp-exe-open-folder")
-                            .outline()
-                            .icon(IconName::FolderOpen)
-                            .label(t("game.recomp.page.open_folder"))
-                            .on_click(move |_, _, _| {
-                                let _ = open::that_detached(&install_dir);
-                            }),
-                    )
-                    .child(
-                        Button::new("recomp-exe-cancel")
-                            .outline()
-                            .label(t("game.common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    ),
-            )
+            .child(body)
+            .child(modal_footer(None, actions, cx))
     }
 }

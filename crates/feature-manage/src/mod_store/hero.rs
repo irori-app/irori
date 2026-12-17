@@ -1,9 +1,4 @@
 //! Selected-game Hero Banner and Missing Loader Banner for `Stores > Mods`.
-//!
-//! Renders the selected game's `hero_art()` / `wide_cover_art()` backdrop with
-//! directional scrims, cover art, version, active/available mod counts,
-//! ready-loader badge, `Play modded`, `Play vanilla`, and quick `Profile`
-//! switcher across the Explore, Installed, and Config tabs.
 
 use std::sync::Arc;
 
@@ -11,26 +6,29 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Div, InteractiveElement as _, IntoElement as _, ObjectFit,
-    ParentElement as _, SharedString, Styled as _, StyledImage as _, Window, div,
-    linear_color_stop, linear_gradient, rems,
+    ParentElement as _, SharedString, Styled as _, StyledImage as _, Window, div, rems,
 };
 use irori_core::GameInfo;
 use irori_services::{ModStoreCard, format_compact_count};
-use irori_ui::components::{art_img, physical_width};
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::{hairline_color, hairline_strong};
-use irori_ui::{backend, run};
+use irori_ui::theme::UiColors;
+
+use crate::common::{cap_btn, muted_xs, row_between, scrim_overlay, tonal_secondary_btn};
 
 use super::catalog::is_loader_card;
 use super::{CatalogLoad, ModStoreSection, ui};
 
 /// Max physical pixel width for the Hero backdrop so textures stay within 1024px atlas pages.
 const HERO_ART_MAX_PX: u32 = 960;
+/// Directional scrim end-stops keeping text/buttons legible while leaving center art clear.
+pub(crate) const HERO_LEFT_SCRIM_STOP: f32 = 0.42;
+pub(crate) const HERO_RIGHT_SCRIM_STOP: f32 = 0.34;
 
 impl ModStoreSection {
     pub(super) fn selected_game_info(&self) -> Option<Arc<GameInfo>> {
@@ -48,12 +46,10 @@ impl ModStoreSection {
         }) {
             return Some((loader.name.clone(), loader.version.clone()));
         }
-        if let Some(se) = &view.script_extender
-            && se.available
-        {
-            return Some((se.name.to_string(), None));
-        }
-        None
+        view.script_extender
+            .as_ref()
+            .filter(|se| se.available)
+            .map(|se| (se.name.to_string(), None))
     }
 
     fn missing_loader_card(&self) -> Option<ModStoreCard> {
@@ -69,39 +65,23 @@ impl ModStoreSection {
             .cloned()
     }
 
-    pub(super) fn launch_selected_modded(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(gid) = self.selected_game.clone() else {
-            return;
-        };
-        let b = backend(cx).clone();
-        let task = run(cx, async move { b.launch(&gid, None, Vec::new()).await });
-        window
-            .spawn(cx, async move |cx| {
-                if let Err(e) = task.await {
-                    let _ = cx.update(|w, cx| ui::push_error_toast(&e, w, cx));
+    fn launch_selected(&self, vanilla: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.spawn_game_ok(
+            move |b, gid| async move {
+                if vanilla {
+                    b.launch_game_vanilla(&gid).await
+                } else {
+                    b.launch(&gid, None, Vec::new()).await
                 }
-            })
-            .detach();
-    }
-
-    pub(super) fn launch_selected_vanilla(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(gid) = self.selected_game.clone() else {
-            return;
-        };
-        let b = backend(cx).clone();
-        let task = run(cx, async move { b.launch_game_vanilla(&gid).await });
-        window
-            .spawn(cx, async move |cx| {
-                if let Err(e) = task.await {
-                    let _ = cx.update(|w, cx| ui::push_error_toast(&e, w, cx));
-                }
-            })
-            .detach();
+            },
+            |_, (), _, _| {},
+            window,
+            cx,
+        );
     }
 
     fn render_profile_dropdown(&self, running: bool, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let border = hairline_strong(cx);
+        let default_name = t("manage.mod_store.default_profile").to_string();
         let active_name = self
             .mods_view
             .as_ref()
@@ -113,7 +93,7 @@ impl ModStoreSection {
                     .find(|p| p.id == active_id)
                     .map(|p| p.name.clone())
             })
-            .unwrap_or_else(|| t("manage.mod_store.default_profile").to_string());
+            .unwrap_or_else(|| default_name.clone());
         let label = t_args(
             "manage.mod_store.profile_prefix",
             &[("name", active_name.as_str())],
@@ -122,48 +102,25 @@ impl ModStoreSection {
         let profiles: Vec<(String, String, bool)> = self
             .mods_view
             .as_ref()
+            .filter(|v| !v.list.profiles.is_empty())
             .map(|v| {
-                if v.list.profiles.is_empty() {
-                    vec![(
-                        "default".to_string(),
-                        t("manage.mod_store.default_profile").to_string(),
-                        true,
-                    )]
-                } else {
-                    v.list
-                        .profiles
-                        .iter()
-                        .map(|p| {
-                            let is_active = v.list.active_profile.as_deref() == Some(p.id.as_str());
-                            (p.id.clone(), p.name.clone(), is_active)
-                        })
-                        .collect()
-                }
+                v.list
+                    .profiles
+                    .iter()
+                    .map(|p| {
+                        (
+                            p.id.clone(),
+                            p.name.clone(),
+                            v.list.active_profile.as_deref() == Some(p.id.as_str()),
+                        )
+                    })
+                    .collect()
             })
-            .unwrap_or_else(|| {
-                vec![(
-                    "default".to_string(),
-                    t("manage.mod_store.default_profile").to_string(),
-                    true,
-                )]
-            });
+            .unwrap_or_else(|| vec![("default".to_string(), default_name, true)]);
 
         let sec = cx.entity().downgrade();
-        let variant = ButtonCustomVariant::new(cx)
-            .color(theme.secondary.opacity(0.85))
-            .foreground(theme.foreground)
-            .hover(theme.secondary_hover)
-            .active(theme.secondary_active);
-
-        Button::new("mod-hero-profile")
-            .small()
-            .custom(variant)
-            .border_1()
-            .border_color(border)
-            .rounded_full()
+        tonal_secondary_btn("mod-hero-profile", IconName::Layers, label, 0.85, cx)
             .disabled(running)
-            .icon(IconName::Layers)
-            .label(label)
             .dropdown_caret(true)
             .dropdown_menu(move |mut menu, _, _| {
                 for (pid, name, active) in profiles.clone() {
@@ -171,9 +128,8 @@ impl ModStoreSection {
                     menu = menu.item(PopupMenuItem::new(name).checked(active).on_click(
                         move |_, w, cx| {
                             if !active {
-                                let _ = sec_click.update(cx, |this, cx| {
-                                    this.switch_profile(pid.clone(), w, cx);
-                                });
+                                let _ = sec_click
+                                    .update(cx, |this, cx| this.switch_profile(pid.clone(), w, cx));
                             }
                         },
                     ));
@@ -204,22 +160,17 @@ impl ModStoreSection {
                 .or_else(|| game.art_cover.as_deref().filter(|s| !s.is_empty()))
                 .and_then(|u| art_img(u, HERO_ART_MAX_PX, false, cx))
         });
-        let (bg, radius_lg, secondary) = {
-            let theme = cx.theme();
-            (theme.background, theme.radius_lg, theme.secondary)
-        };
-        let hairline = hairline_color(cx);
-
+        let c = UiColors::of(cx);
         div()
             .relative()
             .w_full()
             .flex_shrink_0()
             .min_h(rems(7.25))
-            .rounded(radius_lg)
+            .rounded(cx.theme().radius_lg)
             .overflow_hidden()
-            .bg(secondary)
+            .bg(c.secondary)
             .border_1()
-            .border_color(hairline)
+            .border_color(c.hairline)
             .when_some(backdrop, |box_el, img| {
                 box_el.child(
                     div()
@@ -229,17 +180,18 @@ impl ModStoreSection {
                         .child(img.size_full().object_fit(ObjectFit::Cover)),
                 )
             })
-            // Directional left & right scrims keep text/buttons WCAG-legible while letting center art show.
-            .child(div().absolute().inset_0().bg(linear_gradient(
+            .child(scrim_overlay(
                 90.,
-                linear_color_stop(bg.opacity(0.84), 0.0),
-                linear_color_stop(bg.opacity(0.0), 0.42),
-            )))
-            .child(div().absolute().inset_0().bg(linear_gradient(
+                c.bg.opacity(0.84),
+                c.bg.opacity(0.0),
+                HERO_LEFT_SCRIM_STOP,
+            ))
+            .child(scrim_overlay(
                 270.,
-                linear_color_stop(bg.opacity(0.72), 0.0),
-                linear_color_stop(bg.opacity(0.0), 0.34),
-            )))
+                c.bg.opacity(0.72),
+                c.bg.opacity(0.0),
+                HERO_RIGHT_SCRIM_STOP,
+            ))
             .child(content)
     }
 
@@ -255,33 +207,14 @@ impl ModStoreSection {
             .as_ref()
             .map_or(0, |v| v.list.mods.iter().filter(|m| m.enabled).count());
 
-        let cover_w = physical_width(rems(3.5), window);
         let cover_art = game
             .art_cover
             .as_deref()
             .filter(|s| !s.is_empty())
             .or_else(|| game.art_square.as_deref().filter(|s| !s.is_empty()))
-            .and_then(|u| art_img(u, cover_w, false, cx));
+            .and_then(|u| art_img(u, physical_width(rems(3.5), window), false, cx));
+        let c = UiColors::of(cx);
 
-        let (bg, fg, muted, muted_bg, success, radius) = {
-            let theme = cx.theme();
-            (
-                theme.background,
-                theme.foreground,
-                theme.muted_foreground,
-                theme.muted,
-                theme.success,
-                theme.radius,
-            )
-        };
-        let hairline = hairline_color(cx);
-
-        let available_total = match &self.catalog {
-            CatalogLoad::Ready(page) if page.total > 0 || !page.cards.is_empty() => {
-                Some(page.total.max(page.cards.len()) as u64)
-            }
-            _ => None,
-        };
         let mut meta_parts: Vec<String> = Vec::new();
         if let Some(ver) = game
             .version
@@ -298,8 +231,10 @@ impl ModStoreSection {
             )
             .to_string(),
         );
-        if let Some(total) = available_total {
-            let formatted = format_compact_count(total);
+        if let CatalogLoad::Ready(page) = &self.catalog
+            && (page.total > 0 || !page.cards.is_empty())
+        {
+            let formatted = format_compact_count(page.total.max(page.cards.len()) as u64);
             meta_parts.push(
                 t_args(
                     "manage.mod_store.available_count",
@@ -308,7 +243,6 @@ impl ModStoreSection {
                 .to_string(),
             );
         }
-        let meta_line = meta_parts.join(" · ");
 
         let loader_badge = self.installed_loader_summary().map(|(name, ver)| {
             let text = match ver.as_deref().filter(|v| !v.is_empty()) {
@@ -321,7 +255,7 @@ impl ModStoreSection {
                     &[("name", name.as_str())],
                 ),
             };
-            ui::tonal_badge(text, success, Some(IconName::Zap), cx)
+            ui::tonal_badge(text, c.success, Some(IconName::Zap), cx)
         });
 
         let right_actions: AnyElement = if !game.is_installed {
@@ -329,51 +263,44 @@ impl ModStoreSection {
                 .into_any_element()
         } else {
             let vanilla_variant = ButtonCustomVariant::new(cx)
-                .color(bg.opacity(0.55))
-                .foreground(fg)
-                .hover(bg.opacity(0.75))
-                .active(bg.opacity(0.9));
+                .color(c.bg.opacity(0.55))
+                .foreground(c.fg)
+                .hover(c.bg.opacity(0.75))
+                .active(c.bg.opacity(0.9));
             h_flex()
                 .flex_shrink_0()
                 .flex_wrap()
                 .items_center()
                 .gap_2()
-                .child(
-                    Button::new("mod-hero-play-modded")
-                        .primary()
-                        .small()
-                        .rounded_full()
-                        .icon(IconName::Play)
-                        .disabled(running)
-                        .label(t("manage.mod_store.play_modded"))
-                        .on_click(cx.listener(|this, _, w, cx| {
-                            this.launch_selected_modded(w, cx);
-                        })),
-                )
+                .child(CapsuleBtn {
+                    disabled: running,
+                    ..cap_btn(
+                        "mod-hero-play-modded",
+                        CapsuleBtnVariant::Primary,
+                        Some(IconName::Play),
+                        t("manage.mod_store.play_modded"),
+                        cx.listener(|this, _, w, cx| this.launch_selected(false, w, cx)),
+                    )
+                })
                 .child(
                     Button::new("mod-hero-play-vanilla")
                         .small()
                         .custom(vanilla_variant)
                         .border_1()
-                        .border_color(fg.opacity(0.35))
+                        .border_color(c.fg.opacity(0.35))
                         .rounded_full()
                         .disabled(running)
                         .label(t("manage.mod_store.play_vanilla"))
-                        .on_click(cx.listener(|this, _, w, cx| {
-                            this.launch_selected_vanilla(w, cx);
-                        })),
+                        .on_click(cx.listener(|this, _, w, cx| this.launch_selected(true, w, cx))),
                 )
                 .child(self.render_profile_dropdown(running, cx))
                 .into_any_element()
         };
 
-        let inner = h_flex()
+        let inner = row_between()
             .relative()
-            .w_full()
             .min_h(rems(7.25))
             .flex_wrap()
-            .items_center()
-            .justify_between()
             .gap_3()
             .px_5()
             .py_4()
@@ -383,31 +310,14 @@ impl ModStoreSection {
                     .min_w_0()
                     .items_center()
                     .gap_3p5()
-                    .child(
-                        div()
-                            .w(rems(3.4))
-                            .h(rems(4.5))
-                            .flex_shrink_0()
-                            .rounded(radius)
-                            .overflow_hidden()
-                            .bg(muted_bg)
-                            .border_1()
-                            .border_color(hairline)
-                            .child(match cover_art {
-                                Some(img) => img
-                                    .size_full()
-                                    .object_fit(ObjectFit::Cover)
-                                    .into_any_element(),
-                                None => div()
-                                    .size_full()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .text_color(muted)
-                                    .child(Icon::new(IconName::Gamepad2).small())
-                                    .into_any_element(),
-                            }),
-                    )
+                    .child(ui::sized_art_frame(
+                        cover_art,
+                        rems(3.4),
+                        rems(4.5),
+                        IconName::Gamepad2,
+                        Size::Small,
+                        cx,
+                    ))
                     .child(
                         v_flex()
                             .flex_1()
@@ -417,7 +327,7 @@ impl ModStoreSection {
                                 div()
                                     .text_lg()
                                     .font_bold()
-                                    .text_color(fg)
+                                    .text_color(c.fg)
                                     .truncate()
                                     .child(SharedString::from(game.title.clone())),
                             )
@@ -426,7 +336,7 @@ impl ModStoreSection {
                                     .flex_wrap()
                                     .items_center()
                                     .gap_2()
-                                    .child(div().text_xs().text_color(muted).child(meta_line))
+                                    .child(muted_xs(meta_parts.join(" · "), cx))
                                     .children(loader_badge),
                             ),
                     ),
@@ -449,32 +359,30 @@ impl ModStoreSection {
         let busy = self.downloading_card_id.is_some();
         let is_downloading = self.downloading_card_id.as_deref() == Some(loader_card.id.as_str());
         let name = loader_card.name.clone();
-        let msg = t_args(
-            "manage.mod_store.loader_missing",
-            &[("name", name.as_str())],
-        );
-        let btn_label = t_args(
-            "manage.mod_store.install_loader",
-            &[("name", name.as_str())],
-        );
-        let install_btn = Button::new("mod-hero-install-loader")
-            .outline()
-            .small()
-            .rounded_full()
-            .icon(IconName::Download)
-            .loading(is_downloading)
-            .disabled(running || busy)
-            .label(btn_label)
-            .on_click(cx.listener(move |this, _, w, cx| {
-                this.download_card(loader_card.clone(), w, cx);
-            }))
-            .into_any_element();
+        let install_btn = CapsuleBtn {
+            loading: is_downloading,
+            disabled: running || busy,
+            ..cap_btn(
+                "mod-hero-install-loader",
+                CapsuleBtnVariant::Outline,
+                Some(IconName::Download),
+                t_args(
+                    "manage.mod_store.install_loader",
+                    &[("name", name.as_str())],
+                ),
+                cx.listener(move |this, _, w, cx| this.download_card(loader_card.clone(), w, cx)),
+            )
+        }
+        .into_any_element();
 
         Some(ui::status_banner(
             "mod-store-missing-loader",
             IconName::TriangleAlert,
             cx.theme().warning,
-            msg,
+            t_args(
+                "manage.mod_store.loader_missing",
+                &[("name", name.as_str())],
+            ),
             Some(install_btn),
             cx,
         ))
@@ -493,5 +401,113 @@ impl ModStoreSection {
             generation: self.detail_gen,
             installing_version: None,
         });
+    }
+
+    #[cfg(test)]
+    pub(crate) fn seed_catalog_for_test(
+        &mut self,
+        game: Arc<GameInfo>,
+        page: irori_services::ModStoreSearchPage,
+        cx: &mut Context<Self>,
+    ) {
+        let id = game.id();
+        self.catalog_gen = self.catalog_gen.wrapping_add(1);
+        self.games = vec![game];
+        self.rebuild_rail_games();
+        self.selected_game = Some(id);
+        self.detail_page = None;
+        self.sub_view = super::ModStoreSubView::Catalog;
+        self.selected_category = None;
+        self.catalog = CatalogLoad::Ready(page);
+        self.rebuild_catalog_cache();
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn seed_installed_for_test(
+        &mut self,
+        game: Arc<GameInfo>,
+        view: irori_services::ModsView,
+        cx: &mut Context<Self>,
+    ) {
+        let id = game.id();
+        self.installed_gen = self.installed_gen.wrapping_add(1);
+        self.games = vec![game];
+        self.rebuild_rail_games();
+        self.selected_game = Some(id);
+        self.detail_page = None;
+        self.sub_view = super::ModStoreSubView::Installed;
+        self.mods_view = Some(view);
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn select_category_for_test(
+        &mut self,
+        category: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.selected_category = category;
+        self.rebuild_filtered_cards();
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_view_mode_for_test(
+        &mut self,
+        mode: super::CatalogViewMode,
+        cx: &mut Context<Self>,
+    ) {
+        self.view_mode = mode;
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn view_mode_for_test(&self) -> super::CatalogViewMode {
+        self.view_mode
+    }
+
+    #[cfg(test)]
+    pub(crate) fn categories_for_test(&self) -> Vec<String> {
+        (*self.cached_catalog_categories).clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn filtered_card_count_for_test(&self) -> usize {
+        self.cached_filtered_cards.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_nexus_user_for_test(
+        &mut self,
+        user: Option<irori_services::StoreNexusUser>,
+        cx: &mut Context<Self>,
+    ) {
+        self.nexus_user = user;
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn open_nexus_connect_for_test(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_nexus_connect_dialog(window, cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn open_dep_remove_for_test(
+        &self,
+        mod_id: String,
+        mod_name: String,
+        deps: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        super::installed::open_dep_remove_for_test(
+            cx.entity().downgrade(),
+            mod_id,
+            mod_name,
+            deps,
+            window,
+            cx,
+        );
     }
 }

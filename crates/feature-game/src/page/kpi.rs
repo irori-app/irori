@@ -9,6 +9,7 @@ use gpui_kit::{
 };
 use irori_ui::i18n::t;
 
+use super::ui::{trunc_xs, xs};
 use crate::hooks::HowLongToBeat;
 
 /// Progress state of the user's playtime against a game's HowLongToBeat milestones.
@@ -224,23 +225,13 @@ pub(super) fn hltb_kpi_body(
                 .border_color(if is_active { active_border } else { hairline })
                 .child(indicator)
                 .child(
-                    div()
+                    xs(super::compat::hours(Some(value)), val_color)
                         .flex_shrink_0()
-                        .text_xs()
                         .font_bold()
-                        .font_family(mono.clone())
-                        .text_color(val_color)
-                        .child(super::compat::hours(Some(value))),
+                        .font_family(mono.clone()),
                 );
             if wide {
-                pill = pill.child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(rems(0.66))
-                        .text_color(muted)
-                        .child(t(key)),
-                );
+                pill = pill.child(trunc_xs(t(key), muted).text_size(rems(0.66)));
             }
             pill.into_any_element()
         })

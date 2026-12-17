@@ -1,27 +1,63 @@
 //! News sources dialog for `Stores -> News -> Gaming news`: toggles the 5
 //! built-in gaming-only RSS presets and adds or removes custom RSS/Atom feeds.
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
-};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
-    AppContext as _, Context, ElementId, IntoElement as _, ParentElement as _, Styled as _, Window,
-    div, rems,
+    AnyElement, App, AppContext as _, Context, IntoElement as _, ParentElement as _, SharedString,
+    Styled as _, Window, div, rems,
 };
 use irori_services::{CustomFeed, PRESET_FEEDS, validate_feed_url};
+use irori_ui::components::{
+    CapsuleBtnVariant, ModalBodyFn, ModalFooterFn, ModalShellSpec, close_modal_button,
+    modal_footer, open_modal_shell,
+};
 use irori_ui::i18n::t;
-use irori_ui::style::{max_h_scroll, visible_size};
-use irori_ui::surface::{hairline_color, icon_halo};
+use irori_ui::surface::icon_halo;
+use irori_ui::theme::UiColors;
 use irori_ui::toast::Toast;
 
+use super::widgets::{eid, pill_btn};
 use super::{NewsSection, now_unix};
-use crate::common::{capsule_input, info_tip, notify_success};
+use crate::common::{
+    cap_btn_xs, capsule_input, divided_list, heading_xs, info_tip, muted_xs, notify_success,
+    row_between,
+};
+
+fn source_row(
+    leading: Option<AnyElement>,
+    name: SharedString,
+    url: &str,
+    trailing: AnyElement,
+    cx: &App,
+) -> AnyElement {
+    let display_url = irori_ui::web_url_display(url).unwrap_or_else(|| url.to_string());
+    let text = v_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_0p5()
+        .child(div().text_sm().font_medium().truncate().child(name))
+        .child(muted_xs(display_url, cx).truncate());
+    row_between()
+        .gap_3()
+        .px_3()
+        .py_2()
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap_2p5()
+                .children(leading)
+                .child(text),
+        )
+        .child(trailing)
+        .into_any_element()
+}
 
 impl NewsSection {
     pub(super) fn open_sources_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -30,308 +66,149 @@ impl NewsSection {
         let url_input = cx
             .new(|cx| InputState::new(window, cx).placeholder(t("manage.news.gaming.custom_url")));
         let view = cx.entity();
-        let vis = visible_size(window);
-        let rem = window.rem_size();
-        let max_body_h = (vis.height - rem * 14.).clamp(rem * 16., rem * 34.);
 
-        window.open_dialog(cx, move |dialog, window, cx| {
+        let spec = ModalShellSpec {
+            scroll: Some(("news-sources-dialog-scroll".into(), 34.0)),
+            ..ModalShellSpec::new(t("manage.news.gaming.sources_title"), 32.0)
+        };
+        let body: ModalBodyFn = Rc::new(move |window, cx| {
             let cfg = view.read(cx).gaming.config.clone();
-            let theme = cx.theme();
-            let muted = theme.muted_foreground;
-            let info = theme.info;
-            let border = hairline_color(cx);
-            let list_bg = theme.secondary.opacity(0.55);
-            let radius = theme.radius_lg;
-            let name_in = name_input.clone();
-            let url_in = url_input.clone();
+            let c = UiColors::of(cx);
 
-            let mut presets_list = v_flex()
-                .w_full()
-                .rounded(radius)
-                .border_1()
-                .border_color(border)
-                .bg(list_bg)
-                .overflow_hidden();
-            for (ix, preset) in PRESET_FEEDS.iter().enumerate() {
-                let enabled = !cfg.disabled_presets.iter().any(|d| d == preset.id);
-                let preset_id = preset.id.to_string();
-                let view_toggle = view.clone();
-                let display_url =
-                    irori_ui::web_url_display(preset.url).unwrap_or_else(|| preset.url.to_string());
-                presets_list = presets_list.child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .px_3()
-                        .py_2p5()
-                        .when(ix > 0, |row| row.border_t_1().border_color(border))
-                        .child(
-                            h_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .items_center()
-                                .gap_2p5()
-                                .child(icon_halo(
-                                    IconName::Radio,
-                                    if enabled { info } else { muted },
-                                    rems(1.55),
-                                    cx,
-                                ))
-                                .child(
-                                    v_flex()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .gap_0p5()
-                                        .child(div().text_sm().font_medium().child(preset.name))
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(muted)
-                                                .truncate()
-                                                .child(display_url),
-                                        ),
-                                ),
-                        )
-                        .child(
-                            Switch::new(ElementId::Name(format!("preset-sw-{}", preset.id).into()))
-                                .checked(enabled)
-                                .on_click(move |checked, window, cx| {
-                                    let pid = preset_id.clone();
-                                    let on = *checked;
-                                    view_toggle.update(cx, |this, cx| {
-                                        let mut next = this.gaming.config.clone();
-                                        next.disabled_presets.retain(|d| d != &pid);
-                                        if !on {
-                                            next.disabled_presets.push(pid);
-                                        }
-                                        this.save_config_and_reload(next, window, cx);
-                                    });
-                                }),
-                        ),
-                );
-            }
+            let preset_rows: Vec<AnyElement> = PRESET_FEEDS
+                .iter()
+                .map(|preset| {
+                    let enabled = !cfg.disabled_presets.iter().any(|d| d == preset.id);
+                    let (pid, v) = (preset.id.to_string(), view.clone());
+                    let halo = icon_halo(
+                        IconName::Radio,
+                        if enabled { c.info } else { c.muted },
+                        rems(1.55),
+                        cx,
+                    )
+                    .into_any_element();
+                    let toggle = Switch::new(eid(format!("preset-sw-{}", preset.id)))
+                        .checked(enabled)
+                        .on_click(move |checked, window, cx| {
+                            let (pid, on) = (pid.clone(), *checked);
+                            v.update(cx, |this, cx| {
+                                this.update_gaming_config(window, cx, |cfg| {
+                                    cfg.disabled_presets.retain(|d| d != &pid);
+                                    if !on {
+                                        cfg.disabled_presets.push(pid);
+                                    }
+                                });
+                            });
+                        })
+                        .into_any_element();
+                    source_row(Some(halo), preset.name.into(), preset.url, toggle, cx)
+                })
+                .collect();
 
             let custom_list = (!cfg.custom_feeds.is_empty()).then(|| {
-                let mut list = v_flex()
-                    .w_full()
-                    .rounded(radius)
-                    .border_1()
-                    .border_color(border)
-                    .bg(list_bg)
-                    .overflow_hidden();
-                for (ix, custom) in cfg.custom_feeds.iter().enumerate() {
-                    let remove_id = custom.id.clone();
-                    let view_rm = view.clone();
-                    let display_url = irori_ui::web_url_display(&custom.url)
-                        .unwrap_or_else(|| custom.url.clone());
-                    list = list.child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .px_3()
-                            .py_2()
-                            .when(ix > 0, |row| row.border_t_1().border_color(border))
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap_0p5()
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .font_medium()
-                                            .truncate()
-                                            .child(custom.name.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(muted)
-                                            .truncate()
-                                            .child(display_url),
-                                    ),
-                            )
-                            .child(
-                                Button::new(ElementId::Name(
-                                    format!("custom-rm-{}", custom.id).into(),
-                                ))
-                                .xsmall()
-                                .ghost()
-                                .rounded_full()
-                                .icon(IconName::Trash)
-                                .label(t("manage.news.gaming.remove_feed"))
-                                .on_click(move |_, window, cx| {
-                                    let rid = remove_id.clone();
-                                    view_rm.update(cx, |this, cx| {
-                                        let mut next = this.gaming.config.clone();
-                                        next.custom_feeds.retain(|f| f.id != rid);
-                                        this.save_config_and_reload(next, window, cx);
+                let rows: Vec<AnyElement> = cfg
+                    .custom_feeds
+                    .iter()
+                    .map(|custom| {
+                        let (rid, v) = (custom.id.clone(), view.clone());
+                        let rm_btn = cap_btn_xs(
+                            eid(format!("custom-rm-{}", custom.id)),
+                            CapsuleBtnVariant::Ghost,
+                            Some(IconName::Trash),
+                            t("manage.news.gaming.remove_feed"),
+                            move |_, window, cx| {
+                                let rid = rid.clone();
+                                v.update(cx, |this, cx| {
+                                    this.update_gaming_config(window, cx, |cfg| {
+                                        cfg.custom_feeds.retain(|f| f.id != rid);
                                     });
-                                }),
-                            ),
-                    );
-                }
-                list
+                                });
+                            },
+                        )
+                        .into_any_element();
+                        source_row(None, custom.name.clone().into(), &custom.url, rm_btn, cx)
+                    })
+                    .collect();
+                divided_list(rows, cx)
             });
 
-            let name_field = capsule_input(
-                &name_in,
-                Some(
-                    Icon::new(IconName::Tag)
-                        .small()
-                        .text_color(muted)
-                        .into_any_element(),
-                ),
-                true,
-                true,
-                window,
-                cx,
-            );
-            let url_field = capsule_input(
-                &url_in,
-                Some(
-                    Icon::new(IconName::Link)
-                        .small()
-                        .text_color(muted)
-                        .into_any_element(),
-                ),
-                true,
-                true,
-                window,
-                cx,
-            );
+            let field = |input, icon| {
+                let ic = Icon::new(icon)
+                    .small()
+                    .text_color(c.muted)
+                    .into_any_element();
+                capsule_input(input, Some(ic), true, true, window, cx)
+            };
+            let (view_add, add_name, add_url) =
+                (view.clone(), name_input.clone(), url_input.clone());
+            let add_btn = pill_btn(
+                "gaming-add-custom",
+                IconName::Plus,
+                t("manage.news.gaming.add_feed"),
+                false,
+            )
+            .on_click(move |_, window, cx| {
+                let raw_url = add_url.read(cx).value().to_string();
+                let Ok(url) = validate_feed_url(&raw_url) else {
+                    Toast::error(t("manage.news.gaming.invalid_url")).push(window, cx);
+                    return;
+                };
+                let raw_name = add_name.read(cx).value().trim().to_string();
+                let name = if raw_name.is_empty() {
+                    url.clone()
+                } else {
+                    raw_name
+                };
+                let id = format!("custom-{}", now_unix());
+                view_add.update(cx, |this, cx| {
+                    this.update_gaming_config(window, cx, |cfg| {
+                        if !cfg.custom_feeds.iter().any(|f| f.url == url) {
+                            cfg.custom_feeds.push(CustomFeed { id, name, url });
+                        }
+                    });
+                });
+                add_name.update(cx, |i, cx| i.set_value("", window, cx));
+                add_url.update(cx, |i, cx| i.set_value("", window, cx));
+                notify_success(t("manage.news.gaming.feed_saved"), window, cx);
+            });
 
-            let view_add = view.clone();
-            let add_name = name_in.clone();
-            let add_url = url_in.clone();
+            let presets_head = h_flex()
+                .items_center()
+                .gap_1()
+                .child(heading_xs(t("manage.news.gaming.presets_heading"), cx))
+                .child(info_tip(
+                    "news-sources-info",
+                    t("manage.news.gaming.sources_tip"),
+                    cx,
+                ));
 
-            dialog
-                .title(t("manage.news.gaming.sources_title"))
-                .child(max_h_scroll(
-                    "news-sources-dialog-scroll",
-                    max_body_h,
-                    div().w_full().pr_1().child(
-                        v_flex()
-                            .w_full()
-                            .gap_4()
-                            .child(
-                                v_flex()
-                                    .w_full()
-                                    .gap_2()
-                                    .child(
-                                        h_flex()
-                                            .items_center()
-                                            .gap_1()
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .font_semibold()
-                                                    .text_color(muted)
-                                                    .child(t("manage.news.gaming.presets_heading")),
-                                            )
-                                            .child(info_tip(
-                                                "news-sources-info",
-                                                t("manage.news.gaming.sources_tip"),
-                                                cx,
-                                            )),
-                                    )
-                                    .child(presets_list),
-                            )
-                            .child(
-                                v_flex()
-                                    .w_full()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_semibold()
-                                            .text_color(muted)
-                                            .child(t("manage.news.gaming.custom_heading")),
-                                    )
-                                    .children(custom_list)
-                                    .child(name_field)
-                                    .child(url_field)
-                                    .child(
-                                        h_flex().w_full().justify_end().pt_0p5().child(
-                                            Button::new("gaming-add-custom")
-                                                .small()
-                                                .outline()
-                                                .rounded_full()
-                                                .icon(IconName::Plus)
-                                                .label(t("manage.news.gaming.add_feed"))
-                                                .on_click(move |_, window, cx| {
-                                                    let raw_url =
-                                                        add_url.read(cx).value().to_string();
-                                                    let valid_url =
-                                                        match validate_feed_url(&raw_url) {
-                                                            Ok(u) => u,
-                                                            Err(_) => {
-                                                                Toast::error(t(
-                                                                "manage.news.gaming.invalid_url",
-                                                            ))
-                                                            .push(window, cx);
-                                                                return;
-                                                            }
-                                                        };
-                                                    let raw_name = add_name
-                                                        .read(cx)
-                                                        .value()
-                                                        .trim()
-                                                        .to_string();
-                                                    let label = if raw_name.is_empty() {
-                                                        valid_url.clone()
-                                                    } else {
-                                                        raw_name
-                                                    };
-                                                    let id = format!("custom-{}", now_unix());
-                                                    view_add.update(cx, |this, cx| {
-                                                        let mut next = this.gaming.config.clone();
-                                                        if !next
-                                                            .custom_feeds
-                                                            .iter()
-                                                            .any(|f| f.url == valid_url)
-                                                        {
-                                                            next.custom_feeds.push(CustomFeed {
-                                                                id,
-                                                                name: label,
-                                                                url: valid_url,
-                                                            });
-                                                        }
-                                                        this.save_config_and_reload(
-                                                            next, window, cx,
-                                                        );
-                                                    });
-                                                    add_name.update(cx, |i, cx| {
-                                                        i.set_value("", window, cx);
-                                                    });
-                                                    add_url.update(cx, |i, cx| {
-                                                        i.set_value("", window, cx);
-                                                    });
-                                                    notify_success(
-                                                        t("manage.news.gaming.feed_saved"),
-                                                        window,
-                                                        cx,
-                                                    );
-                                                }),
-                                        ),
-                                    ),
-                            ),
-                    ),
-                ))
-                .footer(
-                    DialogFooter::new().child(
-                        Button::new("gaming-sources-done")
-                            .small()
-                            .primary()
-                            .rounded_full()
-                            .label(t("manage.news.gaming.close"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    ),
+            v_flex()
+                .w_full()
+                .pr_1()
+                .gap_4()
+                .child(
+                    v_flex()
+                        .w_full()
+                        .gap_2()
+                        .child(presets_head)
+                        .child(divided_list(preset_rows, cx)),
                 )
+                .child(
+                    v_flex()
+                        .w_full()
+                        .gap_2()
+                        .child(heading_xs(t("manage.news.gaming.custom_heading"), cx))
+                        .children(custom_list)
+                        .child(field(&name_input, IconName::Tag))
+                        .child(field(&url_input, IconName::Link))
+                        .child(h_flex().w_full().justify_end().pt_0p5().child(add_btn)),
+                )
+                .into_any_element()
         });
+        let footer: ModalFooterFn = Rc::new(|_, cx| {
+            let close = close_modal_button("gaming-sources-done", t("manage.news.gaming.close"));
+            modal_footer(None, vec![close], cx)
+        });
+        open_modal_shell(spec, body, Some(footer), window, cx);
     }
 }

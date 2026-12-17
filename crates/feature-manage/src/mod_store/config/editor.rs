@@ -1,11 +1,10 @@
 //! Visual section-card editor and raw text editor panes for `mod_store/config.rs`.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Editor, Input, InputState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -13,15 +12,20 @@ use gpui_kit::{
     ParentElement as _, Styled as _, Window, div, rems,
 };
 use irori_services::{ModConfigDocument, ModConfigValue};
+use irori_ui::components::{
+    CapsuleBtn, CapsuleBtnVariant, SettingRow, divided_stack, inline_empty_state,
+};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::hairline_color;
+use irori_ui::surface::surface_box;
+use irori_ui::theme::UiColors;
 
-use crate::common::{capsule_input, info_tip, notify_success};
+use crate::common::{
+    cap_btn, cap_btn_xs, cap_icon_btn, capsule_input, info_tip, muted_xs, notify_success,
+    row_between,
+};
 
 use super::super::{ModStoreSection, ui};
 
-/// Compact monospace capsule input matching [`crate::common::capsule_input`]
-/// geometry while supporting `disabled` state and monospace styling.
 fn config_capsule_input(
     state: &Entity<InputState>,
     disabled: bool,
@@ -29,16 +33,16 @@ fn config_capsule_input(
     cx: &App,
 ) -> AnyElement {
     let focused = !disabled && state.focus_handle(cx).is_focused(window);
-    let theme = cx.theme();
+    let c = UiColors::of(cx);
     let border = if focused {
-        theme.primary.opacity(0.65)
+        c.primary.opacity(0.65)
     } else {
-        hairline_color(cx)
+        c.hairline
     };
     let input = Input::new(state)
         .appearance(false)
         .small()
-        .font_family(theme.mono_font_family.clone())
+        .font_family(cx.theme().mono_font_family.clone())
         .disabled(disabled);
     h_flex()
         .w_full()
@@ -46,7 +50,7 @@ fn config_capsule_input(
         .px_3()
         .items_center()
         .rounded_full()
-        .bg(theme.background.opacity(0.50))
+        .bg(c.bg.opacity(0.50))
         .border_1()
         .border_color(border)
         .when(disabled, |el| el.opacity(0.6))
@@ -62,8 +66,7 @@ impl ModStoreSection {
         running: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let hairline = hairline_color(cx);
+        let c = UiColors::of(cx);
         let line_count = self
             .config_raw_input
             .read(cx)
@@ -71,57 +74,57 @@ impl ModStoreSection {
             .lines()
             .count()
             .max(1);
-        let lines_label = t_args(
-            "manage.mod_store.config.lines_count",
-            &[("count", &line_count.to_string())],
-        );
         let dirty = self.config_raw_dirty;
         let editor_h = rems(((vp_h / 16.0) - 21.0).clamp(22.0, 42.0));
 
-        v_flex()
+        let bar = || {
+            row_between()
+                .px_4()
+                .bg(c.bg.opacity(0.30))
+                .border_color(c.hairline)
+        };
+        surface_box(cx)
+            .flex()
+            .flex_col()
             .w_full()
-            .rounded(theme.radius_lg)
-            .bg(theme.secondary)
-            .border_1()
-            .border_color(hairline)
             .overflow_hidden()
             .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .px_4()
+                bar()
                     .py_2()
-                    .bg(theme.background.opacity(0.30))
                     .border_b_1()
-                    .border_color(hairline)
                     .child(
                         h_flex()
                             .items_center()
                             .gap_2()
-                            .child(ui::neutral_badge(lines_label, None, true, cx))
+                            .child(ui::neutral_badge(
+                                t_args(
+                                    "manage.mod_store.config.lines_count",
+                                    &[("count", &line_count.to_string())],
+                                ),
+                                None,
+                                true,
+                                cx,
+                            ))
                             .when(dirty, |row| {
                                 row.child(ui::tonal_badge(
                                     t("manage.mod_store.config.unsaved"),
-                                    theme.warning,
+                                    c.warning,
                                     None,
                                     cx,
                                 ))
                             }),
                     )
-                    .child(
-                        Button::new("mod-cfg-copy-raw")
-                            .ghost()
-                            .xsmall()
-                            .rounded_full()
-                            .icon(IconName::Copy)
-                            .label(t("manage.mod_store.config.copy"))
-                            .on_click(cx.listener(|this, _, w, cx| {
-                                let text = this.config_raw_input.read(cx).value().to_string();
-                                cx.write_to_clipboard(ClipboardItem::new_string(text));
-                                notify_success(t("manage.mod_store.config.copied"), w, cx);
-                            })),
-                    ),
+                    .child(cap_btn_xs(
+                        "mod-cfg-copy-raw",
+                        CapsuleBtnVariant::Ghost,
+                        Some(IconName::Copy),
+                        t("manage.mod_store.config.copy"),
+                        cx.listener(|this, _, w, cx| {
+                            let text = this.config_raw_input.read(cx).value().to_string();
+                            cx.write_to_clipboard(ClipboardItem::new_string(text));
+                            notify_success(t("manage.mod_store.config.copied"), w, cx);
+                        }),
+                    )),
             )
             .child(
                 div().w_full().overflow_hidden().child(
@@ -132,52 +135,36 @@ impl ModStoreSection {
                 ),
             )
             .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .px_4()
+                bar()
                     .py_2p5()
-                    .bg(theme.background.opacity(0.30))
                     .border_t_1()
-                    .border_color(hairline)
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .truncate()
-                            .child(doc.label.clone()),
-                    )
+                    .child(muted_xs(doc.label.clone(), cx).truncate())
                     .child(
                         h_flex()
                             .items_center()
                             .gap_2()
                             .when(dirty, |row| {
-                                row.child(
-                                    Button::new("mod-cfg-discard-raw")
-                                        .ghost()
-                                        .small()
-                                        .rounded_full()
-                                        .icon(IconName::Undo2)
-                                        .disabled(running)
-                                        .label(t("manage.mod_store.config.discard"))
-                                        .on_click(cx.listener(|this, _, w, cx| {
-                                            this.discard_raw(w, cx);
-                                        })),
-                                )
+                                row.child(CapsuleBtn {
+                                    disabled: running,
+                                    ..cap_btn(
+                                        "mod-cfg-discard-raw",
+                                        CapsuleBtnVariant::Ghost,
+                                        Some(IconName::Undo2),
+                                        t("manage.mod_store.config.discard"),
+                                        cx.listener(|this, _, w, cx| this.discard_raw(w, cx)),
+                                    )
+                                })
                             })
-                            .child(
-                                Button::new("mod-cfg-save-raw")
-                                    .primary()
-                                    .small()
-                                    .rounded_full()
-                                    .icon(IconName::Save)
-                                    .disabled(running || !dirty)
-                                    .label(t("manage.mod_store.config.save_raw"))
-                                    .on_click(cx.listener(|this, _, w, cx| {
-                                        this.save_raw(w, cx);
-                                    })),
-                            ),
+                            .child(CapsuleBtn {
+                                disabled: running || !dirty,
+                                ..cap_btn(
+                                    "mod-cfg-save-raw",
+                                    CapsuleBtnVariant::Primary,
+                                    Some(IconName::Save),
+                                    t("manage.mod_store.config.save_raw"),
+                                    cx.listener(|this, _, w, cx| this.save_raw(w, cx)),
+                                )
+                            }),
                     ),
             )
             .into_any_element()
@@ -191,8 +178,8 @@ impl ModStoreSection {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let hairline = hairline_color(cx);
+        let c = UiColors::of(cx);
+        let mono = cx.theme().mono_font_family.clone();
         let needle = self
             .config_search
             .read(cx)
@@ -215,7 +202,7 @@ impl ModStoreSection {
                             || section.name.to_ascii_lowercase().contains(&needle)
                             || e.comment
                                 .as_deref()
-                                .is_some_and(|c| c.to_ascii_lowercase().contains(&needle))
+                                .is_some_and(|cm| cm.to_ascii_lowercase().contains(&needle))
                     })
                     .collect();
                 (!matching.is_empty()).then_some((six, section, matching))
@@ -238,19 +225,12 @@ impl ModStoreSection {
             )
         };
 
-        let search_icon = Icon::new(IconName::Search)
-            .xsmall()
-            .text_color(theme.muted_foreground.opacity(0.85))
-            .into_any_element();
-        let filter_row = h_flex()
-            .w_full()
+        let filter_row = row_between()
             .flex_wrap()
-            .items_center()
-            .justify_between()
             .gap_3()
             .child(div().w(rems(22.0)).child(capsule_input(
                 &self.config_search,
-                Some(search_icon),
+                Some(ui::search_icon(cx)),
                 true,
                 true,
                 window,
@@ -268,90 +248,51 @@ impl ModStoreSection {
                     )),
             );
 
-        let mut col = v_flex().w_full().gap_3p5().child(filter_row);
-
+        let col = v_flex().w_full().gap_3p5().child(filter_row);
         if filtered_sections.is_empty() {
-            return col
-                .child(
-                    v_flex()
-                        .w_full()
-                        .items_start()
-                        .gap_3()
-                        .p_5()
-                        .rounded(theme.radius_lg)
-                        .bg(theme.secondary)
-                        .border_1()
-                        .border_color(hairline)
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(theme.muted_foreground)
-                                .child(t("manage.mod_store.config.no_match")),
-                        )
-                        .when(!needle.is_empty(), |box_| {
-                            box_.child(
-                                Button::new("mod-cfg-empty-clear")
-                                    .outline()
-                                    .xsmall()
-                                    .rounded_full()
-                                    .icon(IconName::X)
-                                    .label(t("manage.mod_store.clear_search"))
-                                    .on_click(cx.listener(|this, _, w, cx| {
-                                        this.config_search
-                                            .update(cx, |s, cx| s.set_value(String::new(), w, cx));
-                                        cx.notify();
-                                    })),
-                            )
-                        }),
+            let clear = (!needle.is_empty()).then(|| {
+                cap_btn_xs(
+                    "mod-cfg-empty-clear",
+                    CapsuleBtnVariant::Outline,
+                    Some(IconName::X),
+                    t("manage.mod_store.clear_search"),
+                    cx.listener(|this, _, w, cx| {
+                        this.config_search
+                            .update(cx, |s, cx| s.set_value(String::new(), w, cx));
+                        cx.notify();
+                    }),
                 )
+                .into_any_element()
+            });
+            return col
+                .child(surface_box(cx).w_full().child(inline_empty_state(
+                    IconName::Search,
+                    t("manage.mod_store.config.no_match"),
+                    clear,
+                    cx,
+                )))
                 .into_any_element();
         }
 
-        let has_backup = doc.has_default_backup;
-        let doc_path = doc.path.clone();
-        let multi_col_sections = vp_w >= 1650.0 && filtered_sections.len() > 1;
-        let mut section_cards = Vec::with_capacity(filtered_sections.len());
+        let (has_backup, doc_path) = (doc.has_default_backup, doc.path.clone());
+        let multi_col = vp_w >= 1650.0 && filtered_sections.len() > 1;
+        let section_cards = filtered_sections
+            .into_iter()
+            .map(|(six, section, matching)| {
+                let match_count = matching.len();
+                let rows: Vec<AnyElement> = matching
+                    .into_iter()
+                    .enumerate()
+                    .map(|(eix, entry)| {
+                        let (sec_name, key_name, p_save) =
+                            (section.name.clone(), entry.key.clone(), doc_path.clone());
+                        let (p_reset, sec_reset, key_reset) =
+                            (doc_path.clone(), section.name.clone(), entry.key.clone());
 
-        for (six, section, matching) in filtered_sections {
-            let match_count = matching.len();
-            let mut sec_box = v_flex()
-                .w_full()
-                .rounded(theme.radius_lg)
-                .bg(theme.secondary)
-                .border_1()
-                .border_color(hairline)
-                .overflow_hidden()
-                .child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .justify_between()
-                        .px_4()
-                        .py_2p5()
-                        .bg(theme.background.opacity(0.30))
-                        .border_b_1()
-                        .border_color(hairline)
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(theme.foreground)
-                                .child(section.name.clone()),
-                        )
-                        .child(ui::neutral_badge(match_count.to_string(), None, true, cx)),
-                );
-
-            for (eix, entry) in matching.into_iter().enumerate() {
-                let sec_name = section.name.clone();
-                let key_name = entry.key.clone();
-                let p_save = doc_path.clone();
-                let p_reset = doc_path.clone();
-                let sec_reset = section.name.clone();
-                let key_reset = entry.key.clone();
-
-                let control: AnyElement = match &entry.value {
-                    ModConfigValue::Bool(b) => {
-                        Switch::new(ElementId::Name(format!("mod-cfg-b-{six}-{eix}").into()))
+                        let control: AnyElement = match &entry.value {
+                            ModConfigValue::Bool(b) => Switch::new(ElementId::Name(
+                                format!("mod-cfg-b-{six}-{eix}").into(),
+                            ))
                             .checked(*b)
                             .disabled(running)
                             .on_click(cx.listener(move |this, checked: &bool, w, cx| {
@@ -364,111 +305,89 @@ impl ModStoreSection {
                                     cx,
                                 );
                             }))
-                            .into_any_element()
-                    }
-                    other => {
-                        let input_width = match other {
-                            ModConfigValue::Integer(_) | ModConfigValue::Float(_) => rems(8.5),
-                            _ => rems(15.0),
+                            .into_any_element(),
+                            other => {
+                                let input_w = match other {
+                                    ModConfigValue::Integer(_) | ModConfigValue::Float(_) => {
+                                        rems(8.5)
+                                    }
+                                    _ => rems(15.0),
+                                };
+                                match self
+                                    .config_entry_inputs
+                                    .get(&(section.name.clone(), entry.key.clone()))
+                                {
+                                    Some(input) => div()
+                                        .w(input_w)
+                                        .child(config_capsule_input(input, running, window, cx))
+                                        .into_any_element(),
+                                    None => div()
+                                        .text_xs()
+                                        .font_family(mono.clone())
+                                        .child(entry.value.as_display_string())
+                                        .into_any_element(),
+                                }
+                            }
                         };
-                        match self
-                            .config_entry_inputs
-                            .get(&(section.name.clone(), entry.key.clone()))
-                        {
-                            Some(input) => div()
-                                .w(input_width)
-                                .child(config_capsule_input(input, running, window, cx))
-                                .into_any_element(),
-                            None => div()
-                                .text_xs()
-                                .font_family(theme.mono_font_family.clone())
-                                .child(entry.value.as_display_string())
-                                .into_any_element(),
-                        }
-                    }
-                };
 
-                sec_box = sec_box.child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .justify_between()
-                        .gap_6()
-                        .px_4()
-                        .py_3()
-                        .when(eix > 0, |r| r.border_t_1().border_color(hairline))
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_1()
-                                .child(
-                                    h_flex()
-                                        .items_baseline()
-                                        .flex_wrap()
-                                        .gap_2()
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .font_medium()
-                                                .text_color(theme.foreground)
-                                                .child(entry.label.clone()),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .font_family(theme.mono_font_family.clone())
-                                                .text_color(theme.muted_foreground.opacity(0.75))
-                                                .child(entry.key.clone()),
-                                        ),
+                        let reset = has_backup.then(|| {
+                            CapsuleBtn {
+                                disabled: running,
+                                ..cap_icon_btn(
+                                    ElementId::Name(format!("mod-cfg-rk-{six}-{eix}").into()),
+                                    Size::XSmall,
+                                    IconName::RotateCcw,
+                                    t("manage.mod_store.config.reset_key"),
+                                    cx.listener(move |this, _, w, cx| {
+                                        this.reset_key(
+                                            p_reset.clone(),
+                                            sec_reset.clone(),
+                                            key_reset.clone(),
+                                            w,
+                                            cx,
+                                        );
+                                    }),
                                 )
-                                .when_some(entry.comment.clone(), |c, text| {
-                                    c.child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(theme.muted_foreground)
-                                            .child(text),
-                                    )
-                                }),
-                        )
-                        .child(
-                            h_flex()
-                                .flex_shrink_0()
-                                .items_center()
-                                .gap_1p5()
-                                .child(control)
-                                .when(has_backup, |r| {
-                                    r.child(
-                                        Button::new(ElementId::Name(
-                                            format!("mod-cfg-rk-{six}-{eix}").into(),
-                                        ))
-                                        .ghost()
-                                        .xsmall()
-                                        .rounded_full()
-                                        .icon(IconName::RotateCcw)
-                                        .disabled(running)
-                                        .tooltip(t("manage.mod_store.config.reset_key"))
-                                        .on_click(
-                                            cx.listener(move |this, _, w, cx| {
-                                                this.reset_key(
-                                                    p_reset.clone(),
-                                                    sec_reset.clone(),
-                                                    key_reset.clone(),
-                                                    w,
-                                                    cx,
-                                                );
-                                            }),
-                                        ),
-                                    )
-                                }),
-                        ),
-                );
-            }
-            section_cards.push(sec_box);
-        }
+                            }
+                            .into_any_element()
+                        });
 
-        if multi_col_sections {
-            col = col.child(
+                        SettingRow {
+                            help: entry.comment.clone().map(Into::into),
+                            tag: Some(entry.key.clone().into()),
+                            reset,
+                            ..SettingRow::new(entry.label.clone().into(), control)
+                        }
+                        .into_any_element()
+                    })
+                    .collect();
+
+                surface_box(cx)
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .overflow_hidden()
+                    .child(
+                        row_between()
+                            .px_4()
+                            .py_2p5()
+                            .bg(c.bg.opacity(0.30))
+                            .border_b_1()
+                            .border_color(c.hairline)
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(c.fg)
+                                    .child(section.name.clone()),
+                            )
+                            .child(ui::neutral_badge(match_count.to_string(), None, true, cx)),
+                    )
+                    .child(divided_stack(rows, cx))
+            });
+
+        if multi_col {
+            col.child(
                 div()
                     .w_full()
                     .grid()
@@ -476,11 +395,10 @@ impl ModStoreSection {
                     .items_start()
                     .gap_4()
                     .children(section_cards),
-            );
+            )
         } else {
-            col = col.children(section_cards);
+            col.children(section_cards)
         }
-
-        col.into_any_element()
+        .into_any_element()
     }
 }

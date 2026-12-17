@@ -16,17 +16,17 @@ use gpui_kit::{
 use irori_core::{AppSettings, Event, fs_guard};
 use irori_runtime::manager::{self, Release};
 use irori_services::prefixes::PrefixEntry;
-use irori_ui::components::{ModalShell, PillTone, clamped_modal_width, modal_title_with_icon};
+use irori_ui::components::{ModalShellSpec, PillTone, modal_footer, open_modal_shell};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::hairline_color;
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
 use super::installed::shorten_home;
 use super::{WineManagerView, release_is_default};
-use crate::common::{PILL, notify_error, notify_success, notify_warning};
+use crate::common::{notify_error, notify_success, notify_warning};
 use crate::format;
 
-pub(super) struct WineConfirmSpec {
+pub(crate) struct WineConfirmSpec {
     pub id_prefix: &'static str,
     pub icon: IconName,
     pub title: SharedString,
@@ -36,93 +36,100 @@ pub(super) struct WineConfirmSpec {
     pub danger: bool,
 }
 
-/// Shared confirmation modal matching Settings dialogs: semantic circular icon
-/// halo, 1-sentence description, optional monospace detail box, and capsule
-/// footer buttons.
-pub(super) fn open_wine_confirm_dialog(
+/// Shared confirmation modal: semantic icon halo, description, optional monospace detail box,
+/// and capsule footer buttons invoking `on_confirm` via `window.defer`.
+pub(crate) fn open_wine_confirm_dialog(
     spec: WineConfirmSpec,
     on_confirm: impl Fn(&mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
 ) {
     let on_confirm = Rc::new(on_confirm);
-    let width = clamped_modal_width(27.5, window);
-    window.open_dialog(cx, move |dialog, _, cx| {
-        let theme = cx.theme();
-        let tone = if spec.danger {
-            PillTone::Danger
-        } else {
-            PillTone::Primary
-        };
-        let (fg, bg, muted_fg, radius, mono, hairline) = (
-            theme.foreground,
-            theme.background,
-            theme.muted_foreground,
-            theme.radius,
-            theme.mono_font_family.clone(),
-            hairline_color(cx),
-        );
-        let on_confirm = on_confirm.clone();
-        let title_el = modal_title_with_icon(spec.icon, tone, spec.title.clone(), cx);
-        let cancel_sel = format!("{}-cancel", spec.id_prefix);
-        let confirm_sel = format!("{}-confirm", spec.id_prefix);
-        let cancel_id = ElementId::Name(cancel_sel.clone().into());
-        let confirm_id = ElementId::Name(confirm_sel.clone().into());
-        let cancel_btn = Button::new(cancel_id)
-            .debug_selector(move || cancel_sel.clone())
-            .ghost()
-            .rounded(PILL)
-            .label(t("manage.wine.cancel"))
-            .on_click(|_, window, cx| window.close_dialog(cx))
-            .into_any_element();
-        let confirm_btn = Button::new(confirm_id)
-            .debug_selector(move || confirm_sel.clone())
-            .rounded(PILL)
-            .icon(spec.icon)
-            .label(spec.confirm_label.clone())
-            .when(spec.danger, |b| b.danger())
-            .when(!spec.danger, |b| b.primary())
-            .on_click(move |_, window, cx| {
-                window.close_dialog(cx);
-                let cb = on_confirm.clone();
-                window.defer(cx, move |window, cx| cb(window, cx));
-            })
-            .into_any_element();
-        let body = v_flex()
-            .w_full()
-            .gap_3()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(muted_fg)
-                    .child(spec.description.clone()),
-            )
-            .when_some(spec.detail.clone(), |col, detail| {
-                col.child(
+    let tone = if spec.danger {
+        PillTone::Danger
+    } else {
+        PillTone::Primary
+    };
+    let shell_spec = ModalShellSpec {
+        icon: Some((spec.icon, tone)),
+        ..ModalShellSpec::new(spec.title, 27.5)
+    };
+    let (description, detail, id_prefix, icon, confirm_label, danger) = (
+        spec.description,
+        spec.detail,
+        spec.id_prefix,
+        spec.icon,
+        spec.confirm_label,
+        spec.danger,
+    );
+    open_modal_shell(
+        shell_spec,
+        Rc::new(move |_, cx| {
+            let c = UiColors::of(cx);
+            let (radius, mono) = (cx.theme().radius, cx.theme().mono_font_family.clone());
+            v_flex()
+                .w_full()
+                .gap_3()
+                .child(
                     div()
-                        .w_full()
-                        .px_2p5()
-                        .py_1p5()
-                        .rounded(radius)
-                        .bg(bg)
-                        .border_1()
-                        .border_color(hairline)
-                        .font_family(mono)
-                        .text_xs()
-                        .text_color(fg)
-                        .truncate()
-                        .child(detail),
+                        .text_sm()
+                        .text_color(c.muted)
+                        .child(description.clone()),
                 )
-            })
-            .into_any_element();
-        dialog
-            .title(title_el)
-            .w(width)
-            .child(ModalShell::new(body).footer_actions(vec![cancel_btn, confirm_btn]))
-    });
+                .when_some(detail.clone(), |col, detail| {
+                    col.child(
+                        div()
+                            .w_full()
+                            .px_2p5()
+                            .py_1p5()
+                            .rounded(radius)
+                            .bg(c.bg)
+                            .border_1()
+                            .border_color(c.hairline)
+                            .font_family(mono)
+                            .text_xs()
+                            .text_color(c.fg)
+                            .truncate()
+                            .child(detail),
+                    )
+                })
+                .into_any_element()
+        }),
+        Some(Rc::new(move |_, cx| {
+            let cancel_sel: SharedString = format!("{id_prefix}-cancel").into();
+            let confirm_sel: SharedString = format!("{id_prefix}-confirm").into();
+            let cb = Rc::clone(&on_confirm);
+            let cancel_btn = Button::new(ElementId::Name(cancel_sel.clone()))
+                .debug_selector(move || cancel_sel.to_string())
+                .ghost()
+                .rounded_full()
+                .label(t("manage.wine.cancel"))
+                .on_click(|_, window, cx| window.close_dialog(cx));
+            let confirm_btn = Button::new(ElementId::Name(confirm_sel.clone()))
+                .debug_selector(move || confirm_sel.to_string())
+                .rounded_full()
+                .icon(icon)
+                .label(confirm_label.clone())
+                .map(|b| if danger { b.danger() } else { b.primary() })
+                .on_click(move |_, window, cx| {
+                    window.close_dialog(cx);
+                    let cb = Rc::clone(&cb);
+                    window.defer(cx, move |window, cx| cb(window, cx));
+                });
+            modal_footer(
+                None,
+                vec![
+                    cancel_btn.into_any_element(),
+                    confirm_btn.into_any_element(),
+                ],
+                cx,
+            )
+        })),
+        window,
+        cx,
+    );
 }
 
-/// Outcome of attempting to move an unused Wine prefix to the system Trash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TrashPrefixOutcome {
     Trashed,
@@ -132,8 +139,7 @@ pub(super) enum TrashPrefixOutcome {
 }
 
 /// Verify `path` is still an unused prefix, validate it against `fs_guard`, and
-/// move it via `trash_fn`. Never falls back to permanent deletion if `trash_fn`
-/// returns `Ok(false)`.
+/// move it via `trash_fn`. Never falls back to permanent deletion on `Ok(false)`.
 pub(super) fn trash_unused_prefix_checked(
     path: &Path,
     current_prefixes: &[PrefixEntry],
@@ -147,19 +153,19 @@ pub(super) fn trash_unused_prefix_checked(
         return Ok(TrashPrefixOutcome::NowInUse);
     }
     fs_guard::ensure_deletable(path, app)?;
-    if trash_fn(path)? {
-        Ok(TrashPrefixOutcome::Trashed)
+    Ok(if trash_fn(path)? {
+        TrashPrefixOutcome::Trashed
     } else {
-        Ok(TrashPrefixOutcome::TrashUnavailable)
-    }
+        TrashPrefixOutcome::TrashUnavailable
+    })
 }
 
 fn release_detail(release: &Release) -> Option<SharedString> {
-    let size = if release.disksize > 0 {
-        format::size(release.disksize)
+    let size = format::size(if release.disksize > 0 {
+        release.disksize
     } else {
-        format::size(release.downsize)
-    };
+        release.downsize
+    });
     let path = release
         .install_dir
         .as_deref()
@@ -188,8 +194,7 @@ impl WineManagerView {
             .wine_version
             .bin
             .clone();
-        let is_default = release_is_default(&release, &default_bin);
-        let description = if is_default {
+        let description = if release_is_default(&release, &default_bin) {
             t("manage.wine.remove_confirm.default_description")
         } else {
             t("manage.wine.remove_confirm.description")
@@ -218,37 +223,48 @@ impl WineManagerView {
         );
     }
 
-    fn remove(&mut self, release: Release, window: &mut Window, cx: &mut Context<Self>) {
-        let b = backend(cx);
-        let version = release.version.clone();
-        let task = irori_ui::run(cx, async move {
-            manager::remove(&release).await?;
-            b.bus.emit(Event::WineVersionsChanged);
-            Ok(())
-        });
+    fn finish_build_op(
+        &mut self,
+        task: irori_ui::BackendTask<anyhow::Result<()>>,
+        ok_msg: SharedString,
+        err_msg: SharedString,
+        reload_on_err: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
+                let ok = result.is_ok();
                 match result {
-                    Ok(()) => notify_success(
-                        t_args("manage.wine.removed", &[("version", &version)]),
-                        window,
-                        cx,
-                    ),
-                    Err(e) => notify_error(
-                        t_args("manage.wine.remove_failed", &[("version", &version)]),
-                        &e,
-                        window,
-                        cx,
-                    ),
+                    Ok(()) => notify_success(ok_msg, window, cx),
+                    Err(e) => notify_error(err_msg, &e, window, cx),
                 }
-                this.reload_after_change(window, cx);
+                if ok || reload_on_err {
+                    this.reload_after_change(window, cx);
+                }
             });
         })
         .detach();
     }
 
-    /// Ask, then restore the build replaced by the last in-place update of `version`.
+    fn remove(&mut self, release: Release, window: &mut Window, cx: &mut Context<Self>) {
+        let (b, version) = (backend(cx), release.version.clone());
+        let task = irori_ui::run(cx, async move {
+            manager::remove(&release).await?;
+            b.bus.emit(Event::WineVersionsChanged);
+            Ok(())
+        });
+        self.finish_build_op(
+            task,
+            t_args("manage.wine.removed", &[("version", &version)]),
+            t_args("manage.wine.remove_failed", &[("version", &version)]),
+            true,
+            window,
+            cx,
+        );
+    }
+
     pub(super) fn confirm_rollback(
         &self,
         version: String,
@@ -259,8 +275,7 @@ impl WineManagerView {
         let detail = install_dir
             .as_deref()
             .filter(|d| !d.is_empty())
-            .map(shorten_home)
-            .map(SharedString::from);
+            .map(|d| SharedString::from(shorten_home(d)));
         let spec = WineConfirmSpec {
             id_prefix: "wine-rollback",
             icon: IconName::Undo2,
@@ -274,39 +289,25 @@ impl WineManagerView {
         open_wine_confirm_dialog(
             spec,
             move |window, cx| {
-                let (b, name) = (backend(cx), version.clone());
-                let task = irori_ui::run(cx, async move { b.roll_back_build(&name).await });
                 let name = version.clone();
-                let view = view.clone();
-                window
-                    .spawn(cx, async move |cx| {
-                        let result = task.await;
-                        let _ = cx.update(|window, cx| match result {
-                            Ok(()) => {
-                                notify_success(
-                                    t_args("manage.updates.went_back", &[("name", &name)]),
-                                    window,
-                                    cx,
-                                );
-                                let _ = view
-                                    .update(cx, |this, cx| this.reload_after_change(window, cx));
-                            }
-                            Err(e) => notify_error(
-                                t_args("manage.updates.go_back_failed", &[("name", &name)]),
-                                &e,
-                                window,
-                                cx,
-                            ),
-                        });
-                    })
-                    .detach();
+                let _ = view.update(cx, |this, cx| {
+                    let (b, target) = (backend(cx), name.clone());
+                    let task = irori_ui::run(cx, async move { b.roll_back_build(&target).await });
+                    this.finish_build_op(
+                        task,
+                        t_args("manage.updates.went_back", &[("name", &name)]),
+                        t_args("manage.updates.go_back_failed", &[("name", &name)]),
+                        false,
+                        window,
+                        cx,
+                    );
+                });
             },
             window,
             cx,
         );
     }
 
-    /// Ask, then safely move an unused prefix to the system Trash.
     pub(super) fn confirm_trash_prefix(
         &self,
         name: String,
@@ -314,7 +315,6 @@ impl WineManagerView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let display_path = shorten_home(&path.display().to_string());
         let spec = WineConfirmSpec {
             id_prefix: "wine-prefix-trash",
             icon: IconName::Trash,
@@ -323,7 +323,7 @@ impl WineManagerView {
                 &[("name", &name)],
             ),
             description: t("manage.wine.prefixes.trash_confirm.description"),
-            detail: Some(display_path.into()),
+            detail: Some(shorten_home(&path.display().to_string()).into()),
             confirm_label: t("manage.wine.prefixes.trash_confirm.ok"),
             danger: true,
         };
@@ -347,12 +347,10 @@ impl WineManagerView {
         cx: &mut Context<Self>,
     ) {
         let b = backend(cx);
-        let target = path.clone();
         let task = irori_ui::run(cx, async move {
-            let current = b.wine_prefixes().await;
-            let app = b.settings.app();
+            let (current, app) = (b.wine_prefixes().await, b.settings.app());
             irori_core::task::spawn_blocking(move || {
-                trash_unused_prefix_checked(&target, &current, &app, irori_services::trash::trash)
+                trash_unused_prefix_checked(&path, &current, &app, irori_services::trash::trash)
             })
             .await?
         });

@@ -1,18 +1,24 @@
-//! Mod Store install, download, and Steam Workshop subscription actions.
+//! Steam Workshop catalog actions and UI helpers for [`ModStoreSection`].
 
 use anyhow::Result;
-use gpui_kit::{Context, Window};
-use irori_core::GameId;
-use irori_services::{
-    Backend, ModProgress, ModStoreAction, ModStoreCard, ModStoreSearchPage, StoreInstallOutcome,
-    StoreModProviderKind, StoreModSort,
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex};
+use gpui_kit::{
+    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, Window, div,
 };
-use irori_ui::i18n::t_args;
-use irori_ui::{backend, run};
+use irori_core::{GameId, Runner};
+use irori_services::{
+    Backend, ModStoreAction, ModStoreCard, ModStoreSearchPage, StoreModProviderKind, StoreModSort,
+};
+use irori_ui::components::CapsuleBtnVariant;
+use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::surface;
+use irori_ui::theme::UiColors;
 
-use crate::common::notify_success;
+use crate::common::{cap_btn, notify_success, segmented_pill, segmented_track};
 
-use super::{CatalogLoad, ModStoreSection, WorkshopScope, fomod, nexus_window, ui};
+use super::{CatalogLoad, ModStoreSection, WorkshopScope, ui};
 
 pub(super) async fn fetch_workshop_subscribed_page(
     b: &Backend,
@@ -55,115 +61,21 @@ pub(super) async fn fetch_workshop_subscribed_page(
 }
 
 impl ModStoreSection {
-    pub(super) fn download_card(
-        &mut self,
-        card: ModStoreCard,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(id) = self.selected_game.clone() else {
-            return;
-        };
-        if self.is_selected_running(cx) || self.downloading_card_id.is_some() {
-            return;
+    pub(super) fn mark_workshop_card_subscribed(&mut self, card_id: &str, cx: &mut Context<Self>) {
+        if let CatalogLoad::Ready(page) = &mut self.catalog {
+            if let Some(entry) = page.cards.iter_mut().find(|c| c.id == card_id) {
+                entry.installed_mod_id = Some(card_id.to_string());
+                entry.has_update = false;
+            }
+            self.rebuild_filtered_cards();
         }
-        self.downloading_card_id = Some(card.id.clone());
+        if let Some(detail) = &mut self.detail_page
+            && detail.card.id == card_id
+        {
+            detail.card.installed_mod_id = Some(card_id.to_string());
+            detail.card.has_update = false;
+        }
         cx.notify();
-        let b = backend(cx).clone();
-        let progress = ModProgress::default();
-        let card_clone = card.clone();
-        let id_for_task = id.clone();
-        let task = run(cx, async move {
-            b.install_store_mod_card(&id_for_task, &card_clone, progress)
-                .await
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let res = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.downloading_card_id = None;
-                match res {
-                    Ok(StoreInstallOutcome::Installed { names }) => {
-                        let summary = if names.len() <= 1 {
-                            t_args(
-                                "manage.mod_store.installed_one",
-                                &[(
-                                    "name",
-                                    names.first().map(String::as_str).unwrap_or(&card.name),
-                                )],
-                            )
-                        } else {
-                            t_args(
-                                "manage.mod_store.installed_many",
-                                &[
-                                    ("name", card.name.as_str()),
-                                    ("count", &(names.len() - 1).to_string()),
-                                ],
-                            )
-                        };
-                        notify_success(summary, window, cx);
-                        if matches!(card.action, ModStoreAction::SteamWorkshopSubscribe { .. }) {
-                            if let CatalogLoad::Ready(page) = &mut this.catalog {
-                                if let Some(entry) = page.cards.iter_mut().find(|c| c.id == card.id)
-                                {
-                                    entry.installed_mod_id = Some(card.id.clone());
-                                    entry.has_update = false;
-                                }
-                                this.rebuild_filtered_cards();
-                            }
-                            if let Some(detail) = &mut this.detail_page
-                                && detail.card.id == card.id
-                            {
-                                detail.card.installed_mod_id = Some(card.id.clone());
-                                detail.card.has_update = false;
-                            }
-                            cx.notify();
-                        } else {
-                            this.load_installed(window, cx);
-                        }
-                    }
-                    Ok(StoreInstallOutcome::WaitingForNxm { url, mod_name }) => {
-                        let opened_in_app =
-                            if let ModStoreAction::NexusBrowser { domain, mod_id, .. } =
-                                &card.action
-                            {
-                                let job = nexus_window::PendingNexusJob {
-                                    game_id: id.clone(),
-                                    domain: domain.clone(),
-                                    mod_id: *mod_id,
-                                    mod_name: card.name.clone(),
-                                    version: card.version.clone(),
-                                    author: (!card.author.is_empty()).then(|| card.author.clone()),
-                                    summary: (!card.summary.is_empty())
-                                        .then(|| card.summary.clone()),
-                                };
-                                nexus_window::open_nexus_mod_window(
-                                    job,
-                                    url.clone(),
-                                    cx.entity().downgrade(),
-                                    window,
-                                    cx,
-                                )
-                            } else {
-                                false
-                            };
-                        if !opened_in_app && let Some(valid) = irori_ui::web_url(&url) {
-                            cx.open_url(&valid);
-                        }
-                        this.waiting_nxm = Some((mod_name, url));
-                        cx.notify();
-                    }
-                    Ok(StoreInstallOutcome::NeedsFomod(prompt)) => {
-                        fomod::open_fomod_dialog(prompt, cx.entity().downgrade(), window, cx);
-                        cx.notify();
-                    }
-                    Err(e) => {
-                        ui::push_error_toast(&e, window, cx);
-                        cx.notify();
-                    }
-                }
-            });
-        })
-        .detach();
     }
 
     pub(super) fn unsubscribe_workshop_card(
@@ -178,21 +90,17 @@ impl ModStoreSection {
         else {
             return;
         };
-        let Some(id) = self.selected_game.clone() else {
-            return;
-        };
-        if self.is_selected_running(cx) || self.downloading_card_id.is_some() {
+        if self.selected_game.is_none()
+            || self.is_selected_running(cx)
+            || self.downloading_card_id.is_some()
+        {
             return;
         }
         self.downloading_card_id = Some(card.id.clone());
         cx.notify();
-        let b = backend(cx).clone();
-        let task = run(cx, async move {
-            b.workshop_unsubscribe(&id, published_file_id).await
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let res = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+        self.spawn_game_op(
+            move |b, id| async move { b.workshop_unsubscribe(&id, published_file_id).await },
+            move |this, res, window, cx| {
                 this.downloading_card_id = None;
                 match res {
                     Ok(()) => {
@@ -228,8 +136,129 @@ impl ModStoreSection {
                     Err(e) => ui::push_error_toast(&e, window, cx),
                 }
                 cx.notify();
-            });
-        })
-        .detach();
+            },
+            window,
+            cx,
+        );
+    }
+
+    pub(super) fn render_workshop_subbar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let primary = UiColors::of(cx).primary;
+        let scope_tabs = segmented_track(cx)
+            .id("mod-store-workshop-scope")
+            .child(
+                segmented_pill(
+                    "mod-store-workshop-browse",
+                    self.workshop_scope == WorkshopScope::Browse,
+                    primary,
+                    cx,
+                )
+                .child(t("manage.mod_store.workshop.browse"))
+                .on_click(cx.listener(|this, _, w, cx| {
+                    if this.workshop_scope != WorkshopScope::Browse {
+                        this.workshop_scope = WorkshopScope::Browse;
+                        this.selected_category = None;
+                        this.load_catalog(1, false, w, cx);
+                    }
+                })),
+            )
+            .child(
+                segmented_pill(
+                    "mod-store-workshop-subscribed",
+                    self.workshop_scope == WorkshopScope::Subscribed,
+                    primary,
+                    cx,
+                )
+                .child(t("manage.mod_store.workshop.subscribed"))
+                .on_click(cx.listener(|this, _, w, cx| {
+                    if this.workshop_scope != WorkshopScope::Subscribed {
+                        this.workshop_scope = WorkshopScope::Subscribed;
+                        this.selected_category = None;
+                        this.load_catalog(1, false, w, cx);
+                    }
+                })),
+            );
+        h_flex()
+            .w_full()
+            .flex_shrink_0()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(scope_tabs)
+            .child(cap_btn(
+                "mod-store-workshop-refresh",
+                CapsuleBtnVariant::Outline,
+                Some(IconName::RefreshCw),
+                t("manage.mod_store.workshop.refresh"),
+                cx.listener(|this, _, w, cx| this.load_catalog(1, false, w, cx)),
+            ))
+            .into_any_element()
+    }
+
+    pub(super) fn render_aurelia_unavailable(&self, cx: &mut Context<Self>) -> AnyElement {
+        let c = UiColors::of(cx);
+        surface(cx)
+            .id("mod-store-workshop-enable-aurelia")
+            .w_full()
+            .items_start()
+            .gap_3()
+            .p_6()
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .child(Icon::new(IconName::Puzzle).small().text_color(c.primary))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_semibold()
+                            .text_color(c.fg)
+                            .child(t("manage.mod_store.workshop.aurelia_title")),
+                    ),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(c.muted)
+                    .child(t("manage.mod_store.workshop.aurelia_desc")),
+            )
+            .child(cap_btn(
+                "mod-store-workshop-enable-aurelia-btn",
+                CapsuleBtnVariant::Primary,
+                Some(IconName::Settings),
+                t("manage.mod_store.workshop.enable_aurelia"),
+                |_, _, cx| crate::request_store_runner(Runner::Steam, cx),
+            ))
+            .into_any_element()
+    }
+
+    pub(super) fn render_workshop_error_actions(
+        &self,
+        auth_required: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let retry = cap_btn(
+            "mod-store-workshop-retry",
+            CapsuleBtnVariant::Outline,
+            Some(IconName::RefreshCw),
+            t("manage.mod_store.workshop.retry"),
+            cx.listener(|this, _, w, cx| this.load_catalog(1, false, w, cx)),
+        );
+        if auth_required {
+            h_flex()
+                .items_center()
+                .gap_2()
+                .child(cap_btn(
+                    "mod-store-workshop-aurelia-login",
+                    CapsuleBtnVariant::Primary,
+                    Some(IconName::LogIn),
+                    t("manage.steam.aurelia.login_button"),
+                    |_, w, cx| crate::open_aurelia_login_dialog(w, cx),
+                ))
+                .child(retry)
+                .into_any_element()
+        } else {
+            retry.into_any_element()
+        }
     }
 }

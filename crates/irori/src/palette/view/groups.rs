@@ -7,11 +7,23 @@ use irori_core::{GameId, GameInfo, StatusKind};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
-use super::super::PaletteTarget;
+use super::super::commands::arg_cmd;
 use super::super::entry::Entry;
 use super::super::score::{EntryKind, GroupKind, ScopeFilter, ShownGroup};
+use super::super::{PaletteTarget, kw};
 use super::{Host, Level, Row};
 use crate::strings::english;
+
+fn push_group(groups: &mut Vec<ShownGroup>, kind: GroupKind, rows: Vec<Row>) {
+    if !rows.is_empty() {
+        groups.push(ShownGroup {
+            #[cfg(test)]
+            kind,
+            heading: t(kind.heading_key()),
+            rows,
+        });
+    }
+}
 
 /// The running and starting games, which the palette's first rows are about.
 pub(super) fn live_games(cx: &App) -> Vec<(GameId, StatusKind)> {
@@ -36,22 +48,22 @@ pub(super) fn lead_rows(live: &[(GameId, StatusKind)], cx: &App) -> Vec<Row> {
             .map(|g| g.title.clone())
             .unwrap_or_else(|| id.app_name.to_string())
     };
-    let mut rows = Vec::new();
-    for (id, _) in live.iter().filter(|(_, k)| *k == StatusKind::Playing) {
-        rows.push(Row::command(
-            Entry::new()
-                .label(t_args(
-                    "shell.palette.back_to_game",
-                    &[("title", &title(id))],
-                ))
-                .keywords([
-                    t("shell.palette.back_to_game_keywords"),
-                    english("shell.palette.back_to_game_keywords").into(),
-                ])
-                .icon(IconName::AppWindow)
+    let live_row = |id: &GameId, label_key, kw_key, icon, target| {
+        Row::command(
+            arg_cmd(label_key, ("title", &title(id)), kw_key, icon)
                 .kind(EntryKind::Live)
                 .show_when_empty(true)
                 .finish(),
+            target,
+        )
+    };
+    let mut rows = Vec::new();
+    for (id, _) in live.iter().filter(|(_, k)| *k == StatusKind::Playing) {
+        rows.push(live_row(
+            id,
+            "shell.palette.back_to_game",
+            "shell.palette.back_to_game_keywords",
+            IconName::AppWindow,
             PaletteTarget::BackToGame(id.clone()),
         ));
     }
@@ -59,25 +71,27 @@ pub(super) fn lead_rows(live: &[(GameId, StatusKind)], cx: &App) -> Vec<Row> {
     for (id, _) in live.iter().filter(|(_, k)| *k == StatusKind::Launching) {
         rows.insert(
             0,
-            Row::command(
-                Entry::new()
-                    .label(t_args(
-                        "shell.palette.cancel_launch",
-                        &[("title", &title(id))],
-                    ))
-                    .keywords([
-                        t("shell.palette.cancel_launch_keywords"),
-                        english("shell.palette.cancel_launch_keywords").into(),
-                    ])
-                    .icon(IconName::X)
-                    .kind(EntryKind::Live)
-                    .show_when_empty(true)
-                    .finish(),
+            live_row(
+                id,
+                "shell.palette.cancel_launch",
+                "shell.palette.cancel_launch_keywords",
+                IconName::X,
                 PaletteTarget::CancelLaunch(id.clone()),
             ),
         );
     }
     rows
+}
+
+fn plain_row(key: &'static str, icon: IconName, target: PaletteTarget) -> Row {
+    Row::command(
+        Entry::new()
+            .label(t(key))
+            .english_label(english(key))
+            .icon(icon)
+            .finish(),
+        target,
+    )
 }
 
 /// The rows of the random pick levels: the pools, or what to do with the
@@ -91,10 +105,7 @@ pub(super) fn random_rows(level: &Level, cx: &mut App) -> Vec<Row> {
                     Row::command(
                         Entry::new()
                             .label(label)
-                            .keywords([
-                                t("shell.palette.random_keywords"),
-                                english("shell.palette.random_keywords").into(),
-                            ])
+                            .keywords(kw("shell.palette.random_keywords"))
                             .icon(IconName::Dices)
                             .finish(),
                         PaletteTarget::RandomFrom(pool),
@@ -112,48 +123,47 @@ pub(super) fn random_rows(level: &Level, cx: &mut App) -> Vec<Row> {
             let title = game.title.as_str();
             let viewer_mode = irori_ui::models::viewer_mode(cx);
             let mut rows = Vec::new();
-            match kind {
-                Some(StatusKind::Playing) => rows.push(Row::command(
+            let titled = |key, icon, target| {
+                Row::command(
                     Entry::new()
-                        .label(t_args("shell.palette.back_to_game", &[("title", title)]))
-                        .icon(IconName::AppWindow)
+                        .label(t_args(key, &[("title", title)]))
+                        .icon(icon)
                         .finish(),
+                    target,
+                )
+            };
+            match kind {
+                Some(StatusKind::Playing) => rows.push(titled(
+                    "shell.palette.back_to_game",
+                    IconName::AppWindow,
                     PaletteTarget::BackToGame(id.clone()),
                 )),
                 Some(kind) if kind.is_busy() => {}
-                _ if game.is_installed && !viewer_mode => rows.push(Row::command(
-                    Entry::new()
-                        .label(t_args("shell.palette.play", &[("title", title)]))
-                        .icon(IconName::Play)
-                        .finish(),
+                _ if game.is_installed && !viewer_mode => rows.push(titled(
+                    "shell.palette.play",
+                    IconName::Play,
                     PaletteTarget::Play(id.clone()),
                 )),
                 _ => {}
             }
-            rows.push(Row::command(
-                Entry::new()
-                    .label(t_args("shell.palette.show_game", &[("title", title)]))
-                    .icon(IconName::Gamepad2)
-                    .finish(),
-                PaletteTarget::Open(id.clone()),
-            ));
-            rows.push(Row::command(
-                Entry::new()
-                    .label(t("shell.palette.pick_another"))
-                    .english_label(english("shell.palette.pick_another"))
-                    .icon(IconName::Dices)
-                    .finish(),
-                PaletteTarget::RandomFrom(pool.clone()),
-            ));
-            rows.push(Row::command(
-                Entry::new()
-                    .label(t("shell.palette.pick_other_games"))
-                    .english_label(english("shell.palette.pick_other_games"))
-                    .icon(IconName::ListFilter)
-                    .finish(),
-                PaletteTarget::Random,
-            ));
-            rows.push(back_row());
+            rows.extend([
+                titled(
+                    "shell.palette.show_game",
+                    IconName::Gamepad2,
+                    PaletteTarget::Open(id.clone()),
+                ),
+                plain_row(
+                    "shell.palette.pick_another",
+                    IconName::Dices,
+                    PaletteTarget::RandomFrom(pool.clone()),
+                ),
+                plain_row(
+                    "shell.palette.pick_other_games",
+                    IconName::ListFilter,
+                    PaletteTarget::Random,
+                ),
+                back_row(),
+            ]);
             rows.into_iter()
                 .map(|row| Row {
                     about: Some(game.clone()),
@@ -167,12 +177,9 @@ pub(super) fn random_rows(level: &Level, cx: &mut App) -> Vec<Row> {
 
 /// The row back to the palette's first level.
 fn back_row() -> Row {
-    Row::command(
-        Entry::new()
-            .label(t("shell.palette.back"))
-            .english_label(english("shell.palette.back"))
-            .icon(IconName::ArrowLeft)
-            .finish(),
+    plain_row(
+        "shell.palette.back",
+        IconName::ArrowLeft,
         PaletteTarget::Back,
     )
 }
@@ -214,8 +221,7 @@ pub(super) fn game_facts(game: &GameInfo, cx: &mut App) -> super::super::game::G
     let actions = irori_ui::user_actions::list(&id, cx);
     let syncable = irori_game::offers_sync(game, cx);
     let kind = models(cx).statuses.read(cx).kind(&id);
-    let viewer_mode = irori_ui::models::viewer_mode(cx);
-    let copies = if viewer_mode {
+    let copies = if irori_ui::models::viewer_mode(cx) {
         Vec::new()
     } else {
         irori_ui::copies::labelled(&id, cx)
@@ -256,36 +262,29 @@ pub(super) fn scoped_empty_groups(
 ) -> Vec<ShownGroup> {
     let mut groups = Vec::new();
     let allowed = |r: &Row| host == Host::Dialog || r.entry.quick_launch;
+    let take_matching = |pred: &dyn Fn(&Row) -> bool, limit: usize| -> Vec<Row> {
+        commands
+            .iter()
+            .filter(|r| allowed(r) && pred(r))
+            .take(limit)
+            .cloned()
+            .collect()
+    };
     match scope {
         ScopeFilter::Settings => {
-            let pages: Vec<Row> = commands
-                .iter()
-                .filter(|r| allowed(r) && is_settings_entry(r) && r.entry.kind == EntryKind::Page)
-                .take(16)
-                .cloned()
-                .collect();
-            if !pages.is_empty() {
-                groups.push(ShownGroup {
-                    #[cfg(test)]
-                    kind: GroupKind::Pages,
-                    heading: t(GroupKind::Pages.heading_key()),
-                    rows: pages,
-                });
-            }
-            let settings: Vec<Row> = commands
-                .iter()
-                .filter(|r| allowed(r) && r.entry.kind == EntryKind::Setting)
-                .take(20)
-                .cloned()
-                .collect();
-            if !settings.is_empty() {
-                groups.push(ShownGroup {
-                    #[cfg(test)]
-                    kind: GroupKind::Settings,
-                    heading: t(GroupKind::Settings.heading_key()),
-                    rows: settings,
-                });
-            }
+            push_group(
+                &mut groups,
+                GroupKind::Pages,
+                take_matching(
+                    &|r| is_settings_entry(r) && r.entry.kind == EntryKind::Page,
+                    16,
+                ),
+            );
+            push_group(
+                &mut groups,
+                GroupKind::Settings,
+                take_matching(&|r| r.entry.kind == EntryKind::Setting, 20),
+            );
         }
         ScopeFilter::Commands => {
             let is_quick = |r: &Row| {
@@ -299,79 +298,43 @@ pub(super) fn scoped_empty_groups(
                             | PaletteTarget::ToggleFullscreen
                     )
             };
-            let quick: Vec<Row> = commands
-                .iter()
-                .filter(|r| {
-                    allowed(r)
-                        && matches!(r.entry.kind, EntryKind::CurrentGame | EntryKind::Command)
-                        && is_quick(r)
-                })
-                .take(12)
-                .cloned()
-                .collect();
-            if !quick.is_empty() {
-                groups.push(ShownGroup {
-                    #[cfg(test)]
-                    kind: GroupKind::QuickActions,
-                    heading: t(GroupKind::QuickActions.heading_key()),
-                    rows: quick,
-                });
-            }
-            let mut rest: Vec<Row> = commands
-                .iter()
-                .filter(|r| {
-                    allowed(r)
-                        && r.entry.kind == EntryKind::Command
+            push_group(
+                &mut groups,
+                GroupKind::QuickActions,
+                take_matching(
+                    &|r| {
+                        matches!(r.entry.kind, EntryKind::CurrentGame | EntryKind::Command)
+                            && is_quick(r)
+                    },
+                    12,
+                ),
+            );
+            let mut rest = take_matching(
+                &|r| {
+                    r.entry.kind == EntryKind::Command
                         && !is_quick(r)
                         && !matches!(r.target, PaletteTarget::Feedback(_))
-                })
-                .cloned()
-                .collect();
-            rest.extend(
-                commands
-                    .iter()
-                    .filter(|r| allowed(r) && matches!(r.target, PaletteTarget::Feedback(_)))
-                    .cloned(),
+                },
+                usize::MAX,
             );
+            rest.extend(take_matching(
+                &|r| matches!(r.target, PaletteTarget::Feedback(_)),
+                usize::MAX,
+            ));
             rest.truncate(24);
-            if !rest.is_empty() {
-                groups.push(ShownGroup {
-                    #[cfg(test)]
-                    kind: GroupKind::Commands,
-                    heading: t(GroupKind::Commands.heading_key()),
-                    rows: rest,
-                });
-            }
+            push_group(&mut groups, GroupKind::Commands, rest);
         }
         ScopeFilter::Categories => {
-            let collections: Vec<Row> = commands
-                .iter()
-                .filter(|r| allowed(r) && is_category_or_view(r) && !is_saved_view_row(r))
-                .take(20)
-                .cloned()
-                .collect();
-            if !collections.is_empty() {
-                groups.push(ShownGroup {
-                    #[cfg(test)]
-                    kind: GroupKind::Collections,
-                    heading: t(GroupKind::Collections.heading_key()),
-                    rows: collections,
-                });
-            }
-            let views: Vec<Row> = commands
-                .iter()
-                .filter(|r| allowed(r) && is_saved_view_row(r))
-                .take(15)
-                .cloned()
-                .collect();
-            if !views.is_empty() {
-                groups.push(ShownGroup {
-                    #[cfg(test)]
-                    kind: GroupKind::SavedViews,
-                    heading: t(GroupKind::SavedViews.heading_key()),
-                    rows: views,
-                });
-            }
+            push_group(
+                &mut groups,
+                GroupKind::Collections,
+                take_matching(&|r| is_category_or_view(r) && !is_saved_view_row(r), 20),
+            );
+            push_group(
+                &mut groups,
+                GroupKind::SavedViews,
+                take_matching(&is_saved_view_row, 15),
+            );
         }
         ScopeFilter::All | ScopeFilter::PlayIntent => {}
     }

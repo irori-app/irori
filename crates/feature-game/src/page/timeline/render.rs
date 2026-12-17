@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use chrono::{Datelike as _, Local, NaiveDate};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex, v_virtual_list,
@@ -21,6 +20,7 @@ use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::style::KeyboardFocusable as _;
+use irori_ui::theme::UiColors;
 
 use super::{
     DAY_ROW_REM, Dot, REST_ROW_REM, SESSION_ROW_REM, START_ROW_REM, Span, TimelineMode,
@@ -28,6 +28,7 @@ use super::{
 };
 use crate::load::calendar_date;
 use crate::page::GamePage;
+use crate::page::ui::{between_row, chip_btn, ghost_icon_btn, sm, trunc_sm, trunc_xs};
 
 /// Width of the date column, in rem. Its lines are short ("Nov 1",
 /// "2 sessions", "11:51 PM") and are cut short rather than move the rail.
@@ -42,6 +43,14 @@ const DOT_CENTRE_REM: f32 = 0.95;
 const MAX_LIST_REM: f32 = 30.0;
 /// How far a row rises as it appears, in pixels.
 const RISE_PX: f32 = 6.0;
+
+fn crashes_tag(count: i64) -> Tag {
+    Tag::danger().xsmall().child(plural(
+        count,
+        "game.timeline.crashes_one",
+        "game.timeline.crashes_other",
+    ))
+}
 
 /// "Played 1 h 49 min" with the duration in bold.
 fn played_line(seconds: u64) -> AnyElement {
@@ -116,17 +125,14 @@ impl GamePage {
             .contains_key(&self.id.key());
         let left_off_btn = (!has_left_off).then(|| {
             let (id, title) = (self.id.clone(), game.title.clone());
-            let tip = t("game.left_off.write");
-            Button::new("timeline-left-off")
-                .ghost()
-                .xsmall()
-                .rounded_full()
-                .icon(IconName::Bookmark)
-                .accessibility_label(tip.clone())
-                .tooltip(tip)
-                .on_click(move |_, w, cx| {
-                    irori_ui::journal::open_left_off_editor(id.clone(), &title, w, cx);
-                })
+            ghost_icon_btn(
+                "timeline-left-off",
+                IconName::Bookmark,
+                t("game.left_off.write"),
+            )
+            .on_click(move |_, w, cx| {
+                irori_ui::journal::open_left_off_editor(id.clone(), &title, w, cx);
+            })
         });
         let header = h_flex()
             .w_full()
@@ -139,16 +145,7 @@ impl GamePage {
                     .min_w_0()
                     .truncate(),
             )
-            .when_some(summary, |row, s| {
-                row.child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .text_color(ink.muted)
-                        .child(s),
-                )
-            })
+            .when_some(summary, |row, s| row.child(trunc_xs(s, ink.muted)))
             .children(left_off_btn)
             // Every game has a journal, played or not.
             .when(!self.timeline.data.is_loading(), |row| {
@@ -174,29 +171,26 @@ impl GamePage {
             if self.timeline.data.is_loading() {
                 div().into_any_element()
             } else {
-                let mut msg = div().flex_1().min_w_0().text_sm();
-                msg = msg
-                    .text_color(ink.panel_muted)
-                    .child(t("game.timeline.empty"));
-                let mut btn = Button::new("timeline-empty-journal")
-                    .outline()
-                    .xsmall()
-                    .rounded_full();
-                btn = btn
-                    .icon(IconName::Plus)
-                    .label(t("game.timeline.write_journal_note"));
-                let on_click = cx.listener(|this, _, w, cx| {
+                let btn = chip_btn(
+                    "timeline-empty-journal",
+                    Some(IconName::Plus),
+                    t("game.timeline.write_journal_note"),
+                )
+                .on_click(cx.listener(|this, _, w, cx| {
                     this.timeline.mode = TimelineMode::Journal;
                     this.open_note(Local::now().date_naive(), None, w, cx);
                     cx.notify();
-                });
-                let mut row = h_flex().w_full().items_center().justify_between();
-                row = row
+                }));
+                between_row()
                     .gap_3()
                     .flex_wrap()
-                    .child(msg)
-                    .child(btn.on_click(on_click));
-                row.into_any_element()
+                    .child(
+                        sm(t("game.timeline.empty"), ink.panel_muted)
+                            .flex_1()
+                            .min_w_0(),
+                    )
+                    .child(btn)
+                    .into_any_element()
             }
         } else {
             let user = Arc::clone(&models(cx).library.read(cx).user);
@@ -233,16 +227,9 @@ impl GamePage {
                 .child(list)
                 .into_any_element()
         };
-        let theme = cx.theme();
-        let hairline = irori_ui::surface::hairline_color(cx);
-        v_flex()
-            .w_full()
+        crate::page::panel(ink.panel, cx)
             .gap_3()
             .p_4()
-            .rounded(theme.radius_lg)
-            .bg(ink.panel)
-            .border_1()
-            .border_color(hairline)
             .child(header)
             .children(journal_tools)
             .child(body)
@@ -304,7 +291,7 @@ impl GamePage {
         dot: Option<Dot>,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
+        let c = UiColors::of(cx);
         let centre = RAIL_REM / 2.;
         div()
             .relative()
@@ -317,13 +304,9 @@ impl GamePage {
                     .left(rems(centre))
                     .ml(px(-1.))
                     .w(px(2.))
-                    .top(if first {
-                        rems(DOT_CENTRE_REM)
-                    } else {
-                        rems(0.)
-                    })
+                    .top(rems(if first { DOT_CENTRE_REM } else { 0. }))
                     .when_else(last, |d| d.h(rems(DOT_CENTRE_REM)), |d| d.bottom_0())
-                    .bg(theme.border),
+                    .bg(c.border),
             )
             .when_some(dot, |rail, dot| {
                 let base = div()
@@ -333,12 +316,9 @@ impl GamePage {
                     .size(rems(DOT_REM))
                     .rounded_full();
                 rail.child(match dot {
-                    Dot::Latest => base.bg(theme.primary),
-                    Dot::Day => base.bg(theme.muted_foreground),
-                    Dot::Start => base
-                        .border_2()
-                        .border_color(theme.muted_foreground)
-                        .bg(self.ink.panel),
+                    Dot::Latest => base.bg(c.primary),
+                    Dot::Day => base.bg(c.muted),
+                    Dot::Start => base.border_2().border_color(c.muted).bg(self.ink.panel),
                 })
             })
             .into_any_element()
@@ -355,26 +335,31 @@ impl GamePage {
             .flex_shrink_0()
             .items_end()
             .pt(rems(0.5))
-            .child(
-                div()
-                    .max_w_full()
-                    .truncate()
-                    .text_sm()
-                    .font_semibold()
-                    .text_color(self.ink.text)
-                    .child(day),
-            )
+            .child(trunc_sm(day, self.ink.text).max_w_full().font_semibold())
             .when_some(under, |c, u| {
-                c.child(
-                    div()
-                        .max_w_full()
-                        .truncate()
-                        .text_xs()
-                        .text_color(self.ink.panel_muted)
-                        .child(u),
-                )
+                c.child(trunc_xs(u, self.ink.panel_muted).max_w_full())
             })
             .into_any_element()
+    }
+
+    fn timeline_row_shell(
+        &self,
+        id: (&'static str, usize),
+        height: f32,
+        ix: usize,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Stateful<gpui_kit::Div> {
+        let active = self.timeline.active == Some(ix);
+        let highlight = cx.theme().muted.opacity(0.5);
+        h_flex()
+            .id(id)
+            .h(rems(height))
+            .w_full()
+            .rounded_md()
+            .when(active, |r| r.bg(highlight))
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                this.hover_timeline_row(ix, *hovered, cx)
+            }))
     }
 
     fn render_timeline_row(
@@ -394,18 +379,10 @@ impl GamePage {
                 .gap_2()
                 .child(div().w(rems(DATE_COLUMN_REM)).flex_shrink_0())
                 .child(self.rail(false, last, None, cx))
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .text_color(ink.panel_muted)
-                        .child(plural(
-                            *days,
-                            "game.timeline.rest_one",
-                            "game.timeline.rest_other",
-                        )),
-                )
+                .child(trunc_xs(
+                    plural(*days, "game.timeline.rest_one", "game.timeline.rest_other"),
+                    ink.panel_muted,
+                ))
                 .into_any_element(),
             TimelineRow::Start(day) => h_flex()
                 .h(rems(START_ROW_REM))
@@ -414,15 +391,7 @@ impl GamePage {
                 .gap_2()
                 .child(self.date_column(day_label(*day, today), None))
                 .child(self.rail(first, true, Some(Dot::Start), cx))
-                .child(
-                    div()
-                        .pt(rems(0.5))
-                        .min_w_0()
-                        .truncate()
-                        .text_sm()
-                        .text_color(ink.panel_muted)
-                        .child(t("game.timeline.first_played")),
-                )
+                .child(trunc_sm(t("game.timeline.first_played"), ink.panel_muted).pt(rems(0.5)))
                 .into_any_element(),
             TimelineRow::Day(d) => {
                 let active = self.timeline.active == Some(ix);
@@ -461,18 +430,9 @@ impl GamePage {
                         "game.timeline.unlocks_other",
                     )
                 });
-                let highlight = cx.theme().muted.opacity(0.5);
-                h_flex()
-                    .id(("timeline-day", ix))
-                    .h(rems(DAY_ROW_REM))
-                    .w_full()
+                self.timeline_row_shell(("timeline-day", ix), DAY_ROW_REM, ix, cx)
                     .items_start()
                     .gap_2()
-                    .rounded_md()
-                    .when(active, |r| r.bg(highlight))
-                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                        this.hover_timeline_row(ix, *hovered, cx)
-                    }))
                     .child(self.date_column(day_label(d.day, today), under))
                     .child(self.rail(
                         first,
@@ -496,13 +456,10 @@ impl GamePage {
                                     .text_color(ink.text)
                                     .when(played, |r| r.child(played_line(d.seconds)))
                                     .when(!played, |r| {
-                                        r.child(
-                                            div()
-                                                .min_w_0()
-                                                .truncate()
-                                                .text_color(ink.panel_muted)
-                                                .child(t("game.timeline.unlocked_only")),
-                                        )
+                                        r.child(trunc_sm(
+                                            t("game.timeline.unlocked_only"),
+                                            ink.panel_muted,
+                                        ))
                                     })
                                     .when_some(unlocked, |r, text| {
                                         r.child(Tag::success().xsmall().child(text))
@@ -515,22 +472,11 @@ impl GamePage {
                                         )
                                     })
                                     .when(d.crashes > 0, |r| {
-                                        r.child(Tag::danger().xsmall().child(plural(
-                                            d.crashes.into(),
-                                            "game.timeline.crashes_one",
-                                            "game.timeline.crashes_other",
-                                        )))
+                                        r.child(crashes_tag(d.crashes.into()))
                                     }),
                             )
                             .when_some(times, |c, times| {
-                                c.child(
-                                    div()
-                                        .w_full()
-                                        .truncate()
-                                        .text_xs()
-                                        .text_color(ink.panel_muted)
-                                        .child(times),
-                                )
+                                c.child(trunc_xs(times, ink.panel_muted).w_full())
                             }),
                     )
                     .into_any_element()
@@ -546,39 +492,22 @@ impl GamePage {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let ink = self.ink;
-        let active = self.timeline.active == Some(ix);
-        let highlight = cx.theme().muted.opacity(0.5);
-        h_flex()
-            .id(("timeline-session", ix))
-            .h(rems(SESSION_ROW_REM))
-            .w_full()
+        self.timeline_row_shell(("timeline-session", ix), SESSION_ROW_REM, ix, cx)
             .px_2()
             .gap_3()
-            .rounded_md()
             .text_sm()
-            .when(active, |r| r.bg(highlight))
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                this.hover_timeline_row(ix, *hovered, cx)
-            }))
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(ink.text)
-                    .child(format!(
+                trunc_sm(
+                    format!(
                         "{} · {}",
                         day_label(span.start.date(), today),
                         clock(span.start.time())
-                    )),
+                    ),
+                    ink.text,
+                )
+                .flex_1(),
             )
-            .when(span.crashed, |r| {
-                r.child(Tag::danger().xsmall().child(plural(
-                    1,
-                    "game.timeline.crashes_one",
-                    "game.timeline.crashes_other",
-                )))
-            })
+            .when(span.crashed, |r| r.child(crashes_tag(1)))
             .child(
                 div()
                     .flex_shrink_0()

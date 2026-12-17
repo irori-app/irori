@@ -19,6 +19,7 @@ use irori_ui::components::{
 };
 use irori_ui::i18n::t;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::theme::UiColors;
 
 /// Full-capsule corner radius used across settings chips, segmented options, and action buttons.
 pub(crate) use irori_ui::components::CAPSULE_RADIUS;
@@ -214,14 +215,11 @@ pub(crate) fn sidebar_section_label(title: impl Into<SharedString>, first: bool,
 
 /// The surface holding one group's rows; rows after the first get a divider.
 pub(crate) fn group_panel(cx: &App) -> Div {
-    let theme = cx.theme();
-    v_flex()
+    irori_ui::surface::surface_box(cx)
+        .flex()
+        .flex_col()
         .w_full()
-        .rounded(theme.radius_lg)
         .overflow_hidden()
-        .bg(theme.secondary)
-        .border_1()
-        .border_color(irori_ui::surface::hairline_color(cx))
 }
 
 /// Shared styled confirmation dialog with semantic circular icon halo and
@@ -439,16 +437,10 @@ fn render_capsule_choice_gated(
     disabled: bool,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let (primary, bg, fg, muted, hover_bg) = (
-        theme.primary,
-        theme.background,
-        theme.foreground,
-        theme.muted_foreground,
-        theme.secondary_hover,
-    );
+    let c = UiColors::of(cx);
     let border = irori_ui::surface::hairline_strong(cx);
-    let active_fg = legible(primary, &[bg, theme.secondary], TEXT_CONTRAST, cx);
+    let hover_bg = cx.theme().secondary_hover;
+    let active_fg = legible(c.primary, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
 
     h_flex()
         .max_w_full()
@@ -456,7 +448,7 @@ fn render_capsule_choice_gated(
         .p_1()
         .rounded(rems(1.1))
         .gap_1()
-        .bg(bg)
+        .bg(c.bg)
         .border_1()
         .border_color(border)
         .flex_wrap()
@@ -482,16 +474,16 @@ fn render_capsule_choice_gated(
                     d.cursor_pointer().keyboard_focusable(cx)
                 })
                 .when(opt.selected && !opt_disabled, |d| {
-                    d.bg(primary.opacity(0.18))
-                        .border_color(primary)
+                    d.bg(c.primary.opacity(0.18))
+                        .border_color(c.primary)
                         .text_color(active_fg)
                         .font_semibold()
                 })
                 .when(!opt.selected || opt_disabled, |d| {
                     d.border_color(transparent_black())
-                        .text_color(muted)
+                        .text_color(c.muted)
                         .when(!item_disabled, |d| {
-                            d.hover(move |s| s.bg(hover_bg).text_color(fg))
+                            d.hover(move |s| s.bg(hover_bg).text_color(c.fg))
                         })
                 })
                 .child(opt.label)

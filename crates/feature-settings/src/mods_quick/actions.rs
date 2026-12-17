@@ -1,24 +1,65 @@
 //! Async mutations, dialogs, archive install, and Undo toast handlers for
 //! [`ModsQuickPanel`].
 
+use std::fmt::Display;
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, ClipboardItem, Context, ExternalPaths, PathPromptOptions, Window};
 use irori_services::{InstallOutcome, ModDeployMethod, RemovedModUndo};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::toast::Toast;
-use irori_ui::{backend, run};
+use irori_ui::{BackendTask, backend, run};
 
-use crate::widgets::CAPSULE_RADIUS;
+use crate::widgets::{CAPSULE_RADIUS, ConfirmDialogSpec, open_confirm_dialog};
 
 use super::{Load, ModsQuickPanel, fomod};
 
 impl ModsQuickPanel {
+    fn run_mut<T: 'static, E: Display + 'static>(
+        &mut self,
+        task: BackendTask<Result<T, E>>,
+        on_ok: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.mutating = true;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |this, w, cx| {
+                this.mutating = false;
+                match res {
+                    Ok(v) => on_ok(this, v, w, cx),
+                    Err(e) => w.push_notification(Notification::error(format!("{e:#}")), cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn run_optimistic<E: Display + 'static>(
+        &mut self,
+        task: BackendTask<Result<(), E>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            if let Err(e) = task.await {
+                let _ = this.update_in(cx, |this, w, cx| {
+                    w.push_notification(Notification::error(format!("{e:#}")), cx);
+                    this.reload(w, cx);
+                });
+            }
+        })
+        .detach();
+    }
+
     pub(super) fn switch_profile(
         &mut self,
         profile_id: String,
@@ -28,26 +69,12 @@ impl ModsQuickPanel {
         if self.mutating || backend(cx).is_running(&self.id) {
             return;
         }
-        self.mutating = true;
-        cx.notify();
-        let b = backend(cx).clone();
-        let gid = self.id.clone();
+        let (b, gid) = (backend(cx).clone(), self.id.clone());
         let task = run(
             cx,
             async move { b.switch_mod_profile(&gid, profile_id).await },
         );
-        cx.spawn_in(window, async move |this, cx| {
-            let res = task.await;
-            let _ = this.update_in(cx, |this, w, cx| {
-                this.mutating = false;
-                match res {
-                    Ok(()) => this.reload(w, cx),
-                    Err(e) => w.push_notification(Notification::error(format!("{e:#}")), cx),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        self.run_mut(task, |this, (), w, cx| this.reload(w, cx), window, cx);
     }
 
     pub(super) fn create_profile_from_input(
@@ -65,36 +92,27 @@ impl ModsQuickPanel {
         if name.is_empty() {
             return;
         }
-        self.mutating = true;
-        cx.notify();
-        let b = backend(cx).clone();
-        let gid = self.id.clone();
+        let (b, gid) = (backend(cx).clone(), self.id.clone());
         let task = run(cx, async move { b.create_mod_profile(&gid, name).await });
-        cx.spawn_in(window, async move |this, cx| {
-            let res = task.await;
-            let _ = this.update_in(cx, |this, w, cx| {
-                this.mutating = false;
-                match res {
-                    Ok(p) => {
-                        this.show_new_profile = false;
-                        if let Some(inp) = &this.new_profile_input {
-                            inp.update(cx, |s, cx| s.set_value("", w, cx));
-                        }
-                        w.push_notification(
-                            Notification::success(t_args(
-                                "settings.mods_quick.profile_created",
-                                &[("name", p.name.as_str())],
-                            )),
-                            cx,
-                        );
-                        this.reload(w, cx);
-                    }
-                    Err(e) => w.push_notification(Notification::error(format!("{e:#}")), cx),
+        self.run_mut(
+            task,
+            |this, p, w, cx| {
+                this.show_new_profile = false;
+                if let Some(inp) = &this.new_profile_input {
+                    inp.update(cx, |s, cx| s.set_value("", w, cx));
                 }
-                cx.notify();
-            });
-        })
-        .detach();
+                w.push_notification(
+                    Notification::success(t_args(
+                        "settings.mods_quick.profile_created",
+                        &[("name", p.name.as_str())],
+                    )),
+                    cx,
+                );
+                this.reload(w, cx);
+            },
+            window,
+            cx,
+        );
     }
 
     pub(super) fn confirm_delete_profile(
@@ -106,32 +124,27 @@ impl ModsQuickPanel {
     ) {
         let weak = cx.entity().downgrade();
         window.defer(cx, move |window, cx| {
-            window.open_alert_dialog(cx, move |alert, _, _| {
-                let weak = weak.clone();
-                let pid = profile_id.clone();
-                let pname = profile_name.clone();
-                let pname_title = profile_name.clone();
-                alert
-                    .title(t_args(
-                        "settings.mods_quick.delete_profile_title",
-                        &[("name", pname_title.as_str())],
-                    ))
-                    .description(t("settings.mods_quick.delete_profile_body"))
-                    .show_cancel(true)
-                    .cancel_text(t("settings.common.cancel"))
-                    .ok_text(t("settings.mods_quick.delete_profile_confirm"))
-                    .ok_variant(ButtonVariant::Danger)
-                    .on_ok(move |_, window, cx| {
-                        let weak = weak.clone();
-                        let pid = pid.clone();
-                        let pname = pname.clone();
-                        window.defer(cx, move |window, cx| {
-                            let _ = weak
-                                .update(cx, |this, cx| this.delete_profile(pid, pname, window, cx));
-                        });
-                        true
-                    })
-            });
+            let title = t_args(
+                "settings.mods_quick.delete_profile_title",
+                &[("name", profile_name.as_str())],
+            );
+            open_confirm_dialog(
+                ConfirmDialogSpec {
+                    id_prefix: "mq-delete-profile",
+                    icon: IconName::Trash,
+                    title,
+                    description: t("settings.mods_quick.delete_profile_body"),
+                    confirm_label: t("settings.mods_quick.delete_profile_confirm"),
+                    danger: true,
+                },
+                move |window, cx| {
+                    let _ = weak.update(cx, |this, cx| {
+                        this.delete_profile(profile_id.clone(), profile_name.clone(), window, cx)
+                    });
+                },
+                window,
+                cx,
+            );
         });
     }
 
@@ -145,40 +158,30 @@ impl ModsQuickPanel {
         if self.mutating || backend(cx).is_running(&self.id) {
             return;
         }
-        self.mutating = true;
-        cx.notify();
-        let b = backend(cx).clone();
-        let gid = self.id.clone();
+        let (b, gid) = (backend(cx).clone(), self.id.clone());
         let task = run(
             cx,
             async move { b.delete_mod_profile(&gid, profile_id).await },
         );
-        cx.spawn_in(window, async move |this, cx| {
-            let res = task.await;
-            let _ = this.update_in(cx, |this, w, cx| {
-                this.mutating = false;
-                match res {
-                    Ok(()) => {
-                        w.push_notification(
-                            Notification::success(t_args(
-                                "settings.mods_quick.profile_deleted",
-                                &[("name", profile_name.as_str())],
-                            )),
-                            cx,
-                        );
-                        this.reload(w, cx);
-                    }
-                    Err(e) => w.push_notification(Notification::error(format!("{e:#}")), cx),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        self.run_mut(
+            task,
+            move |this, (), w, cx| {
+                w.push_notification(
+                    Notification::success(t_args(
+                        "settings.mods_quick.profile_deleted",
+                        &[("name", profile_name.as_str())],
+                    )),
+                    cx,
+                );
+                this.reload(w, cx);
+            },
+            window,
+            cx,
+        );
     }
 
     pub(super) fn export_profile_clipboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let b = backend(cx).clone();
-        let gid = self.id.clone();
+        let (b, gid) = (backend(cx).clone(), self.id.clone());
         let task = run(cx, async move { b.export_mod_profile(&gid).await });
         cx.spawn_in(window, async move |_, cx| {
             let res = task.await;
@@ -200,46 +203,34 @@ impl ModsQuickPanel {
         if self.mutating || backend(cx).is_running(&self.id) {
             return;
         }
-        let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) else {
+        let text = cx
+            .read_from_clipboard()
+            .and_then(|c| c.text())
+            .filter(|s| !s.trim().is_empty());
+        let Some(text) = text else {
             window.push_notification(
                 Notification::warning(t("settings.mods_quick.profile_import_empty")),
                 cx,
             );
             return;
         };
-        if text.trim().is_empty() {
-            window.push_notification(
-                Notification::warning(t("settings.mods_quick.profile_import_empty")),
-                cx,
-            );
-            return;
-        }
-        self.mutating = true;
-        cx.notify();
-        let b = backend(cx).clone();
-        let gid = self.id.clone();
+        let (b, gid) = (backend(cx).clone(), self.id.clone());
         let task = run(cx, async move { b.import_mod_profile(&gid, text).await });
-        cx.spawn_in(window, async move |this, cx| {
-            let res = task.await;
-            let _ = this.update_in(cx, |this, w, cx| {
-                this.mutating = false;
-                match res {
-                    Ok(p) => {
-                        w.push_notification(
-                            Notification::success(t_args(
-                                "settings.mods_quick.profile_imported",
-                                &[("name", p.name.as_str())],
-                            )),
-                            cx,
-                        );
-                        this.reload(w, cx);
-                    }
-                    Err(e) => w.push_notification(Notification::error(format!("{e:#}")), cx),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        self.run_mut(
+            task,
+            |this, p, w, cx| {
+                w.push_notification(
+                    Notification::success(t_args(
+                        "settings.mods_quick.profile_imported",
+                        &[("name", p.name.as_str())],
+                    )),
+                    cx,
+                );
+                this.reload(w, cx);
+            },
+            window,
+            cx,
+        );
     }
 
     pub(super) fn toggle_mod(
@@ -257,20 +248,11 @@ impl ModsQuickPanel {
                 m.enabled = enabled;
             }
         });
-        let b = backend(cx).clone();
-        let gid = self.id.clone();
+        let (b, gid) = (backend(cx).clone(), self.id.clone());
         let task = run(cx, async move {
             b.set_mod_enabled(&gid, &mod_id, enabled).await
         });
-        cx.spawn_in(window, async move |this, cx| {
-            if let Err(e) = task.await {
-                let _ = this.update_in(cx, |this, w, cx| {
-                    w.push_notification(Notification::error(format!("{e:#}")), cx);
-                    this.reload(w, cx);
-                });
-            }
-        })
-        .detach();
+        self.run_optimistic(task, window, cx);
     }
 
     pub(super) fn toggle_all_mods(
@@ -282,18 +264,17 @@ impl ModsQuickPanel {
         if self.mutating || backend(cx).is_running(&self.id) {
             return;
         }
-        self.mutating = true;
         self.edit_local(cx, |v| {
             for m in &mut v.list.mods {
                 m.enabled = enabled;
             }
         });
-        let b = backend(cx).clone();
-        let gid = self.id.clone();
+        let (b, gid) = (backend(cx).clone(), self.id.clone());
         let task = run(
             cx,
             async move { b.set_all_mods_enabled(&gid, enabled).await },
         );
+        self.mutating = true;
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
             let _ = this.update_in(cx, |this, w, cx| {
@@ -327,18 +308,9 @@ impl ModsQuickPanel {
             Load::Ready(v) => v.list.mods.iter().map(|m| m.id.clone()).collect::<Vec<_>>(),
             _ => return,
         };
-        let b = backend(cx).clone();
-        let gid = self.id.clone();
+        let (b, gid) = (backend(cx).clone(), self.id.clone());
         let task = run(cx, async move { b.reorder_mods(&gid, order).await });
-        cx.spawn_in(window, async move |this, cx| {
-            if let Err(e) = task.await {
-                let _ = this.update_in(cx, |this, w, cx| {
-                    w.push_notification(Notification::error(format!("{e:#}")), cx);
-                    this.reload(w, cx);
-                });
-            }
-        })
-        .detach();
+        self.run_optimistic(task, window, cx);
     }
 
     pub(super) fn check_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -347,8 +319,7 @@ impl ModsQuickPanel {
         }
         self.checking_updates = true;
         cx.notify();
-        let b = backend(cx).clone();
-        let gid = self.id.clone();
+        let (b, gid) = (backend(cx).clone(), self.id.clone());
         let task = run(cx, async move { b.check_mod_updates(&gid).await });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
@@ -410,16 +381,11 @@ impl ModsQuickPanel {
             prompt: Some(t("settings.mods_quick.pick_archive")),
         });
         cx.spawn_in(window, async move |this, cx| {
-            let path = match rx.await {
-                Ok(Ok(Some(mut paths))) => paths.pop(),
-                _ => None,
-            };
-            let Some(path) = path else {
-                return;
-            };
-            let _ = this.update_in(cx, |this, w, cx| {
-                this.install_local_archive(path, w, cx);
-            });
+            if let Ok(Ok(Some(mut paths))) = rx.await
+                && let Some(path) = paths.pop()
+            {
+                let _ = this.update_in(cx, |this, w, cx| this.install_local_archive(path, w, cx));
+            }
         })
         .detach();
     }
@@ -442,8 +408,7 @@ impl ModsQuickPanel {
             &[("name", file_name.as_str())],
         ));
         cx.notify();
-        let b = backend(cx).clone();
-        let gid = self.id.clone();
+        let (b, gid) = (backend(cx).clone(), self.id.clone());
         let task = run(cx, async move { b.install_mod_archive(&gid, path).await });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
@@ -460,9 +425,7 @@ impl ModsQuickPanel {
                         );
                         this.reload(w, cx);
                     }
-                    Ok(InstallOutcome::Choose(prompt)) => {
-                        fomod::open_fomod_dialog(prompt, w, cx);
-                    }
+                    Ok(InstallOutcome::Choose(prompt)) => fomod::open_fomod_dialog(prompt, w, cx),
                     Err(e) => w.push_notification(Notification::error(format!("{e:#}")), cx),
                 }
                 cx.notify();
@@ -481,59 +444,49 @@ impl ModsQuickPanel {
         if backend(cx).is_running(&self.id) {
             return;
         }
-        let b = backend(cx).clone();
-        let gid = self.id.clone();
-        let mid = mod_id.clone();
+        let (b, gid, mid) = (backend(cx).clone(), self.id.clone(), mod_id.clone());
         let task = run(cx, async move { b.mod_dependents(&gid, &mid).await });
         cx.spawn_in(window, async move |this, cx| {
             let deps = task.await.unwrap_or_default();
             let _ = this.update_in(cx, |this, w, cx| {
                 if deps.is_empty() {
                     this.perform_soft_remove(mod_id, w, cx);
-                } else {
-                    let weak = cx.entity().downgrade();
-                    let dep_list = deps.join(", ");
-                    w.defer(cx, move |window, cx| {
-                        window.open_alert_dialog(cx, move |alert, _, _| {
-                            let weak = weak.clone();
-                            let mid = mod_id.clone();
-                            let name_title = mod_name.clone();
-                            let name_body = mod_name.clone();
-                            let dep_list = dep_list.clone();
-                            alert
-                                .title(t_args(
-                                    "settings.mods_quick.dep_warn_title",
-                                    &[("name", name_title.as_str())],
-                                ))
-                                .description(t_args(
-                                    "settings.mods_quick.dep_warn_body",
-                                    &[("name", name_body.as_str()), ("deps", dep_list.as_str())],
-                                ))
-                                .show_cancel(true)
-                                .cancel_text(t("settings.common.cancel"))
-                                .ok_text(t("settings.mods_quick.remove_anyway"))
-                                .ok_variant(ButtonVariant::Danger)
-                                .on_ok(move |_, window, cx| {
-                                    let weak = weak.clone();
-                                    let mid = mid.clone();
-                                    window.defer(cx, move |window, cx| {
-                                        let _ = weak.update(cx, |this, cx| {
-                                            this.perform_soft_remove(mid, window, cx)
-                                        });
-                                    });
-                                    true
-                                })
-                        });
-                    });
+                    return;
                 }
+                let weak = cx.entity().downgrade();
+                let dep_list = deps.join(", ");
+                w.defer(cx, move |window, cx| {
+                    open_confirm_dialog(
+                        ConfirmDialogSpec {
+                            id_prefix: "mq-dep-warn",
+                            icon: IconName::TriangleAlert,
+                            title: t_args(
+                                "settings.mods_quick.dep_warn_title",
+                                &[("name", mod_name.as_str())],
+                            ),
+                            description: t_args(
+                                "settings.mods_quick.dep_warn_body",
+                                &[("name", mod_name.as_str()), ("deps", dep_list.as_str())],
+                            ),
+                            confirm_label: t("settings.mods_quick.remove_anyway"),
+                            danger: true,
+                        },
+                        move |window, cx| {
+                            let _ = weak.update(cx, |this, cx| {
+                                this.perform_soft_remove(mod_id.clone(), window, cx)
+                            });
+                        },
+                        window,
+                        cx,
+                    );
+                });
             });
         })
         .detach();
     }
 
     fn perform_soft_remove(&mut self, mod_id: String, window: &mut Window, cx: &mut Context<Self>) {
-        let b = backend(cx).clone();
-        let gid = self.id.clone();
+        let (b, gid) = (backend(cx).clone(), self.id.clone());
         let task = run(cx, async move { b.soft_remove_mod(&gid, &mod_id).await });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
@@ -558,18 +511,9 @@ impl ModsQuickPanel {
             return;
         }
         self.edit_local(cx, |v| v.list.method = method);
-        let b = backend(cx).clone();
-        let gid = self.id.clone();
+        let (b, gid) = (backend(cx).clone(), self.id.clone());
         let task = run(cx, async move { b.set_mod_method(&gid, method).await });
-        cx.spawn_in(window, async move |this, cx| {
-            if let Err(e) = task.await {
-                let _ = this.update_in(cx, |this, w, cx| {
-                    w.push_notification(Notification::error(format!("{e:#}")), cx);
-                    this.reload(w, cx);
-                });
-            }
-        })
-        .detach();
+        self.run_optimistic(task, window, cx);
     }
 
     pub(super) fn set_script_extender(
@@ -586,18 +530,9 @@ impl ModsQuickPanel {
                 se.in_use = on;
             }
         });
-        let b = backend(cx).clone();
-        let gid = self.id.clone();
+        let (b, gid) = (backend(cx).clone(), self.id.clone());
         let task = run(cx, async move { b.set_script_extender(&gid, on).await });
-        cx.spawn_in(window, async move |this, cx| {
-            if let Err(e) = task.await {
-                let _ = this.update_in(cx, |this, w, cx| {
-                    w.push_notification(Notification::error(format!("{e:#}")), cx);
-                    this.reload(w, cx);
-                });
-            }
-        })
-        .detach();
+        self.run_optimistic(task, window, cx);
     }
 
     pub(super) fn confirm_clear_written(
@@ -607,40 +542,36 @@ impl ModsQuickPanel {
         cx: &mut Context<Self>,
     ) {
         let weak = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let weak = weak.clone();
-            let count_str = count.to_string();
-            let body = if count == 1 {
-                t("settings.mods_quick.written_clear_body_one")
-            } else {
-                t_args(
-                    "settings.mods_quick.written_clear_body",
-                    &[("count", count_str.as_str())],
-                )
-            };
-            alert
-                .title(t("settings.mods_quick.written_clear_title"))
-                .description(body)
-                .show_cancel(true)
-                .cancel_text(t("settings.common.cancel"))
-                .ok_text(t("settings.mods_quick.written_clear"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    let weak = weak.clone();
-                    window.defer(cx, move |window, cx| {
-                        let _ = weak.update(cx, |this, cx| this.clear_written_files(window, cx));
-                    });
-                    true
-                })
-        });
+        let body = if count == 1 {
+            t("settings.mods_quick.written_clear_body_one")
+        } else {
+            t_args(
+                "settings.mods_quick.written_clear_body",
+                &[("count", &count.to_string())],
+            )
+        };
+        open_confirm_dialog(
+            ConfirmDialogSpec {
+                id_prefix: "mq-clear-written",
+                icon: IconName::Trash,
+                title: t("settings.mods_quick.written_clear_title"),
+                description: body,
+                confirm_label: t("settings.mods_quick.written_clear"),
+                danger: true,
+            },
+            move |window, cx| {
+                let _ = weak.update(cx, |this, cx| this.clear_written_files(window, cx));
+            },
+            window,
+            cx,
+        );
     }
 
     fn clear_written_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if backend(cx).is_running(&self.id) {
             return;
         }
-        let b = backend(cx).clone();
-        let gid = self.id.clone();
+        let (b, gid) = (backend(cx).clone(), self.id.clone());
         let task = run(cx, async move { b.clear_written_mod_files(&gid).await });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
@@ -680,8 +611,7 @@ impl ModsQuickPanel {
     }
 
     pub(super) fn launch_vanilla(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let b = backend(cx).clone();
-        let gid = self.id.clone();
+        let (b, gid) = (backend(cx).clone(), self.id.clone());
         let task = run(cx, async move { b.launch_game_vanilla(&gid).await });
         window
             .spawn(cx, async move |cx| {
@@ -714,9 +644,7 @@ fn push_undo_remove_toast(undo: RemovedModUndo, window: &mut Window, cx: &mut Ap
             .icon(IconName::Undo2)
             .label(t("settings.mods_quick.undo"))
             .on_click(move |_, window, cx| {
-                let b = b.clone();
-                let u = u.clone();
-                let restored_name = restored_name.clone();
+                let (b, u, restored_name) = (b.clone(), u.clone(), restored_name.clone());
                 let task = run(cx, async move { b.undo_remove_mod(u).await });
                 window
                     .spawn(cx, async move |cx| {

@@ -1,94 +1,82 @@
 //! Variable-height virtualized catalog list for `Stores -> Recomp`.
-//!
-//! Item `0` renders the optional ROM discovery banner, the widescreen Hero
-//! showcase (`Ready in your library` or `Popular` fallback), and the
-//! `Catalog (N)` section heading so featured picks scroll smoothly off the top
-//! while only visible rows of the catalog are mounted.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    Styled as _, Window, canvas, div, list,
+    AnyElement, App, Context, IntoElement, ParentElement as _, Styled as _, WeakEntity, Window,
+    canvas, div, list,
 };
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{t, t_args};
 
-use crate::common::{card_grid_columns, card_grid_natural_rows};
+use crate::common::{cap_btn, card_grid_columns, card_grid_natural_rows, muted_sm};
 
-use super::actions::{DisplayGroup, ViewMode};
+use super::actions::ViewMode;
 use super::cards::render_poster_card;
-use super::featured::render_hero_card;
-use super::query::{ShowcaseKind, StoreSnapshot};
+use super::featured::{HeroCardCtx, render_hero_card};
 use super::toolbar::render_catalog_header;
 use super::views::{render_list_row, render_wide_card};
-use super::{MIN_FEAT_CARD_REM, MIN_POSTER_CARD_REM, MIN_WIDE_CARD_REM, PAGE, RecompsSection};
+use super::{
+    CachedReadyView, MIN_FEAT_CARD_REM, MIN_POSTER_CARD_REM, MIN_WIDE_CARD_REM, PAGE,
+    RecompsSection,
+};
+
+fn hover_cb(
+    id: String,
+    weak: WeakEntity<RecompsSection>,
+) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
+    move |hovered, _, cx| {
+        let _ = weak.update(cx, |this, cx| this.set_hovered(&id, *hovered, cx));
+    }
+}
 
 impl RecompsSection {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn render_ready_body(
         &mut self,
-        ready_uninstalled: usize,
-        fav_count: usize,
-        total: usize,
-        remaining: usize,
-        active_filters: bool,
-        dedupe_featured: bool,
-        showcase_kind: ShowcaseKind,
-        featured_total: usize,
-        visible_featured: Vec<DisplayGroup>,
-        shown: Vec<DisplayGroup>,
-        snap: StoreSnapshot,
+        cached: Rc<CachedReadyView>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
         let layout = self.layout;
-        let has_more = remaining > 0;
+        let has_more = cached.remaining > 0;
         let has_banner = !self.banner_dismissed && !self.discovered_rom_folders.is_empty();
+        let toolbar = self.render_toolbar(
+            cached.ready_uninstalled,
+            cached.fav_count,
+            cached.active_filters,
+            window,
+            cx,
+        );
 
-        if shown.is_empty() {
+        if cached.shown.is_empty() {
             let banner = self.render_discovered_banner(cx);
             return v_flex()
                 .size_full()
                 .min_h_0()
                 .gap_3()
-                .child(self.render_toolbar(
-                    ready_uninstalled,
-                    fav_count,
-                    active_filters,
-                    window,
-                    cx,
-                ))
+                .child(toolbar)
                 .children(banner)
                 .child(
                     v_flex()
                         .py_10()
                         .items_center()
                         .gap_3()
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(muted)
-                                .child(t("manage.recomps.empty_filtered")),
-                        )
-                        .when(active_filters, |col| {
-                            col.child(
-                                Button::new("recomp-clear-filters-empty")
-                                    .debug_selector(|| "recomp-clear-filters".to_string())
-                                    .outline()
-                                    .small()
-                                    .rounded_full()
-                                    .icon(IconName::X)
-                                    .label(t("manage.recomps.action.clear_filters"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.clear_filters(window, cx);
-                                    })),
-                            )
+                        .child(muted_sm(t("manage.recomps.empty_filtered"), cx))
+                        .when(cached.active_filters, |col| {
+                            col.child(CapsuleBtn {
+                                debug_id: Some("recomp-clear-filters".into()),
+                                ..cap_btn(
+                                    "recomp-clear-filters-empty",
+                                    CapsuleBtnVariant::Outline,
+                                    Some(IconName::X),
+                                    t("manage.recomps.action.clear_filters"),
+                                    cx.listener(|this, _, w, cx| this.clear_filters(w, cx)),
+                                )
+                            })
                         }),
                 )
                 .into_any_element();
@@ -103,17 +91,17 @@ impl RecompsSection {
             }
             ViewMode::List => 1,
         };
-        let catalog_rows = shown.len().div_ceil(cols);
+        let catalog_rows = cached.shown.len().div_ceil(cols);
         let item_count = 1 + catalog_rows + usize::from(has_more);
         let next_key = (
             layout,
             cols,
-            featured_total,
-            showcase_kind,
+            cached.featured_total,
+            cached.showcase_kind,
             self.featured_expanded,
             has_banner,
-            total,
-            dedupe_featured,
+            cached.total,
+            cached.dedupe_featured,
         );
         if self.list_key != next_key {
             self.list_key = next_key;
@@ -131,9 +119,6 @@ impl RecompsSection {
             }
         }
 
-        let snap = Rc::new(snap);
-        let featured = Rc::new(visible_featured);
-        let items = Rc::new(shown);
         let width_tracker = self.grid_width.clone();
         let scheduled = Rc::new(Cell::new(false));
         let weak_view = cx.entity().downgrade();
@@ -142,43 +127,40 @@ impl RecompsSection {
                 return div().into_any_element();
             };
             if ix == 0 {
-                let (banner, featured_header, featured_width, featured_cards) = {
-                    let hovered_id = view_entity.read(cx).hovered_card.clone();
-                    let featured_cards: Vec<AnyElement> = featured
-                        .iter()
-                        .map(|g| {
-                            let origin = view_entity.read(cx).origin_label(&g.primary);
-                            let is_hovered = hovered_id.as_deref() == Some(g.primary.id.as_str());
-                            let hover_id = g.primary.id.clone();
-                            let weak_hover = weak_view.clone();
-                            let on_hover = move |hovered: &bool, _: &mut Window, cx: &mut App| {
-                                let _ = weak_hover.update(cx, |this, cx| {
-                                    this.set_hovered(&hover_id, *hovered, cx);
-                                });
-                            };
-                            render_hero_card(
-                                g,
-                                origin,
-                                showcase_kind,
-                                &snap,
+                let hovered_id = view_entity.read(cx).hovered_card.clone();
+                let featured_cards: Vec<AnyElement> = cached
+                    .visible_featured
+                    .iter()
+                    .map(|g| {
+                        let origin = view_entity.read(cx).origin_label(&g.primary);
+                        let is_hovered = hovered_id.as_deref() == Some(g.primary.id.as_str());
+                        render_hero_card(
+                            HeroCardCtx {
+                                group: g,
+                                origin_label: origin,
+                                showcase_kind: cached.showcase_kind,
+                                snap: &cached.snap,
                                 is_hovered,
-                                on_hover,
-                                window,
+                            },
+                            hover_cb(g.primary.id.clone(), weak_view.clone()),
+                            window,
+                            cx,
+                        )
+                    })
+                    .collect();
+                let featured_width = view_entity.read(cx).featured_width.clone();
+                let (banner, featured_header) = view_entity.update(cx, |this, cx| {
+                    (
+                        this.render_discovered_banner(cx),
+                        (!featured_cards.is_empty()).then(|| {
+                            this.render_featured_header(
+                                cached.showcase_kind,
+                                cached.featured_total,
                                 cx,
                             )
-                        })
-                        .collect();
-                    let featured_width = view_entity.read(cx).featured_width.clone();
-                    let (banner, featured_header) = view_entity.update(cx, |this, cx| {
-                        (
-                            this.render_discovered_banner(cx),
-                            (!featured_cards.is_empty()).then(|| {
-                                this.render_featured_header(showcase_kind, featured_total, cx)
-                            }),
-                        )
-                    });
-                    (banner, featured_header, featured_width, featured_cards)
-                };
+                        }),
+                    )
+                });
                 return v_flex()
                     .w_full()
                     .gap_4()
@@ -196,7 +178,7 @@ impl RecompsSection {
                             ),
                         ))
                     })
-                    .child(render_catalog_header(total, cx))
+                    .child(render_catalog_header(cached.total, cx))
                     .into_any_element();
             }
             let row_ix = ix - 1;
@@ -207,23 +189,21 @@ impl RecompsSection {
                     .justify_center()
                     .pt_2()
                     .pb_6()
-                    .child(
-                        Button::new("recomp-show-more")
-                            .outline()
-                            .small()
-                            .rounded_full()
-                            .icon(IconName::ChevronDown)
-                            .label(t_args(
-                                "manage.recomps.action.show_more",
-                                &[("remaining", &remaining.to_string())],
-                            ))
-                            .on_click(move |_, _, cx| {
-                                let _ = weak_btn.update(cx, |this, cx| {
-                                    this.visible += PAGE;
-                                    cx.notify();
-                                });
-                            }),
-                    )
+                    .child(cap_btn(
+                        "recomp-show-more",
+                        CapsuleBtnVariant::Outline,
+                        Some(IconName::ChevronDown),
+                        t_args(
+                            "manage.recomps.action.show_more",
+                            &[("remaining", &cached.remaining.to_string())],
+                        ),
+                        move |_, _, cx| {
+                            let _ = weak_btn.update(cx, |this, cx| {
+                                this.visible += PAGE;
+                                cx.notify();
+                            });
+                        },
+                    ))
                     .into_any_element();
             }
             if has_more && !scheduled.get() && row_ix + 2 >= catalog_rows {
@@ -237,35 +217,38 @@ impl RecompsSection {
                 });
             }
             let start = row_ix * cols;
-            let end = (start + cols).min(items.len());
+            let end = (start + cols).min(cached.shown.len());
             if layout == ViewMode::List {
-                let g = &items[start];
+                let Some(g) = cached.shown.get(start) else {
+                    return div().into_any_element();
+                };
                 let origin = view_entity.read(cx).origin_label(&g.primary);
                 return div()
                     .w_full()
                     .pb_2()
                     .pr_1()
-                    .child(render_list_row(g, origin, &snap, window, cx))
+                    .child(render_list_row(g, origin, &cached.snap, window, cx))
                     .into_any_element();
             }
             let hovered_id = view_entity.read(cx).hovered_card.clone();
-            let row_cards: Vec<AnyElement> = items[start..end]
+            let row_cards: Vec<AnyElement> = cached
+                .shown
+                .get(start..end)
+                .unwrap_or_default()
                 .iter()
                 .map(|g| {
                     let origin = view_entity.read(cx).origin_label(&g.primary);
                     match layout {
-                        ViewMode::Grid => {
-                            let is_hovered = hovered_id.as_deref() == Some(g.primary.id.as_str());
-                            let hover_id = g.primary.id.clone();
-                            let weak_hover = weak_view.clone();
-                            let on_hover = move |hovered: &bool, _: &mut Window, cx: &mut App| {
-                                let _ = weak_hover.update(cx, |this, cx| {
-                                    this.set_hovered(&hover_id, *hovered, cx);
-                                });
-                            };
-                            render_poster_card(g, origin, &snap, is_hovered, on_hover, window, cx)
-                        }
-                        ViewMode::Wide => render_wide_card(g, origin, &snap, window, cx),
+                        ViewMode::Grid => render_poster_card(
+                            g,
+                            origin,
+                            &cached.snap,
+                            hovered_id.as_deref() == Some(g.primary.id.as_str()),
+                            hover_cb(g.primary.id.clone(), weak_view.clone()),
+                            window,
+                            cx,
+                        ),
+                        ViewMode::Wide => render_wide_card(g, origin, &cached.snap, window, cx),
                         ViewMode::List => unreachable!(),
                     }
                 })
@@ -286,7 +269,7 @@ impl RecompsSection {
             .size_full()
             .min_h_0()
             .gap_3()
-            .child(self.render_toolbar(ready_uninstalled, fav_count, active_filters, window, cx))
+            .child(toolbar)
             .child(
                 div()
                     .relative()

@@ -9,6 +9,8 @@ mod detail_page;
 mod fomod;
 mod game_rail;
 mod hero;
+#[cfg(test)]
+pub(crate) use hero::{HERO_LEFT_SCRIM_STOP, HERO_RIGHT_SCRIM_STOP};
 mod installed;
 mod nexus_connect;
 mod nexus_window;
@@ -17,16 +19,16 @@ mod scope;
 mod ui;
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{EditorState, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Size, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, ExternalPaths, FocusHandle,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
@@ -34,14 +36,17 @@ use gpui_kit::{
 };
 use irori_core::{AureliaAuthRequired, AureliaUnavailable, Event, GameId, GameInfo, Runner};
 use irori_services::{
-    ModConfigDocument, ModConfigFileSummary, ModStoreCard, ModStoreSearchPage, ModsView,
+    Backend, ModConfigDocument, ModConfigFileSummary, ModStoreCard, ModStoreSearchPage, ModsView,
     StoreModProviderKind, StoreModSort, StoreModUpdateInfo, StoreNexusUser,
 };
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::focus_zones::{ZoneSlot, register_zone};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models, run};
 use scope::GameScope;
+
+use crate::common::{cap_icon_btn, muted_sm};
 
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(250);
 
@@ -72,7 +77,7 @@ pub(super) enum CatalogLoad {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(super) enum CatalogViewMode {
+pub(crate) enum CatalogViewMode {
     #[default]
     Grid,
     List,
@@ -140,6 +145,14 @@ pub(crate) struct ModStoreSection {
     _subs: Vec<Subscription>,
 }
 
+fn new_input(
+    placeholder: SharedString,
+    window: &mut Window,
+    cx: &mut Context<ModStoreSection>,
+) -> Entity<InputState> {
+    cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
+}
+
 impl ModStoreSection {
     pub(crate) fn new(
         initial_game: Option<GameId>,
@@ -147,39 +160,30 @@ impl ModStoreSection {
         cx: &mut Context<Self>,
     ) -> Self {
         crate::i18n::register();
-        let search_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(t("manage.mod_store.search_placeholder"))
-        });
-        let game_filter_input = cx
-            .new(|cx| InputState::new(window, cx).placeholder(t("manage.mod_store.filter_games")));
-        let new_profile_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(t("manage.mod_store.profile_name_placeholder"))
-        });
-        let config_search = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(t("manage.mod_store.config.search_placeholder"))
-        });
+        let search_input = new_input(t("manage.mod_store.search_placeholder"), window, cx);
+        let game_filter_input = new_input(t("manage.mod_store.filter_games"), window, cx);
+        let new_profile_input =
+            new_input(t("manage.mod_store.profile_name_placeholder"), window, cx);
+        let config_search = new_input(t("manage.mod_store.config.search_placeholder"), window, cx);
         let config_raw_input = cx.new(|cx| EditorState::new(window, cx).soft_wrap(true));
 
+        let installed = backend(cx).moddable_games(true);
         let (initial_scope, games) = match &initial_game {
-            Some(id) => {
-                let installed = backend(cx).moddable_games(true);
-                if installed.iter().any(|g| g.id() == *id) {
-                    (GameScope::InstalledOnly, installed)
-                } else {
-                    (GameScope::AllGames, backend(cx).moddable_games(false))
-                }
+            Some(id) if !installed.iter().any(|g| g.id() == *id) => {
+                (GameScope::AllGames, backend(cx).moddable_games(false))
             }
-            None => (GameScope::InstalledOnly, backend(cx).moddable_games(true)),
+            _ => (GameScope::InstalledOnly, installed),
         };
         let user_picked_game = initial_game.is_some();
         let selected_game = initial_game.or_else(|| {
-            let mut sorted: Vec<&Arc<GameInfo>> = games.iter().collect();
-            irori_core::util::sort_by(&mut sorted, |a, b| {
-                b.is_installed
-                    .cmp(&a.is_installed)
-                    .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
-            });
-            sorted.first().map(|g| g.id())
+            games
+                .iter()
+                .min_by(|a, b| {
+                    b.is_installed
+                        .cmp(&a.is_installed)
+                        .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+                })
+                .map(|g| g.id())
         });
 
         let m = models(cx).clone();
@@ -292,8 +296,7 @@ impl ModStoreSection {
                             }
                         });
                     }
-                    Ok(_) => {}
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
                     Err(_) => break,
                 }
             }
@@ -369,12 +372,28 @@ impl ModStoreSection {
         this
     }
 
-    pub(crate) fn clear_image_cache(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn clear_catalog_images(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.images
             .update(cx, |images, cx| images.clear(Some(window), cx));
+    }
+
+    pub(crate) fn clear_image_cache(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.clear_catalog_images(window, cx);
         self.rail_images
             .update(cx, |images, cx| images.clear(Some(window), cx));
         self.clear_config_state();
+    }
+
+    pub(super) fn set_nexus_user_and_reload(
+        &mut self,
+        user: Option<StoreNexusUser>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.nexus_user = user;
+        self.load_catalog(1, false, window, cx);
+        self.reload_detail_page(window, cx);
+        cx.notify();
     }
 
     pub(crate) fn select_game(&mut self, id: GameId, window: &mut Window, cx: &mut Context<Self>) {
@@ -413,8 +432,7 @@ impl ModStoreSection {
             self.provider = StoreModProviderKind::All;
             self.workshop_scope = WorkshopScope::Browse;
         }
-        self.images
-            .update(cx, |images, cx| images.clear(Some(window), cx));
+        self.clear_catalog_images(window, cx);
         self.updates.clear();
         self.expanded_conflict_mod = None;
         self.expanded_mod_files.clear();
@@ -433,6 +451,50 @@ impl ModStoreSection {
             self.catalog = CatalogLoad::Idle;
         }
         cx.notify();
+    }
+
+    pub(super) fn spawn_game_op<T, F, Fut>(
+        &self,
+        make_fut: F,
+        on_done: impl FnOnce(&mut Self, anyhow::Result<T>, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) where
+        T: Send + 'static,
+        F: FnOnce(Backend, GameId) -> Fut,
+        Fut: Future<Output = anyhow::Result<T>> + Send + 'static,
+    {
+        let Some(id) = self.selected_game.clone() else {
+            return;
+        };
+        let task = run(cx, make_fut(backend(cx), id));
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |this, w, cx| on_done(this, res, w, cx));
+        })
+        .detach();
+    }
+
+    pub(super) fn spawn_game_ok<T, F, Fut>(
+        &self,
+        make_fut: F,
+        on_ok: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) where
+        T: Send + 'static,
+        F: FnOnce(Backend, GameId) -> Fut,
+        Fut: Future<Output = anyhow::Result<T>> + Send + 'static,
+    {
+        self.spawn_game_op(
+            make_fut,
+            move |this, res, w, cx| match res {
+                Ok(val) => on_ok(this, val, w, cx),
+                Err(e) => ui::push_error_toast(&e, w, cx),
+            },
+            window,
+            cx,
+        );
     }
 
     pub(super) fn is_selected_running(&self, cx: &App) -> bool {
@@ -490,15 +552,14 @@ impl ModStoreSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(id) = self.selected_game.clone() else {
+        let Some(id) = self.selected_game.as_ref() else {
             self.catalog = CatalogLoad::Idle;
             cx.notify();
             return;
         };
-        let provider = self.provider;
-        let workshop_scope = self.workshop_scope;
+        let (provider, workshop_scope) = (self.provider, self.workshop_scope);
         if provider == StoreModProviderKind::SteamWorkshop
-            && !backend(cx).supports_steam_workshop(&id, false)
+            && !backend(cx).supports_steam_workshop(id, false)
         {
             self.catalog_gen = self.catalog_gen.wrapping_add(1);
             self.loading_more = false;
@@ -521,28 +582,25 @@ impl ModStoreSection {
             None
         };
         cx.notify();
-        let b = backend(cx).clone();
-        let query = self.query.clone();
-        let sort = self.sort;
-        let task = run(cx, async move {
-            if provider == StoreModProviderKind::SteamWorkshop
-                && workshop_scope == WorkshopScope::Subscribed
-            {
-                return actions::fetch_workshop_subscribed_page(&b, &id, &query, sort).await;
-            }
-            b.mod_store_search(
-                &id,
-                &query,
-                provider,
-                sort,
-                page,
-                workshop_cursor.as_deref(),
-            )
-            .await
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let res = task.await;
-            let _ = this.update_in(cx, |this, _, cx| {
+        let (query, sort) = (self.query.clone(), self.sort);
+        self.spawn_game_op(
+            move |b, id| async move {
+                if provider == StoreModProviderKind::SteamWorkshop
+                    && workshop_scope == WorkshopScope::Subscribed
+                {
+                    return actions::fetch_workshop_subscribed_page(&b, &id, &query, sort).await;
+                }
+                b.mod_store_search(
+                    &id,
+                    &query,
+                    provider,
+                    sort,
+                    page,
+                    workshop_cursor.as_deref(),
+                )
+                .await
+            },
+            move |this, res, _, cx| {
                 if this.catalog_gen != generation {
                     return;
                 }
@@ -565,49 +623,47 @@ impl ModStoreSection {
                         }
                         this.rebuild_catalog_cache();
                     }
-                    Err(e) => {
-                        if !append {
-                            if provider == StoreModProviderKind::SteamWorkshop
-                                && AureliaUnavailable::is(&e)
+                    Err(e) if !append => {
+                        if provider == StoreModProviderKind::SteamWorkshop
+                            && AureliaUnavailable::is(&e)
+                        {
+                            this.catalog = CatalogLoad::AureliaUnavailable;
+                        } else {
+                            let auth_required = provider == StoreModProviderKind::SteamWorkshop
+                                && AureliaAuthRequired::of(&e).is_some();
+                            if auth_required
+                                && let Some(store) = crate::steam_library::steam_store(cx)
                             {
-                                this.catalog = CatalogLoad::AureliaUnavailable;
-                            } else {
-                                let auth_required = provider == StoreModProviderKind::SteamWorkshop
-                                    && AureliaAuthRequired::of(&e).is_some();
-                                if auth_required
-                                    && let Some(store) = crate::steam_library::steam_store(cx)
-                                {
-                                    store.mark_aurelia_logged_out();
-                                }
-                                this.catalog = CatalogLoad::Failed {
-                                    message: SharedString::from(format!("{e:#}")),
-                                    auth_required,
-                                };
+                                store.mark_aurelia_logged_out();
                             }
-                            this.rebuild_catalog_cache();
+                            this.catalog = CatalogLoad::Failed {
+                                message: SharedString::from(format!("{e:#}")),
+                                auth_required,
+                            };
                         }
+                        this.rebuild_catalog_cache();
                     }
+                    Err(_) => {}
                 }
                 cx.notify();
-            });
-        })
-        .detach();
+            },
+            window,
+            cx,
+        );
     }
 
     pub(super) fn load_installed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.installed_gen = self.installed_gen.wrapping_add(1);
         let generation = self.installed_gen;
-        let Some(id) = self.selected_game.clone() else {
+        if self.selected_game.is_none() {
             self.mods_view = None;
             self.sync_catalog_installed_state();
             self.sync_detail_installed_state();
             return;
-        };
-        let b = backend(cx).clone();
-        let task = run(cx, async move { b.mods(&id).await });
-        cx.spawn_in(window, async move |this, cx| {
-            let res = task.await;
-            let _ = this.update_in(cx, |this, _, cx| {
+        }
+        self.spawn_game_op(
+            |b, id| async move { b.mods(&id).await },
+            move |this, res, _, cx| {
                 if this.installed_gen != generation {
                     return;
                 }
@@ -621,17 +677,14 @@ impl ModStoreSection {
                 this.sync_catalog_installed_state();
                 this.sync_detail_installed_state();
                 cx.notify();
-            });
-        })
-        .detach();
+            },
+            window,
+            cx,
+        );
     }
 
     pub(super) fn selected_game_title(&self) -> Option<SharedString> {
-        let id = self.selected_game.as_ref()?;
-        self.games
-            .iter()
-            .find(|g| g.id() == *id)
-            .map(|g| SharedString::from(g.title.clone()))
+        self.selected_game_info().map(|g| g.title.clone().into())
     }
 }
 
@@ -639,18 +692,16 @@ impl Render for ModStoreSection {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         register_zone(ZoneSlot::Content, &self.focus_handle, window, cx);
         let running = self.is_selected_running(cx);
-        let rem_px: f32 = window.rem_size().into();
-        let vis_w_px: f32 = irori_ui::style::visible_size(window).width.into();
-        let win_rem = vis_w_px / rem_px.max(1.0);
-        let show_rail = !(self.detail_page.is_some() && win_rem < 68.0);
+        let show_rail = !(self.detail_page.is_some() && ui::window_rem_width(window) < 68.0);
         let rail = show_rail.then(|| self.render_game_rail(window, cx));
         let mut right = v_flex().flex_1().min_w_0().h_full().min_h_0().gap_3();
 
+        let c = UiColors::of(cx);
         if running {
             right = right.child(ui::status_banner(
                 "mod-store-running-lock",
                 IconName::TriangleAlert,
-                cx.theme().warning,
+                c.warning,
                 t("manage.mod_store.running_lock"),
                 None,
                 cx,
@@ -660,23 +711,21 @@ impl Render for ModStoreSection {
         if let Some(prog) = &self.nexus_download_progress {
             right = right.child(ui::nexus_download_banner(prog, cx));
         } else if let Some((mod_name, _)) = &self.waiting_nxm {
-            let dismiss_tip = t("manage.mod_store.cancel");
-            let dismiss_btn = Button::new("mod-store-dismiss-nxm")
-                .ghost()
-                .xsmall()
-                .rounded_full()
-                .icon(IconName::X)
-                .tooltip(dismiss_tip.clone())
-                .accessibility_label(dismiss_tip)
-                .on_click(cx.listener(|this, _, _, cx| {
+            let dismiss_btn = cap_icon_btn(
+                "mod-store-dismiss-nxm",
+                Size::XSmall,
+                IconName::X,
+                t("manage.mod_store.cancel"),
+                cx.listener(|this, _, _, cx| {
                     this.waiting_nxm = None;
                     cx.notify();
-                }))
-                .into_any_element();
+                }),
+            )
+            .into_any_element();
             right = right.child(ui::status_banner(
                 "mod-store-waiting-nxm",
                 IconName::Loader,
-                cx.theme().primary,
+                c.primary,
                 t_args(
                     "manage.mod_store.waiting_nxm",
                     &[("name", mod_name.as_str())],
@@ -691,12 +740,7 @@ impl Render for ModStoreSection {
                 GameScope::Collection(_) => t("manage.mod_store.no_games_in_collection"),
                 _ => t("manage.mod_store.no_games"),
             };
-            div()
-                .p_6()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(empty_msg)
-                .into_any_element()
+            muted_sm(empty_msg, cx).p_6().into_any_element()
         } else if self.detail_page.is_some() {
             self.render_detail_page(window, cx)
         } else {

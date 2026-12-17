@@ -606,6 +606,7 @@ impl Render for SettingsView {
                 page_header = page_header.action(actions);
             }
             let header = Some(page_header);
+            let opt_el = |el: Option<AnyElement>| el.unwrap_or_else(|| div().into_any_element());
             let body: AnyElement = if searching {
                 self.render_search(cx)
             } else {
@@ -614,23 +615,19 @@ impl Render for SettingsView {
                     | SettingsSection::Appearance
                     | SettingsSection::Controller
                     | SettingsSection::Advanced => self.app_form.clone().into_any_element(),
-                    SettingsSection::Storage => self
-                        .storage
-                        .clone()
-                        .map_or_else(|| div().into_any_element(), |s| s.into_any_element()),
+                    SettingsSection::Storage => {
+                        opt_el(self.storage.clone().map(IntoElement::into_any_element))
+                    }
                     SettingsSection::GameDefaults => self.render_game_defaults_body(cx),
-                    SettingsSection::PerformanceHud => self
-                        .hud
-                        .clone()
-                        .map_or_else(|| div().into_any_element(), |h| h.into_any_element()),
-                    SettingsSection::Backup => self
-                        .backup
-                        .clone()
-                        .map_or_else(|| div().into_any_element(), |b| b.into_any_element()),
-                    SettingsSection::About => self
-                        .about_system
-                        .clone()
-                        .map_or_else(|| div().into_any_element(), |a| a.into_any_element()),
+                    SettingsSection::PerformanceHud => {
+                        opt_el(self.hud.clone().map(IntoElement::into_any_element))
+                    }
+                    SettingsSection::Backup => {
+                        opt_el(self.backup.clone().map(IntoElement::into_any_element))
+                    }
+                    SettingsSection::About => {
+                        opt_el(self.about_system.clone().map(IntoElement::into_any_element))
+                    }
                     SettingsSection::WineManager
                     | SettingsSection::Emulators
                     | SettingsSection::Logs => div().into_any_element(),

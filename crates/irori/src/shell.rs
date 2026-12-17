@@ -11,7 +11,7 @@ pub(crate) mod title_bar_tests;
 #[cfg(test)]
 mod viewer_mode_tests;
 
-pub(crate) use actions::block_in_viewer_mode;
+pub(crate) use actions::{block_in_viewer_mode, report_launch_error};
 pub use actions::{
     initial_glass, initial_route, install_game, launch_game, notify_viewer_mode_blocked,
 };
@@ -21,20 +21,24 @@ use actions::{page_transition_key, route_once_loaded, should_activate_on_exit, w
 use irori_core::{NoticeLevel, Runner};
 #[cfg(test)]
 use keyring_notice::is_logins_locked;
+pub(crate) use notices::with_dismiss_action;
 use notices::{PowerCountdownNote, build_notice_toast, last_crash_notification};
 #[cfg(test)]
 use notices::{has_wine_rollback_shortcut, is_power_countdown};
 #[cfg(test)]
 use render::bind_mouse_navigation;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex};
-use gpui_kit::prelude::FluentBuilder as _;
+use std::rc::Rc;
+
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, FocusHandle, Focusable, ParentElement as _, Styled as _,
-    Subscription, Task, Window, div,
+    App, AppContext as _, Context, Entity, FocusHandle, Focusable, IntoElement as _,
+    ParentElement as _, Styled as _, Subscription, Task, Window, div,
 };
 use irori_core::GameId;
+use irori_ui::components::{
+    CapsuleBtn, ModalShellSpec, close_modal_button, modal_footer, open_modal_shell,
+};
 use irori_ui::glass::{self, Glass};
 use irori_ui::i18n::t;
 use irori_ui::models::{self, models};
@@ -50,17 +54,27 @@ const PAGE_RISE_PX: f32 = 8.0;
 /// Debounced window placement waiting to be written to settings.
 type PendingPlacement = std::sync::Arc<parking_lot::Mutex<Option<crate::placement::Saved>>>;
 
-/// Persist any pending debounced window placement synchronously before close.
-fn flush_pending_placement(pending: &PendingPlacement, cx: &App) {
-    let Some(saved) = pending.lock().take() else {
-        return;
-    };
-    let backend = irori_ui::backend(cx);
-    let current = crate::placement::Saved::from_prefs(&backend.settings.app().ui);
-    if current != saved {
+fn current_placement(window: &Window, cx: &App) -> Option<crate::placement::Saved> {
+    let previous = crate::placement::Saved::from_prefs(&models(cx).settings.read(cx).app.ui);
+    crate::placement::current(window, &previous, cx)
+}
+
+/// Persist `saved` window placement if it differs from settings.
+fn persist_placement_if_changed(
+    backend: &irori_services::Backend,
+    saved: &crate::placement::Saved,
+) {
+    if crate::placement::Saved::from_prefs(&backend.settings.app().ui) != *saved {
         backend
             .settings
-            .update_app(|s| crate::placement::store(&saved, &mut s.ui));
+            .update_app(|s| crate::placement::store(saved, &mut s.ui));
+    }
+}
+
+/// Persist any pending debounced window placement synchronously before close.
+fn flush_pending_placement(pending: &PendingPlacement, cx: &App) {
+    if let Some(saved) = pending.lock().take() {
+        persist_placement_if_changed(&irori_ui::backend(cx), &saved);
     }
 }
 
@@ -68,14 +82,12 @@ fn flush_pending_placement(pending: &PendingPlacement, cx: &App) {
 /// and transfers are active, offering Keep open, Minimize (when tray is
 /// available), and Pause & quit.
 fn install_close_guard(window: &mut Window, pending: PendingPlacement, cx: &App) {
-    let allow_close = std::rc::Rc::new(std::cell::Cell::new(false));
+    let allow_close = Rc::new(std::cell::Cell::new(false));
     window.on_window_should_close(cx, move |window, cx| {
-        if allow_close.get() {
-            flush_pending_placement(&pending, cx);
-            return true;
-        }
-        let b = irori_ui::backend(cx);
-        if crate::tray_hide::available(cx) || !b.has_active_transfers() {
+        if allow_close.get()
+            || crate::tray_hide::available(cx)
+            || !irori_ui::backend(cx).has_active_transfers()
+        {
             flush_pending_placement(&pending, cx);
             return true;
         }
@@ -85,69 +97,64 @@ fn install_close_guard(window: &mut Window, pending: PendingPlacement, cx: &App)
         let allow_quit = allow_close.clone();
         let pending_quit = pending.clone();
         let show_minimize = crate::tray_hide::tray_running(cx);
-        let width = window.rem_size() * 30.;
-        window.open_dialog(cx, move |dialog, _, cx| {
-            let allow_quit = allow_quit.clone();
-            let pending_quit = pending_quit.clone();
-            dialog
-                .title(t("shell.quit_downloads.title"))
-                .w(width)
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(t("shell.quit_downloads.body")),
-                )
-                .footer(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .justify_end()
-                        .gap_2()
-                        .child(
-                            Button::new("quit-downloads-keep")
-                                .ghost()
-                                .label(t("shell.quit_downloads.keep_open"))
-                                .on_click(|_, window, cx| window.close_dialog(cx)),
-                        )
-                        .when(show_minimize, |row| {
-                            row.child(
-                                Button::new("quit-downloads-minimize")
-                                    .outline()
-                                    .label(t("shell.quit_downloads.minimize"))
-                                    .on_click(|_, window, cx| {
-                                        window.close_dialog(cx);
-                                        window.minimize_window();
-                                    }),
-                            )
-                        })
-                        .child(
-                            Button::new("quit-downloads-pause-quit")
-                                .danger()
-                                .label(t("shell.quit_downloads.pause_and_quit"))
-                                .on_click(move |_, window, cx| {
-                                    flush_pending_placement(&pending_quit, cx);
-                                    let b = irori_ui::backend(cx);
-                                    b.pause_all_downloads();
-                                    allow_quit.set(true);
-                                    window.close_dialog(cx);
-                                    let shutdown_b = b.clone();
-                                    let task = irori_ui::state::run_infallible(cx, async move {
-                                        let _ = tokio::time::timeout(
-                                            std::time::Duration::from_secs(5),
-                                            shutdown_b.shutdown(),
-                                        )
-                                        .await;
-                                    });
-                                    cx.spawn(async move |cx| {
-                                        task.await;
-                                        cx.update(|cx| cx.quit());
-                                    })
-                                    .detach();
-                                }),
-                        ),
-                )
+        let body = Rc::new(|_: &mut Window, cx: &mut App| {
+            div()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(t("shell.quit_downloads.body"))
+                .into_any_element()
         });
+        let footer = Rc::new(move |_: &mut Window, cx: &mut App| {
+            let mut actions = vec![close_modal_button(
+                "quit-downloads-keep",
+                t("shell.quit_downloads.keep_open"),
+            )];
+            if show_minimize {
+                let mut minimize = CapsuleBtn::outline(
+                    "quit-downloads-minimize",
+                    t("shell.quit_downloads.minimize"),
+                );
+                minimize.on_click = Some(Box::new(|_, window, cx| {
+                    window.close_dialog(cx);
+                    window.minimize_window();
+                }));
+                actions.push(minimize.into_any_element());
+            }
+            let (allow_quit, pending_quit) = (allow_quit.clone(), pending_quit.clone());
+            let mut pause_quit = CapsuleBtn::danger(
+                "quit-downloads-pause-quit",
+                t("shell.quit_downloads.pause_and_quit"),
+            );
+            pause_quit.on_click = Some(Box::new(move |_, window, cx| {
+                flush_pending_placement(&pending_quit, cx);
+                let b = irori_ui::backend(cx);
+                b.pause_all_downloads();
+                allow_quit.set(true);
+                window.close_dialog(cx);
+                let shutdown_b = b.clone();
+                let task = irori_ui::state::run_infallible(cx, async move {
+                    let _ = tokio::time::timeout(
+                        std::time::Duration::from_secs(5),
+                        shutdown_b.shutdown(),
+                    )
+                    .await;
+                });
+                cx.spawn(async move |cx| {
+                    task.await;
+                    cx.update(|cx| cx.quit());
+                })
+                .detach();
+            }));
+            actions.push(pause_quit.into_any_element());
+            modal_footer(None, actions, cx)
+        });
+        open_modal_shell(
+            ModalShellSpec::new(t("shell.quit_downloads.title"), 30.0),
+            body,
+            Some(footer),
+            window,
+            cx,
+        );
         false
     });
 }
@@ -159,46 +166,27 @@ pub struct AppShell {
     palette: Palette,
     pages: Pages,
     sidebar_collapsed: bool,
-    /// The sidebar was opened by hand while the window is narrow, where it
-    /// otherwise collapses on its own. Not saved: a wide window forgets it.
+    /// Temporarily expanded while narrow; forgotten once wide again.
     narrow_expanded: bool,
     recent: Entity<sidebar::RecentGames>,
     saved_views: Entity<sidebar::SavedViewsNav>,
     media_pill: Entity<crate::title_bar_media::TitleBarMediaPill>,
-    /// The title bar's downloads pill and the sidebar's Downloads badge,
-    /// each redrawn on its own as progress arrives.
     downloads_pill: Entity<irori_manage::DownloadsPill>,
     downloads_badge: Entity<irori_manage::DownloadsBadge>,
-    /// Discreet, dismissible "Getting started" shortcut in the sidebar.
     getting_started_badge: Entity<irori_manage::GettingStartedBadge>,
-    /// "Keep holding to open Big Picture" while a controller button is held.
     hold_hint: Entity<irori_bigpicture::gamepad::HoldHintView>,
-    /// The start-with-system choice last written to the system.
     autostart: (bool, bool),
-    /// Games we minimized the window for, to restore when they exit.
     minimized_for: Option<GameId>,
-    /// The game seen playing, whose log was offered when it started.
     log_shown_for: Option<GameId>,
-    /// Refreshes the title bar's elapsed play time while a game runs.
     playing_ticker: Option<Task<()>>,
-    /// Appearance preferences last applied to the theme.
     applied_ui: Option<irori_core::settings::UiPrefs>,
-    /// Glass last applied to the window, so it is changed only when the
-    /// preference, route or fullscreen state calls for another.
     glass: Option<Glass>,
-    /// The first route was chosen knowing the library and the accounts.
     start_settled: bool,
-    /// Saves the window's place once it has stopped moving.
     placement_save: Option<Task<()>>,
-    /// Latest placement waiting for the debounce timer or window close.
     pending_placement: PendingPlacement,
-    /// Last observed `start_maximized` preference, so turning it off cancels
-    /// any pending debounced maximized placement save.
     start_maximized: bool,
-    /// Scrolling with the middle button held, when turned on.
     middle_scroll: irori_ui::middle_scroll::MiddleScroll,
-    /// Fallback LRU image cache so no image inside the shell ever falls
-    /// through to GPUI's unbounded `App::loading_assets`.
+    /// Fallback LRU image cache so shell images never hit GPUI's unbounded cache.
     images: Entity<irori_ui::art::LruImageCache>,
     _subscriptions: Vec<Subscription>,
 }
@@ -571,13 +559,11 @@ impl AppShell {
     /// Save where the window is, a second after it stopped moving, so it
     /// reopens there (`crate::placement`).
     fn save_placement(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let previous = crate::placement::Saved::from_prefs(&models(cx).settings.read(cx).app.ui);
-        let Some(saved) = crate::placement::current(window, &previous, cx) else {
+        let Some(saved) = current_placement(window, cx) else {
             return;
         };
         *self.pending_placement.lock() = Some(saved.clone());
-        let pending = self.pending_placement.clone();
-        let backend = irori_ui::backend(cx);
+        let (pending, backend) = (self.pending_placement.clone(), irori_ui::backend(cx));
         let timer = cx
             .background_executor()
             .timer(std::time::Duration::from_secs(1));
@@ -585,19 +571,12 @@ impl AppShell {
             timer.await;
             let to_save = {
                 let mut guard = pending.lock();
-                if guard.as_ref() == Some(&saved) {
-                    guard.take()
-                } else {
-                    None
-                }
+                (guard.as_ref() == Some(&saved))
+                    .then(|| guard.take())
+                    .flatten()
             };
             if let Some(saved) = to_save {
-                let current = crate::placement::Saved::from_prefs(&backend.settings.app().ui);
-                if current != saved {
-                    backend
-                        .settings
-                        .update_app(|s| crate::placement::store(&saved, &mut s.ui));
-                }
+                persist_placement_if_changed(&backend, &saved);
             }
         }));
     }
@@ -606,20 +585,12 @@ impl AppShell {
     fn save_placement_now(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.placement_save = None;
         self.pending_placement.lock().take();
-        let previous = crate::placement::Saved::from_prefs(&models(cx).settings.read(cx).app.ui);
-        let Some(saved) = crate::placement::current(window, &previous, cx) else {
+        let Some(saved) = current_placement(window, cx) else {
             return;
         };
-        if saved == previous {
-            return;
-        }
         let backend = irori_ui::backend(cx);
-        cx.background_spawn(async move {
-            backend
-                .settings
-                .update_app(|s| crate::placement::store(&saved, &mut s.ui));
-        })
-        .detach();
+        cx.background_spawn(async move { persist_placement_if_changed(&backend, &saved) })
+            .detach();
     }
 
     fn set_sidebar_collapsed(&mut self, collapsed: bool, cx: &mut Context<Self>) {

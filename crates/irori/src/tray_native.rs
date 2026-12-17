@@ -49,23 +49,28 @@ fn build_menu(
     let mut actions = HashMap::new();
     let icons = TrayMenuIcons::for_theme(dark);
 
+    let mut make_game_item = |prefix: &str, game: &TrayGameEntry| {
+        let id = format!("{prefix}:{}", game.id.key());
+        let icon = menu_icon(game.icon.as_ref().unwrap_or(&icons.game_fallback));
+        let item = IconMenuItem::with_id(
+            id.clone(),
+            truncate_tray_title(&game.title),
+            true,
+            icon,
+            None,
+        );
+        actions.insert(id, ShellCommand::Launch(game.id.clone()));
+        item
+    };
     let shown: Vec<&TrayGameEntry> = recent.iter().take(MAX_TRAY_RECENT).collect();
     for game in &shown {
-        let id = format!("recent:{}", game.id.key());
-        let icon = menu_icon(game.icon.as_ref().unwrap_or(&icons.game_fallback));
-        let label = truncate_tray_title(&game.title);
-        menu.append(&IconMenuItem::with_id(id.clone(), &label, true, icon, None))?;
-        actions.insert(id, ShellCommand::Launch(game.id.clone()));
+        menu.append(&make_game_item("recent", game))?;
     }
     if !favorites.is_empty() {
         let submenu = Submenu::with_id("favorites", t("shell.tray.favorites"), true);
         submenu.set_icon(menu_icon(&icons.favorites));
         for game in favorites {
-            let id = format!("fav:{}", game.id.key());
-            let icon = menu_icon(game.icon.as_ref().unwrap_or(&icons.game_fallback));
-            let label = truncate_tray_title(&game.title);
-            submenu.append(&IconMenuItem::with_id(id.clone(), &label, true, icon, None))?;
-            actions.insert(id, ShellCommand::Launch(game.id.clone()));
+            submenu.append(&make_game_item("fav", game))?;
         }
         menu.append(&submenu)?;
     }

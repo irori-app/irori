@@ -21,6 +21,7 @@ use irori_core::settings::{CoverCorners, CoverShape, Density, LibraryBackground,
 use irori_ui::components::{BackdropInk, GameCover, library_backdrop, library_backdrop_url};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
 use super::{APPEARANCE_PREVIEW_RAIL_REM, ui_prefs, use_wide_split};
@@ -134,20 +135,14 @@ impl AppearancePreview {
             .count();
         let url = library_backdrop_url(&prefs, games.first().map(|g| g.as_ref()), cx);
         let ink = BackdropInk::of_panel_backed(url.as_deref(), cx);
-        let theme = cx.theme();
-        let (radius_lg, ring, primary, primary_fg, secondary, fg, muted_fg, bg) = (
-            theme.radius_lg,
-            theme.ring,
-            theme.primary,
-            theme.primary_foreground,
-            theme.secondary,
-            theme.foreground,
-            theme.muted_foreground,
-            theme.background,
+        let c = UiColors::of(cx);
+        let (radius_lg, ring, primary_fg, theme_name) = (
+            cx.theme().radius_lg,
+            cx.theme().ring,
+            cx.theme().primary_foreground,
+            cx.theme().theme_name().clone(),
         );
-        let theme_name = theme.theme_name().clone();
-        let border = irori_ui::surface::hairline_color(cx);
-        let active_chip_fg = legible(primary, &[bg, secondary], TEXT_CONTRAST, cx);
+        let active_chip_fg = legible(c.primary, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
 
         let cover_radius = match prefs.cover_corners {
             CoverCorners::Square => px(2.),
@@ -169,13 +164,12 @@ impl AppearancePreview {
         };
 
         let subtitle: SharedString = if installed_count > 0 {
-            let count_str = installed_count.to_string();
             let key = if installed_count == 1 {
                 "settings.preview.installed_one"
             } else {
                 "settings.preview.installed_other"
             };
-            t_args(key, &[("count", &count_str)])
+            t_args(key, &[("count", &installed_count.to_string())])
         } else {
             t("settings.preview.subtitle_empty")
         };
@@ -190,7 +184,7 @@ impl AppearancePreview {
                         .rounded(cover_radius)
                         .bg(ink.panel)
                         .border_1()
-                        .border_color(border)
+                        .border_color(c.hairline)
                         .when(ix == 0, |d| d.border_2().border_color(ring))
                         .into_any_element()
                 })
@@ -201,7 +195,6 @@ impl AppearancePreview {
                 .take(visible_count)
                 .enumerate()
                 .map(|(ix, game)| {
-                    let show_star = prefs.cover_favourite && ix == 0;
                     v_flex()
                         .w(cover_w)
                         .flex_shrink_0()
@@ -217,7 +210,7 @@ impl AppearancePreview {
                                         .shape(shape)
                                         .radius(cover_radius),
                                 )
-                                .when(show_star, |d| {
+                                .when(prefs.cover_favourite && ix == 0, |d| {
                                     d.child(
                                         div()
                                             .absolute()
@@ -225,11 +218,11 @@ impl AppearancePreview {
                                             .right_1()
                                             .p_0p5()
                                             .rounded_full()
-                                            .bg(bg.opacity(0.75))
+                                            .bg(c.bg.opacity(0.75))
                                             .child(
                                                 Icon::new(IconName::Star)
                                                     .xsmall()
-                                                    .text_color(primary),
+                                                    .text_color(c.primary),
                                             ),
                                     )
                                 }),
@@ -247,7 +240,6 @@ impl AppearancePreview {
                 .collect()
         };
 
-        // Static non-interactive CTA pill so the preview does not suggest a broken button.
         let play_pill = h_flex()
             .flex_shrink_0()
             .items_center()
@@ -255,7 +247,7 @@ impl AppearancePreview {
             .px_2p5()
             .py_1()
             .rounded_full()
-            .bg(primary)
+            .bg(c.primary)
             .text_xs()
             .font_semibold()
             .text_color(primary_fg)
@@ -279,8 +271,8 @@ impl AppearancePreview {
                     .overflow_hidden()
                     .rounded(radius_lg)
                     .border_1()
-                    .border_color(border)
-                    .bg(bg)
+                    .border_color(c.hairline)
+                    .bg(c.bg)
                     .child(library_backdrop(&prefs, url))
                     .child(
                         v_flex()
@@ -319,48 +311,30 @@ impl AppearancePreview {
                                                     ),
                                             )
                                             .when(prefs.library_quick_controls, |col| {
-                                                col.child(
-                                                    h_flex()
-                                                        .flex_wrap()
-                                                        .gap_1p5()
-                                                        .child(
-                                                            div()
-                                                                .px_2p5()
-                                                                .py_0p5()
-                                                                .rounded_full()
-                                                                .bg(primary.opacity(0.18))
-                                                                .text_xs()
-                                                                .font_semibold()
-                                                                .text_color(active_chip_fg)
-                                                                .child(t(
-                                                                    "settings.preview.tab_all",
-                                                                )),
-                                                        )
-                                                        .child(
-                                                            div()
-                                                                .px_2p5()
-                                                                .py_0p5()
-                                                                .rounded_full()
-                                                                .bg(secondary.opacity(0.85))
-                                                                .text_xs()
-                                                                .text_color(muted_fg)
-                                                                .child(t(
-                                                                    "settings.preview.tab_installed",
-                                                                )),
-                                                        )
-                                                        .child(
-                                                            div()
-                                                                .px_2p5()
-                                                                .py_0p5()
-                                                                .rounded_full()
-                                                                .bg(secondary.opacity(0.85))
-                                                                .text_xs()
-                                                                .text_color(muted_fg)
-                                                                .child(t(
-                                                                    "settings.preview.tab_favourites",
-                                                                )),
-                                                        ),
-                                                )
+                                                let tabs = [
+                                                    ("settings.preview.tab_all", true),
+                                                    ("settings.preview.tab_installed", false),
+                                                    ("settings.preview.tab_favourites", false),
+                                                ];
+                                                col.child(h_flex().flex_wrap().gap_1p5().children(
+                                                    tabs.into_iter().map(|(key, active)| {
+                                                        div()
+                                                            .px_2p5()
+                                                            .py_0p5()
+                                                            .rounded_full()
+                                                            .text_xs()
+                                                            .when(active, |d| {
+                                                                d.bg(c.primary.opacity(0.18))
+                                                                    .font_semibold()
+                                                                    .text_color(active_chip_fg)
+                                                            })
+                                                            .when(!active, |d| {
+                                                                d.bg(c.secondary.opacity(0.85))
+                                                                    .text_color(c.muted)
+                                                            })
+                                                            .child(t(key))
+                                                    }),
+                                                ))
                                             }),
                                     )
                                     .child(play_pill),
@@ -378,7 +352,7 @@ impl AppearancePreview {
                                         .w_full()
                                         .pt_2()
                                         .border_t_1()
-                                        .border_color(border)
+                                        .border_color(c.hairline)
                                         .items_center()
                                         .justify_between()
                                         .gap_2()
@@ -393,13 +367,13 @@ impl AppearancePreview {
                                                         .size_2()
                                                         .flex_shrink_0()
                                                         .rounded_full()
-                                                        .bg(primary),
+                                                        .bg(c.primary),
                                                 )
                                                 .child(
                                                     div()
                                                         .text_xs()
                                                         .font_medium()
-                                                        .text_color(fg)
+                                                        .text_color(c.fg)
                                                         .min_w_0()
                                                         .truncate()
                                                         .child(theme_name),
@@ -409,7 +383,7 @@ impl AppearancePreview {
                                             div()
                                                 .flex_shrink_0()
                                                 .text_xs()
-                                                .text_color(muted_fg)
+                                                .text_color(c.muted)
                                                 .child(font_meta),
                                         ),
                                 )
@@ -417,24 +391,15 @@ impl AppearancePreview {
                     ),
             )
             .when_some(note, |v, note| {
-                v.child(div().text_xs().text_color(muted_fg).child(note))
+                v.child(div().text_xs().text_color(c.muted).child(note))
             })
             .into_any_element()
     }
 
     fn render_compact_strip(&self, cx: &mut Context<Self>) -> AnyElement {
         let prefs = ui_prefs(cx);
-        let theme = cx.theme();
-        let (bg, sec, primary, fg, muted_fg, radius_lg) = (
-            theme.background,
-            theme.secondary,
-            theme.primary,
-            theme.foreground,
-            theme.muted_foreground,
-            theme.radius_lg,
-        );
-        let theme_name = theme.theme_name().clone();
-        let hairline = irori_ui::surface::hairline_color(cx);
+        let c = UiColors::of(cx);
+        let (radius_lg, theme_name) = (cx.theme().radius_lg, cx.theme().theme_name().clone());
         let strong = irori_ui::surface::hairline_strong(cx);
         let hover = irori_ui::surface::hover_wash(cx);
         let expanded = self.compact_expanded;
@@ -443,11 +408,11 @@ impl AppearancePreview {
         } else {
             IconName::ChevronDown
         };
-        let toggle_label = if expanded {
-            t("settings.preview.hide")
+        let toggle_label = t(if expanded {
+            "settings.preview.hide"
         } else {
-            t("settings.preview.show")
-        };
+            "settings.preview.show"
+        });
         let summary_chip: SharedString = format!(
             "{} · {:.0}%",
             density_label(prefs.density),
@@ -459,9 +424,9 @@ impl AppearancePreview {
             .w_full()
             .rounded(radius_lg)
             .overflow_hidden()
-            .bg(sec)
+            .bg(c.secondary)
             .border_1()
-            .border_color(hairline)
+            .border_color(c.hairline)
             .child(
                 h_flex()
                     .id("appearance-preview-toggle")
@@ -485,43 +450,23 @@ impl AppearancePreview {
                             .min_w_0()
                             .items_center()
                             .gap_2()
-                            .child(
-                                h_flex()
-                                    .flex_shrink_0()
-                                    .items_center()
-                                    .gap_0p5()
-                                    .child(
-                                        div()
-                                            .size(rems(0.75))
-                                            .rounded_full()
-                                            .bg(bg)
-                                            .border_1()
-                                            .border_color(strong),
-                                    )
-                                    .child(
-                                        div()
-                                            .size(rems(0.75))
-                                            .rounded_full()
-                                            .bg(sec)
-                                            .border_1()
-                                            .border_color(strong),
-                                    )
-                                    .child(
-                                        div()
-                                            .size(rems(0.75))
-                                            .rounded_full()
-                                            .bg(primary)
-                                            .border_1()
-                                            .border_color(strong),
-                                    ),
-                            )
+                            .child(h_flex().flex_shrink_0().items_center().gap_0p5().children(
+                                [c.bg, c.secondary, c.primary].into_iter().map(|swatch| {
+                                    div()
+                                        .size(rems(0.75))
+                                        .rounded_full()
+                                        .bg(swatch)
+                                        .border_1()
+                                        .border_color(strong)
+                                }),
+                            ))
                             .child(
                                 div()
                                     .min_w_0()
                                     .truncate()
                                     .text_sm()
                                     .font_semibold()
-                                    .text_color(fg)
+                                    .text_color(c.fg)
                                     .child(theme_name),
                             )
                             .child(
@@ -530,11 +475,11 @@ impl AppearancePreview {
                                     .px_2()
                                     .py_0p5()
                                     .rounded_full()
-                                    .bg(bg)
+                                    .bg(c.bg)
                                     .border_1()
-                                    .border_color(hairline)
+                                    .border_color(c.hairline)
                                     .text_xs()
-                                    .text_color(muted_fg)
+                                    .text_color(c.muted)
                                     .child(summary_chip),
                             ),
                     )
@@ -546,14 +491,14 @@ impl AppearancePreview {
                             .px_2p5()
                             .py_1()
                             .rounded_full()
-                            .bg(bg)
+                            .bg(c.bg)
                             .border_1()
                             .border_color(strong)
                             .text_xs()
                             .font_medium()
-                            .text_color(fg)
+                            .text_color(c.fg)
                             .child(toggle_label)
-                            .child(Icon::new(chevron).xsmall().text_color(muted_fg)),
+                            .child(Icon::new(chevron).xsmall().text_color(c.muted)),
                     ),
             )
             .when(expanded, |card| {
@@ -562,7 +507,7 @@ impl AppearancePreview {
                         .w_full()
                         .p_3()
                         .border_t_1()
-                        .border_color(hairline)
+                        .border_color(c.hairline)
                         .child(self.render_preview_card(false, cx)),
                 )
             })

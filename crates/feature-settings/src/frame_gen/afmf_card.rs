@@ -3,14 +3,14 @@
 //! `AFMF_DIRECT_INGEST=1`, `AFMF_ASYNC=1`, `AFMF_STATIC_BLOCK_SAD=128`,
 //! numeric `AFMF_LOG=0..3`, and `AFMF_EXTRA_IMAGES`).
 
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::v_flex;
 use gpui_kit::{
-    AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _, div, rems,
+    AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _,
 };
 use irori_core::AfmfSettings;
 use irori_ui::i18n::t;
 
-use super::FrameGenPanel;
+use super::{FrameGenPanel, bento_pair};
 
 impl FrameGenPanel {
     pub(super) fn render_afmf_cards(
@@ -94,7 +94,6 @@ impl FrameGenPanel {
                     cx,
                 ),
             ],
-            cx,
         );
 
         let pacing_card = self.section_card(
@@ -145,7 +144,6 @@ impl FrameGenPanel {
                     cx,
                 ),
             ],
-            cx,
         );
 
         let pipeline_card = self.section_column(
@@ -254,38 +252,31 @@ impl FrameGenPanel {
             cx,
         );
 
-        let adv_overrides = usize::from(!afmf.hud_detect)
-            + usize::from(afmf.gamescope_compat)
-            + usize::from(!afmf.direct_ingest)
-            + usize::from(afmf.direct_output)
-            + usize::from(!afmf.async_compute)
-            + usize::from(afmf.extra_images > 0)
-            + usize::from(afmf.static_block_sad != 128)
-            + usize::from(!log_level.is_empty())
-            + usize::from(afmf.profiling_timers);
-
-        let primary_bento = h_flex()
-            .w_full()
-            .flex_wrap()
-            .items_start()
-            .gap_3p5()
-            .child(div().flex_1().min_w(rems(20.5)).child(motion_card))
-            .child(div().flex_1().min_w(rems(20.5)).child(pacing_card));
-
-        let adv_bento = h_flex()
-            .w_full()
-            .flex_wrap()
-            .items_start()
-            .gap_3p5()
-            .child(div().flex_1().min_w(rems(20.5)).child(pipeline_card))
-            .child(div().flex_1().min_w(rems(20.5)).child(diag_card))
-            .into_any_element();
+        let adv_overrides = [
+            !afmf.hud_detect,
+            afmf.gamescope_compat,
+            !afmf.direct_ingest,
+            afmf.direct_output,
+            !afmf.async_compute,
+            afmf.extra_images > 0,
+            afmf.static_block_sad != 128,
+            !log_level.is_empty(),
+            afmf.profiling_timers,
+        ]
+        .into_iter()
+        .filter(|&b| b)
+        .count();
 
         v_flex()
             .w_full()
             .gap_3p5()
-            .child(primary_bento)
-            .child(self.advanced_disclosure("fg-afmf-advanced", adv_overrides, adv_bento, cx))
+            .child(bento_pair(motion_card, pacing_card))
+            .child(self.advanced_disclosure(
+                "fg-afmf-advanced",
+                adv_overrides,
+                bento_pair(pipeline_card, diag_card).into_any_element(),
+                cx,
+            ))
             .into_any_element()
     }
 }

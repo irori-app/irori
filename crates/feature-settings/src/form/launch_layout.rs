@@ -5,29 +5,24 @@
 //!   - Left column (Execution): `Command` (with integrated borderless tonal
 //!     `Command preview` footer) + `Wrappers & environment` (on-demand add/text
 //!     shelves).
-//!   - Right column (Ecosystem, Safety & Automation): `Integrations & behavior`
-//!     (consolidating Achievements, Streaming, Integrations, Online, and Logging
-//!     with multi-toggle chips), `Sandbox & isolation` (with active indicator),
-//!     and `Companions & scripts` (unifying Actions beside Play, Programs
-//!     alongside, and expandable Before & after scripts into one card).
+//!   - Right column (Ecosystem, Safety & Automation): `Integrations & behavior`,
+//!     `Sandbox & isolation`, and `Companions & scripts`.
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div, rems,
 };
 use irori_core::Runner;
+use irori_ui::components::label_with_tooltip;
 use irori_ui::i18n::t;
-use irori_ui::surface::hairline_color;
+use irori_ui::theme::UiColors;
 
 use crate::registry::FieldSpec;
-use crate::widgets::{
-    CAPSULE_RADIUS, RowState, group_header, group_panel, label_with_tooltip, semantic_pill_tag,
-};
+use crate::widgets::{RowState, group_panel, semantic_pill_tag};
 
+use super::render::{divided_card, titled_section, viewport_rem};
 use super::{FormTarget, SettingsForm};
 
 /// Minimum viewport width (in `rem`) for 2-column Launch Bento layout.
@@ -75,23 +70,19 @@ impl SettingsForm {
         if fields.is_empty() {
             return None;
         }
-        let find = |path: &str| fields.iter().copied().find(|f| f.path == path);
-
-        let presets_strip = find("panel.launchPresets").and_then(|spec| {
-            let view = self.panels.get(spec.path)?;
-            Some(
+        let presets_strip = fields
+            .iter()
+            .copied()
+            .find(|f| f.path == "panel.launchPresets")
+            .and_then(|spec| self.panels.get(spec.path))
+            .map(|view| {
                 group_panel(cx)
                     .id("row-panel.launchPresets")
                     .debug_selector(|| "row-panel.launchPresets".into())
-                    .child(view.clone()),
-            )
-        });
+                    .child(view.clone())
+            });
 
-        let has_presets = presets_strip.is_some();
-        // When the top Presets strip is present, the outer `gap_4()` already
-        // provides the exact vertical gap above the first row of cards.
-        let col_first_tight = first_tight || has_presets;
-
+        let col_first_tight = first_tight || presets_strip.is_some();
         let command_card = self.render_launch_command_card(fields, col_first_tight, window, cx);
         let wrappers_card =
             self.render_launch_wrappers_card(fields, col_first_tight && command_card.is_none(), cx);
@@ -109,37 +100,22 @@ impl SettingsForm {
             window,
             cx,
         );
-        let extra_fields: Vec<&'static FieldSpec> = fields
+        let extra_rows: Vec<AnyElement> = fields
             .iter()
             .copied()
             .filter(|f| !is_handled_launch_field(f))
+            .map(|spec| self.render_field(spec, true, window, cx))
             .collect();
-        let extra_card = (!extra_fields.is_empty()).then(|| {
-            let border = hairline_color(cx);
-            extra_fields
-                .into_iter()
-                .enumerate()
-                .fold(group_panel(cx), |card, (ix, spec)| {
-                    card.child(
-                        div()
-                            .when(ix > 0, |d| d.border_t_1().border_color(border))
-                            .child(self.render_field(spec, true, window, cx)),
-                    )
-                })
-        });
+        let extra_card = (!extra_rows.is_empty()).then(|| divided_card(extra_rows, cx));
 
         let left_has = command_card.is_some() || wrappers_card.is_some();
         let right_has =
             integrations_card.is_some() || sandbox_card.is_some() || companions_card.is_some();
-        if !has_presets && !left_has && !right_has && extra_card.is_none() {
+        if presets_strip.is_none() && !left_has && !right_has && extra_card.is_none() {
             return None;
         }
 
-        let viewport_rem =
-            f32::from(irori_ui::style::visible_size(window).width) / f32::from(window.rem_size());
-        let two_col = viewport_rem >= TWO_COL_MIN_REM && left_has && right_has;
-
-        let body: AnyElement = if two_col {
+        let body: AnyElement = if viewport_rem(window) >= TWO_COL_MIN_REM && left_has && right_has {
             h_flex()
                 .w_full()
                 .gap_5()
@@ -183,8 +159,6 @@ impl SettingsForm {
         )
     }
 
-    /// Compact 2-up cell inside `Command` pairing `Game language` and
-    /// `Controller remap profile` side by side on non-Steam desktop viewports.
     fn render_command_half_cell(
         &self,
         spec: &'static FieldSpec,
@@ -197,20 +171,9 @@ impl SettingsForm {
         let overridden = self.is_overridden(spec);
         let changed = self.is_changed_from_default(spec);
         let tooltip = spec.tooltip_text();
-        let theme = cx.theme();
-        let (muted_fg, primary, radius) = (theme.muted_foreground, theme.primary, theme.radius);
-        let reset = (overridden || changed).then(|| {
-            Button::new(ElementId::Name(format!("reset-{path}").into()))
-                .debug_selector(move || format!("reset-{path}"))
-                .ghost()
-                .xsmall()
-                .rounded(CAPSULE_RADIUS)
-                .icon(IconName::RotateCcw)
-                .tooltip(t("settings.field.use_default"))
-                .on_click(
-                    cx.listener(move |this, _, window, cx| this.reset_field(path, window, cx)),
-                )
-        });
+        let c = UiColors::of(cx);
+        let radius = cx.theme().radius;
+        let reset = (overridden || changed).then(|| self.reset_path_btn(path, cx));
         let mut row = RowState {
             label: spec.label_text(),
             help: self.field_help(spec),
@@ -221,7 +184,6 @@ impl SettingsForm {
             ..Default::default()
         };
         let control = self.render_control(spec, disabled, true, Some(&mut row), window, cx);
-        let highlighted = self.highlighted_field == Some(path);
         v_flex()
             .id(ElementId::Name(format!("row-{path}").into()))
             .debug_selector(move || format!("row-{path}"))
@@ -230,11 +192,11 @@ impl SettingsForm {
             .px_4()
             .py_3()
             .gap_1p5()
-            .when(highlighted, |d| {
+            .when(self.highlighted_field == Some(path), |d| {
                 d.rounded(radius)
-                    .bg(primary.opacity(0.14))
+                    .bg(c.primary.opacity(0.14))
                     .border_1()
-                    .border_color(primary.opacity(0.45))
+                    .border_color(c.primary.opacity(0.45))
             })
             .child(
                 h_flex()
@@ -247,11 +209,11 @@ impl SettingsForm {
                             .min_w_0()
                             .items_center()
                             .gap_1p5()
-                            .child(label_with_tooltip(row.label, row.tooltip, muted_fg))
+                            .child(label_with_tooltip(row.label, row.tooltip, cx))
                             .when(overridden, |r| {
                                 r.child(semantic_pill_tag(
                                     t("settings.field.overridden"),
-                                    primary,
+                                    c.primary,
                                     cx,
                                 ))
                             }),
@@ -260,14 +222,11 @@ impl SettingsForm {
             )
             .child(control)
             .when_some(row.error, |col, err| {
-                col.child(div().text_xs().text_color(cx.theme().danger).child(err))
+                col.child(div().text_xs().text_color(c.danger).child(err))
             })
             .into_any_element()
     }
 
-    /// Left Column Card 1: `Command` (Steam launch options / args / executable /
-    /// language + controller profile / native runtime + integrated tonal
-    /// `HowItStartsPanel` preview footer).
     fn render_launch_command_card(
         &self,
         fields: &[&'static FieldSpec],
@@ -276,14 +235,12 @@ impl SettingsForm {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let find = |path: &str| fields.iter().copied().find(|f| f.path == path);
-        let border = hairline_color(cx);
+        let c = UiColors::of(cx);
         let is_steam = matches!(&self.target, FormTarget::Game(id) if id.runner == Runner::Steam);
         let pair_lang_ctrl = !is_steam
             && find("language").is_some()
             && find("iroriControllerProfile").is_some()
-            && f32::from(irori_ui::style::visible_size(window).width)
-                / f32::from(window.rem_size())
-                >= TWO_COL_MIN_REM;
+            && viewport_rem(window) >= TWO_COL_MIN_REM;
         let mut rows: Vec<AnyElement> = Vec::new();
 
         for path in ["panel.steamLaunchOptions", "launcherArgs", "targetExe"] {
@@ -321,7 +278,7 @@ impl SettingsForm {
                             .flex_1()
                             .min_w_0()
                             .border_l_1()
-                            .border_color(border)
+                            .border_color(c.hairline)
                             .child(self.render_command_half_cell(ctrl, window, cx)),
                     )
                     .into_any_element(),
@@ -340,105 +297,42 @@ impl SettingsForm {
             }
         }
 
-        let preview_footer = find("panel.howItStarts").and_then(|spec| {
-            let view = self.panels.get(spec.path)?;
-            Some(
+        if let Some(spec) = find("panel.howItStarts")
+            && let Some(view) = self.panels.get(spec.path)
+        {
+            rows.push(
                 div()
                     .id("row-panel.howItStarts")
                     .debug_selector(|| "row-panel.howItStarts".into())
                     .w_full()
                     .px_4()
                     .py_3()
-                    .bg(cx.theme().muted.opacity(0.45))
+                    .bg(c.muted_bg.opacity(0.45))
                     .child(view.clone())
                     .into_any_element(),
-            )
-        });
-
-        if rows.is_empty() && preview_footer.is_none() {
-            return None;
-        }
-
-        let mut card = rows
-            .into_iter()
-            .enumerate()
-            .fold(group_panel(cx), |card, (ix, el)| {
-                card.child(
-                    div()
-                        .when(ix > 0, |d| d.border_t_1().border_color(border))
-                        .child(el),
-                )
-            });
-        let has_rows = fields.iter().any(|f| {
-            matches!(
-                f.path,
-                "panel.steamLaunchOptions"
-                    | "launcherArgs"
-                    | "targetExe"
-                    | "language"
-                    | "iroriControllerProfile"
-                    | "steamRuntime"
-                    | "iroriRosetta"
-            )
-        });
-        if let Some(footer) = preview_footer {
-            card = card.child(
-                div()
-                    .when(has_rows, |d| d.border_t_1().border_color(border))
-                    .child(footer),
             );
         }
 
-        Some(
-            v_flex()
-                .w_full()
-                .min_w_0()
-                .child(group_header(
-                    t("settings.group.command"),
-                    None,
-                    first_tight,
-                    cx,
-                ))
-                .child(card),
-        )
+        (!rows.is_empty()).then(|| titled_section(t("settings.group.command"), first_tight, rows))
     }
 
-    /// Left Column Card 2: `Wrappers & environment` with on-demand add/edit shelves.
     fn render_launch_wrappers_card(
         &self,
         fields: &[&'static FieldSpec],
         first_tight: bool,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let pair_specs: Vec<&'static FieldSpec> = ["wrapperOptions", "enviromentOptions"]
+        let rows: Vec<AnyElement> = ["wrapperOptions", "enviromentOptions"]
             .into_iter()
             .filter_map(|p| fields.iter().copied().find(|f| f.path == p))
+            .map(|spec| self.render_launch_pair_section(spec, cx))
             .collect();
-        if pair_specs.is_empty() {
-            return None;
-        }
-        let border = hairline_color(cx);
-        let card = pair_specs
-            .into_iter()
-            .enumerate()
-            .fold(group_panel(cx), |card, (ix, spec)| {
-                card.child(
-                    div()
-                        .when(ix > 0, |d| d.border_t_1().border_color(border))
-                        .child(self.render_launch_pair_section(spec, cx)),
-                )
-            });
-        Some(
-            v_flex()
-                .w_full()
-                .min_w_0()
-                .child(group_header(
-                    t("settings.group.wrappers_and_environment"),
-                    None,
-                    first_tight,
-                    cx,
-                ))
-                .child(card),
-        )
+        (!rows.is_empty()).then(|| {
+            titled_section(
+                t("settings.group.wrappers_and_environment"),
+                first_tight,
+                rows,
+            )
+        })
     }
 }

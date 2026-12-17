@@ -10,21 +10,19 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, Rems, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, black, div, linear_color_stop, linear_gradient, rems,
-    transparent_black,
+    ParentElement as _, Rems, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
+    Window, black, div, linear_color_stop, linear_gradient, rems, transparent_black,
 };
 use irori_core::{GameInfo, GameOverrides};
 use irori_ui::art_picker::{self, ArtSlot};
-use irori_ui::components::{ArtImage, art_image, art_loading, physical_width};
+use irori_ui::components::{ArtImage, art_image, art_loading, label_with_tooltip, physical_width};
 use irori_ui::i18n::t;
 use irori_ui::models;
 use irori_ui::style::KeyboardFocusable as _;
-use irori_ui::surface::hairline_color;
+use irori_ui::theme::UiColors;
 
 use crate::widgets::{
-    CAPSULE_RADIUS, group_panel, label_with_tooltip, neutral_pill_tag, plain_tooltip,
-    semantic_pill_tag,
+    CAPSULE_RADIUS, group_panel, neutral_pill_tag, plain_tooltip, semantic_pill_tag,
 };
 
 use super::ArtworkPanel;
@@ -47,6 +45,33 @@ const ICON_CARD_W: f32 = 12.5;
 const ROW1_WELL_H: f32 = 16.5;
 const ROW2_WELL_H: f32 = 8.5;
 
+struct SlotCardCtx<'a> {
+    overrides: &'a GameOverrides,
+    store: Option<&'a GameInfo>,
+    logo_overlay: Option<&'a str>,
+    wide_layout: bool,
+}
+
+struct WellSpec<'a> {
+    slot: ArtSlot,
+    url: Option<&'a str>,
+    logo_overlay: Option<&'a str>,
+    wide_layout: bool,
+    online: bool,
+}
+
+fn compact_art_btn(id: ElementId, icon: IconName, tip_key: &str) -> Button {
+    let tip = t(tip_key);
+    Button::new(id)
+        .outline()
+        .small()
+        .compact()
+        .rounded(CAPSULE_RADIUS)
+        .icon(icon)
+        .tooltip(tip.clone())
+        .accessibility_label(tip)
+}
+
 impl ArtworkPanel {
     pub(super) fn render_studio(
         &self,
@@ -62,22 +87,17 @@ impl ArtworkPanel {
         let two_col_row2 = viewport_rem >= ROW2_TWO_COL_REM;
 
         let logo_url = self.effective_url(ArtSlot::Logo, overrides, store, cx);
-
-        let cover_card = self.render_slot_card(
-            ArtSlot::Cover,
+        let ctx_of = |logo_overlay, wide_layout| SlotCardCtx {
             overrides,
             store,
-            None,
-            wide_row1,
-            window,
-            cx,
-        );
+            logo_overlay,
+            wide_layout,
+        };
+
+        let cover_card = self.render_slot_card(ArtSlot::Cover, ctx_of(None, wide_row1), window, cx);
         let bg_card = self.render_slot_card(
             ArtSlot::Background,
-            overrides,
-            store,
-            logo_url.as_deref(),
-            wide_row1,
+            ctx_of(logo_url.as_deref(), wide_row1),
             window,
             cx,
         );
@@ -104,33 +124,12 @@ impl ArtworkPanel {
                 .into_any_element()
         };
 
-        let wide_card = self.render_slot_card(
-            ArtSlot::Wide,
-            overrides,
-            store,
-            None,
-            three_col_row2,
-            window,
-            cx,
-        );
-        let logo_card = self.render_slot_card(
-            ArtSlot::Logo,
-            overrides,
-            store,
-            None,
-            three_col_row2,
-            window,
-            cx,
-        );
-        let icon_card = self.render_slot_card(
-            ArtSlot::Icon,
-            overrides,
-            store,
-            None,
-            three_col_row2,
-            window,
-            cx,
-        );
+        let wide_card =
+            self.render_slot_card(ArtSlot::Wide, ctx_of(None, three_col_row2), window, cx);
+        let logo_card =
+            self.render_slot_card(ArtSlot::Logo, ctx_of(None, three_col_row2), window, cx);
+        let icon_card =
+            self.render_slot_card(ArtSlot::Icon, ctx_of(None, three_col_row2), window, cx);
 
         let row2: AnyElement = if three_col_row2 {
             h_flex()
@@ -174,8 +173,6 @@ impl ArtworkPanel {
             .filter(|s| matches!(s, ArtSlot::Wide))
             .map(|slot| self.render_shots_tray(slot, window, cx));
 
-        let footer = self.render_footer(overrides, store, cx);
-
         v_flex()
             .w_full()
             .max_w(rems(MAX_PANEL_REM))
@@ -184,7 +181,7 @@ impl ArtworkPanel {
             .children(tray_row1)
             .child(row2)
             .children(tray_row2)
-            .child(footer)
+            .child(self.render_footer(overrides, store, cx))
             .into_any_element()
     }
 
@@ -196,8 +193,7 @@ impl ArtworkPanel {
         cx: &Context<Self>,
     ) -> Option<String> {
         let from_exe = models(cx).settings.read(cx).app.shortcut_icon_from_exe;
-        let has_exe_icon = self.exe_icon.is_some();
-        let source = source_with_exe(overrides, store, slot, from_exe, has_exe_icon);
+        let source = source_with_exe(overrides, store, slot, from_exe, self.exe_icon.is_some());
         if source == Source::Program {
             self.exe_icon.clone()
         } else {
@@ -207,17 +203,19 @@ impl ArtworkPanel {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn render_slot_card(
         &self,
         slot: ArtSlot,
-        overrides: &GameOverrides,
-        store: Option<&GameInfo>,
-        logo_for_overlay: Option<&str>,
-        wide_layout: bool,
+        ctx: SlotCardCtx<'_>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let SlotCardCtx {
+            overrides,
+            store,
+            logo_overlay,
+            wide_layout,
+        } = ctx;
         let name = slot_id(slot);
         let id = |part: &str| ElementId::Name(format!("art-{part}-{name}").into());
         let from_exe = models(cx).settings.read(cx).app.shortcut_icon_from_exe;
@@ -232,57 +230,46 @@ impl ArtworkPanel {
         let show_exe_button = slot == ArtSlot::Icon && has_exe_icon && source != Source::Program;
         let online = art_picker::available(cx);
         let choosing = self.choosing == Some(slot);
-        let local_runner = is_local_runner(self.id.runner);
-        let reset_label = if slot == ArtSlot::Icon || local_runner {
-            t("settings.art.use_default")
-        } else {
-            t("settings.art.use_store")
+        let reset_label = t(
+            if slot == ArtSlot::Icon || is_local_runner(self.id.runner) {
+                "settings.art.use_default"
+            } else {
+                "settings.art.use_store"
+            },
+        );
+        let info_tone = UiColors::of(cx).info;
+
+        let source_badge = match source {
+            Source::Web => Some((
+                id("badge-web"),
+                t("settings.art.source.web"),
+                semantic_pill_tag(t("settings.art.badge.web"), info_tone, cx),
+            )),
+            Source::File => Some((
+                id("badge-file"),
+                override_of(overrides, slot)
+                    .map(|p| p.to_string().into())
+                    .unwrap_or_else(|| t("settings.art.source.file")),
+                semantic_pill_tag(t("settings.art.badge.file"), info_tone, cx),
+            )),
+            Source::Program => Some((
+                id("badge-exe"),
+                t("settings.art.source.program"),
+                neutral_pill_tag(t("settings.art.badge.exe"), cx),
+            )),
+            Source::Store | Source::None => None,
         };
 
-        let info_tone = cx.theme().info;
-        let muted_fg = cx.theme().muted_foreground;
-
-        // Only surface badges on exceptions (Web, File, From .exe) so default
-        // store slots stay visually quiet and custom overrides stand out immediately.
         let badge_cluster = h_flex()
             .items_center()
             .gap_1()
             .flex_shrink_0()
-            .when(source == Source::Web, |row| {
-                let tip = t("settings.art.source.web");
+            .when_some(source_badge, |row, (bid, tip, pill)| {
                 row.child(
                     div()
-                        .id(id("badge-web"))
+                        .id(bid)
                         .tooltip(move |window, cx| plain_tooltip(tip.clone(), window, cx))
-                        .child(semantic_pill_tag(
-                            t("settings.art.badge.web"),
-                            info_tone,
-                            cx,
-                        )),
-                )
-            })
-            .when(source == Source::File, |row| {
-                let tip: SharedString = override_of(overrides, slot)
-                    .map(|p| p.to_string().into())
-                    .unwrap_or_else(|| t("settings.art.source.file"));
-                row.child(
-                    div()
-                        .id(id("badge-file"))
-                        .tooltip(move |window, cx| plain_tooltip(tip.clone(), window, cx))
-                        .child(semantic_pill_tag(
-                            t("settings.art.badge.file"),
-                            info_tone,
-                            cx,
-                        )),
-                )
-            })
-            .when(source == Source::Program, |row| {
-                let tip = t("settings.art.source.program");
-                row.child(
-                    div()
-                        .id(id("badge-exe"))
-                        .tooltip(move |window, cx| plain_tooltip(tip.clone(), window, cx))
-                        .child(neutral_pill_tag(t("settings.art.badge.exe"), cx)),
+                        .child(pill),
                 )
             })
             .when(custom, |row| {
@@ -300,7 +287,7 @@ impl ArtworkPanel {
             });
 
         let can_preview_logo =
-            slot == ArtSlot::Background && shown.is_some() && logo_for_overlay.is_some();
+            slot == ArtSlot::Background && shown.is_some() && logo_overlay.is_some();
 
         let header = h_flex()
             .w_full()
@@ -311,7 +298,7 @@ impl ArtworkPanel {
             .child(label_with_tooltip(
                 slot_label(slot),
                 Some((format!("art-{name}").into(), slot_hint(slot))),
-                muted_fg,
+                cx,
             ))
             .child(
                 h_flex()
@@ -338,11 +325,13 @@ impl ArtworkPanel {
             );
 
         let well = self.render_well(
-            slot,
-            shown,
-            logo_for_overlay.filter(|_| self.preview_logo),
-            wide_layout,
-            online,
+            WellSpec {
+                slot,
+                url: shown,
+                logo_overlay: logo_overlay.filter(|_| self.preview_logo),
+                wide_layout,
+                online,
+            },
             window,
             cx,
         );
@@ -359,8 +348,11 @@ impl ArtworkPanel {
                     .icon(IconName::Globe)
                     .label(t("settings.art.search"))
                     .disabled(!online)
-                    .when(!online, |b| b.tooltip(t("settings.art.search_unavailable")))
-                    .when(online, |b| b.tooltip(t("settings.art.search_online")))
+                    .tooltip(t(if online {
+                        "settings.art.search_online"
+                    } else {
+                        "settings.art.search_unavailable"
+                    }))
                     .on_click(
                         cx.listener(move |this, _, window, cx| {
                             this.search_online(slot, window, cx)
@@ -368,29 +360,15 @@ impl ArtworkPanel {
                     ),
             )
             .child(
-                Button::new(id("file"))
-                    .outline()
-                    .small()
-                    .compact()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::FolderOpen)
-                    .tooltip(t("settings.art.choose_file"))
-                    .accessibility_label(t("settings.art.choose_file"))
+                compact_art_btn(id("file"), IconName::FolderOpen, "settings.art.choose_file")
                     .on_click(
                         cx.listener(move |this, _, window, cx| this.choose_file(slot, window, cx)),
                     ),
             )
             .when(accepts_screenshot(slot), |row| {
                 row.child(
-                    Button::new(id("shot"))
-                        .outline()
-                        .small()
-                        .compact()
-                        .rounded(CAPSULE_RADIUS)
-                        .icon(IconName::Camera)
+                    compact_art_btn(id("shot"), IconName::Camera, "settings.art.use_screenshot")
                         .selected(choosing)
-                        .tooltip(t("settings.art.use_screenshot"))
-                        .accessibility_label(t("settings.art.use_screenshot"))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.choose_screenshot(slot, window, cx)
                         })),
@@ -398,14 +376,7 @@ impl ArtworkPanel {
             })
             .when(show_exe_button, |row| {
                 row.child(
-                    Button::new(id("exe"))
-                        .outline()
-                        .small()
-                        .compact()
-                        .rounded(CAPSULE_RADIUS)
-                        .icon(IconName::AppWindow)
-                        .tooltip(t("settings.art.use_exe_icon"))
-                        .accessibility_label(t("settings.art.use_exe_icon"))
+                    compact_art_btn(id("exe"), IconName::AppWindow, "settings.art.use_exe_icon")
                         .on_click(cx.listener(|this, _, window, cx| this.use_exe_icon(window, cx))),
                 )
             });
@@ -421,53 +392,42 @@ impl ArtworkPanel {
             .into_any_element()
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn render_well(
         &self,
-        slot: ArtSlot,
-        url: Option<&str>,
-        logo_overlay: Option<&str>,
-        wide_layout: bool,
-        online: bool,
+        spec: WellSpec<'_>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let WellSpec {
+            slot,
+            url,
+            logo_overlay,
+            wide_layout,
+            online,
+        } = spec;
         let name = slot_id(slot);
-        let theme = cx.theme();
-        let is_dark = theme.mode.is_dark();
-        let radius = theme.radius;
-        let radius_lg = theme.radius_lg;
-        let ring = theme.ring;
-        let border = hairline_color(cx);
-        let muted_fg = theme.muted_foreground;
+        let c = UiColors::of(cx);
+        let th = cx.theme();
+        let (is_dark, radius, radius_lg, ring) =
+            (th.mode.is_dark(), th.radius, th.radius_lg, th.ring);
 
-        let well_h = match slot {
-            ArtSlot::Cover | ArtSlot::Background => ROW1_WELL_H,
-            ArtSlot::Wide | ArtSlot::Logo | ArtSlot::Icon => ROW2_WELL_H,
-        };
-        let decode_rem = match slot {
-            ArtSlot::Cover => 12.0,
-            ArtSlot::Background => 36.0,
-            ArtSlot::Wide => 22.0,
-            ArtSlot::Logo => 18.0,
-            ArtSlot::Icon => 6.0,
+        let (well_h, decode_rem) = match slot {
+            ArtSlot::Cover => (ROW1_WELL_H, 12.0),
+            ArtSlot::Background => (ROW1_WELL_H, 36.0),
+            ArtSlot::Wide => (ROW2_WELL_H, 22.0),
+            ArtSlot::Logo => (ROW2_WELL_H, 18.0),
+            ArtSlot::Icon => (ROW2_WELL_H, 6.0),
         };
         let contain = matches!(slot, ArtSlot::Logo | ArtSlot::Icon);
         let stage_bg = if slot == ArtSlot::Logo {
-            // Keep Logo on a dark neutral stage in both Dark and Light themes so
-            // white transparent title art stays legible.
-            if is_dark {
-                theme.background
-            } else {
-                theme.foreground.opacity(0.90)
-            }
+            if is_dark { c.bg } else { c.fg.opacity(0.90) }
         } else {
-            theme.muted
+            c.muted_bg
         };
         let empty_icon_fg = if slot == ArtSlot::Logo && !is_dark {
-            theme.background.opacity(0.55)
+            c.bg.opacity(0.55)
         } else {
-            muted_fg
+            c.muted
         };
 
         let image =
@@ -489,7 +449,7 @@ impl ArtworkPanel {
                     Some(ArtImage::Loading) => icon_box.child(art_loading()).into_any_element(),
                     _ => icon_box
                         .border_1()
-                        .border_color(border)
+                        .border_color(c.hairline)
                         .text_color(empty_icon_fg)
                         .child(Icon::new(IconName::ImageOff))
                         .into_any_element(),
@@ -525,8 +485,6 @@ impl ArtworkPanel {
             },
         };
 
-        // Optional live composite: render the game's Logo over the Background
-        // hero with a subtle bottom scrim matching the Game Page.
         let composite_overlay: Option<AnyElement> = logo_overlay.and_then(|u| {
             match art_image(u, physical_width(Rems(18.0), window), true, cx) {
                 ArtImage::Ready(img) => Some(
@@ -556,17 +514,16 @@ impl ArtworkPanel {
             }
         });
 
-        let well_tip = if online {
-            t("settings.art.search_online")
+        let well_tip = t(if online {
+            "settings.art.search_online"
         } else {
-            t("settings.art.choose_file")
-        };
+            "settings.art.choose_file"
+        });
 
-        let well = div()
+        div()
             .id(ElementId::Name(format!("art-well-{name}").into()))
             .relative()
             .when(slot == ArtSlot::Cover && !wide_layout, |d| {
-                // Keep exact 2:3 portrait proportion even when Cover stacks full-width.
                 d.w(rems(11.0)).mx_auto()
             })
             .when(slot != ArtSlot::Cover || wide_layout, |d| d.w_full())
@@ -575,7 +532,7 @@ impl ArtworkPanel {
             .rounded(radius)
             .bg(stage_bg)
             .border_1()
-            .border_color(border)
+            .border_color(c.hairline)
             .cursor_pointer()
             .hover(move |s| s.border_color(ring))
             .focus(move |s| s.border_color(ring))
@@ -589,8 +546,7 @@ impl ArtworkPanel {
                 }
             }))
             .child(inner)
-            .children(composite_overlay);
-
-        well.into_any_element()
+            .children(composite_overlay)
+            .into_any_element()
     }
 }

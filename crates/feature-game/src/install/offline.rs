@@ -10,10 +10,7 @@ use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
-};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement,
     SharedString, StatefulInteractiveElement as _, Styled, Window, div,
@@ -22,7 +19,9 @@ use irori_core::process::CancellationToken;
 use irori_core::{InstallPlatform, InstallRequest};
 use irori_services::InstallerFailure;
 use irori_ui::backend;
+use irori_ui::components::CAPSULE_RADIUS;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::theme::UiColors;
 
 use super::InstallSheet;
 use super::offline_detect::{
@@ -30,7 +29,7 @@ use super::offline_detect::{
     detect_installed_folders, folder_display, folder_name, native_installer_platform,
     target_exe_value, uses_target_exe_fallback,
 };
-use crate::ops::{notify_error, notify_success, pick_path};
+use crate::ops::{notify_success, pick_path};
 
 /// Lifecycle of the "Run Installer" action inside [`InstallSheet`].
 #[derive(Debug, Default, Clone)]
@@ -90,7 +89,49 @@ impl OfflineInstallerState {
     }
 }
 
+fn offline_btn(id: &'static str, label: SharedString) -> Button {
+    Button::new(id)
+        .debug_selector(move || id.into())
+        .small()
+        .rounded(CAPSULE_RADIUS)
+        .label(label)
+}
+
+fn info_alert(id: &'static str, title: SharedString, body: SharedString) -> AnyElement {
+    Alert::info(id, body).title(title).into_any_element()
+}
+
+fn offline_section(id: &'static str, children: Vec<AnyElement>) -> AnyElement {
+    v_flex()
+        .id(id)
+        .debug_selector(move || id.into())
+        .gap_2()
+        .children(children)
+        .into_any_element()
+}
+
+fn action_row() -> gpui_kit::Div {
+    h_flex().justify_end().flex_wrap().gap_2()
+}
+
 impl InstallSheet {
+    fn fail_offline(
+        &mut self,
+        error: anyhow::Error,
+        expand_if_no_wine: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.offline = OfflineInstallerState::Failed {
+            error: format!("{error:#}").into(),
+        };
+        if expand_if_no_wine
+            && InstallPlatform::Windows.needs_wine()
+            && self.wines.ready().is_some_and(|w| w.is_empty())
+        {
+            self.options_expanded = true;
+        }
+        cx.notify();
+    }
     pub(super) fn can_run_offline_installer(&self) -> bool {
         !self.is_modify() && can_run_offline_installer_for(self.id.runner, self.platform)
     }
@@ -111,12 +152,11 @@ impl InstallSheet {
             t("game.install.offline_installer.picker"),
         );
         cx.spawn_in(window, async move |this, cx| {
-            let Some(installer) = picked.await else {
-                return;
-            };
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.start_offline_installer(installer, window, cx);
-            });
+            if let Some(installer) = picked.await {
+                let _ = this.update_in(cx, |this, w, cx| {
+                    this.start_offline_installer(installer, w, cx);
+                });
+            }
         })
         .detach();
     }
@@ -141,10 +181,8 @@ impl InstallSheet {
         let prefix = irori_runtime::prefix_path(&app, &b.settings.game(&self.id), &self.game);
         let log_file =
             (!app.disable_logs).then(|| irori_core::Paths::get().operation_log_file(&self.id));
-        let container_dir = {
-            let dir = self.install_dir(cx);
-            (!dir.as_os_str().is_empty()).then_some(dir)
-        };
+        let dir = self.install_dir(cx);
+        let container_dir = (!dir.as_os_str().is_empty()).then_some(dir);
         self.offline = OfflineInstallerState::Starting;
         cx.notify();
 
@@ -171,19 +209,15 @@ impl InstallSheet {
                             run: run_info.clone(),
                             cancel: cancel.clone(),
                         };
-                        let (b, id) = (backend(cx), this.id.clone());
-                        let (inst, tok) = (installer.clone(), cancel.clone());
+                        let (b, id, tok) = (backend(cx), this.id.clone(), cancel.clone());
                         let task = irori_ui::run(cx, async move {
-                            b.run_installer_in_prefix(&id, &inst, tok).await
+                            b.run_installer_in_prefix(&id, &installer, tok).await
                         });
                         cx.notify();
                         Some((run_info, cancel, task))
                     }
                     Err(e) => {
-                        this.offline = OfflineInstallerState::Failed {
-                            error: format!("{e:#}").into(),
-                        };
-                        cx.notify();
+                        this.fail_offline(e, false, cx);
                         None
                     }
                 })
@@ -194,7 +228,7 @@ impl InstallSheet {
             };
 
             let result = run_task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            let _ = this.update_in(cx, |this, w, cx| {
                 if cancel.is_cancelled() {
                     return;
                 }
@@ -205,19 +239,9 @@ impl InstallSheet {
                             &run_info.installer,
                             cfg!(target_os = "macos"),
                         );
-                        this.scan_after_offline_installer(run_info, exit_error, window, cx);
+                        this.scan_after_offline_installer(run_info, exit_error, w, cx);
                     }
-                    Err(e) => {
-                        this.offline = OfflineInstallerState::Failed {
-                            error: format!("{e:#}").into(),
-                        };
-                        if InstallPlatform::Windows.needs_wine()
-                            && this.wines.ready().is_some_and(|w| w.is_empty())
-                        {
-                            this.options_expanded = true;
-                        }
-                        cx.notify();
-                    }
+                    Err(e) => this.fail_offline(e, true, cx),
                 }
             });
         })
@@ -239,41 +263,14 @@ impl InstallSheet {
             cx.notify();
             return;
         }
-        let (b, id, title) = (backend(cx), self.id.clone(), self.game.title.clone());
         let request = InstallRequest {
-            path: dir.clone(),
+            path: dir,
             platform,
             installer: Some(installer),
             account: self.account.clone(),
             ..Default::default()
         };
-        self.submitting = true;
-        cx.notify();
-        let task = irori_ui::run(cx, async move {
-            tokio::fs::create_dir_all(&dir).await.map_err(|e| {
-                anyhow::anyhow!(t_args(
-                    "game.install.create_dir_failed",
-                    &[
-                        ("path", &dir.display().to_string()),
-                        ("error", &e.to_string()),
-                    ]
-                ))
-            })?;
-            b.enqueue_install(id, title, request, 0);
-            Ok(())
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.submitting = false;
-                match result {
-                    Ok(()) => window.close_dialog(cx),
-                    Err(e) => notify_error(window, cx, t("game.install.start_failed"), &e),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        self.enqueue_install_request(request, 0, window, cx);
     }
 
     fn scan_after_offline_installer(
@@ -285,7 +282,6 @@ impl InstallSheet {
     ) {
         self.offline = OfflineInstallerState::Scanning;
         cx.notify();
-
         let (id, title, scan_info) = (self.id.clone(), self.game.title.clone(), run_info.clone());
         let scan = backend(cx).spawn_blocking(move || {
             let found = detect_installed_folders(&scan_info, &id, &title);
@@ -293,14 +289,13 @@ impl InstallSheet {
             (found, log_exists)
         });
         let task = irori_ui::run(cx, async move { Ok(scan.await?) });
-
         cx.spawn_in(window, async move |this, cx| {
             let (folders, log_exists) = task.await.unwrap_or_default();
             if !log_exists {
                 run_info.log_file = None;
             }
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.apply_offline_detection(run_info, folders, exit_error, window, cx);
+            let _ = this.update_in(cx, |this, w, cx| {
+                this.apply_offline_detection(run_info, folders, exit_error, w, cx);
             });
         })
         .detach();
@@ -390,18 +385,13 @@ impl InstallSheet {
                     .is_some_and(|i| i.executable.trim().is_empty());
                 let current = b.settings.game(&id);
                 if needs_exe && current.target_exe.trim().is_empty() {
-                    let value = target_exe_value(&detected.folder, exe);
-                    b.settings.set_game_value(
-                        &id,
-                        "targetExe",
-                        Some(serde_json::Value::String(value)),
-                    );
+                    let set_str = |k, v| {
+                        b.settings
+                            .set_game_value(&id, k, Some(serde_json::Value::String(v)));
+                    };
+                    set_str("targetExe", target_exe_value(&detected.folder, exe));
                     if !detected.args.trim().is_empty() && current.launcher_args.trim().is_empty() {
-                        b.settings.set_game_value(
-                            &id,
-                            "launcherArgs",
-                            Some(serde_json::Value::String(detected.args)),
-                        );
+                        set_str("launcherArgs", detected.args);
                     }
                 }
             }
@@ -410,11 +400,11 @@ impl InstallSheet {
 
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| match result {
+            let _ = this.update_in(cx, |this, w, cx| match result {
                 Ok(()) => {
                     this.offline = OfflineInstallerState::Idle;
-                    window.close_dialog(cx);
-                    notify_success(window, cx, t_args("game.import.done", &[("title", &title)]));
+                    w.close_dialog(cx);
+                    notify_success(w, cx, t_args("game.import.done", &[("title", &title)]));
                 }
                 Err(e) => {
                     this.offline = OfflineInstallerState::ImportFailed {
@@ -430,10 +420,9 @@ impl InstallSheet {
     }
 
     fn choose_offline_folder(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((run, installs)) = self.offline.run_and_alternatives() else {
-            return;
-        };
-        if let Some(chosen) = installs.get(ix).cloned() {
+        if let Some((run, installs)) = self.offline.run_and_alternatives()
+            && let Some(chosen) = installs.get(ix).cloned()
+        {
             self.import_offline_install(run, chosen, installs, window, cx);
         }
     }
@@ -444,18 +433,17 @@ impl InstallSheet {
         };
         let picked = pick_path(window, cx, true, t("game.common.select"));
         cx.spawn_in(window, async move |this, cx| {
-            let Some(folder) = picked.await else {
-                return;
-            };
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.import_offline_install(
-                    run,
-                    DetectedInstall::from_folder(folder),
-                    alternatives,
-                    window,
-                    cx,
-                );
-            });
+            if let Some(folder) = picked.await {
+                let _ = this.update_in(cx, |this, w, cx| {
+                    this.import_offline_install(
+                        run,
+                        DetectedInstall::from_folder(folder),
+                        alternatives,
+                        w,
+                        cx,
+                    );
+                });
+            }
         })
         .detach();
     }
@@ -491,7 +479,7 @@ impl InstallSheet {
             .gap_2()
             .items_center()
             .text_sm()
-            .text_color(cx.theme().muted_foreground)
+            .text_color(UiColors::of(cx).muted)
             .child(Spinner::new().small())
             .child(div().min_w_0().truncate().child(label))
             .into_any_element()
@@ -505,46 +493,31 @@ impl InstallSheet {
                 t("game.install.offline_installer.starting"),
                 cx,
             )),
-            OfflineInstallerState::Running { .. } => Some(
-                v_flex()
-                    .id("offline-installer-running")
-                    .debug_selector(|| "offline-installer-running".into())
-                    .gap_2()
-                    .child(
-                        Alert::info(
+            OfflineInstallerState::Running { .. } => {
+                let stop = offline_btn(
+                    "offline-installer-stop",
+                    t("game.install.offline_installer.stop"),
+                )
+                .ghost()
+                .on_click(cx.listener(|this, _, _, cx| this.stop_waiting_offline(cx)));
+                let scan = offline_btn(
+                    "offline-installer-scan-now",
+                    t("game.install.offline_installer.scan_now"),
+                )
+                .outline()
+                .on_click(cx.listener(|this, _, w, cx| this.scan_offline_now(w, cx)));
+                Some(offline_section(
+                    "offline-installer-running",
+                    vec![
+                        info_alert(
                             "offline-installer-running-alert",
+                            t("game.install.offline_installer.running_title"),
                             t("game.install.offline_installer.running_body"),
-                        )
-                        .title(t("game.install.offline_installer.running_title")),
-                    )
-                    .child(
-                        h_flex()
-                            .justify_end()
-                            .flex_wrap()
-                            .gap_2()
-                            .child(
-                                Button::new("offline-installer-stop")
-                                    .debug_selector(|| "offline-installer-stop".into())
-                                    .small()
-                                    .ghost()
-                                    .label(t("game.install.offline_installer.stop"))
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.stop_waiting_offline(cx)),
-                                    ),
-                            )
-                            .child(
-                                Button::new("offline-installer-scan-now")
-                                    .debug_selector(|| "offline-installer-scan-now".into())
-                                    .small()
-                                    .outline()
-                                    .label(t("game.install.offline_installer.scan_now"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.scan_offline_now(window, cx);
-                                    })),
-                            ),
-                    )
-                    .into_any_element(),
-            ),
+                        ),
+                        action_row().child(stop).child(scan).into_any_element(),
+                    ],
+                ))
+            }
             OfflineInstallerState::Scanning => Some(Self::render_spinner_row(
                 "offline-installer-scanning",
                 t("game.install.offline_installer.scanning"),
@@ -558,22 +531,18 @@ impl InstallSheet {
                 ),
                 cx,
             )),
-            OfflineInstallerState::Choose { run, installs } => Some(
-                v_flex()
-                    .id("offline-installer-choose")
-                    .debug_selector(|| "offline-installer-choose".into())
-                    .gap_2()
-                    .child(
-                        Alert::info(
-                            "offline-installer-choose-alert",
-                            t("game.install.offline_installer.choose_body"),
-                        )
-                        .title(t("game.install.offline_installer.choose_title")),
-                    )
-                    .child(self.render_folder_candidates(run, installs, cx))
-                    .child(self.render_recovery_actions(run.log_file.clone(), cx))
-                    .into_any_element(),
-            ),
+            OfflineInstallerState::Choose { run, installs } => Some(offline_section(
+                "offline-installer-choose",
+                vec![
+                    info_alert(
+                        "offline-installer-choose-alert",
+                        t("game.install.offline_installer.choose_title"),
+                        t("game.install.offline_installer.choose_body"),
+                    ),
+                    self.render_folder_candidates(run, installs, cx),
+                    self.render_recovery_actions(run.log_file.clone(), cx),
+                ],
+            )),
             OfflineInstallerState::Manual { run, exit_error } => {
                 let alert = match exit_error {
                     Some(failure) => div()
@@ -599,20 +568,20 @@ impl InstallSheet {
                                 &[("title", &self.game.title)],
                             )
                         };
-                        Alert::info("offline-installer-manual-alert", body)
-                            .title(t("game.install.offline_installer.manual_title"))
-                            .into_any_element()
+                        info_alert(
+                            "offline-installer-manual-alert",
+                            t("game.install.offline_installer.manual_title"),
+                            body,
+                        )
                     }
                 };
-                Some(
-                    v_flex()
-                        .id("offline-installer-manual")
-                        .debug_selector(|| "offline-installer-manual".into())
-                        .gap_2()
-                        .child(alert)
-                        .child(self.render_recovery_actions(run.log_file.clone(), cx))
-                        .into_any_element(),
-                )
+                Some(offline_section(
+                    "offline-installer-manual",
+                    vec![
+                        alert,
+                        self.render_recovery_actions(run.log_file.clone(), cx),
+                    ],
+                ))
             }
             OfflineInstallerState::Failed { error } => Some(
                 Alert::error(
@@ -628,24 +597,23 @@ impl InstallSheet {
                 run,
                 error,
                 alternatives,
-            } => Some(
-                v_flex()
-                    .id("offline-installer-import-failed")
-                    .debug_selector(|| "offline-installer-import-failed".into())
-                    .gap_2()
-                    .child(Alert::error(
+            } => {
+                let mut items = vec![
+                    Alert::error(
                         "offline-installer-import-failed-alert",
                         t_args(
                             "game.install.offline_installer.import_failed",
                             &[("error", error.as_ref())],
                         ),
-                    ))
-                    .when(!alternatives.is_empty(), |col| {
-                        col.child(self.render_folder_candidates(run, alternatives, cx))
-                    })
-                    .child(self.render_recovery_actions(run.log_file.clone(), cx))
+                    )
                     .into_any_element(),
-            ),
+                ];
+                if !alternatives.is_empty() {
+                    items.push(self.render_folder_candidates(run, alternatives, cx));
+                }
+                items.push(self.render_recovery_actions(run.log_file.clone(), cx));
+                Some(offline_section("offline-installer-import-failed", items))
+            }
         }
     }
 
@@ -655,7 +623,7 @@ impl InstallSheet {
         installs: &[DetectedInstall],
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
+        let muted = UiColors::of(cx).muted;
         let rows = installs.iter().enumerate().map(|(ix, item)| {
             let name = folder_name(&item.folder);
             let path = folder_display(&item.folder, &run.prefix);
@@ -673,9 +641,7 @@ impl InstallSheet {
             ))
             .py_2()
             .accessibility_label(name.clone())
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.choose_offline_folder(ix, window, cx);
-            }))
+            .on_click(cx.listener(move |this, _, w, cx| this.choose_offline_folder(ix, w, cx)))
             .child(
                 v_flex()
                     .w_full()
@@ -698,45 +664,37 @@ impl InstallSheet {
         log_file: Option<PathBuf>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        h_flex()
-            .justify_end()
-            .flex_wrap()
-            .gap_2()
-            .when_some(log_file, |row, log_path| {
-                row.child(
-                    Button::new("offline-installer-open-log")
-                        .debug_selector(|| "offline-installer-open-log".into())
-                        .small()
-                        .ghost()
-                        .label(t("game.install.offline_installer.open_log"))
-                        .on_click(move |_, _, cx| cx.reveal_path(&log_path)),
-                )
-            })
-            .child(
-                Button::new("offline-installer-scan-again")
-                    .debug_selector(|| "offline-installer-scan-again".into())
-                    .small()
-                    .ghost()
-                    .label(t("game.install.offline_installer.scan_again"))
-                    .on_click(cx.listener(|this, _, window, cx| this.scan_offline_now(window, cx))),
+        let open_log = log_file.map(|log_path| {
+            offline_btn(
+                "offline-installer-open-log",
+                t("game.install.offline_installer.open_log"),
             )
-            .child(
-                Button::new("offline-installer-locate")
-                    .debug_selector(|| "offline-installer-locate".into())
-                    .small()
-                    .outline()
-                    .icon(IconName::FolderOpen)
-                    .label(t("game.install.offline_installer.locate"))
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.locate_offline_folder(window, cx)),
-                    ),
-            )
+            .ghost()
+            .on_click(move |_, _, cx| cx.reveal_path(&log_path))
+        });
+        let scan_again = offline_btn(
+            "offline-installer-scan-again",
+            t("game.install.offline_installer.scan_again"),
+        )
+        .ghost()
+        .on_click(cx.listener(|this, _, w, cx| this.scan_offline_now(w, cx)));
+        let locate = offline_btn(
+            "offline-installer-locate",
+            t("game.install.offline_installer.locate"),
+        )
+        .outline()
+        .icon(IconName::FolderOpen)
+        .on_click(cx.listener(|this, _, w, cx| this.locate_offline_folder(w, cx)));
+        action_row()
+            .children(open_log)
+            .child(scan_again)
+            .child(locate)
             .into_any_element()
     }
 }
 
 fn format_offline_installer_failure(failure: &InstallerFailure) -> SharedString {
-    let mut parts: Vec<String> = Vec::with_capacity(3);
+    let mut parts = Vec::with_capacity(3);
     let summary = match failure.code {
         Some(code) => t_args(
             "game.install.offline_installer.failed_exit_code",
