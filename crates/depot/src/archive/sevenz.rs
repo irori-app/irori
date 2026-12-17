@@ -2,6 +2,7 @@
 //! validation, cancellable bounded writes, and executable detection for Unix.
 
 use std::fs::File;
+#[cfg(any(unix, test))]
 use std::io::{self, Read as _};
 use std::path::Path;
 
@@ -129,6 +130,7 @@ pub(super) fn extract_7z(
 /// Whether `lower_name` is a shared library (`.so`, `.so.*`, `.dylib`) or Java
 /// bytecode (`.class`, which shares Mach-O's `0xCAFEBABE` magic) that must not
 /// receive `+x`.
+#[cfg(any(unix, test))]
 fn is_non_executable_artifact(lower_name: &str) -> bool {
     lower_name.ends_with(".so")
         || lower_name.contains(".so.")
@@ -138,6 +140,7 @@ fn is_non_executable_artifact(lower_name: &str) -> bool {
 
 /// Whether `path` is a genuine Unix/macOS runnable program (`.AppImage`, `.sh`,
 /// ELF binary, Mach-O binary, or `#!` script) and not a shared library.
+#[cfg(any(unix, test))]
 pub(crate) fn should_mark_executable(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return false;
