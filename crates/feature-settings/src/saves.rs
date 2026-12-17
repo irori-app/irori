@@ -22,7 +22,7 @@ use irori_ui::{backend, models};
 use crate::widgets::{CAPSULE_RADIUS, SegmentedOption, capsule_choice, label_with_tooltip};
 
 /// Directions offered, in menu order.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub(crate) const DIRECTIONS: [SyncDirection; 5] = [
     SyncDirection::Download,
     SyncDirection::Upload,

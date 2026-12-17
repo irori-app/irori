@@ -61,18 +61,27 @@ mod tests {
     #[test]
     fn every_used_key_exists() {
         let en = CATALOGS.decode("en").expect("en catalog");
-        let re = regex::Regex::new(r#""(shell\.[a-z0-9_.]+)""#).unwrap();
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let services = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../services/src");
-        let mut dirs = vec![dir, services];
+        let re = regex::Regex::new(r#""(shell\.[a-z0-9_.]+)""#).expect("regex");
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut dirs = vec![
+            manifest.join("src"),
+            manifest.join("../services/src"),
+            manifest.join("../store-emulation/src"),
+            manifest.join("../store-launchers/src"),
+            manifest.join("../ui/src"),
+        ];
+        let mut used = BTreeSet::new();
         while let Some(d) = dirs.pop() {
-            for entry in std::fs::read_dir(&d).unwrap().flatten() {
+            for entry in std::fs::read_dir(&d).expect("read src dir").flatten() {
                 let path = entry.path();
                 if path.is_dir() {
                     dirs.push(path);
                     continue;
                 }
-                let src = std::fs::read_to_string(&path).unwrap();
+                if path.extension().is_none_or(|e| e != "rs") {
+                    continue;
+                }
+                let src = std::fs::read_to_string(&path).expect("read source");
                 for cap in re.captures_iter(&src) {
                     // Keys passed to `item(...)` and `keys(...)` are literals too.
                     assert!(
@@ -81,8 +90,20 @@ mod tests {
                         path.display(),
                         &cap[1]
                     );
+                    used.insert(cap[1].to_string());
                 }
             }
         }
+        assert!(
+            used.len() > 100,
+            "only {} keys found; is the pattern stale?",
+            used.len()
+        );
+        let mut unused: Vec<&String> = en.keys().filter(|k| !used.contains(*k)).collect();
+        unused.sort();
+        assert!(
+            unused.is_empty(),
+            "keys in shell en.json never referenced in sources: {unused:?}"
+        );
     }
 }

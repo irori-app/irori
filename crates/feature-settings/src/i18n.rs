@@ -98,22 +98,24 @@ mod tests {
     #[test]
     fn every_key_used_in_sources_exists() {
         let en = catalog("en");
-        let call = Regex::new(r#"\bt(?:_args)?\(\s*"([^"]+)""#).unwrap();
-        let literal = Regex::new(r#""(settings\.[A-Za-z0-9_.]+)""#).unwrap();
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
-        let mut stack = vec![std::path::PathBuf::from(dir)];
-        let mut checked = 0;
+        let call = Regex::new(r#"\bt(?:_args)?\(\s*"([^"]+)""#).expect("regex");
+        let literal = Regex::new(r#""(settings\.[A-Za-z0-9_.]+)""#).expect("regex");
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut used = BTreeSet::new();
+
+        // Scan this crate's own sources for both `t(...)` calls and `settings.*` literals.
+        let mut stack = vec![manifest.join("src")];
         while let Some(path) = stack.pop() {
             if path.is_dir() {
-                for entry in std::fs::read_dir(&path).unwrap() {
-                    stack.push(entry.unwrap().path());
+                for entry in std::fs::read_dir(&path).expect("read src dir") {
+                    stack.push(entry.expect("entry").path());
                 }
                 continue;
             }
             if path.extension().is_none_or(|e| e != "rs") {
                 continue;
             }
-            let text = std::fs::read_to_string(&path).unwrap();
+            let text = std::fs::read_to_string(&path).expect("read source");
             for c in call
                 .captures_iter(&text)
                 .chain(literal.captures_iter(&text))
@@ -124,10 +126,63 @@ mod tests {
                     "{} uses unknown key {key}",
                     path.display()
                 );
-                checked += 1;
+                used.insert(key.to_string());
             }
         }
-        assert!(checked > 100, "only {checked} keys found");
+
+        // Shader pack descriptions (`settings.postfx.pack.*.desc`) live in `crates/reshade`.
+        let mut shared = vec![manifest.join("../reshade/src")];
+        while let Some(path) = shared.pop() {
+            if path.is_dir() {
+                for entry in std::fs::read_dir(&path).expect("read reshade dir") {
+                    shared.push(entry.expect("entry").path());
+                }
+                continue;
+            }
+            if path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).expect("read source");
+            for c in literal.captures_iter(&text) {
+                let key = &c[1];
+                assert!(
+                    en.contains_key(key),
+                    "{} uses unknown key {key}",
+                    path.display()
+                );
+                used.insert(key.to_string());
+            }
+        }
+
+        // Registry field keys and dynamically-formatted built-in launch preset keys.
+        for field in crate::registry::FIELDS {
+            for key in field.keys() {
+                used.insert(key.to_string());
+            }
+        }
+        for host in [
+            irori_core::HostPlatform::Linux,
+            irori_core::HostPlatform::Mac,
+            irori_core::HostPlatform::Windows,
+        ] {
+            for preset in irori_core::launch_extras::builtin_presets(host) {
+                if let Some(stem) = crate::launch_presets::builtin_key(&preset.id) {
+                    for part in ["name", "description"] {
+                        let key = format!("{stem}.{part}");
+                        assert!(en.contains_key(&key), "missing built-in preset key {key}");
+                        used.insert(key);
+                    }
+                }
+            }
+        }
+
+        assert!(used.len() > 100, "only {} keys found", used.len());
+        let mut unused: Vec<&String> = en.keys().filter(|k| !used.contains(*k)).collect();
+        unused.sort();
+        assert!(
+            unused.is_empty(),
+            "keys in settings en.json never referenced in sources: {unused:?}"
+        );
     }
 
     #[test]

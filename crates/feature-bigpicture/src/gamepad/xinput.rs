@@ -74,7 +74,7 @@ const XINPUT_1_3: [u16; 14] = [
 
 #[repr(C)]
 #[derive(Default)]
-#[allow(dead_code)]
+#[allow(dead_code)] // C ABI layout for `XInputGetStateEx` (ordinal 100).
 struct XInputGamepadEx {
     w_buttons: u16,
     b_left_trigger: u8,
@@ -87,7 +87,7 @@ struct XInputGamepadEx {
 
 #[repr(C)]
 #[derive(Default)]
-#[allow(dead_code)]
+#[allow(dead_code)] // C ABI layout for `XInputGetStateEx` (ordinal 100).
 struct XInputStateEx {
     dw_packet_number: u32,
     gamepad: XInputGamepadEx,

@@ -252,3 +252,60 @@ fn thousands_separator_matches_language_conventions() {
         "1.234"
     );
 }
+
+fn rust_sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).expect("read src dir").flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            rust_sources(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+#[test]
+fn every_key_used_in_sources_exists_and_no_orphans() {
+    let en = CATALOGS.decode("en").expect("en catalog");
+    // Require at least two segments after `ui.` so synthetic test fixtures in
+    // this module (such as "ui.ok" / "ui.nonexistent") do not match.
+    let re = regex::Regex::new(r#""(ui\.[a-z0-9_]+\.[a-z0-9_.]+)""#).expect("regex");
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dirs = [
+        manifest.join("src"),
+        manifest.join("../irori/src"),
+        manifest.join("../feature-library/src"),
+        manifest.join("../feature-game/src"),
+        manifest.join("../feature-settings/src"),
+        manifest.join("../feature-manage/src"),
+        manifest.join("../feature-bigpicture/src"),
+    ];
+    let mut files = Vec::new();
+    for dir in &dirs {
+        rust_sources(dir, &mut files);
+    }
+    let mut used = BTreeSet::new();
+    for file in &files {
+        let src = std::fs::read_to_string(file).expect("read source");
+        for cap in re.captures_iter(&src) {
+            let key = &cap[1];
+            assert!(
+                en.contains_key(key),
+                "{} uses unknown key {key}",
+                file.display()
+            );
+            used.insert(key.to_string());
+        }
+    }
+    assert!(
+        used.len() > 500,
+        "only {} keys found; is the pattern stale?",
+        used.len()
+    );
+    let mut unused: Vec<&String> = en.keys().filter(|k| !used.contains(*k)).collect();
+    unused.sort();
+    assert!(
+        unused.is_empty(),
+        "keys in ui en.json never referenced in sources: {unused:?}"
+    );
+}

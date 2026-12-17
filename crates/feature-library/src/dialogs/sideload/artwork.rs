@@ -3,6 +3,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
+#[cfg(test)]
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
@@ -145,7 +146,7 @@ impl SideloadDialog {
     }
 
     /// Apply the outcome of a keyless Steam artwork fetch to the dialog.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub(crate) fn apply_fetch_art_result(
         &mut self,
         title: &str,

@@ -189,6 +189,7 @@ pub struct SideloadDialog {
     _fetch_art_task: Option<Task<()>>,
     /// Active 2x border-flash generation on "Find online…" after a Steam miss.
     find_online_flash: Option<u64>,
+    #[cfg(test)]
     next_flash_seq: u64,
     /// Playnite-style metadata & artwork fetcher, shown instead of the form while open.
     fetcher: Option<Entity<super::metadata_fetch::MetadataFetcher>>,
@@ -496,6 +497,7 @@ impl SideloadDialog {
             fetching_art: false,
             _fetch_art_task: None,
             find_online_flash: None,
+            #[cfg(test)]
             next_flash_seq: 0,
             fetcher: None,
             picker: None,

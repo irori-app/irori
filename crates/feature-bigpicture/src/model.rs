@@ -721,7 +721,6 @@ pub(crate) fn main_action(state: GameState) -> GameAction {
 
 /// A row of the game page's action list.
 #[cfg(test)]
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PageRow {
     Action(GameAction),
@@ -745,57 +744,10 @@ pub(crate) enum PageRow {
     /// Under Show log while the log shows: keep the lines with some text.
     LogFilter,
     Hidden,
-    /// Opens the 10-foot Manage Game sheet (Play status, Repair, Move, Import, Diagnostics, Mods).
-    Manage,
 }
 
 #[cfg(test)]
-#[allow(dead_code)]
 impl PageRow {
-    /// Stable element id.
-    pub(crate) fn id(self) -> SharedString {
-        match self {
-            PageRow::Action(GameAction::Play) => SharedString::new_static("bp-row-play"),
-            PageRow::Action(GameAction::Prepare) => SharedString::new_static("bp-row-prepare"),
-            PageRow::Action(GameAction::PlayWithLog) => {
-                SharedString::new_static("bp-row-play-with-log")
-            }
-            PageRow::Action(GameAction::Stop) => SharedString::new_static("bp-row-stop"),
-            PageRow::Action(GameAction::BackToGame) => {
-                SharedString::new_static("bp-row-back-to-game")
-            }
-            PageRow::Action(GameAction::CancelLaunch) => {
-                SharedString::new_static("bp-row-cancel-launch")
-            }
-            PageRow::Action(GameAction::Install) => SharedString::new_static("bp-row-install"),
-            PageRow::Action(GameAction::CancelDownload) => {
-                SharedString::new_static("bp-row-cancel-download")
-            }
-            PageRow::Action(GameAction::Update) => SharedString::new_static("bp-row-update"),
-            PageRow::Action(GameAction::Uninstall) => SharedString::new_static("bp-row-uninstall"),
-            PageRow::Action(GameAction::SyncRomm) => SharedString::new_static("bp-row-sync-romm"),
-            PageRow::Platform => SharedString::new_static("bp-row-platform"),
-            PageRow::PlayStatus => SharedString::new_static("bp-row-play-status"),
-            PageRow::Performance => SharedString::new_static("bp-row-performance"),
-            PageRow::Mods => SharedString::new_static("bp-row-mods"),
-            PageRow::ModItem(ix) => SharedString::from(format!("bp-row-mod-{ix}")),
-            PageRow::Favourite => SharedString::new_static("bp-row-favourite"),
-            PageRow::Log => SharedString::new_static("bp-row-log"),
-            PageRow::LogErrors => SharedString::new_static("bp-row-log-errors"),
-            PageRow::LogFilter => SharedString::new_static("bp-row-log-filter"),
-            PageRow::Hidden => SharedString::new_static("bp-row-hidden"),
-            PageRow::Manage => SharedString::new_static("bp-row-manage"),
-        }
-    }
-
-    /// Whether the row starts the "Manage" group.
-    pub(crate) fn starts_manage(self) -> bool {
-        matches!(
-            self,
-            PageRow::Action(GameAction::Uninstall) | PageRow::Hidden
-        )
-    }
-
     /// Whether Left and Right change the row's value.
     pub(crate) fn has_value(self) -> bool {
         matches!(
@@ -815,7 +767,6 @@ impl PageRow {
 /// Info tabs shown beside the game page's action list, switched with the
 /// shoulder buttons (`LB`/`RB`) when the game log isn't showing.
 #[cfg(test)]
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub(crate) enum PagePaneTab {
     #[default]
@@ -826,7 +777,6 @@ pub(crate) enum PagePaneTab {
 }
 
 #[cfg(test)]
-#[allow(dead_code)]
 impl PagePaneTab {
     pub(crate) const ALL: [PagePaneTab; 4] = [
         PagePaneTab::Overview,
@@ -834,24 +784,6 @@ impl PagePaneTab {
         PagePaneTab::Compatibility,
         PagePaneTab::Details,
     ];
-
-    pub(crate) fn label(self) -> SharedString {
-        t(match self {
-            PagePaneTab::Overview => "bigpicture.page.tab.overview",
-            PagePaneTab::Achievements => "bigpicture.page.tab.achievements",
-            PagePaneTab::Compatibility => "bigpicture.page.tab.compatibility",
-            PagePaneTab::Details => "bigpicture.page.tab.details",
-        })
-    }
-
-    pub(crate) fn icon(self) -> IconName {
-        match self {
-            PagePaneTab::Overview => IconName::LayoutGrid,
-            PagePaneTab::Achievements => IconName::Trophy,
-            PagePaneTab::Compatibility => IconName::ShieldCheck,
-            PagePaneTab::Details => IconName::Info,
-        }
-    }
 
     pub(crate) fn id(self) -> &'static str {
         match self {

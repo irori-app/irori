@@ -32,8 +32,9 @@ use irori_ui::style::{KeyboardFocusable as _, SidebarPalette, TEXT_CONTRAST, leg
 
 mod desktop;
 pub(crate) use desktop::desktop_layout;
-#[allow(unused_imports)] // Re-exported for tests and callers.
-pub use desktop::{DesktopTitleBar, is_kits_layout, shown};
+#[cfg(test)]
+use desktop::is_kits_layout;
+pub(crate) use desktop::{DesktopTitleBar, shown};
 
 use crate::sidebar;
 

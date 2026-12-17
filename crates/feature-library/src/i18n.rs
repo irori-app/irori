@@ -172,26 +172,35 @@ mod tests {
         let en = CATALOGS.decode("en").expect("en catalog");
         // Every `library.` literal: arguments of `t`/`t_args` and keys chosen
         // in a `match` before being translated.
-        let re = regex::Regex::new(r#""(library\.[a-z0-9_.]+)""#).unwrap();
+        let re = regex::Regex::new(r#""(library\.[a-z0-9_.]+)""#).expect("regex");
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut files = Vec::new();
-        sources(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-            &mut files,
-        );
-        let mut used = 0;
+        sources(&manifest.join("src"), &mut files);
+        sources(&manifest.join("../ui/src"), &mut files);
+        let mut used = BTreeSet::new();
         for file in files {
-            let src = std::fs::read_to_string(&file).unwrap();
+            let src = std::fs::read_to_string(&file).expect("read source");
             for cap in re.captures_iter(&src) {
-                used += 1;
                 assert!(
                     en.contains_key(&cap[1]),
                     "{} uses unknown key {}",
                     file.display(),
                     &cap[1]
                 );
+                used.insert(cap[1].to_string());
             }
         }
-        assert!(used > 100, "only {used} keys found; is the pattern stale?");
+        assert!(
+            used.len() > 100,
+            "only {} keys found; is the pattern stale?",
+            used.len()
+        );
+        let mut unused: Vec<&String> = en.keys().filter(|k| !used.contains(*k)).collect();
+        unused.sort();
+        assert!(
+            unused.is_empty(),
+            "keys in library en.json never referenced in sources: {unused:?}"
+        );
     }
 
     #[test]

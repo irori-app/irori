@@ -73,12 +73,10 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 [target.'cfg(target_os = "linux")'.dependencies]
 # The desktop portal's accent colour and file chooser, with the features GPUI already builds ashpd with.
 ashpd = { version = "0.13", default-features = false, features = ["async-io", "file_chooser", "settings"] }
-url.workspace = true
 
 [target.'cfg(not(any(target_os = "macos", target_os = "windows")))'.dependencies]
 raw-window-handle = "0.6"
-wayland-backend = { version = "0.3.15", features = ["client_system"] }
-wayland-client = "0.31.11"
+wayland-client = { version = "0.31.11", features = ["system"] }
 wayland-protocols = { version = "0.32.9", features = ["client", "staging"] }
 x11rb = { version = "0.13.1", default-features = false }
 
