@@ -300,33 +300,30 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
         EngineKind::Retroarch => {
             let core = core.context("RetroArch needs a core for this system")?;
             let core_path =
-                crate::retroarch::installed_core(core).ok_or_else(|| EngineMissing {
+                crate::retroarch::core_for(core, installation).ok_or_else(|| EngineMissing {
                     engine: manifest.id.clone(),
                     name: manifest.name.clone(),
                     core: Some(core.to_string()),
                     pinned: None,
                 })?;
-            let report = crate::bios::link_with_layout(
-                system,
-                bios,
-                &crate::dirs::system(),
-                &manifest.bios_layout,
-            )?;
-            let config = home.join("retroarch.cfg");
-            let settings = crate::retroarch::managed_settings(values);
-            if own_settings {
-                // Only what Irori must decide: where BIOS files and cores are.
-                let essentials: Vec<_> = settings
-                    .into_iter()
-                    .filter(|(k, _)| matches!(*k, "system_directory" | "libretro_directory"))
-                    .collect();
-                let append = home.join("irori-append.cfg");
-                crate::retroarch::write_config(&append, &essentials)?;
-                args.extend(["--appendconfig".into(), append.into_os_string()]);
+            let use_own_config = own_settings && crate::retroarch::is_users_own(installation);
+            let report = if use_own_config {
+                crate::bios::LinkReport::default()
             } else {
-                crate::retroarch::write_config(&config, &settings)?;
-                args.extend(["--config".into(), config.into_os_string()]);
-            }
+                crate::bios::link_with_layout(
+                    system,
+                    bios,
+                    &crate::dirs::system(),
+                    &manifest.bios_layout,
+                )?
+            };
+            args.extend(crate::retroarch::config_args(
+                installation,
+                values,
+                own_settings,
+                &home,
+                report.linked == 0,
+            )?);
             args.extend(["-L".into(), core_path.clone().into_os_string()]);
             shared_rw.extend([
                 home.clone(),

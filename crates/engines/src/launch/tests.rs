@@ -182,6 +182,79 @@ fn retroarch_needs_its_core_and_flatpaks_see_the_rom_folder() {
 }
 
 #[test]
+fn a_chosen_retroarch_launches_with_its_own_core_and_settings() {
+    let root = crate::test_root("launch-retroarch-own-core");
+    let rom = root.join("roms/psx/Game.cue");
+    std::fs::create_dir_all(rom.parent().unwrap()).unwrap();
+    std::fs::write(&rom, b"x").unwrap();
+    let Some(file) = crate::retroarch::core_file("swanstation") else {
+        return;
+    };
+    let portable = root.join("RetroArch");
+    std::fs::create_dir_all(portable.join("cores")).unwrap();
+    std::fs::create_dir_all(portable.join("system")).unwrap();
+    std::fs::write(portable.join("cores").join(&file), b"core").unwrap();
+    let m = crate::engine("retroarch").unwrap();
+    let inst = installation("retroarch", Origin::Custom, &portable.join("retroarch.exe"));
+    let values = m.option_values(&BTreeMap::new());
+    let game = GameFile {
+        path: rom,
+        system: "psx".into(),
+    };
+    let args_with = |inst: &Installation, own_settings: bool| -> Vec<String> {
+        let spec = command(&LaunchInput {
+            manifest: &m,
+            installation: inst,
+            game: &game,
+            core: Some("swanstation"),
+            values: &values,
+            bios: &BiosIndex::default(),
+            own_settings,
+        })
+        .unwrap();
+        spec.args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    };
+
+    // Irori's settings: its config, with the core and BIOS folder from the user's folder.
+    let args = args_with(&inst, false);
+    assert!(args.contains(&"--config".to_string()));
+    let cfg = std::fs::read_to_string(crate::retroarch::home().join("retroarch.cfg")).unwrap();
+    assert!(cfg.contains(&format!(
+        "system_directory = \"{}\"",
+        portable.join("system").display()
+    )));
+    assert!(cfg.contains(&format!(
+        "libretro_directory = \"{}\"",
+        portable.join("cores").display()
+    )));
+    let core = args.iter().position(|a| a == "-L").unwrap() + 1;
+    assert_eq!(
+        PathBuf::from(&args[core]),
+        portable.join("cores").join(&file)
+    );
+
+    // Its own settings: RetroArch keeps its whole config (BIOS folder too).
+    let args = args_with(&inst, true);
+    assert!(!args.contains(&"--config".to_string()));
+    assert!(!args.contains(&"--appendconfig".to_string()));
+    assert!(args.contains(&"-L".to_string()));
+
+    // Irori's own RetroArch still gets the BIOS and cores folders it needs.
+    let irori_cores = crate::retroarch::cores_dir();
+    std::fs::create_dir_all(&irori_cores).unwrap();
+    std::fs::write(irori_cores.join(&file), b"core").unwrap();
+    let managed = installation(
+        "retroarch",
+        Origin::Managed,
+        &portable.join("retroarch.exe"),
+    );
+    assert!(args_with(&managed, true).contains(&"--appendconfig".to_string()));
+}
+
+#[test]
 fn dosbox_runs_the_program_and_scummvm_detects_the_folder() {
     let root = crate::test_root("launch-folders");
     let game = root.join("dos/KEEN");

@@ -776,3 +776,200 @@ fn platform_dialog_offers_choose_program_for_downloadable_emulators_and_recogniz
         "installed custom executable keeps overflow menu for changing/removing program"
     );
 }
+
+#[gpui_kit::test]
+fn platform_dialog_offers_choose_program_on_retroarch_core_rows_only_while_retroarch_is_missing(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::component::WindowExt as _;
+    use irori_engines::{Installation, Origin};
+    use std::sync::Arc;
+
+    crate::ui_tests::setup(cx);
+    let (handle, _) = cx.update(|cx| {
+        let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
+        let opts = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            ..Default::default()
+        };
+        gpui_kit::open_window(opts, cx, |w, cx| cx.new(|cx| EmulatorsView::new(w, cx)))
+            .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    let retroarch = Arc::new(built_in_manifest("retroarch"));
+
+    let dialog = vcx.update(|w, cx| {
+        let dlg = cx.new(|cx| platform_dialog::PlatformDialog::new("psx".into(), w, cx));
+        let d_clone = dlg.clone();
+        w.open_dialog(cx, move |d, _, _| d.child(d_clone.clone()));
+        dlg
+    });
+    vcx.run_until_parked();
+
+    let show = |installations: Vec<Installation>, vcx: &mut VisualTestContext| {
+        vcx.update(|w, cx| {
+            dialog.update(cx, |d, cx| {
+                d._load = None;
+                d._releases_load = None;
+                d.statuses = Some(vec![EngineStatus {
+                    installations,
+                    default: None,
+                    cores: Vec::new(),
+                    managed_flatpak: None,
+                    manifest: retroarch.clone(),
+                }]);
+                cx.notify();
+            });
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.run_until_parked();
+    };
+
+    // 1. Without RetroArch, a core row lets you point at your own RetroArch.
+    show(Vec::new(), &mut vcx);
+    assert!(
+        vcx.debug_bounds("platform-pick-retroarch-swanstation")
+            .is_some(),
+        "core row offers Choose program… while RetroArch is missing"
+    );
+    assert!(
+        vcx.debug_bounds("platform-install-retroarch-swanstation")
+            .is_some(),
+        "core row keeps Install while RetroArch is missing"
+    );
+
+    // 2. With RetroArch present but not the core, Install only fetches the core.
+    show(
+        vec![Installation {
+            engine: "retroarch".into(),
+            origin: Origin::Custom,
+            version: None,
+            program: "/tmp/portable/retroarch.exe".into(),
+            flatpak: None,
+            dir: None,
+            size: 0,
+        }],
+        &mut vcx,
+    );
+    assert!(
+        vcx.debug_bounds("platform-pick-retroarch-swanstation")
+            .is_none(),
+        "core row stops offering Choose program… once RetroArch is there"
+    );
+    assert!(
+        vcx.debug_bounds("platform-install-retroarch-swanstation")
+            .is_some(),
+        "core row offers installing the missing core"
+    );
+    assert!(
+        ["platform-more-0", "platform-more-1", "platform-more-2"]
+            .into_iter()
+            .any(|id| vcx.debug_bounds(id).is_some()),
+        "core row keeps overflow menu to change or clear RetroArch while the core is missing"
+    );
+}
+
+#[gpui_kit::test]
+fn platform_dialog_marks_a_core_from_the_users_retroarch_ready_without_offering_to_remove_it(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::component::WindowExt as _;
+    use irori_engines::state::CoreInstall;
+    use irori_engines::{Installation, Origin};
+    use std::sync::Arc;
+
+    crate::ui_tests::setup(cx);
+    let (handle, _) = cx.update(|cx| {
+        let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
+        let opts = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            ..Default::default()
+        };
+        gpui_kit::open_window(opts, cx, |w, cx| cx.new(|cx| EmulatorsView::new(w, cx)))
+            .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    let status = EngineStatus {
+        installations: vec![Installation {
+            engine: "retroarch".into(),
+            origin: Origin::Custom,
+            version: None,
+            program: "/tmp/portable/retroarch.exe".into(),
+            flatpak: None,
+            dir: None,
+            size: 0,
+        }],
+        default: Some("custom".into()),
+        cores: vec![(
+            "swanstation".into(),
+            CoreInstall {
+                path: "/tmp/portable/cores/swanstation_libretro.dll".into(),
+                date: String::new(),
+                size: 4,
+            },
+        )],
+        managed_flatpak: None,
+        manifest: Arc::new(built_in_manifest("retroarch")),
+    };
+    assert!(status.has_core("swanstation"));
+    assert!(
+        !status.core_removable("swanstation"),
+        "a core in the user's RetroArch folder is never Irori's to delete"
+    );
+
+    let dialog = vcx.update(|w, cx| {
+        let dlg = cx.new(|cx| platform_dialog::PlatformDialog::new("psx".into(), w, cx));
+        let d_clone = dlg.clone();
+        w.open_dialog(cx, move |d, _, _| d.child(d_clone.clone()));
+        dlg
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        dialog.update(cx, |d, cx| {
+            d._load = None;
+            d._releases_load = None;
+            d.statuses = Some(vec![status.clone()]);
+            cx.notify();
+        });
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("platform-install-retroarch-swanstation")
+            .is_none(),
+        "a core the user's RetroArch already has needs no install"
+    );
+    // Only the RetroArch row has an installation, so it is the one with Open.
+    assert!(
+        ["platform-open-0", "platform-open-1", "platform-open-2"]
+            .into_iter()
+            .any(|id| vcx.debug_bounds(id).is_some()),
+        "the row is ready to play"
+    );
+
+    // CoresDialog shows a non-destructive external badge instead of a Remove button.
+    let cores_dlg = vcx.update(|w, cx| {
+        w.close_dialog(cx);
+        let dlg = cx.new(|cx| cores::CoresDialog::new(w, cx));
+        let d_clone = dlg.clone();
+        w.open_dialog(cx, move |d, _, _| d.child(d_clone.clone()));
+        dlg
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        cores_dlg.update(cx, |d, cx| {
+            d.status = Some(status);
+            d.filter = cores::CoreFilter::Installed;
+            cx.notify();
+        });
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("external-core-swanstation").is_some(),
+        "external core shows the From RetroArch badge in CoresDialog"
+    );
+}

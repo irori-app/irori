@@ -153,16 +153,19 @@ pub(super) fn build_more_menu(
         );
     }
     if let Some(cid) = core_rm {
-        let (v, cid) = (view.clone(), cid.to_string());
-        menu = menu.item(
-            PopupMenuItem::new(t("manage.emulators.core.remove")).on_click(move |_, w, cx| {
-                let (b, cn, c) = (backend(cx), core_name(&cid), cid.clone());
-                let err = t_args("manage.emulators.core.remove_failed", &[("core", &cn)]);
-                let _ = v.update(cx, |this, cx| {
-                    this.run_action(err, w, cx, async move { b.remove_core(&c).await })
-                });
-            }),
-        );
+        // A core from the user's own RetroArch folder stays theirs to manage.
+        if st.core_removable(cid) {
+            let (v, cid) = (view.clone(), cid.to_string());
+            menu = menu.item(
+                PopupMenuItem::new(t("manage.emulators.core.remove")).on_click(move |_, w, cx| {
+                    let (b, cn, c) = (backend(cx), core_name(&cid), cid.clone());
+                    let err = t_args("manage.emulators.core.remove_failed", &[("core", &cn)]);
+                    let _ = v.update(cx, |this, cx| {
+                        this.run_action(err, w, cx, async move { b.remove_core(&c).await })
+                    });
+                }),
+            );
+        }
     } else {
         let ver = single
             .filter(|i| i.origin == Origin::Managed)
@@ -179,11 +182,17 @@ pub(super) fn build_more_menu(
             ));
         }
     }
-    if core_rm.is_none() && !m.custom {
-        let (v, id) = (view.clone(), m.id.clone());
+    if !m.custom {
+        let (v, picked) = (
+            view.clone(),
+            EngineRef {
+                engine: m.id.clone(),
+                core: core_rm.map(str::to_string),
+            },
+        );
         menu = menu.item(
             PopupMenuItem::new(t("manage.emulators.use_program")).on_click(move |_, w, cx| {
-                let _ = v.update(cx, |this, cx| this.pick_path(Some(id.clone()), w, cx));
+                let _ = v.update(cx, |this, cx| this.pick_path(Some(picked.clone()), w, cx));
             }),
         );
         if st.installations.iter().any(|i| i.origin == Origin::Custom) {
@@ -238,8 +247,8 @@ impl PlatformDialog {
     ) -> AnyElement {
         let m = &st.manifest;
         let pick_button = || {
-            let id = m.id.clone();
-            let pick_sel = format!("platform-pick-{}", m.id);
+            let picked = choice.clone();
+            let pick_sel = format!("platform-pick-{}", choice.to_string().replace(':', "-"));
             Button::new(eid("platform-pick", ix))
                 .debug_selector(move || pick_sel.clone())
                 .outline()
@@ -248,7 +257,7 @@ impl PlatformDialog {
                 .icon(IconName::FolderOpen)
                 .label(t("manage.emulators.use_program"))
                 .on_click(
-                    cx.listener(move |this, _, w, cx| this.pick_path(Some(id.clone()), w, cx)),
+                    cx.listener(move |this, _, w, cx| this.pick_path(Some(picked.clone()), w, cx)),
                 )
         };
         if flags.can_dl {
@@ -275,7 +284,10 @@ impl PlatformDialog {
                     }
                     this.ensure_ticker(w, cx);
                 }));
-            if choice.core.is_none() {
+            // A RetroArch core row offers Choose program… inline while RetroArch
+            // itself is missing; once RetroArch exists, keep the overflow menu
+            // beside Install so the user can still change or clear the program.
+            if choice.core.is_none() || !st.is_installed() {
                 h_flex()
                     .gap_1p5()
                     .flex_shrink_0()
@@ -284,7 +296,28 @@ impl PlatformDialog {
                     .child(install)
                     .into_any_element()
             } else {
-                install.into_any_element()
+                let view = cx.entity().downgrade();
+                let st_clone = st.clone();
+                let core_ref = choice.core.clone();
+                h_flex()
+                    .gap_1p5()
+                    .flex_shrink_0()
+                    .items_center()
+                    .child(install)
+                    .child(
+                        Button::new(eid("platform-more", ix))
+                            .debug_selector(move || format!("platform-more-{ix}"))
+                            .ghost()
+                            .xsmall()
+                            .compact()
+                            .rounded(PILL)
+                            .icon(IconName::Ellipsis)
+                            .accessibility_label(t("manage.emulators.more"))
+                            .dropdown_menu(move |menu, _, _| {
+                                build_more_menu(menu, &st_clone, core_ref.as_deref(), &view)
+                            }),
+                    )
+                    .into_any_element()
             }
         } else {
             let url = m.homepage.clone();
