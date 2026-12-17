@@ -114,6 +114,15 @@ fn art_candidates(game: &irori_core::GameInfo, paths: &Paths) -> Vec<PathBuf> {
     out
 }
 
+fn game_spec(g: &irori_core::GameInfo, paths: &Paths) -> TrayGameSpec {
+    TrayGameSpec {
+        id: g.id(),
+        title: g.title.clone(),
+        art_candidates: art_candidates(g, paths),
+        exe_fallback: irori_extras::shortcuts::icon::windows_program(g),
+    }
+}
+
 /// Recent game specs for off-thread thumbnail decoding.
 pub(crate) fn recent_tray_specs(b: &Backend) -> Vec<TrayGameSpec> {
     if b.settings.app().ui.viewer_mode {
@@ -123,17 +132,11 @@ pub(crate) fn recent_tray_specs(b: &Backend) -> Vec<TrayGameSpec> {
     b.recent_games(true)
         .iter()
         .take(MAX_TRAY_RECENT)
-        .map(|g| TrayGameSpec {
-            id: g.id(),
-            title: g.title.clone(),
-            art_candidates: art_candidates(g, paths),
-            exe_fallback: irori_extras::shortcuts::icon::windows_program(g),
-        })
+        .map(|g| game_spec(g, paths))
         .collect()
 }
 
-/// Installed favorite game specs sorted alphabetically for the tray submenu
-/// (empty while Viewer mode is on or when the user has no installed favorites).
+/// Installed favorite game specs sorted alphabetically for the tray submenu.
 pub(crate) fn favorite_tray_specs(b: &Backend) -> Vec<TrayGameSpec> {
     if b.settings.app().ui.viewer_mode {
         return Vec::new();
@@ -153,15 +156,7 @@ pub(crate) fn favorite_tray_specs(b: &Backend) -> Vec<TrayGameSpec> {
         .filter(|g| g.is_installed)
         .collect();
     games.sort_by_key(|a| a.title.to_lowercase());
-    games
-        .into_iter()
-        .map(|g| TrayGameSpec {
-            id: g.id(),
-            title: g.title.clone(),
-            art_candidates: art_candidates(&g, paths),
-            exe_fallback: irori_extras::shortcuts::icon::windows_program(&g),
-        })
-        .collect()
+    games.iter().map(|g| game_spec(g, paths)).collect()
 }
 
 /// Recent and favorite game specs bundled for off-thread tray icon decoding.
@@ -235,15 +230,6 @@ fn dedup_and_resolve(
     Some(resolve_tray_pair(recent_specs, fav_specs))
 }
 
-/// Compute tray game specs and decode icons off the GPUI UI thread, returning
-/// `None` when the specs are unchanged since `last`.
-fn resolve_if_changed(
-    b: &Backend,
-    last: &Mutex<TrayMenuKey>,
-) -> Option<(Vec<TrayGameEntry>, Vec<TrayGameEntry>)> {
-    dedup_and_resolve(tray_game_specs(b), last)
-}
-
 /// Compute and decode the initial tray game entries off the GPUI UI thread
 /// before updating the native Windows/macOS tray handle on the main thread.
 #[cfg(not(target_os = "linux"))]
@@ -280,11 +266,12 @@ pub(crate) fn watch_recent_for_tray(app: Arc<Mutex<AppHandles>>, cx: &mut App) {
         {
             let b_work = b.clone();
             b.spawn(async move {
-                let resolved =
-                    irori_core::task::spawn_blocking(move || resolve_if_changed(&b_work, &last))
-                        .await
-                        .ok()
-                        .flatten();
+                let resolved = irori_core::task::spawn_blocking(move || {
+                    dedup_and_resolve(tray_game_specs(&b_work), &last)
+                })
+                .await
+                .ok()
+                .flatten();
                 if let Some((recent, favorites)) = resolved {
                     tray::set_games(&h, recent, favorites).await;
                 }
@@ -293,10 +280,12 @@ pub(crate) fn watch_recent_for_tray(app: Arc<Mutex<AppHandles>>, cx: &mut App) {
         #[cfg(not(target_os = "linux"))]
         {
             let task = irori_ui::state::run_infallible(cx, async move {
-                irori_core::task::spawn_blocking(move || resolve_if_changed(&b, &last))
-                    .await
-                    .ok()
-                    .flatten()
+                irori_core::task::spawn_blocking(move || {
+                    dedup_and_resolve(tray_game_specs(&b), &last)
+                })
+                .await
+                .ok()
+                .flatten()
             });
             cx.spawn(async move |cx| {
                 let Some(Some((recent, favorites))) = task.await else {

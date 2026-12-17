@@ -49,223 +49,121 @@ type OpenGame = (
 pub(crate) enum PaletteTarget {
     Open(GameId),
     Play(GameId),
-    /// Cancel the launch being prepared.
     CancelLaunch(GameId),
-    /// Bring the running game's window to the front.
     BackToGame(GameId),
-    /// Stop a running game.
     Stop(GameId),
-    /// List a game's actions (the palette's second level).
+    /// Second-level list of actions for one game.
     GameActions(GameId),
-    /// Leave a game's actions for the palette's first level.
     Back,
-    /// Show a game's page on its store's website.
     StorePage(Runner, String),
-    /// Add a game to the favourites (`true`) or take it out.
     Favourite(GameId, bool),
-    /// Hide a game (`true`) or show it again.
     Hide(GameId, bool),
-    /// Open a game's install folder in the file manager.
     OpenFolder(GameId),
-    /// Open the folder of a game's screenshots and clips.
     CapturesFolder(GameId),
-    /// Open a game's settings page directly.
     OpenGameSettings(GameId),
-    /// Open Settings directly to one editable field (section, sub-tab, and highlight).
     OpenSetting(&'static str),
-    /// Show or hide the main sidebar (`Ctrl+B`).
     ToggleSidebar,
-    /// Toggle window fullscreen (`F11`).
     ToggleFullscreen,
-    /// Add a single game or web app manually.
     AddGame,
-    /// Open the manual and smart categories manager.
     ManageCategories,
-    /// Open the saved library views manager.
     ManageViews,
     Route(Route),
     Refresh,
-    /// Choose which games to pick a random one from (a palette level).
+    /// Second-level pool picker for choosing a random game.
     Random,
-    /// Pick a random game from these games.
     RandomFrom(irori_library::RandomPool),
     SetUpEmulation,
-    /// Add an emulator of the user's own.
     AddEmulator,
-    /// Start an emulator without a game (its id and name).
     OpenEngine(String, SharedString),
-    /// Start a third-party launcher.
     OpenLauncher(irori_launchers::LauncherKind),
-    /// Add desktop and menu shortcuts that open a third-party launcher.
     LauncherShortcut(irori_launchers::LauncherKind),
-    /// A set-up launcher's Wine build and variables.
     LauncherWine(irori_launchers::LauncherKind),
-    /// Review added games that are probably one game twice.
     Duplicates,
-    /// The Getting started checklist.
     GettingStarted,
-    /// The guided tour of the main window.
     Tour,
-    /// Save the categories of both kinds to a file.
     ExportCategories,
-    /// Merge the categories of a file.
     ImportCategories,
-    /// The usual ROM folders found on this computer, to add.
     FindRoms,
-    /// The Steam friends window.
     SteamFriends,
     XboxOfflinePlay,
     XboxFriends,
-    /// Work offline (`true`) or follow the connection again.
     WorkOffline(bool),
-    /// Turn Viewer mode on (`true`) or off (`false`).
     ViewerMode(bool),
-    /// Show a store's website in the store window.
     OpenStore(Runner),
     LutrisScript,
-    /// Read the Steam library from the Steam client.
     SteamClientLibrary,
-    /// Import favourites and manual collections from Steam's local data.
     ImportSteamCollections,
-    /// Start Steam silently in the tray (`true`) or show its window (`false`)
-    /// when launching Steam games.
     SteamSilentLaunch(bool),
-    /// Download LaunchBox's game list for the ROM library's box art.
     LaunchBox,
-    /// Set (or with `None` clear) a game's play status.
     PlayStatus(GameId, Option<PlayStatus>),
-    /// Group the library by play status (`true`) or stop, and show it.
     GroupByStatus(bool),
-    /// Show the library's games by install state, and show it.
     Install(InstallFilter),
-    /// Show only favourites (`true`) or every game, and show the library.
     FavouritesOnly(bool),
-    /// Show, hide or show only hidden games in the library.
     Hidden(HiddenMode),
-    /// Lock hidden games behind their PIN again.
     LockHidden,
-    /// Set, change or remove the hidden games' PIN.
     HiddenPin,
-    /// Group the library by game mode (`true`) or stop, and show it.
     GroupByMode(bool),
-    /// Group the library by genre (`true`) or stop, and show it.
     GroupByGenre(bool),
-    /// Group the library by category (`true`) or stop, and show it.
     GroupByCategory(bool),
-    /// Group the library by one of a game's facts (store, year…), or stop
-    /// with `Grouping::None`, and show it.
     GroupBy(Grouping),
-    /// Show the library's games in one category of either kind.
     Category(irori_services::CategoryRef),
-    /// Make a smart category.
     NewSmartCategory,
-    /// Show a saved library view.
     View(u64),
-    /// Save the library's current criteria as a view.
     SaveView,
-    /// Pick a folder and add the games in it.
     AddFolder,
-    /// Rename, merge or remove genres and companies across the library.
     ManageFields,
-    /// Show the library as a grid, a list or in Focus view, and show it.
     LibraryView(LibraryLayout),
-    /// Open the library's live Look popover.
     LibraryLook,
-    /// Sync a game's cloud saves now.
     SyncSaves(GameId),
-    /// Play or pause the trailer on a game's page.
     Trailer(GameId),
-    /// Remove the games picked in the library from it, after asking.
     RemovePicked,
-    /// Read the picked games' details again.
     RefreshPicked,
-    /// Edit the developer, publisher and genres of the picked games.
     EditPickedMetadata,
-    /// Edit the developer, publisher and genres of one game.
     EditMetadata(GameId),
-    /// Link the picked games to Steam by their titles.
     LinkPickedToSteam,
-    /// Back up a game's saves with Ludusavi now.
     BackUpSaves(GameId),
-    /// Show a game's Ludusavi backups.
     SaveBackups(GameId),
-    /// Check why a game's last run failed.
     Troubleshoot(GameId),
-    /// Show a game's ReShade and RenoDX (its settings' Tools section).
     GraphicsMods(GameId),
-    /// Show a game's OptiScaler (its settings' Performance section).
     Optiscaler(GameId),
-    /// Run one of the actions the user added to a game, by its place.
+    /// Run a user-defined game action by index.
     UserAction(GameId, usize),
-    /// Edit the actions of a game.
     EditActions(GameId),
-    /// Link a game of another store to its Steam app.
     SteamLink(GameId),
-    /// Edit a game's own links.
     GameLinks(GameId),
-    /// Choose which rows the game page's Details show.
     DetailRows,
-    /// Set a game's time played by hand.
     EditPlaytime(GameId),
-    /// Install one copy of a game's entry.
     InstallCopy(GameId),
-    /// Turn a ROM library entry into an added PC game.
     PlayAsPcGame(GameId),
-    /// Add a game to Steam as a non-Steam shortcut.
     AddToSteam(GameId),
-    /// Remove Irori's Steam shortcut of a game.
     RemoveFromSteam(GameId),
     BackUp,
     Sync,
-    /// Save a clip of the replay buffer.
     SaveClip,
-    /// Pause or resume downloads, or choose what the computer does once
-    /// they finish.
     Downloads(irori_manage::DownloadCommand),
-    /// Make the interface larger, smaller or its default size.
     InterfaceSize(SizeStep),
-    /// Report a problem, suggest an idea, ask a question or read the
-    /// known issues, in the browser.
     Feedback(irori_settings::feedback::Feedback),
-    /// Open the most recent saved crash report sheet.
     LatestCrashReport(std::path::PathBuf),
-    /// Download Irori's update, or restart into it once it is ready.
     AppUpdate {
         ready: bool,
     },
-    /// Open a system terminal running the package manager update command.
     AppUpdateTerminal,
 }
 
-/// The library's state that its palette commands change.
+/// Library view state surfaced to palette command builders.
 struct LibraryCommands<'a> {
-    /// Whether the library groups by play status, while a library view
-    /// exists.
     grouped: Option<bool>,
-    /// Whether the library groups by game mode, while a library view exists.
     grouped_by_mode: Option<bool>,
-    /// Whether the library groups by genre, while a library view exists.
     grouped_by_genre: Option<bool>,
-    /// Whether the library groups by category, while a library view exists.
     grouped_by_category: Option<bool>,
-    /// How the library groups its games, while a library view exists: the
-    /// groupings by a game's facts are offered from it.
     grouping: Option<Grouping>,
-    /// Every category of both kinds, to show one.
     categories: &'a [irori_ui::categories::CategoryEntry],
-    /// The saved library views, to show one.
     views: &'a [(u64, SharedString)],
-    /// How the library shows games; the other layouts are offered.
     layout: LibraryLayout,
-    /// Which games it shows by install state, while a library view exists.
     install: Option<InstallFilter>,
-    /// Whether it shows only favourites, while a library view exists.
     favourites: Option<bool>,
-    /// How it treats hidden games, while a library view exists (`Hide` while
-    /// locked behind a PIN).
     hidden: Option<HiddenMode>,
-    /// While hidden games aren't locked: whether a PIN guards them (it can
-    /// be locked again). `None` while locked: nothing about them is offered.
+    /// `None` while hidden games are PIN-locked; `Some(pin_set)` when unlocked.
     hidden_pin: Option<bool>,
 }
 

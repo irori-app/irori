@@ -1,9 +1,11 @@
 //! Startup and backend notice helpers for [`super::AppShell`].
 
+use std::rc::Rc;
+
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::{App, InteractiveElement as _, Window};
+use gpui_kit::{App, InteractiveElement as _, SharedString, Window};
 use irori_core::NoticeLevel;
 use irori_ui::i18n::t;
 use irori_ui::nav::{self, Route};
@@ -16,7 +18,36 @@ use super::keyring_notice::{apply_logins_locked_action, is_logins_locked};
 pub(super) struct PowerCountdownNote;
 struct LastCrashNote;
 
-pub(super) type OpenCrashSheet = std::rc::Rc<dyn Fn(std::path::PathBuf, &mut Window, &mut App)>;
+pub(super) type OpenCrashSheet = Rc<dyn Fn(std::path::PathBuf, &mut Window, &mut App)>;
+
+/// Attach a small capsule action button that stops click propagation, runs
+/// `on_click`, and dismisses the notification.
+pub(crate) fn with_dismiss_action(
+    toast: Toast,
+    id: &'static str,
+    label: SharedString,
+    primary: bool,
+    on_click: impl Fn(&mut Window, &mut App) + 'static,
+) -> Toast {
+    let on_click = Rc::new(on_click);
+    toast.action(move |_, _, cx| {
+        let on_click = on_click.clone();
+        let btn = Button::new(id)
+            .small()
+            .label(label.clone())
+            .debug_selector(move || id.to_string());
+        let btn = if primary {
+            btn.primary()
+        } else {
+            btn.outline()
+        };
+        btn.on_click(cx.listener(move |note, _, window, cx| {
+            cx.stop_propagation();
+            on_click(window, cx);
+            note.dismiss(window, cx);
+        }))
+    })
+}
 
 /// Build the startup crash-report toast. `Notification::on_click` already
 /// dismisses the toast inside its entity update, so callers must not invoke
@@ -29,29 +60,19 @@ pub(super) fn last_crash_notification(
 ) -> Notification {
     let click_path = path.clone();
     let click_open = open_sheet.clone();
-    let action_path = path;
-    Toast::warning(t("shell.notice.crashed_last_time_message"))
+    let toast = Toast::warning(t("shell.notice.crashed_last_time_message"))
         .title(t("shell.notice.crashed_last_time"))
         .id::<LastCrashNote>()
         .autohide(false)
-        .on_click(move |_, window, cx| {
-            click_open(click_path.clone(), window, cx);
-        })
-        .action(move |_, _, cx| {
-            let action_path = action_path.clone();
-            let action_open = open_sheet.clone();
-            Button::new("crash-review-report")
-                .small()
-                .primary()
-                .label(t("shell.notice.crashed_review_action"))
-                .debug_selector(|| "crash-review-report".into())
-                .on_click(cx.listener(move |note, _, window, cx| {
-                    cx.stop_propagation();
-                    action_open(action_path.clone(), window, cx);
-                    note.dismiss(window, cx);
-                }))
-        })
-        .build(cx)
+        .on_click(move |_, window, cx| click_open(click_path.clone(), window, cx));
+    with_dismiss_action(
+        toast,
+        "crash-review-report",
+        t("shell.notice.crashed_review_action"),
+        true,
+        move |window, cx| open_sheet(path.clone(), window, cx),
+    )
+    .build(cx)
 }
 
 /// Convert a backend [`irori_core::Notice`] into a styled in-app toast with
@@ -77,43 +98,31 @@ pub(super) fn build_notice_toast(n: &irori_core::Notice, cx: &App) -> Notificati
         });
     }
     if n.github_token_action {
-        note = note.action(|_, _, cx| {
-            Button::new("notice-github-add-token")
-                .small()
-                .outline()
-                .label(t("shell.notice.add_github_token"))
-                .on_click(cx.listener(|note, _, window, cx| {
-                    cx.stop_propagation();
-                    nav::navigate(Route::Settings("field:githubApiToken".into()), cx);
-                    note.dismiss(window, cx);
-                }))
-        });
+        note = with_dismiss_action(
+            note,
+            "notice-github-add-token",
+            t("shell.notice.add_github_token"),
+            false,
+            |_, cx| nav::navigate(Route::Settings("field:githubApiToken".into()), cx),
+        );
     }
     if n.aurelia_login_action {
-        note = note.action(|_, _, cx| {
-            Button::new("notice-aurelia-login")
-                .small()
-                .primary()
-                .label(t("shell.notice.aurelia_login_action"))
-                .on_click(cx.listener(|note, _, window, cx| {
-                    cx.stop_propagation();
-                    irori_ui::hooks::open_aurelia_login(window, cx);
-                    note.dismiss(window, cx);
-                }))
-        });
+        note = with_dismiss_action(
+            note,
+            "notice-aurelia-login",
+            t("shell.notice.aurelia_login_action"),
+            true,
+            irori_ui::hooks::open_aurelia_login,
+        );
     }
     if !cfg!(windows) && has_wine_rollback_shortcut(n) {
-        note = note.action(|_, _, cx| {
-            Button::new("component-rollback-shortcut")
-                .small()
-                .outline()
-                .label(t("shell.notice.manage_rollback"))
-                .on_click(cx.listener(|note, _, window, cx| {
-                    cx.stop_propagation();
-                    nav::navigate(Route::WineManager, cx);
-                    note.dismiss(window, cx);
-                }))
-        });
+        note = with_dismiss_action(
+            note,
+            "component-rollback-shortcut",
+            t("shell.notice.manage_rollback"),
+            false,
+            |_, cx| nav::navigate(Route::WineManager, cx),
+        );
     } else if n.title_key == Some("shell.notice.installed")
         && let Some(game_id) = n.game.clone()
         && game_id.runner.manages_installs()
@@ -122,42 +131,27 @@ pub(super) fn build_notice_toast(n: &irori_core::Notice, cx: &App) -> Notificati
             .game(&game_id)
             .is_some_and(|g| g.installed_platform() == Some(irori_core::InstallPlatform::Windows))
     {
-        note = note
-            .id::<irori_game::ops::GamePrepareNotice>()
-            .action(move |_, _, cx| {
-                let id = game_id.clone();
-                Button::new("installed-prepare-shortcut")
-                    .small()
-                    .outline()
-                    .label(t("shell.notice.prepare"))
-                    .on_click(cx.listener(move |note, _, window, cx| {
-                        cx.stop_propagation();
-                        irori_game::ops::prepare_game(&id, window, cx).detach();
-                        note.dismiss(window, cx);
-                    }))
-            });
+        note = with_dismiss_action(
+            note.id::<irori_game::ops::GamePrepareNotice>(),
+            "installed-prepare-shortcut",
+            t("shell.notice.prepare"),
+            false,
+            move |window, cx| irori_game::ops::prepare_game(&game_id, window, cx).detach(),
+        );
     }
     if is_logins_locked(n) {
         note = apply_logins_locked_action(note);
     }
     if is_power_countdown(n) {
-        // Stays until the countdown ends or is cancelled, with the
-        // way to cancel it right there.
-        note = note
-            .id::<PowerCountdownNote>()
-            .autohide(false)
-            .on_click(|_, _, cx| nav::navigate(Route::Downloads, cx))
-            .action(|_, _, cx| {
-                Button::new("power-countdown-keep-on")
-                    .small()
-                    .primary()
-                    .label(t("shell.notice.keep_on"))
-                    .on_click(cx.listener(|note, _, window, cx| {
-                        cx.stop_propagation();
-                        irori_manage::keep_on(cx);
-                        note.dismiss(window, cx);
-                    }))
-            });
+        note = with_dismiss_action(
+            note.id::<PowerCountdownNote>()
+                .autohide(false)
+                .on_click(|_, _, cx| nav::navigate(Route::Downloads, cx)),
+            "power-countdown-keep-on",
+            t("shell.notice.keep_on"),
+            true,
+            |_, cx| irori_manage::keep_on(cx),
+        );
     }
     note.build(cx)
 }

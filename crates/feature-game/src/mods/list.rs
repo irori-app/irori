@@ -2,14 +2,12 @@
 //! place, with its switch and what it wins or loses against other mods.
 
 use std::ops::Range;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
     v_virtual_list,
@@ -18,13 +16,16 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, ElementId, InteractiveElement as _, IntoElement,
     ObjectFit, ParentElement, StatefulInteractiveElement as _, Styled, StyledImage as _, Window,
-    div, px, rems, size,
+    div, rems,
 };
 use irori_services::ModsView;
-use irori_ui::components::{DraggedItem, art_img_path, physical_width};
+use irori_ui::components::{DraggedItem, Pill, PillTone, art_img_path, physical_width};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::danger_menu_item;
+use irori_ui::surface::surface_box;
+use irori_ui::theme::UiColors;
 
-use super::{ModsPanel, source_label};
+use super::{ModsPanel, muted_xs, source_label, vlist_sizes};
 
 /// Height of one row, in rems.
 const ROW_REMS: f32 = 3.5;
@@ -46,7 +47,7 @@ impl ModsPanel {
         let count = view.list.mods.len();
         let row_h = window.rem_size() * ROW_REMS;
         if self.sized_for != (count, row_h) {
-            self.sizes = Rc::new(vec![size(px(0.), row_h); count]);
+            self.sizes = vlist_sizes(count, ROW_REMS, window);
             self.sized_for = (count, row_h);
         }
         let rows = v_virtual_list(
@@ -56,7 +57,6 @@ impl ModsPanel {
             |this, range, window, cx| this.render_rows(range, window, cx),
         )
         .size_full();
-        let theme = cx.theme();
         v_flex()
             .gap_1()
             .child(
@@ -64,18 +64,15 @@ impl ModsPanel {
                     .gap_2()
                     .px_1()
                     .text_xs()
-                    .text_color(theme.muted_foreground)
+                    .text_color(UiColors::of(cx).muted)
                     .child(div().flex_1().min_w_0().child(t("game.mods.load_order")))
                     .child(div().flex_shrink_0().child(t("game.mods.later_wins"))),
             )
             .child(
-                div()
+                surface_box(cx)
                     .id("mods-list")
                     .w_full()
                     .h(rems(ROW_REMS * count.min(VISIBLE_ROWS) as f32))
-                    .rounded(theme.radius_lg)
-                    .border_1()
-                    .border_color(irori_ui::surface::hairline_color(cx))
                     .overflow_hidden()
                     .child(rows),
             )
@@ -94,31 +91,23 @@ impl ModsPanel {
         let locked = self.running(cx) || self.is_busy();
         let count = view.list.mods.len();
         let selected = self.selected.clone();
+        let icon_px = physical_width(rems(2.), window);
         range
             .filter_map(|ix| {
                 let m = view.list.mods.get(ix)?.clone();
                 let is_selected = selected.as_deref() == Some(m.id.as_str());
-                let conflicts = view.conflicts.of(&m.id);
-                let tag: Option<AnyElement> = match conflicts {
+                let tag = match view.conflicts.of(&m.id) {
                     _ if !m.enabled => None,
-                    Some(c) if c.hidden => Some(
-                        Tag::warning()
-                            .xsmall()
-                            .child(t("game.mods.overridden"))
-                            .into_any_element(),
-                    ),
+                    Some(c) if c.hidden => {
+                        Some(Pill::tonal(t("game.mods.overridden"), PillTone::Warning))
+                    }
                     Some(c) if !c.loses_to.is_empty() || !c.wins_over.is_empty() => {
-                        let lost: usize = c.loses_to.values().sum();
-                        let won: usize = c.wins_over.values().sum();
-                        Some(
-                            Tag::secondary()
-                                .xsmall()
-                                .child(t_args(
-                                    "game.mods.conflict_counts",
-                                    &[("won", &won.to_string()), ("lost", &lost.to_string())],
-                                ))
-                                .into_any_element(),
-                        )
+                        let (lost, won): (usize, usize) =
+                            (c.loses_to.values().sum(), c.wins_over.values().sum());
+                        Some(Pill::neutral(t_args(
+                            "game.mods.conflict_counts",
+                            &[("won", &won.to_string()), ("lost", &lost.to_string())],
+                        )))
                     }
                     _ => None,
                 };
@@ -131,40 +120,40 @@ impl ModsPanel {
                 .flatten()
                 .collect::<Vec<_>>()
                 .join(" · ");
-                let icon_px = physical_width(rems(2.), window);
                 let icon_img = view
                     .icons
                     .get(&m.id)
                     .and_then(|path| art_img_path(path, icon_px, true, cx));
-                let theme = cx.theme();
-                let icon: AnyElement = match icon_img {
-                    Some(img) => img
-                        .size(rems(2.))
-                        .rounded(theme.radius)
-                        .object_fit(ObjectFit::Cover)
-                        .flex_shrink_0()
-                        .into_any_element(),
-                    None => div()
-                        .size(rems(2.))
-                        .flex_shrink_0()
-                        .rounded(theme.radius)
-                        .bg(theme.secondary)
+                let c = UiColors::of(cx);
+                let (radius, accent) = (cx.theme().radius, cx.theme().accent);
+                let icon_box = div()
+                    .size(rems(2.))
+                    .flex_shrink_0()
+                    .rounded(radius)
+                    .overflow_hidden();
+                let icon = match icon_img {
+                    Some(img) => icon_box.child(img.size_full().object_fit(ObjectFit::Cover)),
+                    None => icon_box
+                        .bg(c.secondary)
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(
-                            Icon::new(IconName::Puzzle)
-                                .small()
-                                .text_color(theme.muted_foreground),
-                        )
-                        .into_any_element(),
+                        .child(Icon::new(IconName::Puzzle).small().text_color(c.muted)),
                 };
                 let can_drag = !locked && count > 1;
-                let (select_id, drop_target, toggle_id, menu_id) =
-                    (m.id.clone(), ix, m.id.clone(), m.id.clone());
-                let (up_id, down_id) = (m.id.clone(), m.id.clone());
+                let (select_id, toggle_id, menu_id) = (m.id.clone(), m.id.clone(), m.id.clone());
                 let entity = cx.entity();
                 let name = m.name.clone();
+                let move_btn = |key: &'static str, icon, tip, dis, to| {
+                    let mid = m.id.clone();
+                    Button::new((key, ix))
+                        .xsmall()
+                        .ghost()
+                        .icon(icon)
+                        .tooltip(tip)
+                        .disabled(dis)
+                        .on_click(cx.listener(move |this, _, w, cx| this.move_mod(&mid, to, w, cx)))
+                };
                 Some(
                     h_flex()
                         .id(ElementId::Name(format!("mod-row-{}", m.id).into()))
@@ -173,27 +162,21 @@ impl ModsPanel {
                         .px_2()
                         .gap_2()
                         .items_center()
-                        .when(ix > 0, |r| r.border_t_1().border_color(theme.border))
-                        .when(is_selected, |r| r.bg(theme.accent))
-                        .hover(|s| s.bg(theme.muted))
+                        .when(ix > 0, |r| r.border_t_1().border_color(c.hairline))
+                        .when(is_selected, |r| r.bg(accent))
+                        .hover(move |s| s.bg(c.muted_bg))
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.selected = if this.selected.as_deref() == Some(select_id.as_str())
-                            {
-                                None
-                            } else {
-                                Some(select_id.clone())
-                            };
+                            this.selected = (this.selected.as_deref() != Some(select_id.as_str()))
+                                .then(|| select_id.clone());
                             cx.notify();
                         }))
                         .when(can_drag, |r| {
                             let dragged = DraggedMod::new(m.id.clone(), m.name.clone());
                             r.on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
-                                .drag_over::<DraggedMod>(|style, _, _, cx| {
-                                    style.bg(cx.theme().drop_target)
-                                })
-                                .on_drop(cx.listener(move |this, d: &DraggedMod, window, cx| {
-                                    this.move_mod(&d.id, drop_target, window, cx)
+                                .drag_over::<DraggedMod>(|s, _, _, cx| s.bg(cx.theme().drop_target))
+                                .on_drop(cx.listener(move |this, d: &DraggedMod, w, cx| {
+                                    this.move_mod(&d.id, ix, w, cx)
                                 }))
                         })
                         .child(
@@ -203,16 +186,13 @@ impl ModsPanel {
                                 .child(
                                     Icon::new(IconName::GripVertical)
                                         .small()
-                                        .text_color(theme.muted_foreground),
+                                        .text_color(c.muted),
                                 ),
                         )
                         .child(
-                            div()
+                            muted_xs(format!("{}", ix + 1), cx)
                                 .w(rems(1.5))
-                                .flex_shrink_0()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(format!("{}", ix + 1)),
+                                .flex_shrink_0(),
                         )
                         .child(icon)
                         .child(
@@ -225,40 +205,26 @@ impl ModsPanel {
                                         .truncate()
                                         .text_sm()
                                         .font_medium()
-                                        .when(!m.enabled, |d| d.text_color(theme.muted_foreground))
+                                        .when(!m.enabled, |d| d.text_color(c.muted))
                                         .child(m.name.clone()),
                                 )
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(meta),
-                                ),
+                                .child(muted_xs(meta, cx).truncate()),
                         )
                         .children(tag)
-                        .child(
-                            Button::new(("mod-up", ix))
-                                .xsmall()
-                                .ghost()
-                                .icon(IconName::ArrowUp)
-                                .tooltip(t("game.mods.load_earlier"))
-                                .disabled(locked || ix == 0)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.move_mod(&up_id, ix.saturating_sub(1), window, cx)
-                                })),
-                        )
-                        .child(
-                            Button::new(("mod-down", ix))
-                                .xsmall()
-                                .ghost()
-                                .icon(IconName::ArrowDown)
-                                .tooltip(t("game.mods.load_later"))
-                                .disabled(locked || ix + 1 >= count)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.move_mod(&down_id, ix + 1, window, cx)
-                                })),
-                        )
+                        .child(move_btn(
+                            "mod-up",
+                            IconName::ArrowUp,
+                            t("game.mods.load_earlier"),
+                            locked || ix == 0,
+                            ix.saturating_sub(1),
+                        ))
+                        .child(move_btn(
+                            "mod-down",
+                            IconName::ArrowDown,
+                            t("game.mods.load_later"),
+                            locked || ix + 1 >= count,
+                            ix + 1,
+                        ))
                         .child(
                             Switch::new(("mod-enabled", ix))
                                 .small()
@@ -268,8 +234,8 @@ impl ModsPanel {
                                     &[("name", &name)],
                                 ))
                                 .disabled(locked)
-                                .on_change(cx.listener(move |this, on: &bool, window, cx| {
-                                    this.set_enabled(toggle_id.clone(), *on, window, cx)
+                                .on_change(cx.listener(move |this, on: &bool, w, cx| {
+                                    this.set_enabled(toggle_id.clone(), *on, w, cx)
                                 })),
                         )
                         .child(
@@ -279,51 +245,50 @@ impl ModsPanel {
                                 .icon(IconName::EllipsisVertical)
                                 .tooltip(t("game.mods.more"))
                                 .dropdown_menu(move |menu, _, _| {
-                                    let (top, bottom, remove, page) = (
-                                        entity.clone(),
-                                        entity.clone(),
-                                        entity.clone(),
-                                        m.source.page_url(),
-                                    );
-                                    let (top_id, bottom_id, remove_id) =
-                                        (menu_id.clone(), menu_id.clone(), menu_id.clone());
-                                    let mut menu = menu
-                                        .item(
-                                            PopupMenuItem::new(t("game.mods.move_first"))
-                                                .icon(IconName::ChevronsUp)
-                                                .disabled(locked || ix == 0)
-                                                .on_click(move |_, window, cx| {
-                                                    top.update(cx, |p, cx| {
-                                                        p.move_mod(&top_id, 0, window, cx)
-                                                    })
-                                                }),
+                                    let move_item = |label, icon, dis, to| {
+                                        let (e, mid) = (entity.clone(), menu_id.clone());
+                                        PopupMenuItem::new(label).icon(icon).disabled(dis).on_click(
+                                            move |_, w, cx| {
+                                                e.update(cx, |p, cx| p.move_mod(&mid, to, w, cx))
+                                            },
                                         )
-                                        .item(
-                                            PopupMenuItem::new(t("game.mods.move_last"))
-                                                .icon(IconName::ChevronsDown)
-                                                .disabled(locked || ix + 1 >= count)
-                                                .on_click(move |_, window, cx| {
-                                                    bottom.update(cx, |p, cx| {
-                                                        p.move_mod(&bottom_id, count, window, cx)
-                                                    })
-                                                }),
-                                        );
-                                    if let Some(url) = page.and_then(|u| irori_ui::web_url(&u)) {
-                                        menu = menu.item(
+                                    };
+                                    let (rm_e, rm_id) = (entity.clone(), menu_id.clone());
+                                    let page =
+                                        m.source.page_url().and_then(|u| irori_ui::web_url(&u));
+                                    menu.item(move_item(
+                                        t("game.mods.move_first"),
+                                        IconName::ChevronsUp,
+                                        locked || ix == 0,
+                                        0,
+                                    ))
+                                    .item(move_item(
+                                        t("game.mods.move_last"),
+                                        IconName::ChevronsDown,
+                                        locked || ix + 1 >= count,
+                                        count,
+                                    ))
+                                    .when_some(page, |menu, url| {
+                                        menu.item(
                                             PopupMenuItem::new(t("game.mods.open_page"))
                                                 .icon(IconName::ExternalLink)
                                                 .on_click(move |_, _, cx| cx.open_url(&url)),
-                                        );
-                                    }
-                                    menu.separator().item(
-                                        PopupMenuItem::new(t("game.mods.remove"))
-                                            .icon(IconName::Trash)
-                                            .disabled(locked)
-                                            .on_click(move |_, window, cx| {
-                                                remove.update(cx, |p, cx| {
-                                                    p.confirm_remove(remove_id.clone(), window, cx)
+                                        )
+                                    })
+                                    .separator()
+                                    .item(
+                                        danger_menu_item(
+                                            t("game.mods.remove"),
+                                            IconName::Trash,
+                                            locked,
+                                        )
+                                        .on_click(
+                                            move |_, w, cx| {
+                                                rm_e.update(cx, |p, cx| {
+                                                    p.confirm_remove(rm_id.clone(), w, cx)
                                                 })
-                                            }),
+                                            },
+                                        ),
                                     )
                                 }),
                         )

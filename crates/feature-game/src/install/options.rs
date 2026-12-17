@@ -9,7 +9,6 @@ use gpui_kit::component::dialog::Confirm;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::select::Select;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -17,7 +16,9 @@ use gpui_kit::{
     ParentElement, Role, SharedString, Styled, div, point, px, rems,
 };
 use irori_core::{InstallInfo, Runner};
+use irori_ui::components::{PillTone, pill_div};
 use irori_ui::i18n::t;
+use irori_ui::theme::UiColors;
 
 use super::InstallSheet;
 use super::proton::ProtonDownload;
@@ -33,36 +34,33 @@ fn labeled_select_field(
     full_width: bool,
     cx: &App,
 ) -> AnyElement {
-    let mut col = v_flex().gap_1p5();
-    col = if full_width {
-        col.w_full()
+    let col = if full_width {
+        v_flex().w_full()
     } else {
-        col.flex_1().min_w_0()
+        v_flex().flex_1().min_w_0()
     };
-    col.child(InstallSheet::field_label(label.clone(), cx))
+    col.gap_1p5()
+        .child(InstallSheet::field_label(label.clone(), cx))
         .child(Select::new(select).placeholder(label).disabled(disabled))
         .into_any_element()
 }
 
 impl InstallSheet {
-    fn options_summary(&self) -> Option<String> {
-        let mut parts: Vec<String> = Vec::new();
+    fn toggle_options(&mut self, cx: &mut Context<Self>) {
+        self.options_expanded = !self.options_expanded;
+        cx.notify();
+    }
+
+    fn options_summary(&self, has_branches: bool, builds: usize) -> Option<String> {
+        let mut parts = Vec::new();
         if let Some(info) = self.info.ready() {
             if info.languages.len() > 1
                 && let Some(lang) = &self.language
             {
                 parts.push(language_name(lang));
             }
-            let has_branches = !info.branches.is_empty();
-            let builds = info
-                .builds
-                .iter()
-                .filter(|b| b.branch == self.branch)
-                .count();
             if self.package_choice() {
-                if let Some(name) = self.selected_build_name(info) {
-                    parts.push(name);
-                }
+                parts.extend(self.selected_build_name(info));
             } else if has_branches || builds > 0 {
                 if let Some(branch) = &self.branch {
                     parts.push(branch.clone());
@@ -70,9 +68,7 @@ impl InstallSheet {
                     parts.push(t("game.install.branch_default").to_string());
                 }
                 if self.pin_build {
-                    if let Some(name) = self.selected_build_name(info) {
-                        parts.push(name);
-                    }
+                    parts.extend(self.selected_build_name(info));
                 } else if builds > 0 && !has_branches {
                     parts.push(t("game.install.version_latest").to_string());
                 }
@@ -82,12 +78,12 @@ impl InstallSheet {
                     Runner::Legendary | Runner::Itch | Runner::GameJolt
                 )
             {
-                let label = if self.pin_build {
+                let key = if self.pin_build {
                     t("game.install.skip_updates")
                 } else {
                     t("game.install.version_latest")
                 };
-                parts.push(label.to_string());
+                parts.push(key.to_string());
             }
         }
         if !self.is_modify()
@@ -106,6 +102,45 @@ impl InstallSheet {
             .iter()
             .find(|b| b.build_id == id)
             .map(|b| b.version_name.clone())
+    }
+
+    fn render_wine_block(&self, has_above: bool, cx: &mut Context<Self>) -> AnyElement {
+        let c = UiColors::of(cx);
+        let empty = self.wines.ready().is_some_and(|w| w.is_empty());
+        let wine_control: AnyElement = if self.wines.is_loading() {
+            h_flex()
+                .gap_2()
+                .text_sm()
+                .child(Spinner::new().small())
+                .child(t("game.install.looking_for_wine"))
+                .into_any_element()
+        } else if empty || matches!(self.proton, ProtonDownload::Running(_)) {
+            self.render_proton(cx)
+        } else {
+            Select::new(&self.wine_select)
+                .placeholder(t("game.install.wine_version"))
+                .into_any_element()
+        };
+        let browse = Button::new("browse-prefix")
+            .outline()
+            .icon(IconName::FolderOpen)
+            .label(t("game.common.browse"))
+            .on_click(cx.listener(|this, _, w, cx| this.browse_folder(true, w, cx)));
+        v_flex()
+            .w_full()
+            .gap_2()
+            .when(has_above, |b| b.pt_3().border_t_1().border_color(c.border))
+            .child(Self::field_label(t("game.install.compatibility_tool"), cx))
+            .child(wine_control)
+            .child(Self::field_label(t("game.install.wine_folder"), cx))
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().child(Input::new(&self.prefix)))
+                    .child(browse),
+            )
+            .into_any_element()
     }
 
     pub(super) fn render_more_options(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -133,24 +168,19 @@ impl InstallSheet {
             return None;
         }
 
-        let theme = cx.theme();
-        let border = theme.border;
-        let muted = theme.muted_foreground;
-        let hover_bg = theme.secondary.opacity(0.75);
-        let summary = self.options_summary();
+        let c = UiColors::of(cx);
+        let (hover_bg, ring) = (c.secondary.opacity(0.75), cx.theme().ring);
+        let summary = self.options_summary(has_branches, builds);
         let chevron = if self.options_expanded {
             IconName::ChevronUp
         } else {
             IconName::ChevronDown
         };
 
-        let ring = theme.ring;
         let header = h_flex()
             .id("more-options-toggle")
             .debug_selector(|| "more-options-toggle".into())
             .role(Role::Button)
-            // Inside `Self::card` (which clips with `overflow_hidden`), draw an
-            // inset focus ring so keyboard focus stays visible on every edge.
             .tab_index(0)
             .focus_visible(move |style| {
                 style.shadow(vec![BoxShadow {
@@ -169,14 +199,8 @@ impl InstallSheet {
             .justify_between()
             .gap_3()
             .hover(move |s| s.bg(hover_bg))
-            .on_action(cx.listener(|this, _: &Confirm, _, cx| {
-                this.options_expanded = !this.options_expanded;
-                cx.notify();
-            }))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.options_expanded = !this.options_expanded;
-                cx.notify();
-            }))
+            .on_action(cx.listener(|this, _: &Confirm, _, cx| this.toggle_options(cx)))
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_options(cx)))
             .child(
                 h_flex()
                     .items_center()
@@ -185,7 +209,7 @@ impl InstallSheet {
                     .child(
                         Icon::new(IconName::SlidersHorizontal)
                             .small()
-                            .text_color(muted),
+                            .text_color(c.muted),
                     )
                     .child(
                         div()
@@ -201,14 +225,12 @@ impl InstallSheet {
                     .gap_2()
                     .when_some(summary, |row, text| {
                         row.child(
-                            Tag::secondary()
-                                .xsmall()
-                                .outline()
+                            pill_div(text.into(), PillTone::Neutral, None, false, cx)
                                 .max_w(rems(18.))
-                                .child(div().min_w_0().truncate().child(text)),
+                                .truncate(),
                         )
                     })
-                    .child(Icon::new(chevron).small().text_color(muted)),
+                    .child(Icon::new(chevron).small().text_color(c.muted)),
             );
 
         let mut card = Self::card(cx).child(header);
@@ -221,49 +243,33 @@ impl InstallSheet {
                 .pb_3p5()
                 .gap_3()
                 .border_t_1()
-                .border_color(border);
+                .border_color(c.border);
 
-            // Language & Branch sit side-by-side when both are available.
-            if has_language && has_version && has_branches {
-                body = body.child(
-                    h_flex()
-                        .w_full()
-                        .gap_3()
-                        .items_start()
-                        .child(labeled_select_field(
-                            t("game.common.language"),
-                            &self.language_select,
-                            false,
-                            false,
-                            cx,
-                        ))
-                        .child(labeled_select_field(
-                            t("game.install.branch"),
-                            &self.branch_select,
-                            false,
-                            false,
-                            cx,
-                        )),
-                );
+            let show_branch = has_version && has_branches;
+            let both = has_language && show_branch;
+            let mut top_fields = Vec::new();
+            if has_language {
+                top_fields.push(labeled_select_field(
+                    t("game.common.language"),
+                    &self.language_select,
+                    false,
+                    !both,
+                    cx,
+                ));
+            }
+            if show_branch {
+                top_fields.push(labeled_select_field(
+                    t("game.install.branch"),
+                    &self.branch_select,
+                    false,
+                    !both,
+                    cx,
+                ));
+            }
+            if both {
+                body = body.child(h_flex().w_full().gap_3().items_start().children(top_fields));
             } else {
-                if has_language {
-                    body = body.child(labeled_select_field(
-                        t("game.common.language"),
-                        &self.language_select,
-                        false,
-                        true,
-                        cx,
-                    ));
-                }
-                if has_version && has_branches {
-                    body = body.child(labeled_select_field(
-                        t("game.install.branch"),
-                        &self.branch_select,
-                        false,
-                        true,
-                        cx,
-                    ));
-                }
+                body = body.children(top_fields);
             }
 
             if has_package {
@@ -281,13 +287,13 @@ impl InstallSheet {
                             Checkbox::new("pin-build")
                                 .label(t("game.install.pin"))
                                 .checked(self.pin_build)
-                                .on_change(cx.listener(|this, v: &bool, window, cx| {
+                                .on_change(cx.listener(|this, v: &bool, w, cx| {
                                     this.pin_build = *v;
-                                    this.fetch_info(window, cx);
+                                    this.fetch_info(w, cx);
                                 })),
                         )
-                        .when(self.pin_build, |c| {
-                            c.child(
+                        .when(self.pin_build, |col| {
+                            col.child(
                                 Select::new(&self.build_select)
                                     .placeholder(t("game.common.version"))
                                     .disabled(builds < 2),
@@ -295,6 +301,11 @@ impl InstallSheet {
                         });
                 }
                 if has_password {
+                    let unlock = Button::new("apply-branch-password")
+                        .outline()
+                        .label(t("game.install.unlock"))
+                        .loading(self.password_busy)
+                        .on_click(cx.listener(|this, _, w, cx| this.apply_password(w, cx)));
                     body = body.child(
                         h_flex()
                             .w_full()
@@ -305,15 +316,7 @@ impl InstallSheet {
                                     .min_w_0()
                                     .child(Input::new(&self.password).mask_toggle()),
                             )
-                            .child(
-                                Button::new("apply-branch-password")
-                                    .outline()
-                                    .label(t("game.install.unlock"))
-                                    .loading(self.password_busy)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.apply_password(window, cx)
-                                    })),
-                            ),
+                            .child(unlock),
                     );
                 }
             } else if has_skip_updates {
@@ -330,49 +333,8 @@ impl InstallSheet {
 
             if has_wine {
                 let has_above = has_language || has_package || has_version || has_skip_updates;
-                let empty = self.wines.ready().is_some_and(|w| w.is_empty());
-                let wine_block = v_flex()
-                    .w_full()
-                    .gap_2()
-                    .when(has_above, |b| b.pt_3().border_t_1().border_color(border))
-                    .child(Self::field_label(t("game.install.compatibility_tool"), cx))
-                    .map(|col| {
-                        if self.wines.is_loading() {
-                            col.child(
-                                h_flex()
-                                    .gap_2()
-                                    .text_sm()
-                                    .child(Spinner::new().small())
-                                    .child(t("game.install.looking_for_wine")),
-                            )
-                        } else if empty || matches!(self.proton, ProtonDownload::Running(_)) {
-                            col.child(self.render_proton(cx))
-                        } else {
-                            col.child(
-                                Select::new(&self.wine_select)
-                                    .placeholder(t("game.install.wine_version")),
-                            )
-                        }
-                    })
-                    .child(Self::field_label(t("game.install.wine_folder"), cx))
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .gap_2()
-                            .child(div().flex_1().min_w_0().child(Input::new(&self.prefix)))
-                            .child(
-                                Button::new("browse-prefix")
-                                    .outline()
-                                    .icon(IconName::FolderOpen)
-                                    .label(t("game.common.browse"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.browse_prefix(window, cx)
-                                    })),
-                            ),
-                    );
-                body = body.child(wine_block);
+                body = body.child(self.render_wine_block(has_above, cx));
             }
-
             card = card.child(body);
         }
 

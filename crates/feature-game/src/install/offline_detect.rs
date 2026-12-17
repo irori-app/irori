@@ -9,6 +9,22 @@ use irori_sideload::scan::{
     DetectionOutcome, InstalledCandidate, PrefixSnapshot, detect_installed_executables,
 };
 
+const TAR_EXTS: &[&str] = &[
+    ".tar",
+    ".tar.gz",
+    ".tgz",
+    ".tar.xz",
+    ".txz",
+    ".tar.zst",
+    ".tzst",
+    ".tar.bz2",
+    ".tbz2",
+    ".tbz",
+    ".tar.lzma",
+    ".tlz",
+    ".tar.lz",
+];
+
 /// Baseline captured before an offline installer runs: the Wine prefix
 /// snapshot, existing game folders in `drive_c` (catches DOSBox/ScummVM games
 /// whose runtime binaries are skipped by `.exe` filters), and existing folders
@@ -66,6 +82,10 @@ pub(super) fn native_installer_platform(
     native_installer_platform_on(HostPlatform::current(), runner, platform, installer)
 }
 
+fn ends_with_any(lower_name: &str, exts: &[&str]) -> bool {
+    exts.iter().any(|ext| lower_name.ends_with(ext))
+}
+
 pub(super) fn native_installer_platform_on(
     host: HostPlatform,
     runner: Runner,
@@ -79,81 +99,32 @@ pub(super) fn native_installer_platform_on(
         .file_name()?
         .to_string_lossy()
         .to_ascii_lowercase();
-    if name.is_empty() || is_windows_installer_name(&name) {
+    if name.is_empty() || ends_with_any(&name, &[".exe", ".msi", ".bat", ".cmd", ".com"]) {
         return None;
     }
     match runner {
-        // GOG Linux `.sh` MojoSetup installers are shell-wrapped ZIP archives
-        // unpacked natively by `GogStore::install_from_installer`.
+        // GOG Linux `.sh` MojoSetup installers unpack natively via `GogStore::install_from_installer`.
         Runner::Gog => {
             (name.ends_with(".sh") && !name.starts_with("patch_")).then_some(InstallPlatform::Linux)
         }
         Runner::Zoom | Runner::Itch | Runner::GameJolt | Runner::Recomp => {
             if host == HostPlatform::Mac
                 && platform == InstallPlatform::Mac
-                && (name.ends_with(".dmg") || is_archive_name(&name))
+                && (ends_with_any(&name, &[".dmg", ".zip", ".7z", ".rar"])
+                    || ends_with_any(&name, TAR_EXTS))
             {
                 return Some(InstallPlatform::Mac);
             }
-            if is_linux_installer_name(&name) {
+            if ends_with_any(&name, &[".sh", ".run", ".appimage"])
+                || ends_with_any(&name, TAR_EXTS)
+                || platform == InstallPlatform::Linux
+            {
                 return Some(InstallPlatform::Linux);
             }
-            (platform == InstallPlatform::Linux).then_some(InstallPlatform::Linux)
+            None
         }
         _ => None,
     }
-}
-
-fn is_windows_installer_name(lower_name: &str) -> bool {
-    [".exe", ".msi", ".bat", ".cmd", ".com"]
-        .iter()
-        .any(|ext| lower_name.ends_with(ext))
-}
-
-fn is_linux_installer_name(lower_name: &str) -> bool {
-    [
-        ".sh",
-        ".run",
-        ".appimage",
-        ".tar",
-        ".tar.gz",
-        ".tgz",
-        ".tar.xz",
-        ".txz",
-        ".tar.zst",
-        ".tzst",
-        ".tar.bz2",
-        ".tbz2",
-        ".tbz",
-        ".tar.lzma",
-        ".tlz",
-        ".tar.lz",
-    ]
-    .iter()
-    .any(|ext| lower_name.ends_with(ext))
-}
-
-fn is_archive_name(lower_name: &str) -> bool {
-    [
-        ".zip",
-        ".7z",
-        ".rar",
-        ".tar",
-        ".tar.gz",
-        ".tgz",
-        ".tar.xz",
-        ".txz",
-        ".tar.zst",
-        ".tzst",
-        ".tar.bz2",
-        ".tbz2",
-        ".tbz",
-        ".tar.lzma",
-        ".tlz",
-        ".tar.lz",
-    ]
-    .iter()
-    .any(|ext| lower_name.ends_with(ext))
 }
 
 impl OfflineSnapshot {
@@ -254,8 +225,8 @@ pub(super) fn detect_installed_folders(
     id: &GameId,
     title: &str,
 ) -> Vec<DetectedInstall> {
-    let mut installs: Vec<DetectedInstall> = Vec::new();
-    let mut seen: HashSet<PathBuf> = HashSet::new();
+    let mut installs = Vec::new();
+    let mut seen = HashSet::new();
     let mut push_unique = |mut entry: DetectedInstall| {
         entry.folder =
             normalize_install_folder(entry.folder, id, &run.prefix, run.container_dir.as_deref());
@@ -264,13 +235,6 @@ pub(super) fn detect_installed_folders(
         }
     };
 
-    let outcome = detect_installed_executables(
-        &run.prefix,
-        title,
-        &run.installer,
-        None,
-        &run.snapshot.prefix,
-    );
     let mut push_candidate = |c: InstalledCandidate| {
         if let Some(folder) = c
             .install_folder
@@ -283,16 +247,19 @@ pub(super) fn detect_installed_folders(
             });
         }
     };
-    match outcome {
+    match detect_installed_executables(
+        &run.prefix,
+        title,
+        &run.installer,
+        None,
+        &run.snapshot.prefix,
+    ) {
         DetectionOutcome::Picked(c) => push_candidate(c),
         DetectionOutcome::Ambiguous(list) => list.into_iter().for_each(push_candidate),
         DetectionOutcome::None => {}
     }
 
     let wanted = squash(title);
-
-    // Newly created folders in `drive_c/{GOG Games,Games,Program Files*}`,
-    // catching DOSBox/ScummVM installs whose executables are skipped above.
     let mut new_prefix_dirs: Vec<PathBuf> = prefix_container_roots(&run.prefix)
         .into_iter()
         .flat_map(|root| new_nonempty_subdirs(&root, &run.snapshot.prefix_game_dirs))
@@ -326,7 +293,6 @@ pub(super) fn detect_installed_folders(
         }
     }
 
-    // For GOG games, prefer any folder that carries `goggame-<id>.info`.
     if id.runner == Runner::Gog {
         let gog_matches: Vec<DetectedInstall> = installs
             .iter()
@@ -412,9 +378,8 @@ fn normalize_install_folder(
     }
 
     for _ in 0..2 {
-        let lower = folder_name(&folder).to_ascii_lowercase();
         let runtime_sub = matches!(
-            lower.as_str(),
+            folder_name(&folder).to_ascii_lowercase().as_str(),
             "dosbox" | "scummvm" | "bin" | "bin64" | "bin32" | "win64" | "win32" | "x64" | "x86"
         );
         let Some(parent) = runtime_sub

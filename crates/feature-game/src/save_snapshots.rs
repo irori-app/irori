@@ -2,11 +2,10 @@
 //! before syncs that could replace the saves (`irori_services::save_snapshots`),
 //! each restorable after a confirmation that names the game and the day.
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariant};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div,
 };
@@ -14,9 +13,12 @@ use irori_core::GameId;
 use irori_core::util::format_bytes;
 use irori_services::save_snapshots::SaveSnapshot;
 use irori_ui::backend;
+use irori_ui::components::{
+    CapsuleBtn, CapsuleBtnVariant, ConfirmModalSpec, inline_empty_state, open_confirm_modal,
+};
 use irori_ui::i18n::{t, t_args};
 
-use crate::ops::notify_error;
+use crate::ops::{muted_xs, notify_error};
 
 /// Snapshots listed before the list stops; the setting keeps 50 at most.
 const SHOWN: usize = 50;
@@ -71,20 +73,24 @@ impl SaveSnapshotsSection {
         );
         let id = snapshot.id.clone();
         let this = cx.entity();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let (this, id) = (this.clone(), id.clone());
-            alert
-                .title(title.clone())
-                .description(t("game.saves.snapshot_restore_description"))
-                .confirm()
-                .ok_text(t("game.saves.snapshot_restore"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    let id = id.clone();
-                    this.update(cx, |s, cx| s.restore(id, window, cx));
-                    true
-                })
-        });
+        let spec = ConfirmModalSpec::new(
+            "snapshot-restore",
+            IconName::ArchiveRestore,
+            title,
+            t("game.saves.snapshot_restore_description"),
+            t("game.common.cancel"),
+            t("game.saves.snapshot_restore"),
+        )
+        .danger(true);
+        open_confirm_modal(
+            spec,
+            Rc::new(move |window, cx| {
+                let id = id.clone();
+                this.update(cx, |s, cx| s.restore(id, window, cx));
+            }),
+            window,
+            cx,
+        );
     }
 
     fn restore(&mut self, snapshot: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -158,18 +164,15 @@ fn reason(snapshot: &SaveSnapshot) -> SharedString {
 
 impl Render for SaveSnapshotsSection {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
         let body = match &self.snapshots {
-            None => div()
-                .text_sm()
-                .text_color(muted)
-                .child(t("game.saves.snapshots_loading"))
-                .into_any_element(),
-            Some(list) if list.is_empty() => div()
-                .text_sm()
-                .text_color(muted)
-                .child(t("game.saves.snapshots_none"))
-                .into_any_element(),
+            None => {
+                inline_empty_state(IconName::Clock, t("game.saves.snapshots_loading"), None, cx)
+                    .into_any_element()
+            }
+            Some(list) if list.is_empty() => {
+                inline_empty_state(IconName::Info, t("game.saves.snapshots_none"), None, cx)
+                    .into_any_element()
+            }
             Some(list) => v_flex()
                 .gap_2()
                 .children(list.iter().take(SHOWN).enumerate().map(|(ix, s)| {
@@ -183,23 +186,33 @@ impl Render for SaveSnapshotsSection {
                                 .flex_1()
                                 .min_w_0()
                                 .child(div().text_sm().truncate().child(when(s)))
-                                .child(div().text_xs().truncate().text_color(muted).child(t_args(
-                                    "game.saves.snapshot_details",
-                                    &[("reason", &reason(s)), ("size", &format_bytes(s.bytes))],
-                                ))),
+                                .child(
+                                    muted_xs(
+                                        t_args(
+                                            "game.saves.snapshot_details",
+                                            &[
+                                                ("reason", &reason(s)),
+                                                ("size", &format_bytes(s.bytes)),
+                                            ],
+                                        ),
+                                        cx,
+                                    )
+                                    .truncate(),
+                                ),
                         )
-                        .child(
-                            Button::new(SharedString::from(format!("snapshot-restore-{ix}")))
-                                .outline()
-                                .small()
-                                .icon(IconName::ArchiveRestore)
-                                .label(t("game.saves.snapshot_restore"))
-                                .loading(busy)
-                                .disabled(self.restoring.is_some())
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.confirm_restore(&snapshot, window, cx)
-                                })),
-                        )
+                        .child(CapsuleBtn {
+                            icon: Some(IconName::ArchiveRestore),
+                            label: Some(t("game.saves.snapshot_restore")),
+                            loading: busy,
+                            disabled: self.restoring.is_some(),
+                            on_click: Some(Box::new(cx.listener(move |this, _, window, cx| {
+                                this.confirm_restore(&snapshot, window, cx)
+                            }))),
+                            ..CapsuleBtn::new(
+                                SharedString::from(format!("snapshot-restore-{ix}")).into(),
+                                CapsuleBtnVariant::Outline,
+                            )
+                        })
                         .into_any_element()
                 }))
                 .into_any_element(),
@@ -212,12 +225,7 @@ impl Render for SaveSnapshotsSection {
                     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                     .child(t("game.saves.snapshots")),
             )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(t("game.saves.snapshots_help")),
-            )
+            .child(muted_xs(t("game.saves.snapshots_help"), cx))
             .child(body)
     }
 }

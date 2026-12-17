@@ -5,60 +5,31 @@ use std::path::{Path, PathBuf};
 use irori_core::{GameId, Runner};
 use irori_ui::Route;
 
-/// What the user asked for on the command line (or a forwarded second
-/// instance invocation).
+/// Parsed command line arguments or forwarded second-instance invocation.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Cli {
     pub launch: Option<GameId>,
-    /// The launch came from a link, which anything on the computer or the
-    /// web can open, not from Irori's own shortcuts.
+    /// True when the launch arrived via an external link rather than an Irori shortcut.
     pub launch_from_link: bool,
-    /// Open a game's page (`irori://game/...`).
     pub open: Option<GameId>,
-    /// Open a screen (`irori://library`, `irori://settings/<section>`…).
     pub route: Option<Route>,
-    /// Open the Lutris script installer at a lutris.net game
-    /// (`irori://lutris/<slug>`, `lutris:<slug>`).
     pub lutris: Option<String>,
-    /// A Nexus Mods "Mod manager download" link (`nxm://…`) to install.
     pub nxm: Option<String>,
-    /// A Thunderstore "Install with Mod Manager" link (`ror2mm://…`) to
-    /// install.
     pub thunderstore: Option<String>,
-    /// A Windows file opened with Irori (`.exe`, `.msi`, `.bat`, `.cmd`,
-    /// `.reg`, as an absolute path or a `file://` URL) to open in a game's
-    /// Wine prefix. Not on Windows, which opens them itself.
+    /// Windows executable/installer/script/reg file to open in a Wine prefix (non-Windows).
     pub windows_file: Option<PathBuf>,
-    /// A link of another program's scheme (`ddnet:…`) pointed at Irori, to
-    /// open in a game's Wine prefix, where the program that registered the
-    /// scheme takes it. Not on Windows, which hands links to that program
-    /// itself.
+    /// Non-web URI scheme to forward into a Wine prefix (non-Windows).
     pub windows_uri: Option<String>,
     pub big_picture: bool,
-    /// Run as Irori's standalone Linux gaming session (`--session`): open
-    /// directly into fullscreen Big Picture without a tray or fullscreen
-    /// toggle, and exit cleanly on Log out.
+    /// Standalone Linux gaming session (`--session`): fullscreen Big Picture without tray.
     pub session: bool,
-    /// Stay until the launched game's session (or Big Picture) ends, and
-    /// end it when this invocation is ended (`--wait`, for Sunshine).
+    /// Block until the launched game or Big Picture session ends (`--wait`, for Sunshine).
     pub wait: bool,
-    /// Start hidden in the tray.
     pub minimized: bool,
-    /// Ask the running Irori to save a clip of the replay buffer
-    /// (`--save-clip`, for a compositor's key binding). Never starts Irori.
     pub save_clip: bool,
-    /// Ask the running Irori to take a screenshot of the game
-    /// (`--screenshot`, for a compositor's key binding). Never starts Irori.
     pub screenshot: bool,
-    /// Open the quick launcher, or close it when it is open
-    /// (`--quick-launch`, `irori://quick-launch`).
     pub quick_launch: bool,
-    /// Open a third-party launcher Irori set up, by its id (`battlenet`,
-    /// `ea`, `ubisoft`, `rockstar`): `--open-launcher <id>`,
-    /// `irori://launcher/<id>`. Its shortcuts use it.
     pub open_launcher: Option<String>,
-    /// Optional tab inside `Route::Stores` (`stores`, `deals`, `recomp`), from
-    /// `irori://stores/<tab>`.
     pub stores_tab: Option<String>,
     pub version: bool,
     pub help: bool,
@@ -96,7 +67,7 @@ impl Cli {
                 }
                 s if forwards_uri(s) => cli.windows_uri = Some(s.to_string()),
                 s if s.contains("://") => cli.apply_url(s),
-                s if s.starts_with("lutris:") => cli.lutris = lutris_slug(&s["lutris:".len()..]),
+                s if let Some(rest) = s.strip_prefix("lutris:") => cli.lutris = lutris_slug(rest),
                 s if opens_windows_file(Path::new(s)) => cli.windows_file = Some(s.into()),
                 _ => {}
             }
@@ -140,6 +111,11 @@ impl Cli {
             (1, None) => Some(GameId::new(Runner::Legendary, path.remove(0))),
             _ => None,
         };
+        let first_slug = || {
+            url.path_segments()
+                .and_then(|mut s| s.find(|p| !p.is_empty()).map(decode))
+                .filter(|s| is_slug(s))
+        };
         match verb {
             "launch" => {
                 self.launch = game;
@@ -148,12 +124,7 @@ impl Cli {
             "game" | "open" => self.open = game,
             "bigpicture" | "console" => self.big_picture = true,
             "quick-launch" => self.quick_launch = true,
-            "launcher" => {
-                self.open_launcher = url
-                    .path_segments()
-                    .and_then(|mut s| s.find(|p| !p.is_empty()).map(decode))
-                    .filter(|s| is_slug(s))
-            }
+            "launcher" => self.open_launcher = first_slug(),
             "library" => self.route = Some(Route::Library),
             "downloads" | "updates" => self.route = Some(Route::Downloads),
             "accounts" => {
@@ -162,10 +133,7 @@ impl Cli {
             }
             "stores" => {
                 self.route = Some(Route::Stores);
-                self.stores_tab = url
-                    .path_segments()
-                    .and_then(|mut s| s.find(|p| !p.is_empty()).map(decode))
-                    .filter(|s| is_slug(s));
+                self.stores_tab = first_slug();
             }
             "stats" => {
                 // `irori://stats/year[/<year>]` opens the Year in review.
@@ -181,12 +149,7 @@ impl Cli {
             }
             "wine" => self.route = Some(Route::WineManager),
             "emulators" => self.route = Some(Route::Emulators),
-            "lutris" => {
-                self.lutris = url
-                    .path_segments()
-                    .and_then(|mut s| s.find(|p| !p.is_empty()).map(decode))
-                    .filter(|s| is_slug(s))
-            }
+            "lutris" => self.lutris = first_slug(),
             "settings" => {
                 let section = url
                     .path_segments()

@@ -34,35 +34,24 @@ use super::search::MAX_GAMES;
 use super::{PaletteTarget, run_target};
 use groups::live_games;
 
-/// Where the palette shows.
+/// Where the palette shows (`Dialog` for `Ctrl+K`, `Window` for Quick Launcher).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Host {
-    /// A dialog of the main window (`Ctrl+K`).
     Dialog,
-    /// The quick launcher's own window (`crate::quick_launch`): Enter plays.
     Window,
 }
 
-/// One row: what it says, what confirming it does, and the game or setting it
-/// represents.
 #[derive(Clone)]
 pub(super) struct Row {
     pub(super) entry: Entry,
     pub(super) target: PaletteTarget,
     pub(super) game: Option<Arc<GameInfo>>,
-    /// The game a command row acts on, previewed beside the list but drawn
-    /// as a command.
+    /// Game a command row acts on (previewed beside the list, drawn as a command).
     pub(super) about: Option<Arc<GameInfo>>,
-    /// Subtle trailing detail (store & state for games, breadcrumb for settings
-    /// and settings pages).
     pub(super) detail: Option<SharedString>,
-    /// Registry path when this row represents an individual editable setting.
     pub(super) setting_path: Option<&'static str>,
-    /// Plain-language help shown in the preview pane for settings.
     pub(super) help: Option<SharedString>,
-    /// Optional item count badge (e.g. number of games in a collection).
     pub(super) badge_count: Option<usize>,
-    /// Optional semantic accent colour name (e.g. a collection's colour).
     pub(super) accent_color: Option<SharedString>,
 }
 
@@ -136,35 +125,24 @@ pub(super) fn play_or_resume_target(game: &GameInfo, kind: Option<StatusKind>) -
     }
 }
 
-/// Which rows the palette lists.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Level {
-    /// Commands, pages, settings, and games.
     Root,
-    /// One game's actions.
     Game(GameId),
-    /// Which games to pick a random one from.
     Random,
-    /// A random pick from a pool, with "Pick another".
     Picked(irori_library::RandomPool, GameId),
 }
 
-/// The palette: a unified grouped search over pages, settings, commands, and
-/// games, with a live preview pane.
 pub(crate) struct PaletteView {
     state: Entity<CommandState>,
     preview: Entity<PreviewPane>,
     images: Entity<LruImageCache>,
     host: Host,
     level: Level,
-    /// Pre-folded pages, settings, and commands built when the palette opened.
     commands: Vec<Row>,
-    /// The running and starting games the first rows are about.
     live: Vec<(GameId, StatusKind)>,
-    /// The library revision the game rows were found in.
     revision: u64,
     query: String,
-    /// The grouped rows the list holds now, in order.
     shown: Rc<Vec<ShownGroup>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -215,7 +193,7 @@ impl PaletteView {
                     let weak = weak.clone();
                     move |id: &GameId, window: &mut Window, cx: &mut App| {
                         let id = id.clone();
-                        let _ = weak.update(cx, |v, cx| v.enter_game(id, window, cx));
+                        let _ = weak.update(cx, |v, cx| v.set_level(Level::Game(id), window, cx));
                     }
                 };
                 let run_preview =
@@ -247,32 +225,26 @@ impl PaletteView {
         view
     }
 
-    /// Put the keyboard in `view`'s search field.
     pub(crate) fn focus(view: &Entity<Self>, window: &mut Window, cx: &mut App) {
         let state = view.read(cx).state.clone();
         state.update(cx, |s, cx| s.focus(window, cx));
     }
 
-    /// List `id`'s actions.
-    fn enter_game(&mut self, id: GameId, window: &mut Window, cx: &mut Context<Self>) {
-        self.set_level(Level::Game(id), window, cx);
-    }
-
-    /// Show `level` with an empty query.
-    fn set_level(&mut self, level: Level, window: &mut Window, cx: &mut Context<Self>) {
-        self.level = level;
-        self.query.clear();
-        self.rebuild(cx);
-        // The field reports the cleared query back; after this update.
+    fn sync_input_query(&self, next: String, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.state.clone();
         window.defer(cx, move |window, cx| {
-            state.update(cx, |s, cx| s.set_query("", window, cx));
+            state.update(cx, |s, cx| s.set_query(next, window, cx));
             state.update(cx, |s, cx| s.focus(window, cx));
         });
     }
 
-    /// Escape: back to the first level; there, with nothing typed, the
-    /// launcher closes (the dialog closes on its own).
+    fn set_level(&mut self, level: Level, window: &mut Window, cx: &mut Context<Self>) {
+        self.level = level;
+        self.query.clear();
+        self.rebuild(cx);
+        self.sync_input_query(String::new(), window, cx);
+    }
+
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.level != Level::Root {
             cx.stop_propagation();
@@ -283,15 +255,12 @@ impl PaletteView {
         }
     }
 
-    /// Look up the row at `ix` inside `self.shown`.
     fn row_at(&self, ix: IndexPath) -> Option<&Row> {
         self.shown.get(ix.section)?.rows.get(ix.row)
     }
 
-    /// The highlighted row.
     fn selected(&self, cx: &App) -> Option<&Row> {
-        let ix = self.state.read(cx).selected_index()?;
-        self.row_at(ix)
+        self.row_at(self.state.read(cx).selected_index()?)
     }
 
     pub(super) fn set_query(&mut self, query: &str, cx: &mut Context<Self>) {
@@ -301,40 +270,34 @@ impl PaletteView {
         }
     }
 
-    /// Switch the active scope prefix while preserving any search text.
+    fn apply_query(&mut self, next: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_query(&next, cx);
+        self.sync_input_query(next, window, cx);
+    }
+
     pub(super) fn apply_scope(
         &mut self,
         scope: ScopeFilter,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.level != Level::Root {
-            return;
+        if self.level == Level::Root {
+            self.apply_query(rewrite_scope(&self.query, scope), window, cx);
         }
-        let next = rewrite_scope(&self.query, scope);
-        self.set_query(&next, cx);
-        let state = self.state.clone();
-        window.defer(cx, move |window, cx| {
-            state.update(cx, |s, cx| s.set_query(next, window, cx));
-            state.update(cx, |s, cx| s.focus(window, cx));
-        });
     }
 
-    /// Cycle through `All -> , Settings -> > Commands -> # Views` (`Tab` / `Shift+Tab`).
     pub(super) fn cycle_scope(
         &mut self,
         forward: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.level != Level::Root {
-            return;
+        if self.level == Level::Root {
+            let next = parse_input(&self.query).scope.cycle(forward);
+            self.apply_scope(next, window, cx);
         }
-        let current = parse_input(&self.query).scope;
-        self.apply_scope(current.cycle(forward), window, cx);
     }
 
-    /// Reset scope and query back to the default `All` view (empty-state CTA).
     pub(super) fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let parsed = parse_input(&self.query);
         let next = if parsed.scope != ScopeFilter::All && !parsed.text.is_empty() {
@@ -342,15 +305,9 @@ impl PaletteView {
         } else {
             String::new()
         };
-        self.set_query(&next, cx);
-        let state = self.state.clone();
-        window.defer(cx, move |window, cx| {
-            state.update(cx, |s, cx| s.set_query(next, window, cx));
-            state.update(cx, |s, cx| s.focus(window, cx));
-        });
+        self.apply_query(next, window, cx);
     }
 
-    /// Total visible rows across all currently displayed groups.
     pub(super) fn total_rows(&self) -> usize {
         self.shown.iter().map(|g| g.rows.len()).sum()
     }
@@ -367,20 +324,15 @@ impl PaletteView {
                 Host::Window => play_or_resume_target(&g, kind),
             }
         };
+        let entry = Entry::new()
+            .label(g.title.clone())
+            .keywords([g.runner().short_name(), g.runner().store_name()])
+            .icon(IconName::Gamepad2)
+            .kind(EntryKind::Game);
         Row {
-            entry: Entry::new()
-                .label(g.title.clone())
-                .keywords([g.runner().short_name(), g.runner().store_name()])
-                .icon(IconName::Gamepad2)
-                .kind(EntryKind::Game),
-            target,
             game: Some(g),
-            about: None,
             detail: Some(detail.into()),
-            setting_path: None,
-            help: None,
-            badge_count: None,
-            accent_color: None,
+            ..Row::command(entry, target)
         }
     }
 
@@ -464,7 +416,7 @@ impl PaletteView {
     ) {
         match target {
             PaletteTarget::GameActions(id) => {
-                return view.update(cx, |v, cx| v.enter_game(id, window, cx));
+                return view.update(cx, |v, cx| v.set_level(Level::Game(id), window, cx));
             }
             PaletteTarget::Back => {
                 return view.update(cx, |v, cx| v.set_level(Level::Root, window, cx));

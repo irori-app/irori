@@ -402,14 +402,12 @@ impl GamePage {
             });
             Ok(job.await?)
         });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.timeline.data = Load::from_result(result.map(Arc::new));
-                cx.notify();
-            });
-        })
-        .detach();
+        self.spawn_task(
+            task,
+            |this, res, _, _| this.timeline.data = Load::from_result(res.map(Arc::new)),
+            window,
+            cx,
+        );
     }
 
     /// Whether the session that ended last was this game's, so the history

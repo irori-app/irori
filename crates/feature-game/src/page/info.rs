@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
@@ -19,8 +18,10 @@ use gpui_kit::{
 use irori_core::{GameId, GameInfo};
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
+use super::ui::{load_failed, skeleton_lines, sm, xs};
 use super::{GamePage, InfoTab};
 use irori_ui::rich_text::rich_text;
 
@@ -155,21 +156,23 @@ impl GamePage {
     ) -> AnyElement {
         let tabs = self.tabs(cx);
         let kinds: Vec<InfoTab> = tabs.iter().map(|(t, _)| *t).collect();
+        let mut defer_tab = None;
         if let Some(pending) = self.pending_tab
             && kinds.contains(&pending)
         {
             self.tab = pending;
             self.tab_chosen = true;
             self.pending_tab = None;
-            cx.defer_in(window, move |this, window, cx| {
-                this.load_tab_data(pending, window, cx)
-            });
+            defer_tab = Some(pending);
         }
         let shown = shown_tab(&kinds, self.tab, self.tab_chosen);
         if shown != self.tab {
             self.tab = shown;
+            defer_tab = Some(shown);
+        }
+        if let Some(tab) = defer_tab {
             cx.defer_in(window, move |this, window, cx| {
-                this.load_tab_data(shown, window, cx)
+                this.load_tab_data(tab, window, cx)
             });
         }
         let page = self
@@ -253,80 +256,100 @@ impl GamePage {
             .into_any_element()
     }
 
+    /// Best available store/library description text (full or short first).
+    pub(super) fn description_text<'a>(
+        &'a self,
+        game: &'a GameInfo,
+        prefer_short: bool,
+    ) -> Option<&'a str> {
+        let raw = match &self.extra {
+            Load::Ready(e) if prefer_short => e
+                .short_description
+                .as_deref()
+                .or(e.description.as_deref())
+                .or(game.description.as_deref()),
+            Load::Ready(e) => e
+                .description
+                .as_deref()
+                .or(e.short_description.as_deref())
+                .or(game.description.as_deref()),
+            _ => game.description.as_deref(),
+        };
+        raw.filter(|d| !d.trim().is_empty())
+    }
+
     pub(super) fn render_about(
         &mut self,
         game: &Arc<GameInfo>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let description = match &self.extra {
-            Load::Ready(e) => e
-                .description
-                .clone()
-                .or_else(|| e.short_description.clone())
-                .or_else(|| game.description.clone()),
-            _ => game.description.clone(),
-        }
-        .filter(|d| !d.trim().is_empty());
+        let description = self.description_text(game, false).map(str::to_owned);
         let body: AnyElement = match (&self.extra, description) {
             (_, Some(text)) => rich_text("game-description", &self.id, &text),
-            (Load::Loading, None) => v_flex()
-                .gap_2()
-                .child(Skeleton::new().h_4().w_full())
-                .child(Skeleton::new().h_4().w_full())
-                .child(Skeleton::new().h_4().w(rems(16.)))
-                .into_any_element(),
-            (Load::Failed(e), None) => v_flex()
-                .gap_2()
-                .items_start()
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(t_args(
-                            "game.info.store_details_failed",
-                            &[("error", e.as_ref())],
-                        )),
-                )
-                .child(
-                    Button::new("retry-extra")
-                        .small()
-                        .outline()
-                        .icon(IconName::RefreshCw)
-                        .label(t("game.common.retry"))
-                        .on_click(cx.listener(|this, _, window, cx| this.load_extra(window, cx))),
-                )
-                .into_any_element(),
-            _ => div()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(t("game.info.no_description"))
-                .into_any_element(),
+            (Load::Loading, None) => skeleton_lines(&[None, None, Some(16.)], rems(1.)),
+            (Load::Failed(e), None) => load_failed(
+                "retry-extra",
+                None,
+                t_args("game.info.store_details_failed", &[("error", e.as_ref())]),
+                t("game.common.retry"),
+                Some(IconName::RefreshCw),
+                cx.listener(|this, _, window, cx| this.load_extra(window, cx)),
+                cx,
+            ),
+            _ => sm(t("game.info.no_description"), UiColors::of(cx).muted).into_any_element(),
         };
-        let igdb = self.render_igdb_source(game, cx);
-        let vndb = self.render_vndb_source(game, cx);
+        let app = backend(cx).settings.app();
+        let igdb = app.igdb.then(|| {
+            self.render_metadata_source(
+                game,
+                irori_extras::igdb::SOURCE_NAME,
+                ("game.igdb.details_from", "game.igdb.nothing_added"),
+                ("igdb-change-match", "game.igdb.change_match"),
+                crate::igdb_match::open_igdb_match_dialog,
+                cx,
+            )
+        });
+        let vndb = app.vndb.then(|| {
+            self.render_metadata_source(
+                game,
+                irori_extras::vndb::SOURCE_NAME,
+                ("game.vndb.details_from", "game.vndb.nothing_added"),
+                ("vndb-change-match", "game.vndb.change_match"),
+                crate::vndb_match::open_vndb_match_dialog,
+                cx,
+            )
+        });
         v_flex()
             .max_w(rems(52.))
             .gap_6()
             .children(crate::recomp_setup::render_game_page_card(&self.id, cx))
-            .child(v_flex().gap_2().child(body).children(igdb).children(vndb))
+            .child(
+                v_flex()
+                    .gap_2()
+                    .child(body)
+                    .children(igdb.flatten())
+                    .children(vndb.flatten()),
+            )
             .children(self.render_redmod(game, cx))
             .into_any_element()
     }
 
-    /// While IGDB is on: whether it filled in this page, with "Change
-    /// match".
-    fn render_igdb_source(&self, game: &Arc<GameInfo>, cx: &Context<Self>) -> Option<AnyElement> {
-        if !backend(cx).settings.app().igdb {
-            return None;
-        }
+    fn render_metadata_source(
+        &self,
+        game: &Arc<GameInfo>,
+        source_name: &str,
+        (filled_key, empty_key): (&str, &str),
+        (btn_id, btn_key): (&'static str, &str),
+        open_dialog: fn(GameId, String, crate::igdb_match::OnChosen, &mut Window, &mut App),
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
         let extra = self.extra.ready()?;
-        let page = cx.entity().downgrade();
-        let (id, title) = (self.id.clone(), game.title.clone());
-        let text = if extra.filled_by(irori_extras::igdb::SOURCE_NAME) {
-            t("game.igdb.details_from")
+        let (page, id, title) = (cx.entity().downgrade(), self.id.clone(), game.title.clone());
+        let text = t(if extra.filled_by(source_name) {
+            filled_key
         } else {
-            t("game.igdb.nothing_added")
-        };
+            empty_key
+        });
         Some(
             h_flex()
                 .gap_2()
@@ -335,68 +358,17 @@ impl GamePage {
                 .text_color(cx.theme().muted_foreground)
                 .child(div().min_w_0().truncate().child(text))
                 .child(
-                    Button::new("igdb-change-match")
+                    Button::new(btn_id)
                         .ghost()
                         .xsmall()
-                        .label(t("game.igdb.change_match"))
+                        .label(t(btn_key))
                         .on_click(move |_, window, cx| {
                             let page = page.clone();
                             let on_chosen: crate::igdb_match::OnChosen =
                                 std::rc::Rc::new(move |window, cx| {
                                     page.update(cx, |this, cx| this.load_extra(window, cx)).ok();
                                 });
-                            crate::igdb_match::open_igdb_match_dialog(
-                                id.clone(),
-                                title.clone(),
-                                on_chosen,
-                                window,
-                                cx,
-                            );
-                        }),
-                )
-                .into_any_element(),
-        )
-    }
-
-    /// While VNDB is on: whether it filled in this page, with "Change VNDB
-    /// match".
-    fn render_vndb_source(&self, game: &Arc<GameInfo>, cx: &Context<Self>) -> Option<AnyElement> {
-        if !backend(cx).settings.app().vndb {
-            return None;
-        }
-        let extra = self.extra.ready()?;
-        let page = cx.entity().downgrade();
-        let (id, title) = (self.id.clone(), game.title.clone());
-        let text = if extra.filled_by(irori_extras::vndb::SOURCE_NAME) {
-            t("game.vndb.details_from")
-        } else {
-            t("game.vndb.nothing_added")
-        };
-        Some(
-            h_flex()
-                .gap_2()
-                .items_center()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(div().min_w_0().truncate().child(text))
-                .child(
-                    Button::new("vndb-change-match")
-                        .ghost()
-                        .xsmall()
-                        .label(t("game.vndb.change_match"))
-                        .on_click(move |_, window, cx| {
-                            let page = page.clone();
-                            let on_chosen: crate::vndb_match::OnChosen =
-                                std::rc::Rc::new(move |window, cx| {
-                                    page.update(cx, |this, cx| this.load_extra(window, cx)).ok();
-                                });
-                            crate::vndb_match::open_vndb_match_dialog(
-                                id.clone(),
-                                title.clone(),
-                                on_chosen,
-                                window,
-                                cx,
-                            );
+                            open_dialog(id.clone(), title.clone(), on_chosen, window, cx);
                         }),
                 )
                 .into_any_element(),
@@ -409,16 +381,11 @@ impl GamePage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let panel = match &self.mods {
-            Some(panel) => panel.clone(),
-            None => {
-                let game = game.clone();
-                let panel = cx.new(|cx| crate::mods::ModsPanel::new(game, window, cx));
-                self.mods = Some(panel.clone());
-                panel
-            }
-        };
-        panel.into_any_element()
+        let game = game.clone();
+        self.mods
+            .get_or_insert_with(|| cx.new(|cx| crate::mods::ModsPanel::new(game, window, cx)))
+            .clone()
+            .into_any_element()
     }
 
     /// Entry to REDmod management for Cyberpunk 2077 on GOG.
@@ -431,12 +398,10 @@ impl GamePage {
             v_flex()
                 .gap_2()
                 .child(super::caption("REDmod", self.ink.muted))
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(t("game.info.redmod_description")),
-                )
+                .child(sm(
+                    t("game.info.redmod_description"),
+                    UiColors::of(cx).muted,
+                ))
                 .child(
                     h_flex().child(
                         Button::new("open-redmod")
@@ -468,26 +433,20 @@ impl GamePage {
         let base_inputs = ActionInputs::from_game(game, statuses.kind(&self.id), queue, false);
         let base_idle = PrimaryAction::from_inputs(&base_inputs).is_idle();
         let editable = game.is_installed && dlc::dlcs_editable(game);
-        // The DLC tab's label carries the count.
-        let mut col = v_flex().gap_2();
-        if !game.is_installed {
-            col = col.child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(t("game.info.dlc_choose_on_install")),
-            );
+        let muted = UiColors::of(cx).muted;
+        let note = if !game.is_installed {
+            Some(t("game.info.dlc_choose_on_install"))
         } else if !editable {
-            col = col.child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(t_args(
-                        "game.dlc.not_editable",
-                        &[("store", game.runner().store_name())],
-                    )),
-            );
-        }
+            Some(t_args(
+                "game.dlc.not_editable",
+                &[("store", game.runner().store_name())],
+            ))
+        } else {
+            None
+        };
+        let mut col = v_flex()
+            .gap_2()
+            .when_some(note, |c, n| c.child(xs(n, muted)));
         for d in &game.dlcs {
             let dlc_id = GameId::new(game.runner(), d.app_name.as_str());
             let busy = statuses.kind(&dlc_id).filter(|k| k.is_busy());
@@ -495,8 +454,7 @@ impl GamePage {
             let state: Option<SharedString> = busy
                 .map(status_label)
                 .or_else(|| queued.then(|| status_label(irori_core::StatusKind::Queued)));
-            let base = game.clone();
-            let info = d.clone();
+            let (base, info) = (game.clone(), d.clone());
             col = col.child(
                 h_flex()
                     .w_full()
@@ -510,17 +468,15 @@ impl GamePage {
                             .text_sm()
                             .child(d.title.clone()),
                     )
-                    .when_some(state, |row, s| {
-                        row.child(
-                            div()
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(s),
-                        )
-                    })
-                    .when(editable, |row| {
-                        row.child(
-                            Switch::new(SharedString::from(format!("dlc-toggle-{}", d.app_name)))
+                    .when_some(state, |row, s| row.child(xs(s, muted)))
+                    .when_else(
+                        editable,
+                        |row| {
+                            row.child(
+                                Switch::new(SharedString::from(format!(
+                                    "dlc-toggle-{}",
+                                    d.app_name
+                                )))
                                 .checked(d.is_installed)
                                 .accessibility_label(t_args(
                                     "game.info.dlc_install_toggle",
@@ -530,27 +486,28 @@ impl GamePage {
                                     !base_idle
                                         || busy.is_some()
                                         || queued
-                                        || !d.owned && !d.is_installed,
+                                        || (!d.owned && !d.is_installed),
                                 )
-                                .on_change(move |on: &bool, window, cx| {
-                                    dlc::toggle_dlc(&base, &info, *on, window, cx)
-                                }),
-                        )
-                    })
-                    .when(!editable, |row| {
-                        row.child(
-                            div()
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(if d.is_installed {
+                                .on_change(
+                                    move |on: &bool, window, cx| {
+                                        dlc::toggle_dlc(&base, &info, *on, window, cx)
+                                    },
+                                ),
+                            )
+                        },
+                        |row| {
+                            row.child(xs(
+                                if d.is_installed {
                                     t("game.info.dlc_installed")
                                 } else if d.owned {
                                     t("game.info.dlc_owned")
                                 } else {
                                     SharedString::default()
-                                }),
-                        )
-                    }),
+                                },
+                                muted,
+                            ))
+                        },
+                    ),
             );
         }
         Some(col.into_any_element())
@@ -601,30 +558,26 @@ impl GamePage {
         if !st.active || self.panel.is_some() {
             return None;
         }
-        let ([ok, back, x, y, lb, rb], th) = (st.family.glyphs(), cx.theme());
+        let ([ok, back, x, y, lb, rb], c, th) = (st.family.glyphs(), UiColors::of(cx), cx.theme());
         let fav = models(cx).library.read(cx).is_favourite(&self.id);
         let (a, b) = ("game.hero.favourite", "game.hero.add_favourite");
         let tabs: SharedString = format!("{lb} / {rb}").into();
         let items: [(SharedString, SharedString, Hsla); 5] = [
-            (ok.into(), t("game.controller.activate"), th.success),
-            (back.into(), t("game.page.back"), th.danger),
-            (x.into(), t("game.hero.settings"), th.info),
-            (y.into(), t(if fav { a } else { b }), th.warning),
-            (tabs, t("game.controller.switch_tabs"), th.muted_foreground),
+            (ok.into(), t("game.controller.activate"), c.success),
+            (back.into(), t("game.page.back"), c.danger),
+            (x.into(), t("game.hero.settings"), c.info),
+            (y.into(), t(if fav { a } else { b }), c.warning),
+            (tabs, t("game.controller.switch_tabs"), c.muted),
         ];
         let mut bar = h_flex().id("game-controller-hints").absolute().bottom_0();
         bar = bar.debug_selector(|| "game-controller-hints".into());
         bar = bar.left_0().right_0().px_8().py_2().gap_4().flex_wrap();
-        bar = bar
-            .bg(th.sidebar)
-            .border_t_1()
-            .border_color(irori_ui::surface::hairline_color(cx));
+        bar = bar.bg(th.sidebar).border_t_1().border_color(c.hairline);
         for (key, lbl, acc) in items {
-            let mut k = div().px_1p5().py_0p5().rounded(th.radius).bg(th.secondary);
-            k = k.border_1().border_color(acc).text_xs().font_bold();
-            let l = div().text_xs().font_medium().text_color(th.foreground);
+            let mut k = xs(key, acc).px_1p5().py_0p5().rounded(th.radius);
+            k = k.bg(c.secondary).border_1().border_color(acc).font_bold();
             let row = h_flex().items_center().gap_1p5();
-            bar = bar.child(row.child(k.text_color(acc).child(key)).child(l.child(lbl)));
+            bar = bar.child(row.child(k).child(xs(lbl, c.fg).font_medium()));
         }
         Some(bar.into_any_element())
     }

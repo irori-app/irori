@@ -6,9 +6,14 @@ use gpui_kit::assets::IconName;
 use irori_library::{Grouping, HiddenMode, InstallFilter};
 use irori_ui::i18n::t;
 
+use super::commands::cmd;
 use super::entry::Entry;
-use super::{LibraryCommands, PaletteTarget, kw};
+use super::{LibraryCommands, PaletteTarget};
 use crate::strings::english;
+
+fn toggle_key(active: bool, off_key: &'static str, on_key: &'static str) -> &'static str {
+    if active { off_key } else { on_key }
+}
 
 /// Append the library filter, hidden-games, and grouping commands to the
 /// palette via `push`.
@@ -17,11 +22,11 @@ pub(super) fn push_items(
     mut push: impl FnMut(Entry, PaletteTarget),
 ) {
     if let Some(grouped) = library.grouped {
-        let label = if grouped {
-            "shell.palette.ungroup_by_status"
-        } else {
-            "shell.palette.group_by_status"
-        };
+        let label = toggle_key(
+            grouped,
+            "shell.palette.ungroup_by_status",
+            "shell.palette.group_by_status",
+        );
         push(
             Entry::new()
                 .label(t(label))
@@ -40,36 +45,40 @@ pub(super) fn push_items(
             (InstallFilter::Installed, "shell.palette.show_installed"),
             (InstallFilter::Any, "shell.palette.show_any_install"),
         ] {
-            if value == install {
-                continue;
+            if value != install {
+                push(
+                    cmd(label, "shell.palette.filter_keywords", IconName::HardDrive).window_only(),
+                    PaletteTarget::Install(value),
+                );
             }
-            push(
-                Entry::new()
-                    .label(t(label))
-                    .english_label(english(label))
-                    .keywords(kw("shell.palette.filter_keywords"))
-                    .icon(IconName::HardDrive)
-                    .window_only(),
-                PaletteTarget::Install(value),
-            );
         }
     }
-    if let Some(favourites) = library.favourites {
-        let label = if favourites {
-            "shell.palette.show_all_favourites"
-        } else {
-            "shell.palette.show_favourites"
-        };
-        push(
-            Entry::new()
-                .label(t(label))
-                .english_label(english(label))
-                .keywords(kw("shell.palette.filter_keywords"))
-                .icon(IconName::Star)
-                .window_only(),
-            PaletteTarget::FavouritesOnly(!favourites),
-        );
-    }
+    let toggle_cmd = |push: &mut dyn FnMut(Entry, PaletteTarget),
+                      state: Option<bool>,
+                      off: &'static str,
+                      on: &'static str,
+                      kw: &'static str,
+                      icon: IconName,
+                      extra_kw: Option<SharedString>,
+                      target: fn(bool) -> PaletteTarget| {
+        if let Some(active) = state {
+            let mut entry = cmd(toggle_key(active, off, on), kw, icon).window_only();
+            if let Some(extra) = extra_kw {
+                entry = entry.keywords([extra]);
+            }
+            push(entry, target(!active));
+        }
+    };
+    toggle_cmd(
+        &mut push,
+        library.favourites,
+        "shell.palette.show_all_favourites",
+        "shell.palette.show_favourites",
+        "shell.palette.filter_keywords",
+        IconName::Star,
+        None,
+        PaletteTarget::FavouritesOnly,
+    );
     if let Some(hidden) = library.hidden {
         for (value, label, icon) in [
             (HiddenMode::Show, "shell.palette.show_hidden", IconName::Eye),
@@ -84,89 +93,64 @@ pub(super) fn push_items(
                 IconName::EyeOff,
             ),
         ] {
-            if value == hidden {
-                continue;
+            if value != hidden {
+                push(
+                    cmd(label, "shell.palette.hidden_keywords", icon).window_only(),
+                    PaletteTarget::Hidden(value),
+                );
             }
-            push(
-                Entry::new()
-                    .label(t(label))
-                    .english_label(english(label))
-                    .keywords(kw("shell.palette.hidden_keywords"))
-                    .icon(icon)
-                    .window_only(),
-                PaletteTarget::Hidden(value),
-            );
         }
     }
     if let Some(pin_set) = library.hidden_pin {
         if pin_set {
             push(
-                Entry::new()
-                    .label(t("shell.palette.lock_hidden"))
-                    .english_label(english("shell.palette.lock_hidden"))
-                    .keywords(kw("shell.palette.hidden_keywords"))
-                    .icon(IconName::Lock),
+                cmd(
+                    "shell.palette.lock_hidden",
+                    "shell.palette.hidden_keywords",
+                    IconName::Lock,
+                ),
                 PaletteTarget::LockHidden,
             );
         }
         push(
-            Entry::new()
-                .label(t("shell.palette.hidden_pin"))
-                .english_label(english("shell.palette.hidden_pin"))
-                .keywords(kw("shell.palette.hidden_keywords"))
-                .icon(IconName::Lock),
+            cmd(
+                "shell.palette.hidden_pin",
+                "shell.palette.hidden_keywords",
+                IconName::Lock,
+            ),
             PaletteTarget::HiddenPin,
         );
     }
-    if let Some(grouped) = library.grouped_by_mode {
-        let label = if grouped {
-            "shell.palette.ungroup_by_mode"
-        } else {
-            "shell.palette.group_by_mode"
-        };
-        push(
-            Entry::new()
-                .label(t(label))
-                .english_label(english(label))
-                .keywords([irori_ui::game_mode::title()])
-                .keywords(kw("shell.palette.game_mode_keywords"))
-                .icon(IconName::Users)
-                .window_only(),
-            PaletteTarget::GroupByMode(!grouped),
-        );
-    }
-    if let Some(grouped) = library.grouped_by_genre {
-        let label = if grouped {
-            "shell.palette.ungroup_by_genre"
-        } else {
-            "shell.palette.group_by_genre"
-        };
-        push(
-            Entry::new()
-                .label(t(label))
-                .english_label(english(label))
-                .keywords(kw("shell.palette.genre_keywords"))
-                .icon(IconName::Tag)
-                .window_only(),
-            PaletteTarget::GroupByGenre(!grouped),
-        );
-    }
-    if let Some(grouped) = library.grouped_by_category {
-        let label = if grouped {
-            "shell.palette.ungroup_by_category"
-        } else {
-            "shell.palette.group_by_category"
-        };
-        push(
-            Entry::new()
-                .label(t(label))
-                .english_label(english(label))
-                .keywords(kw("shell.palette.category_keywords"))
-                .icon(IconName::Tags)
-                .window_only(),
-            PaletteTarget::GroupByCategory(!grouped),
-        );
-    }
+    toggle_cmd(
+        &mut push,
+        library.grouped_by_mode,
+        "shell.palette.ungroup_by_mode",
+        "shell.palette.group_by_mode",
+        "shell.palette.game_mode_keywords",
+        IconName::Users,
+        Some(irori_ui::game_mode::title()),
+        PaletteTarget::GroupByMode,
+    );
+    toggle_cmd(
+        &mut push,
+        library.grouped_by_genre,
+        "shell.palette.ungroup_by_genre",
+        "shell.palette.group_by_genre",
+        "shell.palette.genre_keywords",
+        IconName::Tag,
+        None,
+        PaletteTarget::GroupByGenre,
+    );
+    toggle_cmd(
+        &mut push,
+        library.grouped_by_category,
+        "shell.palette.ungroup_by_category",
+        "shell.palette.group_by_category",
+        "shell.palette.category_keywords",
+        IconName::Tags,
+        None,
+        PaletteTarget::GroupByCategory,
+    );
     if let Some(current) = library.grouping {
         for group in Grouping::BY_FACT {
             let Some(label) = group.palette_label(current) else {

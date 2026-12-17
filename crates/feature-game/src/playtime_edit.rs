@@ -5,23 +5,23 @@
 //! (`Backend::set_playtime`).
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
-};
+use gpui_kit::component::{Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _, Render,
     Styled as _, Subscription, Window, div,
 };
 use irori_core::GameId;
+use irori_ui::components::{CapsuleBtn, Pill, modal_footer};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::surface_box;
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
 use crate::i18n::format_playtime;
+use crate::ops::{muted_xs, open_entity_modal, title_of};
 
 /// The seconds `hours` and `minutes` (as typed) stand for; `None` when
 /// either isn't a whole number or minutes reach an hour.
@@ -37,12 +37,8 @@ fn parse(hours: &str, minutes: &str) -> Option<u64> {
 /// Open "Edit time played…" for `id`.
 pub fn open_playtime_dialog(id: GameId, window: &mut Window, cx: &mut App) {
     crate::i18n::register();
+    let title = title_of(&id, cx);
     let library = models(cx).library.read(cx);
-    let title = library
-        .snapshot
-        .get(&id)
-        .map(|g| g.title.clone())
-        .unwrap_or_else(|| id.app_name.to_string());
     let key = id.key();
     let total = library
         .user
@@ -52,11 +48,13 @@ pub fn open_playtime_dialog(id: GameId, window: &mut Window, cx: &mut App) {
     let counted = library.user.counted_seconds(&key);
     let edited = library.user.playtime_adjust.contains_key(&key);
     let dialog = cx.new(|cx| PlaytimeDialog::new(id, total, counted, edited, window, cx));
-    let width = window.rem_size() * 26.;
-    let heading = t_args("game.playtime_edit.title", &[("title", &title)]);
-    window.open_dialog(cx, move |d, _, _| {
-        d.title(heading.clone()).width(width).child(dialog.clone())
-    });
+    open_entity_modal(
+        t_args("game.playtime_edit.title", &[("title", &title)]),
+        26.0,
+        dialog,
+        window,
+        cx,
+    );
 }
 
 struct PlaytimeDialog {
@@ -165,30 +163,17 @@ impl PlaytimeDialog {
 
 impl Render for PlaytimeDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let tile_bg = theme.secondary.opacity(0.5);
-        let radius = theme.radius_lg;
-        let primary = theme.primary;
+        let colors = UiColors::of(cx);
         let counted = format_playtime(self.counted / 60);
         let field = |input: &Entity<InputState>, unit: &'static str| {
-            v_flex()
+            surface_box(cx)
+                .flex()
+                .flex_col()
                 .flex_1()
                 .min_w_0()
                 .p_3()
                 .gap_1p5()
-                .rounded(radius)
-                .bg(tile_bg)
-                .border_1()
-                .border_color(hairline)
-                .child(
-                    div()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(muted)
-                        .child(t(unit)),
-                )
+                .child(muted_xs(t(unit), cx).font_semibold())
                 .child(Input::new(input).small())
         };
         v_flex()
@@ -204,7 +189,7 @@ impl Render for PlaytimeDialog {
                 c.child(
                     div()
                         .text_xs()
-                        .text_color(cx.theme().danger)
+                        .text_color(colors.danger)
                         .child(t("game.playtime_edit.invalid")),
                 )
             })
@@ -216,61 +201,47 @@ impl Render for PlaytimeDialog {
                     .gap_2()
                     .flex_wrap()
                     .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1p5()
-                            .px_2p5()
-                            .py_1()
-                            .rounded_full()
-                            .bg(tile_bg)
-                            .border_1()
-                            .border_color(hairline)
-                            .text_xs()
-                            .text_color(muted)
-                            .child(Icon::new(IconName::Clock).xsmall().text_color(primary))
-                            .child(t_args("game.playtime_edit.counted", &[("time", &counted)])),
+                        Pill::neutral(t_args("game.playtime_edit.counted", &[("time", &counted)]))
+                            .icon(IconName::Clock),
                     )
                     .when(self.edited, |row| {
-                        row.child(
-                            Button::new("playtime-reset")
-                                .ghost()
-                                .xsmall()
-                                .rounded_full()
-                                .icon(IconName::RotateCcw)
-                                .label(t("game.playtime_edit.reset"))
-                                .disabled(self.saving)
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.write(None, window, cx)),
-                                ),
-                        )
+                        row.child(CapsuleBtn {
+                            icon: Some(IconName::RotateCcw),
+                            size: Size::XSmall,
+                            disabled: self.saving,
+                            on_click: Some(Box::new(
+                                cx.listener(|this, _, window, cx| this.write(None, window, cx)),
+                            )),
+                            ..CapsuleBtn::ghost("playtime-reset", t("game.playtime_edit.reset"))
+                        })
                     }),
             )
             .child(
-                h_flex()
+                div()
                     .pt_2()
                     .border_t_1()
-                    .border_color(hairline)
-                    .gap_2()
-                    .justify_end()
-                    .child(
-                        Button::new("playtime-cancel")
-                            .outline()
-                            .small()
-                            .rounded_full()
-                            .label(t("game.common.cancel"))
-                            .disabled(self.saving)
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("playtime-save")
-                            .primary()
-                            .small()
-                            .rounded_full()
-                            .icon(IconName::Check)
-                            .label(t("game.playtime_edit.save"))
-                            .loading(self.saving)
-                            .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
-                    ),
+                    .border_color(colors.hairline)
+                    .child(modal_footer(
+                        None,
+                        vec![
+                            CapsuleBtn {
+                                disabled: self.saving,
+                                on_click: Some(Box::new(|_, window, cx| window.close_dialog(cx))),
+                                ..CapsuleBtn::outline("playtime-cancel", t("game.common.cancel"))
+                            }
+                            .into_any_element(),
+                            CapsuleBtn {
+                                icon: Some(IconName::Check),
+                                loading: self.saving,
+                                on_click: Some(Box::new(
+                                    cx.listener(|this, _, window, cx| this.save(window, cx)),
+                                )),
+                                ..CapsuleBtn::primary("playtime-save", t("game.playtime_edit.save"))
+                            }
+                            .into_any_element(),
+                        ],
+                        cx,
+                    )),
             )
     }
 }

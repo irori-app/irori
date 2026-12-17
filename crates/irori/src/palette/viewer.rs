@@ -2,33 +2,20 @@
 
 use gpui_kit::App;
 use gpui_kit::assets::IconName;
-use irori_ui::i18n::t;
 
 use super::PaletteTarget;
+use super::commands::cmd;
 use super::entry::Entry;
-use crate::strings::english;
 
 /// Mode-toggle rows (Work offline and Viewer mode) for the command palette.
 pub(super) fn mode_entries(cx: &App) -> [(Entry, PaletteTarget); 2] {
     let offline = irori_ui::models::working_offline(cx);
-    let key = if offline {
-        "shell.palette.work_online"
+    let (key, icon) = if offline {
+        ("shell.palette.work_online", IconName::Wifi)
     } else {
-        "shell.palette.work_offline"
+        ("shell.palette.work_offline", IconName::WifiOff)
     };
-    let offline_entry = Entry::new()
-        .label(t(key))
-        .english_label(english(key))
-        .keywords([
-            t("shell.palette.work_offline_keywords"),
-            english("shell.palette.work_offline_keywords").into(),
-        ])
-        .icon(if offline {
-            IconName::Wifi
-        } else {
-            IconName::WifiOff
-        })
-        .show_when_empty(true);
+    let offline_entry = cmd(key, "shell.palette.work_offline_keywords", icon).show_when_empty(true);
     [
         (offline_entry, PaletteTarget::WorkOffline(!offline)),
         toggle_entry(irori_ui::models::viewer_mode(cx)),
@@ -37,24 +24,12 @@ pub(super) fn mode_entries(cx: &App) -> [(Entry, PaletteTarget); 2] {
 
 /// Command row that turns Viewer mode on or off from the Command Palette.
 pub(super) fn toggle_entry(active: bool) -> (Entry, PaletteTarget) {
-    let key = if active {
-        "shell.palette.viewer_mode_off"
+    let (key, icon) = if active {
+        ("shell.palette.viewer_mode_off", IconName::EyeOff)
     } else {
-        "shell.palette.viewer_mode_on"
+        ("shell.palette.viewer_mode_on", IconName::Eye)
     };
-    let entry = Entry::new()
-        .label(t(key))
-        .english_label(english(key))
-        .keywords([
-            t("shell.palette.viewer_mode_keywords"),
-            english("shell.palette.viewer_mode_keywords").into(),
-        ])
-        .icon(if active {
-            IconName::EyeOff
-        } else {
-            IconName::Eye
-        })
-        .show_when_empty(true);
+    let entry = cmd(key, "shell.palette.viewer_mode_keywords", icon).show_when_empty(true);
     (entry, PaletteTarget::ViewerMode(!active))
 }
 

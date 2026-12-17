@@ -65,6 +65,21 @@ fn select(
     plan
 }
 
+async fn load_seen(path: &std::path::Path) -> Seen {
+    let path = path.to_path_buf();
+    irori_core::task::spawn_blocking(move || json_store::read_or_default(&path))
+        .await
+        .unwrap_or_default()
+}
+
+async fn save_seen(path: std::path::PathBuf, state: Seen, launcher: &str) {
+    if let Ok(Err(e)) =
+        irori_core::task::spawn_blocking(move || json_store::write(&path, &state)).await
+    {
+        tracing::warn!("recording {launcher}'s games: {e:#}");
+    }
+}
+
 /// [`select`] against the record of `launcher` in
 /// `state/launcher-imports.json`, which it updates.
 pub async fn take_unseen(
@@ -75,21 +90,12 @@ pub async fn take_unseen(
 ) -> LutrisPlan {
     let _guard = LOCK.lock().await;
     let path = seen_path();
-    let mut state: Seen = irori_core::task::spawn_blocking({
-        let path = path.clone();
-        move || json_store::read_or_default(&path)
-    })
-    .await
-    .unwrap_or_default();
+    let mut state = load_seen(&path).await;
     let seen = state.games.entry(launcher.to_string()).or_default();
     let before = seen.clone();
     let plan = select(seen, plan, only_new, in_library);
     if *seen != before {
-        let result =
-            irori_core::task::spawn_blocking(move || json_store::write(&path, &state)).await;
-        if let Ok(Err(e)) = result {
-            tracing::warn!("recording {launcher}'s games: {e:#}");
-        }
+        save_seen(path, state, launcher).await;
     }
     plan
 }
@@ -208,11 +214,7 @@ async fn sync_heroic(backend: &Backend) -> anyhow::Result<usize> {
     };
     let _guard = LOCK.lock().await;
     let path = seen_path();
-    let mut state: Seen = irori_core::task::spawn_blocking({
-        let path = path.clone();
-        move || json_store::read_or_default(&path)
-    })
-    .await?;
+    let mut state = load_seen(&path).await;
     let before = state.games.clone();
 
     let (sideloaded, sideload_seen) = irori_core::task::spawn_blocking({
@@ -232,45 +234,34 @@ async fn sync_heroic(backend: &Backend) -> anyhow::Result<usize> {
     .await?;
     state.games.insert(HEROIC.to_string(), sideload_seen);
 
-    // Games installed with Heroic after the first import (its store installs
-    // are otherwise only read by the one-time import). Each sync runs through
-    // the live store's own lock so it cannot race with active Irori installs.
+    // Sync Heroic store installs through each store's own lock so active installs don't race.
     let mut store_added = 0usize;
-    if let Some(epic) = crate::stores::EPIC.get() {
+    let mut tally = |label: &str, res: anyhow::Result<usize>| match res {
+        Ok(n) => store_added += n,
+        Err(e) => tracing::warn!("reading {label} installs: {e:#}"),
+    };
+    if let Some(s) = crate::stores::EPIC.get() {
         let seen = state.games.entry(HEROIC_EPIC.to_string()).or_default();
-        match epic.main().sync_heroic_installs(&dir, seen).await {
-            Ok(n) => store_added += n,
-            Err(e) => tracing::warn!("reading {HEROIC_EPIC} installs: {e:#}"),
-        }
+        tally(HEROIC_EPIC, s.main().sync_heroic_installs(&dir, seen).await);
     }
-    if let Some(gog) = crate::stores::GOG.get() {
+    if let Some(s) = crate::stores::GOG.get() {
         let seen = state.games.entry(HEROIC_GOG.to_string()).or_default();
-        match gog.main().sync_heroic_installs(&dir, seen).await {
-            Ok(n) => store_added += n,
-            Err(e) => tracing::warn!("reading {HEROIC_GOG} installs: {e:#}"),
-        }
+        tally(HEROIC_GOG, s.main().sync_heroic_installs(&dir, seen).await);
     }
-    if let Some(amazon) = crate::stores::AMAZON.get() {
+    if let Some(s) = crate::stores::AMAZON.get() {
         let seen = state.games.entry(HEROIC_AMAZON.to_string()).or_default();
-        match amazon.main().sync_heroic_installs(&dir, seen).await {
-            Ok(n) => store_added += n,
-            Err(e) => tracing::warn!("reading {HEROIC_AMAZON} installs: {e:#}"),
-        }
+        tally(
+            HEROIC_AMAZON,
+            s.main().sync_heroic_installs(&dir, seen).await,
+        );
     }
-    if let Some(zoom) = crate::stores::ZOOM.get() {
+    if let Some(s) = crate::stores::ZOOM.get() {
         let seen = state.games.entry(HEROIC_ZOOM.to_string()).or_default();
-        match zoom.main().sync_heroic_installs(&dir, seen).await {
-            Ok(n) => store_added += n,
-            Err(e) => tracing::warn!("reading {HEROIC_ZOOM} installs: {e:#}"),
-        }
+        tally(HEROIC_ZOOM, s.main().sync_heroic_installs(&dir, seen).await);
     }
 
     if state.games != before {
-        let result =
-            irori_core::task::spawn_blocking(move || json_store::write(&path, &state)).await;
-        if let Ok(Err(e)) = result {
-            tracing::warn!("recording {HEROIC}'s games: {e:#}");
-        }
+        save_seen(path, state, HEROIC).await;
     }
     if sideloaded > 0
         && let Some(sideload) = crate::stores::SIDELOAD.get()
@@ -284,33 +275,36 @@ async fn sync_heroic(backend: &Backend) -> anyhow::Result<usize> {
     Ok(sideloaded + store_added)
 }
 
+fn notify_added(backend: &Backend, launcher: &str, added: usize) {
+    if added == 0 {
+        return;
+    }
+    let count = added.to_string();
+    backend.bus.notice(
+        Notice::new(NoticeLevel::Info, format!("New games from {launcher}"))
+            .message(format!("Added to the library: {count}"))
+            .keys(
+                "shell.notice.launcher_sync_added",
+                Some("shell.notice.launcher_sync_added_message"),
+                &[("launcher", launcher), ("count", &count)],
+            ),
+    );
+}
+
 async fn sync(backend: &Backend, app: &AppSettings) {
     use crate::stores::{EMULATION, SIDELOAD};
     let on = app.launcher_imports;
     if on.heroic {
         match sync_heroic(backend).await {
-            Ok(added) if added > 0 => {
-                let count = added.to_string();
-                backend.bus.notice(
-                    Notice::new(NoticeLevel::Info, format!("New games from {HEROIC}"))
-                        .message(format!("Added to the library: {count}"))
-                        .keys(
-                            "shell.notice.launcher_sync_added",
-                            Some("shell.notice.launcher_sync_added_message"),
-                            &[("launcher", HEROIC), ("count", &count)],
-                        ),
-                );
-            }
-            Ok(_) => {}
+            Ok(added) => notify_added(backend, HEROIC, added),
             Err(e) => tracing::debug!("reading {HEROIC} again: {e:#}"),
         }
     }
-    let runs = [
+    for (enabled, launcher) in [
         (on.lutris, crate::lutris::LUTRIS),
         (on.bottles, crate::lutris::BOTTLES),
         (on.faugus, crate::lutris::FAUGUS),
-    ];
-    for (enabled, launcher) in runs {
+    ] {
         if !enabled {
             continue;
         }
@@ -326,19 +320,7 @@ async fn sync(backend: &Backend, app: &AppSettings) {
             _ => crate::lutris::import_faugus_with(backend, sideload, true).await,
         };
         match result {
-            Ok(summary) if summary.imported > 0 => {
-                let count = summary.imported.to_string();
-                backend.bus.notice(
-                    Notice::new(NoticeLevel::Info, format!("New games from {launcher}"))
-                        .message(format!("Added to the library: {count}"))
-                        .keys(
-                            "shell.notice.launcher_sync_added",
-                            Some("shell.notice.launcher_sync_added_message"),
-                            &[("launcher", launcher), ("count", &count)],
-                        ),
-                );
-            }
-            Ok(_) => {}
+            Ok(summary) => notify_added(backend, launcher, summary.imported),
             // The launcher may be gone; the next read tries again.
             Err(e) => tracing::debug!("reading {launcher} again: {e:#}"),
         }

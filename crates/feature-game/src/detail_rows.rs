@@ -4,7 +4,6 @@
 //! stays in it untouched.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
@@ -13,11 +12,16 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div,
+    Window,
 };
+use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::t;
 use irori_ui::style::KeyboardFocusable as _;
+use irori_ui::surface::hover_wash;
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
+
+use crate::ops::{muted_xs, open_entity_modal};
 
 /// A kind of row in the Details panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -218,12 +222,7 @@ pub(crate) fn hidden(cx: &App) -> Vec<String> {
 pub fn open_detail_rows_dialog(window: &mut Window, cx: &mut App) {
     crate::i18n::register();
     let dialog = cx.new(|cx| DetailRowsDialog { hidden: hidden(cx) });
-    let width = window.rem_size() * 29.;
-    window.open_dialog(cx, move |d, _, _| {
-        d.title(t("game.details.edit_rows_title"))
-            .width(width)
-            .child(dialog.clone())
-    });
+    open_entity_modal(t("game.details.edit_rows_title"), 29.0, dialog, window, cx);
 }
 
 struct DetailRowsDialog {
@@ -275,17 +274,11 @@ impl DetailRowsDialog {
         rows: &[DetailRow],
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let (primary, fg, muted, sec) = (
-            theme.primary,
-            theme.foreground,
-            theme.muted_foreground,
-            theme.secondary.opacity(0.55),
-        );
-        let active_bg = primary.opacity(if theme.mode.is_dark() { 0.16 } else { 0.11 });
-        let active_border = primary.opacity(0.55);
-        let hover = irori_ui::surface::hover_wash(cx);
+        let colors = UiColors::of(cx);
+        let dark = cx.theme().mode.is_dark();
+        let active_bg = colors.primary.opacity(if dark { 0.16 } else { 0.11 });
+        let active_border = colors.primary.opacity(0.55);
+        let hover = hover_wash(cx);
 
         let chips = rows.iter().map(|&row| {
             let on = row.shown_in(&self.hidden);
@@ -308,16 +301,20 @@ impl DetailRowsDialog {
                     if on {
                         el.bg(active_bg)
                             .border_color(active_border)
-                            .text_color(fg)
+                            .text_color(colors.fg)
                             .font_semibold()
                     } else {
-                        el.bg(sec)
-                            .border_color(hairline)
-                            .text_color(muted)
-                            .hover(move |s| s.bg(hover).text_color(fg))
+                        el.bg(colors.secondary.opacity(0.55))
+                            .border_color(colors.hairline)
+                            .text_color(colors.muted)
+                            .hover(move |s| s.bg(hover).text_color(colors.fg))
                     }
                 })
-                .children(on.then(|| Icon::new(IconName::Check).xsmall().text_color(primary)))
+                .children(on.then(|| {
+                    Icon::new(IconName::Check)
+                        .xsmall()
+                        .text_color(colors.primary)
+                }))
                 .child(label)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.set(row, !on, window, cx);
@@ -327,7 +324,7 @@ impl DetailRowsDialog {
         v_flex()
             .w_full()
             .gap_2()
-            .child(div().text_xs().font_bold().text_color(muted).child(title))
+            .child(muted_xs(title, cx).font_bold())
             .child(h_flex().w_full().flex_wrap().gap_1p5().children(chips))
             .into_any_element()
     }
@@ -335,9 +332,8 @@ impl DetailRowsDialog {
 
 impl Render for DetailRowsDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let hairline = irori_ui::surface::hairline_color(cx);
+        let colors = UiColors::of(cx);
         let setup_rows = DetailRow::setup_group();
-        let can_reset = !self.hidden.is_empty();
         v_flex()
             .gap_4()
             .child(self.render_group(t("game.info.details"), DetailRow::DETAIL_GROUP, cx))
@@ -346,27 +342,23 @@ impl Render for DetailRowsDialog {
                 h_flex()
                     .pt_2()
                     .border_t_1()
-                    .border_color(hairline)
+                    .border_color(colors.hairline)
                     .items_center()
                     .justify_between()
                     .gap_2()
-                    .child(h_flex().children(can_reset.then(|| {
-                        Button::new("detail-rows-reset")
-                            .ghost()
-                            .small()
-                            .rounded_full()
-                            .icon(IconName::RotateCcw)
-                            .label(t("game.details.reset_rows"))
-                            .on_click(cx.listener(|this, _, window, cx| this.reset(window, cx)))
-                    })))
                     .child(
-                        Button::new("detail-rows-done")
-                            .primary()
-                            .small()
-                            .rounded_full()
-                            .label(t("game.details.done"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    ),
+                        h_flex().children((!self.hidden.is_empty()).then(|| CapsuleBtn {
+                            icon: Some(IconName::RotateCcw),
+                            on_click: Some(Box::new(
+                                cx.listener(|this, _, window, cx| this.reset(window, cx)),
+                            )),
+                            ..CapsuleBtn::ghost("detail-rows-reset", t("game.details.reset_rows"))
+                        })),
+                    )
+                    .child(CapsuleBtn {
+                        on_click: Some(Box::new(|_, window, cx| window.close_dialog(cx))),
+                        ..CapsuleBtn::primary("detail-rows-done", t("game.details.done"))
+                    }),
             )
     }
 }

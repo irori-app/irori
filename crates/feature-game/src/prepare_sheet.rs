@@ -7,24 +7,46 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
-};
+use gpui_kit::component::{Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Window, div, rems,
+    Styled as _, Window,
 };
 use irori_core::{GameId, PrepareReport, PrepareStepOutcome};
 use irori_services::troubleshoot::{BundledRedist, RedistMatch};
 use irori_services::{FirstLaunchOffer, LaunchParams};
 use irori_ui::backend;
+use irori_ui::components::{
+    CapsuleBtn, PillTone, SectionCard, close_modal_button, inline_empty_state, key_value_row,
+    modal_footer,
+};
 use irori_ui::i18n::{t, t_args};
 
 use crate::load::Load;
-use crate::ops;
+use crate::ops::{self, muted_sm, muted_xs, open_entity_modal, open_entity_sheet, title_of};
+
+fn defer_after_dialog(
+    window: &mut Window,
+    cx: &mut App,
+    action: impl FnOnce(&mut Window, &mut App) + 'static,
+) {
+    window.defer(cx, move |window, cx| {
+        window.close_dialog(cx);
+        action(window, cx);
+    });
+}
+
+fn defer_after_sheet(
+    window: &mut Window,
+    cx: &mut App,
+    action: impl FnOnce(&mut Window, &mut App) + 'static,
+) {
+    window.defer(cx, move |window, cx| {
+        window.close_sheet(cx);
+        action(window, cx);
+    });
+}
 
 /// Open the one-time first-launch prompt on `Play`, letting the player choose
 /// between `Prepare for first launch` and `Play directly`. Kept if a launch
@@ -37,19 +59,15 @@ pub fn open_first_launch_prompt(
     cx: &mut App,
 ) {
     crate::i18n::register();
-    let title = backend(cx)
-        .game(&id)
-        .map(|g| g.title.clone())
-        .unwrap_or_else(|| id.app_name.to_string());
-    let dialog_title = t_args("game.prepare.prompt_title", &[("title", &title)]);
+    let title = title_of(&id, cx);
     let view = cx.new(|_| FirstLaunchPrompt { id, params, offer });
-    let width = window.rem_size() * 34.;
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog
-            .title(dialog_title.clone())
-            .width(width)
-            .child(view.clone())
-    });
+    open_entity_modal(
+        t_args("game.prepare.prompt_title", &[("title", &title)]),
+        34.0,
+        view,
+        window,
+        cx,
+    );
 }
 
 struct FirstLaunchPrompt {
@@ -59,11 +77,9 @@ struct FirstLaunchPrompt {
 }
 
 impl Render for FirstLaunchPrompt {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
-        let id_play = self.id.clone();
-        let params_play = self.params.clone();
-        let id_prep = self.id.clone();
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (id_play, params_play, id_prep) =
+            (self.id.clone(), self.params.clone(), self.id.clone());
         let bundled_paths: Vec<PathBuf> = self
             .offer
             .matched_bundled
@@ -89,65 +105,51 @@ impl Render for FirstLaunchPrompt {
             t("game.prepare.prompt_body")
         };
 
-        let mut content = v_flex().gap_4();
-        if self.offer.after_crash {
-            content = content.child(
+        v_flex()
+            .gap_4()
+            .children(self.offer.after_crash.then(|| {
                 Alert::warning(
                     "first-launch-after-crash",
                     t("game.prepare.prompt_after_crash"),
                 )
-                .small(),
-            );
-        }
-        content
-            .child(div().text_sm().text_color(muted).child(body))
-            .child(
-                h_flex()
-                    .w_full()
-                    .justify_end()
-                    .gap_2()
-                    .pt_2()
-                    .child(
-                        Button::new("first-launch-cancel")
-                            .ghost()
-                            .label(t("game.common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("first-launch-play-directly")
-                            .outline()
-                            .icon(IconName::Play)
-                            .label(t("game.prepare.play_directly"))
-                            .on_click(move |_, window, cx| {
-                                let id = id_play.clone();
-                                let params = params_play.clone();
-                                let handle = window.window_handle();
-                                cx.defer(move |cx| {
-                                    let _ = handle.update(cx, |_, window, cx| {
-                                        window.close_dialog(cx);
-                                        ops::play_with_direct(&id, params, window, cx).detach();
-                                    });
-                                });
-                            }),
-                    )
-                    .child(
-                        Button::new("first-launch-prepare")
-                            .primary()
-                            .icon(IconName::Wrench)
-                            .label(t("game.menu.prepare_first_launch"))
-                            .on_click(move |_, window, cx| {
-                                let id = id_prep.clone();
-                                let paths = bundled_paths.clone();
-                                let handle = window.window_handle();
-                                cx.defer(move |cx| {
-                                    let _ = handle.update(cx, |_, window, cx| {
-                                        window.close_dialog(cx);
-                                        ops::prepare_with_bundled(&id, paths, window, cx).detach();
-                                    });
-                                });
-                            }),
-                    ),
-            )
+                .small()
+            }))
+            .child(muted_sm(body, cx))
+            .child(modal_footer(
+                None,
+                vec![
+                    close_modal_button("first-launch-cancel", t("game.common.cancel")),
+                    CapsuleBtn {
+                        icon: Some(IconName::Play),
+                        on_click: Some(Box::new(move |_, window, cx| {
+                            let (id, params) = (id_play.clone(), params_play.clone());
+                            defer_after_dialog(window, cx, move |w, cx| {
+                                ops::play_with_direct(&id, params, w, cx).detach();
+                            });
+                        })),
+                        ..CapsuleBtn::outline(
+                            "first-launch-play-directly",
+                            t("game.prepare.play_directly"),
+                        )
+                    }
+                    .into_any_element(),
+                    CapsuleBtn {
+                        icon: Some(IconName::Wrench),
+                        on_click: Some(Box::new(move |_, window, cx| {
+                            let (id, paths) = (id_prep.clone(), bundled_paths.clone());
+                            defer_after_dialog(window, cx, move |w, cx| {
+                                ops::prepare_with_bundled(&id, paths, w, cx).detach();
+                            });
+                        })),
+                        ..CapsuleBtn::primary(
+                            "first-launch-prepare",
+                            t("game.menu.prepare_first_launch"),
+                        )
+                    }
+                    .into_any_element(),
+                ],
+                cx,
+            ))
     }
 }
 
@@ -159,18 +161,15 @@ pub fn open_prepare_result_sheet(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let title = backend(cx)
-        .game(&id)
-        .map(|g| g.title.clone())
-        .unwrap_or_else(|| id.app_name.to_string());
-    let sheet_title = t_args("game.prepare.failed_title", &[("title", &title)]);
+    let title = title_of(&id, cx);
     let view = cx.new(|_| PrepareResultSheet { id, report });
-    window.open_sheet(cx, move |sheet, _, _| {
-        sheet
-            .title(sheet_title.clone())
-            .size(rems(36.))
-            .child(view.clone())
-    });
+    open_entity_sheet(
+        t_args("game.prepare.failed_title", &[("title", &title)]),
+        36.0,
+        view,
+        window,
+        cx,
+    );
 }
 
 struct PrepareResultSheet {
@@ -179,13 +178,7 @@ struct PrepareResultSheet {
 }
 
 impl Render for PrepareResultSheet {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let border = theme.border;
-        let muted = theme.muted_foreground;
-        let ok = theme.success;
-        let fail = theme.danger;
-
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let summary = self
             .report
             .failed_steps()
@@ -199,56 +192,42 @@ impl Render for PrepareResultSheet {
             })
             .unwrap_or_else(|| t("game.prepare.failed_generic"));
 
-        let rows = self.report.steps.iter().map(|step| {
-            let (status_text, color) = match &step.outcome {
-                PrepareStepOutcome::Installed => (t("game.prepare.step_installed"), ok),
-                PrepareStepOutcome::AlreadyDone => (t("game.prepare.step_already_done"), muted),
-                PrepareStepOutcome::Skipped { .. } => (t("game.prepare.step_skipped"), muted),
-                PrepareStepOutcome::Failed { reason } => (
-                    t_args("game.prepare.step_failed", &[("reason", reason)]),
-                    fail,
-                ),
-            };
-            h_flex()
-                .w_full()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .py_2()
-                .border_b_1()
-                .border_color(border)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_sm()
-                        .child(step.label.clone()),
+        let rows = self
+            .report
+            .steps
+            .iter()
+            .map(|step| {
+                let (status_text, tone) = match &step.outcome {
+                    PrepareStepOutcome::Installed => {
+                        (t("game.prepare.step_installed"), Some(PillTone::Success))
+                    }
+                    PrepareStepOutcome::AlreadyDone => (t("game.prepare.step_already_done"), None),
+                    PrepareStepOutcome::Skipped { .. } => (t("game.prepare.step_skipped"), None),
+                    PrepareStepOutcome::Failed { reason } => (
+                        t_args("game.prepare.step_failed", &[("reason", reason)]),
+                        Some(PillTone::Danger),
+                    ),
+                };
+                key_value_row(
+                    step.label.clone().into(),
+                    status_text,
+                    false,
+                    tone,
+                    None,
+                    cx,
                 )
-                .child(
-                    div()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(color)
-                        .child(status_text),
-                )
-        });
+                .into_any_element()
+            })
+            .collect();
 
-        let id_log = self.id.clone();
-        let id_play = self.id.clone();
-        let id_retry = self.id.clone();
+        let (id_log, id_play, id_retry) = (self.id.clone(), self.id.clone(), self.id.clone());
 
         v_flex()
             .w_full()
             .gap_4()
             .child(Alert::error("prepare-failed-alert", summary))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(t("game.prepare.failed_saved_note")),
-            )
-            .child(v_flex().w_full().children(rows))
+            .child(muted_xs(t("game.prepare.failed_saved_note"), cx))
+            .child(SectionCard::new().rows(rows))
             .child(
                 h_flex()
                     .w_full()
@@ -256,60 +235,36 @@ impl Render for PrepareResultSheet {
                     .flex_wrap()
                     .gap_2()
                     .pt_2()
-                    .child(
-                        Button::new("prepare-open-log")
-                            .outline()
-                            .icon(IconName::Stethoscope)
-                            .label(t("game.menu.diagnostics"))
-                            .on_click(move |_, window, cx| {
-                                let id = id_log.clone();
-                                let handle = window.window_handle();
-                                cx.defer(move |cx| {
-                                    let _ = handle.update(cx, |_, window, cx| {
-                                        window.close_sheet(cx);
-                                        crate::open_diagnostics(id, window, cx);
-                                    });
-                                });
-                            }),
-                    )
-                    .child(
-                        Button::new("prepare-play-anyway")
-                            .outline()
-                            .icon(IconName::Play)
-                            .label(t("game.prepare.play_anyway"))
-                            .on_click(move |_, window, cx| {
-                                let id = id_play.clone();
-                                let handle = window.window_handle();
-                                cx.defer(move |cx| {
-                                    let _ = handle.update(cx, |_, window, cx| {
-                                        window.close_sheet(cx);
-                                        ops::play_with_direct(
-                                            &id,
-                                            LaunchParams::default(),
-                                            window,
-                                            cx,
-                                        )
-                                        .detach();
-                                    });
-                                });
-                            }),
-                    )
-                    .child(
-                        Button::new("prepare-retry")
-                            .primary()
-                            .icon(IconName::RefreshCw)
-                            .label(t("game.prepare.retry"))
-                            .on_click(move |_, window, cx| {
-                                let id = id_retry.clone();
-                                let handle = window.window_handle();
-                                cx.defer(move |cx| {
-                                    let _ = handle.update(cx, |_, window, cx| {
-                                        window.close_sheet(cx);
-                                        ops::prepare_game(&id, window, cx).detach();
-                                    });
-                                });
-                            }),
-                    ),
+                    .child(CapsuleBtn {
+                        icon: Some(IconName::Stethoscope),
+                        on_click: Some(Box::new(move |_, window, cx| {
+                            let id = id_log.clone();
+                            defer_after_sheet(window, cx, move |w, cx| {
+                                crate::open_diagnostics(id, w, cx);
+                            });
+                        })),
+                        ..CapsuleBtn::outline("prepare-open-log", t("game.menu.diagnostics"))
+                    })
+                    .child(CapsuleBtn {
+                        icon: Some(IconName::Play),
+                        on_click: Some(Box::new(move |_, window, cx| {
+                            let id = id_play.clone();
+                            defer_after_sheet(window, cx, move |w, cx| {
+                                ops::play_with_direct(&id, LaunchParams::default(), w, cx).detach();
+                            });
+                        })),
+                        ..CapsuleBtn::outline("prepare-play-anyway", t("game.prepare.play_anyway"))
+                    })
+                    .child(CapsuleBtn {
+                        icon: Some(IconName::RefreshCw),
+                        on_click: Some(Box::new(move |_, window, cx| {
+                            let id = id_retry.clone();
+                            defer_after_sheet(window, cx, move |w, cx| {
+                                ops::prepare_game(&id, w, cx).detach();
+                            });
+                        })),
+                        ..CapsuleBtn::primary("prepare-retry", t("game.prepare.retry"))
+                    }),
             )
     }
 }
@@ -317,18 +272,15 @@ impl Render for PrepareResultSheet {
 /// Open the 1-click selector for bundled redistributables inside a game's
 /// install directory (itch.io, ZOOM Platform, sideloaded).
 pub fn open_bundled_redists_sheet(id: GameId, window: &mut Window, cx: &mut App) {
-    let title = backend(cx)
-        .game(&id)
-        .map(|g| g.title.clone())
-        .unwrap_or_else(|| id.app_name.to_string());
-    let sheet_title = t_args("game.prepare.bundled_title", &[("title", &title)]);
+    let title = title_of(&id, cx);
     let view = cx.new(|cx| BundledRedistsSheet::new(id, window, cx));
-    window.open_sheet(cx, move |sheet, _, _| {
-        sheet
-            .title(sheet_title.clone())
-            .size(rems(36.))
-            .child(view.clone())
-    });
+    open_entity_sheet(
+        t_args("game.prepare.bundled_title", &[("title", &title)]),
+        36.0,
+        view,
+        window,
+        cx,
+    );
 }
 
 struct BundledRedistsSheet {
@@ -349,8 +301,7 @@ impl BundledRedistsSheet {
     }
 
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let b = backend(cx);
-        let id = self.id.clone();
+        let (b, id) = (backend(cx), self.id.clone());
         let task = irori_ui::run(cx, async move { Ok(b.bundled_redists(&id).await) });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
@@ -373,65 +324,62 @@ impl BundledRedistsSheet {
 }
 
 impl Render for BundledRedistsSheet {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let border = theme.border;
-        let muted = theme.muted_foreground;
-
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let body = match &self.items {
-            Load::Idle | Load::Loading => div()
-                .text_sm()
-                .text_color(muted)
-                .child(t("game.prepare.bundled_scanning"))
-                .into_any_element(),
+            Load::Idle | Load::Loading => inline_empty_state(
+                IconName::Search,
+                t("game.prepare.bundled_scanning"),
+                None,
+                cx,
+            )
+            .into_any_element(),
             Load::Failed(err) => Alert::error("bundled-scan-error", err.clone()).into_any_element(),
-            Load::Ready(list) if list.is_empty() => div()
-                .text_sm()
-                .text_color(muted)
-                .child(t("game.prepare.bundled_empty"))
-                .into_any_element(),
+            Load::Ready(list) if list.is_empty() => {
+                inline_empty_state(IconName::Info, t("game.prepare.bundled_empty"), None, cx)
+                    .into_any_element()
+            }
             Load::Ready(list) => {
-                let rows = list.iter().enumerate().map(|(ix, item)| {
-                    let checked = self.selected.contains(&item.rel_path);
-                    let path = item.rel_path.clone();
-                    let note = if item.already_installed {
-                        t("game.prepare.step_already_done")
-                    } else if item.match_kind == RedistMatch::RequiredByImports {
-                        t("game.prepare.bundled_matched")
-                    } else {
-                        t("game.prepare.bundled_optional")
-                    };
-                    let subtitle = format!("{} · {}", note, item.rel_path.display());
-                    v_flex()
-                        .w_full()
-                        .gap_1()
-                        .py_2()
-                        .border_b_1()
-                        .border_color(border)
-                        .child(
-                            Checkbox::new(SharedString::from(format!("bundled-redist-{ix}")))
-                                .label(item.label.clone())
-                                .checked(checked)
-                                .on_click(cx.listener(move |this, v: &bool, _, cx| {
-                                    if *v {
-                                        this.selected.insert(path.clone());
-                                    } else {
-                                        this.selected.remove(&path);
-                                    }
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            div()
-                                .pl_6()
-                                .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(subtitle),
-                        )
-                });
-                v_flex().w_full().children(rows).into_any_element()
+                let rows = list
+                    .iter()
+                    .enumerate()
+                    .map(|(ix, item)| {
+                        let checked = self.selected.contains(&item.rel_path);
+                        let path = item.rel_path.clone();
+                        let note = if item.already_installed {
+                            t("game.prepare.step_already_done")
+                        } else if item.match_kind == RedistMatch::RequiredByImports {
+                            t("game.prepare.bundled_matched")
+                        } else {
+                            t("game.prepare.bundled_optional")
+                        };
+                        v_flex()
+                            .w_full()
+                            .gap_1()
+                            .px_4()
+                            .py_2p5()
+                            .child(
+                                Checkbox::new(SharedString::from(format!("bundled-redist-{ix}")))
+                                    .label(item.label.clone())
+                                    .checked(checked)
+                                    .on_click(cx.listener(move |this, v: &bool, _, cx| {
+                                        if *v {
+                                            this.selected.insert(path.clone());
+                                        } else {
+                                            this.selected.remove(&path);
+                                        }
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                muted_xs(format!("{note} · {}", item.rel_path.display()), cx)
+                                    .pl_6()
+                                    .min_w_0()
+                                    .truncate(),
+                            )
+                            .into_any_element()
+                    })
+                    .collect();
+                SectionCard::new().rows(rows).into_any_element()
             }
         };
 
@@ -442,12 +390,7 @@ impl Render for BundledRedistsSheet {
         v_flex()
             .w_full()
             .gap_4()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(t("game.prepare.bundled_intro")),
-            )
+            .child(muted_sm(t("game.prepare.bundled_intro"), cx))
             .child(body)
             .child(
                 h_flex()
@@ -456,41 +399,29 @@ impl Render for BundledRedistsSheet {
                     .flex_wrap()
                     .gap_2()
                     .pt_2()
-                    .child(
-                        Button::new("bundled-cancel")
-                            .outline()
-                            .label(t("game.common.cancel"))
-                            .on_click(|_, window, cx| {
-                                let handle = window.window_handle();
-                                cx.defer(move |cx| {
-                                    let _ = handle.update(cx, |_, window, cx| {
-                                        window.close_sheet(cx);
-                                    });
-                                });
-                            }),
-                    )
-                    .child(
-                        Button::new("bundled-install")
-                            .primary()
-                            .icon(IconName::Wrench)
-                            .disabled(count == 0)
-                            .label(t_args(
+                    .child(CapsuleBtn {
+                        on_click: Some(Box::new(|_, window, cx| {
+                            defer_after_sheet(window, cx, |_, _| {});
+                        })),
+                        ..CapsuleBtn::outline("bundled-cancel", t("game.common.cancel"))
+                    })
+                    .child(CapsuleBtn {
+                        icon: Some(IconName::Wrench),
+                        disabled: count == 0,
+                        on_click: Some(Box::new(move |_, window, cx| {
+                            let (id, paths) = (id.clone(), selected.clone());
+                            defer_after_sheet(window, cx, move |w, cx| {
+                                ops::install_bundled_redists(&id, paths, w, cx).detach();
+                            });
+                        })),
+                        ..CapsuleBtn::primary(
+                            "bundled-install",
+                            t_args(
                                 "game.prepare.install_count",
                                 &[("count", &count.to_string())],
-                            ))
-                            .on_click(move |_, window, cx| {
-                                let id = id.clone();
-                                let paths = selected.clone();
-                                let handle = window.window_handle();
-                                cx.defer(move |cx| {
-                                    let _ = handle.update(cx, |_, window, cx| {
-                                        window.close_sheet(cx);
-                                        ops::install_bundled_redists(&id, paths, window, cx)
-                                            .detach();
-                                    });
-                                });
-                            }),
-                    ),
+                            ),
+                        )
+                    }),
             )
     }
 }

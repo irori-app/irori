@@ -12,11 +12,10 @@ use irori_core::InstallPlatform;
 use irori_core::{ClientAction, GameId, GameInfo, Runner};
 use irori_services::LaunchParams;
 use irori_ui::art::LruImageCache;
+use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::{backend, models};
 
 use super::{GamePage, GamePageEvent};
-use crate::state::{ActionInputs, PrimaryAction};
 use crate::{install, manage, ops};
 
 /// Optional context for [`build_menu`].
@@ -83,14 +82,6 @@ pub(super) fn launch(
     }
 }
 
-fn idle(game: &GameInfo, cx: &App) -> bool {
-    let m = models(cx);
-    let status = m.statuses.read(cx).kind(&game.id());
-    let queue = &m.downloads.read(cx).queue;
-    let inputs = ActionInputs::from_game(game, status, queue, false);
-    PrimaryAction::from_inputs(&inputs).is_idle()
-}
-
 /// Non-generic menu item sharing `Arc<GameId>` for callbacks taking `&GameId`.
 pub(super) fn id_item(
     id: &Arc<GameId>,
@@ -140,18 +131,12 @@ pub(super) fn client_action_item(
 pub(super) struct MenuCtx {
     pub(super) id: Arc<GameId>,
     pub(super) game: Arc<GameInfo>,
-    pub(super) idle: bool,
-    pub(super) viewer: bool,
-    pub(super) sideload: bool,
+    pub(super) flags: helpers::MenuFlags,
     pub(super) is_romm: bool,
-    pub(super) manages_installs: bool,
-    pub(super) client: bool,
-    pub(super) ubisoft_launcher: bool,
     pub(super) shortcuts_exist: Option<bool>,
     pub(super) store_url: Option<String>,
     pub(super) page: Option<WeakEntity<GamePage>>,
     pub(super) max_h: Pixels,
-    pub(super) hidden: bool,
 }
 
 /// `page` is the game page the menu belongs to; page-only entries (edit,
@@ -163,43 +148,29 @@ pub(crate) fn build_menu(
     window: &mut Window,
     cx: &mut App,
 ) -> PopupMenu {
-    let MenuOptions {
-        shortcuts_exist,
-        store_url,
-        page,
-        anchor_bottom,
-    } = options;
     let Some(game) = backend(cx).game(id) else {
         return menu;
     };
     let max_h = menu_max_height(
         irori_ui::style::visible_bounds(window),
-        anchor_bottom,
+        options.anchor_bottom,
         window.rem_size(),
     );
-    let manages_installs = backend(cx).store_manages_installs(id.runner);
-    let idle_flag = idle(&game, cx);
+    let flags = helpers::MenuFlags::of(id, &game, cx);
     let ctx = MenuCtx {
         id: Arc::new(id.clone()),
         game,
-        idle: idle_flag,
-        viewer: irori_ui::models::viewer_mode(cx),
-        sideload: id.runner == Runner::Sideload,
+        flags,
         is_romm: crate::is_romm_game(id),
-        manages_installs,
-        client: id.runner == Runner::Steam && !manages_installs,
-        ubisoft_launcher: id.runner == Runner::Launchers && id.app_name.starts_with("ubisoft:"),
-        shortcuts_exist,
-        store_url,
-        page,
+        shortcuts_exist: options.shortcuts_exist,
+        store_url: options.store_url,
+        page: options.page,
         max_h,
-        hidden: models(cx).library.read(cx).is_hidden(id),
     };
-    // Folders and pages to open, gathered into one group.
     let mut open = Vec::new();
     let mut has_leading;
 
-    if ctx.viewer {
+    if ctx.flags.viewer {
         (menu, has_leading) = append_viewer_section(menu, &ctx, &mut open);
     } else if !ctx.game.is_installed {
         (menu, has_leading) = append_uninstalled_section(menu, &ctx, cx);
@@ -208,13 +179,13 @@ pub(crate) fn build_menu(
         menu = sections::append_installed_section(menu, &ctx, &mut open, window, cx);
     }
 
-    if helpers::offers_romm_sync(&ctx.id, ctx.viewer, irori_ui::hooks::romm_configured(cx)) {
+    if helpers::offers_romm_sync(
+        &ctx.id,
+        ctx.flags.viewer,
+        irori_ui::hooks::romm_configured(cx),
+    ) {
         has_leading = true;
-        menu = menu.item(
-            PopupMenuItem::new(t("game.menu.sync_romm"))
-                .icon(IconName::RefreshCw)
-                .on_click(|_, window, cx| helpers::sync_romm(window, cx)),
-        );
+        menu = menu.item(helpers::sync_romm_item());
     }
 
     menu = append_open_and_edit_submenus(menu, &ctx, open, has_leading, window, cx);
@@ -250,22 +221,23 @@ fn append_viewer_section(
 }
 
 fn append_uninstalled_section(mut menu: PopupMenu, ctx: &MenuCtx, cx: &App) -> (PopupMenu, bool) {
+    let f = ctx.flags;
     let mut has_leading = false;
-    if ctx.client {
+    if f.client || f.ubisoft_launcher {
         if ctx.page.is_none() {
             has_leading = true;
+            let store = helpers::client_store_name(ctx.id.runner, f.ubisoft_launcher);
             menu = menu.item(client_action_item(
                 &ctx.id,
-                t_args(
-                    "game.menu.install_in_client",
-                    &[("store", ctx.id.runner.store_name())],
-                ),
+                t_args("game.menu.install_in_client", &[("store", store)]),
                 IconName::Download,
                 false,
                 ClientAction::Install,
             ));
         }
-        if super::prepare_strip::menu_offers_windows_bottle(&ctx.game, ctx.page.as_ref(), cx) {
+        if f.client
+            && super::prepare_strip::menu_offers_windows_bottle(&ctx.game, ctx.page.as_ref(), cx)
+        {
             has_leading = true;
             menu = menu.item(id_item(
                 &ctx.id,
@@ -275,76 +247,55 @@ fn append_uninstalled_section(mut menu: PopupMenu, ctx: &MenuCtx, cx: &App) -> (
                 ops::install_in_bottle,
             ));
         }
-    } else if ctx.ubisoft_launcher {
-        if ctx.page.is_none() {
+        return (menu, has_leading);
+    }
+    if f.sideload && ctx.game.browser_url.is_none() {
+        has_leading = true;
+        menu = menu.item(id_item(
+            &ctx.id,
+            t("game.menu.locate_program"),
+            IconName::FolderSearch,
+            !f.idle,
+            ops::locate_program,
+        ));
+    }
+    if !f.sideload && f.manages_installs {
+        let mut top = helpers::IdItems::new(&ctx.id, !f.idle);
+        top.push_owned(
+            ctx.page.is_none(),
+            "game.common.install_ellipsis",
+            IconName::Download,
+            install::open_install_sheet,
+        );
+        top.push_owned(
+            ctx.id.runner != Runner::Steam && !ctx.is_romm,
+            "game.menu.import",
+            IconName::FolderInput,
+            manage::open_import_dialog,
+        );
+        let top_items = top.into_vec();
+        let added_top = !top_items.is_empty();
+        has_leading |= added_top;
+        menu = top_items.into_iter().fold(menu, |m, i| m.item(i));
+        if ctx.game.installable {
             has_leading = true;
-            menu = menu.item(client_action_item(
-                &ctx.id,
-                t_args(
-                    "game.menu.install_in_client",
-                    &[("store", "Ubisoft Connect")],
-                ),
-                IconName::Download,
-                false,
-                ClientAction::Install,
-            ));
-        }
-    } else {
-        if ctx.sideload && ctx.game.browser_url.is_none() {
-            has_leading = true;
-            menu = menu.item(id_item(
-                &ctx.id,
-                t("game.menu.locate_program"),
-                IconName::FolderSearch,
-                !ctx.idle,
-                ops::locate_program,
-            ));
-        }
-        if !ctx.sideload && ctx.manages_installs {
-            let mut added_top = false;
-            if ctx.page.is_none() {
-                has_leading = true;
-                added_top = true;
-                menu = menu.item(id_item_owned(
-                    &ctx.id,
-                    t("game.common.install_ellipsis"),
-                    IconName::Download,
-                    !ctx.idle,
-                    install::open_install_sheet,
-                ));
+            if added_top {
+                menu = menu.separator();
             }
-            if ctx.id.runner != Runner::Steam && !ctx.is_romm {
-                has_leading = true;
-                added_top = true;
-                menu = menu.item(id_item_owned(
-                    &ctx.id,
-                    t("game.menu.import"),
-                    IconName::FolderInput,
-                    !ctx.idle,
-                    manage::open_import_dialog,
-                ));
-            }
-            // Steam starts Irori for the shortcut, which offers the install.
-            if ctx.game.installable {
-                has_leading = true;
-                if added_top {
-                    menu = menu.separator();
-                }
-                menu = menu.item(id_item(
-                    &ctx.id,
-                    t("game.menu.add_to_steam"),
-                    IconName::Gamepad2,
-                    false,
-                    |id, w, cx| ops::add_shortcuts(id, true, w, cx).detach(),
-                ));
-                menu = menu.item(id_item(
-                    &ctx.id,
-                    t("game.menu.remove_from_steam"),
-                    IconName::CircleMinus,
-                    false,
-                    |id, w, cx| ops::remove_from_steam(id, w, cx).detach(),
-                ));
-            }
+            let mut st = helpers::IdItems::new(&ctx.id, false);
+            st.push_ref(
+                true,
+                "game.menu.add_to_steam",
+                IconName::Gamepad2,
+                |id, w, cx| ops::add_shortcuts(id, true, w, cx).detach(),
+            );
+            st.push_ref(
+                true,
+                "game.menu.remove_from_steam",
+                IconName::CircleMinus,
+                |id, w, cx| ops::remove_from_steam(id, w, cx).detach(),
+            );
+            menu = st.into_vec().into_iter().fold(menu, |m, i| m.item(i));
         }
     }
     (menu, has_leading)
@@ -375,7 +326,7 @@ fn append_open_and_edit_submenus(
                 }),
         );
     }
-    if ctx.client {
+    if ctx.flags.client {
         open.push(client_action_item(
             &ctx.id,
             t_args(
@@ -387,8 +338,6 @@ fn append_open_and_edit_submenus(
             ClientAction::Show,
         ));
     }
-    // Xbox app games (`xbox:<package family>`) open their Microsoft Store
-    // page, where the Xbox app's install and remove commands are.
     if ctx.id.runner == Runner::Launchers && ctx.id.app_name.starts_with("xbox:") {
         open.push(client_action_item(
             &ctx.id,
@@ -411,65 +360,41 @@ fn append_open_and_edit_submenus(
     );
 
     let mut edit = Vec::new();
+    let emit_item =
+        |page: WeakEntity<GamePage>, key: &'static str, icon: IconName, ev: GamePageEvent| {
+            PopupMenuItem::new(t(key))
+                .icon(icon)
+                .on_click(move |_, _, cx| {
+                    let ev = ev.clone();
+                    let _ = page.update(cx, |_, cx| cx.emit(ev));
+                })
+        };
     if let Some(page) = ctx.page.clone() {
-        let (i, p) = (Arc::clone(&ctx.id), page.clone());
-        edit.push(
-            PopupMenuItem::new(t("game.menu.edit"))
-                .icon(IconName::Pencil)
-                .on_click(move |_, _, cx| {
-                    let _ = p.update(cx, |_, cx| {
-                        cx.emit(GamePageEvent::RequestEdit((*i).clone()))
-                    });
-                }),
-        );
-        edit.push(
-            PopupMenuItem::new(t("game.menu.categories"))
-                .icon(IconName::Tags)
-                .on_click(move |_, _, cx| {
-                    let _ = page.update(cx, |_, cx| cx.emit(GamePageEvent::RequestCategories));
-                }),
-        );
-    }
-    edit.push(id_item_owned(
-        &ctx.id,
-        t("game.menu.edit_playtime"),
-        IconName::Timer,
-        false,
-        crate::playtime_edit::open_playtime_dialog,
-    ));
-    if !matches!(ctx.id.runner, Runner::Steam | Runner::Emulation) {
-        edit.push(id_item_owned(
-            &ctx.id,
-            t("game.menu.steam_link"),
-            IconName::Link,
-            false,
-            crate::steam_match::open_steam_link_dialog,
+        edit.push(emit_item(
+            page.clone(),
+            "game.menu.edit",
+            IconName::Pencil,
+            GamePageEvent::RequestEdit((*ctx.id).clone()),
+        ));
+        edit.push(emit_item(
+            page,
+            "game.menu.categories",
+            IconName::Tags,
+            GamePageEvent::RequestCategories,
         ));
     }
-    if ctx.id.runner == Runner::Emulation {
-        edit.push(id_item_owned(
-            &ctx.id,
-            t("game.menu.ra_link"),
-            IconName::Trophy,
-            false,
-            crate::ra_link::open_ra_link_dialog,
-        ));
-    }
+    helpers::push_common_edit_items(&mut edit, &ctx.id, false);
     if let Some(p) = ctx
         .page
         .clone()
-        .filter(|_| !ctx.viewer && ctx.id.runner == Runner::Emulation)
+        .filter(|_| !ctx.flags.viewer && ctx.id.runner == Runner::Emulation)
     {
-        let i = Arc::clone(&ctx.id);
-        edit.push(
-            PopupMenuItem::new(t("game.menu.play_as_pc_game"))
-                .icon(IconName::Monitor)
-                .on_click(move |_, _, cx| {
-                    let _ = p.update(cx, |_, cx| {
-                        cx.emit(GamePageEvent::RequestPlayAsPcGame((*i).clone()))
-                    });
-                }),
-        );
+        edit.push(emit_item(
+            p,
+            "game.menu.play_as_pc_game",
+            IconName::Monitor,
+            GamePageEvent::RequestPlayAsPcGame((*ctx.id).clone()),
+        ));
     }
     menu = group(
         menu,
@@ -479,90 +404,34 @@ fn append_open_and_edit_submenus(
         window,
         cx,
     );
-    if irori_ui::copies::of(&ctx.id, cx).len() > 1 {
-        let copy_id = Arc::clone(&ctx.id);
-        let max_h = ctx.max_h;
-        menu = submenu(
-            menu,
-            IconName::Layers,
-            t("game.menu.copies"),
-            window,
-            cx,
-            move |sub, _, cx| {
-                irori_ui::copies::menu_items(sub.scrollable(true).max_h(max_h), &copy_id, cx)
-            },
-        );
-    }
-    // The page shows these as its Links row and the Details table's edit button.
+    menu = helpers::append_copies_submenu(menu, &ctx.id, Some(ctx.max_h), window, cx);
     if ctx.page.is_none() {
-        menu = menu.item(id_item_owned(
-            &ctx.id,
-            t("game.menu.links"),
-            IconName::ExternalLink,
-            false,
-            crate::links::open_links_dialog,
-        ));
-        menu = menu.item(
-            PopupMenuItem::new(t("game.menu.detail_rows"))
-                .icon(IconName::Settings2)
-                .on_click(|_, window, cx| crate::detail_rows::open_detail_rows_dialog(window, cx)),
-        );
+        menu = menu
+            .item(id_item_owned(
+                &ctx.id,
+                t("game.menu.links"),
+                IconName::ExternalLink,
+                false,
+                crate::links::open_links_dialog,
+            ))
+            .item(
+                PopupMenuItem::new(t("game.menu.detail_rows"))
+                    .icon(IconName::Settings2)
+                    .on_click(|_, window, cx| {
+                        crate::detail_rows::open_detail_rows_dialog(window, cx)
+                    }),
+            );
     }
-    let hide_id = Arc::clone(&ctx.id);
-    let hidden = ctx.hidden;
-    let (hide_label, hide_icon) = if hidden {
-        (t("game.menu.show_in_library"), IconName::Eye)
-    } else {
-        (t("game.menu.hide_from_library"), IconName::EyeOff)
-    };
-    menu.item(
-        PopupMenuItem::new(hide_label)
-            .icon(hide_icon)
-            .on_click(move |_, _, cx| ops::set_hidden(&hide_id, !hidden, cx)),
-    )
+    menu.item(helpers::hide_toggle_item(&ctx.id, ctx.flags.hidden))
 }
 
 fn append_danger_items(mut menu: PopupMenu, ctx: &MenuCtx) -> PopupMenu {
-    if !ctx.viewer && ctx.game.is_installed && (ctx.client || ctx.ubisoft_launcher) {
-        menu = menu.separator();
-        let i = Arc::clone(&ctx.id);
-        let store = if ctx.ubisoft_launcher {
-            "Ubisoft Connect"
-        } else {
-            ctx.id.runner.store_name()
-        };
-        menu = menu.item(
-            irori_ui::style::danger_menu_item(
-                t_args("game.menu.uninstall_in_client", &[("store", store)]),
-                IconName::Trash,
-                !ctx.idle,
-            )
-            .on_click(move |_, window, cx| {
-                ops::client_action(&i, ClientAction::Uninstall, window, cx)
-            }),
-        );
-    }
-    // An added game whose program is gone can still leave the library.
-    // Emulated games are kept out of Uninstall unless backed by a local
-    // installable archive (such as eXo `.zip` packs) or RomM, where Uninstall
-    // removes only the local copy and preserves the archive/server entry.
     let mut has_danger = false;
-    if !ctx.viewer
-        && (ctx.game.is_installed || ctx.sideload)
-        && ctx.manages_installs
-        && (ctx.id.runner != Runner::Emulation || ctx.game.installable)
-    {
-        menu = menu.separator();
+    if let Some(item) = helpers::uninstall_danger_item(&ctx.id, &ctx.game, ctx.flags) {
+        menu = menu.separator().item(item);
         has_danger = true;
-        let i = Arc::clone(&ctx.id);
-        menu = menu.item(
-            irori_ui::style::danger_menu_item(t("game.menu.uninstall"), IconName::Trash, !ctx.idle)
-                .on_click(move |_, window, cx| {
-                    manage::open_uninstall_dialog((*i).clone(), window, cx)
-                }),
-        );
     }
-    if helpers::offers_romm_remove(&ctx.id, ctx.viewer) {
+    if helpers::offers_romm_remove(&ctx.id, ctx.flags.viewer) {
         if !has_danger {
             menu = menu.separator();
         }
@@ -571,7 +440,7 @@ fn append_danger_items(mut menu: PopupMenu, ctx: &MenuCtx) -> PopupMenu {
             irori_ui::style::danger_menu_item(
                 t("game.menu.remove_from_library"),
                 IconName::ListX,
-                !ctx.idle,
+                !ctx.flags.idle,
             )
             .on_click(move |_, window, cx| {
                 manage::open_remove_romm_dialog((*i).clone(), window, cx)
@@ -586,7 +455,7 @@ mod recent;
 mod recent_manage;
 mod sections;
 pub(crate) use helpers::offers_wine_submenu;
-use helpers::{group, menu_max_height, submenu};
+use helpers::{group, menu_max_height};
 
 #[cfg(test)]
 mod tests;

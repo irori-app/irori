@@ -39,45 +39,32 @@ impl InstallSheet {
     /// the installed game already occupies on disk so the base game is never
     /// double-counted against free space.
     pub(super) fn disk_verdict(&self) -> DiskVerdict {
-        let space = self.disk.ready().copied();
-        let size = self.size();
+        let (space, size) = (self.disk.ready().copied(), self.size());
         if !self.is_modify() {
             return DiskVerdict::evaluate(space, size.disk);
         }
-        let installed_disk = self
-            .game
-            .install
-            .as_ref()
-            .map_or(0, |i| i.install_size_bytes);
-        let installed_dlcs: BTreeSet<&str> = self
-            .game
-            .install
-            .as_ref()
+        let install = self.game.install.as_ref();
+        let installed_disk = install.map_or(0, |i| i.install_size_bytes);
+        let installed_dlcs: BTreeSet<&str> = install
             .map(|i| i.installed_dlcs.iter().map(String::as_str).collect())
             .unwrap_or_default();
-        let mut added_dlc_disk = 0u64;
-        for dlc in &self.selected_dlcs {
-            if !installed_dlcs.contains(dlc.as_str())
-                && let Some(s) = self.dlc_sizes.get(dlc)
-            {
-                added_dlc_disk = added_dlc_disk.saturating_add(s.disk);
-            }
-        }
-        let mut removed_dlc_disk = 0u64;
-        for dlc in &installed_dlcs {
-            if !self.selected_dlcs.contains(*dlc)
-                && let Some(s) = self.dlc_sizes.get(*dlc)
-            {
-                removed_dlc_disk = removed_dlc_disk.saturating_add(s.disk);
-            }
-        }
-        modify_disk_verdict(
-            space,
-            size.disk,
-            installed_disk,
-            added_dlc_disk,
-            removed_dlc_disk,
-        )
+        let sum_disk = |ids: Box<dyn Iterator<Item = &str> + '_>| {
+            ids.filter_map(|d| self.dlc_sizes.get(d))
+                .fold(0u64, |acc, s| acc.saturating_add(s.disk))
+        };
+        let added = sum_disk(Box::new(
+            self.selected_dlcs
+                .iter()
+                .map(String::as_str)
+                .filter(|d| !installed_dlcs.contains(d)),
+        ));
+        let removed = sum_disk(Box::new(
+            installed_dlcs
+                .iter()
+                .copied()
+                .filter(|d| !self.selected_dlcs.contains(*d)),
+        ));
+        modify_disk_verdict(space, size.disk, installed_disk, added, removed)
     }
 
     pub(super) fn third_party(&self) -> Option<String> {
@@ -100,8 +87,7 @@ impl InstallSheet {
             .is_some_and(|i| nothing_to_install(i, &self.game))
     }
 
-    /// Why the primary button is disabled, if it is (a `game.install.blocker`
-    /// key).
+    /// Why the primary button is disabled, if it is (a `game.install.blocker` key).
     pub(super) fn blocker(&self, cx: &App) -> Option<&'static str> {
         if self.submitting || self.offline.is_busy() {
             return Some("game.install.blocker.working");
@@ -156,8 +142,7 @@ impl InstallSheet {
     pub fn primary_label(&self) -> String {
         match self.mode {
             InstallMode::Install => {
-                let resumable = self.info.ready().is_some_and(|i| i.resumable);
-                let verb = if resumable {
+                let verb = if self.info.ready().is_some_and(|i| i.resumable) {
                     t("game.install.continue")
                 } else {
                     t("game.install.install")
@@ -186,16 +171,56 @@ impl InstallSheet {
             .collect()
     }
 
+    pub(super) fn enqueue_install_request(
+        &mut self,
+        request: InstallRequest,
+        download_size: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (b, id, title, dir) = (
+            backend(cx),
+            self.id.clone(),
+            self.game.title.clone(),
+            request.path.clone(),
+        );
+        self.submitting = true;
+        cx.notify();
+        let task = irori_ui::run(cx, async move {
+            tokio::fs::create_dir_all(&dir).await.map_err(|e| {
+                anyhow::anyhow!(t_args(
+                    "game.install.create_dir_failed",
+                    &[
+                        ("path", &dir.display().to_string()),
+                        ("error", &e.to_string()),
+                    ]
+                ))
+            })?;
+            b.enqueue_install(id, title, request, download_size);
+            Ok(())
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, w, cx| {
+                this.submitting = false;
+                match result {
+                    Ok(()) => w.close_dialog(cx),
+                    Err(e) => notify_error(w, cx, t("game.install.start_failed"), &e),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn submit_install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(info) = self.info.ready().cloned() else {
             return;
         };
-        let b = backend(cx);
-        let id = self.id.clone();
         if self.uses_wine() {
             self.persist_wine(cx);
         }
-        let size = self.size();
+        let download_size = self.size().download;
         let request = InstallRequest {
             path: self.install_dir(cx),
             platform: self.platform,
@@ -213,35 +238,7 @@ impl InstallSheet {
             installer: None,
             account: self.account.clone(),
         };
-        let title = self.game.title.clone();
-        self.submitting = true;
-        cx.notify();
-        let dir = request.path.clone();
-        let task = irori_ui::run(cx, async move {
-            tokio::fs::create_dir_all(&dir).await.map_err(|e| {
-                anyhow::anyhow!(t_args(
-                    "game.install.create_dir_failed",
-                    &[
-                        ("path", &dir.display().to_string()),
-                        ("error", &e.to_string())
-                    ]
-                ))
-            })?;
-            b.enqueue_install(id, title, request, size.download);
-            Ok(())
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.submitting = false;
-                match result {
-                    Ok(()) => window.close_dialog(cx),
-                    Err(e) => notify_error(window, cx, t("game.install.start_failed"), &e),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        self.enqueue_install_request(request, download_size, window, cx);
     }
 
     fn submit_modify(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -250,7 +247,6 @@ impl InstallSheet {
         };
         let b = backend(cx);
         let installed: BTreeSet<String> = install.installed_dlcs.iter().cloned().collect();
-        // Epic DLCs are separate installs; queue each change on its own.
         if self.id.runner == Runner::Legendary
             && let Some(info) = self.info.ready()
         {
@@ -275,16 +271,15 @@ impl InstallSheet {
                 .flatten(),
             dependencies: None,
         };
-        let needs_update = request.dlcs.is_some()
+        if request.dlcs.is_some()
             || request.language.is_some()
             || request.branch.is_some()
-            || request.build.is_some();
-        if needs_update {
+            || request.build.is_some()
+        {
             b.enqueue_update(self.id.clone(), self.game.title.clone(), request);
         }
         if self.pin_build != install.pinned_version {
-            let id = self.id.clone();
-            let pinned = self.pin_build;
+            let (id, pinned) = (self.id.clone(), self.pin_build);
             crate::ops::run_reporting(
                 window,
                 cx,

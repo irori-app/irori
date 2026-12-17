@@ -3,12 +3,11 @@
 //! non-standard dumps resolve achievements without relying on ROM hashing.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -17,9 +16,12 @@ use gpui_kit::{
     Subscription, Window, div, rems,
 };
 use irori_core::{AchievementGameCandidate, GameId};
+use irori_ui::components::{CapsuleBtn, capsule_input_shell, close_modal_button};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::hairline_color;
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models, run};
+
+use crate::ops::{muted_xs, open_entity_modal};
 
 /// Parse a positive RetroAchievements game ID from either a bare integer
 /// (`"14402"`) or a RetroAchievements game URL
@@ -97,16 +99,21 @@ pub(crate) fn render_detail_value(id: &GameId, ra_game_id: Option<u64>) -> AnyEl
             .into_any_element(),
     };
     let click_id = id.clone();
-    let change = Button::new("details-ra-link")
-        .ghost()
-        .xsmall()
-        .label(if current.is_some() {
-            t("game.ra_link.change")
-        } else {
-            t("game.ra_link.link")
-        })
-        .tooltip(describe(current))
-        .on_click(move |_, window, cx| open_ra_link_dialog(click_id.clone(), window, cx));
+    let change = CapsuleBtn {
+        size: Size::XSmall,
+        tooltip: Some(describe(current)),
+        on_click: Some(Box::new(move |_, window, cx| {
+            open_ra_link_dialog(click_id.clone(), window, cx)
+        })),
+        ..CapsuleBtn::ghost(
+            "details-ra-link",
+            if current.is_some() {
+                t("game.ra_link.change")
+            } else {
+                t("game.ra_link.link")
+            },
+        )
+    };
     h_flex()
         .w_full()
         .gap_2()
@@ -125,11 +132,13 @@ pub fn open_ra_link_dialog(id: GameId, window: &mut Window, cx: &mut App) {
     let title = game.title.clone();
     let system = game.system.clone();
     let dialog = cx.new(|cx| RaLinkDialog::new(id, system, title.clone(), window, cx));
-    let width = window.rem_size() * 34.;
-    let heading = t_args("game.ra_link.title", &[("title", &title)]);
-    window.open_dialog(cx, move |d, _, _| {
-        d.title(heading.clone()).width(width).child(dialog.clone())
-    });
+    open_entity_modal(
+        t_args("game.ra_link.title", &[("title", &title)]),
+        34.0,
+        dialog,
+        window,
+        cx,
+    );
 }
 
 struct RaLinkDialog {
@@ -279,26 +288,20 @@ impl RaLinkDialog {
 
 impl Render for RaLinkDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (muted, danger, primary, fg, bg) = (
-            theme.muted_foreground,
-            theme.danger,
-            theme.primary,
-            theme.foreground,
-            theme.background,
-        );
-        let hairline = hairline_color(cx);
-        let capsule_input = h_flex()
+        let colors = UiColors::of(cx);
+        let radius = cx.theme().radius;
+        let capsule_input = capsule_input_shell(cx)
+            .flex()
             .w_full()
             .h(rems(2.1))
             .px_3()
             .gap_2()
             .items_center()
-            .rounded_full()
-            .bg(bg)
-            .border_1()
-            .border_color(hairline)
-            .child(Icon::new(IconName::Search).xsmall().text_color(muted))
+            .child(
+                Icon::new(IconName::Search)
+                    .xsmall()
+                    .text_color(colors.muted),
+            )
             .child(
                 div().flex_1().min_w_0().child(
                     Input::new(&self.input)
@@ -311,8 +314,7 @@ impl Render for RaLinkDialog {
         let candidates = self.candidates.clone();
         let current = self.current;
         let list_el = (!candidates.is_empty()).then(|| {
-            let shown = candidates.len().min(6);
-            let list_h = (shown as f32 * 3.35).min(11.5);
+            let list_h = (candidates.len().min(6) as f32 * 3.35).min(11.5);
             div().w_full().h(rems(list_h)).overflow_hidden().child(
                 v_flex()
                     .id("ra-candidate-list")
@@ -342,16 +344,20 @@ impl Render for RaLinkDialog {
                             .gap_2()
                             .items_center()
                             .justify_between()
-                            .rounded(theme.radius)
+                            .rounded(radius)
                             .border_1()
                             .cursor_pointer()
-                            .border_color(if active { primary } else { hairline })
-                            .bg(if active {
-                                primary.opacity(0.14)
+                            .border_color(if active {
+                                colors.primary
                             } else {
-                                bg.opacity(0.6)
+                                colors.hairline
                             })
-                            .hover(|s| s.bg(fg.opacity(0.08)))
+                            .bg(if active {
+                                colors.primary.opacity(0.14)
+                            } else {
+                                colors.bg.opacity(0.6)
+                            })
+                            .hover(move |s| s.bg(colors.fg.opacity(0.08)))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.save(Some(ra_id), window, cx);
                             }))
@@ -362,7 +368,13 @@ impl Render for RaLinkDialog {
                                     .child(
                                         div().text_xs().font_semibold().truncate().child(c.title),
                                     )
-                                    .child(div().text_xs().text_color(muted).truncate().child(sub)),
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(colors.muted)
+                                            .truncate()
+                                            .child(sub),
+                                    ),
                             )
                             .child(
                                 div()
@@ -372,7 +384,7 @@ impl Render for RaLinkDialog {
                                     .rounded_full()
                                     .text_xs()
                                     .font_semibold()
-                                    .text_color(if active { primary } else { muted })
+                                    .text_color(if active { colors.primary } else { colors.muted })
                                     .child(t("game.ra_link.link")),
                             )
                     })),
@@ -386,17 +398,12 @@ impl Render for RaLinkDialog {
                     .gap_1()
                     .text_sm()
                     .child(div().child(describe(self.current)))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(t("game.ra_link.explain")),
-                    ),
+                    .child(muted_xs(t("game.ra_link.explain"), cx)),
             )
             .child(capsule_input)
             .children(list_el)
             .when_some(self.error.clone(), |el, msg| {
-                el.child(div().text_xs().text_color(danger).child(msg))
+                el.child(div().text_xs().text_color(colors.danger).child(msg))
             })
             .child(
                 h_flex()
@@ -404,38 +411,29 @@ impl Render for RaLinkDialog {
                     .justify_between()
                     .items_center()
                     .child(div().when(self.current.is_some(), |slot| {
-                        slot.child(
-                            Button::new("ra-link-automatic")
-                                .ghost()
-                                .small()
-                                .icon(IconName::Undo2)
-                                .label(t("game.ra_link.automatic"))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.save(None, window, cx);
-                                })),
-                        )
+                        slot.child(CapsuleBtn {
+                            icon: Some(IconName::Undo2),
+                            on_click: Some(Box::new(
+                                cx.listener(|this, _, window, cx| this.save(None, window, cx)),
+                            )),
+                            ..CapsuleBtn::ghost("ra-link-automatic", t("game.ra_link.automatic"))
+                        })
                     }))
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(
-                                Button::new("ra-link-cancel")
-                                    .ghost()
-                                    .small()
-                                    .label(t("game.common.cancel"))
-                                    .on_click(|_, window, cx| window.close_dialog(cx)),
-                            )
-                            .child(
-                                Button::new("ra-link-save")
-                                    .primary()
-                                    .small()
-                                    .icon(IconName::Check)
-                                    .label(t("game.ra_link.save"))
-                                    .loading(self.saving)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.submit(window, cx);
-                                    })),
-                            ),
+                            .child(close_modal_button(
+                                "ra-link-cancel",
+                                t("game.common.cancel"),
+                            ))
+                            .child(CapsuleBtn {
+                                icon: Some(IconName::Check),
+                                loading: self.saving,
+                                on_click: Some(Box::new(
+                                    cx.listener(|this, _, window, cx| this.submit(window, cx)),
+                                )),
+                                ..CapsuleBtn::primary("ra-link-save", t("game.ra_link.save"))
+                            }),
                     ),
             )
     }

@@ -7,21 +7,22 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{
-    ActiveTheme as _, Selectable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{Selectable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, IntoElement, ParentElement as _, Render,
+    AnyElement, App, AppContext as _, Context, ElementId, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, div,
 };
 use irori_core::GameId;
 use irori_engines::{EngineRef, Host, Installation, Origin, RecommendationReason, systems};
 use irori_services::EngineStatus;
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::{Route, backend, models, navigate, style};
+use irori_ui::theme::UiColors;
+use irori_ui::{Route, backend, models, navigate};
 use serde_json::Value;
+
+use crate::ops::{muted_sm, muted_xs, open_entity_modal};
 
 /// Open "Play with…" for `id`.
 pub fn open_play_with_dialog(id: GameId, window: &mut Window, cx: &mut App) {
@@ -30,12 +31,13 @@ pub fn open_play_with_dialog(id: GameId, window: &mut Window, cx: &mut App) {
         return;
     };
     let dialog = cx.new(|cx| PlayWith::new(id, window, cx));
-    let rem = window.rem_size();
-    let width = (rem * 34.).min(style::visible_size(window).width - rem * 4.);
-    let title = t_args("game.play_with.title", &[("title", &game.title)]);
-    window.open_dialog(cx, move |d, _, _| {
-        d.title(title.clone()).width(width).child(dialog.clone())
-    });
+    open_entity_modal(
+        t_args("game.play_with.title", &[("title", &game.title)]),
+        34.0,
+        dialog,
+        window,
+        cx,
+    );
 }
 
 struct RowBadges {
@@ -47,28 +49,16 @@ struct RowBadges {
 }
 
 fn recommendation_reason_text(reason: RecommendationReason, system_name: &str) -> SharedString {
-    match reason {
-        RecommendationReason::Default => t_args(
-            "game.play_with.recommended_default",
-            &[("system", system_name)],
-        ),
-        RecommendationReason::Accuracy => t_args(
-            "game.play_with.recommended_accuracy",
-            &[("system", system_name)],
-        ),
-        RecommendationReason::Compatibility => t_args(
-            "game.play_with.recommended_compatibility",
-            &[("system", system_name)],
-        ),
-        RecommendationReason::Performance => t_args(
-            "game.play_with.recommended_performance",
-            &[("system", system_name)],
-        ),
-        RecommendationReason::Features => t_args(
-            "game.play_with.recommended_features",
-            &[("system", system_name)],
-        ),
-    }
+    t_args(
+        match reason {
+            RecommendationReason::Default => "game.play_with.recommended_default",
+            RecommendationReason::Accuracy => "game.play_with.recommended_accuracy",
+            RecommendationReason::Compatibility => "game.play_with.recommended_compatibility",
+            RecommendationReason::Performance => "game.play_with.recommended_performance",
+            RecommendationReason::Features => "game.play_with.recommended_features",
+        },
+        &[("system", system_name)],
+    )
 }
 
 struct PlayWith {
@@ -172,31 +162,40 @@ impl PlayWith {
             }
         };
         let default_name = status.default_installation().map(label).unwrap_or_default();
-        let mut rows = vec![
-            Button::new("version-default")
-                .small()
-                .outline()
-                .label(t_args(
-                    "game.play_with.version_default",
-                    &[("version", &default_name)],
-                ))
-                .selected(pinned.is_empty())
-                .on_click(cx.listener(|this, _, _, cx| this.set("iroriEngineVersion", None, cx)))
-                .into_any_element(),
-        ];
+        let ver_btn = |id: ElementId,
+                       text: SharedString,
+                       selected: bool,
+                       val: Option<String>,
+                       cx: &mut Context<Self>| {
+            CapsuleBtn {
+                label: Some(text),
+                toggled: Some(selected),
+                on_click: Some(Box::new(cx.listener(move |this, _, _, cx| {
+                    this.set("iroriEngineVersion", val.clone(), cx)
+                }))),
+                ..CapsuleBtn::new(id, CapsuleBtnVariant::Outline)
+            }
+            .into_any_element()
+        };
+        let mut rows = vec![ver_btn(
+            "version-default".into(),
+            t_args(
+                "game.play_with.version_default",
+                &[("version", &default_name)],
+            ),
+            pinned.is_empty(),
+            None,
+            cx,
+        )];
         for (ix, i) in status.installations.iter().enumerate() {
             let id = i.id();
-            rows.push(
-                Button::new(SharedString::from(format!("version-{ix}")))
-                    .small()
-                    .outline()
-                    .label(label(i))
-                    .selected(pinned == id)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.set("iroriEngineVersion", Some(id.clone()), cx)
-                    }))
-                    .into_any_element(),
-            );
+            rows.push(ver_btn(
+                SharedString::from(format!("version-{ix}")).into(),
+                label(i),
+                pinned == id,
+                Some(id),
+                cx,
+            ));
         }
         Some(
             v_flex()
@@ -207,12 +206,7 @@ impl PlayWith {
                         .font_medium()
                         .child(t("game.play_with.versions")),
                 )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(t("game.play_with.versions_help")),
-                )
+                .child(muted_xs(t("game.play_with.versions_help"), cx))
                 .child(h_flex().flex_wrap().gap_1().children(rows))
                 .into_any_element(),
         )
@@ -221,7 +215,7 @@ impl PlayWith {
 
 impl Render for PlayWith {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
+        let colors = UiColors::of(cx);
         let Some(statuses) = self.statuses.clone() else {
             return v_flex().child(Spinner::new()).into_any_element();
         };
@@ -243,9 +237,9 @@ impl Render for PlayWith {
                 .any(|s| s.manifest.id == c.engine && s.plays(c))
         };
         let system = systems::get(&self.system);
-        let host = Host::current();
-        let has_fp = irori_engines::flatpak::is_available();
-        let recommended = system.and_then(|s| s.recommended_engine_for(host, has_fp));
+        let recommended = system.and_then(|s| {
+            s.recommended_engine_for(Host::current(), irori_engines::flatpak::is_available())
+        });
         let row = |label: String, detail: Option<SharedString>, badges: RowBadges| {
             h_flex()
                 .gap_3()
@@ -263,46 +257,33 @@ impl Render for PlayWith {
                                 .items_center()
                                 .child(div().text_sm().font_medium().truncate().child(label))
                                 .when(badges.recommended, |r| {
-                                    r.child(
-                                        Tag::primary()
-                                            .xsmall()
-                                            .child(t("game.play_with.recommended")),
-                                    )
+                                    r.child(Pill::tonal(
+                                        t("game.play_with.recommended"),
+                                        PillTone::Primary,
+                                    ))
                                 })
                                 .when(badges.closed_source, |r| {
-                                    r.child(
-                                        Tag::secondary()
-                                            .xsmall()
-                                            .child(t("game.play_with.closed_source")),
-                                    )
+                                    r.child(Pill::neutral(t("game.play_with.closed_source")))
                                 })
                                 .when(badges.experimental, |r| {
-                                    r.child(
-                                        Tag::secondary()
-                                            .xsmall()
-                                            .child(t("game.play_with.experimental")),
-                                    )
+                                    r.child(Pill::neutral(t("game.play_with.experimental")))
                                 }),
                         )
                         .when_some(detail, |d, detail| {
-                            d.child(div().text_xs().text_color(muted).truncate().child(detail))
+                            d.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(colors.muted)
+                                    .truncate()
+                                    .child(detail),
+                            )
                         }),
                 )
                 .when(!badges.ready, |d| {
-                    d.child(
-                        Tag::secondary()
-                            .xsmall()
-                            .flex_shrink_0()
-                            .child(t("game.play_with.not_installed")),
-                    )
+                    d.child(Pill::neutral(t("game.play_with.not_installed")))
                 })
                 .when(badges.selected, |d| {
-                    d.child(
-                        Tag::info()
-                            .xsmall()
-                            .flex_shrink_0()
-                            .child(t("game.play_with.chosen")),
-                    )
+                    d.child(Pill::tonal(t("game.play_with.chosen"), PillTone::Info))
                 })
         };
         let mut items: Vec<AnyElement> = vec![
@@ -387,7 +368,7 @@ impl Render for PlayWith {
                 .gap_1()
                 .pt_2()
                 .border_t_1()
-                .border_color(cx.theme().border)
+                .border_color(colors.hairline)
                 .child(
                     Checkbox::new("exo-native-script")
                         .label(t("game.play_with.exo_native_script"))
@@ -396,38 +377,23 @@ impl Render for PlayWith {
                             this.set_bool("iroriExoUseNativeScript", *checked, cx);
                         })),
                 )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(t("game.play_with.exo_native_script_help")),
-                )
+                .child(muted_xs(t("game.play_with.exo_native_script_help"), cx))
                 .into_any_element()
         });
         v_flex()
             .gap_3()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(t("game.play_with.description")),
-            )
+            .child(muted_sm(t("game.play_with.description"), cx))
             .child(v_flex().gap_1().children(items))
             .children(versions)
             .children(exo_script)
-            .child(
-                h_flex().justify_end().child(
-                    Button::new("open-emulators")
-                        .ghost()
-                        .small()
-                        .icon(IconName::Joystick)
-                        .label(t("game.play_with.manage"))
-                        .on_click(|_, window, cx| {
-                            window.close_dialog(cx);
-                            navigate(Route::Emulators, cx);
-                        }),
-                ),
-            )
+            .child(h_flex().justify_end().child(CapsuleBtn {
+                icon: Some(IconName::Joystick),
+                on_click: Some(Box::new(|_, window, cx| {
+                    window.close_dialog(cx);
+                    navigate(Route::Emulators, cx);
+                })),
+                ..CapsuleBtn::ghost("open-emulators", t("game.play_with.manage"))
+            }))
             .into_any_element()
     }
 }

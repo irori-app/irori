@@ -5,26 +5,25 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
-    v_virtual_list,
-};
+use gpui_kit::component::{Disableable as _, Sizable as _, Size, h_flex, v_flex, v_virtual_list};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement,
-    Pixels, Render, SharedString, Size, Styled, Window, div, px, rems, size,
+    Pixels, Render, SharedString, Size as GpuiSize, Styled, Window, div, px, rems, size,
 };
 use irori_core::{GameId, GameInfo, Runner};
 use irori_gog::{CyberpunkConfig, GogStore};
 use irori_ui::backend;
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, inline_empty_state};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::surface_box;
+use irori_ui::theme::UiColors;
 use serde_json::Value;
 
 use crate::hooks;
 use crate::load::Load;
-use crate::ops::{notify_error, notify_success, open_path};
+use crate::ops::{muted_xs, notify_error, notify_success, open_entity_sheet, open_path};
 
 /// GOG id of Cyberpunk 2077.
 pub(crate) const CYBERPUNK_ID: &str = "1423049311";
@@ -152,7 +151,7 @@ pub struct RedmodPanel {
     list: Load<ModList>,
     dirty: bool,
     saving: bool,
-    sizes: Rc<Vec<Size<Pixels>>>,
+    sizes: Rc<Vec<GpuiSize<Pixels>>>,
     sized_for: (usize, Pixels),
 }
 
@@ -163,12 +162,7 @@ pub fn open_redmod_sheet(id: GameId, window: &mut Window, cx: &mut App) {
     };
     let title: SharedString = format!("REDmod · {}", game.title).into();
     let panel = cx.new(|cx| RedmodPanel::new(game, window, cx));
-    window.open_sheet(cx, move |sheet, _, _| {
-        sheet
-            .title(title.clone())
-            .size(rems(30.))
-            .child(panel.clone())
-    });
+    open_entity_sheet(title, 30.0, panel, window, cx);
 }
 
 impl RedmodPanel {
@@ -261,13 +255,32 @@ impl RedmodPanel {
         let entries = list.entries.clone();
         let count = entries.len();
         let busy = self.saving;
-        let border = cx.theme().border;
-        let muted = cx.theme().muted_foreground;
+        let colors = UiColors::of(cx);
         range
             .filter_map(|ix| {
                 let entry = entries.get(ix)?;
                 let checked = entry.enabled;
                 let toggle_locked = checked && !can_disable(&entries, ix);
+                let move_btn = |id: &'static str,
+                                icon,
+                                tip: &'static str,
+                                up: bool,
+                                disabled: bool,
+                                cx: &mut Context<Self>| {
+                    let tip = t(tip);
+                    CapsuleBtn {
+                        icon: Some(icon),
+                        size: Size::XSmall,
+                        compact: true,
+                        disabled,
+                        tooltip: Some(tip.clone()),
+                        a11y_label: Some(tip),
+                        on_click: Some(Box::new(cx.listener(move |this, _, _, cx| {
+                            this.edit(cx, |l| move_entry(&mut l.entries, ix, up))
+                        }))),
+                        ..CapsuleBtn::new((id, ix).into(), CapsuleBtnVariant::Ghost)
+                    }
+                };
                 Some(
                     h_flex()
                         .id(("redmod-row", ix))
@@ -276,13 +289,13 @@ impl RedmodPanel {
                         .px_3()
                         .gap_2()
                         .items_center()
-                        .when(ix > 0, |r| r.border_t_1().border_color(border))
+                        .when(ix > 0, |r| r.border_t_1().border_color(colors.hairline))
                         .child(
                             div()
                                 .w(rems(1.5))
                                 .flex_shrink_0()
                                 .text_xs()
-                                .text_color(muted)
+                                .text_color(colors.muted)
                                 .child(format!("{}", ix + 1)),
                         )
                         .child(
@@ -291,31 +304,25 @@ impl RedmodPanel {
                                 .min_w_0()
                                 .truncate()
                                 .text_sm()
-                                .when(!checked, |d| d.text_color(muted))
+                                .when(!checked, |d| d.text_color(colors.muted))
                                 .child(entry.name.clone()),
                         )
-                        .child(
-                            Button::new(("redmod-up", ix))
-                                .xsmall()
-                                .ghost()
-                                .icon(IconName::ArrowUp)
-                                .tooltip(t("game.redmod.load_earlier"))
-                                .disabled(busy || ix == 0)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.edit(cx, |l| move_entry(&mut l.entries, ix, true))
-                                })),
-                        )
-                        .child(
-                            Button::new(("redmod-down", ix))
-                                .xsmall()
-                                .ghost()
-                                .icon(IconName::ArrowDown)
-                                .tooltip(t("game.redmod.load_later"))
-                                .disabled(busy || ix + 1 >= count)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.edit(cx, |l| move_entry(&mut l.entries, ix, false))
-                                })),
-                        )
+                        .child(move_btn(
+                            "redmod-up",
+                            IconName::ArrowUp,
+                            "game.redmod.load_earlier",
+                            true,
+                            busy || ix == 0,
+                            cx,
+                        ))
+                        .child(move_btn(
+                            "redmod-down",
+                            IconName::ArrowDown,
+                            "game.redmod.load_later",
+                            false,
+                            busy || ix + 1 >= count,
+                            cx,
+                        ))
                         .child(
                             Switch::new(("redmod-enabled", ix))
                                 .small()
@@ -350,33 +357,29 @@ impl RedmodPanel {
 
 impl Render for RedmodPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
         let row_h = window.rem_size() * ROW_REMS;
         let mods_dir = self.game.install_path().map(|p| p.join("mods"));
         let body: AnyElement = match &self.list {
-            Load::Idle | Load::Loading => div()
-                .text_sm()
-                .text_color(muted)
-                .child(t("game.redmod.scanning"))
-                .into_any_element(),
-            Load::Failed(e) => v_flex()
-                .gap_2()
-                .items_start()
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(muted)
-                        .child(t_args("game.redmod.read_failed", &[("error", e.as_ref())])),
-                )
-                .child(
-                    Button::new("redmod-retry")
-                        .small()
-                        .outline()
-                        .icon(IconName::RefreshCw)
-                        .label(t("game.common.retry"))
-                        .on_click(cx.listener(|this, _, window, cx| this.reload(window, cx))),
-                )
-                .into_any_element(),
+            Load::Idle | Load::Loading => {
+                inline_empty_state(IconName::Search, t("game.redmod.scanning"), None, cx)
+                    .into_any_element()
+            }
+            Load::Failed(e) => inline_empty_state(
+                IconName::CircleAlert,
+                t_args("game.redmod.read_failed", &[("error", e.as_ref())]),
+                Some(
+                    CapsuleBtn {
+                        icon: Some(IconName::RefreshCw),
+                        on_click: Some(Box::new(
+                            cx.listener(|this, _, window, cx| this.reload(window, cx)),
+                        )),
+                        ..CapsuleBtn::outline("redmod-retry", t("game.common.retry"))
+                    }
+                    .into_any_element(),
+                ),
+                cx,
+            )
+            .into_any_element(),
             Load::Ready(list) => {
                 let count = list.entries.len();
                 let mods_enabled = list.mods_enabled;
@@ -407,29 +410,21 @@ impl Render for RedmodPanel {
                                 })
                             })),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(t("game.redmod.help")),
-                    )
+                    .child(muted_xs(t("game.redmod.help"), cx))
                     .when(count == 0, |col| {
-                        col.child(
-                            div()
-                                .text_sm()
-                                .text_color(muted)
-                                .child(t("game.redmod.empty")),
-                        )
+                        col.child(inline_empty_state(
+                            IconName::Info,
+                            t("game.redmod.empty"),
+                            None,
+                            cx,
+                        ))
                     })
                     .when(count > 0, |col| {
                         col.child(
-                            div()
+                            surface_box(cx)
                                 .id("redmod-list")
                                 .w_full()
                                 .h(rems(ROW_REMS * count.min(VISIBLE_ROWS) as f32))
-                                .rounded(cx.theme().radius_lg)
-                                .border_1()
-                                .border_color(cx.theme().border)
                                 .overflow_hidden()
                                 .child(rows),
                         )
@@ -447,30 +442,30 @@ impl Render for RedmodPanel {
                 h_flex()
                     .gap_2()
                     .flex_wrap()
-                    .child(
-                        Button::new("redmod-save")
-                            .primary()
-                            .label(t("game.redmod.save"))
-                            .loading(self.saving)
-                            .disabled(!self.dirty || self.saving)
-                            .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
-                    )
-                    .child(
-                        Button::new("redmod-reload")
-                            .ghost()
-                            .icon(IconName::RefreshCw)
-                            .label(t("game.redmod.rescan"))
-                            .disabled(self.saving)
-                            .on_click(cx.listener(|this, _, window, cx| this.reload(window, cx))),
-                    )
+                    .child(CapsuleBtn {
+                        loading: self.saving,
+                        disabled: !self.dirty || self.saving,
+                        on_click: Some(Box::new(
+                            cx.listener(|this, _, window, cx| this.save(window, cx)),
+                        )),
+                        ..CapsuleBtn::primary("redmod-save", t("game.redmod.save"))
+                    })
+                    .child(CapsuleBtn {
+                        icon: Some(IconName::RefreshCw),
+                        disabled: self.saving,
+                        on_click: Some(Box::new(
+                            cx.listener(|this, _, window, cx| this.reload(window, cx)),
+                        )),
+                        ..CapsuleBtn::ghost("redmod-reload", t("game.redmod.rescan"))
+                    })
                     .when_some(mods_dir, |row, dir| {
-                        row.child(
-                            Button::new("redmod-folder")
-                                .ghost()
-                                .icon(IconName::FolderOpen)
-                                .label(t("game.redmod.open_folder"))
-                                .on_click(move |_, window, cx| open_path(dir.clone(), window, cx)),
-                        )
+                        row.child(CapsuleBtn {
+                            icon: Some(IconName::FolderOpen),
+                            on_click: Some(Box::new(move |_, window, cx| {
+                                open_path(dir.clone(), window, cx)
+                            })),
+                            ..CapsuleBtn::ghost("redmod-folder", t("game.redmod.open_folder"))
+                        })
                     }),
             )
     }

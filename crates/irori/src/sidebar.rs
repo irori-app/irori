@@ -23,6 +23,7 @@ use irori_ui::i18n::t;
 use irori_ui::models::models;
 use irori_ui::nav::{self, Route, navigator};
 use irori_ui::style::{KeyboardFocusable as _, SidebarPalette, caption};
+use irori_ui::theme::UiColors;
 
 /// Windows narrower than this (in rem; 1088 px at the default text size)
 /// collapse the sidebar so the page keeps room for its content.
@@ -58,25 +59,19 @@ pub(crate) struct NavItem {
 }
 
 fn route_shortcut(route: &Route) -> Option<&'static str> {
-    if cfg!(target_os = "macos") {
-        match route {
-            Route::Library => Some("⌘1"),
-            Route::Downloads => Some("⌘2"),
-            Route::Stores => Some("⌘3"),
-            Route::Stats => Some("⌘4"),
-            Route::Settings(_) => Some("⌘,"),
-            _ => None,
-        }
+    let (mac, other) = match route {
+        Route::Library => ("⌘1", "Ctrl+1"),
+        Route::Downloads => ("⌘2", "Ctrl+2"),
+        Route::Stores => ("⌘3", "Ctrl+3"),
+        Route::Stats => ("⌘4", "Ctrl+4"),
+        Route::Settings(_) => ("⌘,", "Ctrl+,"),
+        _ => return None,
+    };
+    Some(if cfg!(target_os = "macos") {
+        mac
     } else {
-        match route {
-            Route::Library => Some("Ctrl+1"),
-            Route::Downloads => Some("Ctrl+2"),
-            Route::Stores => Some("Ctrl+3"),
-            Route::Stats => Some("Ctrl+4"),
-            Route::Settings(_) => Some("Ctrl+,"),
-            _ => None,
-        }
-    }
+        other
+    })
 }
 
 /// A destination row. The active one carries a translucent capsule fill;
@@ -90,16 +85,16 @@ pub(crate) fn nav_item(item: NavItem, collapsed: bool, cx: &App) -> AnyElement {
         active,
         suffix,
     } = item;
-    let theme = cx.theme();
-    let primary = theme.primary;
+    let c = UiColors::of(cx);
     let palette = SidebarPalette::new(cx);
+    let dark = cx.theme().mode.is_dark();
     let (fg, icon_color) = if active {
         (palette.selected_text, palette.selected_icon)
     } else {
         (palette.text, palette.icon)
     };
-    let active_bg = primary.opacity(if theme.mode.is_dark() { 0.15 } else { 0.13 });
-    let active_border = primary.opacity(if theme.mode.is_dark() { 0.42 } else { 0.36 });
+    let active_bg = c.primary.opacity(if dark { 0.15 } else { 0.13 });
+    let active_border = c.primary.opacity(if dark { 0.42 } else { 0.36 });
     let hover_bg = irori_ui::surface::hover_wash(cx);
     let hover_fg = palette.selected_text;
     let tooltip = label.clone();
@@ -196,18 +191,16 @@ impl RecentGames {
     pub(crate) fn new(cx: &mut Context<Self>) -> Self {
         let m = models(cx).clone();
         let cached = build_recent_cache(cx);
+        let on_change = |this: &mut Self, cx: &mut Context<Self>| {
+            this.cached = build_recent_cache(cx);
+            cx.notify();
+        };
         Self {
             images: LruImageCache::new(RECENT_GAMES * 2, cx),
             cached,
             _subscriptions: vec![
-                cx.observe(&m.library, |this, _, cx| {
-                    this.cached = build_recent_cache(cx);
-                    cx.notify();
-                }),
-                cx.observe(&m.settings, |this, _, cx| {
-                    this.cached = build_recent_cache(cx);
-                    cx.notify();
-                }),
+                cx.observe(&m.library, move |this, _, cx| on_change(this, cx)),
+                cx.observe(&m.settings, move |this, _, cx| on_change(this, cx)),
                 cx.observe(&irori_ui::art::art_store(cx), |_, _, cx| cx.notify()),
                 cx.observe(&navigator(cx), |_, _, cx| cx.notify()),
             ],
@@ -232,24 +225,23 @@ impl Render for RecentGames {
         }
         let current = navigator(cx).read(cx).current().clone();
         let thumb_width = irori_ui::components::physical_width(rems(2.), window);
-        let theme = cx.theme();
+        let c = UiColors::of(cx);
+        let primary_fg = cx.theme().primary_foreground;
         let palette = SidebarPalette::new(cx);
         let hover_bg = irori_ui::surface::hover_wash(cx);
-        let active_bg = palette.highlight;
-        let muted_bg = theme.muted;
-        let primary = theme.primary;
-        let primary_fg = theme.primary_foreground;
-        let (active_fg, fg) = (palette.selected_text, palette.text);
+        let (active_bg, active_fg, fg) = (palette.highlight, palette.selected_text, palette.text);
         let viewer_mode = irori_ui::models::viewer_mode(cx);
         let rows: Vec<AnyElement> = self
             .cached
             .iter()
             .map(|entry| {
                 let game = &entry.game;
-                let id = Arc::clone(&entry.id);
-                let menu_id = Arc::clone(&entry.id);
+                let (id, menu_id, play_id) = (
+                    Arc::clone(&entry.id),
+                    Arc::clone(&entry.id),
+                    Arc::clone(&entry.id),
+                );
                 let menu_images = self.images.clone();
-                let play_id = Arc::clone(&entry.id);
                 let can_play = game.is_installed && !viewer_mode;
                 let active = matches!(&current, Route::Game(g) if g == id.as_ref());
                 let thumb = game
@@ -279,8 +271,8 @@ impl Render for RecentGames {
                             .rounded(rems(0.35))
                             .overflow_hidden()
                             .border_1()
-                            .border_color(irori_ui::surface::hairline_color(cx))
-                            .bg(muted_bg)
+                            .border_color(c.hairline)
+                            .bg(c.muted_bg)
                             .when_some(thumb, |d, img| {
                                 d.child(
                                     img.image_cache(&self.images)
@@ -306,11 +298,11 @@ impl Render for RecentGames {
                                 .justify_center()
                                 .size(rems(1.55))
                                 .rounded_full()
-                                .bg(primary.opacity(0.16))
-                                .text_color(primary)
+                                .bg(c.primary.opacity(0.16))
+                                .text_color(c.primary)
                                 .opacity(0.)
                                 .group_hover(group_name, |s| s.opacity(1.))
-                                .hover(move |s| s.bg(primary).text_color(primary_fg))
+                                .hover(move |s| s.bg(c.primary).text_color(primary_fg))
                                 .on_click(move |_, window, cx| {
                                     cx.stop_propagation();
                                     irori_ui::hooks::play_game((*play_id).clone(), window, cx);

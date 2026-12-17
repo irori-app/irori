@@ -95,14 +95,25 @@ fn select_for_import(
     (fav_out, col_out)
 }
 
+async fn load_state(path: &std::path::Path) -> SyncState {
+    let path = path.to_path_buf();
+    irori_core::task::spawn_blocking(move || json_store::read_or_default(&path))
+        .await
+        .unwrap_or_default()
+}
+
+async fn save_state(path: PathBuf, state: SyncState, ctx: &'static str) {
+    if let Ok(Err(e)) =
+        irori_core::task::spawn_blocking(move || json_store::write(&path, &state)).await
+    {
+        tracing::warn!("{ctx}: {e:#}");
+    }
+}
+
 /// Snapshot currently imported and excluded Steam collections/favourites for the UI.
 pub(crate) async fn sync_snapshot(backend: &Backend) -> SteamCollectionsSyncSnapshot {
     let _guard = LOCK.lock().await;
-    let path = state_path();
-    let state: SyncState =
-        irori_core::task::spawn_blocking(move || json_store::read_or_default(&path))
-            .await
-            .unwrap_or_default();
+    let state = load_state(&state_path()).await;
     let user = backend.userdata.snapshot();
     let imported_favourites = state
         .favourites
@@ -138,13 +149,11 @@ pub(crate) async fn sync_snapshot(backend: &Backend) -> SteamCollectionsSyncSnap
     }
 }
 
-/// Import a user-chosen subset of Steam favourites and manual collections.
-/// Unchecked items present in Steam are recorded as excluded so auto-sync skips
-/// them, while explicitly checked items are removed from the exclusion list.
-pub(crate) async fn import_selected(
+async fn import_inner(
     backend: &Backend,
     steam: &SteamStore,
-    selection: SteamCollectionsSelection,
+    selection: Option<SteamCollectionsSelection>,
+    only_new: bool,
 ) -> Result<SteamCollectionsImportSummary> {
     let data = steam.collections().await?;
     if !data.known {
@@ -164,48 +173,48 @@ pub(crate) async fn import_selected(
         }
     }
 
-    let mut all_listed_collections: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for (name, ids) in &data.collections {
-        let listed: BTreeSet<String> = ids
-            .iter()
-            .filter(|id| steam.game(id).is_some())
-            .cloned()
-            .collect();
-        if !listed.is_empty() {
-            all_listed_collections.insert(name.clone(), listed);
-        }
-    }
+    let all_listed_collections: BTreeMap<String, BTreeSet<String>> = data
+        .collections
+        .iter()
+        .filter_map(|(name, ids)| {
+            let listed: BTreeSet<String> = ids
+                .iter()
+                .filter(|id| steam.game(id).is_some())
+                .cloned()
+                .collect();
+            (!listed.is_empty()).then(|| (name.clone(), listed))
+        })
+        .collect();
 
     let _guard = LOCK.lock().await;
     let path = state_path();
-    let mut state: SyncState = irori_core::task::spawn_blocking({
-        let path = path.clone();
-        move || json_store::read_or_default(&path)
-    })
-    .await
-    .unwrap_or_default();
+    let mut state = load_state(&path).await;
     let before = state.clone();
 
-    if !filtered_favourites.is_empty() {
-        state.exclude_favourites = !selection.favourites;
-    }
-    for name in all_listed_collections.keys() {
-        if selection.collections.contains(name) {
-            state.excluded_collections.remove(name);
-        } else {
-            state.excluded_collections.insert(name.clone());
+    let (chosen_favs, chosen_cols) = if let Some(selection) = selection {
+        if !filtered_favourites.is_empty() {
+            state.exclude_favourites = !selection.favourites;
         }
-    }
-
-    let chosen_favs = if selection.favourites {
-        filtered_favourites
+        for name in all_listed_collections.keys() {
+            if selection.collections.contains(name) {
+                state.excluded_collections.remove(name);
+            } else {
+                state.excluded_collections.insert(name.clone());
+            }
+        }
+        let favs = if selection.favourites {
+            filtered_favourites
+        } else {
+            BTreeSet::new()
+        };
+        let cols = all_listed_collections
+            .into_iter()
+            .filter(|(name, _)| selection.collections.contains(name))
+            .collect();
+        (favs, cols)
     } else {
-        BTreeSet::new()
+        (filtered_favourites, all_listed_collections)
     };
-    let chosen_cols: BTreeMap<String, BTreeSet<String>> = all_listed_collections
-        .into_iter()
-        .filter(|(name, _)| selection.collections.contains(name))
-        .collect();
 
     let (fav_ids, col_ids) = select_for_import(
         &mut state,
@@ -213,7 +222,7 @@ pub(crate) async fn import_selected(
         &chosen_favs,
         &data.collections,
         &chosen_cols,
-        false,
+        only_new,
     );
 
     let merged = if fav_ids.is_empty() && col_ids.is_empty() {
@@ -225,11 +234,7 @@ pub(crate) async fn import_selected(
     };
 
     if state != before {
-        let write_result =
-            irori_core::task::spawn_blocking(move || json_store::write(&path, &state)).await;
-        if let Ok(Err(e)) = write_result {
-            tracing::warn!("saving Steam collections sync state: {e:#}");
-        }
+        save_state(path, state, "saving Steam collections sync state").await;
     }
 
     Ok(SteamCollectionsImportSummary {
@@ -242,6 +247,24 @@ pub(crate) async fn import_selected(
     })
 }
 
+/// Import a user-chosen subset of Steam favourites and manual collections.
+pub(crate) async fn import_selected(
+    backend: &Backend,
+    steam: &SteamStore,
+    selection: SteamCollectionsSelection,
+) -> Result<SteamCollectionsImportSummary> {
+    import_inner(backend, steam, Some(selection), false).await
+}
+
+/// Import Steam favourites and manual collections into `backend.userdata`.
+pub(crate) async fn import(
+    backend: &Backend,
+    steam: &SteamStore,
+    only_new: bool,
+) -> Result<SteamCollectionsImportSummary> {
+    import_inner(backend, steam, None, only_new).await
+}
+
 /// Safely remove selected previously-imported Steam collections/favourites and
 /// add them to the exclusion list so auto-sync will not bring them back.
 pub(crate) async fn remove_imported(
@@ -250,12 +273,7 @@ pub(crate) async fn remove_imported(
 ) -> Result<SteamCollectionsRemoveSummary> {
     let _guard = LOCK.lock().await;
     let path = state_path();
-    let mut state: SyncState = irori_core::task::spawn_blocking({
-        let path = path.clone();
-        move || json_store::read_or_default(&path)
-    })
-    .await
-    .unwrap_or_default();
+    let mut state = load_state(&path).await;
 
     let fav_ids: Vec<GameId> = if selection.favourites {
         state.exclude_favourites = true;
@@ -288,11 +306,12 @@ pub(crate) async fn remove_imported(
             .remove_imported_collections_and_favourites(&fav_ids, &col_ids)
     };
 
-    let write_result =
-        irori_core::task::spawn_blocking(move || json_store::write(&path, &state)).await;
-    if let Ok(Err(e)) = write_result {
-        tracing::warn!("saving Steam collections sync state after removal: {e:#}");
-    }
+    save_state(
+        path,
+        state,
+        "saving Steam collections sync state after removal",
+    )
+    .await;
 
     Ok(SteamCollectionsRemoveSummary {
         favourites_removed: removed.favourites_removed,
@@ -301,95 +320,8 @@ pub(crate) async fn remove_imported(
     })
 }
 
-/// Import Steam favourites and manual collections into `backend.userdata`.
-///
-/// When `only_new` is false (manual import), every listed Steam favourite and
-/// manual collection is merged additively. When `only_new` is true (auto-sync),
-/// only items not previously imported are merged.
-pub(crate) async fn import(
-    backend: &Backend,
-    steam: &SteamStore,
-    only_new: bool,
-) -> Result<SteamCollectionsImportSummary> {
-    let data = steam.collections().await?;
-    if !data.known {
-        return Ok(SteamCollectionsImportSummary {
-            known: false,
-            ..Default::default()
-        });
-    }
-
-    let mut filtered_favourites = BTreeSet::new();
-    let mut unlisted_favourites = 0usize;
-    for app_id in &data.favourites {
-        if steam.game(app_id).is_some() {
-            filtered_favourites.insert(app_id.clone());
-        } else {
-            unlisted_favourites += 1;
-        }
-    }
-
-    let mut filtered_collections: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for (name, ids) in &data.collections {
-        let listed: BTreeSet<String> = ids
-            .iter()
-            .filter(|id| steam.game(id).is_some())
-            .cloned()
-            .collect();
-        if !listed.is_empty() {
-            filtered_collections.insert(name.clone(), listed);
-        }
-    }
-
-    let _guard = LOCK.lock().await;
-    let path = state_path();
-    let mut state: SyncState = irori_core::task::spawn_blocking({
-        let path = path.clone();
-        move || json_store::read_or_default(&path)
-    })
-    .await
-    .unwrap_or_default();
-    let before = state.clone();
-
-    let (fav_ids, col_ids) = select_for_import(
-        &mut state,
-        &data.favourites,
-        &filtered_favourites,
-        &data.collections,
-        &filtered_collections,
-        only_new,
-    );
-
-    let merged = if fav_ids.is_empty() && col_ids.is_empty() {
-        Default::default()
-    } else {
-        backend
-            .userdata
-            .merge_collections_and_favourites(&fav_ids, &col_ids)
-    };
-
-    if state != before {
-        let write_result =
-            irori_core::task::spawn_blocking(move || json_store::write(&path, &state)).await;
-        if let Ok(Err(e)) = write_result {
-            tracing::warn!("saving Steam collections sync state: {e:#}");
-        }
-    }
-
-    Ok(SteamCollectionsImportSummary {
-        known: true,
-        favourites_added: merged.favourites_added,
-        collections_added: merged.collections_added,
-        collections_extended: merged.collections_extended,
-        collections_skipped: merged.collections_skipped,
-        unlisted_favourites,
-    })
-}
-
 /// Listen for Steam library changes and setting toggles, syncing new Steam
 /// favourites and manual collections whenever `steam_sync_collections` is on.
-/// Event-driven via `EventBus` (backed by `library_watch` filesystem events),
-/// with no polling loop.
 pub(crate) fn start_auto_sync(backend: Backend, steam: Arc<SteamStore>) {
     let b = backend.clone();
     backend.spawn(async move {
@@ -408,13 +340,8 @@ pub(crate) fn start_auto_sync(backend: Backend, steam: Arc<SteamStore>) {
                         run_auto_sync_once(&b, &steam).await;
                     }
                 }
-                Ok(Event::LibraryChanged(Runner::Steam)) => {
-                    enabled = b.settings.app().steam_sync_collections;
-                    if enabled {
-                        run_auto_sync_once(&b, &steam).await;
-                    }
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                Ok(Event::LibraryChanged(Runner::Steam))
+                | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                     enabled = b.settings.app().steam_sync_collections;
                     if enabled {
                         run_auto_sync_once(&b, &steam).await;

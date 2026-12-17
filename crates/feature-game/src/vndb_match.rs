@@ -15,6 +15,8 @@ use irori_ui::components::match_dialog::{
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, run};
 
+use crate::ops::match_save_fn;
+
 pub use crate::igdb_match::OnChosen;
 
 /// Open "Change VNDB match" for `id`, its search filled with `title`.
@@ -73,16 +75,7 @@ pub fn open_vndb_match_dialog(
                     .collect())
             })
         }),
-        on_save: Rc::new(move |choice, cx| {
-            let b = backend(cx);
-            let id = id.clone();
-            run(cx, async move {
-                let saver = b.clone();
-                b.spawn_blocking(move || saver.set_vndb_match(&id, choice))
-                    .await
-                    .map_err(anyhow::Error::from)
-            })
-        }),
+        on_save: match_save_fn(id, irori_services::Backend::set_vndb_match),
         on_saved: Some(on_chosen),
     };
     open_match_dialog(spec, window, cx);

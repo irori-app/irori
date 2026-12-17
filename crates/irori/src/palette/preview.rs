@@ -11,14 +11,14 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Action, AnyElement, App, Context, Entity, IntoElement, ParentElement as _, Render,
+    Action, AnyElement, App, Context, Div, Entity, Hsla, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, div, px, rems,
 };
 use irori_core::GameId;
 use irori_ui::art::LruImageCache;
-use irori_ui::components::{ArtBackdrop, GameCover, StoreLogo};
+use irori_ui::components::{ArtBackdrop, GameCover, Pill, PillTone, StoreLogo};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::hairline_color;
+use irori_ui::theme::UiColors;
 use irori_ui::{Route, backend, models};
 
 use super::PaletteTarget;
@@ -29,33 +29,65 @@ use crate::actions;
 /// The command a palette row also has a key for, with the key context it is
 /// bound in (`None` for window-level commands in the active focus stack).
 pub(super) fn shortcut(target: &PaletteTarget) -> Option<(Box<dyn Action>, Option<&'static str>)> {
+    use PaletteTarget as P;
+    use actions::*;
     use irori_library::{HiddenMode, LIBRARY_CONTEXT};
     use irori_ui::theme::SizeStep;
     let shell = |action: Box<dyn Action>| (action, None);
     Some(match target {
-        PaletteTarget::Route(Route::Library) => shell(Box::new(actions::GoLibrary)),
-        PaletteTarget::Route(Route::Downloads) => shell(Box::new(actions::GoDownloads)),
-        PaletteTarget::Route(Route::Stores) => shell(Box::new(actions::GoStores)),
-        PaletteTarget::Route(Route::Stats) => shell(Box::new(actions::GoStats)),
-        PaletteTarget::Route(Route::WineManager) => shell(Box::new(actions::GoWine)),
-        PaletteTarget::Route(Route::Emulators) => shell(Box::new(actions::GoEmulators)),
-        PaletteTarget::Route(Route::Settings(sec)) if sec.as_ref() == "general" => {
-            shell(Box::new(actions::GoSettings))
-        }
-        PaletteTarget::Route(Route::BigPicture) => shell(Box::new(actions::EnterBigPicture)),
-        PaletteTarget::ToggleSidebar => shell(Box::new(actions::ToggleSidebar)),
-        PaletteTarget::ToggleFullscreen => shell(Box::new(actions::ToggleFullscreen)),
-        PaletteTarget::Refresh => shell(Box::new(actions::RefreshLibrary)),
-        PaletteTarget::Random => shell(Box::new(actions::PickRandomGame)),
-        PaletteTarget::InterfaceSize(SizeStep::Larger) => shell(Box::new(actions::ZoomIn)),
-        PaletteTarget::InterfaceSize(SizeStep::Smaller) => shell(Box::new(actions::ZoomOut)),
-        PaletteTarget::InterfaceSize(SizeStep::Reset) => shell(Box::new(actions::ResetZoom)),
-        PaletteTarget::Hidden(HiddenMode::Show | HiddenMode::Hide) => (
+        P::Route(Route::Library) => shell(Box::new(GoLibrary)),
+        P::Route(Route::Downloads) => shell(Box::new(GoDownloads)),
+        P::Route(Route::Stores) => shell(Box::new(GoStores)),
+        P::Route(Route::Stats) => shell(Box::new(GoStats)),
+        P::Route(Route::WineManager) => shell(Box::new(GoWine)),
+        P::Route(Route::Emulators) => shell(Box::new(GoEmulators)),
+        P::Route(Route::Settings(sec)) if sec.as_ref() == "general" => shell(Box::new(GoSettings)),
+        P::Route(Route::BigPicture) => shell(Box::new(EnterBigPicture)),
+        P::ToggleSidebar => shell(Box::new(ToggleSidebar)),
+        P::ToggleFullscreen => shell(Box::new(ToggleFullscreen)),
+        P::Refresh => shell(Box::new(RefreshLibrary)),
+        P::Random => shell(Box::new(PickRandomGame)),
+        P::InterfaceSize(SizeStep::Larger) => shell(Box::new(ZoomIn)),
+        P::InterfaceSize(SizeStep::Smaller) => shell(Box::new(ZoomOut)),
+        P::InterfaceSize(SizeStep::Reset) => shell(Box::new(ResetZoom)),
+        P::Hidden(HiddenMode::Show | HiddenMode::Hide) => (
             Box::new(irori_library::ToggleHiddenGames),
             Some(LIBRARY_CONTEXT),
         ),
         _ => return None,
     })
+}
+
+fn neutral_pill(c: &UiColors) -> Div {
+    h_flex()
+        .items_center()
+        .rounded_full()
+        .bg(c.secondary.opacity(0.45))
+        .border_1()
+        .border_color(c.hairline)
+        .text_xs()
+}
+
+fn stat_pill(c: &UiColors, icon: IconName, icon_col: Hsla, text: SharedString) -> Div {
+    neutral_pill(c)
+        .w_full()
+        .gap_2()
+        .px_2p5()
+        .py_1()
+        .child(
+            Icon::new(icon)
+                .xsmall()
+                .text_color(icon_col)
+                .flex_shrink_0(),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_color(c.fg.opacity(0.9))
+                .child(text),
+        )
 }
 
 /// Lists a game's actions (the palette's second level).
@@ -108,32 +140,30 @@ impl PreviewPane {
         let viewer_mode = irori_ui::models::viewer_mode(cx);
         let (playtime, last, status, favourite) = {
             let library = models(cx).library.read(cx);
-            let key = id.key();
             (
                 irori_library::format::playtime(library.playtime_minutes(&id)),
                 irori_library::format::last_played(
                     library.last_played(&id),
                     irori_library::format::now(),
                 ),
-                library.user.effective_status(&key),
+                library.user.effective_status(&id.key()),
                 library.is_favourite(&id),
             )
         };
         let kind = models(cx).statuses.read(cx).kind(&id);
-        let theme = cx.theme();
-        let surface = theme.popover;
-        let muted = theme.muted_foreground;
-        let border = hairline_color(cx);
+        let c = UiColors::of(cx);
+        let (surface, chart_5, radius_lg) = {
+            let t = cx.theme();
+            (t.popover, t.chart_5, t.radius_lg)
+        };
+        let ink = |col| irori_ui::style::legible(col, &[surface], 4.5, cx);
         let state_tone = game_state_tone(&game, kind, cx);
-        let state_ink = irori_ui::style::legible(state_tone, &[surface], 4.5, cx);
-        let status_color = irori_ui::play_status::color(status, cx);
-        let status_ink = irori_ui::style::legible(status_color, &[surface], 4.5, cx);
-        let time_ink = irori_ui::style::legible(theme.chart_5, &[surface], 4.5, cx);
-        let last_ink = irori_ui::style::legible(theme.info, &[surface], 4.5, cx);
-        let fav_ink = irori_ui::style::legible(theme.warning, &[surface], 4.5, cx);
-
+        let state_ink = ink(state_tone);
+        let status_ink = ink(irori_ui::play_status::color(status, cx));
+        let (time_ink, last_ink, fav_ink) = (ink(chart_5), ink(c.info), ink(c.warning));
         let hero_art = game.hero_art().map(str::to_owned);
-        let logo = StoreLogo::of_runner(game.runner()).map(|l| l.icon().xsmall().text_color(muted));
+        let logo =
+            StoreLogo::of_runner(game.runner()).map(|l| l.icon().xsmall().text_color(c.muted));
 
         let primary_target = if viewer_mode {
             PaletteTarget::Open(id.clone())
@@ -147,36 +177,11 @@ impl PreviewPane {
             _ => (IconName::ExternalLink, t("shell.palette.footer.open")),
         };
         let run_primary = self.run_target.clone();
-
-        let stat_pill = |icon: IconName, icon_col, text: SharedString| {
-            h_flex()
-                .w_full()
-                .gap_2()
-                .items_center()
-                .px_2p5()
-                .py_1()
-                .rounded_full()
-                .bg(theme.secondary.opacity(0.45))
-                .border_1()
-                .border_color(border)
-                .child(
-                    Icon::new(icon)
-                        .xsmall()
-                        .text_color(icon_col)
-                        .flex_shrink_0(),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .text_color(theme.foreground.opacity(0.9))
-                        .child(text),
-                )
+        let playtime_text = match playtime {
+            Some(time) => t_args("shell.palette.preview_playtime", &[("time", &time)]),
+            None => t("shell.palette.preview_never_played"),
         };
 
-        let radius_lg = cx.theme().radius_lg;
         div()
             .relative()
             .flex_1()
@@ -231,17 +236,11 @@ impl PreviewPane {
                                     .items_center()
                                     .flex_wrap()
                                     .child(
-                                        h_flex()
+                                        neutral_pill(&c)
                                             .gap_1()
-                                            .items_center()
                                             .px_2()
                                             .py(px(2.))
-                                            .rounded_full()
-                                            .bg(theme.secondary.opacity(0.45))
-                                            .border_1()
-                                            .border_color(border)
-                                            .text_xs()
-                                            .text_color(muted)
+                                            .text_color(c.muted)
                                             .when_some(logo, |r, icon| r.child(icon))
                                             .child(game.runner().store_name()),
                                     )
@@ -265,24 +264,17 @@ impl PreviewPane {
                     .child(
                         v_flex()
                             .gap_1p5()
-                            .child(stat_pill(
-                                IconName::Clock,
-                                time_ink,
-                                match playtime {
-                                    Some(time) => {
-                                        t_args("shell.palette.preview_playtime", &[("time", &time)])
-                                    }
-                                    None => t("shell.palette.preview_never_played"),
-                                },
-                            ))
+                            .child(stat_pill(&c, IconName::Clock, time_ink, playtime_text))
                             .when_some(last, |col, when| {
                                 col.child(stat_pill(
+                                    &c,
                                     IconName::CalendarClock,
                                     last_ink,
                                     t_args("shell.palette.preview_last_played", &[("when", &when)]),
                                 ))
                             })
                             .child(stat_pill(
+                                &c,
                                 irori_ui::play_status::icon(status),
                                 status_ink,
                                 irori_ui::play_status::label(status),
@@ -326,20 +318,17 @@ impl PreviewPane {
                                                 t("shell.palette.add_favourite")
                                             })
                                             .on_click(move |_, _, cx| {
-                                                let b = backend(cx);
-                                                let gid = fav_id.clone();
-                                                let next = !favourite;
+                                                let (b, gid, next) =
+                                                    (backend(cx), fav_id.clone(), !favourite);
                                                 irori_ui::state::run_infallible(cx, async move {
                                                     b.userdata.set_favourite(&gid, next);
                                                 })
                                                 .detach();
                                             });
-                                        row_el.child(if favourite {
-                                            btn.bg(theme.warning.opacity(0.16))
-                                                .border_color(theme.warning.opacity(0.55))
-                                        } else {
-                                            btn
-                                        })
+                                        row_el.child(btn.when(favourite, |b| {
+                                            b.bg(c.warning.opacity(0.16))
+                                                .border_color(c.warning.opacity(0.55))
+                                        }))
                                     }),
                             )
                             .when_some(actions, |col, show| {
@@ -361,10 +350,8 @@ impl PreviewPane {
     }
 
     fn command(&self, row: &Row, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let surface = theme.popover;
-        let muted = theme.muted_foreground;
-        let border = hairline_color(cx);
+        let c = UiColors::of(cx);
+        let surface = cx.theme().popover;
         let tone = tone_for_row(row, cx);
         let key = shortcut(&row.target)
             .and_then(|(a, ctx)| Kbd::binding_for_action(a.as_ref(), ctx, window));
@@ -398,7 +385,7 @@ impl PreviewPane {
             .p_4()
             .gap_3()
             .when_some(row.entry.icon, |pane, icon| {
-                pane.child(icon_halo(icon, tone, 2.5, true, cx))
+                pane.child(icon_halo(icon, tone, 2.5, cx))
             })
             .child(
                 v_flex()
@@ -411,30 +398,22 @@ impl PreviewPane {
                             .child(row.entry.label.clone()),
                     )
                     .when_some(row.detail.clone(), |col, breadcrumb| {
-                        col.child(
-                            div()
-                                .self_start()
-                                .px_2()
-                                .py(px(2.))
-                                .rounded_full()
-                                .bg(theme.secondary.opacity(0.45))
-                                .border_1()
-                                .border_color(border)
-                                .text_xs()
-                                .text_color(muted)
-                                .child(breadcrumb),
-                        )
+                        col.child(div().self_start().child(Pill::neutral(breadcrumb)))
                     }),
             )
             .when_some(row.help.clone(), |pane, help| {
-                pane.child(div().text_xs().text_color(muted).child(help))
+                pane.child(div().text_xs().text_color(c.muted).child(help))
             })
             .when_some(row.setting_path.zip(toggle_on), |pane, (path, is_on)| {
                 let state_text = current_value.clone().unwrap_or_default();
-                let status_col = if is_on {
-                    irori_ui::style::legible(theme.success, &[surface], 4.5, cx)
+                let (bg, bd, status_col) = if is_on {
+                    (
+                        c.success.opacity(0.12),
+                        c.success.opacity(0.35),
+                        irori_ui::style::legible(c.success, &[surface], 4.5, cx),
+                    )
                 } else {
-                    muted
+                    (c.secondary.opacity(0.45), c.hairline, c.muted)
                 };
                 pane.child(
                     h_flex()
@@ -442,17 +421,9 @@ impl PreviewPane {
                         .px_3()
                         .py_2()
                         .rounded_full()
-                        .bg(if is_on {
-                            theme.success.opacity(0.12)
-                        } else {
-                            theme.secondary.opacity(0.45)
-                        })
+                        .bg(bg)
                         .border_1()
-                        .border_color(if is_on {
-                            theme.success.opacity(0.35)
-                        } else {
-                            border
-                        })
+                        .border_color(bd)
                         .items_center()
                         .justify_between()
                         .gap_2()
@@ -477,62 +448,32 @@ impl PreviewPane {
             })
             .when(toggle_on.is_none(), |pane| {
                 pane.when_some(current_value, |pane, value| {
-                    let info_ink = irori_ui::style::legible(theme.info, &[surface], 4.5, cx);
+                    let label = t_args(
+                        "shell.palette.preview_current_value",
+                        &[("value", value.as_ref())],
+                    );
                     pane.child(
-                        h_flex()
-                            .gap_1p5()
-                            .items_center()
-                            .px_2p5()
-                            .py_1()
-                            .rounded_full()
-                            .bg(theme.info.opacity(0.12))
-                            .border_1()
-                            .border_color(theme.info.opacity(0.32))
-                            .text_xs()
-                            .font_family(theme.mono_font_family.clone())
-                            .text_color(info_ink)
-                            .child(t_args(
-                                "shell.palette.preview_current_value",
-                                &[("value", value.as_ref())],
-                            )),
+                        div()
+                            .self_start()
+                            .child(Pill::tonal(label, PillTone::Info).mono()),
                     )
                 })
             })
             .when_some(row.badge_count.filter(|&n| n > 0), |pane, count| {
-                pane.child(
-                    h_flex()
-                        .self_start()
-                        .gap_1p5()
-                        .items_center()
-                        .px_2p5()
-                        .py_1()
-                        .rounded_full()
-                        .bg(theme.secondary.opacity(0.45))
-                        .border_1()
-                        .border_color(border)
-                        .font_family(theme.mono_font_family.clone())
-                        .text_xs()
-                        .text_color(muted)
-                        .child(t_args(
-                            "shell.palette.preview.games_count",
-                            &[("count", &count.to_string())],
-                        )),
-                )
+                let label = t_args(
+                    "shell.palette.preview.games_count",
+                    &[("count", &count.to_string())],
+                );
+                pane.child(div().self_start().child(Pill::neutral(label).mono()))
             })
             .when_some(key, |pane, key| {
                 pane.child(
-                    h_flex()
+                    neutral_pill(&c)
                         .w_full()
                         .justify_between()
-                        .items_center()
                         .px_2p5()
                         .py_1p5()
-                        .rounded_full()
-                        .bg(theme.secondary.opacity(0.45))
-                        .border_1()
-                        .border_color(border)
-                        .text_xs()
-                        .text_color(muted)
+                        .text_color(c.muted)
                         .child(t("shell.palette.preview_shortcut"))
                         .child(key),
                 )
@@ -558,7 +499,6 @@ impl PreviewPane {
 
 impl Render for PreviewPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let border = hairline_color(cx);
         let content = match self.row.clone() {
             Some(row) if row.previewed_game().is_some() => self.game(&row, cx),
             Some(row) => self.command(&row, window, cx),
@@ -569,7 +509,7 @@ impl Render for PreviewPane {
             .flex_shrink_0()
             .min_h_0()
             .border_l_1()
-            .border_color(border)
+            .border_color(irori_ui::surface::hairline_color(cx))
             .child(content)
     }
 }

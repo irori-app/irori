@@ -1,26 +1,28 @@
 //! Nexus Mods: saving the user's API key and finding a mod's files from its
 //! page link. `nxm://` links are installed through [`super::link`].
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement, Render, Styled,
-    Subscription, Window, div, rems,
+    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement, Render,
+    SharedString, Styled, Subscription, Window, div, rems,
 };
 use irori_mods::nexus::{self, ModFile, ModInfo, NexusUser, NxmLink, SearchPage};
-use irori_services::ModProgress;
 use irori_ui::backend;
+use irori_ui::components::{ModalShellSpec, Pill, PillTone, open_modal_shell};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::max_h_scroll;
+use irori_ui::surface::surface_inset;
+use irori_ui::theme::UiColors;
 
-use super::{Busy, ModsPanel};
+use super::{ModsPanel, btn_ghost, btn_outline, btn_primary, muted_sm, muted_xs, spawn_update};
 use crate::load::Load;
 use crate::ops::{notify_error, notify_success};
 
@@ -29,11 +31,13 @@ const KEY_PAGE: &str = "https://www.nexusmods.com/settings/api-keys";
 /// The Nexus Mods dialog of the panel's game.
 pub(super) fn open_nexus_dialog(panel: Entity<ModsPanel>, window: &mut Window, cx: &mut App) {
     let dialog = cx.new(|cx| NexusDialog::new(panel, window, cx));
-    window.open_dialog(cx, move |d, window, _| {
-        d.title("Nexus Mods")
-            .w(window.rem_size() * 38.)
-            .child(dialog.clone())
-    });
+    open_modal_shell(
+        ModalShellSpec::new("Nexus Mods".into(), 38.0),
+        Rc::new(move |_, _| dialog.clone().into_any_element()),
+        None,
+        window,
+        cx,
+    );
 }
 
 struct NexusDialog {
@@ -53,6 +57,44 @@ struct NexusDialog {
     _subscriptions: Vec<Subscription>,
 }
 
+fn on_enter(
+    input: &Entity<InputState>,
+    window: &mut Window,
+    cx: &mut Context<NexusDialog>,
+    f: impl Fn(&mut NexusDialog, &mut Window, &mut Context<NexusDialog>) + 'static,
+) -> Subscription {
+    cx.subscribe_in(input, window, move |this, _, e, w, cx| {
+        if matches!(e, InputEvent::PressEnter { .. }) {
+            f(this, w, cx);
+        }
+    })
+}
+
+fn nexus_row(
+    title: String,
+    meta: SharedString,
+    badge: Option<Pill>,
+    trailing: AnyElement,
+    cx: &App,
+) -> AnyElement {
+    surface_inset(cx)
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .py_1()
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .child(div().truncate().text_sm().child(title))
+                .child(muted_xs(meta, cx).truncate()),
+        )
+        .when_some(badge, |r, p| r.child(p))
+        .child(trailing)
+        .into_any_element()
+}
+
 impl NexusDialog {
     fn new(panel: Entity<ModsPanel>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let key = cx.new(|cx| {
@@ -60,37 +102,37 @@ impl NexusDialog {
                 .placeholder(t("game.mods.nexus_key_placeholder"))
                 .masked(true)
         });
-        let link = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("https://www.nexusmods.com/…/mods/…")
-        });
-        let domain = cx.new(|cx| InputState::new(window, cx).placeholder("skyrimspecialedition"));
-        let query = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(t("game.mods.nexus_search_placeholder"))
-        });
+        let mut input = |ph: SharedString| cx.new(|cx| InputState::new(window, cx).placeholder(ph));
+        let link = input("https://www.nexusmods.com/…/mods/…".into());
+        let domain = input("skyrimspecialedition".into());
+        let query = input(t("game.mods.nexus_search_placeholder"));
         let subscriptions = vec![
-            cx.subscribe_in(&key, window, |this: &mut Self, _, e, window, cx| {
-                if let InputEvent::PressEnter { .. } = e {
-                    this.save_key(window, cx)
-                }
-            }),
-            cx.subscribe_in(&link, window, |this: &mut Self, _, e, window, cx| {
-                if let InputEvent::PressEnter { .. } = e {
-                    this.find(window, cx)
-                }
-            }),
-            cx.subscribe_in(&query, window, |this: &mut Self, _, e, window, cx| {
-                if let InputEvent::PressEnter { .. } = e {
-                    this.search(0, window, cx)
-                }
-            }),
-            cx.subscribe_in(&domain, window, |this: &mut Self, _, e, window, cx| {
-                if let InputEvent::PressEnter { .. } = e {
-                    this.search(0, window, cx)
-                }
-            }),
+            on_enter(&key, window, cx, Self::save_key),
+            on_enter(&link, window, cx, Self::find),
+            on_enter(&query, window, cx, |t, w, cx| t.search(0, w, cx)),
+            on_enter(&domain, window, cx, |t, w, cx| t.search(0, w, cx)),
         ];
         let game = panel.read(cx).id().clone();
-        let this = Self {
+        let (b1, b2) = (backend(cx), backend(cx));
+        let domain_task = irori_ui::run(cx, async move { b1.mod_nexus_domain(&game).await });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(domain) = domain_task.await {
+                let _ = this.update_in(cx, |this, w, cx| {
+                    this.domain.update(cx, |d, cx| d.set_value(domain, w, cx));
+                });
+            }
+        })
+        .detach();
+        let user_task = irori_ui::state::run_infallible(cx, async move { b2.nexus_user().await });
+        cx.spawn_in(window, async move |this, cx| {
+            let user = user_task.await.flatten();
+            let _ = this.update(cx, |this, cx| {
+                this.user = Load::Ready(user);
+                cx.notify();
+            });
+        })
+        .detach();
+        Self {
             panel,
             user: Load::Loading,
             key,
@@ -102,29 +144,28 @@ impl NexusDialog {
             found: Load::Idle,
             handler_set: false,
             _subscriptions: subscriptions,
-        };
-        let b = backend(cx);
-        let task = irori_ui::run(cx, async move { b.mod_nexus_domain(&game).await });
+        }
+    }
+
+    fn run_unit(
+        &mut self,
+        task: irori_ui::BackendTask<anyhow::Result<()>>,
+        err_msg: SharedString,
+        on_ok: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(domain) = task.await {
-                let _ = this.update_in(cx, |this, window, cx| {
-                    this.domain
-                        .update(cx, |d, cx| d.set_value(domain, window, cx));
-                });
-            }
-        })
-        .detach();
-        let b = backend(cx);
-        let task = irori_ui::state::run_infallible(cx, async move { b.nexus_user().await });
-        cx.spawn_in(window, async move |this, cx| {
-            let user = task.await.flatten();
-            let _ = this.update(cx, |this, cx| {
-                this.user = Load::Ready(user);
+            let result = task.await;
+            let _ = this.update_in(cx, |this, w, cx| {
+                match result {
+                    Ok(()) => on_ok(this, w, cx),
+                    Err(e) => notify_error(w, cx, err_msg, &e),
+                }
                 cx.notify();
             });
         })
         .detach();
-        this
     }
 
     fn save_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -138,14 +179,14 @@ impl NexusDialog {
         let task = irori_ui::run(cx, async move { b.set_nexus_key(key).await });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            let _ = this.update_in(cx, |this, w, cx| {
                 this.saving = false;
                 match result {
                     Ok(user) => {
                         this.user = Load::Ready(Some(user));
-                        this.key.update(cx, |k, cx| k.set_value("", window, cx));
+                        this.key.update(cx, |k, cx| k.set_value("", w, cx));
                     }
-                    Err(e) => notify_error(window, cx, t("game.mods.nexus_key_failed"), &e),
+                    Err(e) => notify_error(w, cx, t("game.mods.nexus_key_failed"), &e),
                 }
                 cx.notify();
             });
@@ -156,43 +197,33 @@ impl NexusDialog {
     fn forget_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let b = backend(cx);
         let task = irori_ui::run(cx, async move { b.forget_nexus_key().await });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                match result {
-                    Ok(()) => {
-                        this.user = Load::Ready(None);
-                        this.found = Load::Idle;
-                    }
-                    Err(e) => notify_error(window, cx, t("game.mods.change_failed"), &e),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        self.run_unit(
+            task,
+            t("game.mods.change_failed"),
+            |this, _, _| {
+                this.user = Load::Ready(None);
+                this.found = Load::Idle;
+            },
+            window,
+            cx,
+        );
     }
 
     fn handle_links(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let b = backend(cx);
         let task = irori_ui::run(cx, async move { b.handle_nxm_links().await });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                match result {
-                    Ok(()) => {
-                        this.handler_set = true;
-                        notify_success(window, cx, t("game.mods.nexus_links_set"));
-                    }
-                    Err(e) => notify_error(window, cx, t("game.mods.nexus_links_failed"), &e),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        self.run_unit(
+            task,
+            t("game.mods.nexus_links_failed"),
+            |this, w, cx| {
+                this.handler_set = true;
+                notify_success(w, cx, t("game.mods.nexus_links_set"));
+            },
+            window,
+            cx,
+        );
     }
 
-    /// Search the game's mods on Nexus Mods, the page from `offset`, and
-    /// remember the game's Nexus name once it finds something.
     fn search(&mut self, offset: u32, window: &mut Window, cx: &mut Context<Self>) {
         let domain = self.domain.read(cx).value().trim().to_ascii_lowercase();
         let query = self.query.read(cx).value().to_string();
@@ -203,27 +234,19 @@ impl NexusDialog {
         }
         self.results = Load::Loading;
         cx.notify();
-        let b = backend(cx);
-        let id = self.panel.read(cx).id().clone();
+        let (b, id) = (backend(cx), self.panel.read(cx).id().clone());
         let task = irori_ui::run(cx, async move {
             let page = b.search_nexus(&domain, &query, offset).await?;
             if !page.mods.is_empty() {
-                // Remembering is a convenience; the search itself worked.
                 let _ = b.set_mod_nexus_domain(&id, domain).await;
             }
             Ok((page, offset))
         });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.results = Load::from_result(result);
-                cx.notify();
-            });
-        })
-        .detach();
+        spawn_update(task, window, cx, |this, res, _| {
+            this.results = Load::from_result(res);
+        });
     }
 
-    /// List the files of a mod the search found.
     fn open_mod(
         &mut self,
         domain: String,
@@ -238,21 +261,129 @@ impl NexusDialog {
             let (info, files) = b.nexus_mod(&domain, mod_id).await?;
             Ok((domain, mod_id, info, files))
         });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.found = Load::from_result(result);
-                cx.notify();
-            });
-        })
-        .detach();
+        spawn_update(task, window, cx, |this, res, _| {
+            this.found = Load::from_result(res);
+        });
+    }
+
+    fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.link.read(cx).value().to_string();
+        if let Some(link) = NxmLink::parse(&text) {
+            self.install(link, window, cx);
+            return;
+        }
+        let Some((domain, mod_id)) = nexus::parse_mod_url(&text) else {
+            self.found = Load::Failed(t("game.mods.nexus_bad_link"));
+            cx.notify();
+            return;
+        };
+        self.open_mod(domain, mod_id, window, cx);
+    }
+
+    fn install(&mut self, link: NxmLink, window: &mut Window, cx: &mut Context<Self>) {
+        window.close_dialog(cx);
+        self.panel.update(cx, |panel, cx| {
+            panel.start_download(
+                t("game.mods.nexus_downloading"),
+                window,
+                cx,
+                move |b, id, progress| {
+                    Box::pin(async move { b.install_nexus(&id, link, progress).await })
+                },
+            );
+        });
     }
 
     fn render_search(&self, cx: &mut Context<Self>) -> AnyElement {
         let domain = self.domain.read(cx).value().trim().to_ascii_lowercase();
-        let theme = cx.theme();
+        let c = UiColors::of(cx);
         let searching = matches!(self.results, Load::Loading);
-        let mut col = v_flex()
+        let search_btn = btn_outline("nexus-search", t("game.mods.nexus_search"))
+            .icon(IconName::Search)
+            .loading(searching)
+            .disabled(searching)
+            .on_click(cx.listener(|this, _, w, cx| this.search(0, w, cx)));
+
+        let body: Option<AnyElement> = match &self.results {
+            Load::Idle | Load::Loading => None,
+            Load::Failed(e) => Some(
+                div()
+                    .text_sm()
+                    .text_color(c.danger)
+                    .child(e.clone())
+                    .into_any_element(),
+            ),
+            Load::Ready((page, _)) if page.mods.is_empty() => {
+                Some(muted_sm(t("game.mods.nexus_no_results"), cx).into_any_element())
+            }
+            Load::Ready((page, offset)) => {
+                let rows =
+                    v_flex()
+                        .gap_1()
+                        .children(page.mods.iter().enumerate().map(|(ix, m)| {
+                            let (domain, mod_id) = (domain.clone(), m.mod_id);
+                            let meta = t_args(
+                                "game.mods.nexus_result_meta",
+                                &[
+                                    ("author", &m.author),
+                                    ("downloads", &m.downloads.to_string()),
+                                    ("endorsements", &m.endorsements.to_string()),
+                                ],
+                            );
+                            let btn = btn_ghost(("nexus-result", ix), t("game.mods.nexus_files"))
+                                .on_click(cx.listener(move |this, _, w, cx| {
+                                    this.open_mod(domain.clone(), mod_id, w, cx)
+                                }))
+                                .into_any_element();
+                            nexus_row(m.name.clone(), meta, None, btn, cx)
+                        }));
+                let offset = *offset;
+                let more = u64::from(offset) + u64::from(nexus::SEARCH_PAGE) < page.total;
+                let page_btn = |id: &'static str, icon, tip, disabled, to| {
+                    Button::new(id)
+                        .xsmall()
+                        .ghost()
+                        .icon(icon)
+                        .tooltip(tip)
+                        .disabled(disabled)
+                        .on_click(cx.listener(move |this, _, w, cx| this.search(to, w, cx)))
+                };
+                let count = t_args(
+                    "game.mods.nexus_results_count",
+                    &[("count", &page.total.to_string())],
+                );
+                let pager = h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(muted_xs(count, cx).flex_1().min_w_0())
+                    .child(page_btn(
+                        "nexus-prev",
+                        IconName::ChevronLeft,
+                        t("game.mods.nexus_previous"),
+                        offset == 0,
+                        offset.saturating_sub(nexus::SEARCH_PAGE),
+                    ))
+                    .child(page_btn(
+                        "nexus-next",
+                        IconName::ChevronRight,
+                        t("game.mods.nexus_next"),
+                        !more,
+                        offset + nexus::SEARCH_PAGE,
+                    ));
+                Some(
+                    v_flex()
+                        .gap_2()
+                        .child(max_h_scroll(
+                            "nexus-results",
+                            rems(16.),
+                            div().w_full().child(rows),
+                        ))
+                        .child(pager)
+                        .into_any_element(),
+                )
+            }
+        };
+        v_flex()
             .gap_2()
             .child(div().text_sm().child(t("game.mods.nexus_search_label")))
             .child(
@@ -265,215 +396,36 @@ impl NexusDialog {
                             .child(Input::new(&self.domain)),
                     )
                     .child(div().flex_1().min_w_0().child(Input::new(&self.query)))
-                    .child(
-                        Button::new("nexus-search")
-                            .outline()
-                            .small()
-                            .icon(IconName::Search)
-                            .label(t("game.mods.nexus_search"))
-                            .loading(searching)
-                            .disabled(searching)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.search(0, window, cx)),
-                            ),
-                    ),
-            );
-        match &self.results {
-            Load::Idle | Load::Loading => {}
-            Load::Failed(e) => {
-                col = col.child(div().text_sm().text_color(theme.danger).child(e.clone()));
-            }
-            Load::Ready((page, _)) if page.mods.is_empty() => {
-                col = col.child(
-                    div()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(t("game.mods.nexus_no_results")),
-                );
-            }
-            Load::Ready((page, offset)) => {
-                let mut rows = v_flex().gap_1();
-                for (ix, m) in page.mods.iter().enumerate() {
-                    let (domain, mod_id) = (domain.clone(), m.mod_id);
-                    rows = rows.child(
-                        h_flex()
-                            .gap_2()
-                            .px_2()
-                            .py_1()
-                            .rounded(theme.radius)
-                            .border_1()
-                            .border_color(theme.border)
-                            .items_center()
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(div().truncate().text_sm().child(m.name.clone()))
-                                    .child(
-                                        div()
-                                            .truncate()
-                                            .text_xs()
-                                            .text_color(theme.muted_foreground)
-                                            .child(t_args(
-                                                "game.mods.nexus_result_meta",
-                                                &[
-                                                    ("author", &m.author),
-                                                    ("downloads", &m.downloads.to_string()),
-                                                    ("endorsements", &m.endorsements.to_string()),
-                                                ],
-                                            )),
-                                    ),
-                            )
-                            .child(
-                                Button::new(("nexus-result", ix))
-                                    .small()
-                                    .ghost()
-                                    .label(t("game.mods.nexus_files"))
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.open_mod(domain.clone(), mod_id, window, cx)
-                                    })),
-                            ),
-                    );
-                }
-                let offset = *offset;
-                let more = u64::from(offset) + u64::from(nexus::SEARCH_PAGE) < page.total;
-                col = col
-                    .child(max_h_scroll(
-                        "nexus-results",
-                        rems(16.),
-                        div().w_full().child(rows),
-                    ))
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(t_args(
-                                        "game.mods.nexus_results_count",
-                                        &[("count", &page.total.to_string())],
-                                    )),
-                            )
-                            .child(
-                                Button::new("nexus-prev")
-                                    .xsmall()
-                                    .ghost()
-                                    .icon(IconName::ChevronLeft)
-                                    .tooltip(t("game.mods.nexus_previous"))
-                                    .disabled(offset == 0)
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        let to = offset.saturating_sub(nexus::SEARCH_PAGE);
-                                        this.search(to, window, cx)
-                                    })),
-                            )
-                            .child(
-                                Button::new("nexus-next")
-                                    .xsmall()
-                                    .ghost()
-                                    .icon(IconName::ChevronRight)
-                                    .tooltip(t("game.mods.nexus_next"))
-                                    .disabled(!more)
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.search(offset + nexus::SEARCH_PAGE, window, cx)
-                                    })),
-                            ),
-                    );
-            }
-        }
-        col.into_any_element()
-    }
-
-    fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.link.read(cx).value().to_string();
-        let parsed = nexus::parse_mod_url(&text)
-            .or_else(|| NxmLink::parse(&text).map(|l| (l.domain, l.mod_id)));
-        let Some((domain, mod_id)) = parsed else {
-            self.found = Load::Failed(t("game.mods.nexus_bad_link"));
-            cx.notify();
-            return;
-        };
-        // An `nxm://` link pasted here installs that file directly.
-        if let Some(link) = NxmLink::parse(&text) {
-            self.install(link, window, cx);
-            return;
-        }
-        self.found = Load::Loading;
-        cx.notify();
-        let b = backend(cx);
-        let task = irori_ui::run(cx, async move {
-            let (info, files) = b.nexus_mod(&domain, mod_id).await?;
-            Ok((domain, mod_id, info, files))
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.found = Load::from_result(result);
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn install(&mut self, link: NxmLink, window: &mut Window, cx: &mut Context<Self>) {
-        window.close_dialog(cx);
-        self.panel.update(cx, |panel, cx| {
-            let b = backend(cx);
-            let id = panel.id().clone();
-            let progress = ModProgress::default();
-            let busy = Busy {
-                label: t("game.mods.nexus_downloading"),
-                progress: Some(progress.clone()),
-            };
-            let task = irori_ui::run(
-                cx,
-                async move { b.install_nexus(&id, link, progress).await },
-            );
-            panel.run_install(busy, task, window, cx);
-        });
+                    .child(search_btn),
+            )
+            .children(body)
+            .into_any_element()
     }
 
     fn render_key_form(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
+        let get_btn = btn_ghost("nexus-key-page", t("game.mods.nexus_get_key"))
+            .icon(IconName::ExternalLink)
+            .on_click(|_, _, cx| cx.open_url(KEY_PAGE));
+        let save_btn = btn_primary("nexus-key-save", t("game.mods.nexus_save_key"))
+            .loading(self.saving)
+            .disabled(self.saving)
+            .on_click(cx.listener(|this, _, w, cx| this.save_key(w, cx)));
         v_flex()
             .gap_3()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(t("game.mods.nexus_key_help")),
-            )
+            .child(muted_sm(t("game.mods.nexus_key_help"), cx))
             .child(Input::new(&self.key))
             .child(
                 h_flex()
                     .gap_2()
                     .justify_end()
-                    .child(
-                        Button::new("nexus-key-page")
-                            .ghost()
-                            .small()
-                            .icon(IconName::ExternalLink)
-                            .label(t("game.mods.nexus_get_key"))
-                            .on_click(|_, _, cx| cx.open_url(KEY_PAGE)),
-                    )
-                    .child(
-                        Button::new("nexus-key-save")
-                            .primary()
-                            .small()
-                            .label(t("game.mods.nexus_save_key"))
-                            .loading(self.saving)
-                            .disabled(self.saving)
-                            .on_click(cx.listener(|this, _, window, cx| this.save_key(window, cx))),
-                    ),
+                    .child(get_btn)
+                    .child(save_btn),
             )
             .into_any_element()
     }
 
     fn render_files(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let theme = cx.theme();
+        let c = UiColors::of(cx);
         let premium = self
             .user
             .ready()
@@ -482,117 +434,78 @@ impl NexusDialog {
         let busy = self.panel.read(cx).is_busy();
         Some(match &self.found {
             Load::Idle => return None,
-            Load::Loading => div()
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child(t("game.mods.loading"))
-                .into_any_element(),
+            Load::Loading => muted_sm(t("game.mods.loading"), cx).into_any_element(),
             Load::Failed(e) => div()
                 .text_sm()
-                .text_color(theme.danger)
+                .text_color(c.danger)
                 .child(e.clone())
                 .into_any_element(),
             Load::Ready((domain, mod_id, info, files)) => {
-                let current: Vec<&ModFile> = files.iter().filter(|f| f.is_current()).collect();
-                let mut col = v_flex().gap_2().child(
-                    v_flex()
-                        .gap_0p5()
-                        .child(div().font_semibold().child(info.name.clone()))
-                        .when(!info.summary.is_empty(), |c| {
-                            c.child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(info.summary.clone()),
-                            )
-                        }),
-                );
-                if !premium {
-                    col = col.child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(t("game.mods.nexus_free_note")),
-                    );
-                }
-                let mut rows = v_flex().gap_1();
-                for (ix, f) in current.iter().take(40).enumerate() {
-                    let link = NxmLink {
-                        domain: domain.clone(),
-                        mod_id: *mod_id,
-                        file_id: f.file_id,
-                        key: None,
-                        expires: None,
-                    };
-                    let site = format!(
-                        "https://www.nexusmods.com/{domain}/mods/{mod_id}?tab=files&file_id={}",
-                        f.file_id
-                    );
-                    rows = rows.child(
-                        h_flex()
-                            .gap_2()
-                            .px_2()
-                            .py_1()
-                            .rounded(theme.radius)
-                            .border_1()
-                            .border_color(theme.border)
-                            .items_center()
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(div().truncate().text_sm().child(f.name.clone()))
-                                    .child(
-                                        div()
-                                            .truncate()
-                                            .text_xs()
-                                            .text_color(theme.muted_foreground)
-                                            .child(
-                                                [
-                                                    (!f.version.is_empty())
-                                                        .then(|| format!("v{}", f.version)),
-                                                    Some(irori_core::util::format_bytes(
-                                                        f.size_bytes,
-                                                    )),
-                                                ]
-                                                .into_iter()
-                                                .flatten()
-                                                .collect::<Vec<_>>()
-                                                .join(" · "),
-                                            ),
-                                    ),
-                            )
-                            .when(f.category == "MAIN", |r| {
-                                r.child(Tag::secondary().xsmall().child(t("game.mods.nexus_main")))
-                            })
-                            .child(if premium {
-                                Button::new(("nexus-install", ix))
-                                    .small()
-                                    .outline()
+                let rows = v_flex().gap_1().children(
+                    files
+                        .iter()
+                        .filter(|f| f.is_current())
+                        .take(40)
+                        .enumerate()
+                        .map(|(ix, f)| {
+                            let link = NxmLink {
+                                domain: domain.clone(),
+                                mod_id: *mod_id,
+                                file_id: f.file_id,
+                                key: None,
+                                expires: None,
+                            };
+                            let site = format!(
+                                "https://www.nexusmods.com/{domain}/mods/{mod_id}?tab=files&file_id={}",
+                                f.file_id
+                            );
+                            let meta: SharedString = [
+                                (!f.version.is_empty()).then(|| format!("v{}", f.version)),
+                                Some(irori_core::util::format_bytes(f.size_bytes)),
+                            ]
+                            .into_iter()
+                            .flatten()
+                            .collect::<Vec<_>>()
+                            .join(" · ")
+                            .into();
+                            let badge = (f.category == "MAIN")
+                                .then(|| Pill::neutral(t("game.mods.nexus_main")));
+                            let btn = if premium {
+                                btn_outline(("nexus-install", ix), t("game.mods.install"))
                                     .icon(IconName::Download)
-                                    .label(t("game.mods.install"))
                                     .disabled(busy)
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.install(link.clone(), window, cx)
+                                    .on_click(cx.listener(move |this, _, w, cx| {
+                                        this.install(link.clone(), w, cx)
                                     }))
                                     .into_any_element()
                             } else {
-                                Button::new(("nexus-site", ix))
-                                    .small()
-                                    .ghost()
+                                btn_ghost(("nexus-site", ix), t("game.mods.nexus_on_site"))
                                     .icon(IconName::ExternalLink)
-                                    .label(t("game.mods.nexus_on_site"))
                                     .on_click(move |_, _, cx| cx.open_url(&site))
                                     .into_any_element()
+                            };
+                            nexus_row(f.name.clone(), meta, badge, btn, cx)
+                        }),
+                );
+                v_flex()
+                    .gap_2()
+                    .child(
+                        v_flex()
+                            .gap_0p5()
+                            .child(div().font_semibold().child(info.name.clone()))
+                            .when(!info.summary.is_empty(), |col| {
+                                col.child(muted_xs(info.summary.clone(), cx))
                             }),
-                    );
-                }
-                col.child(max_h_scroll(
-                    "nexus-files",
-                    rems(20.),
-                    div().w_full().child(rows),
-                ))
-                .into_any_element()
+                    )
+                    .when(!premium, |col| {
+                        col.child(muted_xs(t("game.mods.nexus_free_note"), cx))
+                    })
+                    .child(max_h_scroll(
+                        "nexus-files",
+                        rems(20.),
+                        div().w_full().child(rows),
+                    ))
+                    .into_any_element()
             }
         })
     }
@@ -600,23 +513,43 @@ impl NexusDialog {
 
 impl Render for NexusDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let files = self.render_files(cx);
-        let search = self.render_search(cx);
-        let theme = cx.theme();
+        let (files, search) = (self.render_files(cx), self.render_search(cx));
         let user = match &self.user {
             Load::Ready(u) => u.clone(),
-            _ => {
-                return v_flex().child(
-                    div()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(t("game.mods.loading")),
-                );
-            }
+            _ => return v_flex().child(muted_sm(t("game.mods.loading"), cx)),
         };
         let Some(user) = user else {
             return v_flex().child(self.render_key_form(cx));
         };
+        let tier = if user.is_premium {
+            Pill::tonal("Premium".into(), PillTone::Info)
+        } else {
+            Pill::neutral(t("game.mods.nexus_free"))
+        };
+        let handler_row = irori_services::mods::can_handle_nxm_links().then(|| {
+            let label = if self.handler_set {
+                t("game.mods.nexus_links_done")
+            } else {
+                t("game.mods.nexus_links_button")
+            };
+            h_flex()
+                .gap_2()
+                .pt_3()
+                .border_t_1()
+                .border_color(UiColors::of(cx).hairline)
+                .items_center()
+                .child(
+                    muted_xs(t("game.mods.nexus_links_help"), cx)
+                        .flex_1()
+                        .min_w_0(),
+                )
+                .child(
+                    btn_outline("nexus-handler", label)
+                        .xsmall()
+                        .disabled(self.handler_set)
+                        .on_click(cx.listener(|this, _, w, cx| this.handle_links(w, cx))),
+                )
+        });
         v_flex()
             .gap_4()
             .child(
@@ -631,19 +564,11 @@ impl Render for NexusDialog {
                             .text_sm()
                             .child(t_args("game.mods.nexus_signed_in", &[("name", &user.name)])),
                     )
-                    .child(if user.is_premium {
-                        Tag::info().xsmall().child("Premium")
-                    } else {
-                        Tag::secondary().xsmall().child(t("game.mods.nexus_free"))
-                    })
+                    .child(tier)
                     .child(
-                        Button::new("nexus-forget")
+                        btn_ghost("nexus-forget", t("game.mods.nexus_forget"))
                             .xsmall()
-                            .ghost()
-                            .label(t("game.mods.nexus_forget"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.forget_key(window, cx)),
-                            ),
+                            .on_click(cx.listener(|this, _, w, cx| this.forget_key(w, cx))),
                     ),
             )
             .child(search)
@@ -656,50 +581,12 @@ impl Render for NexusDialog {
                             .gap_2()
                             .child(div().flex_1().min_w_0().child(Input::new(&self.link)))
                             .child(
-                                Button::new("nexus-find")
-                                    .outline()
-                                    .small()
-                                    .label(t("game.mods.nexus_find"))
-                                    .on_click(
-                                        cx.listener(|this, _, window, cx| this.find(window, cx)),
-                                    ),
+                                btn_outline("nexus-find", t("game.mods.nexus_find"))
+                                    .on_click(cx.listener(|this, _, w, cx| this.find(w, cx))),
                             ),
                     ),
             )
             .children(files)
-            .when(irori_services::mods::can_handle_nxm_links(), |col| {
-                col.child(
-                    h_flex()
-                        .gap_2()
-                        .pt_3()
-                        .border_t_1()
-                        .border_color(theme.border)
-                        .items_center()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(t("game.mods.nexus_links_help")),
-                        )
-                        .child(
-                            Button::new("nexus-handler")
-                                .xsmall()
-                                .outline()
-                                .label(if self.handler_set {
-                                    t("game.mods.nexus_links_done")
-                                } else {
-                                    t("game.mods.nexus_links_button")
-                                })
-                                .disabled(self.handler_set)
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| {
-                                        this.handle_links(window, cx)
-                                    }),
-                                ),
-                        ),
-                )
-            })
+            .children(handler_row)
     }
 }

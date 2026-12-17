@@ -3,18 +3,20 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
+use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement,
-    Styled, WeakEntity, Window, div, rems,
+    AnyElement, App, AppContext as _, Context, Div, InteractiveElement as _, IntoElement,
+    ParentElement, SharedString, Styled, WeakEntity, Window, div, rems,
 };
 use irori_core::{ExtraInfo, GameInfo, InstallPlatform, Runner, StatusKind};
 use irori_ui::components::ProgressSummary;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
 use super::GamePage;
 use super::overlay::{self, EosOverlayPanel};
+use super::ui::sm;
 use crate::ops;
 
 impl GamePage {
@@ -109,23 +111,23 @@ impl GamePage {
                 ))
             }
         });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok((options, available, shortcuts, size, needs_prepare, bundled_redists)) =
-                task.await
-            else {
-                return;
-            };
-            let _ = this.update_in(cx, |this, window, cx| {
+        self.spawn_task(
+            task,
+            |this, res, window, cx| {
+                let Ok((options, available, shortcuts, size, needs_prepare, bundled_redists)) = res
+                else {
+                    return;
+                };
                 this.files_available = available;
                 this.shortcuts_exist = Some(shortcuts);
                 this.measured_size = size;
                 this.needs_prepare = needs_prepare;
                 this.bundled_redists = bundled_redists;
                 this.set_launch_options(options, window, cx);
-                cx.notify();
-            });
-        })
-        .detach();
+            },
+            window,
+            cx,
+        );
     }
 
     /// Progress, busy detail or hints below the actions.
@@ -146,34 +148,41 @@ impl GamePage {
                     .into_any_element(),
             );
         }
-        let muted = cx.theme().muted_foreground;
+        let c = UiColors::of(cx);
         let online = m.accounts.read(cx).online;
+        let strip = |text: SharedString, color: gpui_kit::Hsla, small: bool| -> Div {
+            let row = h_flex()
+                .w_full()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .text_color(color);
+            (if small { row.text_xs() } else { row.text_sm() })
+                .child(div().min_w_0().truncate().child(text))
+        };
         if game.is_installed && !online && !game.can_run_offline {
             return Some(
                 h_flex()
                     .gap_2()
                     .text_sm()
-                    .text_color(cx.theme().warning)
+                    .text_color(c.warning)
                     .child(Icon::new(IconName::WifiOff).small())
                     .child(t("game.page.offline_warning"))
                     .into_any_element(),
             );
         }
-        if game.runner() == irori_core::Runner::Sideload
-            && !game.is_installed
-            && game.browser_url.is_none()
-        {
+        if game.runner() == Runner::Sideload && !game.is_installed && game.browser_url.is_none() {
             let path = game
                 .install
                 .as_ref()
-                .map(|i| i.executable.clone())
+                .map(|i| i.executable.as_str())
                 .unwrap_or_default();
             return Some(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().warning)
-                    .child(t_args("game.hero.program_missing", &[("path", &path)]))
-                    .into_any_element(),
+                sm(
+                    t_args("game.hero.program_missing", &[("path", path)]),
+                    c.warning,
+                )
+                .into_any_element(),
             );
         }
         if !self.files_available && game.is_installed {
@@ -182,11 +191,11 @@ impl GamePage {
                 .map(|p| p.display().to_string())
                 .unwrap_or_default();
             return Some(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().warning)
-                    .child(t_args("game.hero.files_missing", &[("path", &path)]))
-                    .into_any_element(),
+                sm(
+                    t_args("game.hero.files_missing", &[("path", &path)]),
+                    c.warning,
+                )
+                .into_any_element(),
             );
         }
         if game.is_installed
@@ -203,19 +212,7 @@ impl GamePage {
         {
             let id = self.id.clone();
             return Some(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .text_sm()
-                    .text_color(cx.theme().warning)
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .child(t("game.hero.exe_ambiguous")),
-                    )
+                strip(t("game.hero.exe_ambiguous"), c.warning, false)
                     .child(
                         Button::new("choose-ambiguous-executable")
                             .small()
@@ -229,28 +226,15 @@ impl GamePage {
                     .into_any_element(),
             );
         }
-        let bottle_active = bottle_is_active(cx);
         if needs_mac_steam_bottle_cta(
             cfg!(target_os = "macos"),
             game,
             self.extra.ready(),
-            bottle_active,
+            bottle_is_active(cx),
         ) {
             return Some(
-                h_flex()
+                strip(t("game.steam_bottle.cta_hint"), c.muted, true)
                     .debug_selector(|| "game-mac-steam-bottle-cta".into())
-                    .w_full()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .child(t("game.steam_bottle.cta_hint")),
-                    )
                     .child(
                         Button::new("setup-mac-steam-bottle")
                             .small()
@@ -286,66 +270,54 @@ impl GamePage {
                 Vec::new()
             };
         if !matched_bundled.is_empty() {
-            let count = matched_bundled.len();
-            let id_install = self.id.clone();
-            let id_choose = self.id.clone();
-            let paths = matched_bundled;
-            let page = cx.entity();
+            let count = matched_bundled.len().to_string();
+            let (id_install, id_choose, page) = (self.id.clone(), self.id.clone(), cx.entity());
             return Some(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(div().min_w_0().truncate().child(t_args(
-                        "game.prepare.inline_matched",
-                        &[("count", &count.to_string())],
-                    )))
-                    .child(
-                        Button::new("install-matched-redists")
-                            .small()
-                            .outline()
-                            .icon(IconName::Wrench)
-                            .label(t_args(
-                                "game.prepare.install_count",
-                                &[("count", &count.to_string())],
-                            ))
-                            .on_click(move |_, window, cx| {
-                                ops::install_bundled_redists(
-                                    &id_install,
-                                    paths.clone(),
-                                    window,
-                                    cx,
-                                )
-                                .detach();
-                            }),
-                    )
-                    .child(
-                        Button::new("choose-bundled-redists")
-                            .small()
-                            .ghost()
-                            .label(t("game.prepare.choose"))
-                            .on_click(move |_, window, cx| {
-                                crate::prepare_sheet::open_bundled_redists_sheet(
-                                    id_choose.clone(),
-                                    window,
-                                    cx,
-                                );
-                            }),
-                    )
-                    .child(
-                        Button::new("dismiss-bundled-redists")
-                            .small()
-                            .ghost()
-                            .icon(IconName::X)
-                            .accessibility_label(t("game.common.dismiss"))
-                            .on_click(move |_, _, cx| {
-                                page.update(cx, |p, cx| p.dismiss_bundled_redists(cx));
-                            }),
-                    )
-                    .into_any_element(),
+                strip(
+                    t_args("game.prepare.inline_matched", &[("count", &count)]),
+                    c.muted,
+                    true,
+                )
+                .child(
+                    Button::new("install-matched-redists")
+                        .small()
+                        .outline()
+                        .icon(IconName::Wrench)
+                        .label(t_args("game.prepare.install_count", &[("count", &count)]))
+                        .on_click(move |_, window, cx| {
+                            ops::install_bundled_redists(
+                                &id_install,
+                                matched_bundled.clone(),
+                                window,
+                                cx,
+                            )
+                            .detach();
+                        }),
+                )
+                .child(
+                    Button::new("choose-bundled-redists")
+                        .small()
+                        .ghost()
+                        .label(t("game.prepare.choose"))
+                        .on_click(move |_, window, cx| {
+                            crate::prepare_sheet::open_bundled_redists_sheet(
+                                id_choose.clone(),
+                                window,
+                                cx,
+                            );
+                        }),
+                )
+                .child(
+                    Button::new("dismiss-bundled-redists")
+                        .small()
+                        .ghost()
+                        .icon(IconName::X)
+                        .accessibility_label(t("game.common.dismiss"))
+                        .on_click(move |_, _, cx| {
+                            page.update(cx, |p, cx| p.dismiss_bundled_redists(cx));
+                        }),
+                )
+                .into_any_element(),
             );
         }
         None
@@ -375,39 +347,46 @@ pub(super) fn menu_offers_windows_bottle(
     can_install_in_windows_bottle(cfg!(target_os = "macos"), game, extra, bottle_is_active(cx))
 }
 
+/// Resolve `(supports_windows, supports_mac)` from store metadata or game platforms.
+fn steam_platform_support(game: &GameInfo, extra: Option<&ExtraInfo>) -> Option<(bool, bool)> {
+    if let Some(info) = extra {
+        if !info.supported_platforms.is_empty() {
+            return Some((
+                info.supported_platforms.contains(&InstallPlatform::Windows),
+                info.supported_platforms.contains(&InstallPlatform::Mac),
+            ));
+        }
+        if !info.requirements.is_empty() {
+            let has = |name: &str| {
+                info.requirements
+                    .iter()
+                    .any(|r| r.title.eq_ignore_ascii_case(name))
+            };
+            return Some((has("Windows"), has("macOS")));
+        }
+    }
+    (!game.platforms.is_empty()).then(|| {
+        (
+            game.platforms.contains(&InstallPlatform::Windows),
+            game.platforms.contains(&InstallPlatform::Mac),
+        )
+    })
+}
+
 /// Whether the Game Page should offer the secondary "Install in Windows bottle"
 /// action: on macOS, when an uninstalled Steam game with an active Windows
-/// bottle also supports native macOS (so primary "Install in Steam" targets
-/// macOS, while Windows-only and unknown-platform games already route to the
-/// bottle automatically).
+/// bottle also supports native macOS.
 pub(crate) fn can_install_in_windows_bottle(
     is_macos: bool,
     game: &GameInfo,
     extra: Option<&ExtraInfo>,
     bottle_active: bool,
 ) -> bool {
-    if !is_macos || game.is_installed || game.runner() != Runner::Steam || !bottle_active {
-        return false;
-    }
-    if let Some(info) = extra {
-        if !info.supported_platforms.is_empty() {
-            return info.supported_platforms.contains(&InstallPlatform::Windows)
-                && info.supported_platforms.contains(&InstallPlatform::Mac);
-        }
-        if !info.requirements.is_empty() {
-            let has_win = info
-                .requirements
-                .iter()
-                .any(|r| r.title.eq_ignore_ascii_case("Windows"));
-            let has_mac = info
-                .requirements
-                .iter()
-                .any(|r| r.title.eq_ignore_ascii_case("macOS"));
-            return has_win && has_mac;
-        }
-    }
-    game.platforms.contains(&InstallPlatform::Windows)
-        && game.platforms.contains(&InstallPlatform::Mac)
+    is_macos
+        && !game.is_installed
+        && game.runner() == Runner::Steam
+        && bottle_active
+        && steam_platform_support(game, extra) == Some((true, true))
 }
 
 /// Whether the Game Page should show the 1-click "Set up Windows Steam bottle"
@@ -425,26 +404,15 @@ pub(crate) fn needs_mac_steam_bottle_cta(
     if game.is_installed && game.installed_platform() == Some(InstallPlatform::Windows) {
         return true;
     }
-    if let Some(info) = extra {
-        if !info.supported_platforms.is_empty() {
-            return info.supported_platforms.contains(&InstallPlatform::Windows)
-                && !info.supported_platforms.contains(&InstallPlatform::Mac);
-        }
-        if !info.requirements.is_empty() {
-            let has_win = info
-                .requirements
-                .iter()
-                .any(|r| r.title.eq_ignore_ascii_case("Windows"));
-            let has_mac = info
-                .requirements
-                .iter()
-                .any(|r| r.title.eq_ignore_ascii_case("macOS"));
-            if has_win && !has_mac {
-                return true;
-            }
-        }
+    if let Some((win, mac)) = steam_platform_support(game, extra)
+        && win
+        && !mac
+    {
+        return true;
     }
-    !game.platforms.is_empty()
+    // Requirements without Windows/macOS entries still fall back to game.platforms.
+    extra.is_some_and(|i| i.supported_platforms.is_empty() && !i.requirements.is_empty())
+        && !game.platforms.is_empty()
         && game.platforms.contains(&InstallPlatform::Windows)
         && !game.platforms.contains(&InstallPlatform::Mac)
 }

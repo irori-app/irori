@@ -83,9 +83,14 @@ fn when_not_onboarding(cx: &mut App, f: impl FnOnce(&mut App)) {
     }
 }
 
-/// Navigate to `route` when not on the Onboarding route.
-fn nav_if_not_onboarding(route: Route, cx: &mut App) {
-    when_not_onboarding(cx, |cx| nav::navigate(route, cx));
+fn on_nav_action<A: gpui_kit::Action>(
+    el: gpui_kit::Stateful<gpui_kit::Div>,
+    route: Route,
+    cx: &Context<AppShell>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    el.on_action(cx.listener(move |_, _: &A, _, cx| {
+        when_not_onboarding(cx, |cx| nav::navigate(route.clone(), cx));
+    }))
 }
 
 impl AppShell {
@@ -199,6 +204,41 @@ impl AppShell {
                 .into_any_element()
         });
 
+        let top_items = [
+            (
+                "nav-library",
+                t("shell.nav.library"),
+                IconName::LibraryBig,
+                "library",
+                Route::Library,
+                None,
+            ),
+            (
+                "nav-downloads",
+                t("shell.nav.downloads"),
+                IconName::Download,
+                "downloads",
+                Route::Downloads,
+                download_count,
+            ),
+            (
+                "nav-stores",
+                t("shell.nav.stores"),
+                IconName::Store,
+                "stores",
+                Route::Stores,
+                stores_dot,
+            ),
+            (
+                "nav-stats",
+                t("shell.nav.stats"),
+                IconName::ChartColumn,
+                "stats",
+                Route::Stats,
+                None,
+            ),
+        ];
+
         v_flex()
             .id("main-sidebar")
             .debug_selector(|| "main-sidebar".into())
@@ -215,42 +255,13 @@ impl AppShell {
             .py_3()
             .gap_1()
             .bg(glass::chrome(theme.sidebar, cx))
-            .child(item(
-                "nav-library",
-                t("shell.nav.library"),
-                IconName::LibraryBig,
-                "library",
-                Route::Library,
-                None,
-                cx,
-            ))
-            .child(item(
-                "nav-downloads",
-                t("shell.nav.downloads"),
-                IconName::Download,
-                "downloads",
-                Route::Downloads,
-                download_count,
-                cx,
-            ))
-            .child(item(
-                "nav-stores",
-                t("shell.nav.stores"),
-                IconName::Store,
-                "stores",
-                Route::Stores,
-                stores_dot,
-                cx,
-            ))
-            .child(item(
-                "nav-stats",
-                t("shell.nav.stats"),
-                IconName::ChartColumn,
-                "stats",
-                Route::Stats,
-                None,
-                cx,
-            ))
+            .children(
+                top_items
+                    .into_iter()
+                    .map(|(id, label, icon, key, route, suffix)| {
+                        item(id, label, icon, key, route, suffix, cx)
+                    }),
+            )
             .when(!collapsed, |d| {
                 d.child(
                     v_flex()
@@ -334,9 +345,7 @@ impl Render for AppShell {
                 this.bg(cx.theme().sidebar)
             })
             .text_color(cx.theme().foreground)
-            .on_action(cx.listener(|_, _: &GoBack, _, cx| {
-                when_not_onboarding(cx, nav::go_back);
-            }))
+            .on_action(cx.listener(|_, _: &GoBack, _, cx| when_not_onboarding(cx, nav::go_back)))
             .on_action(cx.listener(|_, _: &GoForward, _, cx| {
                 when_not_onboarding(cx, nav::go_forward);
             }))
@@ -346,32 +355,19 @@ impl Render for AppShell {
                     this.palette.open(window, cx);
                 }
             }))
-            .on_action(cx.listener(|_, _: &GoLibrary, _, cx| {
-                nav_if_not_onboarding(Route::Library, cx);
-            }))
-            .on_action(cx.listener(|_, _: &GoDownloads, _, cx| {
-                nav_if_not_onboarding(Route::Downloads, cx);
-            }))
-            .on_action(cx.listener(|_, _: &GoStores, _, cx| {
-                nav_if_not_onboarding(Route::Stores, cx);
-            }))
-            .on_action(cx.listener(|_, _: &GoStats, _, cx| {
-                nav_if_not_onboarding(Route::Stats, cx);
-            }))
-            .on_action(cx.listener(|_, _: &GoWine, _, cx| {
-                nav_if_not_onboarding(Route::WineManager, cx);
-            }))
-            .on_action(cx.listener(|_, _: &GoEmulators, _, cx| {
-                nav_if_not_onboarding(Route::Emulators, cx);
-            }))
+            .map(|el| on_nav_action::<GoLibrary>(el, Route::Library, cx))
+            .map(|el| on_nav_action::<GoDownloads>(el, Route::Downloads, cx))
+            .map(|el| on_nav_action::<GoStores>(el, Route::Stores, cx))
+            .map(|el| on_nav_action::<GoStats>(el, Route::Stats, cx))
+            .map(|el| on_nav_action::<GoWine>(el, Route::WineManager, cx))
+            .map(|el| on_nav_action::<GoEmulators>(el, Route::Emulators, cx))
+            .map(|el| on_nav_action::<GoSettings>(el, Route::Settings("general".into()), cx))
+            .map(|el| on_nav_action::<EnterBigPicture>(el, Route::BigPicture, cx))
             .on_action(cx.listener(|_, _: &GoAccounts, _, cx| {
                 when_not_onboarding(cx, |cx| {
                     irori_manage::request_stores_tab("stores", cx);
                     nav::navigate(Route::Stores, cx);
                 });
-            }))
-            .on_action(cx.listener(|_, _: &GoSettings, _, cx| {
-                nav_if_not_onboarding(Route::Settings("general".into()), cx);
             }))
             .on_action(cx.listener(|_, _: &RefreshLibrary, _, cx| {
                 irori_ui::models::refresh_library(false, cx);
@@ -383,9 +379,6 @@ impl Render for AppShell {
                 if !irori_core::platform::in_standalone_session() {
                     window.toggle_fullscreen();
                 }
-            }))
-            .on_action(cx.listener(|_, _: &EnterBigPicture, _, cx| {
-                nav_if_not_onboarding(Route::BigPicture, cx);
             }))
             .on_action(cx.listener(|_, _: &PickRandomGame, window, cx| {
                 if *navigator(cx).read(cx).current() != Route::Onboarding {
