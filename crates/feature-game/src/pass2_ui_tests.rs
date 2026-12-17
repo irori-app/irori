@@ -376,6 +376,7 @@ fn start_backend(install_dir: &Path) -> (Backend, GameId, GameId, GameId) {
 fn init_ui(backend: Backend, compat: CompatibilityInfo, cx: &mut App) {
     gpui_kit::init(cx);
     irori_ui::init(backend, cx);
+    cx.set_reduce_motion(true);
     crate::init(cx);
     crate::install_hooks(
         crate::GameHooks::new().with_compatibility(Arc::new(move |_, _| {
@@ -703,13 +704,16 @@ fn pass2_install_and_modify_sheets_open_and_close_via_escape(cx: &mut TestAppCon
         cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
             .expect("dialog check")
     );
-    let toggle_bounds = {
+    let (toggle_bounds, initially_expanded) = {
         let mut vcx = VisualTestContext::from_window(handle, cx);
         assert!(vcx.debug_bounds("install-sheet").is_some());
         assert!(vcx.debug_bounds("install-header").is_some());
         assert!(vcx.debug_bounds("install-account").is_some());
-        vcx.debug_bounds("more-options-toggle")
-            .expect("more-options-toggle present")
+        let bounds = vcx
+            .debug_bounds("more-options-toggle")
+            .expect("more-options-toggle present");
+        let expanded = vcx.debug_bounds("more-options-body").is_some();
+        (bounds, expanded)
     };
     {
         let mut vcx = VisualTestContext::from_window(handle, cx);
@@ -719,7 +723,11 @@ fn pass2_install_and_modify_sheets_open_and_close_via_escape(cx: &mut TestAppCon
     redraw(cx, handle);
     {
         let mut vcx = VisualTestContext::from_window(handle, cx);
-        assert!(vcx.debug_bounds("more-options-body").is_some());
+        assert_eq!(
+            vcx.debug_bounds("more-options-body").is_some(),
+            !initially_expanded,
+            "clicking more-options-toggle must flip more-options-body visibility"
+        );
     }
     press_escape(cx, handle);
     assert!(
