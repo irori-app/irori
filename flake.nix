@@ -16,6 +16,7 @@
       systems = [
         "x86_64-linux"
         "aarch64-linux"
+        "aarch64-darwin"
       ];
       forAllSystems =
         f:
@@ -60,6 +61,7 @@
           irori-unwrapped,
         }:
         let
+          inherit (pkgs.stdenv.hostPlatform) isLinux;
           devRust = rust.override (old: {
             extensions = (old.extensions or [ ]) ++ [
               "rust-analyzer"
@@ -70,25 +72,29 @@
         {
           default = pkgs.mkShell {
             inherit (irori-unwrapped) buildInputs;
-            packages = with pkgs; [
-              devRust
-              cargo-deny
-              cargo-machete
-              cargo-nextest
-              perl
-              pkg-config
-              procps
-              python3
-              xvfb-run
-            ];
-            # GPUI loads these at runtime
-            LD_LIBRARY_PATH = lib.makeLibraryPath (
+            packages =
               with pkgs;
               [
-                libGL
-                vulkan-loader
-                wayland
+                devRust
+                cargo-deny
+                cargo-machete
+                cargo-nextest
+                perl
+                pkg-config
+                procps
+                python3
               ]
+              ++ lib.optionals isLinux [ xvfb-run ];
+            # GPUI loads these at runtime
+            LD_LIBRARY_PATH = lib.optionalString isLinux (
+              lib.makeLibraryPath (
+                with pkgs;
+                [
+                  libGL
+                  vulkan-loader
+                  wayland
+                ]
+              )
             );
           };
         }

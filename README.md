@@ -349,26 +349,28 @@ packaging/install.sh
 
 ### With Nix
 
-The flake in this repository builds Irori from the checkout, on x86_64 and aarch64 Linux (flakes must be enabled):
+The flake in this repository builds Irori from the checkout, on x86_64 and aarch64 Linux and Apple silicon Macs (flakes must be enabled):
 
 ```bash
 nix run                          # build and start Irori
 nix build && ./result/bin/irori  # build only; the result is in ./result
-nix build .#irori-unwrapped      # without the Steam runtime (the default on aarch64)
+nix build .#irori-unwrapped      # without the Steam runtime (the default on aarch64 and macOS)
 nix develop                      # shell with Rust, the system libraries and the test tools
 ```
 
-Both the packages and the shell use the Rust version pinned in `rust-toolchain.toml`, the same one CI and releases use. On x86_64, the default package runs Irori inside the Steam runtime, like the nixpkgs package. `nix develop` provides everything the commands in [AGENTS.md](AGENTS.md#verification-commands-and-pull-request-gate) need (`cargo`, `clippy`, `rustfmt`, `rust-analyzer`, `cargo-nextest`, `cargo-deny`, `cargo-machete`, `xvfb-run` and `python3`), so `cargo run --release -p irori` works inside it. Without cloning, `nix run github:irori-app/irori` builds the latest `main`.
+Both the packages and the shell use the Rust version pinned in `rust-toolchain.toml`, the same one CI and releases use. On x86_64 Linux, the default package runs Irori inside the Steam runtime, like the nixpkgs package. `nix develop` provides everything the commands in [AGENTS.md](AGENTS.md#verification-commands-and-pull-request-gate) need (`cargo`, `clippy`, `rustfmt`, `rust-analyzer`, `cargo-nextest`, `cargo-deny`, `cargo-machete`, `python3` and, on Linux, `xvfb-run`), so `cargo run --release -p irori` works inside it. Without cloning, `nix run github:irori-app/irori` builds the latest `main`.
 
-To install a build of `main` on NixOS, add the flake as an input and use its package in place of `pkgs.irori`. Note there is no binary cache, so you will compile irori with this method.
+To install a build of `main` on NixOS or nix-darwin, add the flake as an input and use its package in place of `pkgs.irori` (`pkgs.irori-unwrapped` on macOS). Note there is no binary cache, so you will compile irori with this method.
 
 ```nix
 # flake.nix
 inputs.irori.url = "github:irori-app/irori";
 
-# configuration.nix (with inputs passed through specialArgs)
+# configuration.nix or darwin-configuration.nix (with inputs passed through specialArgs)
 environment.systemPackages = [ inputs.irori.packages.${pkgs.stdenv.hostPlatform.system}.default ];
 ```
+
+On macOS, nix-darwin copies the app to `/Applications/Nix Apps/Irori.app`, and `irori` also works from the terminal.
 
 See [docs/RELEASING.md](docs/RELEASING.md) for release packaging, channel publishing, and pre-release hardware verification.
 

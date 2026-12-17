@@ -117,9 +117,11 @@ class CiChangesTests(unittest.TestCase):
             "crates/irori/Cargo.toml",
             "crates/store-zoom/Cargo.toml",
             "packaging/irori.desktop",
+            "packaging/irori.icns",
             "packaging/irori.svg",
             "packaging/irori-symbolic.svg",
             "packaging/linux/app.irori.Irori.metainfo.xml",
+            "packaging/package.py",
             ".github/workflows/release.yml",
         ]:
             with self.subTest(path=path):
@@ -132,7 +134,6 @@ class CiChangesTests(unittest.TestCase):
                 ".config/nextest.toml",
                 ".github/workflows/deals-feed.yml",
                 "scripts/build_deals_feed.py",
-                "packaging/package.py",
                 "README.md",
                 "nixos.md",
             ])
