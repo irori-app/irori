@@ -83,6 +83,19 @@ fn open_sized<V: Render + 'static>(
     .expect("test window opens")
 }
 
+fn enable_reduce_motion(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_reduce_motion(true);
+        let settings = models(cx).settings.clone();
+        settings.update(cx, |s, cx| {
+            let mut next = (*s.app).clone();
+            next.ui.reduce_motion = true;
+            s.app = Arc::new(next);
+            cx.notify();
+        });
+    });
+}
+
 fn settle(window: AnyWindowHandle, cx: &mut TestAppContext, frames: usize) {
     for _ in 0..frames {
         cx.update_window(window, |_, window, cx| {
@@ -484,16 +497,9 @@ fn modals_width_clamping_footer_visibility_and_close_at_960x600_and_1280x800(
     cx: &mut TestAppContext,
 ) {
     let _backend = start(cx);
-    // Use reduced motion so dialog entrance animations settle deterministically.
-    cx.update(|cx| {
-        let settings = models(cx).settings.clone();
-        settings.update(cx, |s, cx| {
-            let mut next = (*s.app).clone();
-            next.ui.reduce_motion = true;
-            s.app = Arc::new(next);
-            cx.notify();
-        });
-    });
+    // Sync GPUI App::reduce_motion so Dialog entrance/exit transitions complete in zero frames.
+    enable_reduce_motion(cx);
+    assert!(cx.read(|cx| cx.reduce_motion()));
 
     let gog2 = GameId::new(Runner::Gog, "2");
 
@@ -724,14 +730,8 @@ fn sideload_modal_artwork_bios_prefix_controls_and_clamping(cx: &mut TestAppCont
     cx.update(|cx| {
         crate::install_sideload_store(sideload_store.clone(), cx);
         crate::install_emulation_store(emu_store.clone(), cx);
-        let settings = models(cx).settings.clone();
-        settings.update(cx, |s, cx| {
-            let mut next = (*s.app).clone();
-            next.ui.reduce_motion = true;
-            s.app = Arc::new(next);
-            cx.notify();
-        });
     });
+    enable_reduce_motion(cx);
 
     for (vw, vh) in [(960.0_f32, 600.0_f32), (1280.0_f32, 800.0_f32)] {
         let (window, _) = open_sized(vw, vh, cx, |_, cx| cx.new(|_| EmptyHost));
@@ -812,15 +812,7 @@ fn sideload_modal_artwork_bios_prefix_controls_and_clamping(cx: &mut TestAppCont
 #[gpui_kit::test]
 fn steamgrid_and_metadata_fetch_modals_render_clamp_and_close_with_defer(cx: &mut TestAppContext) {
     let _backend = start(cx);
-    cx.update(|cx| {
-        let settings = models(cx).settings.clone();
-        settings.update(cx, |s, cx| {
-            let mut next = (*s.app).clone();
-            next.ui.reduce_motion = true;
-            s.app = Arc::new(next);
-            cx.notify();
-        });
-    });
+    enable_reduce_motion(cx);
 
     let gog2 = GameId::new(Runner::Gog, "2");
 
