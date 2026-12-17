@@ -11,16 +11,16 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, px, rems, transparent_black,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, px, rems,
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
+use irori_ui::theme::UiColors;
 
 use super::FilterModel;
-use super::widgets::{
-    FilterSegment, active_accent, filter_chip_with_leading, segmented_filter_bar,
-};
+use super::widgets::{active_accent, filter_chip_with_leading};
 use crate::filter::{Grouping, HiddenMode, InstallFilter, ViewFilter};
+use crate::view::look::{Segment, UnderlineTab, segmented_bar, underline_tab};
 
 /// Active tab inside the Filters & Sort popover.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -39,13 +39,9 @@ pub(super) fn render_tabs(
     on_select: impl Fn(FiltersTab, &mut App) + 'static + Clone,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let primary = theme.primary;
+    let c = UiColors::of(cx);
     let active_fg = active_accent(cx);
-    let fg = theme.foreground;
-    let muted = theme.muted_foreground;
-    let border = irori_ui::surface::hairline_color(cx);
-    let mono = theme.mono_font_family.clone();
+    let mono = cx.theme().mono_font_family.clone();
 
     let tabs: [(FiltersTab, &'static str, IconName, SharedString); 2] = [
         (
@@ -66,53 +62,49 @@ pub(super) fn render_tabs(
         .w_full()
         .gap_1()
         .border_b_1()
-        .border_color(border)
+        .border_color(c.hairline)
         .children(tabs.into_iter().map(|(tab, id, icon, label)| {
-            let selected = active == tab;
             let on_select = on_select.clone();
             let mono = mono.clone();
-            let badge = (tab == FiltersTab::Filters && active_filters > 0).then(|| {
-                div()
-                    .flex_shrink_0()
-                    .px_1p5()
-                    .py(px(1.))
-                    .rounded_full()
-                    .bg(primary.opacity(0.18))
-                    .font_family(mono)
-                    .text_size(rems(0.68))
-                    .font_semibold()
-                    .text_color(active_fg)
-                    .child(active_filters.to_string())
-            });
-            let group_dot = (tab == FiltersTab::Organize && has_grouping)
-                .then(|| div().flex_none().size(px(6.)).rounded_full().bg(primary));
-            h_flex()
-                .id(id)
-                .debug_selector(move || id.into())
-                .flex_1()
-                .min_w_0()
-                .justify_center()
-                .items_center()
-                .gap_1p5()
-                .pb_2()
-                .pt_1()
-                .border_b_2()
-                .cursor_pointer()
-                .keyboard_focusable(cx)
-                .text_xs()
-                .when(selected, |el| {
-                    el.border_color(primary).text_color(fg).font_semibold()
-                })
-                .when(!selected, |el| {
-                    el.border_color(transparent_black())
-                        .text_color(muted)
-                        .hover(move |s| s.text_color(fg))
-                })
-                .child(Icon::new(icon).xsmall().flex_shrink_0())
-                .child(div().truncate().child(label))
-                .children(badge)
-                .children(group_dot)
-                .on_click(move |_, _, cx| on_select(tab, cx))
+            let trailing = if tab == FiltersTab::Filters && active_filters > 0 {
+                Some(
+                    div()
+                        .flex_shrink_0()
+                        .px_1p5()
+                        .py(px(1.))
+                        .rounded_full()
+                        .bg(c.primary.opacity(0.18))
+                        .font_family(mono)
+                        .text_size(rems(0.68))
+                        .font_semibold()
+                        .text_color(active_fg)
+                        .child(active_filters.to_string())
+                        .into_any_element(),
+                )
+            } else if tab == FiltersTab::Organize && has_grouping {
+                Some(
+                    div()
+                        .flex_none()
+                        .size(px(6.))
+                        .rounded_full()
+                        .bg(c.primary)
+                        .into_any_element(),
+                )
+            } else {
+                None
+            };
+            underline_tab(
+                UnderlineTab {
+                    id,
+                    icon,
+                    icon_color: None,
+                    label,
+                    selected: active == tab,
+                    trailing,
+                },
+                move |cx| on_select(tab, cx),
+                cx,
+            )
         }))
         .into_any_element()
 }
@@ -130,45 +122,69 @@ pub(super) fn render_install_and_quick(
         (
             InstallFilter::Any,
             IconName::LayoutGrid,
-            t("library.filters.install.all"),
+            "library.filters.install.all",
         ),
         (
             InstallFilter::Installed,
             IconName::Check,
-            t("library.filters.install.installed"),
+            "library.filters.install.installed",
         ),
         (
             InstallFilter::NotInstalled,
             IconName::Download,
-            t("library.filters.install.not_installed"),
+            "library.filters.install.not_installed",
         ),
     ];
-    let install_model = model.clone();
-    let fav_m = model.clone();
-    let off_m = model.clone();
-    let upd_m = model.clone();
-    let show_updates = has_updates || f.updates_only;
+    type QuickToggleSpec = (
+        &'static str,
+        IconName,
+        &'static str,
+        bool,
+        bool,
+        fn(&mut ViewFilter),
+    );
+    let quick: [QuickToggleSpec; 3] = [
+        (
+            "filter-quick-favourites",
+            IconName::Star,
+            "library.filters.favourites",
+            f.favourites_only,
+            true,
+            |f| f.favourites_only = !f.favourites_only,
+        ),
+        (
+            "filter-quick-offline",
+            IconName::WifiOff,
+            "library.filters.offline",
+            f.offline_only,
+            true,
+            |f| f.offline_only = !f.offline_only,
+        ),
+        (
+            "filter-quick-updates",
+            IconName::CircleArrowDown,
+            "library.filters.updates",
+            f.updates_only,
+            has_updates || f.updates_only,
+            |f| f.updates_only = !f.updates_only,
+        ),
+    ];
 
     v_flex()
         .w_full()
         .min_w_0()
         .py_0p5()
         .gap_2()
-        .child(segmented_filter_bar(
+        .child(segmented_bar(
             installs
                 .into_iter()
                 .enumerate()
-                .map(|(ix, (v, icon, label))| {
-                    let m = install_model.clone();
-                    FilterSegment::new(
-                        SharedString::from(format!("install-{ix}")),
-                        Some(icon),
-                        label,
-                        f.install == v,
-                        move |_, cx| {
-                            m.update(cx, |m, cx| m.update(move |f| f.install = v, cx));
-                        },
-                    )
+                .map(|(ix, (v, icon, key))| {
+                    let m = model.clone();
+                    Segment::new(format!("install-{ix}"), t(key), f.install == v, move |cx| {
+                        m.update(cx, |m, cx| m.update(move |f| f.install = v, cx));
+                    })
+                    .with_plain_icon(Some(icon))
                 }),
             cx,
         ))
@@ -178,62 +194,20 @@ pub(super) fn render_install_and_quick(
                 .w_full()
                 .min_w_0()
                 .gap_1p5()
-                .child(filter_chip_with_leading(
-                    "filter-quick-favourites",
-                    Some(
-                        Icon::new(IconName::Star)
-                            .xsmall()
-                            .flex_shrink_0()
-                            .into_any_element(),
-                    ),
-                    t("library.filters.favourites"),
-                    f.favourites_only,
-                    true,
-                    move |_, cx| {
-                        fav_m.update(cx, |m, cx| {
-                            m.update(|f| f.favourites_only = !f.favourites_only, cx)
-                        });
+                .children(quick.into_iter().filter(|q| q.4).map(
+                    |(id, icon, key, selected, _, toggle)| {
+                        let m = model.clone();
+                        filter_chip_with_leading(
+                            id,
+                            Some(Icon::new(icon).xsmall().flex_shrink_0().into_any_element()),
+                            t(key),
+                            selected,
+                            true,
+                            move |_, cx| m.update(cx, |m, cx| m.update(toggle, cx)),
+                            cx,
+                        )
                     },
-                    cx,
-                ))
-                .child(filter_chip_with_leading(
-                    "filter-quick-offline",
-                    Some(
-                        Icon::new(IconName::WifiOff)
-                            .xsmall()
-                            .flex_shrink_0()
-                            .into_any_element(),
-                    ),
-                    t("library.filters.offline"),
-                    f.offline_only,
-                    true,
-                    move |_, cx| {
-                        off_m.update(cx, |m, cx| {
-                            m.update(|f| f.offline_only = !f.offline_only, cx)
-                        });
-                    },
-                    cx,
-                ))
-                .when(show_updates, |row| {
-                    row.child(filter_chip_with_leading(
-                        "filter-quick-updates",
-                        Some(
-                            Icon::new(IconName::CircleArrowDown)
-                                .xsmall()
-                                .flex_shrink_0()
-                                .into_any_element(),
-                        ),
-                        t("library.filters.updates"),
-                        f.updates_only,
-                        true,
-                        move |_, cx| {
-                            upd_m.update(cx, |m, cx| {
-                                m.update(|f| f.updates_only = !f.updates_only, cx)
-                            });
-                        },
-                        cx,
-                    ))
-                }),
+                )),
         )
         .into_any_element()
 }
@@ -250,14 +224,11 @@ pub(super) fn render_hidden(model: &Entity<FilterModel>, f: &ViewFilter, cx: &Ap
         (HiddenMode::Show, t("library.filters.hidden.show")),
         (HiddenMode::Only, t("library.filters.hidden.only_short")),
     ];
-    let theme = cx.theme();
-    let fg = theme.foreground;
-    let muted = theme.muted_foreground;
-    let hairline = irori_ui::surface::hairline_color(cx);
-    let idle_bg = theme.secondary.opacity(0.45);
-    let hover_bg = irori_ui::surface::hover_wash(cx);
+    let c = UiColors::of(cx);
+    let idle_bg = c.secondary.opacity(0.45);
     let model = model.clone();
 
+    let hover_bg = irori_ui::surface::hover_wash(cx);
     type CircleClick = Box<dyn Fn(&mut gpui_kit::Window, &mut App)>;
     let circle_action =
         |id: &'static str, icon: IconName, tip: SharedString, on_click: CircleClick| {
@@ -272,10 +243,10 @@ pub(super) fn render_hidden(model: &Entity<FilterModel>, f: &ViewFilter, cx: &Ap
                 .rounded_full()
                 .bg(idle_bg)
                 .border_1()
-                .border_color(hairline)
-                .text_color(muted)
+                .border_color(c.hairline)
+                .text_color(c.muted)
                 .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg).text_color(fg))
+                .hover(move |s| s.bg(hover_bg).text_color(c.fg))
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 .child(Icon::new(icon).xsmall())
                 .on_click(move |_, window, cx| on_click(window, cx))
@@ -295,7 +266,7 @@ pub(super) fn render_hidden(model: &Entity<FilterModel>, f: &ViewFilter, cx: &Ap
                 .flex_shrink_0()
                 .text_xs()
                 .font_semibold()
-                .text_color(muted)
+                .text_color(c.muted)
                 .child(Icon::new(IconName::EyeOff).xsmall())
                 .child(t("library.filters.hidden.short")),
         )
@@ -304,17 +275,19 @@ pub(super) fn render_hidden(model: &Entity<FilterModel>, f: &ViewFilter, cx: &Ap
                 .items_center()
                 .gap_1p5()
                 .flex_shrink_0()
-                .child(div().w(rems(12.25)).child(segmented_filter_bar(
+                .child(div().w(rems(12.25)).child(segmented_bar(
                     hidden.into_iter().enumerate().map(|(ix, (v, label))| {
                         let model = model.clone();
-                        FilterSegment::new(
-                            SharedString::from(format!("hidden-{ix}")),
-                            (locked && v != HiddenMode::Hide).then_some(IconName::Lock),
+                        Segment::with_window(
+                            format!("hidden-{ix}"),
                             label,
                             shown == v,
                             move |window, cx| {
                                 crate::apply_hidden_mode(model.clone(), v, window, cx)
                             },
+                        )
+                        .with_plain_icon(
+                            (locked && v != HiddenMode::Hide).then_some(IconName::Lock),
                         )
                     }),
                     cx,
@@ -343,6 +316,23 @@ pub(super) fn render_hidden(model: &Entity<FilterModel>, f: &ViewFilter, cx: &Ap
         .into_any_element()
 }
 
+/// Summary parts for active sort order and optional grouping ("Sorted by …", "Grouped by …").
+pub(crate) fn organize_summary(f: &ViewFilter) -> Vec<String> {
+    let order = crate::i18n::sort_summary_label(f.sort, f.score_provider);
+    let mut parts =
+        vec![t_args("library.toolbar.filters_sort_summary", &[("order", &order)]).to_string()];
+    if f.group != Grouping::None {
+        parts.push(
+            t_args(
+                "library.toolbar.filters_group_summary",
+                &[("group", &f.group.label())],
+            )
+            .to_string(),
+        );
+    }
+    parts
+}
+
 /// Unified global footer bar for the Filters & Sort popover: summarizes both
 /// active filters and custom sorting/grouping, and resets everything in one click.
 pub(super) fn render_footer(
@@ -369,19 +359,7 @@ pub(super) fn render_footer(
             });
         }
         if custom_organize {
-            let order = crate::i18n::sort_summary_label(f.sort, f.score_provider);
-            parts.push(
-                t_args("library.toolbar.filters_sort_summary", &[("order", &order)]).to_string(),
-            );
-            if f.group != Grouping::None {
-                parts.push(
-                    t_args(
-                        "library.toolbar.filters_group_summary",
-                        &[("group", &f.group.label())],
-                    )
-                    .to_string(),
-                );
-            }
+            parts.extend(organize_summary(f));
         }
         SharedString::from(parts.join(" · "))
     };

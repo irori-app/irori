@@ -19,6 +19,7 @@ use irori_core::settings::ListRowSize;
 use irori_ui::components::{GameCover, SectionTitle, StoreLogo};
 use irori_ui::i18n::t;
 use irori_ui::motion::gliding_progress;
+use irori_ui::theme::UiColors;
 use irori_ui::{models, play_status};
 
 use super::menus::game_menu;
@@ -64,7 +65,8 @@ impl LibraryView {
         let Some(group) = self.frame.groups.get(ix) else {
             return div().into_any_element();
         };
-        let theme = cx.theme();
+        let c = UiColors::of(cx);
+        let icon_mark = |icon, color| Icon::new(icon).small().text_color(color).into_any_element();
         let (mark, name): (AnyElement, SharedString) = match group.kind.clone() {
             GroupKind::Status(status) => (
                 div()
@@ -75,105 +77,61 @@ impl LibraryView {
                     .into_any_element(),
                 play_status::label(status),
             ),
-            GroupKind::Mode(mode) => (
-                Icon::new(
-                    mode.map_or_else(irori_ui::game_mode::unknown_icon, irori_ui::game_mode::icon),
-                )
-                .small()
-                .text_color(theme.muted_foreground)
-                .into_any_element(),
-                mode.map_or_else(
-                    irori_ui::game_mode::unknown_label,
-                    irori_ui::game_mode::label,
-                ),
-            ),
-            GroupKind::Genre(genre) => (
-                Icon::new(IconName::Tag)
-                    .small()
-                    .text_color(theme.muted_foreground)
-                    .into_any_element(),
-                genre.map_or_else(
-                    || t("library.group.no_genre"),
-                    |g| SharedString::from(g.to_string()),
-                ),
-            ),
-            GroupKind::Store(runner) => (
-                Icon::new(IconName::Store)
-                    .small()
-                    .text_color(theme.muted_foreground)
-                    .into_any_element(),
-                SharedString::from(runner.store_name()),
-            ),
-            GroupKind::Platform(platform) => (
-                Icon::new(IconName::Monitor)
-                    .small()
-                    .text_color(theme.muted_foreground)
-                    .into_any_element(),
-                filter::platform_label(platform).into(),
-            ),
-            GroupKind::Company(company, name) => {
-                let (icon, unknown) = match company {
-                    filter::Company::Developer => {
-                        (IconName::Building2, "library.group.no_developer")
-                    }
-                    filter::Company::Publisher => {
-                        (IconName::Megaphone, "library.group.no_publisher")
-                    }
-                };
-                (
-                    Icon::new(icon)
-                        .small()
-                        .text_color(theme.muted_foreground)
-                        .into_any_element(),
-                    name.map_or_else(|| t(unknown), |n| SharedString::from(n.to_string())),
-                )
-            }
-            GroupKind::Year(year) => (
-                Icon::new(IconName::CalendarDays)
-                    .small()
-                    .text_color(theme.muted_foreground)
-                    .into_any_element(),
-                year.map_or_else(
-                    || t("library.group.no_year"),
-                    |y| SharedString::from(y.to_string()),
-                ),
-            ),
-            GroupKind::Playtime(band) => (
-                Icon::new(IconName::Clock)
-                    .small()
-                    .text_color(theme.muted_foreground)
-                    .into_any_element(),
-                band.label().into(),
-            ),
-            GroupKind::Size(band) => (
-                Icon::new(IconName::HardDrive)
-                    .small()
-                    .text_color(theme.muted_foreground)
-                    .into_any_element(),
-                band.label().into(),
-            ),
-            GroupKind::Category(None) => (
-                Icon::new(IconName::Tag)
-                    .small()
-                    .text_color(theme.muted_foreground)
-                    .into_any_element(),
-                t("library.filter.uncategorized"),
-            ),
             GroupKind::Category(Some((category, name))) => {
                 let user = &models(cx).library.read(cx).user;
                 let look = user.category_look(&category);
-                let colour = irori_ui::categories::colour(look.colour.as_deref(), cx)
-                    .unwrap_or(theme.muted_foreground);
+                let colour =
+                    irori_ui::categories::colour(look.colour.as_deref(), cx).unwrap_or(c.muted);
                 (
-                    Icon::new(irori_ui::categories::icon_for(
-                        &category,
-                        look.icon.as_deref(),
-                    ))
-                    .small()
-                    .text_color(colour)
-                    .into_any_element(),
+                    icon_mark(
+                        irori_ui::categories::icon_for(&category, look.icon.as_deref()),
+                        colour,
+                    ),
                     SharedString::from(name.to_string()),
                 )
+            }
+            other => {
+                let (icon, label): (IconName, SharedString) = match other {
+                    GroupKind::Mode(mode) => (
+                        mode.map_or_else(
+                            irori_ui::game_mode::unknown_icon,
+                            irori_ui::game_mode::icon,
+                        ),
+                        mode.map_or_else(
+                            irori_ui::game_mode::unknown_label,
+                            irori_ui::game_mode::label,
+                        ),
+                    ),
+                    GroupKind::Genre(genre) => (
+                        IconName::Tag,
+                        genre.map_or_else(|| t("library.group.no_genre"), |g| g.to_string().into()),
+                    ),
+                    GroupKind::Store(runner) => (IconName::Store, runner.store_name().into()),
+                    GroupKind::Platform(p) => (IconName::Monitor, filter::platform_label(p).into()),
+                    GroupKind::Company(company, name) => {
+                        let (icon, unknown) = match company {
+                            filter::Company::Developer => {
+                                (IconName::Building2, "library.group.no_developer")
+                            }
+                            filter::Company::Publisher => {
+                                (IconName::Megaphone, "library.group.no_publisher")
+                            }
+                        };
+                        (
+                            icon,
+                            name.map_or_else(|| t(unknown), |n| n.to_string().into()),
+                        )
+                    }
+                    GroupKind::Year(year) => (
+                        IconName::CalendarDays,
+                        year.map_or_else(|| t("library.group.no_year"), |y| y.to_string().into()),
+                    ),
+                    GroupKind::Playtime(band) => (IconName::Clock, band.label().into()),
+                    GroupKind::Size(band) => (IconName::HardDrive, band.label().into()),
+                    GroupKind::Category(None) => (IconName::Tag, t("library.filter.uncategorized")),
+                    GroupKind::Status(_) | GroupKind::Category(Some(_)) => unreachable!(),
+                };
+                (icon_mark(icon, c.muted), label)
             }
         };
         h_flex()
@@ -199,9 +157,9 @@ impl LibraryView {
                             .flex_none()
                             .px_1p5()
                             .rounded_md()
-                            .bg(theme.secondary)
+                            .bg(c.secondary)
                             .text_xs()
-                            .text_color(theme.muted_foreground)
+                            .text_color(c.muted)
                             .child(group.range.len().to_string()),
                     ),
             )
@@ -209,11 +167,9 @@ impl LibraryView {
     }
 
     fn render_list_header(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let fg = theme.foreground;
-        let muted = self.frame.muted_ink.unwrap_or(theme.muted_foreground);
+        let c = UiColors::of(cx);
+        let muted = self.frame.muted_ink.unwrap_or(c.muted);
         let active_fg = super::look::active_accent(cx);
-        let border = irori_ui::surface::hairline_color(cx);
         let shown = self.frame.list_columns;
         let thumb_rem = grid::list_thumb_rem_at(self.list_row_size, self.density);
         let (current_sort, current_desc) = {
@@ -223,14 +179,6 @@ impl LibraryView {
         let is_asc = super::sort::sort_is_ascending(current_sort, current_desc);
         let filters = self.filters.clone();
 
-        let static_col = |w: f32, key: &str, right: bool| {
-            div()
-                .w(rems(w))
-                .flex_shrink_0()
-                .truncate()
-                .when(right, |el| el.text_right())
-                .child(t(key))
-        };
         let sort_col = |id: &'static str,
                         w: Option<f32>,
                         key: &str,
@@ -258,7 +206,7 @@ impl LibraryView {
                 .when(right, |el| el.justify_end())
                 .when(pad_left, |el| el.pl_2())
                 .when(selected, |el| el.text_color(active_fg))
-                .when(!selected, |el| el.hover(move |s| s.text_color(fg)))
+                .when(!selected, |el| el.hover(move |s| s.text_color(c.fg)))
                 .child(div().min_w_0().truncate().child(t(key)))
                 .children(arrow)
                 .on_click(move |_, _, cx| {
@@ -276,7 +224,51 @@ impl LibraryView {
                         );
                     });
                 })
+                .into_any_element()
         };
+
+        use irori_services::LibrarySort;
+        type HeaderCol = (
+            usize,
+            &'static str,
+            Option<(&'static str, LibrarySort)>,
+            bool,
+            bool,
+        );
+        const COLS: &[HeaderCol] = &[
+            (grid::COL_STORE, "library.list.store", None, false, false),
+            (
+                grid::COL_SIZE,
+                "library.list.size",
+                Some(("list-sort-size", LibrarySort::InstallSize)),
+                true,
+                false,
+            ),
+            (
+                grid::COL_PLAYTIME,
+                "library.list.playtime",
+                Some(("list-sort-playtime", LibrarySort::Playtime)),
+                true,
+                false,
+            ),
+            (
+                grid::COL_LAST_PLAYED,
+                "library.list.last_played",
+                Some(("list-sort-last-played", LibrarySort::LastPlayed)),
+                false,
+                true,
+            ),
+            (grid::COL_STATUS, "library.list.status", None, false, false),
+            (grid::COL_COMPAT, "library.list.compat", None, false, false),
+            (
+                grid::COL_SCORE,
+                "library.list.score",
+                Some(("list-sort-score", LibrarySort::Score)),
+                true,
+                false,
+            ),
+        ];
+
         h_flex()
             .debug_selector(|| "library-list-header".into())
             .w_full()
@@ -287,77 +279,31 @@ impl LibraryView {
             .font_semibold()
             .text_color(muted)
             .border_b_1()
-            .border_color(border)
+            .border_color(c.hairline)
             .child(div().w(rems(thumb_rem)).flex_shrink_0())
             .child(sort_col(
                 "list-sort-title",
                 None,
                 "library.list.title",
-                irori_services::LibrarySort::Title,
+                LibrarySort::Title,
                 false,
                 false,
             ))
-            .when(shown[grid::COL_STORE], |el| {
-                el.child(static_col(
-                    grid::LIST_COLUMNS[grid::COL_STORE],
-                    "library.list.store",
-                    false,
-                ))
-            })
-            .when(shown[grid::COL_SIZE], |el| {
-                el.child(sort_col(
-                    "list-sort-size",
-                    Some(grid::LIST_COLUMNS[grid::COL_SIZE]),
-                    "library.list.size",
-                    irori_services::LibrarySort::InstallSize,
-                    true,
-                    false,
-                ))
-            })
-            .when(shown[grid::COL_PLAYTIME], |el| {
-                el.child(sort_col(
-                    "list-sort-playtime",
-                    Some(grid::LIST_COLUMNS[grid::COL_PLAYTIME]),
-                    "library.list.playtime",
-                    irori_services::LibrarySort::Playtime,
-                    true,
-                    false,
-                ))
-            })
-            .when(shown[grid::COL_LAST_PLAYED], |el| {
-                el.child(sort_col(
-                    "list-sort-last-played",
-                    Some(grid::LIST_COLUMNS[grid::COL_LAST_PLAYED]),
-                    "library.list.last_played",
-                    irori_services::LibrarySort::LastPlayed,
-                    false,
-                    true,
-                ))
-            })
-            .when(shown[grid::COL_STATUS], |el| {
-                el.child(static_col(
-                    grid::LIST_COLUMNS[grid::COL_STATUS],
-                    "library.list.status",
-                    false,
-                ))
-            })
-            .when(shown[grid::COL_COMPAT], |el| {
-                el.child(static_col(
-                    grid::LIST_COLUMNS[grid::COL_COMPAT],
-                    "library.list.compat",
-                    false,
-                ))
-            })
-            .when(shown[grid::COL_SCORE], |el| {
-                el.child(sort_col(
-                    "list-sort-score",
-                    Some(grid::LIST_COLUMNS[grid::COL_SCORE]),
-                    "library.list.score",
-                    irori_services::LibrarySort::Score,
-                    true,
-                    false,
-                ))
-            })
+            .children(COLS.iter().filter(|&&(col, ..)| shown[col]).map(
+                |&(col, key, sort, right, pad_left)| {
+                    let w = grid::LIST_COLUMNS[col];
+                    match sort {
+                        Some((id, target)) => sort_col(id, Some(w), key, target, right, pad_left),
+                        None => div()
+                            .w(rems(w))
+                            .flex_shrink_0()
+                            .truncate()
+                            .when(right, |el| el.text_right())
+                            .child(t(key))
+                            .into_any_element(),
+                    }
+                },
+            ))
             .child(
                 div()
                     .w(rems(grid::LIST_COLUMNS[grid::COL_ACTIONS]))
@@ -398,20 +344,16 @@ impl LibraryView {
         let active =
             keyboard || self.hovered.as_ref() == Some(&id) || self.menu_open.as_ref() == Some(&id);
         let queue_place = models(cx).downloads.read(cx).queue.queue_place(&id);
+        let c = UiColors::of(cx);
         let theme = cx.theme();
-        let mono = theme.mono_font_family.clone();
-        let (muted, hover_bg, active_bg, ring) = (
-            self.frame.muted_ink.unwrap_or(theme.muted_foreground),
-            irori_ui::surface::hover_wash(cx),
+        let (mono, active_bg, ring, hover_bg) = (
+            theme.mono_font_family.clone(),
             theme.list_active,
             theme.ring,
+            irori_ui::surface::hover_wash(cx),
         );
-        let (dot_ok, dot_warn, dot_bad, dot_idle) = (
-            theme.success,
-            theme.warning,
-            theme.danger,
-            theme.muted_foreground.opacity(0.4),
-        );
+        let muted = self.frame.muted_ink.unwrap_or(c.muted);
+        let dot_idle = c.muted.opacity(0.4);
         let now = crate::format::now();
         let dash = || "—".to_string();
 
@@ -440,12 +382,12 @@ impl LibraryView {
                 .into_any_element(),
             _ => {
                 let (dot_color, key) = if state.unavailable {
-                    (dot_warn, "library.caption.files_missing")
+                    (c.warning, "library.caption.files_missing")
                 } else if state.installed {
                     if state.has_update && !state.sideload {
-                        (dot_warn, "library.caption.update_available")
+                        (c.warning, "library.caption.update_available")
                     } else {
-                        (dot_ok, "library.caption.installed")
+                        (c.success, "library.caption.installed")
                     }
                 } else {
                     (dot_idle, "library.caption.not_installed")
@@ -539,14 +481,13 @@ impl LibraryView {
             .flatten();
         let row_inset = 0.5_f32;
         let inner_pad = (grid::EDGE_REM - row_inset).max(0.5);
-        let row_hairline = irori_ui::surface::hairline_color(cx);
         div()
             .w_full()
             .h(rems(self.frame.metrics.list_row_rem))
             .px(rems(row_inset))
             .py(px(1.))
             .border_b_1()
-            .border_color(row_hairline)
+            .border_color(c.hairline)
             .child(
                 h_flex()
                     .id(ElementId::Name(format!("row:{key}").into()))
@@ -675,11 +616,11 @@ impl LibraryView {
                         let score_cell: AnyElement = match (score_val, score_text) {
                             (Some(val), Some(label)) => {
                                 let col = if val >= 75 {
-                                    dot_ok
+                                    c.success
                                 } else if val >= 50 {
-                                    dot_warn
+                                    c.warning
                                 } else {
-                                    dot_bad
+                                    c.danger
                                 };
                                 h_flex()
                                     .w(rems(grid::LIST_COLUMNS[grid::COL_SCORE]))
@@ -731,7 +672,7 @@ impl LibraryView {
 /// The circle marking a game in selection mode: filled with a tick when
 /// picked, empty otherwise. Sits at the top left of a cover, or leads a row.
 pub(super) fn pick_mark(picked: bool, cx: &App) -> AnyElement {
-    let theme = cx.theme();
+    let c = UiColors::of(cx);
     let mark = div()
         .size(rems(1.6))
         .flex()
@@ -740,14 +681,13 @@ pub(super) fn pick_mark(picked: bool, cx: &App) -> AnyElement {
         .rounded_full()
         .border_2();
     if picked {
-        mark.bg(theme.primary)
-            .border_color(theme.background.opacity(0.9))
-            .text_color(theme.primary_foreground)
+        mark.bg(c.primary)
+            .border_color(c.bg.opacity(0.9))
+            .text_color(cx.theme().primary_foreground)
             .child(Icon::new(IconName::Check).small())
-            .into_any_element()
     } else {
-        mark.bg(theme.background.opacity(0.72))
+        mark.bg(c.bg.opacity(0.72))
             .border_color(gpui_kit::white().opacity(0.85))
-            .into_any_element()
     }
+    .into_any_element()
 }

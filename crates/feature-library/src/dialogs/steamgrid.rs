@@ -2,25 +2,6 @@
 //! for a game and pick a cover, square or background image. Embedded in the
 //! "Add game", "Edit app" and "Edit details" dialogs in place of their form
 //! while open.
-//!
-//! Without an API key the picker explains how to get one and where to enter
-//! it. Nothing is searched until the user opens the picker (Heroic looked up
-//! art on a third-party server whenever the title field lost focus). IGDB
-//! has covers, artworks and screenshots but no square art or logos; VNDB
-//! (with `iroriVndb` on, a source of its own) has a visual novel's cover and
-//! screenshots, only those its users flag safe.
-//!
-//! With both sources on, one search asks both, each taking the game its
-//! search means, and pills show one source's pictures. Every picture says
-//! its size: SteamGridDB gives it, the others' is read from their first
-//! bytes ([`irori_extras::image_size`]).
-//!
-//! A ROM's cover opens on LaunchBox's box art instead: every region's box of
-//! the game the ROM library matched, its own region first, each labelled
-//! with its region; other searches look through the system's LaunchBox
-//! games, and "All sources" puts its boxes first. Without LaunchBox's game
-//! list yet, it offers to download it, which turns `iroriLaunchBox` on (its
-//! text says so).
 
 mod parts;
 mod render;
@@ -47,6 +28,7 @@ use irori_extras::steamgrid::{ImageFilter, SgdbImage};
 use irori_extras::vndb::VndbNovel;
 use irori_extras::wiki::SteamArtMatch;
 use irori_ui::art_picker::{ArtSlot, OnPicked};
+use irori_ui::components::clamped_modal_width;
 use irori_ui::i18n::t;
 use irori_ui::{backend, models};
 
@@ -60,6 +42,8 @@ pub use sources::{
     launchbox_images, pick_game, search_outcome, source_counts, steam_images, step_cursor,
     vndb_images, web_search_query,
 };
+
+use super::{labeled_input, text};
 
 /// Where SteamGridDB users create an API key.
 const API_KEY_PAGE: &str = "https://www.steamgriddb.com/profile/preferences/api";
@@ -77,11 +61,8 @@ pub enum ArtPickerEvent {
 }
 
 enum Phase {
-    /// No SteamGridDB API key in settings.
     NoKey,
-    /// LaunchBox's game list isn't downloaded yet.
     NoLaunchBox,
-    /// LaunchBox's game list is being downloaded.
     Downloading,
     Idle,
     Searching,
@@ -91,59 +72,36 @@ enum Phase {
     Message(SharedString),
 }
 
+#[derive(Default)]
+struct FoundCache {
+    games: Vec<SgdbGame>,
+    steam: Vec<SteamArtMatch>,
+    igdb: Vec<IgdbGame>,
+    vndb: Vec<VndbNovel>,
+    launchbox: Vec<LaunchBoxGame>,
+}
+
 /// The SteamGridDB (or IGDB) search and image grid.
 pub struct ArtPicker {
     kind: ArtKind,
-    key: Option<ApiKey>,
-    /// Keyless Steam CDN artwork applies to covers and backgrounds.
-    steam_on: bool,
-    /// `iroriIgdb` is on: IGDB can be searched too.
-    igdb_on: bool,
-    /// `iroriVndb` is on: VNDB can be searched too.
-    vndb_on: bool,
-    /// Place "Web" first on the left in the source switcher.
-    web_first: bool,
+    sources: Sources,
     source: ArtSource,
     query: Entity<InputState>,
     sgdb_key_input: Entity<InputState>,
     saving_key: bool,
     key_error: Option<SharedString>,
     phase: Phase,
-    /// Indices into `Phase::Images(_, found)` matching `self.filter`, kept in
-    /// sync whenever `phase` or `filter` changes to avoid per-frame clones in
-    /// `uniform_list`.
     filtered_indices: Vec<usize>,
-    games: Vec<SgdbGame>,
-    /// Steam's matches of `games`, holding CDN artwork URLs.
-    steam_found: Vec<SteamArtMatch>,
-    /// Explicitly linked (or native) Steam app id for the game being edited,
-    /// used directly when searching its original title.
-    linked_steam_app: Option<u64>,
-    /// IGDB's records of `games`, which already hold their images.
-    igdb_found: Vec<IgdbGame>,
-    /// VNDB's novels of `games`, which already hold their images.
-    vndb_found: Vec<VndbNovel>,
-    /// The ROM library game whose cover is picked: LaunchBox is offered.
-    rom: Option<String>,
-    /// The title the picker opened with: the ROM's own match answers it.
+    found: FoundCache,
     first_title: String,
-    /// LaunchBox's records of `games`, which already hold their boxes.
-    launchbox_found: Vec<LaunchBoxGame>,
-    /// Labels under pictures (LaunchBox's regions), by full-size address.
     captions: HashMap<String, SharedString>,
     _task: Option<Task<()>>,
-    /// The one source whose pictures show, when several found some.
     filter: Option<ArtSource>,
-    /// Pictures' sizes by full-size address, from their source or read
-    /// from their first bytes.
     sizes: HashMap<String, (u32, u32)>,
     _sizes_task: Option<Task<()>>,
-    /// The picture the arrows reached, among those shown.
     cursor: Option<usize>,
-    /// Holds the keyboard while the arrows move between pictures.
     focus: FocusHandle,
     results: UniformListScrollHandle,
-    /// Width of the pictures' area as last drawn, for the arrows' rows.
     results_width: Rc<Cell<Pixels>>,
     images: Entity<irori_ui::art::LruImageCache>,
     _subscriptions: Vec<Subscription>,
@@ -151,9 +109,6 @@ pub struct ArtPicker {
 
 impl EventEmitter<ArtPickerEvent> for ArtPicker {}
 
-/// Where a picker may search: keyless Steam for covers/backgrounds, SteamGridDB
-/// with its key, IGDB and VNDB while they are on, LaunchBox for this ROM library
-/// game's cover.
 #[derive(Default)]
 struct Sources {
     key: Option<ApiKey>,
@@ -165,6 +120,10 @@ struct Sources {
     web_first: bool,
 }
 
+fn steam_supported(kind: ArtKind) -> bool {
+    matches!(kind, ArtKind::Cover | ArtKind::Wide | ArtKind::Background)
+}
+
 impl ArtPicker {
     /// A picker for "Add game" / "Edit app": omits Steam (covered by "Fetch art")
     /// and opens directly on Web, offering only Web (first) and SteamGridDB.
@@ -174,17 +133,20 @@ impl ArtPicker {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let key = backend(cx).cached_steamgrid_api_key();
-        let sources = Sources {
-            key,
-            web_first: true,
-            ..Default::default()
-        };
-        Self::build(kind, title, sources, window, cx)
+        Self::build(
+            kind,
+            title,
+            Sources {
+                key: backend(cx).cached_steamgrid_api_key(),
+                web_first: true,
+                ..Default::default()
+            },
+            window,
+            cx,
+        )
     }
 
-    /// A picker for `game`'s `kind`: a ROM's cover starts on LaunchBox's
-    /// box art.
+    /// A picker for `game`'s `kind`: a ROM's cover starts on LaunchBox's box art.
     pub fn for_game(
         kind: ArtKind,
         game: Option<&GameId>,
@@ -207,26 +169,28 @@ impl ArtPicker {
             }
             let b = backend(cx);
             let library = b.library();
-            let info = library.get(id)?;
-            match b.steam_link(info) {
+            match b.steam_link(library.get(id)?) {
                 irori_services::SteamLink::Chosen(app) => Some(u64::from(app)),
                 _ => None,
             }
         });
-        let sources = Sources {
-            key,
-            steam_on: matches!(kind, ArtKind::Cover | ArtKind::Wide | ArtKind::Background),
-            linked_steam_app,
-            igdb_on,
-            vndb_on,
-            rom,
-            ..Default::default()
-        };
-        Self::build(kind, title, sources, window, cx)
+        Self::build(
+            kind,
+            title,
+            Sources {
+                key,
+                steam_on: steam_supported(kind),
+                linked_steam_app,
+                igdb_on,
+                vndb_on,
+                rom,
+                ..Default::default()
+            },
+            window,
+            cx,
+        )
     }
 
-    /// A picker with SteamGridDB's `key` and IGDB on or off, whatever the
-    /// settings say.
     #[cfg(test)]
     pub(crate) fn with_sources(
         kind: ArtKind,
@@ -236,17 +200,9 @@ impl ArtPicker {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let sources = Sources {
-            key,
-            steam_on: matches!(kind, ArtKind::Cover | ArtKind::Wide | ArtKind::Background),
-            igdb_on,
-            ..Default::default()
-        };
-        Self::build(kind, title, sources, window, cx)
+        Self::with_vndb(kind, title, key, igdb_on, false, window, cx)
     }
 
-    /// A picker with SteamGridDB's `key` and IGDB and VNDB on or off,
-    /// whatever the settings say.
     #[cfg(test)]
     pub(crate) fn with_vndb(
         kind: ArtKind,
@@ -257,16 +213,19 @@ impl ArtPicker {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let sources = Sources {
-            key,
-            steam_on: matches!(kind, ArtKind::Cover | ArtKind::Wide | ArtKind::Background),
-            linked_steam_app: None,
-            igdb_on,
-            vndb_on,
-            rom: None,
-            web_first: false,
-        };
-        Self::build(kind, title, sources, window, cx)
+        Self::build(
+            kind,
+            title,
+            Sources {
+                key,
+                steam_on: steam_supported(kind),
+                igdb_on,
+                vndb_on,
+                ..Default::default()
+            },
+            window,
+            cx,
+        )
     }
 
     fn build(
@@ -276,22 +235,16 @@ impl ArtPicker {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let Sources {
-            key,
-            steam_on,
-            linked_steam_app,
-            igdb_on,
-            vndb_on,
-            rom,
-            web_first,
-        } = sources;
-        // Sideload "Find online…" starts on Web; otherwise a ROM's boxes first,
-        // else all ready sources when 2+ can be searched, or the single ready
-        // source (including keyless Steam for covers/heroes).
-        let source = if web_first {
+        let source = if sources.web_first {
             ArtSource::Web
         } else {
-            match (rom.is_some(), key.is_some(), igdb_on, vndb_on, steam_on) {
+            match (
+                sources.rom.is_some(),
+                sources.key.is_some(),
+                sources.igdb_on,
+                sources.vndb_on,
+                sources.steam_on,
+            ) {
                 (true, _, _, _, _) => ArtSource::LaunchBox,
                 (_, true, true, _, _) | (_, true, false, _, true) | (_, false, true, _, true) => {
                     ArtSource::All
@@ -303,32 +256,33 @@ impl ArtPicker {
                 _ => ArtSource::SteamGridDb,
             }
         };
-        let query = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t("library.art.placeholder"))
-                .default_value(title.trim().to_string())
-        });
+        let trimmed = title.trim().to_owned();
+        let query = labeled_input(
+            t("library.art.placeholder"),
+            Some(trimmed.clone()),
+            window,
+            cx,
+        );
         let sgdb_key_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .masked(true)
                 .placeholder(t("library.art.no_key.placeholder"))
         });
-        let art = irori_ui::art::art_store(cx);
-        let settings = models(cx).settings.clone();
+        let (art, settings) = (irori_ui::art::art_store(cx), models(cx).settings.clone());
         let subscriptions = vec![
             cx.observe(&art, |_, _, cx| cx.notify()),
             cx.observe(&settings, |this, _, cx| {
                 let next = backend(cx).cached_steamgrid_api_key();
-                if this.key != next {
+                if this.sources.key != next {
                     let was_no_key = matches!(this.phase, Phase::NoKey);
-                    this.key = next;
-                    if this.key.is_some() && was_no_key {
+                    this.sources.key = next;
+                    if this.sources.key.is_some() && was_no_key {
                         this.set_phase(Phase::Idle);
-                        if !this.query.read(cx).value().trim().is_empty() {
+                        if !text(&this.query, cx).is_empty() {
                             this.search(cx);
                             return;
                         }
-                    } else if this.key.is_none() && this.source == ArtSource::SteamGridDb {
+                    } else if this.sources.key.is_none() && this.source == ArtSource::SteamGridDb {
                         this._task = None;
                         this.set_phase(Phase::NoKey);
                     }
@@ -343,42 +297,32 @@ impl ArtPicker {
             cx.subscribe_in(
                 &sgdb_key_input,
                 window,
-                |this, _, event, window, cx| match event {
+                |this, _, event, w, cx| match event {
                     InputEvent::Change => {
                         this.key_error = None;
                         cx.notify();
                     }
-                    InputEvent::PressEnter { .. } => this.save_sgdb_key(window, cx),
+                    InputEvent::PressEnter { .. } => this.save_sgdb_key(w, cx),
                     _ => {}
                 },
             ),
         ];
         let mut this = Self {
-            phase: if key.is_some() || source != ArtSource::SteamGridDb {
+            phase: if sources.key.is_some() || source != ArtSource::SteamGridDb {
                 Phase::Idle
             } else {
                 Phase::NoKey
             },
             filtered_indices: Vec::new(),
             kind,
-            key,
-            steam_on,
-            igdb_on,
-            vndb_on,
-            web_first,
+            sources,
             source,
             query,
             sgdb_key_input,
             saving_key: false,
             key_error: None,
-            games: Vec::new(),
-            steam_found: Vec::new(),
-            linked_steam_app,
-            igdb_found: Vec::new(),
-            vndb_found: Vec::new(),
-            rom,
-            first_title: title.trim().to_string(),
-            launchbox_found: Vec::new(),
+            found: FoundCache::default(),
+            first_title: trimmed,
             captions: HashMap::new(),
             _task: None,
             filter: None,
@@ -391,7 +335,7 @@ impl ArtPicker {
             images: irori_ui::art::LruImageCache::new(48, cx),
             _subscriptions: subscriptions,
         };
-        if !title.trim().is_empty() || this.source == ArtSource::LaunchBox {
+        if !this.first_title.is_empty() || this.source == ArtSource::LaunchBox {
             this.search(cx);
         }
         this
@@ -411,63 +355,44 @@ impl ArtPicker {
     fn sync_filtered_indices(&mut self) {
         self.filtered_indices.clear();
         if let Phase::Images(_, found) = &self.phase {
-            for (ix, item) in found.iter().enumerate() {
-                if self.filter.is_none_or(|s| s == item.source) {
-                    self.filtered_indices.push(ix);
-                }
-            }
+            self.filtered_indices.extend(
+                found
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, item)| self.filter.is_none_or(|s| s == item.source))
+                    .map(|(ix, _)| ix),
+            );
         }
     }
 
-    /// The sources that can be searched now: LaunchBox for a ROM's cover,
-    /// keyless Steam for covers/backgrounds, SteamGridDB with its key, IGDB
-    /// while it is on.
     fn searchable(&self) -> Vec<ArtSource> {
-        let mut sources = Vec::new();
-        if self.rom.is_some() {
-            sources.push(ArtSource::LaunchBox);
-        }
-        if self.steam_on {
-            sources.push(ArtSource::Steam);
-        }
-        if self.key.is_some() {
-            sources.push(ArtSource::SteamGridDb);
-        }
-        if self.igdb_on {
-            sources.push(ArtSource::Igdb);
-        }
-        sources
+        let s = &self.sources;
+        [
+            (s.rom.is_some(), ArtSource::LaunchBox),
+            (s.steam_on, ArtSource::Steam),
+            (s.key.is_some(), ArtSource::SteamGridDb),
+            (s.igdb_on, ArtSource::Igdb),
+        ]
+        .into_iter()
+        .filter_map(|(on, s)| on.then_some(s))
+        .collect()
     }
 
-    /// The sources the switcher offers: every one that applies (SteamGridDB
-    /// even without its key, which it then asks for), and all of them at
-    /// once when two or more can be searched.
     fn offered(&self) -> Vec<ArtSource> {
-        let mut sources = Vec::new();
-        if self.web_first {
-            sources.push(ArtSource::Web);
-        }
-        if self.searchable().len() >= 2 {
-            sources.push(ArtSource::All);
-        }
-        if self.rom.is_some() {
-            sources.push(ArtSource::LaunchBox);
-        }
-        if self.steam_on {
-            sources.push(ArtSource::Steam);
-        }
-        sources.push(ArtSource::SteamGridDb);
-        if self.igdb_on {
-            sources.push(ArtSource::Igdb);
-        }
-        if self.vndb_on {
-            sources.push(ArtSource::Vndb);
-        }
-        if !self.web_first {
-            // Explicit on-demand web image search; never included in searchable() or All.
-            sources.push(ArtSource::Web);
-        }
-        sources
+        let s = &self.sources;
+        [
+            (s.web_first, ArtSource::Web),
+            (self.searchable().len() >= 2, ArtSource::All),
+            (s.rom.is_some(), ArtSource::LaunchBox),
+            (s.steam_on, ArtSource::Steam),
+            (true, ArtSource::SteamGridDb),
+            (s.igdb_on, ArtSource::Igdb),
+            (s.vndb_on, ArtSource::Vndb),
+            (!s.web_first, ArtSource::Web),
+        ]
+        .into_iter()
+        .filter_map(|(on, s)| on.then_some(s))
+        .collect()
     }
 
     pub fn kind(&self) -> ArtKind {
@@ -479,7 +404,6 @@ impl ArtPicker {
         self.query.focus_handle(cx).focus(window, cx);
     }
 
-    /// Show `found` as if a search had found them (tests).
     #[cfg(test)]
     pub(crate) fn show_for_test(&mut self, found: Vec<Found>, cx: &mut Context<Self>) {
         self.set_phase(Phase::Images("Test".into(), found));
@@ -487,44 +411,36 @@ impl ArtPicker {
         cx.notify();
     }
 
-    /// The picture the arrows reached (tests).
     #[cfg(test)]
     pub(crate) fn cursor(&self) -> Option<usize> {
         self.cursor
     }
 
-    /// Whether the cursor holds the keyboard (tests).
     #[cfg(test)]
     pub(crate) fn holds_keyboard(&self, window: &Window) -> bool {
         self.focus.is_focused(window)
     }
 
-    /// The search field's focus (tests).
     #[cfg(test)]
     pub(crate) fn query_focus(&self, cx: &App) -> FocusHandle {
         self.query.focus_handle(cx)
     }
 
-    /// The picker grid's focus (tests).
     #[cfg(test)]
     pub(crate) fn grid_focus(&self) -> FocusHandle {
         self.focus.clone()
     }
 
-    /// Where it searches, and whether it asks for a SteamGridDB key (tests).
     #[cfg(test)]
     pub(crate) fn source(&self) -> (ArtSource, bool) {
         (self.source, matches!(self.phase, Phase::NoKey))
     }
 
-    /// The sources offered in left-to-right tab order (tests).
     #[cfg(test)]
     pub(crate) fn offered_sources(&self) -> Vec<ArtSource> {
         self.offered()
     }
 
-    /// The captions of the pictures shown, and whether it offers to
-    /// download LaunchBox's game list (tests).
     #[cfg(test)]
     pub(crate) fn launchbox_view(&self) -> (Vec<SharedString>, bool) {
         let shown = match &self.phase {
@@ -546,16 +462,10 @@ impl ArtPicker {
         self._sizes_task = None;
         self.filter = None;
         self.cursor = None;
-        self.games.clear();
-        self.steam_found.clear();
-        self.igdb_found.clear();
-        self.vndb_found.clear();
-        self.launchbox_found.clear();
-        // SteamGridDB needs its key, and so does "All sources" when it would
-        // otherwise search one source.
+        self.found = FoundCache::default();
         let needs_key = source == ArtSource::SteamGridDb
             || (source == ArtSource::All && self.searchable().len() < 2);
-        if needs_key && self.key.is_none() {
+        if needs_key && self.sources.key.is_none() {
             self.set_phase(Phase::NoKey);
             cx.notify();
         } else {
@@ -564,25 +474,17 @@ impl ArtPicker {
         }
     }
 
-    /// The pictures shown, the source filter applied.
     fn shown_count(&self) -> usize {
         self.filtered_indices.len()
     }
 
-    /// Pictures to a row in the area as last drawn.
     fn columns(&self, window: &Window) -> usize {
         let rem = f32::from(window.rem_size());
         let (w, _) = self.kind.thumb_rem();
-        // A tile is its picture plus the button's padding (`p_1` a side) and
-        // the cursor ring's border (2 px a side), with `gap_1` between tiles.
         let (tile, gap) = (rem * (w + 0.5) + 4.0, rem * 0.25);
-        let width = f32::from(self.results_width.get());
-        (((width + gap) / (tile + gap)).floor() as usize).max(1)
+        (((f32::from(self.results_width.get()) + gap) / (tile + gap)).floor() as usize).max(1)
     }
 
-    /// Move the cursor among the pictures: off the first row, back to the
-    /// search field. Without pictures the key goes on (a controller moves
-    /// to the next control).
     fn move_cursor(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
         let len = self.shown_count();
         if len == 0 {
@@ -605,13 +507,6 @@ impl ArtPicker {
         cx.notify();
     }
 
-    /// Use the picture the cursor is on, while the cursor holds the keyboard
-    /// (Enter on a focused button stays that button's).
-    ///
-    /// When focus is in the search box (`InputEvent::PressEnter` already
-    /// triggered the search) or on the picker grid without a selected picture,
-    /// consume Enter instead of letting it bubble to the enclosing dialog's
-    /// `Confirm` action.
     fn use_cursor(&mut self, window: &Window, cx: &mut Context<Self>) {
         if self.query.focus_handle(cx).is_focused(window) {
             return;
@@ -631,23 +526,19 @@ impl ArtPicker {
         }
     }
 
-    /// Go to the search field, where a controller's system keyboard opens.
     fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.cursor = None;
         self.query.focus_handle(cx).focus(window, cx);
         cx.notify();
     }
 
-    /// The shoulders: the previous or next source's pictures when several
-    /// sources found some, else the previous or next source to search.
     fn cycle_source(&mut self, forward: bool, cx: &mut Context<Self>) {
         if let Phase::Images(_, found) = &self.phase {
             let counts = source_counts(found);
             if !counts.is_empty() {
-                let mut filters: Vec<Option<ArtSource>> = vec![None];
+                let mut filters = vec![None];
                 filters.extend(counts.iter().map(|(s, _)| Some(*s)));
-                let next = cycle(&filters, &self.filter, forward);
-                self.set_filter(next);
+                self.set_filter(cycle(&filters, &self.filter, forward));
                 cx.notify();
                 return;
             }
@@ -664,22 +555,18 @@ impl ArtPicker {
 
     fn back(&mut self, cx: &mut Context<Self>) {
         self._task = None;
-        let next_phase = if self.games.len() > 1 {
+        self.set_phase(if self.found.games.len() > 1 {
             Phase::Games
         } else {
             Phase::Idle
-        };
-        self.set_phase(next_phase);
+        });
         cx.notify();
     }
 
     /// Save a SteamGridDB API key pasted inline and immediately run a search.
     pub(super) fn save_sgdb_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.saving_key {
-            return;
-        }
-        let raw = self.sgdb_key_input.read(cx).value().trim().to_string();
-        if raw.is_empty() {
+        let raw = text(&self.sgdb_key_input, cx);
+        if self.saving_key || raw.is_empty() {
             return;
         }
         self.saving_key = true;
@@ -693,21 +580,18 @@ impl ArtPicker {
                 this.saving_key = false;
                 match res {
                     Ok(()) => {
-                        this.sgdb_key_input.update(cx, |input, cx| {
-                            input.set_value(SharedString::default(), window, cx);
-                        });
-                        this.key = backend(cx).cached_steamgrid_api_key();
-                        if this.key.is_some() {
+                        this.sgdb_key_input
+                            .update(cx, |i, cx| i.set_value(SharedString::default(), window, cx));
+                        this.sources.key = backend(cx).cached_steamgrid_api_key();
+                        if this.sources.key.is_some() {
                             this.set_phase(Phase::Idle);
-                            if !this.query.read(cx).value().trim().is_empty() {
+                            if !text(&this.query, cx).is_empty() {
                                 this.search(cx);
                                 return;
                             }
                         }
                     }
-                    Err(e) => {
-                        this.key_error = Some(format!("{e:#}").into());
-                    }
+                    Err(e) => this.key_error = Some(format!("{e:#}").into()),
                 }
                 cx.notify();
             });
@@ -741,8 +625,8 @@ pub fn open_art_picker_dialog(
             window.close_dialog(cx);
         })
         .detach();
-    let width = super::dialog_width(window, 40.);
-    let focus = std::cell::Cell::new(true);
+    let width = clamped_modal_width(40., window);
+    let focus = Cell::new(true);
     window.open_dialog(cx, move |dialog, window, cx| {
         if focus.replace(false) {
             picker.update(cx, |p, cx| p.focus(window, cx));

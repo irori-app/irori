@@ -3,13 +3,12 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::form::{field, v_form};
-use gpui_kit::component::input::{Input, Textarea};
+use gpui_kit::component::form::{Field, field, v_form};
+use gpui_kit::component::input::{Input, InputState, Textarea};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -21,15 +20,23 @@ use irori_sideload::SideloadPlatform;
 use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
-use irori_ui::surface::icon_halo;
+use irori_ui::surface::{hairline_strong, icon_halo};
+use irori_ui::theme::UiColors;
 use irori_ui::wine_choice::WineChoice;
 use irori_ui::{Route, navigate};
 
-struct CollapsibleCardSpec {
+use crate::dialogs::{CapsuleBtnExt as _, field_block, muted_xs, optional_text, outline_btn, text};
+
+use super::SideloadDialog;
+use super::helpers::{active_accent, apply_pending_links, game_overrides, hero_card, set_input};
+
+pub(super) use super::rom_systems::{RomSystemSelect, detect_emulated_path, rom_system_items};
+
+struct CardHeader {
     card_id: Option<&'static str>,
     toggle_id: &'static str,
     icon: IconName,
-    icon_tone: Hsla,
+    tone: Hsla,
     title: SharedString,
     pill: Option<AnyElement>,
     summary: SharedString,
@@ -37,24 +44,21 @@ struct CollapsibleCardSpec {
     collapsed_action: SharedString,
 }
 
-type SideloadToggleFn = Box<dyn Fn(&mut SideloadDialog, &mut Context<SideloadDialog>)>;
-
-fn render_collapsible_card(
-    spec: CollapsibleCardSpec,
-    on_toggle: SideloadToggleFn,
+fn collapsible_card(
+    h: CardHeader,
+    on_toggle: impl Fn(&mut SideloadDialog, &mut Context<SideloadDialog>) + 'static,
     body: Option<AnyElement>,
     cx: &mut Context<SideloadDialog>,
 ) -> AnyElement {
-    let hairline = irori_ui::surface::hairline_color(cx);
-    let hairline_strong = irori_ui::surface::hairline_strong(cx);
-    let theme = cx.theme();
-    let card_bg = theme.secondary.opacity(0.35);
-    let hover_bg = theme.secondary.opacity(0.55);
-    let fg = theme.foreground;
-    let muted = theme.muted_foreground;
-
+    let (c, strong) = (UiColors::of(cx), hairline_strong(cx));
+    let hover = c.secondary.opacity(0.55);
+    let (chev, act) = if h.expanded {
+        (IconName::ChevronUp, t("library.sideload.hide"))
+    } else {
+        (IconName::ChevronDown, h.collapsed_action)
+    };
     let toggle = h_flex()
-        .id(ElementId::Name(spec.toggle_id.into()))
+        .id(ElementId::Name(h.toggle_id.into()))
         .w_full()
         .items_center()
         .justify_between()
@@ -63,15 +67,15 @@ fn render_collapsible_card(
         .py_2()
         .cursor_pointer()
         .keyboard_focusable(cx)
-        .hover(move |s| s.bg(hover_bg))
-        .on_click(cx.listener(move |this, _, _, cx| on_toggle(this, cx)))
+        .hover(move |s| s.bg(hover))
+        .on_click(cx.listener(move |t, _, _, cx| on_toggle(t, cx)))
         .child(
             h_flex()
                 .flex_1()
                 .min_w_0()
                 .items_center()
                 .gap_2p5()
-                .child(icon_halo(spec.icon, spec.icon_tone, rems(1.45), cx))
+                .child(icon_halo(h.icon, h.tone, rems(1.45), cx))
                 .child(
                     v_flex()
                         .flex_1()
@@ -85,19 +89,13 @@ fn render_collapsible_card(
                                     div()
                                         .text_xs()
                                         .font_semibold()
-                                        .text_color(fg)
+                                        .text_color(c.fg)
                                         .truncate()
-                                        .child(spec.title),
+                                        .child(h.title),
                                 )
-                                .children(spec.pill),
+                                .children(h.pill),
                         )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .truncate()
-                                .child(spec.summary),
-                        ),
+                        .child(muted_xs(h.summary, cx).truncate()),
                 ),
         )
         .child(
@@ -106,37 +104,20 @@ fn render_collapsible_card(
                 .items_center()
                 .gap_1()
                 .text_xs()
-                .text_color(muted)
-                .child(if spec.expanded {
-                    t("library.sideload.hide")
-                } else {
-                    spec.collapsed_action
-                })
-                .child(
-                    Icon::new(if spec.expanded {
-                        IconName::ChevronUp
-                    } else {
-                        IconName::ChevronDown
-                    })
-                    .xsmall(),
-                ),
+                .text_color(c.muted)
+                .child(act)
+                .child(Icon::new(chev).xsmall()),
         );
-
     let card = v_flex()
         .w_full()
         .rounded(rems(0.75))
-        .bg(card_bg)
+        .bg(c.secondary.opacity(0.35))
         .border_1()
-        .border_color(if spec.expanded {
-            hairline_strong
-        } else {
-            hairline
-        })
+        .border_color(if h.expanded { strong } else { c.hairline })
         .overflow_hidden()
         .child(toggle)
         .children(body);
-
-    match spec.card_id {
+    match h.card_id {
         Some(id) => card
             .id(ElementId::Name(id.into()))
             .debug_selector(move || id.into())
@@ -145,228 +126,208 @@ fn render_collapsible_card(
     }
 }
 
-use super::{optional_text, text};
-
-use super::SideloadDialog;
-use super::helpers::*;
-
-pub(super) use super::rom_systems::{RomSystemSelect, detect_emulated_path, rom_system_items};
+fn form_field(label: SharedString, hint: Option<SharedString>, child: impl IntoElement) -> Field {
+    let f = field().label(label).child(child);
+    match hint {
+        Some(h) => f.description(h),
+        None => f,
+    }
+}
 
 impl SideloadDialog {
     pub(super) fn selected_rom_system(&self, cx: &App) -> Option<String> {
         self.rom_system_select.read(cx).selected_value().cloned()
     }
 
-    /// Detect the console/system of `self.executable` off the UI thread and
-    /// switch to Emulator mode automatically when a ROM is recognized.
     pub(super) fn schedule_rom_detection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.editing.is_some() || self.replaces.is_some() || crate::emulation_store(cx).is_none()
+        if self.editing.is_some()
+            || self.s.replaces.is_some()
+            || crate::emulation_store(cx).is_none()
         {
             return;
         }
         let raw = text(&self.executable, cx);
         if raw.is_empty() {
-            self._detect_rom_task = None;
+            self.s._detect_rom_task = None;
             return;
         }
         let path = PathBuf::from(&raw);
         let task = cx
             .background_executor()
             .spawn(async move { detect_emulated_path(&path) });
-        self._detect_rom_task = Some(cx.spawn_in(window, async move |this, cx| {
+        self.s._detect_rom_task = Some(cx.spawn_in(window, async move |this, cx| {
             let detected = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                // Ignore stale results if the user already changed the path.
+            let _ = this.update_in(cx, |this, w, cx| {
                 if text(&this.executable, cx) != raw {
                     return;
                 }
-                if let Some(system) = detected {
-                    let sys_id = system.id.clone();
+                let mut changed = false;
+                if let Some(sys) = detected {
+                    let id = sys.id.clone();
                     this.rom_system_select
-                        .update(cx, |s, cx| s.set_selected_value(&sys_id, window, cx));
-                    if !this.emulated {
-                        this.emulated = true;
-                        this.rom_auto_switched = Some(system.name.clone().into());
+                        .update(cx, |s, cx| s.set_selected_value(&id, w, cx));
+                    if !this.s.emulated {
+                        (this.s.emulated, this.s.rom_auto_switched) =
+                            (true, Some(sys.name.clone().into()));
                     }
-                    // Replace a blank title with the cleaned ROM name.
-                    if text(&this.title, cx).is_empty()
-                        && let Some(stem) = Path::new(&raw).file_stem().and_then(|s| s.to_str())
-                    {
-                        let parsed = irori_emulation::parse_name(stem);
-                        if !parsed.title.is_empty() {
-                            this.title
-                                .update(cx, |s, cx| s.set_value(parsed.title, window, cx));
-                        }
-                    }
-                    cx.notify();
-                } else if this.emulated
+                    changed = true;
+                }
+                if (detected.is_some() || this.s.emulated)
                     && text(&this.title, cx).is_empty()
                     && let Some(stem) = Path::new(&raw).file_stem().and_then(|s| s.to_str())
                 {
                     let parsed = irori_emulation::parse_name(stem);
                     if !parsed.title.is_empty() {
-                        this.title
-                            .update(cx, |s, cx| s.set_value(parsed.title, window, cx));
-                        cx.notify();
+                        set_input(&this.title, parsed.title, w, cx);
+                        changed = true;
                     }
+                }
+                if changed {
+                    cx.notify();
                 }
             });
         }));
     }
 
-    /// Put the picked ROM in the ROM library and open its page.
     pub(super) fn add_as_rom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(store) = crate::emulation_store(cx) else {
             return;
         };
         let raw = text(&self.executable, cx);
         if raw.is_empty() {
-            self.error = Some(t("library.sideload.hint.enter_rom"));
-            cx.notify();
-            return;
+            return self.set_error(t("library.sideload.hint.enter_rom"), cx);
         }
-        let path = PathBuf::from(raw);
-        let system = self.selected_rom_system(cx);
-        let title = optional_text(&self.title, cx);
-        let cover = optional_text(&self.cover, cx);
-        let background = optional_text(&self.background, cx);
-        let icon = optional_text(&self.icon, cx);
-        let developer = optional_text(&self.developer, cx);
+        let (path, system, title) = (
+            PathBuf::from(raw),
+            self.selected_rom_system(cx),
+            optional_text(&self.title, cx),
+        );
+        let (cover, bg, icon, dev) = (
+            optional_text(&self.cover, cx),
+            optional_text(&self.background, cx),
+            optional_text(&self.icon, cx),
+            optional_text(&self.developer, cx),
+        );
         let genres: Vec<String> = text(&self.genres, cx)
             .split(',')
             .map(str::trim)
             .filter(|g| !g.is_empty())
             .map(str::to_owned)
             .collect();
-        let pending_steam_link = self.pending_steam_link;
-        let pending_igdb_id = self.pending_igdb_id;
-        let b = irori_ui::backend(cx);
-        self.saving = true;
-        self.error = None;
+        let (steam_link, igdb_id, b) = (
+            self.s.pending_steam_link,
+            self.s.pending_igdb_id,
+            irori_ui::backend(cx),
+        );
+        (self.s.saving, self.error) = (true, None);
         cx.notify();
         let task = irori_ui::run(cx, async move {
             let id = store.add_game(&path, system.as_deref(), title).await?;
             if cover.is_some()
-                || background.is_some()
+                || bg.is_some()
                 || icon.is_some()
-                || developer.is_some()
+                || dev.is_some()
                 || !genres.is_empty()
             {
-                let mut o = b
-                    .userdata
-                    .snapshot()
-                    .overrides
-                    .get(&id.key())
-                    .cloned()
-                    .unwrap_or_default();
-                if let Some(c) = cover {
-                    o.art_cover = Some(c);
-                }
-                if let Some(bg) = background {
-                    o.art_background = Some(bg);
-                }
-                if let Some(ic) = icon {
-                    o.art_icon = Some(ic);
-                }
-                if let Some(dev) = developer {
-                    o.developer = Some(dev);
-                }
+                let mut o = game_overrides(&b, &id).unwrap_or_default();
+                (o.art_cover, o.art_background, o.art_icon, o.developer) = (
+                    cover.or(o.art_cover),
+                    bg.or(o.art_background),
+                    icon.or(o.art_icon),
+                    dev.or(o.developer),
+                );
                 if !genres.is_empty() {
                     o.genres = Some(genres);
                 }
                 b.userdata.set_overrides(&id, o);
             }
-            if let Some(app_id) = pending_steam_link {
-                b.set_steam_link(&id, Some(app_id.to_string()));
-            }
-            if let Some(igdb_id) = pending_igdb_id {
-                b.set_igdb_match(&id, Some(igdb_id.to_string()));
-            }
+            apply_pending_links(&b, &id, steam_link, igdb_id);
             Ok(id)
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            this.update_in(cx, |this, window, cx| {
-                this.saving = false;
+            let _ = this.update_in(cx, |this, w, cx| {
+                this.s.saving = false;
                 match result {
                     Ok(id) => {
                         this.discard_provisional(cx);
-                        window.close_dialog(cx);
+                        w.close_dialog(cx);
                         navigate(Route::Game(id), cx);
                     }
                     Err(e) => this.error = Some(format!("{e:#}").into()),
                 }
                 cx.notify();
-            })
-            .ok();
+            });
         })
         .detach();
     }
-}
 
-impl SideloadDialog {
-    /// The hints above the form: auto-switched console notice, or quick import bar.
-    pub(super) fn render_hints(&self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+    pub(super) fn render_hints(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut out = Vec::new();
-        if self.emulated
-            && let Some(system) = &self.rom_auto_switched
+        if self.s.emulated
+            && let Some(system) = &self.s.rom_auto_switched
         {
             out.push(
-                Alert::info(
+                hero_card(
                     "sideload-rom-hint",
+                    IconName::Info,
+                    PillTone::Info,
+                    t("library.sideload.rom_hint.title"),
                     t_args(
                         "library.sideload.rom_hint.body",
                         &[("system", system.as_ref())],
                     ),
                 )
-                .title(t("library.sideload.rom_hint.title"))
                 .into_any_element(),
             );
         } else if self.editing.is_none() {
-            let hairline = irori_ui::surface::hairline_color(cx);
-            let active_fg = active_accent(cx);
-            let theme = cx.theme();
-            let muted = theme.muted_foreground;
+            let (c, active_fg) = (UiColors::of(cx), active_accent(cx));
+            let quick = |id: &'static str, lbl, icon, tip, open: fn(&mut Window, &mut App)| {
+                outline_btn(id, lbl, move |_, w, cx| {
+                    w.close_dialog(cx);
+                    open(w, cx);
+                })
+                .with_size(Size::XSmall)
+                .with_icon(icon)
+                .with_tip(tip)
+            };
             let shortcuts = h_flex()
                 .items_center()
                 .flex_wrap()
                 .gap_1p5()
                 .min_w_0()
                 .child(
-                    div()
-                        .text_xs()
+                    muted_xs(t("library.sideload.quick_import"), cx)
                         .font_medium()
-                        .text_color(muted)
-                        .pr_1()
-                        .child(t("library.sideload.quick_import")),
+                        .pr_1(),
                 )
-                .child(
-                    Button::new("sideload-folder")
-                        .xsmall()
-                        .outline()
-                        .rounded_full()
-                        .icon(IconName::FolderPlus)
-                        .label(t("library.sideload.scan_folder_chip"))
-                        .tooltip(t("library.folder.open_tooltip"))
-                        .on_click(|_, window, cx| {
-                            window.close_dialog(cx);
-                            crate::dialogs::folder::open_add_folder_dialog(window, cx);
-                        }),
-                )
+                .child(quick(
+                    "sideload-folder",
+                    t("library.sideload.scan_folder_chip"),
+                    IconName::FolderPlus,
+                    t("library.folder.open_tooltip"),
+                    crate::dialogs::folder::open_add_folder_dialog,
+                ))
                 .when(cfg!(target_os = "linux"), |el| {
-                    el.child(
-                        Button::new("sideload-lutris")
-                            .xsmall()
-                            .outline()
-                            .rounded_full()
-                            .icon(IconName::ScrollText)
-                            .label(t("library.sideload.lutris_chip"))
-                            .tooltip(t("library.sideload.lutris_script_tooltip"))
-                            .on_click(|_, window, cx| {
-                                window.close_dialog(cx);
-                                crate::dialogs::lutris::open_lutris_installer(None, window, cx);
-                            }),
-                    )
+                    el.child(quick(
+                        "sideload-lutris",
+                        t("library.sideload.lutris_chip"),
+                        IconName::ScrollText,
+                        t("library.sideload.lutris_script_tooltip"),
+                        |w, cx| crate::dialogs::lutris::open_lutris_installer(None, w, cx),
+                    ))
+                });
+            let accounts = Button::new("sideload-accounts")
+                .xsmall()
+                .outline()
+                .rounded_full()
+                .text_color(active_fg)
+                .label(t("library.sideload.accounts_link"))
+                .child(Icon::new(IconName::ArrowRight).xsmall())
+                .tooltip(t("library.sideload.store_hint.body"))
+                .on_click(|_, w, cx| {
+                    w.close_dialog(cx);
+                    navigate(Route::Stores, cx);
                 });
             out.push(
                 h_flex()
@@ -379,33 +340,15 @@ impl SideloadDialog {
                     .gap_2()
                     .pb_2p5()
                     .border_b_1()
-                    .border_color(hairline)
+                    .border_color(c.hairline)
                     .child(shortcuts)
                     .child(
                         h_flex()
                             .items_center()
                             .gap_1p5()
                             .flex_shrink_0()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(t("library.sideload.store_game_prompt")),
-                            )
-                            .child(
-                                Button::new("sideload-accounts")
-                                    .xsmall()
-                                    .outline()
-                                    .rounded_full()
-                                    .text_color(active_fg)
-                                    .label(t("library.sideload.accounts_link"))
-                                    .child(Icon::new(IconName::ArrowRight).xsmall())
-                                    .tooltip(t("library.sideload.store_hint.body"))
-                                    .on_click(|_, window, cx| {
-                                        window.close_dialog(cx);
-                                        navigate(Route::Stores, cx);
-                                    }),
-                            ),
+                            .child(muted_xs(t("library.sideload.store_game_prompt"), cx))
+                            .child(accounts),
                     )
                     .into_any_element(),
             );
@@ -413,68 +356,55 @@ impl SideloadDialog {
         out
     }
 
-    /// Count of optional fields currently filled inside "Launch & details".
     pub(super) fn launch_details_count(&self, cx: &App) -> usize {
-        let browser = self.platform == SideloadPlatform::Browser;
-        let native = matches!(
-            self.platform,
-            SideloadPlatform::Linux | SideloadPlatform::Mac
-        );
-        let non_empty = |inputs: &[&Entity<gpui_kit::component::input::InputState>]| {
+        let cnt = |inputs: &[&Entity<InputState>]| {
             inputs.iter().filter(|i| !text(i, cx).is_empty()).count()
         };
-        let mode_count = if browser {
-            non_empty(&[&self.user_agent]) + usize::from(self.fullscreen)
+        let mode = if self.platform == SideloadPlatform::Browser {
+            cnt(&[&self.user_agent]) + usize::from(self.fullscreen)
         } else {
-            non_empty(&[&self.arguments, &self.env_vars, &self.install_folder])
-                + usize::from(native && !text(&self.command, cx).is_empty())
+            cnt(&[&self.arguments, &self.env_vars, &self.install_folder])
+                + usize::from(self.is_native() && !text(&self.command, cx).is_empty())
         };
-        mode_count
-            + non_empty(&[&self.developer, &self.release_date, &self.genres])
+        mode + cnt(&[&self.developer, &self.release_date, &self.genres])
             + usize::from(!self.description.read(cx).value().trim().is_empty())
     }
 
-    /// Plain-language readiness hint for the footer bar.
     pub(super) fn readiness_hint(&self, cx: &App) -> (SharedString, bool) {
-        if self.emulated {
-            if text(&self.executable, cx).is_empty() {
-                return (t("library.sideload.hint.enter_rom"), false);
-            }
-            if self.selected_rom_system(cx).is_none() {
-                return (t("library.sideload.hint.choose_system"), false);
-            }
-            return (t("library.sideload.hint.ready"), true);
+        if self.s.emulated {
+            return if text(&self.executable, cx).is_empty() {
+                (t("library.sideload.hint.enter_rom"), false)
+            } else if self.selected_rom_system(cx).is_none() {
+                (t("library.sideload.hint.choose_system"), false)
+            } else {
+                (t("library.sideload.hint.ready"), true)
+            };
         }
         if text(&self.title, cx).is_empty() {
             return (t("library.sideload.hint.enter_title"), false);
         }
         if self.platform == SideloadPlatform::Browser {
-            if text(&self.url, cx).is_empty() {
-                return (t("library.sideload.hint.enter_url"), false);
-            }
-            return (t("library.sideload.hint.ready"), true);
+            return if text(&self.url, cx).is_empty() {
+                (t("library.sideload.hint.enter_url"), false)
+            } else {
+                (t("library.sideload.hint.ready"), true)
+            };
         }
-        let native = matches!(
-            self.platform,
-            SideloadPlatform::Linux | SideloadPlatform::Mac
-        );
-        let has_command = native
+        let has_cmd = self.is_native()
             && !text(&self.command, cx).is_empty()
             && !text(&self.install_folder, cx).is_empty();
-        let has_exec = !text(&self.executable, cx).is_empty();
-        if !has_exec && !has_command && self.launch_link.is_none() {
+        if text(&self.executable, cx).is_empty() && !has_cmd && self.launch_link.is_none() {
             return (t("library.sideload.hint.enter_executable"), false);
         }
         (t("library.sideload.hint.ready"), true)
     }
 
-    /// Collapsible Compatibility card holding Wine/Proton build and Prefix.
     pub(super) fn render_compatibility_card(
         &self,
         wine: Entity<WineChoice>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (build_name, customized, no_builds, has_custom_prefix) = {
+        let (build_name, customized, no_builds, custom_pfx) = {
             let w = wine.read(cx);
             (
                 w.build_summary(cx),
@@ -484,7 +414,7 @@ impl SideloadDialog {
             )
         };
         let expanded = self.compat_expanded || no_builds;
-        let summary = if has_custom_prefix {
+        let summary = if custom_pfx {
             t_args(
                 "library.sideload.compat_summary_custom",
                 &[("build", build_name.as_ref())],
@@ -495,12 +425,7 @@ impl SideloadDialog {
                 &[("build", build_name.as_ref())],
             )
         };
-
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let theme = cx.theme();
-        let body_bg = theme.background.opacity(0.35);
-        let info = theme.info;
-
+        let c = UiColors::of(cx);
         let pill = if no_builds {
             Pill::tonal(t("library.sideload.compat_no_runtime"), PillTone::Warning)
         } else if self.created_prefix.is_some() {
@@ -519,57 +444,44 @@ impl SideloadDialog {
                 .w_full()
                 .p_3()
                 .gap_3()
-                .bg(body_bg)
+                .bg(c.bg.opacity(0.35))
                 .border_t_1()
-                .border_color(hairline)
+                .border_color(c.hairline)
                 .child(wine)
                 .children(prefix_tools)
                 .into_any_element()
         });
-
-        render_collapsible_card(
-            CollapsibleCardSpec {
+        collapsible_card(
+            CardHeader {
                 card_id: Some("sideload-compatibility-card"),
                 toggle_id: "sideload-compatibility-toggle",
                 icon: IconName::Cpu,
-                icon_tone: info,
+                tone: c.info,
                 title: t("library.sideload.compatibility"),
                 pill: Some(pill.into_any_element()),
                 summary,
                 expanded,
                 collapsed_action: t("library.sideload.customize"),
             },
-            Box::new(|this, cx| {
-                this.compat_expanded = !this.compat_expanded;
+            |t, cx| {
+                t.compat_expanded = !t.compat_expanded;
                 cx.notify();
-            }),
+            },
             body,
             cx,
         )
     }
 
-    /// Collapsible "Launch & details" card holding launch arguments,
-    /// full-width environment variables, command/install folder, and metadata.
     pub(super) fn render_launch_details_card(
         &self,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let browser = self.platform == SideloadPlatform::Browser;
-        let native = matches!(
-            self.platform,
-            SideloadPlatform::Linux | SideloadPlatform::Mac
-        );
         let count = self.launch_details_count(cx);
-        let expanded = self.more;
-
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let theme = cx.theme();
-        let body_bg = theme.background.opacity(0.35);
-        let chart_5 = theme.chart_5;
-
+        let c = UiColors::of(cx);
+        let chart_5 = cx.theme().chart_5;
         let count_pill = (count > 0).then(|| {
-            let label = if count == 1 {
+            let lbl = if count == 1 {
                 t("library.sideload.launch_details_count_one")
             } else {
                 t_args(
@@ -577,140 +489,111 @@ impl SideloadDialog {
                     &[("count", &count.to_string())],
                 )
             };
-            Pill::tonal(label, PillTone::Primary).into_any_element()
+            Pill::tonal(lbl, PillTone::Primary).into_any_element()
         });
-
         let summary = if count > 0 {
             t("library.sideload.launch_details_configured")
         } else {
             t("library.sideload.launch_details_summary")
         };
-
-        let body = expanded.then(|| {
+        let body = self.more.then(|| {
+            let mut form = v_form();
+            if self.platform == SideloadPlatform::Browser {
+                let fs = Switch::new("sideload-fullscreen")
+                    .label(t("library.sideload.fullscreen"))
+                    .checked(self.fullscreen)
+                    .on_change(cx.listener(|t, v: &bool, _, cx| {
+                        t.fullscreen = *v;
+                        cx.notify();
+                    }));
+                form = form
+                    .child(form_field(
+                        t("library.sideload.field.user_agent"),
+                        Some(t("library.sideload.user_agent_hint")),
+                        Input::new(&self.user_agent),
+                    ))
+                    .child(field().label_indent(false).child(fs));
+            } else {
+                let env_ctrl = div()
+                    .id("sideload-env-vars")
+                    .debug_selector(|| "sideload-env-vars".into())
+                    .w_full()
+                    .child(Input::new(&self.env_vars));
+                form = form
+                    .child(form_field(
+                        t("library.sideload.field.arguments"),
+                        None,
+                        Input::new(&self.arguments),
+                    ))
+                    .child(form_field(
+                        t("library.sideload.field.env_vars"),
+                        Some(t("library.sideload.env_vars_hint")),
+                        env_ctrl,
+                    ));
+                if self.is_native() {
+                    form = form.child(form_field(
+                        t("library.sideload.field.command"),
+                        Some(t("library.sideload.command_hint")),
+                        Input::new(&self.command),
+                    ));
+                }
+                form = form.child(form_field(
+                    t("library.sideload.field.install_folder"),
+                    Some(t("library.sideload.install_folder_hint")),
+                    self.path_row("browse-folder", |t| &t.install_folder, true, window, cx),
+                ));
+            }
+            let half = |lbl, inp: &Entity<InputState>| {
+                field_block(lbl, None, Input::new(inp).into_any_element(), cx)
+                    .flex_1()
+                    .min_w_0()
+            };
+            let dev_pair = h_flex()
+                .w_full()
+                .gap_3()
+                .child(half(t("library.sideload.field.developer"), &self.developer))
+                .child(half(
+                    t("library.sideload.field.release_date"),
+                    &self.release_date,
+                ));
+            form = form
+                .child(field().label_indent(false).child(dev_pair))
+                .child(form_field(
+                    t("library.sideload.field.genres"),
+                    Some(t("library.sideload.genres_hint")),
+                    Input::new(&self.genres),
+                ))
+                .child(form_field(
+                    t("library.sideload.field.description"),
+                    Some(t("library.sideload.description_hint")),
+                    Textarea::new(&self.description),
+                ));
             div()
                 .debug_selector(|| "sideload-panel-details".into())
                 .w_full()
                 .p_3()
-                .bg(body_bg)
+                .bg(c.bg.opacity(0.35))
                 .border_t_1()
-                .border_color(hairline)
-                .child(
-                    v_form()
-                        .when(!browser, |form| {
-                            form.child(
-                                field()
-                                    .label(t("library.sideload.field.arguments"))
-                                    .child(Input::new(&self.arguments)),
-                            )
-                            .child(
-                                field()
-                                    .label(t("library.sideload.field.env_vars"))
-                                    .description(t("library.sideload.env_vars_hint"))
-                                    .child(
-                                        div()
-                                            .id("sideload-env-vars")
-                                            .debug_selector(|| "sideload-env-vars".into())
-                                            .w_full()
-                                            .child(Input::new(&self.env_vars)),
-                                    ),
-                            )
-                            .when(native, |form| {
-                                form.child(
-                                    field()
-                                        .label(t("library.sideload.field.command"))
-                                        .description(t("library.sideload.command_hint"))
-                                        .child(Input::new(&self.command)),
-                                )
-                            })
-                            .child(
-                                field()
-                                    .label(t("library.sideload.field.install_folder"))
-                                    .description(t("library.sideload.install_folder_hint"))
-                                    .child(self.path_row(
-                                        "browse-folder",
-                                        |this| &this.install_folder,
-                                        true,
-                                        window,
-                                        cx,
-                                    )),
-                            )
-                        })
-                        .when(browser, |form| {
-                            form.child(
-                                field()
-                                    .label(t("library.sideload.field.user_agent"))
-                                    .description(t("library.sideload.user_agent_hint"))
-                                    .child(Input::new(&self.user_agent)),
-                            )
-                            .child(
-                                field().label_indent(false).child(
-                                    Switch::new("sideload-fullscreen")
-                                        .label(t("library.sideload.fullscreen"))
-                                        .checked(self.fullscreen)
-                                        .on_change(cx.listener(|this, v: &bool, _, cx| {
-                                            this.fullscreen = *v;
-                                            cx.notify();
-                                        })),
-                                ),
-                            )
-                        })
-                        .child(
-                            field().label_indent(false).child(
-                                h_flex()
-                                    .w_full()
-                                    .gap_3()
-                                    .child(
-                                        div().flex_1().min_w_0().child(
-                                            v_form().child(
-                                                field()
-                                                    .label(t("library.sideload.field.developer"))
-                                                    .child(Input::new(&self.developer)),
-                                            ),
-                                        ),
-                                    )
-                                    .child(
-                                        div().flex_1().min_w_0().child(
-                                            v_form().child(
-                                                field()
-                                                    .label(t("library.sideload.field.release_date"))
-                                                    .child(Input::new(&self.release_date)),
-                                            ),
-                                        ),
-                                    ),
-                            ),
-                        )
-                        .child(
-                            field()
-                                .label(t("library.sideload.field.genres"))
-                                .description(t("library.sideload.genres_hint"))
-                                .child(Input::new(&self.genres)),
-                        )
-                        .child(
-                            field()
-                                .label(t("library.sideload.field.description"))
-                                .description(t("library.sideload.description_hint"))
-                                .child(Textarea::new(&self.description)),
-                        ),
-                )
+                .border_color(c.hairline)
+                .child(form)
                 .into_any_element()
         });
-
-        let launch_card = render_collapsible_card(
-            CollapsibleCardSpec {
+        let launch_card = collapsible_card(
+            CardHeader {
                 card_id: None,
                 toggle_id: "sideload-more",
                 icon: IconName::SlidersHorizontal,
-                icon_tone: chart_5,
+                tone: chart_5,
                 title: t("library.sideload.launch_details"),
                 pill: count_pill,
                 summary,
-                expanded,
+                expanded: self.more,
                 collapsed_action: t("library.sideload.configure"),
             },
-            Box::new(|this, cx| {
-                this.more = !this.more;
+            |t, cx| {
+                t.more = !t.more;
                 cx.notify();
-            }),
+            },
             body,
             cx,
         );

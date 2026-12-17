@@ -160,6 +160,22 @@ impl Value {
 
     /// Pick the value in `filter`, or take it out when it is picked.
     pub fn toggle(&self, filter: &mut ViewFilter) {
+        fn toggle_set<T: Ord>(set: &mut std::collections::BTreeSet<T>, val: T) {
+            if !set.remove(&val) {
+                set.insert(val);
+            }
+        }
+        fn toggle_keyed(
+            set: &mut std::collections::BTreeSet<String>,
+            matches: impl Fn(&str) -> bool,
+            insert: &str,
+        ) {
+            let before = set.len();
+            set.retain(|x| !matches(x));
+            if set.len() == before {
+                set.insert(insert.to_owned());
+            }
+        }
         match self {
             Value::Install(mode) => {
                 filter.install = if filter.install == *mode {
@@ -169,67 +185,33 @@ impl Value {
                 };
             }
             Value::Platform(p) => {
-                filter.platform = if filter.platform == Some(*p) {
-                    None
-                } else {
-                    Some(*p)
-                };
+                filter.platform = (filter.platform != Some(*p)).then_some(*p);
             }
             Value::Store(r) => filter.toggle_store(*r),
-            Value::System(s) => {
-                if !filter.systems.remove(s) {
-                    filter.systems.insert(s.clone());
-                }
-            }
+            Value::System(s) => toggle_set(&mut filter.systems, s.clone()),
             Value::ExoCollection(c) => {
-                let before = filter.exo_collections.len();
-                filter
-                    .exo_collections
-                    .retain(|x| !x.eq_ignore_ascii_case(c));
-                if filter.exo_collections.len() == before {
-                    filter.exo_collections.insert(c.clone());
-                }
+                toggle_keyed(
+                    &mut filter.exo_collections,
+                    |x| x.eq_ignore_ascii_case(c),
+                    c,
+                );
             }
-            Value::Status(s) => {
-                if !filter.statuses.remove(s) {
-                    filter.statuses.insert(*s);
-                }
-            }
-            Value::GameMode(m) => {
-                if !filter.modes.remove(m) {
-                    filter.modes.insert(*m);
-                }
-            }
+            Value::Status(s) => toggle_set(&mut filter.statuses, *s),
+            Value::GameMode(m) => toggle_set(&mut filter.modes, *m),
             Value::Controller(c) => {
-                filter.controller = if filter.controller == Some(*c) {
-                    None
-                } else {
-                    Some(*c)
-                };
+                filter.controller = (filter.controller != Some(*c)).then_some(*c);
             }
             Value::Genre { key, name } => {
-                let before = filter.genres.len();
-                filter.genres.retain(|g| genre_key(g) != *key);
-                if filter.genres.len() == before {
-                    filter.genres.insert(name.clone());
-                }
+                toggle_keyed(&mut filter.genres, |g| genre_key(g) == *key, name);
             }
             Value::Tag { key, name } => {
-                let before = filter.tags.len();
-                filter.tags.retain(|t| tag_key(t) != *key);
-                if filter.tags.len() == before {
-                    filter.tags.insert(name.clone());
-                }
+                toggle_keyed(&mut filter.tags, |t| tag_key(t) == *key, name);
             }
             Value::Quick(QuickToggle::Favourites) => {
-                filter.favourites_only = !filter.favourites_only;
+                filter.favourites_only = !filter.favourites_only
             }
-            Value::Quick(QuickToggle::Updates) => {
-                filter.updates_only = !filter.updates_only;
-            }
-            Value::Quick(QuickToggle::Offline) => {
-                filter.offline_only = !filter.offline_only;
-            }
+            Value::Quick(QuickToggle::Updates) => filter.updates_only = !filter.updates_only,
+            Value::Quick(QuickToggle::Offline) => filter.offline_only = !filter.offline_only,
             Value::Quick(QuickToggle::HideUnavailable) => {
                 filter.hide_unavailable = !filter.hide_unavailable;
             }
@@ -237,12 +219,11 @@ impl Value {
                 filter.hide_third_party = !filter.hide_third_party;
             }
             Value::Hidden(mode) => filter.hidden = *mode,
-            Value::Sort(s) => {
-                if filter.sort != *s {
-                    filter.sort = *s;
-                    filter.descending = false;
-                }
+            Value::Sort(s) if filter.sort != *s => {
+                filter.sort = *s;
+                filter.descending = false;
             }
+            Value::Sort(_) => {}
             Value::Group(g) => {
                 filter.group = if filter.group == *g {
                     Grouping::None
@@ -456,18 +437,6 @@ pub fn panel_candidates(
         }
     }
 
-    // Install state.
-    out.push(Candidate::new(
-        Value::Install(InstallFilter::Installed),
-        t("library.filters.install.installed").to_string(),
-        0,
-    ));
-    out.push(Candidate::new(
-        Value::Install(InstallFilter::NotInstalled),
-        t("library.filters.install.not_installed").to_string(),
-        0,
-    ));
-
     // Platforms.
     for platform in [
         InstallPlatform::Windows,
@@ -480,52 +449,69 @@ pub fn panel_candidates(
             0,
         ));
     }
-    if has_browser {
-        out.push(Candidate::new(
+
+    // Static i18n-labelled options: install state, browser platform, quick toggles, hidden modes.
+    let static_opts = [
+        (
+            true,
+            Value::Install(InstallFilter::Installed),
+            "library.filters.install.installed",
+        ),
+        (
+            true,
+            Value::Install(InstallFilter::NotInstalled),
+            "library.filters.install.not_installed",
+        ),
+        (
+            has_browser,
             Value::Platform(InstallPlatform::Browser),
-            t("library.platform.browser").to_string(),
-            0,
-        ));
-    }
-
-    // More filters.
-    out.push(Candidate::new(
-        Value::Quick(QuickToggle::Favourites),
-        t("library.filters.favourites").to_string(),
-        0,
-    ));
-    if has_updates {
-        out.push(Candidate::new(
+            "library.platform.browser",
+        ),
+        (
+            true,
+            Value::Quick(QuickToggle::Favourites),
+            "library.filters.favourites",
+        ),
+        (
+            has_updates,
             Value::Quick(QuickToggle::Updates),
-            t("library.filters.updates").to_string(),
-            0,
-        ));
-    }
-    out.push(Candidate::new(
-        Value::Quick(QuickToggle::Offline),
-        t("library.filters.offline").to_string(),
-        0,
-    ));
-    if has_missing {
-        out.push(Candidate::new(
+            "library.filters.updates",
+        ),
+        (
+            true,
+            Value::Quick(QuickToggle::Offline),
+            "library.filters.offline",
+        ),
+        (
+            has_missing,
             Value::Quick(QuickToggle::HideUnavailable),
-            t("library.filters.hide_missing").to_string(),
-            0,
-        ));
-    }
-    out.push(Candidate::new(
-        Value::Quick(QuickToggle::HideThirdParty),
-        t("library.filters.hide_third_party").to_string(),
-        0,
-    ));
-
-    // Hidden games.
-    for (mode, key) in [
-        (HiddenMode::Hide, "library.filters.hidden.hide"),
-        (HiddenMode::Show, "library.filters.hidden.show"),
-        (HiddenMode::Only, "library.filters.hidden.only"),
-    ] {
-        out.push(Candidate::new(Value::Hidden(mode), t(key).to_string(), 0));
+            "library.filters.hide_missing",
+        ),
+        (
+            true,
+            Value::Quick(QuickToggle::HideThirdParty),
+            "library.filters.hide_third_party",
+        ),
+        (
+            true,
+            Value::Hidden(HiddenMode::Hide),
+            "library.filters.hidden.hide",
+        ),
+        (
+            true,
+            Value::Hidden(HiddenMode::Show),
+            "library.filters.hidden.show",
+        ),
+        (
+            true,
+            Value::Hidden(HiddenMode::Only),
+            "library.filters.hidden.only",
+        ),
+    ];
+    for (include, value, key) in static_opts {
+        if include {
+            out.push(Candidate::new(value, t(key).to_string(), 0));
+        }
     }
 
     // Sort & Group options.

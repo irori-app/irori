@@ -1,48 +1,40 @@
-//! What the backlog tab shows for one year: the games beaten and abandoned
-//! in it (on the day their status was set, by its history of changes, so a
-//! game beaten in March still counts after it is played again), the yearly
-//! goal and the pace towards it, and the whole library grouped by play
-//! status. Beside them ([`extras`]): the queue of Plan to play games with
-//! when each would be done at the user's pace, the shelf of games in play or
-//! on hold without a session for 30 days, the pile (added, started, beaten
-//! each month) and the year's beaten games against How Long To Beat.
+//! Yearly backlog data: beaten/abandoned marks, goal/pace, library statuses,
+//! and extra cards (Up next queue, shelf, pile, and How Long To Beat).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use chrono::{Datelike as _, NaiveDate};
 use irori_core::GameId;
 use irori_services::{EffectiveStatus, PlayStatus, UserData};
 
-use super::model::{History, game_id, rfc3339_day};
+use super::model::{
+    History, days_in_year, estimate_date, game_id, record_seconds, rfc3339_day, status_days,
+    status_keys,
+};
 
-/// A game whose status was set on `day`.
+const PACE_WEEKS: u64 = 12;
+pub const SHELF_DAYS: u32 = 30;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mark {
     pub id: GameId,
     pub day: NaiveDate,
 }
 
-/// How the year's beaten games compare with its goal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
     Ahead,
     OnPace,
     SlightlyBehind,
     Behind,
-    /// The goal is met (any year).
     Reached,
-    /// A past year that ended short of its goal.
     Missed,
 }
 
-/// Progress towards the goal of the current year.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pace {
-    /// Games that would be beaten by today at an even pace.
     pub expected: f32,
-    /// Games beaten by the year's end at the pace so far.
     pub projected: u32,
-    /// Days per game left to make the goal, when it is not met yet.
     pub every_days: Option<u32>,
     pub remaining: u32,
 }
@@ -50,19 +42,14 @@ pub struct Pace {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Backlog {
     pub year: i32,
-    /// Oldest first.
     pub beaten: Vec<Mark>,
     pub abandoned: Vec<Mark>,
     pub goal: Option<u32>,
     pub verdict: Option<Verdict>,
-    /// Only for the current year with a goal.
     pub pace: Option<Pace>,
-    /// Library games per status, in [`EffectiveStatus::ALL`] order.
     pub library: Vec<(EffectiveStatus, usize)>,
-    /// Play time of the games beaten this year, in minutes.
     pub beaten_minutes: u64,
     pub abandoned_minutes: u64,
-    /// Median days from first play to beaten, for this year's games.
     pub median_days_to_beat: Option<u32>,
 }
 
@@ -79,8 +66,6 @@ impl Backlog {
     }
 }
 
-/// Compute the backlog of `year`. `library` lists the keys of the games in
-/// the library (statuses of removed games are not counted).
 pub fn compute<'a>(
     history: &History,
     user: &UserData,
@@ -88,36 +73,25 @@ pub fn compute<'a>(
     year: i32,
     today: NaiveDate,
 ) -> Backlog {
-    let mut by_status: BTreeMap<EffectiveStatus, usize> = BTreeMap::new();
-    let mut in_library = std::collections::HashSet::new();
+    let (mut by_status, mut in_library): (BTreeMap<EffectiveStatus, usize>, HashSet<String>) =
+        Default::default();
     for key in library {
         *by_status.entry(user.effective_status(key)).or_default() += 1;
         in_library.insert(key.to_string());
     }
-    let keys: std::collections::BTreeSet<&String> = user
-        .play_status
-        .keys()
-        .chain(user.status_history.keys())
+    let keys: Vec<&String> = status_keys(user)
+        .into_iter()
         .filter(|k| in_library.contains(k.as_str()))
         .collect();
-    // A game counts once a year, on the last day of the year it got the
-    // status.
-    let marks = |wanted: PlayStatus| -> Vec<Mark> {
+    let marks = |wanted: PlayStatus| {
         let mut list: Vec<Mark> = keys
             .iter()
-            .filter_map(|key| {
-                let changes = user.status_history.get(*key).map_or(&[][..], Vec::as_slice);
-                let day = irori_services::play_status::times_set(
-                    changes,
-                    user.play_status.get(*key),
-                    wanted,
-                )
-                .into_iter()
-                .filter_map(rfc3339_day)
-                .filter(|d| d.year() == year)
-                .max()?;
+            .filter_map(|k| {
+                let day = status_days(user, k, wanted)
+                    .filter(|d| d.year() == year)
+                    .max()?;
                 Some(Mark {
-                    id: game_id(key)?,
+                    id: game_id(k)?,
                     day,
                 })
             })
@@ -127,8 +101,7 @@ pub fn compute<'a>(
         });
         list
     };
-    let beaten = marks(PlayStatus::Beaten);
-    let abandoned = marks(PlayStatus::Abandoned);
+    let (beaten, abandoned) = (marks(PlayStatus::Beaten), marks(PlayStatus::Abandoned));
     let minutes = |list: &[Mark]| -> u64 {
         list.iter()
             .filter_map(|m| user.playtime.get(&m.id.key()))
@@ -138,8 +111,11 @@ pub fn compute<'a>(
     let mut to_beat: Vec<u32> = beaten
         .iter()
         .filter_map(|m| {
-            let first = history.first_played(&m.id, &user.playtime)?;
-            Some((m.day - first).num_days().max(0) as u32)
+            Some(
+                (m.day - history.first_played(&m.id, &user.playtime)?)
+                    .num_days()
+                    .max(0) as u32,
+            )
         })
         .collect();
     to_beat.sort_unstable();
@@ -148,13 +124,8 @@ pub fn compute<'a>(
         n if n % 2 == 1 => Some(to_beat[n / 2]),
         n => Some((to_beat[n / 2 - 1] + to_beat[n / 2]) / 2),
     };
-
     let goal = user.backlog_goals.get(&year).copied().filter(|g| *g > 0);
-    let (verdict, pace) = match goal {
-        Some(goal) => judge(beaten.len() as u32, goal, year, today),
-        None => (None, None),
-    };
-
+    let (verdict, pace) = goal.map_or((None, None), |g| judge(beaten.len() as u32, g, year, today));
     Backlog {
         year,
         beaten_minutes: minutes(&beaten),
@@ -172,37 +143,22 @@ pub fn compute<'a>(
     }
 }
 
-/// Weeks of play the pace of the queue is measured over.
-const PACE_WEEKS: u64 = 12;
-/// Queue completion estimates farther out than this are dropped rather than shown as far-future dates.
-const MAX_ESTIMATE_DAYS: u64 = 365 * 10;
-/// A game in play or on hold without a session for this many days is on
-/// the shelf.
-pub const SHELF_DAYS: u32 = 30;
-
-/// A game waiting in the queue (Plan to play), with how long it should take
-/// and when it would be done at the user's pace, one after another.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Queued {
     pub id: GameId,
-    /// Hours to beat it: How Long To Beat's main story, else the middle of
-    /// the user's own beaten games (`guessed`).
     pub hours: Option<f32>,
     pub guessed: bool,
     pub done: Option<NaiveDate>,
 }
 
-/// A game in play or on hold that hasn't been played for a while.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shelved {
     pub id: GameId,
     pub status: PlayStatus,
     pub last: Option<NaiveDate>,
-    /// Days since it was last played; `None` when it never was.
     pub idle_days: Option<u32>,
 }
 
-/// The pile in one month: games added, first played and beaten.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PileMonth {
     pub month: NaiveDate,
@@ -211,7 +167,6 @@ pub struct PileMonth {
     pub beaten: usize,
 }
 
-/// A game beaten in the year beside How Long To Beat's main story.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AgainstHltb {
     pub id: GameId,
@@ -219,29 +174,21 @@ pub struct AgainstHltb {
     pub hltb: u32,
 }
 
-/// The backlog's other cards for one year.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Extras {
-    /// Hours a week over the last twelve weeks.
     pub weekly_hours: f32,
-    /// Oldest wish first.
     pub queue: Vec<Queued>,
-    /// Longest idle first.
     pub shelf: Vec<Shelved>,
-    /// Each month of the year up to today.
     pub pile: Vec<PileMonth>,
     pub against_hltb: Vec<AgainstHltb>,
 }
 
-/// The queue, shelf, pile and hours against How Long To Beat of `year`.
-/// `beaten` comes from [`compute`] for the same `year`; `hltb` holds
-/// main-story hours by game key.
 pub fn extras<'a>(
     history: &History,
     user: &UserData,
     library: impl IntoIterator<Item = &'a str>,
     beaten: &[Mark],
-    hltb: &std::collections::HashMap<String, u32>,
+    hltb: &HashMap<String, u32>,
     year: i32,
     today: NaiveDate,
 ) -> Extras {
@@ -256,27 +203,25 @@ pub fn extras<'a>(
         .map(|p| p.seconds)
         .sum();
     let weekly_hours = recent as f32 / 3600. / PACE_WEEKS as f32;
-    let hours_of = |key: &str| {
-        user.playtime.get(key).map_or(0., |r| {
-            (r.total_minutes * 60 + r.extra_seconds) as f32 / 3600.
-        })
+    let hours_of = |k: &str| {
+        user.playtime
+            .get(k)
+            .map_or(0., |r| record_seconds(r) as f32 / 3600.)
     };
-    let beaten_now = |key: &str| user.play_status(key) == Some(PlayStatus::Beaten);
     let mut own: Vec<f32> = keys
         .iter()
-        .filter(|k| beaten_now(k))
+        .filter(|k| user.play_status(k) == Some(PlayStatus::Beaten))
         .map(|k| hours_of(k))
         .filter(|h| *h > 0.)
         .collect();
     irori_core::util::sort_by(&mut own, f32::total_cmp);
     let middle = own.get(own.len() / 2).copied();
 
-    // The queue, oldest wish first, done one after another.
     let mut wishes: Vec<(&str, &str)> = keys
         .iter()
-        .filter_map(|k| {
-            let r = user.play_status.get(*k)?;
-            (r.status == PlayStatus::PlanToPlay).then_some((*k, r.since.as_str()))
+        .filter_map(|&k| {
+            let r = user.play_status.get(k)?;
+            (r.status == PlayStatus::PlanToPlay).then_some((k, r.since.as_str()))
         })
         .collect();
     irori_core::util::sort_by(&mut wishes, |a, b| a.1.cmp(b.1).then(a.0.cmp(b.0)));
@@ -285,16 +230,15 @@ pub fn extras<'a>(
         .into_iter()
         .filter_map(|(key, _)| {
             let (hours, guessed) = match hltb.get(key) {
-                Some(h) if *h > 0 => (Some(*h as f32), false),
+                Some(&h) if h > 0 => (Some(h as f32), false),
                 _ => (middle, true),
             };
             let done = hours.filter(|_| weekly_hours > 0.).and_then(|h| {
                 ahead += h;
-                let days = (f64::from(ahead) / f64::from(weekly_hours) * 7.).ceil();
-                if !days.is_finite() || days > MAX_ESTIMATE_DAYS as f64 {
-                    return None;
-                }
-                today.checked_add_days(chrono::Days::new((days as u64).max(1)))
+                estimate_date(
+                    today,
+                    (f64::from(ahead) / f64::from(weekly_hours) * 7.).ceil(),
+                )
             });
             Some(Queued {
                 id: game_id(key)?,
@@ -308,18 +252,11 @@ pub fn extras<'a>(
     let mut shelf: Vec<Shelved> = keys
         .iter()
         .filter_map(|key| {
-            let status = user.play_status(key)?;
-            if !matches!(status, PlayStatus::Playing | PlayStatus::OnHold) {
-                return None;
-            }
+            let status = user
+                .play_status(key)
+                .filter(|s| matches!(s, PlayStatus::Playing | PlayStatus::OnHold))?;
             let id = game_id(key)?;
-            let session = history.last_session.get(&id).copied();
-            let recorded = user
-                .playtime
-                .get(*key)
-                .and_then(|r| r.last_played.as_deref())
-                .and_then(rfc3339_day);
-            let last = session.max(recorded);
+            let last = history.last_played(&id, &user.playtime);
             let idle_days = last.map(|d| (today - d).num_days().max(0) as u32);
             idle_days
                 .is_none_or(|d| d >= SHELF_DAYS)
@@ -354,52 +291,46 @@ pub fn extras<'a>(
             })
         })
         .collect();
-    let slot = |pile: &[PileMonth], day: NaiveDate| -> Option<usize> {
-        (day.year() == year)
-            .then(|| day.month() as usize - 1)
-            .filter(|ix| *ix < pile.len())
+    let slot = |pile: &[PileMonth], d: NaiveDate| {
+        (d.year() == year)
+            .then(|| d.month() as usize - 1)
+            .filter(|i| *i < pile.len())
     };
     for key in &keys {
-        if let Some(day) = user.first_seen.get(*key).and_then(|t| rfc3339_day(t))
-            && let Some(ix) = slot(&pile, day)
+        if let Some(ix) = user
+            .first_seen
+            .get(*key)
+            .and_then(|t| rfc3339_day(t))
+            .and_then(|d| slot(&pile, d))
         {
             pile[ix].added += 1;
         }
-        if let Some(id) = game_id(key)
-            && let Some(day) = history.first_played(&id, &user.playtime)
-            && let Some(ix) = slot(&pile, day)
+        if let Some(ix) = game_id(key)
+            .and_then(|id| history.first_played(&id, &user.playtime))
+            .and_then(|d| slot(&pile, d))
         {
             pile[ix].started += 1;
         }
-        let changes = user.status_history.get(*key).map_or(&[][..], Vec::as_slice);
-        let months: std::collections::BTreeSet<usize> = irori_services::play_status::times_set(
-            changes,
-            user.play_status.get(*key),
-            PlayStatus::Beaten,
-        )
-        .into_iter()
-        .filter_map(rfc3339_day)
-        .filter_map(|d| slot(&pile, d))
-        .collect();
-        for ix in months {
+        let beaten_slots: BTreeSet<_> = status_days(user, key, PlayStatus::Beaten)
+            .filter_map(|d| slot(&pile, d))
+            .collect();
+        for ix in beaten_slots {
             pile[ix].beaten += 1;
         }
     }
-
     let against_hltb = beaten
         .iter()
-        .filter_map(|mark| {
-            let key = mark.id.key();
+        .filter_map(|m| {
+            let key = m.id.key();
             let hltb = *hltb.get(&key).filter(|h| **h > 0)?;
             let hours = hours_of(&key);
             (hours > 0.).then_some(AgainstHltb {
-                id: mark.id.clone(),
+                id: m.id.clone(),
                 hours,
                 hltb,
             })
         })
         .collect();
-
     Extras {
         weekly_hours,
         queue,
@@ -409,7 +340,6 @@ pub fn extras<'a>(
     }
 }
 
-/// How `beaten` games compare with `goal` in `year`, seen on `today`.
 fn judge(beaten: u32, goal: u32, year: i32, today: NaiveDate) -> (Option<Verdict>, Option<Pace>) {
     if beaten >= goal {
         return (Some(Verdict::Reached), None);
@@ -420,17 +350,12 @@ fn judge(beaten: u32, goal: u32, year: i32, today: NaiveDate) -> (Option<Verdict
     if year > today.year() {
         return (None, None);
     }
-    let days_in_year = if NaiveDate::from_ymd_opt(year, 2, 29).is_some() {
-        366
-    } else {
-        365
-    };
+    let days_in_year = days_in_year(year);
     let elapsed = today.ordinal() as f32;
     let expected = goal as f32 * elapsed / days_in_year as f32;
     let projected = (beaten as f32 * days_in_year as f32 / elapsed).floor() as u32;
     let remaining = goal - beaten;
-    let days_left = days_in_year - today.ordinal() + 1;
-    let every_days = Some((days_left / remaining).max(1));
+    let every_days = Some(((days_in_year - today.ordinal() + 1) / remaining).max(1));
     let behind = expected - beaten as f32;
     let verdict = if behind <= -0.5 {
         Verdict::Ahead

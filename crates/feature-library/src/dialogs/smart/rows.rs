@@ -5,30 +5,101 @@
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::select::Select;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
+    AnyElement, App, ClickEvent, Context, Div, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    Window, div, rems,
 };
 use irori_services::Rule;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::theme::UiColors;
 
 use super::kinds::Kind;
-use super::picker::{PickerOption, options_for_rule, render_multi_picker_popover};
+use super::picker::{PickerOption, options_for_rule};
+use super::render::pill_track;
 use super::{List, Row, SmartEditor};
-use crate::dialogs::collection_look::capsule_input;
+use crate::dialogs::collection_look::{capsule_input, removable_pill};
+use crate::dialogs::{CapsuleBtnExt as _, icon_btn, muted_xs, track_pill};
 
 /// Show all options as inline toggle chips when there are at most this many;
 /// larger sets show the top [`INLINE_OVERFLOW_CAP`] plus picked chips and a
 /// searchable `+ More` popover.
 const MAX_INLINE_OPTIONS: usize = 6;
 const INLINE_OVERFLOW_CAP: usize = 4;
+
+#[derive(Clone, Copy)]
+pub(super) struct RowCtx {
+    pub(super) list: List,
+    pub(super) row_id: usize,
+    pub(super) is_leave_out: bool,
+    accent: Hsla,
+    active_fg: Hsla,
+}
+
+fn row_card(cx: &App) -> Div {
+    let c = UiColors::of(cx);
+    h_flex()
+        .w_full()
+        .gap_2()
+        .px_2p5()
+        .py_1p5()
+        .rounded(rems(0.65))
+        .bg(c.bg.opacity(0.6))
+        .border_1()
+        .border_color(c.hairline)
+}
+
+fn toggle_chip(
+    id: SharedString,
+    label: SharedString,
+    count: Option<usize>,
+    selected: bool,
+    rctx: RowCtx,
+    cx: &App,
+) -> Stateful<Div> {
+    let c = UiColors::of(cx);
+    let mono = cx.theme().mono_font_family.clone();
+    let (idle_bg, hover_bg) = (c.secondary.opacity(0.42), c.secondary.opacity(0.8));
+    h_flex()
+        .id(id)
+        .items_center()
+        .gap_1()
+        .px_2()
+        .py_0p5()
+        .rounded_full()
+        .border_1()
+        .cursor_pointer()
+        .keyboard_focusable(cx)
+        .text_xs()
+        .when(selected, |el| {
+            el.bg(rctx.accent.opacity(0.16))
+                .border_color(rctx.accent.opacity(0.55))
+                .text_color(rctx.active_fg)
+                .font_semibold()
+        })
+        .when(!selected, |el| {
+            el.bg(idle_bg)
+                .border_color(c.hairline)
+                .text_color(c.muted)
+                .hover(move |s| s.bg(hover_bg).text_color(c.fg))
+        })
+        .child(div().max_w(rems(9.)).truncate().child(label))
+        .when_some(count, |el, n| {
+            el.child(
+                div()
+                    .font_family(mono)
+                    .text_xs()
+                    .opacity(0.65)
+                    .child(n.to_string()),
+            )
+        })
+}
 
 impl SmartEditor {
     pub(super) fn render_rows(
@@ -61,50 +132,31 @@ impl SmartEditor {
         let prefix = if is_leave_out { "leave-out" } else { "rule" };
         let row_id = row.id;
         let id = |part: &str| SharedString::from(format!("smart-{prefix}-{row_id}-{part}"));
-        let theme = cx.theme();
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let row_bg = theme.background.opacity(0.6);
 
         let move_tip = if is_leave_out {
             t("library.smart.move_to_rules")
         } else {
             t("library.smart.move_to_leave_out")
         };
-        let move_btn = Button::new(id("move"))
-            .xsmall()
-            .ghost()
-            .rounded_full()
-            .icon(IconName::ArrowDownUp)
-            .tooltip(move_tip)
-            .on_click(cx.listener(move |this, _, _, cx| this.move_row(list, ix, cx)));
-
-        let remove_btn = Button::new(id("remove"))
-            .xsmall()
-            .ghost()
-            .rounded_full()
-            .icon(IconName::X)
-            .tooltip(t("library.smart.remove_rule"))
-            .on_click(cx.listener(move |this, _, _, cx| this.remove(list, ix, cx)));
+        let move_btn = icon_btn(
+            id("move"),
+            IconName::ArrowDownUp,
+            move_tip,
+            cx.listener(move |this, _, _, cx| this.move_row(list, ix, cx)),
+        )
+        .with_size(Size::XSmall);
+        let remove_btn = icon_btn(
+            id("remove"),
+            IconName::X,
+            t("library.smart.remove_rule"),
+            cx.listener(move |this, _, _, cx| this.remove(list, ix, cx)),
+        )
+        .with_size(Size::XSmall);
 
         let Some(rule) = &row.rule else {
-            return h_flex()
-                .w_full()
+            return row_card(cx)
                 .items_center()
-                .gap_2()
-                .px_2p5()
-                .py_1p5()
-                .rounded(rems(0.65))
-                .bg(row_bg)
-                .border_1()
-                .border_color(hairline)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(t("library.smart.unknown_rule")),
-                )
+                .child(muted_xs(t("library.smart.unknown_rule"), cx).flex_1())
                 .child(remove_btn)
                 .into_any_element();
         };
@@ -116,23 +168,14 @@ impl SmartEditor {
                 .search_placeholder(t("library.smart.find_rule"))
                 .menu_width(rems(16.5)),
         );
-
-        let value: AnyElement = if kind.typed() {
+        let value = if kind.typed() {
             self.render_typed_value(kind, row, has_exo, window, cx)
         } else {
             self.render_choice_value(list, row_id, rule, is_leave_out, cx)
         };
 
-        h_flex()
-            .w_full()
+        row_card(cx)
             .items_start()
-            .gap_2()
-            .px_2p5()
-            .py_1p5()
-            .rounded(rems(0.65))
-            .bg(row_bg)
-            .border_1()
-            .border_color(hairline)
             .child(kind_button)
             .child(div().flex_1().min_w_0().pt_0p5().child(value))
             .child(
@@ -154,12 +197,7 @@ impl SmartEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let fg = theme.foreground;
-        let ranged = kind.ranged();
-        let unit = kind.unit();
-        let is_query = kind == Kind::Query;
+        let c = UiColors::of(cx);
         let query_hint = if has_exo {
             t("library.search.operators_hint_exo")
         } else {
@@ -177,19 +215,18 @@ impl SmartEditor {
                     .min_w_0()
                     .child(capsule_input(&row.a, None, true, true, window, cx)),
             )
-            .when(ranged, |el| {
-                el.child(div().text_xs().text_color(muted).child("-"))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(capsule_input(&row.b, None, true, true, window, cx)),
-                    )
+            .when(kind.ranged(), |el| {
+                el.child(muted_xs("-".into(), cx)).child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(capsule_input(&row.b, None, true, true, window, cx)),
+                )
             })
-            .when_some(unit, |el, unit| {
-                el.child(div().flex_none().text_xs().text_color(muted).child(unit))
+            .when_some(kind.unit(), |el, unit| {
+                el.child(muted_xs(unit, cx).flex_none())
             })
-            .when(is_query, |el| {
+            .when(kind == Kind::Query, |el| {
                 let row_id = row.id;
                 el.child(
                     div()
@@ -197,8 +234,8 @@ impl SmartEditor {
                         .flex_none()
                         .p_1()
                         .rounded_full()
-                        .text_color(muted)
-                        .hover(move |s| s.text_color(fg))
+                        .text_color(c.muted)
+                        .hover(move |s| s.text_color(c.fg))
                         .keyboard_focusable(cx)
                         .tooltip(move |w, cx| Tooltip::new(query_hint.clone()).build(w, cx))
                         .child(Icon::new(IconName::Info).xsmall()),
@@ -215,130 +252,77 @@ impl SmartEditor {
         is_leave_out: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let accent = if is_leave_out {
-            theme.warning
-        } else {
-            theme.primary
+        let c = UiColors::of(cx);
+        let accent = if is_leave_out { c.warning } else { c.primary };
+        let rctx = RowCtx {
+            list,
+            row_id,
+            is_leave_out,
+            accent,
+            active_fg: legible(accent, &[c.bg], TEXT_CONTRAST, cx),
         };
-        let active_fg = legible(accent, &[theme.background], TEXT_CONTRAST, cx);
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let muted = theme.muted_foreground;
-        let fg = theme.foreground;
-        let idle_bg = theme.secondary.opacity(0.42);
-        let hover_bg = theme.secondary.opacity(0.8);
 
         match rule {
-            Rule::Installed { installed } => {
-                let opts = [
+            Rule::Installed { installed } => self.render_bool_rail(
+                rctx,
+                [
                     (true, t("library.smart.installed_yes")),
                     (false, t("library.smart.installed_no")),
-                ];
-                self.render_binary_rail(
-                    list,
-                    row_id,
-                    opts.into_iter().map(|(v, label)| {
-                        (
-                            label,
-                            *installed == v,
-                            Rc::new(move |r: &mut Rule| *r = Rule::Installed { installed: v })
-                                as Rc<dyn Fn(&mut Rule)>,
-                        )
-                    }),
-                    accent,
-                    active_fg,
-                    cx,
-                )
-            }
-            Rule::Controller { full } => {
-                let opts = [
+                ],
+                *installed,
+                |v| Rule::Installed { installed: v },
+                cx,
+            ),
+            Rule::Controller { full } => self.render_bool_rail(
+                rctx,
+                [
                     (false, t("library.controller.any")),
                     (true, t("library.controller.full")),
-                ];
-                self.render_binary_rail(
-                    list,
-                    row_id,
-                    opts.into_iter().map(|(v, label)| {
-                        (
-                            label,
-                            *full == v,
-                            Rc::new(move |r: &mut Rule| *r = Rule::Controller { full: v })
-                                as Rc<dyn Fn(&mut Rule)>,
-                        )
-                    }),
-                    accent,
-                    active_fg,
-                    cx,
-                )
-            }
+                ],
+                *full,
+                |v| Rule::Controller { full: v },
+                cx,
+            ),
             Rule::AgeRating {
                 max_age,
                 include_unrated,
             } => {
-                let unrated = *include_unrated;
-                let current_age = *max_age;
-                let mut chips: Vec<AnyElement> = crate::filter::AGE_LIMITS
+                let (current_age, unrated) = (*max_age, *include_unrated);
+                let age_chip = |id: String, label, sel, max_age, include_unrated| {
+                    toggle_chip(id.into(), label, None, sel, rctx, cx)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.edit_rule_by_id(
+                                list,
+                                row_id,
+                                |r| {
+                                    *r = Rule::AgeRating {
+                                        max_age,
+                                        include_unrated,
+                                    };
+                                },
+                                cx,
+                            );
+                        }))
+                        .into_any_element()
+                };
+                let chips = crate::filter::AGE_LIMITS
                     .into_iter()
                     .map(|limit| {
-                        let selected = current_age == limit;
-                        let label =
-                            t_args("library.smart.age_up_to", &[("age", &limit.to_string())]);
-                        self.toggle_chip(
-                            SharedString::from(format!("smart-age-{row_id}-{limit}")),
-                            label,
-                            None,
-                            selected,
-                            accent,
-                            active_fg,
-                            idle_bg,
-                            hover_bg,
-                            hairline,
-                            fg,
-                            muted,
-                            cx.listener(move |this, _, _, cx| {
-                                this.edit_rule_by_id(
-                                    list,
-                                    row_id,
-                                    |r| {
-                                        *r = Rule::AgeRating {
-                                            max_age: limit,
-                                            include_unrated: unrated,
-                                        };
-                                    },
-                                    cx,
-                                );
-                            }),
-                            cx,
+                        age_chip(
+                            format!("smart-age-{row_id}-{limit}"),
+                            t_args("library.smart.age_up_to", &[("age", &limit.to_string())]),
+                            current_age == limit,
+                            limit,
+                            unrated,
                         )
                     })
-                    .collect();
-                chips.push(self.toggle_chip(
-                    SharedString::from(format!("smart-age-unrated-{row_id}")),
-                    t("library.smart.age_include_unrated"),
-                    None,
-                    unrated,
-                    accent,
-                    active_fg,
-                    idle_bg,
-                    hover_bg,
-                    hairline,
-                    fg,
-                    muted,
-                    cx.listener(move |this, _, _, cx| {
-                        this.edit_rule_by_id(
-                            list,
-                            row_id,
-                            |r| {
-                                *r = Rule::AgeRating {
-                                    max_age: current_age,
-                                    include_unrated: !unrated,
-                                };
-                            },
-                            cx,
-                        );
-                    }),
-                    cx,
-                ));
+                    .chain(std::iter::once(age_chip(
+                        format!("smart-age-unrated-{row_id}"),
+                        t("library.smart.age_include_unrated"),
+                        unrated,
+                        current_age,
+                        !unrated,
+                    )));
                 h_flex()
                     .w_full()
                     .flex_wrap()
@@ -350,191 +334,126 @@ impl SmartEditor {
             | Rule::Status { .. }
             | Rule::AchievementStatus { .. }
             | Rule::Mode { .. }
-            | Rule::ExoCollection { .. } => {
-                let (snapshot, user) = {
-                    let lib = models(cx).library.read(cx);
-                    (lib.snapshot.clone(), lib.user.clone())
-                };
-                let options = options_for_rule(rule, &snapshot, &user);
-                self.render_inline_or_overflow_chips(
-                    list,
-                    row_id,
-                    is_leave_out,
-                    options,
-                    accent,
-                    active_fg,
-                    cx,
-                )
-            }
-            Rule::Tags { .. }
+            | Rule::ExoCollection { .. }
+            | Rule::Tags { .. }
             | Rule::Genre { .. }
             | Rule::System { .. }
             | Rule::Category { .. } => {
-                let (snapshot, user) = {
+                let options = {
                     let lib = models(cx).library.read(cx);
-                    (lib.snapshot.clone(), lib.user.clone())
+                    options_for_rule(rule, &lib.snapshot, &lib.user)
                 };
-                let allow_custom = matches!(rule, Rule::Tags { .. } | Rule::Genre { .. });
-                let options = options_for_rule(rule, &snapshot, &user);
-                self.render_picked_chips_with_picker(
-                    list,
-                    row_id,
-                    is_leave_out,
-                    allow_custom,
-                    options,
-                    accent,
-                    active_fg,
-                    cx,
-                )
+                if matches!(
+                    rule,
+                    Rule::Tags { .. }
+                        | Rule::Genre { .. }
+                        | Rule::System { .. }
+                        | Rule::Category { .. }
+                ) {
+                    let allow_custom = matches!(rule, Rule::Tags { .. } | Rule::Genre { .. });
+                    self.render_picked_chips_with_picker(rctx, allow_custom, options, cx)
+                } else {
+                    self.render_inline_or_overflow_chips(rctx, options, cx)
+                }
             }
             _ => div()
                 .w_full()
                 .min_w_0()
                 .text_xs()
-                .text_color(muted)
+                .text_color(c.muted)
                 .when_some(Kind::of(rule).hint(), |el, hint| el.child(hint))
                 .into_any_element(),
         }
     }
 
-    fn render_binary_rail(
+    fn render_bool_rail(
         &self,
-        list: List,
-        row_id: usize,
-        items: impl IntoIterator<Item = (SharedString, bool, Rc<dyn Fn(&mut Rule)>)>,
-        accent: Hsla,
-        active_fg: Hsla,
+        rctx: RowCtx,
+        opts: [(bool, SharedString); 2],
+        current: bool,
+        make: fn(bool) -> Rule,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let muted = theme.muted_foreground;
-        let fg = theme.foreground;
-
-        h_flex()
-            .p(px(2.))
-            .rounded_full()
-            .bg(theme.secondary.opacity(0.45))
-            .border_1()
-            .border_color(hairline)
-            .gap_0p5()
-            .children(
-                items
-                    .into_iter()
-                    .enumerate()
-                    .map(|(ix, (label, active, apply))| {
-                        h_flex()
-                            .id(SharedString::from(format!("smart-rail-{row_id}-{ix}")))
-                            .cursor_pointer()
-                            .keyboard_focusable(cx)
-                            .px_2p5()
-                            .py_0p5()
-                            .rounded_full()
-                            .text_xs()
-                            .when(active, |el| {
-                                el.bg(accent.opacity(0.18))
-                                    .border_1()
-                                    .border_color(accent.opacity(0.55))
-                                    .text_color(active_fg)
-                                    .font_semibold()
-                            })
-                            .when(!active, |el| {
-                                el.text_color(muted).hover(move |s| s.text_color(fg))
-                            })
-                            .child(label)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let apply = Rc::clone(&apply);
-                                this.edit_rule_by_id(list, row_id, |r| apply(r), cx);
-                            }))
-                    }),
-            )
+        pill_track(cx)
+            .children(opts.into_iter().enumerate().map(|(ix, (val, label))| {
+                track_pill(
+                    SharedString::from(format!("smart-rail-{}-{ix}", rctx.row_id)),
+                    current == val,
+                    cx,
+                )
+                .child(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.edit_rule_by_id(rctx.list, rctx.row_id, |r| *r = make(val), cx);
+                }))
+            }))
             .into_any_element()
     }
 
-    #[allow(clippy::too_many_arguments)]
+    fn on_toggle(
+        rctx: RowCtx,
+        toggle: &Rc<dyn Fn(&mut Rule)>,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        let toggle = Rc::clone(toggle);
+        cx.listener(move |this, _, _, cx| {
+            let toggle = Rc::clone(&toggle);
+            this.edit_rule_by_id(rctx.list, rctx.row_id, |r| toggle(r), cx);
+        })
+    }
+
     fn render_inline_or_overflow_chips(
         &self,
-        list: List,
-        row_id: usize,
-        is_leave_out: bool,
+        rctx: RowCtx,
         options: Vec<PickerOption>,
-        accent: Hsla,
-        active_fg: Hsla,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let muted = theme.muted_foreground;
-        let fg = theme.foreground;
-        let idle_bg = theme.secondary.opacity(0.42);
-        let hover_bg = theme.secondary.opacity(0.8);
-
         if options.is_empty() {
-            return div()
-                .text_xs()
-                .text_color(muted)
-                .child(t("library.smart.choose"))
-                .into_any_element();
+            return muted_xs(t("library.smart.choose"), cx).into_any_element();
         }
-
         let needs_overflow = options.len() > MAX_INLINE_OPTIONS;
-        let mut shown_indices: Vec<usize> = Vec::new();
-        if needs_overflow {
-            for (ix, opt) in options.iter().enumerate() {
-                if opt.selected {
-                    shown_indices.push(ix);
-                }
-            }
-            for (ix, opt) in options.iter().enumerate() {
-                if shown_indices.len() >= INLINE_OVERFLOW_CAP && !opt.selected {
+        let shown: Vec<usize> = if needs_overflow {
+            let mut s: Vec<usize> = options
+                .iter()
+                .enumerate()
+                .filter_map(|(i, o)| o.selected.then_some(i))
+                .collect();
+            for i in 0..options.len() {
+                if s.len() >= INLINE_OVERFLOW_CAP {
                     break;
                 }
-                if !shown_indices.contains(&ix) {
-                    shown_indices.push(ix);
+                if !s.contains(&i) {
+                    s.push(i);
                 }
             }
+            s
         } else {
-            shown_indices.extend(0..options.len());
-        }
+            (0..options.len()).collect()
+        };
 
-        let mut chips: Vec<AnyElement> = shown_indices
+        let mut chips: Vec<AnyElement> = shown
             .into_iter()
             .filter_map(|ix| options.get(ix))
             .map(|opt| {
-                let toggle = Rc::clone(&opt.toggle);
-                self.toggle_chip(
-                    SharedString::from(format!("smart-chip-{row_id}-{}", opt.id)),
+                toggle_chip(
+                    format!("smart-chip-{}-{}", rctx.row_id, opt.id).into(),
                     opt.label.clone(),
                     (opt.count > 0).then_some(opt.count),
                     opt.selected,
-                    accent,
-                    active_fg,
-                    idle_bg,
-                    hover_bg,
-                    hairline,
-                    fg,
-                    muted,
-                    cx.listener(move |this, _, _, cx| {
-                        let toggle = Rc::clone(&toggle);
-                        this.edit_rule_by_id(list, row_id, |r| toggle(r), cx);
-                    }),
+                    rctx,
                     cx,
                 )
+                .on_click(Self::on_toggle(rctx, &opt.toggle, cx))
+                .into_any_element()
             })
             .collect();
 
         if needs_overflow {
-            let is_open = self.open_picker == Some((list, row_id));
-            chips.push(render_multi_picker_popover(
-                SharedString::from(format!("smart-overflow-{row_id}")),
+            chips.push(self.render_multi_picker(
+                rctx,
+                format!("smart-overflow-{}", rctx.row_id).into(),
                 t("library.smart.more_options"),
-                list,
-                row_id,
-                is_open,
-                is_leave_out,
                 false,
                 options,
-                self.picker_search.clone(),
                 cx,
             ));
         }
@@ -548,67 +467,40 @@ impl SmartEditor {
             .into_any_element()
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn render_picked_chips_with_picker(
         &self,
-        list: List,
-        row_id: usize,
-        is_leave_out: bool,
+        rctx: RowCtx,
         allow_custom: bool,
         options: Vec<PickerOption>,
-        accent: Hsla,
-        active_fg: Hsla,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let selected_chips: Vec<AnyElement> = options
             .iter()
             .filter(|o| o.selected)
             .map(|opt| {
-                let toggle = Rc::clone(&opt.toggle);
-                h_flex()
-                    .id(SharedString::from(format!(
-                        "smart-picked-{row_id}-{}",
-                        opt.id
-                    )))
-                    .items_center()
-                    .gap_1()
-                    .px_2()
-                    .py_0p5()
-                    .rounded_full()
-                    .bg(accent.opacity(0.16))
-                    .border_1()
-                    .border_color(accent.opacity(0.55))
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(active_fg)
-                    .cursor_pointer()
-                    .keyboard_focusable(cx)
-                    .child(div().max_w(rems(10.)).truncate().child(opt.label.clone()))
-                    .child(Icon::new(IconName::X).xsmall().flex_shrink_0())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let toggle = Rc::clone(&toggle);
-                        this.edit_rule_by_id(list, row_id, |r| toggle(r), cx);
-                    }))
-                    .into_any_element()
+                removable_pill(
+                    format!("smart-picked-{}-{}", rctx.row_id, opt.id).into(),
+                    opt.label.clone(),
+                    rctx.accent,
+                    rctx.active_fg,
+                    cx,
+                )
+                .on_click(Self::on_toggle(rctx, &opt.toggle, cx))
+                .into_any_element()
             })
             .collect();
 
-        let trigger_label = if selected_chips.is_empty() {
+        let trigger = if selected_chips.is_empty() {
             t("library.smart.choose")
         } else {
             t("library.smart.more_options")
         };
-        let is_open = self.open_picker == Some((list, row_id));
-        let picker = render_multi_picker_popover(
-            SharedString::from(format!("smart-multi-{row_id}")),
-            trigger_label,
-            list,
-            row_id,
-            is_open,
-            is_leave_out,
+        let picker = self.render_multi_picker(
+            rctx,
+            format!("smart-multi-{}", rctx.row_id).into(),
+            trigger,
             allow_custom,
             options,
-            self.picker_search.clone(),
             cx,
         );
 
@@ -619,61 +511,6 @@ impl SmartEditor {
             .gap_1()
             .children(selected_chips)
             .child(picker)
-            .into_any_element()
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn toggle_chip(
-        &self,
-        id: SharedString,
-        label: SharedString,
-        count: Option<usize>,
-        selected: bool,
-        accent: Hsla,
-        active_fg: Hsla,
-        idle_bg: Hsla,
-        hover_bg: Hsla,
-        hairline: Hsla,
-        fg: Hsla,
-        muted: Hsla,
-        on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let mono = cx.theme().mono_font_family.clone();
-        h_flex()
-            .id(id)
-            .items_center()
-            .gap_1()
-            .px_2()
-            .py_0p5()
-            .rounded_full()
-            .border_1()
-            .cursor_pointer()
-            .keyboard_focusable(cx)
-            .text_xs()
-            .when(selected, |el| {
-                el.bg(accent.opacity(0.16))
-                    .border_color(accent.opacity(0.55))
-                    .text_color(active_fg)
-                    .font_semibold()
-            })
-            .when(!selected, |el| {
-                el.bg(idle_bg)
-                    .border_color(hairline)
-                    .text_color(muted)
-                    .hover(move |s| s.bg(hover_bg).text_color(fg))
-            })
-            .child(div().max_w(rems(9.)).truncate().child(label))
-            .when_some(count, |el, n| {
-                el.child(
-                    div()
-                        .font_family(mono)
-                        .text_xs()
-                        .opacity(0.65)
-                        .child(n.to_string()),
-                )
-            })
-            .on_click(on_click)
             .into_any_element()
     }
 }

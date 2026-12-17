@@ -7,7 +7,7 @@ pub(crate) mod details;
 mod empty;
 mod frame;
 mod gamepad_nav;
-mod look;
+pub(crate) mod look;
 mod menu_header;
 mod menus;
 mod panel;
@@ -805,17 +805,11 @@ impl LibraryView {
         let is_focus = self.layout == LibraryLayout::Focus;
         let scrolled = !is_focus && self.scroll.offset().y < px(-1.);
         self.header_scrolled = scrolled;
-        let theme = cx.theme();
+        let c = irori_ui::theme::UiColors::of(cx);
         let (band_bg, band_border) = if scrolled {
-            (
-                irori_ui::glass::page(theme.background, cx),
-                irori_ui::surface::hairline_color(cx),
-            )
+            (irori_ui::glass::page(c.bg, cx), c.hairline)
         } else if is_focus {
-            (
-                gpui_kit::transparent_black(),
-                irori_ui::surface::hairline_color(cx),
-            )
+            (gpui_kit::transparent_black(), c.hairline)
         } else {
             (gpui_kit::transparent_black(), gpui_kit::transparent_black())
         };

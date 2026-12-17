@@ -13,7 +13,9 @@ use gpui_kit::{
 use irori_core::Runner;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
+use irori_ui::theme::UiColors;
 
+use super::tabs_manager::preset_for_tab;
 use super::{LibraryView, helpers};
 use crate::{LibraryEvent, dialogs};
 
@@ -60,31 +62,22 @@ impl LibraryView {
         // Only show a compact "{shown} of {total}" counter when search or extra
         // filters actually narrow the current view.
         let narrowed_label = (total > 0 && (has_query || !extra_chips.is_empty())).then(|| {
-            let tab_total = match active_tab.as_ref() {
-                Some(crate::views::TabKey::All) => {
-                    self.frame.chip_counts.preset(crate::chips::PresetChip::All)
-                }
-                Some(crate::views::TabKey::Installed) => self
-                    .frame
-                    .chip_counts
-                    .preset(crate::chips::PresetChip::Installed),
-                Some(crate::views::TabKey::Favorites) => self
-                    .frame
-                    .chip_counts
-                    .preset(crate::chips::PresetChip::Favourites),
-                Some(crate::views::TabKey::Emulated) => self
-                    .frame
-                    .chip_counts
-                    .preset(crate::chips::PresetChip::Emulated),
-                Some(crate::views::TabKey::Collection(id)) => {
-                    Some(self.frame.chip_counts.collection(id))
-                }
-                Some(crate::views::TabKey::ManualCollection(name)) => {
-                    Some(self.frame.chip_counts.manual_collection(name))
-                }
-                _ => None,
-            }
-            .unwrap_or(total);
+            let counts = &self.frame.chip_counts;
+            let tab_total = active_tab
+                .as_ref()
+                .and_then(|tab| {
+                    if let Some(p) = preset_for_tab(tab) {
+                        return counts.preset(p);
+                    }
+                    match tab {
+                        crate::views::TabKey::Collection(id) => Some(counts.collection(id)),
+                        crate::views::TabKey::ManualCollection(n) => {
+                            Some(counts.manual_collection(n))
+                        }
+                        _ => None,
+                    }
+                })
+                .unwrap_or(total);
             t_args(
                 "library.header.narrowed_count",
                 &[
@@ -94,14 +87,8 @@ impl LibraryView {
             )
         });
 
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let primary_tint = theme.primary;
-        let magenta_tint = theme.magenta;
-        let info_tint = theme.info;
-        let success_tint = theme.success;
-        let warning_tint = theme.warning;
-        let divider = irori_ui::surface::hairline_color(cx);
+        let c = UiColors::of(cx);
+        let magenta = cx.theme().magenta;
         let view = cx.entity().downgrade();
 
         h_flex()
@@ -115,10 +102,10 @@ impl LibraryView {
                         .debug_selector(|| "library-narrowed-count".into())
                         .text_xs()
                         .font_medium()
-                        .text_color(muted)
+                        .text_color(c.muted)
                         .child(label),
                 )
-                .child(div().w(px(1.)).h(rems(0.95)).mx_0p5().bg(divider))
+                .child(div().w(px(1.)).h(rems(0.95)).mx_0p5().bg(c.hairline))
             })
             .child(
                 Button::new("library-refresh")
@@ -126,7 +113,7 @@ impl LibraryView {
                     .small()
                     .ghost()
                     .rounded_full()
-                    .text_color(muted)
+                    .text_color(c.muted)
                     .icon(IconName::RefreshCw)
                     .tooltip(if refreshing {
                         t("library.header.refreshing")
@@ -151,49 +138,44 @@ impl LibraryView {
                     })
                     .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
                         let view = view.clone();
-                        let row = |icon: IconName, tint: Hsla, label: SharedString| {
-                            move |_: &mut Window, cx: &mut App| {
+                        let item = |icon: IconName, tint: Hsla, key: &'static str| {
+                            let label: SharedString = t(key);
+                            PopupMenuItem::element(move |_: &mut Window, cx: &mut App| {
                                 helpers::add_game_menu_row(icon, tint, label.clone(), cx)
-                            }
+                            })
                         };
-                        menu = menu
-                            .item(
-                                PopupMenuItem::element(row(
-                                    IconName::Plus,
-                                    primary_tint,
-                                    t("library.header.add_game"),
-                                ))
-                                .on_click(|_, window, cx| {
-                                    dialogs::sideload::open_add_game_dialog(window, cx)
-                                }),
-                            )
-                            .item(
-                                PopupMenuItem::element(row(
-                                    IconName::Sparkles,
-                                    magenta_tint,
-                                    t("library.collection.new_button"),
-                                ))
-                                .on_click(|_, window, cx| {
-                                    dialogs::collection::open_collection_dialog(None, window, cx)
-                                }),
-                            )
-                            .item(
-                                PopupMenuItem::element(row(
-                                    IconName::FolderPlus,
-                                    info_tint,
-                                    t("library.sideload.scan_folder_chip"),
-                                ))
-                                .on_click(|_, window, cx| {
-                                    dialogs::folder::open_add_folder_dialog(window, cx)
-                                }),
-                            );
+                        type OpenAction = (IconName, Hsla, &'static str, fn(&mut Window, &mut App));
+                        let open_actions: [OpenAction; 3] = [
+                            (
+                                IconName::Plus,
+                                c.primary,
+                                "library.header.add_game",
+                                dialogs::sideload::open_add_game_dialog,
+                            ),
+                            (
+                                IconName::Sparkles,
+                                magenta,
+                                "library.collection.new_button",
+                                |w, cx| dialogs::collection::open_collection_dialog(None, w, cx),
+                            ),
+                            (
+                                IconName::FolderPlus,
+                                c.info,
+                                "library.sideload.scan_folder_chip",
+                                dialogs::folder::open_add_folder_dialog,
+                            ),
+                        ];
+                        for (icon, tint, key, open) in open_actions {
+                            menu = menu
+                                .item(item(icon, tint, key).on_click(move |_, w, cx| open(w, cx)));
+                        }
                         if gog_signed_in {
                             menu = menu.item(
-                                PopupMenuItem::element(row(
+                                item(
                                     IconName::FolderInput,
-                                    success_tint,
-                                    t("library.header.import_installers"),
-                                ))
+                                    c.success,
+                                    "library.header.import_installers",
+                                )
                                 .on_click(move |_, _, cx| {
                                     view.update(cx, |_, cx| {
                                         cx.emit(LibraryEvent::RequestImportInstallers)
@@ -203,14 +185,11 @@ impl LibraryView {
                             );
                         }
                         menu.separator().item(
-                            PopupMenuItem::element(row(
-                                IconName::Copy,
-                                warning_tint,
-                                t("library.duplicates.open"),
-                            ))
-                            .on_click(|_, window, cx| {
-                                dialogs::duplicates::open_duplicates_dialog(window, cx)
-                            }),
+                            item(IconName::Copy, c.warning, "library.duplicates.open").on_click(
+                                |_, window, cx| {
+                                    dialogs::duplicates::open_duplicates_dialog(window, cx)
+                                },
+                            ),
                         )
                     }),
             )

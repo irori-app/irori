@@ -19,12 +19,13 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, div, px, rems,
 };
 use irori_core::GameId;
-use irori_core::settings::{FocusSidebarMode, LibraryLayout};
+use irori_core::settings::{FocusSidebarMode, LibraryLayout, UiPrefs};
 use irori_ui::components::{EmptyState, GameCover};
 use irori_ui::hooks::GamePanel;
 use irori_ui::i18n::t;
 use irori_ui::motion::QUICK;
 use irori_ui::style::{KeyboardFocusable as _, reduce_motion};
+use irori_ui::theme::UiColors;
 
 use super::{LibraryView, persist_ui};
 use crate::layouts;
@@ -240,30 +241,40 @@ impl LibraryView {
         true
     }
 
-    /// Set the drawer's width (kept within its limits when drawn) and save
-    /// it once the resizing stops.
-    fn resize_drawer(&mut self, rem: f32, window: &mut Window, cx: &mut Context<Self>) {
-        let available = f32::from(self.viewport.width) / f32::from(window.rem_size());
-        let width = layouts::drawer_width(rem, available);
-        if (width - self.panels.drawer_rem).abs() < 0.05 {
-            return;
-        }
-        self.panels.drawer_rem = width;
-        cx.notify();
+    fn viewport_rem(&self, window: &Window) -> f32 {
+        f32::from(self.viewport.width) / f32::from(window.rem_size())
+    }
+
+    fn save_panel_pref(
+        &mut self,
+        cx: &mut Context<Self>,
+        apply: impl FnOnce(&mut UiPrefs) + Send + 'static,
+    ) {
         self.panels.saving = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAVE_AFTER).await;
             this.update(cx, |this, cx| {
                 this.panels.saving = None;
-                persist_ui(cx, move |ui| ui.library_drawer_width = width);
+                persist_ui(cx, apply);
             })
             .ok();
         }));
     }
 
+    /// Set the drawer's width (kept within its limits when drawn) and save
+    /// it once the resizing stops.
+    fn resize_drawer(&mut self, rem: f32, window: &mut Window, cx: &mut Context<Self>) {
+        let width = layouts::drawer_width(rem, self.viewport_rem(window));
+        if (width - self.panels.drawer_rem).abs() < 0.05 {
+            return;
+        }
+        self.panels.drawer_rem = width;
+        cx.notify();
+        self.save_panel_pref(cx, move |ui| ui.library_drawer_width = width);
+    }
+
     /// The drawer's width now, in rem.
     pub(super) fn drawer_rem(&self, window: &Window) -> f32 {
-        let available = f32::from(self.viewport.width) / f32::from(window.rem_size());
-        layouts::drawer_width(self.panels.drawer_rem, available)
+        layouts::drawer_width(self.panels.drawer_rem, self.viewport_rem(window))
     }
 
     /// The shown view crossfading in over the one leaving; the selected
@@ -337,14 +348,14 @@ impl LibraryView {
 
     /// The Focus view's page beside the covers.
     pub(super) fn render_focus_page(&self, cx: &mut Context<Self>) -> AnyElement {
-        let solid_bg = cx.theme().background;
+        let c = UiColors::of(cx);
         div()
             .debug_selector(|| "library-focus-page".into())
             .track_focus(&self.nav_focus.side_panel)
             .flex_1()
             .min_w_0()
             .h_full()
-            .when(self.ui_prefs.library_info_panel_solid, |el| el.bg(solid_bg))
+            .when(self.ui_prefs.library_info_panel_solid, |el| el.bg(c.bg))
             .child(self.render_shown(GamePanel::Focus, cx))
             .into_any_element()
     }
@@ -353,17 +364,17 @@ impl LibraryView {
     /// edge: drag it, or focus it and use the arrow keys.
     pub(super) fn render_drawer(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let width = self.drawer_rem(window);
-        let theme = cx.theme();
-        let (border, ring, scrim) = (
+        let c = UiColors::of(cx);
+        let (ring, border, specular) = (
+            cx.theme().ring,
             irori_ui::surface::hairline_strong(cx),
-            theme.ring,
-            theme.background.opacity(0.88),
+            irori_ui::surface::specular_color(cx),
         );
-        let specular = irori_ui::surface::specular_color(cx);
+        let scrim = c.bg.opacity(0.88);
         let surface = if self.ui_prefs.library_info_panel_solid {
-            theme.background
+            c.bg
         } else {
-            irori_ui::glass::page(theme.background, cx)
+            irori_ui::glass::page(c.bg, cx)
         };
         let handle = div()
             .id("library-drawer-handle")
@@ -479,21 +490,13 @@ impl LibraryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let available = f32::from(self.viewport.width) / f32::from(window.rem_size());
-        let width = layouts::focus_list_width(rem, available);
+        let width = layouts::focus_list_width(rem, self.viewport_rem(window));
         if (width - self.focus_list_rem).abs() < 0.05 {
             return;
         }
         self.focus_list_rem = width;
         cx.notify();
-        self.panels.saving = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SAVE_AFTER).await;
-            this.update(cx, |this, cx| {
-                this.panels.saving = None;
-                persist_ui(cx, move |ui| ui.library_focus_list_width = width);
-            })
-            .ok();
-        }));
+        self.save_panel_pref(cx, move |ui| ui.library_focus_list_width = width);
     }
 
     /// The Focus view's column edge: a dedicated divider between the sidebar
@@ -501,8 +504,8 @@ impl LibraryView {
     /// overlapped by the details pane. Drag it, or focus it and use the arrow
     /// keys, to resize `List` mode smoothly or step 1..3 columns in `Covers`.
     pub(super) fn render_focus_handle(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let (border, ring) = (irori_ui::surface::hairline_color(cx), theme.ring);
+        let c = UiColors::of(cx);
+        let ring = cx.theme().ring;
         let list_mode = self.focus_sidebar_mode == FocusSidebarMode::List;
         let tile = layouts::focus_tile_rem(self.focus_cover_size);
         let density = self.density;
@@ -531,7 +534,7 @@ impl LibraryView {
                 div()
                     .w(px(1.))
                     .h_full()
-                    .bg(border)
+                    .bg(c.hairline)
                     .group_hover("focus-divider", move |s| s.w(px(2.)).bg(ring)),
             )
             .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {

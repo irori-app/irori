@@ -2,7 +2,6 @@
 //! when structured catalog sources return no matches.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -14,9 +13,12 @@ use irori_extras::web_images::WebImage;
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::t;
 use irori_ui::style::{KeyboardFocusable as _, max_h_scroll};
-use irori_ui::surface::hairline_color;
+use irori_ui::theme::UiColors;
 
-use super::ui::{segmented_pill_item, segmented_pill_rail, slot_short_label};
+use super::super::{
+    CapsuleBtnExt as _, error_xs, muted_sm, outline_btn, spinner_notice, track_pill,
+};
+use super::ui::{image_placeholder, segmented_pill_rail, slot_short_label};
 use super::web_fallback::WebSlot;
 use super::{MetadataFetchEvent, MetadataFetcher};
 
@@ -30,7 +32,8 @@ impl MetadataFetcher {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let selected = self
-            .web_selected
+            .web
+            .selected
             .get(slot.index())
             .and_then(Option::as_deref)
             == Some(img.image_url.as_str());
@@ -41,19 +44,9 @@ impl MetadataFetcher {
         };
         let px_w = physical_width(rems(8.5), window);
         let loaded = art_img(&img.thumb_url, px_w, slot == WebSlot::Icon, cx);
-        let theme = cx.theme();
-        let border = if selected {
-            theme.primary
-        } else {
-            hairline_color(cx)
-        };
-        let hover_border = theme.primary.opacity(0.65);
-        let bg = if selected {
-            theme.primary.opacity(0.12)
-        } else {
-            theme.secondary.opacity(0.45)
-        };
-        let scrim = theme.background.opacity(0.82);
+        let c = UiColors::of(cx);
+        let primary_fg = cx.theme().primary_foreground;
+        let hover_border = c.primary.opacity(0.65);
         let url = img.image_url.clone();
         let size_badge =
             (img.width > 0 && img.height > 0).then(|| format!("{}x{}", img.width, img.height));
@@ -70,8 +63,12 @@ impl MetadataFetcher {
             .overflow_hidden()
             .rounded_lg()
             .border_1()
-            .border_color(border)
-            .bg(bg)
+            .border_color(if selected { c.primary } else { c.hairline })
+            .bg(if selected {
+                c.primary.opacity(0.12)
+            } else {
+                c.secondary.opacity(0.45)
+            })
             .cursor_pointer()
             .hover(move |s| s.border_color(hover_border))
             .keyboard_focusable(cx)
@@ -87,17 +84,7 @@ impl MetadataFetcher {
                         ObjectFit::Cover
                     })
                     .into_any_element(),
-                None => div()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        Icon::new(IconName::Image)
-                            .small()
-                            .text_color(theme.muted_foreground),
-                    )
-                    .into_any_element(),
+                None => image_placeholder(cx).size_full().into_any_element(),
             })
             .when_some(size_badge, |tile, dims| {
                 tile.child(
@@ -108,9 +95,9 @@ impl MetadataFetcher {
                         .px_1p5()
                         .py(rems(0.05))
                         .rounded_full()
-                        .bg(scrim)
+                        .bg(c.bg.opacity(0.82))
                         .text_xs()
-                        .text_color(theme.muted_foreground)
+                        .text_color(c.muted)
                         .child(dims),
                 )
             })
@@ -122,15 +109,11 @@ impl MetadataFetcher {
                         .right_1()
                         .size(rems(1.25))
                         .rounded_full()
-                        .bg(theme.primary)
+                        .bg(c.primary)
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(
-                            Icon::new(IconName::Check)
-                                .xsmall()
-                                .text_color(theme.primary_foreground),
-                        ),
+                        .child(Icon::new(IconName::Check).xsmall().text_color(primary_fg)),
                 )
             })
             .into_any_element()
@@ -141,34 +124,30 @@ impl MetadataFetcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let primary = theme.primary;
-        let danger = theme.danger;
-        let slot = self.web_slot;
-
+        let c = UiColors::of(cx);
+        let slot = self.web.slot;
         let slot_items: Vec<AnyElement> = WebSlot::ALL
             .into_iter()
             .map(|item| {
-                let active = slot == item;
                 let has_pick = self
-                    .web_selected
+                    .web
+                    .selected
                     .get(item.index())
                     .and_then(Option::as_ref)
                     .is_some();
-                let id = SharedString::from(format!("meta-web-slot-{item:?}"));
-                segmented_pill_item(id, active, cx)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.set_web_slot(item, window, cx);
-                    }))
-                    .child(slot_short_label(item.art_kind()))
-                    .when(has_pick, |pill| {
-                        pill.child(Icon::new(IconName::Check).xsmall().text_color(primary))
-                    })
-                    .into_any_element()
+                track_pill(
+                    SharedString::from(format!("meta-web-slot-{item:?}")),
+                    slot == item,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, w, cx| this.set_web_slot(item, w, cx)))
+                .child(slot_short_label(item.art_kind()))
+                .when(has_pick, |pill| {
+                    pill.child(Icon::new(IconName::Check).xsmall().text_color(c.primary))
+                })
+                .into_any_element()
             })
             .collect();
-        let slot_rail = segmented_pill_rail(slot_items, cx);
 
         let header = h_flex()
             .w_full()
@@ -181,64 +160,43 @@ impl MetadataFetcher {
                     .min_w_0()
                     .truncate()
                     .text_xs()
-                    .text_color(muted)
+                    .text_color(c.muted)
                     .child(t("library.meta_fetch.web_fallback_hint")),
             )
-            .child(slot_rail);
+            .child(segmented_pill_rail(slot_items, cx));
 
-        let body: AnyElement = if self.web_loading {
-            div()
+        let body: AnyElement = if self.web.loading {
+            spinner_notice(t("library.meta_fetch.searching_web"), cx)
                 .py_6()
-                .flex()
-                .justify_center()
-                .text_sm()
-                .text_color(muted)
-                .child(t("library.meta_fetch.searching_web"))
                 .into_any_element()
-        } else if let Some(err) = &self.web_error {
+        } else if let Some(err) = &self.web.error {
             v_flex()
                 .py_4()
                 .items_center()
                 .gap_2()
-                .child(div().text_xs().text_color(danger).child(err.clone()))
+                .child(error_xs(err.clone().into(), cx))
                 .child(
-                    Button::new("meta-fetch-web-retry")
-                        .small()
-                        .rounded_full()
-                        .icon(IconName::Globe)
-                        .label(t("library.meta_fetch.search_web"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.load_web_slot(slot, window, cx);
-                        })),
+                    outline_btn(
+                        "meta-fetch-web-retry",
+                        t("library.meta_fetch.search_web"),
+                        cx.listener(move |this, _, w, cx| this.load_web_slot(slot, w, cx)),
+                    )
+                    .with_icon(IconName::Globe),
                 )
                 .into_any_element()
-        } else if let Some(images) = self.web_results.get(slot.index()).and_then(Option::as_ref)
+        } else if let Some(images) = self.web.results.get(slot.index()).and_then(Option::as_ref)
             && !images.is_empty()
         {
-            let cols = match slot {
-                WebSlot::Cover | WebSlot::Icon => 4usize,
-                WebSlot::Banner => 3usize,
-            };
-            let rows: Vec<AnyElement> = images
-                .chunks(cols)
-                .enumerate()
-                .map(|(row_ix, chunk)| {
-                    let mut row = h_flex().w_full().gap_2();
-                    for (col_ix, img) in chunk.iter().enumerate() {
-                        row = row.child(self.render_web_tile(
-                            slot,
-                            row_ix * cols + col_ix,
-                            img,
-                            window,
-                            cx,
-                        ));
-                    }
-                    for _ in chunk.len()..cols {
-                        row = row.child(div().flex_1());
-                    }
-                    row.into_any_element()
-                })
-                .collect();
+            let cols = if slot == WebSlot::Banner { 3 } else { 4 };
+            let rows = images.chunks(cols).enumerate().map(|(row_ix, chunk)| {
+                h_flex()
+                    .w_full()
+                    .gap_2()
+                    .children(chunk.iter().enumerate().map(|(col_ix, img)| {
+                        self.render_web_tile(slot, row_ix * cols + col_ix, img, window, cx)
+                    }))
+                    .children((chunk.len()..cols).map(|_| div().flex_1()))
+            });
             max_h_scroll(
                 "meta-fetch-web-grid",
                 rems(15.5),
@@ -251,31 +209,26 @@ impl MetadataFetcher {
                 .py_6()
                 .items_center()
                 .gap_3()
+                .child(muted_sm(t("library.meta_fetch.no_matches"), cx))
                 .child(
-                    div()
-                        .text_sm()
-                        .text_color(muted)
-                        .child(t("library.meta_fetch.no_matches")),
-                )
-                .child(
-                    Button::new("meta-fetch-web-empty")
-                        .small()
-                        .rounded_full()
-                        .icon(IconName::Globe)
-                        .label(t("library.meta_fetch.search_web"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
+                    outline_btn(
+                        "meta-fetch-web-empty",
+                        t("library.meta_fetch.search_web"),
+                        cx.listener(move |this, _, w, cx| {
                             if this
-                                .web_results
+                                .web
+                                .results
                                 .get(slot.index())
                                 .and_then(Option::as_ref)
                                 .is_none()
                             {
-                                this.load_web_slot(slot, window, cx);
+                                this.load_web_slot(slot, w, cx);
                             } else {
-                                let q = this.query_text(cx);
-                                cx.emit(MetadataFetchEvent::SearchWeb(q));
+                                cx.emit(MetadataFetchEvent::SearchWeb(this.query_text(cx)));
                             }
-                        })),
+                        }),
+                    )
+                    .with_icon(IconName::Globe),
                 )
                 .into_any_element()
         };

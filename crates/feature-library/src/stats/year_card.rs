@@ -1,9 +1,4 @@
-//! The Year in review's summary card as a PNG to share: the year, its
-//! numbers and the most played games with their covers, over the top game's
-//! blurred art. It is drawn as an SVG and rendered with resvg, the
-//! rasterizer GPUI already ships, with Irori's own typeface (and the
-//! system's fonts for scripts it lacks). No window or web engine is
-//! involved, so it renders off the UI thread at a fixed size.
+//! Year in review summary card rendered off-thread from SVG to PNG via resvg.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -12,63 +7,44 @@ use anyhow::{Context as _, Result};
 use base64::Engine as _;
 use resvg::{tiny_skia, usvg};
 
-/// Size of the card, in pixels: a portrait that fits the usual feeds.
 pub const WIDTH: u32 = 1080;
 pub const HEIGHT: u32 = 1350;
-/// Longest a game's title runs before it is cut short.
 const TITLE_CHARS: usize = 30;
-/// Cover size in the game list, in pixels.
 const COVER_W: f32 = 72.;
 const COVER_H: f32 = 96.;
 
-/// An sRGB colour.
 pub type Rgb = [u8; 3];
 
-/// The theme's colours the card is drawn in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CardColors {
     pub background: Rgb,
     pub foreground: Rgb,
     pub muted: Rgb,
     pub accent: Rgb,
-    /// Fill of the number tiles.
     pub surface: Rgb,
 }
 
-/// One of the most played games.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CardGame {
     pub title: String,
-    /// "120 h · 29%".
     pub detail: String,
-    /// Share of the year, from 0 to 1.
     pub share: f32,
-    /// A cover image on disk (JPEG, PNG or WebP).
     pub cover: Option<PathBuf>,
 }
 
-/// Everything the card shows, already in the interface language.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CardInput {
     pub colors: CardColors,
-    /// "YEAR IN REVIEW".
     pub eyebrow: String,
-    /// "2026".
     pub year: String,
-    /// "412 h played".
     pub headline: String,
-    /// Up to four figures with their caption.
     pub facts: Vec<(String, String)>,
-    /// "Most played".
     pub games_title: String,
     pub games: Vec<CardGame>,
-    /// Art behind the top of the card (blurred here).
     pub backdrop: Option<PathBuf>,
-    /// "Irori".
     pub brand: String,
 }
 
-/// Text made safe to place in SVG.
 fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -85,7 +61,6 @@ fn escape(text: &str) -> String {
     out
 }
 
-/// `text` cut to `max` characters, with an ellipsis when it was longer.
 fn clip(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_string();
@@ -100,7 +75,6 @@ fn hex([r, g, b]: Rgb) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
-/// An image file as a data URL, when it is a format resvg reads.
 fn data_url(bytes: &[u8]) -> Option<String> {
     let mime = if bytes.starts_with(&[0xff, 0xd8]) {
         "image/jpeg"
@@ -111,12 +85,12 @@ fn data_url(bytes: &[u8]) -> Option<String> {
     } else {
         return None;
     };
-    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
-    Some(format!("data:{mime};base64,{data}"))
+    Some(format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
 }
 
-/// The images the card embeds, read from disk: the backdrop, then one per
-/// game. Images that cannot be read are left out.
 fn read_images(input: &CardInput) -> (Option<String>, Vec<Option<String>>) {
     let read = |p: &Option<PathBuf>| {
         p.as_ref()
@@ -129,8 +103,6 @@ fn read_images(input: &CardInput) -> (Option<String>, Vec<Option<String>>) {
     )
 }
 
-/// The card as SVG. `backdrop` and `covers` are data URLs (see
-/// [`read_images`]).
 pub fn svg(input: &CardInput, backdrop: Option<&str>, covers: &[Option<String>]) -> String {
     let c = input.colors;
     let (w, h) = (WIDTH as f32, HEIGHT as f32);
@@ -144,13 +116,8 @@ pub fn svg(input: &CardInput, backdrop: Option<&str>, covers: &[Option<String>])
     let mut s = String::new();
     let _ = write!(
         s,
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" font-family="Manrope, sans-serif">"#
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" font-family="Manrope, sans-serif"><defs><filter id="blur" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="28"/></filter><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{bg}" stop-opacity="0.35"/><stop offset="0.75" stop-color="{bg}" stop-opacity="1"/></linearGradient><clipPath id="top"><rect width="{w}" height="820"/></clipPath></defs><rect width="{w}" height="{h}" fill="{bg}"/>"#
     );
-    let _ = write!(
-        s,
-        r#"<defs><filter id="blur" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="28"/></filter><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{bg}" stop-opacity="0.35"/><stop offset="0.75" stop-color="{bg}" stop-opacity="1"/></linearGradient><clipPath id="top"><rect width="{w}" height="820"/></clipPath></defs>"#
-    );
-    let _ = write!(s, r#"<rect width="{w}" height="{h}" fill="{bg}"/>"#);
     if let Some(url) = backdrop {
         let _ = write!(
             s,
@@ -158,26 +125,13 @@ pub fn svg(input: &CardInput, backdrop: Option<&str>, covers: &[Option<String>])
             w + 120.
         );
     }
-    let _ = write!(s, r#"<rect width="{w}" height="820" fill="url(#fade)"/>"#);
-
-    // Eyebrow with an accent rule before it, the year, the headline.
     let _ = write!(
         s,
-        r#"<rect x="80" y="113" width="44" height="3" rx="1.5" fill="{accent}"/><text x="140" y="124" font-size="30" font-weight="700" letter-spacing="4" fill="{muted}">{}</text>"#,
-        escape(&input.eyebrow.to_uppercase())
+        r#"<rect width="{w}" height="820" fill="url(#fade)"/><rect x="80" y="113" width="44" height="3" rx="1.5" fill="{accent}"/><text x="140" y="124" font-size="30" font-weight="700" letter-spacing="4" fill="{muted}">{}</text><text x="72" y="340" font-size="230" font-weight="800" letter-spacing="-6" fill="{fg}">{}</text><text x="80" y="430" font-size="64" font-weight="700" fill="{accent}">{}</text>"#,
+        escape(&input.eyebrow.to_uppercase()),
+        escape(&input.year),
+        escape(&input.headline),
     );
-    let _ = write!(
-        s,
-        r#"<text x="72" y="340" font-size="230" font-weight="800" letter-spacing="-6" fill="{fg}">{}</text>"#,
-        escape(&input.year)
-    );
-    let _ = write!(
-        s,
-        r#"<text x="80" y="430" font-size="64" font-weight="700" fill="{accent}">{}</text>"#,
-        escape(&input.headline)
-    );
-
-    // Up to four figures in tiles.
     let facts = &input.facts[..input.facts.len().min(4)];
     if !facts.is_empty() {
         let gap = 20.;
@@ -186,41 +140,33 @@ pub fn svg(input: &CardInput, backdrop: Option<&str>, covers: &[Option<String>])
             let x = 80. + ix as f32 * (tile_w + gap);
             let _ = write!(
                 s,
-                r#"<rect x="{x}" y="490" width="{tile_w}" height="160" rx="28" fill="{surface}" fill-opacity="0.85" stroke="{fg}" stroke-opacity="0.12" stroke-width="2"/><text x="{}" y="568" font-size="56" font-weight="800" fill="{fg}">{}</text><text x="{}" y="616" font-size="26" font-weight="500" fill="{muted}">{}</text>"#,
-                x + 28.,
-                escape(&clip(value, 8)),
-                x + 28.,
-                escape(&clip(label, 14))
+                r#"<rect x="{x}" y="490" width="{tile_w}" height="160" rx="28" fill="{surface}" fill-opacity="0.85" stroke="{fg}" stroke-opacity="0.12" stroke-width="2"/><text x="{tx}" y="568" font-size="56" font-weight="800" fill="{fg}">{v}</text><text x="{tx}" y="616" font-size="26" font-weight="500" fill="{muted}">{l}</text>"#,
+                tx = x + 28.,
+                v = escape(&clip(value, 8)),
+                l = escape(&clip(label, 14)),
             );
         }
     }
-
-    // The most played games: cover, title, detail and their share.
     let _ = write!(
         s,
         r#"<text x="80" y="736" font-size="30" font-weight="700" letter-spacing="3" fill="{muted}">{}</text>"#,
         escape(&input.games_title.to_uppercase())
     );
     let top = input.games.iter().map(|g| g.share).fold(0f32, f32::max);
+    let text_x = 80. + COVER_W + 28.;
+    let bar_w = w - 80. - text_x;
     for (ix, game) in input.games.iter().take(5).enumerate() {
         let y = 776. + ix as f32 * 112.;
-        let clip_id = format!("cover{ix}");
         let _ = write!(
             s,
-            r#"<clipPath id="{clip_id}"><rect x="80" y="{y}" width="{COVER_W}" height="{COVER_H}" rx="12"/></clipPath><rect x="80" y="{y}" width="{COVER_W}" height="{COVER_H}" rx="12" fill="{surface}"/>"#
+            r#"<clipPath id="cover{ix}"><rect x="80" y="{y}" width="{COVER_W}" height="{COVER_H}" rx="12"/></clipPath><rect x="80" y="{y}" width="{COVER_W}" height="{COVER_H}" rx="12" fill="{surface}"/>"#
         );
         if let Some(Some(url)) = covers.get(ix) {
             let _ = write!(
                 s,
-                r#"<image href="{url}" x="80" y="{y}" width="{COVER_W}" height="{COVER_H}" preserveAspectRatio="xMidYMid slice" clip-path="url(#{clip_id})"/>"#
+                r#"<image href="{url}" x="80" y="{y}" width="{COVER_W}" height="{COVER_H}" preserveAspectRatio="xMidYMid slice" clip-path="url(#cover{ix})"/>"#
             );
         }
-        let _ = write!(
-            s,
-            r#"<rect x="80" y="{y}" width="{COVER_W}" height="{COVER_H}" rx="12" fill="none" stroke="{fg}" stroke-opacity="0.14" stroke-width="1.5"/>"#
-        );
-        let text_x = 80. + COVER_W + 28.;
-        let bar_w = w - 80. - text_x;
         let filled = if top > 0. {
             (game.share / top).clamp(0.02, 1.) * bar_w
         } else {
@@ -229,35 +175,28 @@ pub fn svg(input: &CardInput, backdrop: Option<&str>, covers: &[Option<String>])
         let rank_color = if ix == 0 { &accent } else { &muted };
         let _ = write!(
             s,
-            r#"<text x="{text_x}" y="{}" font-size="30" font-weight="800" fill="{rank_color}">#{}</text><text x="{}" y="{}" font-size="34" font-weight="700" fill="{fg}">{}</text><text x="{text_x}" y="{}" font-size="26" font-weight="500" fill="{muted}">{}</text><rect x="{text_x}" y="{}" width="{bar_w}" height="8" rx="4" fill="{surface}"/><rect x="{text_x}" y="{}" width="{filled}" height="8" rx="4" fill="{accent}"/>"#,
-            y + 34.,
-            ix + 1,
-            text_x + 52.,
-            y + 34.,
-            escape(&clip(&game.title, TITLE_CHARS)),
-            y + 68.,
-            escape(&game.detail),
-            y + 84.,
-            y + 84.
+            r#"<rect x="80" y="{y}" width="{COVER_W}" height="{COVER_H}" rx="12" fill="none" stroke="{fg}" stroke-opacity="0.14" stroke-width="1.5"/><text x="{text_x}" y="{y1}" font-size="30" font-weight="800" fill="{rank_color}">#{rank}</text><text x="{tx2}" y="{y1}" font-size="34" font-weight="700" fill="{fg}">{title}</text><text x="{text_x}" y="{y2}" font-size="26" font-weight="500" fill="{muted}">{detail}</text><rect x="{text_x}" y="{y3}" width="{bar_w}" height="8" rx="4" fill="{surface}"/><rect x="{text_x}" y="{y3}" width="{filled}" height="8" rx="4" fill="{accent}"/>"#,
+            y1 = y + 34.,
+            rank = ix + 1,
+            tx2 = text_x + 52.,
+            title = escape(&clip(&game.title, TITLE_CHARS)),
+            y2 = y + 68.,
+            detail = escape(&game.detail),
+            y3 = y + 84.,
         );
     }
-
     let _ = write!(
         s,
-        r#"<text x="{}" y="{}" font-size="28" font-weight="800" letter-spacing="2" text-anchor="end" fill="{muted}">{}</text><g transform="translate({}, {}) scale(1.15)"><path d="M12 2.5C12 2.5 18 7.6 18 13.5C18 17.4 15.3 20.5 12 20.5C8.7 20.5 6 17.4 6 13.5C6 11.4 6.9 9.5 8.1 8C8.1 9.8 9.2 10.9 10.4 10.9C9.8 8.3 10.6 5.2 12 2.5Z" fill="{accent}"/><path d="M12 11.8C13.6 13.3 14.4 15 14.4 16.5C14.4 18.2 13.3 19.4 12 19.4C10.7 19.4 9.6 18.2 9.6 16.5C9.6 15 10.4 13.3 12 11.8Z" fill="{bg}" fill-opacity="0.35"/></g>"#,
+        r#"<text x="{}" y="{}" font-size="28" font-weight="800" letter-spacing="2" text-anchor="end" fill="{muted}">{}</text><g transform="translate({}, {}) scale(1.15)"><path d="M12 2.5C12 2.5 18 7.6 18 13.5C18 17.4 15.3 20.5 12 20.5C8.7 20.5 6 17.4 6 13.5C6 11.4 6.9 9.5 8.1 8C8.1 9.8 9.2 10.9 10.4 10.9C9.8 8.3 10.6 5.2 12 2.5Z" fill="{accent}"/><path d="M12 11.8C13.6 13.3 14.4 15 14.4 16.5C14.4 18.2 13.3 19.4 12 19.4C10.7 19.4 9.6 18.2 9.6 16.5C9.6 15 10.4 13.3 12 11.8Z" fill="{bg}" fill-opacity="0.35"/></g></svg>"#,
         w - 114.,
         h - 56.,
         escape(&input.brand),
         w - 106.,
         h - 82.
     );
-    s.push_str("</svg>");
     s
 }
 
-/// Render the card to PNG bytes. `fonts` are Irori's own font files; the
-/// system's fonts fill in scripts they lack. Blocking: call it off the UI
-/// thread.
 pub fn render_png(input: &CardInput, fonts: &[&[u8]]) -> Result<Vec<u8>> {
     let (backdrop, covers) = read_images(input);
     let text = svg(input, backdrop.as_deref(), &covers);
@@ -265,14 +204,12 @@ pub fn render_png(input: &CardInput, fonts: &[&[u8]]) -> Result<Vec<u8>> {
         font_family: "Manrope".into(),
         ..Default::default()
     };
-    {
-        let db = options.fontdb_mut();
-        db.load_system_fonts();
-        for font in fonts {
-            db.load_font_data(font.to_vec());
-        }
-        db.set_sans_serif_family("Manrope");
+    let db = options.fontdb_mut();
+    db.load_system_fonts();
+    for font in fonts {
+        db.load_font_data(font.to_vec());
     }
+    db.set_sans_serif_family("Manrope");
     let tree = usvg::Tree::from_str(&text, &options).context("Cannot draw the card")?;
     let mut pixmap =
         tiny_skia::Pixmap::new(WIDTH, HEIGHT).context("Cannot make room for the card")?;

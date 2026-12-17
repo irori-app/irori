@@ -7,24 +7,24 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
-};
+use gpui_kit::component::button::Button;
+use gpui_kit::component::input::InputState;
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
     IntoElement, ObjectFit, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Window, div,
-    rems, transparent_black,
+    rems,
 };
 use irori_core::{GameId, GameInfo, GameMode, GameOverrides, MetadataEdit, Runner};
-use irori_ui::components::{art_img, physical_width};
+use irori_ui::components::{
+    CapsuleBtnVariant, CapsuleTab, CapsuleTabs, Pill, PillTone, art_img, clamped_modal_width,
+    close_modal_button, physical_width,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
-use irori_ui::surface::hairline_color;
+use irori_ui::theme::UiColors;
 use irori_ui::toast::Toast;
 use irori_ui::tooltip::info_tip;
 use irori_ui::{backend, models};
@@ -35,7 +35,10 @@ use super::metadata_fetch::{
     ART_SLOTS, ExistingMetadata, FetchedMetadata, FetcherMode, MetadataFetchEvent, MetadataFetcher,
 };
 use super::steamgrid::{ArtKind, ArtPicker, ArtPickerEvent, ArtSource};
-use super::{dialog_width, pick_path, text};
+use super::{
+    CapsuleBtnExt as _, field_block, footer_bar, ghost_btn, icon_btn, labeled_input, pick_path,
+    primary_btn, subscribe_enter, text,
+};
 
 /// Initial tab when opening `Edit details`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -101,18 +104,17 @@ fn original_of(g: &GameInfo, kind: ArtKind) -> Option<&str> {
 }
 
 fn slot_text(kind: ArtKind) -> (SharedString, SharedString) {
-    let (label, tip) = match kind {
-        ArtKind::Cover => ("library.edit.slot.cover", "library.edit.cover_hint"),
-        ArtKind::Square => ("library.edit.slot.square", "library.edit.square_hint"),
-        ArtKind::Wide => ("library.edit.slot.wide", "library.edit.wide_hint"),
+    match kind {
+        ArtKind::Cover => (t("library.edit.slot.cover"), t("library.edit.cover_hint")),
+        ArtKind::Square => (t("library.edit.slot.square"), t("library.edit.square_hint")),
+        ArtKind::Wide => (t("library.edit.slot.wide"), t("library.edit.wide_hint")),
         ArtKind::Background => (
-            "library.edit.slot.background",
-            "library.edit.background_hint",
+            t("library.edit.slot.background"),
+            t("library.edit.background_hint"),
         ),
-        ArtKind::Logo => ("library.edit.slot.logo", "library.edit.logo_hint"),
-        ArtKind::Icon => ("library.edit.slot.icon", "library.edit.icon_hint"),
-    };
-    (t(label), t(tip))
+        ArtKind::Logo => (t("library.edit.slot.logo"), t("library.edit.logo_hint")),
+        ArtKind::Icon => (t("library.edit.slot.icon"), t("library.edit.icon_hint")),
+    }
 }
 
 fn kind_name(kind: ArtKind) -> &'static str {
@@ -132,9 +134,7 @@ pub struct EditGameDialog {
     tab: EditTab,
     has_overrides: bool,
     title: Entity<InputState>,
-    /// Custom artwork URLs/paths in [`ART_SLOTS`] order (`None` = use store art).
     art: [Option<String>; 6],
-    /// Preserved stored `game_modes` override so editing details never wipes old data.
     existing_game_modes: Option<Vec<GameMode>>,
     before_meta: Shared,
     developer: Entity<InputState>,
@@ -176,50 +176,31 @@ impl EditGameDialog {
                 .filter(|s| !s.is_empty())
         });
         let title_value = current.title.unwrap_or_else(|| original.title.clone());
-        let title = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(original.title.clone())
-                .default_value(title_value)
-        });
-
+        let title = labeled_input(original.title.clone().into(), Some(title_value), window, cx);
         let before_meta = shared(std::slice::from_ref(&display));
-        let meta_input = |val: &Option<String>,
-                          placeholder: SharedString,
-                          window: &mut Window,
-                          cx: &mut Context<Self>| {
-            let value = val.clone().unwrap_or_default();
-            cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder(placeholder)
-                    .default_value(value)
-            })
-        };
-        let developer = meta_input(
-            &before_meta.developer,
+        let developer = labeled_input(
             t("library.metadata.none"),
+            before_meta.developer.clone(),
             window,
             cx,
         );
-        let publisher = meta_input(
-            &before_meta.publisher,
+        let publisher = labeled_input(
             t("library.metadata.none"),
+            before_meta.publisher.clone(),
             window,
             cx,
         );
-        let genres = meta_input(&before_meta.genres, t("library.metadata.none"), window, cx);
-
+        let genres = labeled_input(
+            t("library.metadata.none"),
+            before_meta.genres.clone(),
+            window,
+            cx,
+        );
         let linked_steam_app = backend(cx).steam_link(&display).app_id();
-
         let store = irori_ui::art::art_store(cx);
         let mut subscriptions = vec![cx.observe(&store, |_, _, cx| cx.notify())];
         for input in [&title, &developer, &publisher, &genres] {
-            subscriptions.push(
-                cx.subscribe_in(input, window, |this, _, event, window, cx| match event {
-                    InputEvent::Change => cx.notify(),
-                    InputEvent::PressEnter { .. } => this.save(window, cx),
-                    _ => {}
-                }),
-            );
+            subscriptions.push(subscribe_enter(input, window, cx, Self::save));
         }
         Self {
             id,
@@ -250,8 +231,7 @@ impl EditGameDialog {
     }
 
     fn effective_art(&self, kind: ArtKind) -> Option<&str> {
-        let ix = Self::slot_index(kind);
-        self.art[ix]
+        self.art[Self::slot_index(kind)]
             .as_deref()
             .filter(|s| !s.trim().is_empty())
             .or_else(|| original_of(&self.original, kind))
@@ -309,30 +289,26 @@ impl EditGameDialog {
         self._fetcher_subscription = Some(cx.subscribe_in(
             &fetcher,
             window,
-            |this, _, event: &MetadataFetchEvent, window, cx| match event {
-                MetadataFetchEvent::Applied(data) => {
-                    this.apply_fetched((**data).clone(), window, cx);
-                    this.fetcher = None;
-                    this._fetcher_subscription = None;
-                    cx.notify();
+            |this, _, event: &MetadataFetchEvent, window, cx| {
+                this.fetcher = None;
+                this._fetcher_subscription = None;
+                match event {
+                    MetadataFetchEvent::Applied(data) => {
+                        this.apply_fetched((**data).clone(), window, cx);
+                    }
+                    MetadataFetchEvent::SearchWeb(query) => {
+                        this.find_art_with_source(
+                            ArtKind::Cover,
+                            Some(query),
+                            Some(ArtSource::Web),
+                            window,
+                            cx,
+                        );
+                        return;
+                    }
+                    MetadataFetchEvent::Cancelled => {}
                 }
-                MetadataFetchEvent::SearchWeb(query) => {
-                    let q = query.clone();
-                    this.fetcher = None;
-                    this._fetcher_subscription = None;
-                    this.find_art_with_source(
-                        ArtKind::Cover,
-                        Some(&q),
-                        Some(ArtSource::Web),
-                        window,
-                        cx,
-                    );
-                }
-                MetadataFetchEvent::Cancelled => {
-                    this.fetcher = None;
-                    this._fetcher_subscription = None;
-                    cx.notify();
-                }
+                cx.notify();
             },
         ));
         self.fetcher = Some(fetcher);
@@ -345,23 +321,18 @@ impl EditGameDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(title) = data.title {
-            self.title
-                .update(cx, |s, cx| s.set_value(title, window, cx));
-        }
-        if let Some(dev) = data.developer {
-            self.developer
-                .update(cx, |s, cx| s.set_value(dev, window, cx));
-        }
-        if let Some(pub_name) = data.publisher {
-            self.publisher
-                .update(cx, |s, cx| s.set_value(pub_name, window, cx));
-        }
-        if let Some(genres) = data.genres {
-            let joined = genres.join(", ");
-            self.genres
-                .update(cx, |s, cx| s.set_value(joined, window, cx));
-        }
+        let set = |input: &Entity<InputState>,
+                   val: Option<String>,
+                   w: &mut Window,
+                   cx: &mut Context<Self>| {
+            if let Some(v) = val {
+                input.update(cx, |s, cx| s.set_value(v, w, cx));
+            }
+        };
+        set(&self.title, data.title, window, cx);
+        set(&self.developer, data.developer, window, cx);
+        set(&self.publisher, data.publisher, window, cx);
+        set(&self.genres, data.genres.map(|g| g.join(", ")), window, cx);
         if let Some(app_id) = data.steam_app_id {
             self.pending_steam_link = Some(app_id);
         }
@@ -427,17 +398,18 @@ impl EditGameDialog {
     }
 
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let overrides = self.entered_overrides(cx);
-        let meta = self.entered_metadata(cx);
-        let steam_link = self.pending_steam_link;
-        let igdb_id = self.pending_igdb_id;
-        let b = backend(cx);
-        let id = self.id.clone();
+        let (overrides, meta, steam_link, igdb_id, b, id) = (
+            self.entered_overrides(cx),
+            self.entered_metadata(cx),
+            self.pending_steam_link,
+            self.pending_igdb_id,
+            backend(cx),
+            self.id.clone(),
+        );
         irori_ui::state::run_infallible(cx, async move {
             b.set_game_overrides(&id, overrides).await;
             if !meta.is_empty() {
-                let ids = vec![id.clone()];
-                let writer = b.clone();
+                let (ids, writer) = (vec![id.clone()], b.clone());
                 let _ = b
                     .spawn_blocking(move || writer.userdata.set_metadata(&ids, &meta))
                     .await;
@@ -456,22 +428,25 @@ impl EditGameDialog {
     }
 
     fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let title = self.original.title.clone();
-        self.title
-            .update(cx, |s, cx| s.set_value(title, window, cx));
+        let updates = [
+            (&self.title, self.original.title.clone()),
+            (
+                &self.developer,
+                self.original.developer.clone().unwrap_or_default(),
+            ),
+            (
+                &self.publisher,
+                self.original.publisher.clone().unwrap_or_default(),
+            ),
+            (&self.genres, self.original.genres.join(", ")),
+        ];
+        for (input, val) in updates {
+            input.update(cx, |s, cx| s.set_value(val, window, cx));
+        }
         self.art = Default::default();
         self.existing_game_modes = None;
         self.pending_steam_link = None;
         self.pending_igdb_id = None;
-        let dev = self.original.developer.clone().unwrap_or_default();
-        let pub_name = self.original.publisher.clone().unwrap_or_default();
-        let genres = self.original.genres.join(", ");
-        self.developer
-            .update(cx, |s, cx| s.set_value(dev, window, cx));
-        self.publisher
-            .update(cx, |s, cx| s.set_value(pub_name, window, cx));
-        self.genres
-            .update(cx, |s, cx| s.set_value(genres, window, cx));
         cx.notify();
     }
 
@@ -530,7 +505,6 @@ pub fn open_edit_game_dialog_tab(id: &GameId, tab: EditTab, window: &mut Window,
         return;
     }
     let b = backend(cx);
-    // The library applies overrides; the store keeps the original.
     let Some(original) = b
         .store(id.runner)
         .and_then(|s| s.game(&id.app_name))
@@ -545,18 +519,16 @@ pub fn open_edit_game_dialog_tab(id: &GameId, tab: EditTab, window: &mut Window,
         .get(id)
         .cloned()
         .unwrap_or_else(|| original.clone());
-    let id = id.clone();
-    let view = cx.new(|cx| EditGameDialog::new(id, original, display, tab, window, cx));
+    let view = cx.new(|cx| EditGameDialog::new(id.clone(), original, display, tab, window, cx));
     show(view, window, cx);
 }
 
 fn show(view: Entity<EditGameDialog>, window: &mut Window, cx: &mut App) {
-    let width = dialog_width(window, 46.);
+    let width = clamped_modal_width(46.0, window);
     let focus = Cell::new(true);
     window.open_dialog(cx, move |dialog, window, cx| {
         if focus.replace(false) {
-            let input = view.read(cx).title.clone();
-            input.focus_handle(cx).focus(window, cx);
+            view.read(cx).title.focus_handle(cx).focus(window, cx);
         }
         let title = view.read(cx).dialog_title(cx);
         dialog.title(title).w(width).child(view.clone())
@@ -589,7 +561,6 @@ mod tests {
         );
         assert_eq!(o.title.as_deref(), Some("Hades II"));
         assert_eq!(o.art_cover.as_deref(), Some("/home/me/cover.png"));
-        // An emptied title falls back to the store title.
         assert_eq!(
             overrides_for(&original, "  ", ["", "", "", "", "", ""], None).title,
             None
@@ -619,7 +590,6 @@ mod tests {
         );
         assert_eq!(o.art_wide.as_deref(), Some("/home/me/wide.jpg"));
         assert_eq!(o.art_background.as_deref(), Some("/home/me/hero.jpg"));
-        // The store's own logo is not an override.
         assert_eq!(o.art_logo, None);
         assert_eq!(
             o.art_icon.as_deref(),

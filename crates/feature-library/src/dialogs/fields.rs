@@ -14,34 +14,33 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
-    ActiveTheme as _, Selectable as _, Sizable as _, WindowExt as _, h_flex, v_flex, v_virtual_list,
+    Selectable as _, Sizable as _, Size, WindowExt as _, h_flex, v_flex, v_virtual_list,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Pixels,
-    Render, SharedString, Size, Styled as _, Subscription, Window, div, px, rems, size,
+    Render, SharedString, Styled as _, Subscription, Window, div, px, rems, size,
 };
 use irori_services::field_rules::{self, Field, FieldRules, FieldValue};
+use irori_ui::components::{CapsuleTab, CapsuleTabs, close_modal_button, modal_footer};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
+use super::{
+    CapsuleBtnExt as _, ghost_btn, labeled_input, muted_sm, open_modal, outline_btn, primary_btn,
+    subscribe_enter,
+};
+
 const ROW_REMS: f32 = 2.5;
-/// Look-alike spellings offered at once.
 const SUGGESTIONS: usize = 4;
 
-/// Open the manager.
 pub fn open_fields_dialog(window: &mut Window, cx: &mut App) {
     crate::i18n::register();
     let dialog = cx.new(|cx| FieldsDialog::new(window, cx));
-    let width = window.rem_size() * 34.;
-    window.open_dialog(cx, move |d, _, _| {
-        d.title(t("library.fields.title"))
-            .width(width)
-            .child(dialog.clone())
-    });
+    open_modal(t("library.fields.title"), 34.0, dialog, window, cx);
 }
 
-/// `values` whose name contains `query` (case ignored), in their order.
 fn matching<'a>(values: &'a [FieldValue], query: &str) -> Vec<&'a FieldValue> {
     let query = query.trim().to_lowercase();
     values
@@ -52,24 +51,20 @@ fn matching<'a>(values: &'a [FieldValue], query: &str) -> Vec<&'a FieldValue> {
 
 struct FieldsDialog {
     field: Field,
-    /// Genres and companies, once read.
     genres: Option<Vec<FieldValue>>,
     companies: Option<Vec<FieldValue>>,
     search: Entity<InputState>,
     rename: Entity<InputState>,
-    /// The value being edited, by name.
     selected: Option<String>,
-    sizes: Rc<Vec<Size<Pixels>>>,
+    sizes: Rc<Vec<gpui_kit::Size<Pixels>>>,
     sized_for: (usize, Pixels),
     _subscriptions: Vec<Subscription>,
 }
 
 impl FieldsDialog {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search =
-            cx.new(|cx| InputState::new(window, cx).placeholder(t("library.fields.search")));
-        let rename =
-            cx.new(|cx| InputState::new(window, cx).placeholder(t("library.fields.rename_to")));
+        let search = labeled_input(t("library.fields.search"), None, window, cx);
+        let rename = labeled_input(t("library.fields.rename_to"), None, window, cx);
         let library = models(cx).library.clone();
         let subscriptions = vec![
             cx.subscribe(&search, |_, _, e: &InputEvent, cx| {
@@ -77,12 +72,7 @@ impl FieldsDialog {
                     cx.notify();
                 }
             }),
-            cx.subscribe_in(&rename, window, |this, _, e: &InputEvent, window, cx| {
-                if matches!(e, InputEvent::PressEnter { .. }) {
-                    this.apply_rename(window, cx);
-                }
-            }),
-            // The library is rebuilt after each rule: redraw what it says.
+            subscribe_enter(&rename, window, cx, Self::apply_rename),
             cx.observe(&library, |_, _, cx| cx.notify()),
         ];
         let b = backend(cx);
@@ -100,8 +90,7 @@ impl FieldsDialog {
         cx.spawn(async move |this, cx| {
             let (genres, companies) = task.await.unwrap_or_default();
             let _ = this.update(cx, |this, cx| {
-                this.genres = Some(genres);
-                this.companies = Some(companies);
+                (this.genres, this.companies) = (Some(genres), Some(companies));
                 cx.notify();
             });
         })
@@ -154,7 +143,6 @@ impl FieldsDialog {
         cx.notify();
     }
 
-    /// Write one rule off the UI thread.
     fn write(
         &mut self,
         value: String,
@@ -187,16 +175,13 @@ impl FieldsDialog {
             return;
         };
         let to = self.rename.read(cx).value().trim().to_string();
-        if to.is_empty() {
-            return;
+        if !to.is_empty() {
+            self.write(value, Some(to), window, cx);
         }
-        self.write(value, Some(to), window, cx);
     }
 
     fn render_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let shown = self.shown(cx);
-        let rules = Self::rules(cx);
-        let muted = cx.theme().muted_foreground;
+        let (shown, rules, muted) = (self.shown(cx), Self::rules(cx), UiColors::of(cx).muted);
         range
             .filter_map(|ix| {
                 let v = shown.get(ix)?.clone();
@@ -208,12 +193,14 @@ impl FieldsDialog {
                         t_args("library.fields.shown_as", &[("value", to)])
                     }
                 });
-                let count_key = if v.games == 1 {
-                    "library.fields.games_one"
+                let count = if v.games == 1 {
+                    t_args("library.fields.games_one", &[("count", "1")])
                 } else {
-                    "library.fields.games_other"
+                    t_args(
+                        "library.fields.games_other",
+                        &[("count", &v.games.to_string())],
+                    )
                 };
-                let count = t_args(count_key, &[("count", &v.games.to_string())]);
                 let value = v.value.clone();
                 Some(
                     Button::new(("field-value", ix))
@@ -245,9 +232,9 @@ impl FieldsDialog {
                                         .child(count),
                                 ),
                         )
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.select(value.clone(), window, cx)
-                        }))
+                        .on_click(
+                            cx.listener(move |this, _, w, cx| this.select(value.clone(), w, cx)),
+                        )
                         .into_any_element(),
                 )
             })
@@ -257,42 +244,28 @@ impl FieldsDialog {
 
 impl Render for FieldsDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
-        let rules = Self::rules(cx);
-        let tab = |id: &'static str, label: SharedString, field: Field, current: Field| {
-            Button::new(id)
-                .small()
-                .ghost()
-                .selected(field == current)
-                .label(label)
-        };
-        let tabs = h_flex()
-            .gap_1()
+        let (c, rules) = (UiColors::of(cx), Self::rules(cx));
+        let tabs = CapsuleTabs::new("fields-tabs")
+            .selected_index(usize::from(self.field == Field::Company))
+            .child(CapsuleTab::new(t("library.fields.genres")).debug_selector("fields-genres"))
             .child(
-                tab(
-                    "fields-genres",
-                    t("library.fields.genres"),
-                    Field::Genre,
-                    self.field,
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.set_field(Field::Genre, cx))),
+                CapsuleTab::new(t("library.fields.companies")).debug_selector("fields-companies"),
             )
-            .child(
-                tab(
-                    "fields-companies",
-                    t("library.fields.companies"),
-                    Field::Company,
-                    self.field,
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.set_field(Field::Company, cx))),
-            );
+            .on_click(cx.listener(|this, ix, _, cx| {
+                this.set_field(
+                    if *ix == 0 {
+                        Field::Genre
+                    } else {
+                        Field::Company
+                    },
+                    cx,
+                );
+            }));
         let Some(values) = self.values().map(<[FieldValue]>::to_vec) else {
-            return v_flex().gap_3().child(tabs).child(
-                div()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(t("library.fields.loading")),
-            );
+            return v_flex()
+                .gap_3()
+                .child(tabs)
+                .child(muted_sm(t("library.fields.loading"), cx));
         };
         let suggestion_rows = field_rules::duplicates(&values, self.field, &rules)
             .into_iter()
@@ -308,13 +281,14 @@ impl Render for FieldsDialog {
                     .gap_2()
                     .child(div().flex_1().min_w_0().truncate().text_sm().child(label))
                     .child(
-                        Button::new(("field-merge", i))
-                            .xsmall()
-                            .outline()
-                            .label(t("library.fields.merge"))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.write(from.clone(), Some(to.clone()), window, cx)
-                            })),
+                        outline_btn(
+                            ("field-merge", i),
+                            t("library.fields.merge"),
+                            cx.listener(move |this, _, w, cx| {
+                                this.write(from.clone(), Some(to.clone()), w, cx)
+                            }),
+                        )
+                        .with_size(Size::XSmall),
                     )
             });
         let count = self.shown(cx).len();
@@ -331,94 +305,70 @@ impl Render for FieldsDialog {
         )
         .h(rems((count.clamp(1, 8) as f32) * ROW_REMS))
         .w_full();
-        let editor =
-            self.selected.clone().map(|value| {
-                let has_rule = rules.rule(self.field, &value).is_some();
-                let (remove_value, restore_value) = (value.clone(), value.clone());
-                v_flex()
-                    .gap_2()
-                    .pt_2()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .child(
-                        div()
-                            .text_sm()
-                            .truncate()
-                            .child(t_args("library.fields.editing", &[("value", &value)])),
-                    )
-                    .child(Input::new(&self.rename).small())
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .justify_end()
-                            .when(has_rule, |row| {
-                                row.child(
-                                    Button::new("field-restore")
-                                        .ghost()
-                                        .small()
-                                        .label(t("library.fields.restore"))
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.write(restore_value.clone(), None, window, cx)
-                                        })),
-                                )
-                            })
-                            .child(
-                                Button::new("field-remove")
-                                    .ghost()
-                                    .small()
-                                    .icon(IconName::Trash)
-                                    .label(t("library.fields.remove"))
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.write(
-                                            remove_value.clone(),
-                                            Some(String::new()),
-                                            window,
-                                            cx,
-                                        )
-                                    })),
+        let editor = self.selected.clone().map(|value| {
+            let has_rule = rules.rule(self.field, &value).is_some();
+            let (remove_value, restore_value) = (value.clone(), value.clone());
+            v_flex()
+                .gap_2()
+                .pt_2()
+                .border_t_1()
+                .border_color(c.border)
+                .child(
+                    div()
+                        .text_sm()
+                        .truncate()
+                        .child(t_args("library.fields.editing", &[("value", &value)])),
+                )
+                .child(Input::new(&self.rename).small())
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .justify_end()
+                        .when(has_rule, |row| {
+                            row.child(ghost_btn(
+                                "field-restore",
+                                t("library.fields.restore"),
+                                cx.listener(move |this, _, w, cx| {
+                                    this.write(restore_value.clone(), None, w, cx)
+                                }),
+                            ))
+                        })
+                        .child(
+                            ghost_btn(
+                                "field-remove",
+                                t("library.fields.remove"),
+                                cx.listener(move |this, _, w, cx| {
+                                    this.write(remove_value.clone(), Some(String::new()), w, cx)
+                                }),
                             )
-                            .child(
-                                Button::new("field-rename")
-                                    .primary()
-                                    .small()
-                                    .label(t("library.fields.apply"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.apply_rename(window, cx)
-                                    })),
-                            ),
-                    )
-            });
+                            .with_icon(IconName::Trash),
+                        )
+                        .child(primary_btn(
+                            "field-rename",
+                            t("library.fields.apply"),
+                            cx.listener(|this, _, w, cx| this.apply_rename(w, cx)),
+                        )),
+                )
+        });
         v_flex()
             .gap_3()
             .child(tabs)
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(t("library.fields.help")),
-            )
-            .when(!values.is_empty(), |c| {
-                c.child(v_flex().gap_1().children(suggestion_rows))
+            .child(muted_sm(t("library.fields.help"), cx))
+            .when(!values.is_empty(), |col| {
+                col.child(v_flex().gap_1().children(suggestion_rows))
             })
             .child(Input::new(&self.search).small())
             .child(if count == 0 {
-                div()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(t("library.fields.none"))
-                    .into_any_element()
+                muted_sm(t("library.fields.none"), cx).into_any_element()
             } else {
                 list.into_any_element()
             })
             .children(editor)
-            .child(
-                h_flex().justify_end().child(
-                    Button::new("fields-done")
-                        .small()
-                        .label(t("library.fields.done"))
-                        .on_click(|_, window, cx| window.close_dialog(cx)),
-                ),
-            )
+            .child(modal_footer(
+                None,
+                vec![close_modal_button("fields-done", t("library.fields.done"))],
+                cx,
+            ))
     }
 }
 

@@ -1,33 +1,37 @@
-//! The backlog tab: compact atmospheric hero over the latest beaten game with
-//! interactive yearly goal ring, a 12-month visual cover timeline (beaten above
-//! the axis, abandoned below), the interactive library status bar, and the 2×2
-//! Bento cards rendered by [`super::backlog_extras_view`].
+//! Backlog tab: atmospheric hero with yearly goal ring, 12-month cover timeline,
+//! interactive library status bar, and 2×2 Bento cards from [`super::backlog_extras_view`].
 
+use chrono::{Datelike as _, NaiveDate};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::progress::ProgressCircle;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    relative, rems,
+    px, relative, rems,
 };
 use irori_services::{EffectiveStatus, LibrarySnapshot, PlayStatus, UserData};
-use irori_ui::components::SectionTitle;
+use irori_ui::UiColors;
+use irori_ui::components::{PillTone, SectionTitle, pill_div};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible, panel};
-use irori_ui::surface::{hairline_color, hairline_strong, surface_inset};
-use irori_ui::{Route, backend, models, navigate, play_status};
+use irori_ui::style::{KeyboardFocusable as _, panel};
+use irori_ui::surface::{hairline_strong, surface_inset};
+use irori_ui::{Route, backend, navigate, play_status};
 
-use super::backlog::{Backlog, Verdict};
-use super::backlog_timeline::timeline;
-use super::hero::{big_number, chip, dotted, eyebrow};
+use super::backlog::{Backlog, Mark, Verdict};
+use super::hero::{
+    RingSpec, between, big_number, chip, cover_thumb, dot, dotted_row, glow_shadow, h_line,
+    hero_headline, icon_btn, legend_dot, mono_xs, muted_xs, progress_ring, row_mid, sm,
+    stepper_pill, text_tip, tinted_action_btn, wrap_row, xs,
+};
+use super::model::days_in_year;
 use super::{StatsView, text};
 
-/// A goal suggested when the user sets one for the first time.
 const DEFAULT_GOAL: u32 = 12;
+const TIMELINE_MIN_REM: f32 = 3.2;
+const MARK_REM: f32 = 2.25;
+const MARK_GAP: f32 = 0.035;
+const MARK_LANES: usize = 3;
 
 impl StatsView {
     pub(super) fn render_backlog(
@@ -38,10 +42,7 @@ impl StatsView {
         let Some(b) = self.backlog.clone() else {
             return div().into_any_element();
         };
-        let (library, user) = {
-            let l = models(cx).library.read(cx);
-            (l.snapshot.clone(), l.user.clone())
-        };
+        let (library, user) = Self::library_data(cx);
         let art = b
             .beaten
             .iter()
@@ -49,9 +50,13 @@ impl StatsView {
             .find_map(|m| library.get(&m.id))
             .and_then(|g| g.hero_art())
             .map(str::to_owned);
-        let headline = self.render_backlog_headline(&b, cx);
-        let goal = self.render_goal(&b, cx);
-        let hero = self.render_hero(art, headline, Some(goal), window, cx);
+        let hero = self.render_hero(
+            art,
+            self.render_backlog_headline(&b, cx),
+            Some(self.render_goal(&b, cx)),
+            window,
+            cx,
+        );
         v_flex()
             .gap_5()
             .child(hero)
@@ -61,15 +66,12 @@ impl StatsView {
             .into_any_element()
     }
 
-    /// Left side of the Backlog hero strip: eyebrow, beaten count + verdict
-    /// pill, and concise dotted facts.
     fn render_backlog_headline(&self, b: &Backlog, cx: &Context<Self>) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
+        let c = UiColors::of(cx);
         let verdict_chip = b.verdict.map(|v| {
             let (icon, key, color) = verdict_style(v, cx);
-            chip(Some(icon), t(key), color, cx)
+            chip(Some(icon), t(key), color)
         });
-
         let mut facts = vec![text::count(
             "library.stats.backlog.abandoned_one",
             "library.stats.backlog.abandoned_other",
@@ -90,56 +92,32 @@ impl StatsView {
             "library.stats.backlog.in_library_other",
             b.library_total() as u64,
         ));
-
-        v_flex()
-            .gap_1p5()
-            .min_w_0()
-            .child(eyebrow(
-                t_args(
-                    "library.stats.backlog.eyebrow",
-                    &[("year", &b.year.to_string())],
-                ),
-                cx,
-            ))
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_3()
-                    .items_center()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .items_baseline()
-                            .child(big_number(b.beaten.len().to_string().into()))
-                            .child(div().text_2xl().font_bold().child(text::count_word(
-                                "library.stats.backlog.beaten_word_one",
-                                "library.stats.backlog.beaten_word_other",
-                                b.beaten.len() as u64,
-                            ))),
-                    )
-                    .children(verdict_chip),
-            )
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_x_2()
-                    .gap_y_1()
-                    .items_center()
-                    .text_xs()
-                    .text_color(muted)
-                    .children(dotted(facts, muted)),
-            )
-            .into_any_element()
+        hero_headline(
+            t_args(
+                "library.stats.backlog.eyebrow",
+                &[("year", &b.year.to_string())],
+            ),
+            wrap_row(0.75)
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .items_baseline()
+                        .child(big_number(b.beaten.len().to_string().into()))
+                        .child(div().text_2xl().font_bold().child(text::count_word(
+                            "library.stats.backlog.beaten_word_one",
+                            "library.stats.backlog.beaten_word_other",
+                            b.beaten.len() as u64,
+                        ))),
+                )
+                .children(verdict_chip)
+                .into_any_element(),
+            Some(dotted_row(facts, c.muted)),
+            cx,
+        )
     }
 
-    /// Right side of the Backlog hero strip: recessed obsidian glass card with
-    /// interactive goal ring, capsule stepper, and subtle clear control.
     fn render_goal(&self, b: &Backlog, cx: &mut Context<Self>) -> AnyElement {
-        let t_ref = cx.theme();
-        let (muted, success, primary) = (t_ref.muted_foreground, t_ref.success, t_ref.primary);
-        let (bg, secondary, radius_lg) = (t_ref.background, t_ref.secondary, t_ref.radius_lg);
-        let mono = t_ref.mono_font_family.clone();
-        let year = b.year;
+        let (c, theme, year) = (UiColors::of(cx), cx.theme(), b.year);
         let set_goal = move |goal: Option<u32>, cx: &mut App| {
             let b = backend(cx);
             irori_ui::state::run_infallible(
@@ -148,69 +126,52 @@ impl StatsView {
             )
             .detach();
         };
-
-        let card = h_flex()
+        let card = row_mid(0.75)
             .flex_shrink_0()
-            .gap_3()
-            .items_center()
             .px_4()
             .py_3()
-            .rounded(radius_lg)
-            .bg(bg.opacity(0.76))
+            .rounded(theme.radius_lg)
+            .bg(c.bg.opacity(0.76))
             .border_1()
             .border_color(hairline_strong(cx));
-
         let Some(goal) = b.goal else {
-            let cta_fg = legible(primary, &[bg], TEXT_CONTRAST, cx);
             return card
-                .child(
-                    Button::new("stats-goal-set")
-                        .ghost()
-                        .small()
-                        .rounded_full()
-                        .icon(Icon::new(IconName::Target))
-                        .label(t_args(
-                            "library.stats.goal.set_year",
-                            &[("year", &year.to_string())],
-                        ))
-                        .bg(primary.opacity(0.15))
-                        .text_color(cta_fg)
-                        .border_1()
-                        .border_color(primary.opacity(0.36))
-                        .on_click(move |_, _, cx| set_goal(Some(DEFAULT_GOAL), cx)),
-                )
+                .child(tinted_action_btn(
+                    "stats-goal-set",
+                    IconName::Target,
+                    t_args(
+                        "library.stats.goal.set_year",
+                        &[("year", &year.to_string())],
+                    ),
+                    None,
+                    false,
+                    Box::new(move |_, _, cx| set_goal(Some(DEFAULT_GOAL), cx)),
+                    cx,
+                ))
                 .into_any_element();
         };
-
         let beaten = b.beaten.len() as u32;
         let pct_raw = beaten as f32 / goal as f32 * 100.;
-        let ring = ProgressCircle::new("stats-goal-ring")
-            .size(rems(5.2))
-            .color(if beaten >= goal { success } else { primary })
-            .value(pct_raw.min(100.))
-            .accessibility_label(t_args(
-                "library.stats.goal.progress",
-                &[("beaten", &beaten.to_string()), ("goal", &goal.to_string())],
-            ))
-            .child(
-                v_flex()
-                    .items_center()
-                    .font_family(mono.clone())
-                    .child(
-                        h_flex()
-                            .items_baseline()
-                            .child(div().text_lg().font_extrabold().child(beaten.to_string()))
-                            .child(div().text_xs().text_color(muted).child(format!("/{goal}"))),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(format!("{}%", pct_raw.round() as u32)),
-                    ),
-            );
-
-        let mut meta_lines: Vec<SharedString> = Vec::new();
+        let ring = progress_ring(
+            RingSpec {
+                id: "stats-goal-ring",
+                size_rem: 5.2,
+                color: if beaten >= goal { c.success } else { c.primary },
+                percent: pct_raw.min(100.),
+                a11y: t_args(
+                    "library.stats.goal.progress",
+                    &[("beaten", &beaten.to_string()), ("goal", &goal.to_string())],
+                ),
+                top: h_flex()
+                    .items_baseline()
+                    .child(div().text_lg().font_extrabold().child(beaten.to_string()))
+                    .child(xs(format!("/{goal}"), c.muted))
+                    .into_any_element(),
+                bottom: format!("{}%", pct_raw.round() as u32).into(),
+            },
+            cx,
+        );
+        let mut meta_lines = Vec::new();
         if let Some(p) = b.pace {
             meta_lines.push(match p.every_days {
                 Some(days) => t_args(
@@ -234,77 +195,63 @@ impl StatsView {
                 planned as u64,
             ));
         }
-
-        let stepper = h_flex()
-            .items_center()
-            .gap_1()
-            .px_1()
-            .py_0p5()
-            .rounded_full()
-            .bg(secondary)
-            .border_1()
-            .border_color(hairline_color(cx))
-            .child(goal_icon_btn(
+        let goal_btn = |id, icon, key, next| {
+            icon_btn(
+                id,
+                icon,
+                t(key),
+                true,
+                false,
+                Box::new(move |_, _, cx| set_goal(next, cx)),
+            )
+        };
+        let stepper = stepper_pill(
+            goal_btn(
                 "stats-goal-less",
                 IconName::Minus,
                 "library.stats.goal.less",
-                move |cx| set_goal(goal.checked_sub(1).filter(|g| *g > 0), cx),
-            ))
-            .child(
-                div()
-                    .min_w(rems(1.9))
-                    .text_center()
-                    .font_family(mono)
-                    .text_sm()
-                    .font_bold()
-                    .child(goal.to_string()),
-            )
-            .child(goal_icon_btn(
+                goal.checked_sub(1).filter(|g| *g > 0),
+            ),
+            div()
+                .min_w(rems(1.9))
+                .text_center()
+                .font_family(theme.mono_font_family.clone())
+                .text_sm()
+                .font_bold()
+                .child(goal.to_string())
+                .into_any_element(),
+            goal_btn(
                 "stats-goal-more",
                 IconName::Plus,
                 "library.stats.goal.more",
-                move |cx| set_goal(Some(goal.saturating_add(1)), cx),
-            ));
-
+                Some(goal.saturating_add(1)),
+            ),
+            cx,
+        );
         card.child(ring)
             .child(
                 v_flex()
                     .gap_1p5()
                     .max_w(rems(16.))
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(muted)
-                                    .child(t_args(
-                                        "library.stats.goal.title",
-                                        &[("year", &year.to_string())],
-                                    )),
-                            )
-                            .child(goal_icon_btn(
-                                "stats-goal-clear",
-                                IconName::X,
-                                "library.stats.goal.clear",
-                                move |cx| set_goal(None, cx),
-                            )),
-                    )
+                    .child(between(
+                        xs(
+                            t_args("library.stats.goal.title", &[("year", &year.to_string())]),
+                            c.muted,
+                        )
+                        .font_semibold(),
+                        goal_btn(
+                            "stats-goal-clear",
+                            IconName::X,
+                            "library.stats.goal.clear",
+                            None,
+                        ),
+                    ))
                     .child(stepper)
-                    .children(
-                        meta_lines
-                            .into_iter()
-                            .map(|line| div().text_xs().text_color(muted).truncate().child(line)),
-                    ),
+                    .children(meta_lines.into_iter().map(|line| muted_xs(line, cx))),
             )
             .into_any_element()
     }
 
-    /// Visual 12-month year timeline: beaten covers above the axis, abandoned
-    /// covers below, with glowing Today marker and rich hover tooltips.
     fn render_year(
         &self,
         b: &Backlog,
@@ -312,27 +259,17 @@ impl StatsView {
         user: &UserData,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let legend = |status: PlayStatus| {
-            h_flex()
-                .items_center()
-                .gap_1p5()
+        let muted = UiColors::of(cx).muted;
+        let legend = |s: PlayStatus| {
+            legend_dot(play_status::color(s, cx), play_status::label(s))
                 .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(
-                    div()
-                        .size_2()
-                        .rounded_full()
-                        .bg(play_status::color(status, cx)),
-                )
-                .child(play_status::label(status))
+                .text_color(muted)
         };
         panel(cx)
             .gap_4()
             .child(
                 SectionTitle::new(t("library.stats.year.title")).trailing(
-                    h_flex()
-                        .items_center()
-                        .gap_3()
+                    row_mid(0.75)
                         .child(legend(PlayStatus::Beaten))
                         .child(legend(PlayStatus::Abandoned)),
                 ),
@@ -341,27 +278,14 @@ impl StatsView {
             .into_any_element()
     }
 
-    /// Interactive library breakdown bar with clickable capsule status pills.
     fn render_library_bar(&self, b: &Backlog, cx: &mut Context<Self>) -> AnyElement {
-        let (muted, fg, track, hover, mono) = {
-            let t = cx.theme();
-            (
-                t.muted_foreground,
-                t.foreground,
-                t.muted.opacity(0.55),
-                t.list_hover,
-                t.mono_font_family.clone(),
-            )
-        };
-        let total_count = b.library_total();
+        let (c, hover, total_count) = (UiColors::of(cx), cx.theme().list_hover, b.library_total());
         let total = total_count.max(1) as f32;
-
-        let segments: Vec<AnyElement> = b
+        let segments = b
             .library
             .iter()
             .filter(|(_, n)| *n > 0)
-            .map(|(status, n)| {
-                let (status, n) = (*status, *n);
+            .map(|&(status, n)| {
                 let pct = (n as f32 / total * 100.).round() as u32;
                 let tip: SharedString =
                     format!("{} · {n} ({pct}%)", play_status::label(status)).into();
@@ -373,74 +297,52 @@ impl StatsView {
                     .w(relative(n as f32 / total))
                     .bg(play_status::color(status, cx))
                     .cursor_pointer()
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .tooltip(text_tip(tip))
                     .on_click(move |_, _, cx| show_in_library(status, cx))
-                    .into_any_element()
-            })
-            .collect();
-
-        let status_pills: Vec<AnyElement> = b
-            .library
-            .iter()
-            .map(|(status, n)| {
-                let (status, n) = (*status, *n);
-                let color = play_status::color(status, cx);
-                let pct = if total_count > 0 {
-                    (n as f32 / total * 100.).round() as u32
-                } else {
-                    0
-                };
-                surface_inset(cx)
-                    .id(ElementId::Name(format!("stats-library-{status:?}").into()))
-                    .keyboard_focusable(cx)
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_1p5()
-                    .px_3()
-                    .py_1()
-                    .rounded_full()
-                    .cursor_pointer()
-                    .when(n == 0, |d| d.opacity(0.55))
-                    .hover(move |s| s.bg(hover).border_color(color.opacity(0.45)))
-                    .on_click(move |_, _, cx| show_in_library(status, cx))
-                    .child(div().size_2().rounded_full().bg(color))
-                    .child(
-                        div()
-                            .font_medium()
-                            .text_color(fg)
-                            .child(play_status::label(status)),
-                    )
-                    .child(
-                        div()
-                            .font_family(mono.clone())
-                            .font_semibold()
-                            .child(n.to_string()),
-                    )
-                    .child(
-                        div()
-                            .font_family(mono.clone())
-                            .text_color(muted)
-                            .child(format!("{pct}%")),
-                    )
-                    .into_any_element()
-            })
-            .collect();
-
+            });
+        let status_pills = b.library.iter().map(|&(status, n)| {
+            let color = play_status::color(status, cx);
+            let pct = if total_count > 0 {
+                (n as f32 / total * 100.).round() as u32
+            } else {
+                0
+            };
+            surface_inset(cx)
+                .id(ElementId::Name(format!("stats-library-{status:?}").into()))
+                .keyboard_focusable(cx)
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1p5()
+                .px_3()
+                .py_1()
+                .rounded_full()
+                .cursor_pointer()
+                .when(n == 0, |d| d.opacity(0.55))
+                .hover(move |s| s.bg(hover).border_color(color.opacity(0.45)))
+                .on_click(move |_, _, cx| show_in_library(status, cx))
+                .child(dot(0.5, color))
+                .child(
+                    div()
+                        .font_medium()
+                        .text_color(c.fg)
+                        .child(play_status::label(status)),
+                )
+                .child(mono_xs(n.to_string(), c.fg, cx).font_semibold())
+                .child(mono_xs(format!("{pct}%"), c.muted, cx))
+        });
         panel(cx)
             .gap_3()
             .child(
-                SectionTitle::new(t("library.stats.library.title")).trailing(
-                    div()
-                        .font_family(mono)
-                        .text_xs()
-                        .text_color(muted)
-                        .child(text::count(
-                            "library.stats.library.games_one",
-                            "library.stats.library.games_other",
-                            total_count as u64,
-                        )),
-                ),
+                SectionTitle::new(t("library.stats.library.title")).trailing(mono_xs(
+                    text::count(
+                        "library.stats.library.games_one",
+                        "library.stats.library.games_other",
+                        total_count as u64,
+                    ),
+                    c.muted,
+                    cx,
+                )),
             )
             .child(
                 h_flex()
@@ -449,7 +351,7 @@ impl StatsView {
                     .gap(rems(0.125))
                     .rounded_full()
                     .overflow_hidden()
-                    .bg(track)
+                    .bg(c.muted_bg.opacity(0.55))
                     .children(segments),
             )
             .child(
@@ -463,58 +365,30 @@ impl StatsView {
     }
 }
 
-/// Compact circular icon button inside the goal stepper and header.
-fn goal_icon_btn(
-    id: &'static str,
-    icon: IconName,
-    label_key: &'static str,
-    on_click: impl Fn(&mut App) + 'static,
-) -> AnyElement {
-    Button::new(id)
-        .ghost()
-        .xsmall()
-        .rounded_full()
-        .icon(Icon::new(icon))
-        .accessibility_label(t(label_key))
-        .tooltip(t(label_key))
-        .on_click(move |_, _, cx| on_click(cx))
-        .into_any_element()
-}
-
-/// Icon, translation key, and semantic color for a yearly goal verdict.
 fn verdict_style(verdict: Verdict, cx: &App) -> (IconName, &'static str, Hsla) {
-    let theme = cx.theme();
+    let c = UiColors::of(cx);
     match verdict {
-        Verdict::Ahead => (
-            IconName::TrendingUp,
-            "library.stats.goal.ahead",
-            theme.success,
-        ),
+        Verdict::Ahead => (IconName::TrendingUp, "library.stats.goal.ahead", c.success),
         Verdict::OnPace => (
             IconName::CircleCheck,
             "library.stats.goal.on_pace",
-            theme.success,
+            c.success,
         ),
         Verdict::SlightlyBehind => (
             IconName::TrendingDown,
             "library.stats.goal.slightly_behind",
-            theme.warning,
+            c.warning,
         ),
         Verdict::Behind => (
             IconName::TrendingDown,
             "library.stats.goal.behind",
-            theme.danger,
+            c.danger,
         ),
-        Verdict::Reached => (
-            IconName::Trophy,
-            "library.stats.goal.reached",
-            theme.success,
-        ),
-        Verdict::Missed => (IconName::CircleX, "library.stats.goal.missed", theme.danger),
+        Verdict::Reached => (IconName::Trophy, "library.stats.goal.reached", c.success),
+        Verdict::Missed => (IconName::CircleX, "library.stats.goal.missed", c.danger),
     }
 }
 
-/// Open the library showing only games of `status`.
 fn show_in_library(status: EffectiveStatus, cx: &mut App) {
     if let Some(filters) = crate::filters_panel::active_filters(cx) {
         filters.update(cx, |m, cx| {
@@ -528,4 +402,229 @@ fn show_in_library(status: EffectiveStatus, cx: &mut App) {
         });
     }
     navigate(Route::Library, cx);
+}
+
+fn year_fraction(day: NaiveDate) -> f32 {
+    (day.ordinal0() as f32 + 0.5) / days_in_year(day.year()) as f32
+}
+
+fn lanes(marks: &[Mark]) -> Vec<usize> {
+    let mut last: Vec<f32> = Vec::new();
+    marks
+        .iter()
+        .map(|m| {
+            let x = year_fraction(m.day);
+            let lane = match last.iter().position(|l| x - l >= MARK_GAP) {
+                Some(lane) => lane,
+                None if last.len() < MARK_LANES => {
+                    last.push(f32::MIN);
+                    last.len() - 1
+                }
+                None => last
+                    .iter()
+                    .enumerate()
+                    .min_by(|a, b| a.1.total_cmp(b.1))
+                    .map_or(0, |(i, _)| i),
+            };
+            last[lane] = x;
+            lane
+        })
+        .collect()
+}
+
+fn timeline(
+    b: &Backlog,
+    library: &LibrarySnapshot,
+    user: &UserData,
+    cx: &mut Context<StatsView>,
+) -> AnyElement {
+    let (c, axis, cover_h) = (UiColors::of(cx), hairline_strong(cx), MARK_REM * 1.5);
+    let (beaten_lanes, abandoned_lanes) = (lanes(&b.beaten), lanes(&b.abandoned));
+    let side_h = |ll: &[usize], gap: f32| {
+        ll.iter()
+            .max()
+            .map_or(TIMELINE_MIN_REM, |top| {
+                gap + (*top as f32 + 1.) * (cover_h + 0.35) + 0.8
+            })
+            .max(TIMELINE_MIN_REM)
+    };
+    let middle = side_h(&beaten_lanes, 0.85);
+    let height = middle + side_h(&abandoned_lanes, 1.55) + 0.4;
+    let today = chrono::Local::now().date_naive();
+
+    let ticks = (1..=12)
+        .filter_map(|m| NaiveDate::from_ymd_opt(b.year, m, 1))
+        .map(|first| {
+            div()
+                .absolute()
+                .left(relative((year_fraction(first) - 0.5 / 365.).max(0.)))
+                .top(rems(middle))
+                .child(div().w(px(1.)).h(rems(0.45)).bg(axis))
+                .child(
+                    xs(text::month_short(first), c.muted)
+                        .ml(rems(0.25))
+                        .mt(rems(0.05)),
+                )
+        });
+
+    let (mut stems, mut marks) = (Vec::new(), Vec::new());
+    for (list, list_lanes, above, color) in [
+        (
+            &b.beaten,
+            &beaten_lanes,
+            true,
+            play_status::color(PlayStatus::Beaten, cx),
+        ),
+        (
+            &b.abandoned,
+            &abandoned_lanes,
+            false,
+            play_status::color(PlayStatus::Abandoned, cx),
+        ),
+    ] {
+        for (mark, lane) in list.iter().zip(list_lanes.iter().copied()) {
+            let Some(game) = library.get(&mark.id).cloned() else {
+                continue;
+            };
+            let x = year_fraction(mark.day).clamp(0.02, 0.98);
+            let offset = (if above { 0.85 } else { 1.55 }) + lane as f32 * (cover_h + 0.35);
+            let id = mark.id.clone();
+            let played = user
+                .playtime
+                .get(&mark.id.key())
+                .map(|r| r.total_minutes)
+                .filter(|m| *m > 0)
+                .map(text::hours);
+            let tip: SharedString = match played {
+                Some(h) => format!("{} · {} · {h}", game.title, text::long_date(mark.day)).into(),
+                None => format!("{} · {}", game.title, text::long_date(mark.day)).into(),
+            };
+            stems.push(
+                div()
+                    .absolute()
+                    .left(relative(x))
+                    .ml(px(-0.75))
+                    .w(px(1.5))
+                    .top(rems(if above { middle - offset } else { middle }))
+                    .h(rems(offset))
+                    .bg(color.opacity(if above { 0.5 } else { 0.4 })),
+            );
+            marks.push(
+                dot(0.45, color)
+                    .absolute()
+                    .left(relative(x))
+                    .top(rems(middle - 0.225))
+                    .ml(rems(-0.225))
+                    .into_any_element(),
+            );
+            let side_tag = if above { "b" } else { "a" };
+            let pin_top = if above {
+                middle - offset - cover_h
+            } else {
+                middle + offset
+            };
+            marks.push(
+                div()
+                    .id(ElementId::Name(
+                        format!("stats-mark-{side_tag}:{}", mark.id.key()).into(),
+                    ))
+                    .keyboard_focusable(cx)
+                    .absolute()
+                    .left(relative(x))
+                    .ml(rems(-MARK_REM / 2.))
+                    .top(rems(pin_top))
+                    .rounded(px(5.))
+                    .border_1()
+                    .border_color(color.opacity(0.85))
+                    .cursor_pointer()
+                    .when(!above, |d| d.opacity(0.8))
+                    .hover(move |s| s.border_color(color).opacity(1.0))
+                    .tooltip(text_tip(tip))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_game_sheet(id.clone(), window, cx)
+                    }))
+                    .child(cover_thumb(&game, MARK_REM, 4.))
+                    .into_any_element(),
+            );
+        }
+    }
+
+    let today_line = (today.year() == b.year).then(|| {
+        let frac = year_fraction(today);
+        div()
+            .absolute()
+            .left(relative(frac))
+            .top_0()
+            .h_full()
+            .child(
+                div()
+                    .w(px(2.))
+                    .h_full()
+                    .rounded_full()
+                    .bg(c.primary.opacity(0.65))
+                    .shadow(glow_shadow(c.primary.opacity(0.45), 8.)),
+            )
+            .child(
+                pill_div(
+                    t("library.stats.year.today"),
+                    PillTone::Primary,
+                    None,
+                    false,
+                    cx,
+                )
+                .absolute()
+                .top_0()
+                .map(|d| {
+                    if frac > 0.85 {
+                        d.right(rems(0.4))
+                    } else {
+                        d.left(rems(0.4))
+                    }
+                }),
+            )
+    });
+    let empty = (b.beaten.is_empty() && b.abandoned.is_empty()).then(|| {
+        sm(t("library.stats.year.empty"), c.muted)
+            .absolute()
+            .top(rems(1.))
+            .left_0()
+            .right_0()
+            .text_center()
+    });
+    div()
+        .relative()
+        .w_full()
+        .h(rems(height))
+        .child(h_line(axis).top(rems(middle)))
+        .children(ticks)
+        .children(stems)
+        .children(today_line)
+        .children(marks)
+        .children(empty)
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use irori_core::{GameId, Runner};
+
+    fn mark(day: &str) -> Mark {
+        Mark {
+            id: GameId::new(Runner::Gog, day),
+            day: NaiveDate::parse_from_str(day, "%Y-%m-%d").unwrap(),
+        }
+    }
+
+    #[test]
+    fn close_covers_stack_and_far_ones_share_a_lane() {
+        let marks = [
+            mark("2026-03-01"),
+            mark("2026-03-03"),
+            mark("2026-03-05"),
+            mark("2026-03-06"),
+            mark("2026-06-01"),
+        ];
+        assert_eq!(lanes(&marks), [0, 1, 2, 0, 0]);
+    }
 }

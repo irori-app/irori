@@ -5,24 +5,25 @@
 //! Step 2 (Playnite-style preview with selectable metadata rows and artwork strip).
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::select::Select;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Div, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, Window, div, rems, transparent_black,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, Window, div, rems,
 };
 use irori_ui::components::{Pill, PillTone, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, legible, max_h_scroll};
-use irori_ui::surface::hairline_color;
+use irori_ui::theme::UiColors;
 
-use super::super::collection_look::capsule_input;
+use super::super::collection_look::icon_capsule;
 use super::super::steamgrid::ArtKind;
+use super::super::{
+    CapsuleBtnExt as _, footer_bar, ghost_btn, muted_sm, outline_btn, primary_btn, spinner_notice,
+    track_pill,
+};
 use super::{Candidate, FetchSource, FetcherStep, MetadataFetchEvent, MetadataFetcher};
 
 pub(super) fn slot_short_label(kind: ArtKind) -> SharedString {
@@ -48,9 +49,8 @@ fn source_label(source: FetchSource) -> SharedString {
 }
 
 pub(super) fn source_badge(source: FetchSource, cx: &App) -> AnyElement {
-    let theme = cx.theme();
     let tone = match source {
-        FetchSource::Libretro | FetchSource::LaunchBox => PillTone::Custom(theme.chart_5),
+        FetchSource::Libretro | FetchSource::LaunchBox => PillTone::Custom(cx.theme().chart_5),
         FetchSource::Steam => PillTone::Info,
         FetchSource::Igdb | FetchSource::SteamGridDb => PillTone::Primary,
         FetchSource::All => PillTone::Neutral,
@@ -63,56 +63,25 @@ pub(super) fn tag_pill(text: impl Into<SharedString>) -> AnyElement {
 }
 
 pub(super) fn segmented_pill_rail(items: Vec<AnyElement>, cx: &App) -> AnyElement {
+    let c = UiColors::of(cx);
     h_flex()
         .flex_shrink_0()
         .p(rems(0.16))
         .gap(rems(0.15))
         .rounded_full()
-        .bg(cx.theme().secondary.opacity(0.55))
+        .bg(c.secondary.opacity(0.55))
         .border_1()
-        .border_color(hairline_color(cx))
+        .border_color(c.hairline)
         .children(items)
         .into_any_element()
 }
 
-pub(super) fn segmented_pill_item(id: SharedString, active: bool, cx: &App) -> Stateful<Div> {
-    let theme = cx.theme();
-    let active_bg = theme.primary.opacity(0.16);
-    let active_border = theme.primary.opacity(0.55);
-    let fg = theme.foreground;
-    let muted = theme.muted_foreground;
-    let hover = theme.secondary_hover;
-
-    h_flex()
-        .id(id)
-        .items_center()
-        .gap_1()
-        .px_2p5()
-        .py(rems(0.18))
-        .rounded_full()
-        .border_1()
-        .border_color(if active {
-            active_border
-        } else {
-            transparent_black()
-        })
-        .bg(if active {
-            active_bg
-        } else {
-            transparent_black()
-        })
-        .text_xs()
-        .font_semibold()
-        .text_color(if active { fg } else { muted })
-        .cursor_pointer()
-        .hover(move |s| {
-            if active {
-                s
-            } else {
-                s.bg(hover).text_color(fg)
-            }
-        })
-        .keyboard_focusable(cx)
+pub(super) fn image_placeholder(cx: &App) -> Div {
+    div().flex().items_center().justify_center().child(
+        Icon::new(IconName::Image)
+            .small()
+            .text_color(UiColors::of(cx).muted),
+    )
 }
 
 impl MetadataFetcher {
@@ -121,14 +90,14 @@ impl MetadataFetcher {
             .available_sources()
             .into_iter()
             .map(|src| {
-                let active = self.source == src;
-                let id = SharedString::from(format!("meta-fetch-src-{src:?}"));
-                segmented_pill_item(id, active, cx)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.set_source(src, window, cx);
-                    }))
-                    .child(source_label(src))
-                    .into_any_element()
+                track_pill(
+                    SharedString::from(format!("meta-fetch-src-{src:?}")),
+                    self.source == src,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, w, cx| this.set_source(src, w, cx)))
+                .child(source_label(src))
+                .into_any_element()
             })
             .collect();
         segmented_pill_rail(items, cx)
@@ -136,17 +105,14 @@ impl MetadataFetcher {
 
     fn render_system_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let select = self.rom_system_select.as_ref()?;
-        let missing_system = self.selected_rom_system(cx).is_none();
-        let theme = cx.theme();
+        let missing = self.selected_rom_system(cx).is_none();
+        let c = UiColors::of(cx);
         let icon_color = legible(
-            theme.chart_5,
-            &[theme.background, theme.secondary],
+            cx.theme().chart_5,
+            &[c.bg, c.secondary],
             irori_ui::style::ICON_CONTRAST,
             cx,
         );
-        let muted = theme.muted_foreground;
-        let fg = theme.foreground;
-
         Some(
             h_flex()
                 .id("meta-fetch-system-bar")
@@ -157,12 +123,12 @@ impl MetadataFetcher {
                 .px_2p5()
                 .py_1p5()
                 .rounded_lg()
-                .bg(theme.secondary.opacity(0.4))
+                .bg(c.secondary.opacity(0.4))
                 .border_1()
-                .border_color(if missing_system {
-                    theme.primary.opacity(0.45)
+                .border_color(if missing {
+                    c.primary.opacity(0.45)
                 } else {
-                    hairline_color(cx)
+                    c.hairline
                 })
                 .child(
                     h_flex()
@@ -178,7 +144,7 @@ impl MetadataFetcher {
                             div()
                                 .text_xs()
                                 .font_semibold()
-                                .text_color(fg)
+                                .text_color(c.fg)
                                 .child(t("library.sideload.field.system")),
                         ),
                 )
@@ -189,14 +155,14 @@ impl MetadataFetcher {
                             .placeholder(t("library.sideload.system_placeholder")),
                     ),
                 )
-                .when(missing_system, |row| {
+                .when(missing, |row| {
                     row.child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .truncate()
                             .text_xs()
-                            .text_color(muted)
+                            .text_color(c.muted)
                             .child(t("library.meta_fetch.pick_system_hint")),
                     )
                 })
@@ -207,46 +173,34 @@ impl MetadataFetcher {
     fn render_candidate(
         &self,
         index: usize,
-        c: &Candidate,
+        cand: &Candidate,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let thumb_w = rems(2.1);
-        let thumb_h = rems(2.95);
+        let (thumb_w, thumb_h) = (rems(2.1), rems(2.95));
         let px_w = physical_width(thumb_w, window);
-        let loaded_thumb = c
+        let loaded = cand
             .thumb_url
             .as_deref()
             .and_then(|url| art_img(url, px_w, false, cx));
-        let theme = cx.theme();
-        let thumb = match loaded_thumb {
+        let c = UiColors::of(cx);
+        let (hover_bg, primary_border) = (cx.theme().secondary_hover, c.primary.opacity(0.5));
+        let thumb = match loaded {
             Some(img) => img
                 .w(thumb_w)
                 .h(thumb_h)
                 .rounded_md()
                 .object_fit(ObjectFit::Cover)
                 .into_any_element(),
-            None => div()
+            None => image_placeholder(cx)
                 .w(thumb_w)
                 .h(thumb_h)
                 .rounded_md()
-                .bg(theme.secondary)
+                .bg(c.secondary)
                 .border_1()
-                .border_color(hairline_color(cx))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    Icon::new(IconName::Image)
-                        .small()
-                        .text_color(theme.muted_foreground),
-                )
+                .border_color(c.hairline)
                 .into_any_element(),
         };
-
-        let hover_bg = theme.secondary_hover;
-        let primary_border = theme.primary.opacity(0.5);
-        let muted = theme.muted_foreground;
 
         h_flex()
             .id(SharedString::from(format!("meta-fetch-row-{index}")))
@@ -259,15 +213,13 @@ impl MetadataFetcher {
             .px_2p5()
             .py_2()
             .rounded_lg()
-            .bg(theme.secondary.opacity(0.45))
+            .bg(c.secondary.opacity(0.45))
             .border_1()
-            .border_color(hairline_color(cx))
+            .border_color(c.hairline)
             .cursor_pointer()
             .hover(move |s| s.bg(hover_bg).border_color(primary_border))
             .keyboard_focusable(cx)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.pick_candidate(index, window, cx);
-            }))
+            .on_click(cx.listener(move |this, _, w, cx| this.pick_candidate(index, w, cx)))
             .child(div().flex_shrink_0().child(thumb))
             .child(
                 v_flex()
@@ -285,19 +237,19 @@ impl MetadataFetcher {
                                     .truncate()
                                     .text_sm()
                                     .font_semibold()
-                                    .text_color(theme.foreground)
-                                    .child(c.title.clone()),
+                                    .text_color(c.fg)
+                                    .child(cand.title.clone()),
                             )
-                            .when_some(c.year, |row, year| row.child(tag_pill(year.to_string())))
-                            .child(source_badge(c.source, cx)),
+                            .when_some(cand.year, |row, year| row.child(tag_pill(year.to_string())))
+                            .child(source_badge(cand.source, cx)),
                     )
-                    .when_some(c.subtitle.clone(), |col, sub| {
+                    .when_some(cand.subtitle.clone(), |col, sub| {
                         col.child(
                             div()
                                 .min_w_0()
                                 .truncate()
                                 .text_xs()
-                                .text_color(muted)
+                                .text_color(c.muted)
                                 .child(sub),
                         )
                     }),
@@ -306,69 +258,54 @@ impl MetadataFetcher {
                 Icon::new(IconName::ChevronRight)
                     .small()
                     .flex_shrink_0()
-                    .text_color(muted),
+                    .text_color(c.muted),
             )
             .into_any_element()
     }
 
     fn render_search_step(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let muted_fg = cx.theme().muted_foreground;
-        let danger = cx.theme().danger;
-        let search_icon = Icon::new(IconName::Search)
-            .small()
-            .text_color(muted_fg)
-            .into_any_element();
-        let source_rail = self.render_source_rail(cx);
-        let system_bar = self.render_system_bar(cx);
+        let c = UiColors::of(cx);
         let search_bar = h_flex()
             .w_full()
             .items_center()
             .flex_wrap()
             .gap_2()
-            .child(div().flex_1().min_w(rems(12.)).child(capsule_input(
+            .child(div().flex_1().min_w(rems(12.)).child(icon_capsule(
                 &self.search,
-                Some(search_icon),
+                IconName::Search,
                 true,
                 true,
                 window,
                 cx,
             )))
             .child(
-                Button::new("meta-fetch-go")
-                    .small()
-                    .rounded_full()
-                    .icon(IconName::Search)
-                    .label(t("library.meta_fetch.search"))
-                    .disabled(self.searching)
-                    .on_click(cx.listener(|this, _, window, cx| this.run_search(window, cx))),
+                outline_btn(
+                    "meta-fetch-go",
+                    t("library.meta_fetch.search"),
+                    cx.listener(|this, _, w, cx| this.run_search(w, cx)),
+                )
+                .with_icon(IconName::Search)
+                .with_disabled(self.searching),
             )
-            .child(source_rail);
+            .child(self.render_source_rail(cx));
 
         let body: AnyElement = if self.searching {
-            div()
-                .py_8()
-                .flex()
-                .justify_center()
-                .text_sm()
-                .text_color(muted_fg)
-                .child(t("library.meta_fetch.searching"))
-                .into_any_element()
+            spinner_notice(t("library.meta_fetch.searching"), cx).into_any_element()
         } else if let Some(err) = &self.error {
             v_flex()
                 .py_6()
                 .items_center()
                 .gap_3()
-                .child(div().text_sm().text_color(danger).child(err.clone()))
+                .child(div().text_sm().text_color(c.danger).child(err.clone()))
                 .child(
-                    Button::new("meta-fetch-web-err")
-                        .small()
-                        .rounded_full()
-                        .icon(IconName::Globe)
-                        .label(t("library.meta_fetch.search_web"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let q = this.query_text(cx);
-                            cx.emit(MetadataFetchEvent::SearchWeb(q));
-                        })),
+                    outline_btn(
+                        "meta-fetch-web-err",
+                        t("library.meta_fetch.search_web"),
+                        cx.listener(|this, _, _, cx| {
+                            cx.emit(MetadataFetchEvent::SearchWeb(this.query_text(cx)));
+                        }),
+                    )
+                    .with_icon(IconName::Globe),
                 )
                 .into_any_element()
         } else if self.candidates.is_empty() && self.searched_once {
@@ -378,12 +315,7 @@ impl MetadataFetcher {
                 .py_8()
                 .items_center()
                 .gap_3()
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(muted_fg)
-                        .child(t("library.meta_fetch.no_matches")),
-                )
+                .child(muted_sm(t("library.meta_fetch.no_matches"), cx))
                 .into_any_element()
         } else {
             max_h_scroll(
@@ -393,7 +325,7 @@ impl MetadataFetcher {
                     self.candidates
                         .iter()
                         .enumerate()
-                        .map(|(ix, c)| self.render_candidate(ix, c, window, cx)),
+                        .map(|(ix, cand)| self.render_candidate(ix, cand, window, cx)),
                 ),
             )
             .debug_selector(|| "meta-fetch-results".into())
@@ -401,64 +333,53 @@ impl MetadataFetcher {
         };
 
         let web_picked = self.web_selected_count();
-        let web_apply_label = t_args(
-            "library.meta_fetch.apply_count",
-            &[("count", &web_picked.to_string())],
-        );
+        let mut right = vec![
+            outline_btn(
+                "meta-fetch-back",
+                t("library.common.cancel"),
+                cx.listener(|_, _, _, cx| cx.emit(MetadataFetchEvent::Cancelled)),
+            )
+            .into_any_element(),
+        ];
+        if web_picked > 0 {
+            right.push(
+                primary_btn(
+                    "meta-fetch-web-apply",
+                    t_args(
+                        "library.meta_fetch.apply_count",
+                        &[("count", &web_picked.to_string())],
+                    ),
+                    cx.listener(|this, _, _, cx| this.apply_web_selected(cx)),
+                )
+                .with_icon(IconName::Check)
+                .into_any_element(),
+            );
+        }
+        let footer = footer_bar(
+            Some(
+                ghost_btn(
+                    "meta-fetch-web-foot",
+                    t("library.meta_fetch.search_web"),
+                    cx.listener(|this, _, _, cx| {
+                        cx.emit(MetadataFetchEvent::SearchWeb(this.query_text(cx)));
+                    }),
+                )
+                .with_icon(IconName::Globe)
+                .into_any_element(),
+            ),
+            right,
+            cx,
+        )
+        .w_full()
+        .items_center();
 
         v_flex()
             .w_full()
             .gap_3()
             .child(search_bar)
-            .children(system_bar)
+            .children(self.render_system_bar(cx))
             .child(body)
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .pt_2()
-                    .border_t_1()
-                    .border_color(hairline_color(cx))
-                    .child(
-                        Button::new("meta-fetch-web-foot")
-                            .ghost()
-                            .small()
-                            .rounded_full()
-                            .icon(IconName::Globe)
-                            .label(t("library.meta_fetch.search_web"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let q = this.query_text(cx);
-                                cx.emit(MetadataFetchEvent::SearchWeb(q));
-                            })),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .child(
-                                Button::new("meta-fetch-back")
-                                    .small()
-                                    .rounded_full()
-                                    .label(t("library.common.cancel"))
-                                    .on_click(cx.listener(|_, _, _, cx| {
-                                        cx.emit(MetadataFetchEvent::Cancelled);
-                                    })),
-                            )
-                            .when(web_picked > 0, |row| {
-                                row.child(
-                                    Button::new("meta-fetch-web-apply")
-                                        .primary()
-                                        .small()
-                                        .rounded_full()
-                                        .icon(IconName::Check)
-                                        .label(web_apply_label)
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.apply_web_selected(cx);
-                                        })),
-                                )
-                            }),
-                    ),
-            )
+            .child(footer)
             .into_any_element()
     }
 }
@@ -470,32 +391,24 @@ impl Render for MetadataFetcher {
         }
         let content: AnyElement = match &self.step {
             FetcherStep::Search => self.render_search_step(window, cx),
-            FetcherStep::Resolving(title) => {
-                let msg = t_args("library.meta_fetch.loading_game", &[("title", title)]);
-                v_flex()
-                    .w_full()
-                    .py_10()
-                    .items_center()
-                    .gap_3()
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(msg),
-                    )
-                    .child(
-                        Button::new("meta-fetch-cancel-load")
-                            .ghost()
-                            .small()
-                            .rounded_full()
-                            .label(t("library.common.cancel"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.step = FetcherStep::Search;
-                                cx.notify();
-                            })),
-                    )
-                    .into_any_element()
-            }
+            FetcherStep::Resolving(title) => v_flex()
+                .w_full()
+                .py_10()
+                .items_center()
+                .gap_3()
+                .child(muted_sm(
+                    t_args("library.meta_fetch.loading_game", &[("title", title)]),
+                    cx,
+                ))
+                .child(ghost_btn(
+                    "meta-fetch-cancel-load",
+                    t("library.common.cancel"),
+                    cx.listener(|this, _, _, cx| {
+                        this.step = FetcherStep::Search;
+                        cx.notify();
+                    }),
+                ))
+                .into_any_element(),
             FetcherStep::Preview(bundle) => self.render_preview_step(bundle, window, cx),
         };
         div()

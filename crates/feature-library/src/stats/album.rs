@@ -1,6 +1,4 @@
-//! What the album tab shows for one period: the screenshots the user took
-//! and the clips the replay buffer saved in it of games in the library,
-//! newest first, and those games by how many each has.
+//! Period-filtered screenshots and clips for Memories -> Captures.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -13,32 +11,24 @@ use irori_services::ScreenshotIndex;
 use super::model::game_id;
 use super::period::{Period, Span};
 
-/// One screenshot in the album.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shot {
     pub id: GameId,
     pub path: Arc<Path>,
-    /// Its address for the art store.
     pub url: Arc<str>,
-    /// Unix time it was taken.
     pub taken: i64,
     pub day: NaiveDate,
-    /// A video clip, drawn as its poster frame and played by the system.
     pub video: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Album {
     pub period: Period,
-    /// Newest first.
     pub shots: Vec<Shot>,
-    /// The games shown, with their screenshot count: most first, then the
-    /// one with the latest screenshot.
     pub games: Vec<(GameId, usize)>,
 }
 
 impl Album {
-    /// The screenshots of `game`, or all of them.
     pub fn shown(&self, game: Option<&GameId>) -> Vec<Shot> {
         self.shots
             .iter()
@@ -47,19 +37,16 @@ impl Album {
             .collect()
     }
 
-    /// The game with the most screenshots.
     #[cfg(test)]
     pub fn top(&self) -> Option<&(GameId, usize)> {
         self.games.first()
     }
 
-    /// How many of the shots are clips.
     pub fn clips(&self) -> usize {
         self.shots.iter().filter(|s| s.video).count()
     }
 }
 
-/// A unix time as a local calendar day.
 pub fn local_day(unix: i64) -> Option<NaiveDate> {
     Local
         .timestamp_opt(unix, 0)
@@ -67,10 +54,6 @@ pub fn local_day(unix: i64) -> Option<NaiveDate> {
         .map(|t| t.date_naive())
 }
 
-/// The album of `period`. `is_game` says which games are in the library: a
-/// screenshot of a removed game has no title or art to show with it. All
-/// time holds every screenshot, also those from before the session history
-/// began (Steam keeps its own).
 pub fn compute(
     index: &ScreenshotIndex,
     period: Period,
@@ -81,17 +64,17 @@ pub fn compute(
     let mut ids: HashMap<&str, Option<GameId>> = HashMap::new();
     let mut shots = Vec::new();
     for s in &index.shots {
-        let inside = |d: &NaiveDate| match period.span {
+        let Some(day) = day_of(s.taken).filter(|d| match period.span {
             Span::All => *d <= today,
             _ => period.contains(*d, today),
-        };
-        let Some(day) = day_of(s.taken).filter(inside) else {
+        }) else {
             continue;
         };
-        let id = ids
+        let Some(id) = ids
             .entry(s.game.as_str())
-            .or_insert_with(|| game_id(&s.game).filter(&is_game));
-        let Some(id) = id.clone() else {
+            .or_insert_with(|| game_id(&s.game).filter(&is_game))
+            .clone()
+        else {
             continue;
         };
         shots.push(Shot {
@@ -106,7 +89,6 @@ pub fn compute(
     irori_core::util::sort_by(&mut shots, |a, b| {
         b.taken.cmp(&a.taken).then_with(|| a.path.cmp(&b.path))
     });
-    // Shots are newest first, so the first time a game is seen is its latest.
     let mut games: Vec<(GameId, usize)> = Vec::new();
     for s in &shots {
         match games.iter_mut().find(|(id, _)| *id == s.id) {

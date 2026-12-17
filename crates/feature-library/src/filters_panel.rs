@@ -28,11 +28,14 @@ mod drilldown;
 mod drilldown_rows;
 mod quick_filters;
 mod widgets;
-use drilldown::{Facet, render_drilldown};
+use drilldown::{DrilldownSpec, Facet, render_drilldown};
+pub(crate) use quick_filters::organize_summary;
 use quick_filters::{
     FiltersTab, render_footer, render_hidden, render_install_and_quick, render_tabs,
 };
-use widgets::{active_accent, facet_pill, filter_chip, section, status_filter_chip};
+use widgets::{
+    active_accent, chip_section, facet_pill, filter_chip, scroll_box, status_filter_chip,
+};
 
 use crate::filter::{self, AccountFilter, ViewFilter};
 use crate::value_search::{self, ValueCache};
@@ -395,38 +398,34 @@ impl FiltersPanel {
                     .into_any_element()
             })
             .collect();
-        v_flex()
-            .w_full()
-            .max_h(max_h)
-            .child(
-                v_flex().flex_1().overflow_hidden().child(
-                    div().flex_1().overflow_hidden().child(
-                        v_flex()
-                            .id("library-filter-values")
-                            .size_full()
-                            .overflow_y_scrollbar()
-                            .pr_3()
-                            .gap_2()
-                            .when(rows.is_empty(), |el| {
-                                el.child(div().text_sm().text_color(muted).child(t_args(
-                                    "library.filters.no_values",
-                                    &[("query", query)],
-                                )))
-                            })
-                            .children(rows)
-                            .when(more > 0, |el| {
-                                el.child(div().text_xs().text_color(muted).child(match more {
-                                    1 => t("library.filters.more_values_one"),
-                                    n => t_args(
-                                        "library.filters.more_values_other",
-                                        &[("count", &n.to_string())],
-                                    ),
-                                }))
-                            }),
-                    ),
-                ),
-            )
-            .into_any_element()
+        scroll_box(
+            max_h,
+            v_flex()
+                .id("library-filter-values")
+                .size_full()
+                .overflow_y_scrollbar()
+                .pr_3()
+                .gap_2()
+                .when(rows.is_empty(), |el| {
+                    el.child(
+                        div()
+                            .text_sm()
+                            .text_color(muted)
+                            .child(t_args("library.filters.no_values", &[("query", query)])),
+                    )
+                })
+                .children(rows)
+                .when(more > 0, |el| {
+                    el.child(div().text_xs().text_color(muted).child(match more {
+                        1 => t("library.filters.more_values_one"),
+                        n => t_args(
+                            "library.filters.more_values_other",
+                            &[("count", &n.to_string())],
+                        ),
+                    }))
+                })
+                .into_any_element(),
+        )
     }
 }
 
@@ -482,90 +481,77 @@ impl FiltersPanel {
             .filter(|a| a.runner == runner)
             .map(|a| a.account_id.clone());
         let model = self.model.clone();
-        Some(
-            v_flex()
-                .w_full()
-                .min_w_0()
-                .py_0p5()
-                .gap_2()
-                .child(section(t("library.filters.section.account"), cx))
-                .child(
-                    h_flex().w_full().min_w_0().flex_wrap().gap_1p5().children(
-                        std::iter::once(None)
-                            .chain(accounts.iter().map(|(id, _)| Some(id.clone())))
-                            .enumerate()
-                            .map(|(ix, option)| {
-                                let model = model.clone();
-                                let label: SharedString = match &option {
-                                    Some(id) => accounts
-                                        .iter()
-                                        .find(|(a, _)| a == id)
-                                        .map(|(_, name)| name.clone())
-                                        .unwrap_or_default()
-                                        .into(),
-                                    None => t("library.toolbar.all_accounts"),
-                                };
-                                let selected = option == current;
-                                filter_chip(
-                                    SharedString::from(format!("filter-account-{ix}")),
-                                    None,
-                                    label,
-                                    selected,
-                                    move |_, cx| {
-                                        let account = option
-                                            .clone()
-                                            .map(|account_id| AccountFilter { runner, account_id });
-                                        model.update(cx, |m, cx| {
-                                            m.update(move |f| f.account = account, cx)
-                                        });
-                                    },
-                                    cx,
-                                )
-                            }),
-                    ),
+        let pills = std::iter::once(None)
+            .chain(accounts.iter().map(|(id, _)| Some(id.clone())))
+            .enumerate()
+            .map(|(ix, option)| {
+                let model = model.clone();
+                let label: SharedString = match &option {
+                    Some(id) => accounts
+                        .iter()
+                        .find(|(a, _)| a == id)
+                        .map(|(_, name)| name.clone())
+                        .unwrap_or_default()
+                        .into(),
+                    None => t("library.toolbar.all_accounts"),
+                };
+                let selected = option == current;
+                filter_chip(
+                    SharedString::from(format!("filter-account-{ix}")),
+                    None,
+                    label,
+                    selected,
+                    move |_, cx| {
+                        let account = option
+                            .clone()
+                            .map(|account_id| AccountFilter { runner, account_id });
+                        model.update(cx, |m, cx| m.update(move |f| f.account = account, cx));
+                    },
+                    cx,
                 )
-                .into_any_element(),
-        )
+            });
+        Some(chip_section(
+            None,
+            t("library.filters.section.account"),
+            pills,
+            cx,
+        ))
     }
 
     /// Open section with coloured semantic icon pills for each play status in
     /// natural order (`Playing` first); single-select.
     fn render_statuses(&self, f: &ViewFilter, cx: &mut Context<Self>) -> AnyElement {
         let model = self.model.clone();
-        v_flex()
-            .debug_selector(|| "library-filters-status".into())
-            .w_full()
-            .min_w_0()
-            .py_0p5()
-            .gap_2()
-            .child(section(t("library.filters.section.play_status"), cx))
-            .child(h_flex().w_full().min_w_0().flex_wrap().gap_1p5().children(
-                STATUS_ORDER.into_iter().map(|status| {
-                    let model = model.clone();
-                    status_filter_chip(
-                        SharedString::from(format!("play-status-{status:?}")),
-                        status,
-                        f.statuses.contains(&status),
-                        move |_, cx| {
-                            model.update(cx, |m, cx| {
-                                m.update(
-                                    move |f| {
-                                        if f.statuses.len() == 1 && f.statuses.contains(&status) {
-                                            f.statuses.clear();
-                                        } else {
-                                            f.statuses.clear();
-                                            f.statuses.insert(status);
-                                        }
-                                    },
-                                    cx,
-                                )
-                            });
-                        },
-                        cx,
-                    )
-                }),
-            ))
-            .into_any_element()
+        let pills = STATUS_ORDER.into_iter().map(|status| {
+            let model = model.clone();
+            status_filter_chip(
+                SharedString::from(format!("play-status-{status:?}")),
+                status,
+                f.statuses.contains(&status),
+                move |_, cx| {
+                    model.update(cx, |m, cx| {
+                        m.update(
+                            move |f| {
+                                if f.statuses.len() == 1 && f.statuses.contains(&status) {
+                                    f.statuses.clear();
+                                } else {
+                                    f.statuses.clear();
+                                    f.statuses.insert(status);
+                                }
+                            },
+                            cx,
+                        )
+                    });
+                },
+                cx,
+            )
+        });
+        chip_section(
+            Some("library-filters-status"),
+            t("library.filters.section.play_status"),
+            pills,
+            cx,
+        )
     }
 
     /// Interactive facet pills (`Store ›`, `Collection ›`, `Tags ›`,
@@ -597,12 +583,59 @@ impl FiltersPanel {
         };
         let theme = cx.theme();
         let panel_weak = cx.entity().downgrade();
-        let mut pills: Vec<AnyElement> = Vec::new();
-
-        let mut push_facet =
-            |id: &'static str, facet: Facet, icon: IconName, tint: gpui_kit::Hsla| {
+        let specs = [
+            (
+                !offered_stores.is_empty() || !f.selected_stores().is_empty(),
+                "filter-facet-store",
+                Facet::Store,
+                IconName::Store,
+                theme.info,
+            ),
+            (
+                has_collections,
+                "filter-facet-collection",
+                Facet::Collection,
+                IconName::FolderOpen,
+                theme.chart_5,
+            ),
+            // Tags is always offered with the full library + POPULAR_TAGS catalog.
+            (
+                true,
+                "filter-facet-tags",
+                Facet::Tags,
+                IconName::Tags,
+                theme.success,
+            ),
+            (
+                has_devs || !f.developers.is_empty(),
+                "filter-facet-developer",
+                Facet::Developer,
+                IconName::Building2,
+                theme.warning,
+            ),
+            (
+                has_years
+                    || f.released != filter::ReleaseWindow::Any
+                    || !f.release_years.is_empty(),
+                "filter-facet-year",
+                Facet::ReleaseYear,
+                IconName::CalendarDays,
+                theme.info,
+            ),
+            (
+                has_systems || !f.systems.is_empty() || !f.exo_collections.is_empty(),
+                "filter-facet-system",
+                Facet::System,
+                IconName::Cpu,
+                theme.chart_5,
+            ),
+        ];
+        let mut pills: Vec<AnyElement> = specs
+            .into_iter()
+            .filter(|s| s.0)
+            .map(|(_, id, facet, icon, tint)| {
                 let weak = panel_weak.clone();
-                pills.push(facet_pill(
+                facet_pill(
                     id,
                     icon,
                     tint,
@@ -612,56 +645,9 @@ impl FiltersPanel {
                         let _ = weak.update(cx, |this, cx| this.open_facet(facet, window, cx));
                     },
                     cx,
-                ));
-            };
-
-        if !offered_stores.is_empty() || !f.selected_stores().is_empty() {
-            push_facet(
-                "filter-facet-store",
-                Facet::Store,
-                IconName::Store,
-                theme.info,
-            );
-        }
-        if has_collections {
-            push_facet(
-                "filter-facet-collection",
-                Facet::Collection,
-                IconName::FolderOpen,
-                theme.chart_5,
-            );
-        }
-        // Tags is always offered with the full library + POPULAR_TAGS catalog.
-        push_facet(
-            "filter-facet-tags",
-            Facet::Tags,
-            IconName::Tags,
-            theme.success,
-        );
-        if has_devs || !f.developers.is_empty() {
-            push_facet(
-                "filter-facet-developer",
-                Facet::Developer,
-                IconName::Building2,
-                theme.warning,
-            );
-        }
-        if has_years || f.released != filter::ReleaseWindow::Any || !f.release_years.is_empty() {
-            push_facet(
-                "filter-facet-year",
-                Facet::ReleaseYear,
-                IconName::CalendarDays,
-                theme.info,
-            );
-        }
-        if has_systems || !f.systems.is_empty() || !f.exo_collections.is_empty() {
-            push_facet(
-                "filter-facet-system",
-                Facet::System,
-                IconName::Cpu,
-                theme.chart_5,
-            );
-        }
+                )
+            })
+            .collect();
         if self.has_missing || f.hide_unavailable {
             let m = self.model.clone();
             pills.push(filter_chip(
@@ -678,22 +664,12 @@ impl FiltersPanel {
             ));
         }
 
-        v_flex()
-            .debug_selector(|| "library-filters-facets".into())
-            .w_full()
-            .min_w_0()
-            .py_0p5()
-            .gap_2()
-            .child(section(t("library.filters.section.filter_by"), cx))
-            .child(
-                h_flex()
-                    .w_full()
-                    .min_w_0()
-                    .flex_wrap()
-                    .gap_1p5()
-                    .children(pills),
-            )
-            .into_any_element()
+        chip_section(
+            Some("library-filters-facets"),
+            t("library.filters.section.filter_by"),
+            pills,
+            cx,
+        )
     }
 }
 
@@ -746,11 +722,13 @@ impl Render for FiltersPanel {
 
         let body: AnyElement = if let Some(facet) = active_facet {
             render_drilldown(
-                facet,
-                &f,
-                &offered_stores,
-                &query,
-                max_h,
+                DrilldownSpec {
+                    facet,
+                    filter: &f,
+                    offered_stores: &offered_stores,
+                    query: &query,
+                    max_h,
+                },
                 &model,
                 move |cx| {
                     let _ = back_weak.update(cx, |this, cx| this.close_facet(None, cx));
@@ -798,17 +776,7 @@ impl Render for FiltersPanel {
                         .into_any_element()
                 }
             };
-            v_flex()
-                .w_full()
-                .min_w_0()
-                .max_h(max_h)
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .overflow_hidden()
-                        .child(div().flex_1().overflow_hidden().child(tab_body)),
-                )
-                .into_any_element()
+            scroll_box(max_h, tab_body)
         };
 
         let theme = cx.theme();

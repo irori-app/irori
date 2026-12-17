@@ -115,10 +115,12 @@ impl LibraryView {
                     let featured = single || (in_recent && ix == 0);
                     self.render_card(
                         g,
-                        featured,
-                        in_recent,
-                        width_rem,
-                        card_height_rem,
+                        super::continue_card::TopCardSpec {
+                            featured,
+                            in_recent,
+                            width_rem,
+                            height_rem: card_height_rem,
+                        },
                         window,
                         cx,
                     )

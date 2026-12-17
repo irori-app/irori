@@ -39,13 +39,13 @@ impl LibraryView {
         let b = backend(cx);
         let id = id.clone();
         let title = game.title.clone();
+        let title_arg = [("title", title.as_str())];
         match command {
             GameCommand::Play => self.play(&game, window, cx),
             GameCommand::BackToGame => irori_ui::game_window::back_to_game(id, window, cx),
             GameCommand::Stop => {
                 let task = irori_ui::run(cx, async move { b.stop(&id).await });
-                let failed = t_args("library.error.stop", &[("title", &title)]);
-                report(task, failed, window, cx);
+                report(task, t_args("library.error.stop", &title_arg), window, cx);
             }
             GameCommand::Install => cx.emit(LibraryEvent::RequestInstall(id)),
             GameCommand::Update => {
@@ -111,11 +111,14 @@ impl LibraryView {
                         shortcuts::remove(&game, &app).await
                     }
                 });
-                let failed = if add {
-                    t_args("library.error.add_shortcut", &[("title", &title)])
-                } else {
-                    t_args("library.error.remove_shortcut", &[("title", &title)])
-                };
+                let failed = t_args(
+                    if add {
+                        "library.error.add_shortcut"
+                    } else {
+                        "library.error.remove_shortcut"
+                    },
+                    &title_arg,
+                );
                 cx.spawn_in(window, async move |this, cx| {
                     let result = task.await;
                     this.update_in(cx, |this, window, cx| match result {
@@ -140,23 +143,15 @@ impl LibraryView {
                     };
                     irori_extras::shortcuts::add(&game, &app, targets).await
                 });
-                let failed = t_args("library.error.add_to_steam", &[("title", &title)]);
-                let done = t_args("library.steam_added", &[("title", &title)]);
-                let queued = t_args("library.steam_queued", &[("title", &title)]);
-                cx.spawn_in(window, async move |_, cx| {
-                    let result = task.await;
-                    cx.update(|window, cx| match result {
-                        Ok(report) => window.push_notification(
-                            gpui_kit::component::notification::Notification::success(
-                                if report.steam_queued { queued } else { done },
-                            ),
-                            cx,
-                        ),
-                        Err(e) => crate::notify_error(failed, &e, window, cx),
-                    })
-                    .ok();
-                })
-                .detach();
+                let done = t_args("library.steam_added", &title_arg);
+                let queued = t_args("library.steam_queued", &title_arg);
+                notify_result(
+                    task,
+                    t_args("library.error.add_to_steam", &title_arg),
+                    move |r| if r.steam_queued { queued } else { done },
+                    window,
+                    cx,
+                );
             }
             GameCommand::RemoveFromSteam => {
                 let app = b.settings.app();
@@ -164,55 +159,45 @@ impl LibraryView {
                 let task = irori_ui::run(cx, async move {
                     irori_extras::shortcuts::remove_from_steam(Some(&ids), &app).await
                 });
-                let failed = t_args("library.error.remove_from_steam", &[("title", &title)]);
-                let done = t_args("library.steam_removed", &[("title", &title)]);
-                let absent = t_args("library.steam_absent", &[("title", &title)]);
-                let queued = t_args("library.steam_remove_queued", &[("title", &title)]);
-                cx.spawn_in(window, async move |_, cx| {
-                    let result = task.await;
-                    cx.update(|window, cx| match result {
-                        Ok(report) => window.push_notification(
-                            gpui_kit::component::notification::Notification::success(
-                                if report.queued > 0 {
-                                    queued
-                                } else if report.removed > 0 {
-                                    done
-                                } else {
-                                    absent
-                                },
-                            ),
-                            cx,
-                        ),
-                        Err(e) => crate::notify_error(failed, &e, window, cx),
-                    })
-                    .ok();
-                })
-                .detach();
+                let done = t_args("library.steam_removed", &title_arg);
+                let absent = t_args("library.steam_absent", &title_arg);
+                let queued = t_args("library.steam_remove_queued", &title_arg);
+                notify_result(
+                    task,
+                    t_args("library.error.remove_from_steam", &title_arg),
+                    move |r| {
+                        if r.queued > 0 {
+                            queued
+                        } else if r.removed > 0 {
+                            done
+                        } else {
+                            absent
+                        }
+                    },
+                    window,
+                    cx,
+                );
             }
             GameCommand::OpenFolder => {
                 if let Some(path) = game.install_path() {
                     cx.open_with_system(&path);
                 }
             }
-            GameCommand::Verify if id.runner == Runner::Steam => {
-                let task = irori_ui::run(cx, async move {
-                    b.client_action(&id, irori_core::ClientAction::Verify).await
-                });
-                let failed = t_args("library.error.verify", &[("title", &title)]);
-                report(task, failed, window, cx);
-            }
-            GameCommand::Uninstall if id.runner == Runner::Steam => {
-                let task = irori_ui::run(cx, async move {
-                    b.client_action(&id, irori_core::ClientAction::Uninstall)
-                        .await
-                });
-                let failed = t_args("library.error.uninstall_in_client", &[("title", &title)]);
-                report(task, failed, window, cx);
+            GameCommand::Verify | GameCommand::Uninstall if id.runner == Runner::Steam => {
+                let (action, key) = if command == GameCommand::Verify {
+                    (irori_core::ClientAction::Verify, "library.error.verify")
+                } else {
+                    (
+                        irori_core::ClientAction::Uninstall,
+                        "library.error.uninstall_in_client",
+                    )
+                };
+                let task = irori_ui::run(cx, async move { b.client_action(&id, action).await });
+                report(task, t_args(key, &title_arg), window, cx);
             }
             GameCommand::Verify => {
                 let task = irori_ui::run(cx, async move { b.repair(&id).await });
-                let failed = t_args("library.error.verify", &[("title", &title)]);
-                report(task, failed, window, cx);
+                report(task, t_args("library.error.verify", &title_arg), window, cx);
             }
             GameCommand::Uninstall => cx.emit(LibraryEvent::RequestUninstall(id)),
             GameCommand::Locate => cx.emit(LibraryEvent::RequestLocate(id)),
@@ -585,45 +570,58 @@ impl LibraryView {
         cx.notify();
     }
 
-    /// Turn grouping by play status on or off (from game modes too).
-    pub(super) fn toggle_status_groups(&mut self, cx: &mut Context<Self>) {
+    fn toggle_group(&mut self, target: Grouping, cx: &mut Context<Self>) {
         self.update_filter(
             |f| {
-                f.group = match f.group {
-                    Grouping::Status => Grouping::None,
-                    _ => Grouping::Status,
+                f.group = if f.group == target {
+                    Grouping::None
+                } else {
+                    target
                 }
             },
             cx,
         );
+    }
+
+    /// Turn grouping by play status on or off (from game modes too).
+    pub(super) fn toggle_status_groups(&mut self, cx: &mut Context<Self>) {
+        self.toggle_group(Grouping::Status, cx);
     }
 
     /// Turn grouping by game mode on or off (from play status too).
     pub(super) fn toggle_mode_groups(&mut self, cx: &mut Context<Self>) {
-        self.update_filter(
-            |f| {
-                f.group = match f.group {
-                    Grouping::Mode => Grouping::None,
-                    _ => Grouping::Mode,
-                }
-            },
-            cx,
-        );
+        self.toggle_group(Grouping::Mode, cx);
     }
 
-    /// Save a visualization preference on the active tab when one is active;
-    /// returns `false` when custom filters are active (no tab matched) so the
-    /// caller can fall back to global `UiPrefs`.
-    pub(super) fn save_active_tab_prefs(
+    /// Save a visualization preference on the active tab when one is active,
+    /// falling back to global `UiPrefs` when custom filters are active.
+    pub(super) fn save_tab_or_global(
         &self,
-        f: impl FnOnce(&mut TabViewPrefs),
+        tab_update: impl FnOnce(&mut TabViewPrefs),
+        global_update: impl FnOnce(&mut irori_core::settings::UiPrefs) + Send + 'static,
         cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(tab) = self.active_tab.clone() else {
-            return false;
-        };
-        views::saved_views(cx).update(cx, |m, cx| m.update(|v| v.update_prefs(&tab, f), cx));
-        true
+    ) {
+        if let Some(tab) = self.active_tab.clone() {
+            views::saved_views(cx).update(cx, |m, cx| {
+                m.update(|v| v.update_prefs(&tab, tab_update), cx)
+            });
+        } else {
+            persist_ui(cx, global_update);
+        }
+    }
+
+    fn saved_tab_prefs(&self, tab: &TabKey, cx: &mut Context<Self>) -> TabViewPrefs {
+        views::saved_views(cx)
+            .read(cx)
+            .views()
+            .prefs_for(tab)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn set_saved_active_tab(&mut self, tab: Option<TabKey>, cx: &mut Context<Self>) {
+        self.active_tab = tab.clone();
+        views::saved_views(cx).update(cx, |m, cx| m.update(|v| v.set_active_tab(tab), cx));
     }
 
     /// Switch to `layout` and remember it on the active tab (or globally when
@@ -638,9 +636,11 @@ impl LibraryView {
         if !self.compat_active() {
             self.cancel_compat();
         }
-        if !self.save_active_tab_prefs(|p| p.layout = Some(layout), cx) {
-            persist_ui(cx, move |ui| ui.library_layout = layout);
-        }
+        self.save_tab_or_global(
+            |p| p.layout = Some(layout),
+            move |ui| ui.library_layout = layout,
+            cx,
+        );
         self.on_score_sort_changed(cx);
         self.scroll_to_focused();
         cx.notify();
@@ -652,9 +652,11 @@ impl LibraryView {
             return;
         }
         self.cover_shape = shape;
-        if !self.save_active_tab_prefs(|p| p.cover_shape = Some(shape), cx) {
-            persist_ui(cx, move |ui| ui.cover_shape = shape);
-        }
+        self.save_tab_or_global(
+            |p| p.cover_shape = Some(shape),
+            move |ui| ui.cover_shape = shape,
+            cx,
+        );
         cx.notify();
     }
 
@@ -662,9 +664,11 @@ impl LibraryView {
     pub(crate) fn set_tile_size(&mut self, size: f32, cx: &mut Context<Self>) {
         let size = size.clamp(grid::MIN_TILE_REM, grid::MAX_TILE_REM);
         self.tile_rem = size;
-        if !self.save_active_tab_prefs(|p| p.tile_size = Some(size), cx) {
-            persist_ui(cx, move |ui| ui.tile_size = size);
-        }
+        self.save_tab_or_global(
+            |p| p.tile_size = Some(size),
+            move |ui| ui.tile_size = size,
+            cx,
+        );
         cx.notify();
     }
 
@@ -674,9 +678,11 @@ impl LibraryView {
             return;
         }
         self.list_row_size = size;
-        if !self.save_active_tab_prefs(|p| p.list_row_size = Some(size), cx) {
-            persist_ui(cx, move |ui| ui.library_list_row_size = size);
-        }
+        self.save_tab_or_global(
+            |p| p.list_row_size = Some(size),
+            move |ui| ui.library_list_row_size = size,
+            cx,
+        );
         cx.notify();
     }
 
@@ -689,12 +695,7 @@ impl LibraryView {
         window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
-        let prefs = views::saved_views(cx)
-            .read(cx)
-            .views()
-            .prefs_for(tab)
-            .cloned()
-            .unwrap_or_default();
+        let prefs = self.saved_tab_prefs(tab, cx);
         let next_layout = prefs.layout.unwrap_or(self.ui_prefs.library_layout);
         if self.layout != next_layout || self.chosen_layout != next_layout {
             self.layout = next_layout;
@@ -734,30 +735,14 @@ impl LibraryView {
         window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
-        let prefs = views::saved_views(cx)
-            .read(cx)
-            .views()
-            .prefs_for(&tab)
-            .cloned()
-            .unwrap_or_default();
+        let prefs = self.saved_tab_prefs(&tab, cx);
         let mut target = super::tabs_manager::tab_default_filter(&tab);
-        if let Some(sort) = prefs.sort {
-            target.sort = sort;
-        }
-        if let Some(provider) = prefs.score_provider {
-            target.score_provider = provider;
-        }
-        if let Some(desc) = prefs.descending {
-            target.descending = desc;
-        }
-        if let Some(group) = prefs.group {
-            target.group = group;
-        }
+        target.sort = prefs.sort.unwrap_or(target.sort);
+        target.score_provider = prefs.score_provider.unwrap_or(target.score_provider);
+        target.descending = prefs.descending.unwrap_or(target.descending);
+        target.group = prefs.group.unwrap_or(target.group);
 
-        self.active_tab = Some(tab.clone());
-        views::saved_views(cx).update(cx, |m, cx| {
-            m.update(|v| v.set_active_tab(Some(tab.clone())), cx)
-        });
+        self.set_saved_active_tab(Some(tab.clone()), cx);
 
         self.suppress_filter_sync = true;
         self.filters.update(cx, |m, cx| {
@@ -799,22 +784,13 @@ impl LibraryView {
             chips::active_tab_for_collections(&filter, self.active_tab.as_ref(), &col_tabs);
         if next_tab == self.active_tab {
             if let Some(tab) = self.active_tab.clone() {
-                let default_f = super::tabs_manager::tab_default_filter(&tab);
-                let cur = views::saved_views(cx)
-                    .read(cx)
-                    .views()
-                    .prefs_for(&tab)
-                    .cloned()
-                    .unwrap_or_default();
-                let expected_sort = cur.sort.unwrap_or(default_f.sort);
-                let expected_provider = cur.score_provider.unwrap_or(default_f.score_provider);
-                let expected_desc = cur.descending.unwrap_or(default_f.descending);
-                let expected_group = cur.group.unwrap_or(default_f.group);
-                if filter.sort != expected_sort
-                    || filter.score_provider != expected_provider
-                    || filter.descending != expected_desc
-                    || filter.group != expected_group
-                {
+                let d = super::tabs_manager::tab_default_filter(&tab);
+                let cur = self.saved_tab_prefs(&tab, cx);
+                let changed = filter.sort != cur.sort.unwrap_or(d.sort)
+                    || filter.score_provider != cur.score_provider.unwrap_or(d.score_provider)
+                    || filter.descending != cur.descending.unwrap_or(d.descending)
+                    || filter.group != cur.group.unwrap_or(d.group);
+                if changed {
                     views::saved_views(cx).update(cx, |m, cx| {
                         m.update(
                             |v| {
@@ -832,10 +808,7 @@ impl LibraryView {
             }
             return;
         }
-        self.active_tab = next_tab.clone();
-        views::saved_views(cx).update(cx, |m, cx| {
-            m.update(|v| v.set_active_tab(next_tab.clone()), cx)
-        });
+        self.set_saved_active_tab(next_tab.clone(), cx);
         if let Some(tab) = next_tab {
             self.restore_tab_visuals(&tab, None, cx);
         }
@@ -887,6 +860,28 @@ fn report<T: 'static>(
             cx.update(|window, cx| crate::notify_error(title, &e, window, cx))
                 .ok();
         }
+    })
+    .detach();
+}
+
+/// Await a backend task and push either a success message or an error notification.
+fn notify_result<T: 'static>(
+    task: irori_ui::BackendTask<anyhow::Result<T>>,
+    failed: SharedString,
+    on_ok: impl FnOnce(T) -> SharedString + 'static,
+    window: &mut Window,
+    cx: &mut Context<LibraryView>,
+) {
+    cx.spawn_in(window, async move |_, cx| {
+        let result = task.await;
+        cx.update(|window, cx| match result {
+            Ok(val) => window.push_notification(
+                gpui_kit::component::notification::Notification::success(on_ok(val)),
+                cx,
+            ),
+            Err(e) => crate::notify_error(failed, &e, window, cx),
+        })
+        .ok();
     })
     .detach();
 }

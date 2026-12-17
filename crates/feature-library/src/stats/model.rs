@@ -1,78 +1,52 @@
-//! The session history as the stats page reads it: each session reduced to
-//! its local calendar day, game and length, with the facts every period
-//! needs (first session per game, days played). Built once per change of
-//! the history; the overview and backlog are derived from it per period.
-//! Pure functions over plain data so they can be unit-tested.
+//! Session history reduced to local calendar days, plus shared period/status helpers.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, Timelike as _};
+use chrono::{DateTime, Days, Local, NaiveDate, NaiveDateTime, Timelike as _};
 use irori_core::game::PlaytimeRecord;
 use irori_core::{GameId, Runner};
-use irori_services::Session;
+use irori_services::{PlayStatus, Session, UserData};
 
-/// A day counts as played (and towards a streak) once games ran this long
-/// on it.
 pub const PLAYED_DAY_SECONDS: u64 = 60;
-/// Maximum duration a single session is spread across calendar days when it
-/// crosses midnight (matching `year.rs` so runaway timers stay bounded).
 const MAX_SPREAD_SECONDS: u64 = 3 * 24 * 3600;
 
-/// One finished session (or one calendar-day slice when a session crosses
-/// midnight).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Played {
-    /// Local calendar day this slice fell on.
     pub day: NaiveDate,
-    /// Local hour (0..=23) this slice started in.
     pub hour: u8,
     pub game: GameId,
-    /// Seconds played within `day`.
     pub seconds: u64,
-    /// Total length of the originating session when `is_start` is true (`0` on
-    /// midnight-continuation slices).
     pub session_seconds: u64,
-    /// True only on the slice where the session started, so session counts and
-    /// longest-session records never double-count midnight-crossing sessions.
     pub is_start: bool,
 }
 
-/// The recorded sessions, oldest first, without crashes.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct History {
     pub sessions: Vec<Played>,
-    /// Day of each game's first recorded session.
     pub first_session: HashMap<GameId, NaiveDate>,
-    /// Day of each game's latest recorded session.
     pub last_session: HashMap<GameId, NaiveDate>,
-    /// Days with at least [`PLAYED_DAY_SECONDS`] of play.
     pub played_days: BTreeSet<NaiveDate>,
 }
 
 impl History {
-    /// Build from raw sessions; `start_of` turns a start time into a local
-    /// time (sessions whose time does not parse are left out).
     pub fn new(
         sessions: Vec<Session>,
         start_of: impl Fn(&Session) -> Option<NaiveDateTime>,
     ) -> Self {
-        let mut list: Vec<Played> = Vec::with_capacity(sessions.len());
+        let mut list = Vec::with_capacity(sessions.len());
         for s in sessions {
-            if s.crashed {
-                continue;
+            if !s.crashed
+                && let (Some(start), Some(game)) = (start_of(&s), game_id(&s.game))
+            {
+                split_session(start, game, s.seconds, &mut list);
             }
-            let Some(start) = start_of(&s) else {
-                continue;
-            };
-            let Some(game) = game_id(&s.game) else {
-                continue;
-            };
-            split_session(start, game, s.seconds, &mut list);
         }
         irori_core::util::sort_by_key(&mut list, |p| (p.day, p.hour, !p.is_start));
-        let mut first_session = HashMap::new();
-        let mut last_session = HashMap::new();
-        let mut day_seconds: BTreeMap<NaiveDate, u64> = BTreeMap::new();
+        let (mut first_session, mut last_session, mut day_seconds): (
+            HashMap<GameId, NaiveDate>,
+            HashMap<GameId, NaiveDate>,
+            BTreeMap<NaiveDate, u64>,
+        ) = Default::default();
         for p in &list {
             first_session.entry(p.game.clone()).or_insert(p.day);
             last_session.insert(p.game.clone(), p.day);
@@ -91,21 +65,16 @@ impl History {
         }
     }
 
-    /// Day of the first recorded session.
     pub fn first_day(&self) -> Option<NaiveDate> {
         self.sessions.first().map(|p| p.day)
     }
 
-    /// Sessions from `start` up to (not including) `end`.
     pub fn between(&self, start: NaiveDate, end: NaiveDate) -> &[Played] {
         let from = self.sessions.partition_point(|p| p.day < start);
         let to = self.sessions.partition_point(|p| p.day < end);
         &self.sessions[from..to.max(from)]
     }
 
-    /// The day a game was first played: its first recorded session, or the
-    /// earlier first play its playtime record knows (imports from Heroic and
-    /// time before the history began).
     pub fn first_played(
         &self,
         id: &GameId,
@@ -120,10 +89,20 @@ impl History {
             (a, b) => a.or(b),
         }
     }
+
+    pub fn last_played(
+        &self,
+        id: &GameId,
+        playtime: &BTreeMap<String, PlaytimeRecord>,
+    ) -> Option<NaiveDate> {
+        let recorded = playtime
+            .get(&id.key())
+            .and_then(|r| r.last_played.as_deref())
+            .and_then(rfc3339_day);
+        self.last_session.get(id).copied().max(recorded)
+    }
 }
 
-/// Split a session across local midnight boundaries up to [`MAX_SPREAD_SECONDS`]
-/// so overnight play credits both calendar days without inflating session counts.
 fn split_session(start: NaiveDateTime, game: GameId, total_seconds: u64, out: &mut Vec<Played>) {
     if total_seconds == 0 {
         out.push(Played {
@@ -136,33 +115,28 @@ fn split_session(start: NaiveDateTime, game: GameId, total_seconds: u64, out: &m
         });
         return;
     }
-    let mut day = start.date();
-    let mut hour = start.hour() as u8;
+    let (mut day, mut hour) = (start.date(), start.hour() as u8);
     let mut secs_into_day =
         u64::from(start.hour()) * 3600 + u64::from(start.minute()) * 60 + u64::from(start.second());
     let mut remaining = total_seconds.min(MAX_SPREAD_SECONDS);
     let overflow = total_seconds.saturating_sub(MAX_SPREAD_SECONDS);
     let mut first = true;
     while remaining > 0 {
-        let left_in_day = (24 * 3600u64).saturating_sub(secs_into_day).max(1);
-        let take = remaining.min(left_in_day);
+        let take = remaining.min((24 * 3600u64).saturating_sub(secs_into_day).max(1));
         remaining -= take;
-        let slice_seconds = if remaining == 0 {
-            take + overflow
-        } else {
-            take
-        };
         out.push(Played {
             day,
             hour,
             game: game.clone(),
-            seconds: slice_seconds,
+            seconds: if remaining == 0 {
+                take + overflow
+            } else {
+                take
+            },
             session_seconds: if first { total_seconds } else { 0 },
             is_start: first,
         });
-        first = false;
-        secs_into_day = 0;
-        hour = 0;
+        (first, secs_into_day, hour) = (false, 0, 0);
         match day.succ_opt() {
             Some(next) => day = next,
             None => {
@@ -177,28 +151,23 @@ fn split_session(start: NaiveDateTime, game: GameId, total_seconds: u64, out: &m
     }
 }
 
-/// A session's start in local time.
 pub fn local_start(session: &Session) -> Option<NaiveDateTime> {
     DateTime::parse_from_rfc3339(&session.started)
         .ok()
         .map(|t| t.with_timezone(&Local).naive_local())
 }
 
-/// An RFC 3339 time as a local calendar day.
 pub fn rfc3339_day(time: &str) -> Option<NaiveDate> {
     DateTime::parse_from_rfc3339(time)
         .ok()
         .map(|t| t.with_timezone(&Local).date_naive())
 }
 
-/// The game a `GameId::key()` names.
 pub fn game_id(key: &str) -> Option<GameId> {
     let (runner, app) = key.split_once(':')?;
     Some(GameId::new(Runner::from_id(runner)?, app))
 }
 
-/// The run of consecutive played days ending today, or yesterday while
-/// today has no play yet (the day is not over).
 pub fn current_streak(played: &BTreeSet<NaiveDate>, today: NaiveDate) -> u32 {
     let mut day = if played.contains(&today) {
         today
@@ -208,29 +177,67 @@ pub fn current_streak(played: &BTreeSet<NaiveDate>, today: NaiveDate) -> u32 {
     let mut run = 0;
     while played.contains(&day) {
         run += 1;
-        match day.pred_opt() {
-            Some(d) => day = d,
-            None => break,
-        }
+        let Some(d) = day.pred_opt() else { break };
+        day = d;
     }
     run
 }
 
-/// The longest run of consecutive played days from `start` up to (not
-/// including) `end`.
 pub fn longest_streak(played: &BTreeSet<NaiveDate>, start: NaiveDate, end: NaiveDate) -> u32 {
-    let mut longest = 0;
-    let mut run = 0;
-    let mut previous: Option<NaiveDate> = None;
-    for day in played.range(start..end) {
-        run = match previous {
-            Some(p) if p.succ_opt() == Some(*day) => run + 1,
-            _ => 1,
+    let (mut longest, mut run, mut prev): (u32, u32, Option<NaiveDate>) = (0, 0, None);
+    for &day in played.range(start..end) {
+        run = if prev.is_some_and(|p| p.succ_opt() == Some(day)) {
+            run + 1
+        } else {
+            1
         };
         longest = longest.max(run);
-        previous = Some(*day);
+        prev = Some(day);
     }
     longest
+}
+
+pub fn record_seconds(r: &PlaytimeRecord) -> u64 {
+    r.total_minutes * 60 + r.extra_seconds
+}
+
+pub fn change_percent(now: u64, previous: Option<u64>) -> Option<i64> {
+    let prev = previous.filter(|s| *s > 0)?;
+    Some(((now as f64 - prev as f64) / prev as f64 * 100.0).round() as i64)
+}
+
+pub fn days_in_year(year: i32) -> u32 {
+    if NaiveDate::from_ymd_opt(year, 2, 29).is_some() {
+        366
+    } else {
+        365
+    }
+}
+
+pub fn estimate_date(today: NaiveDate, days: f64) -> Option<NaiveDate> {
+    const MAX_ESTIMATE_DAYS: f64 = (365 * 10) as f64;
+    if !days.is_finite() || days > MAX_ESTIMATE_DAYS {
+        return None;
+    }
+    today.checked_add_days(Days::new((days as u64).max(1)))
+}
+
+pub fn status_keys(user: &UserData) -> BTreeSet<&String> {
+    user.play_status
+        .keys()
+        .chain(user.status_history.keys())
+        .collect()
+}
+
+pub fn status_days<'a>(
+    user: &'a UserData,
+    key: &str,
+    status: PlayStatus,
+) -> impl Iterator<Item = NaiveDate> + use<'a> {
+    let changes = user.status_history.get(key).map_or(&[][..], Vec::as_slice);
+    irori_services::play_status::times_set(changes, user.play_status.get(key), status)
+        .into_iter()
+        .filter_map(rfc3339_day)
 }
 
 #[cfg(test)]

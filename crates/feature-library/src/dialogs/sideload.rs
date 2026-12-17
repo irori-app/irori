@@ -1,29 +1,10 @@
-//! Adding and editing apps that are not from a store ("sideloaded" apps):
-//! native and Windows programs, and web apps.
-//!
-//! Compared with Heroic: the platform can be changed when editing, launch
-//! arguments are part of the form, the title is not truncated or stripped of
-//! characters, addresses are completed only on save (so `http://` survives),
-//! and no third-party image lookup runs behind the user's back (art is found
-//! on SteamGridDB only when the user asks).
-//!
-//! "Run installer…" runs a Windows setup program in the app's Wine prefix
-//! before its executable is known. A new app is added first (with the
-//! installer as its program) so it has settings and a prefix; renaming the
-//! app later keeps that prefix through `StoredApp::prefix_name`. If the
-//! dialog is closed without saving, that provisional entry is removed.
-//!
-//! The form keeps the core setup on the left (title, platform, executable or
-//! address, collapsible Compatibility for Windows games, and collapsible Launch
-//! & details with launch arguments, environment variables, and metadata) paired
-//! with a live Library preview panel on the right for cover/banner art, and
-//! Add stays in the dialog's footer.
+//! Adding and editing manually added ("sideloaded") apps: native, Windows, web, and emulated ROMs.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::form::{field, v_form};
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::select::{Select, SelectState};
@@ -35,7 +16,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _, IntoElement,
     ParentElement as _, PathPromptOptions, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Task, Window, div, rems, transparent_black,
+    Styled as _, Subscription, Task, Window, div, rems,
 };
 use irori_core::{GameId, GameMode, Runner, SandboxSettings, Store as _};
 use irori_engines::Host;
@@ -45,11 +26,11 @@ use irori_services::EngineStatus;
 use irori_sideload::{SideloadApp, SideloadPlatform};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{KeyboardFocusable as _, visible_size};
+use irori_ui::style::visible_size;
 use irori_ui::wine_choice::{WineChoice, WineSetup};
 
 use super::steamgrid::ArtPicker;
-use super::{optional_text, text};
+use super::{labeled_input, optional_text, text};
 
 const PLATFORMS: &[SideloadPlatform] = if cfg!(target_os = "macos") {
     &[
@@ -84,8 +65,9 @@ mod tests;
 #[cfg(test)]
 pub(crate) use helpers::InstallerRun;
 use helpers::{
-    ArtUrlTarget, InstallerState, active_accent, effective_sideload_art, env_placeholder,
-    platform_icon, platform_label, sync_saved_sideload_overrides,
+    ArtUrlTarget, InstallerState, active_accent, apply_pending_links, effective_sideload_art,
+    env_placeholder, game_overrides, path_str, platform_icon, platform_label,
+    sync_saved_sideload_overrides,
 };
 pub use helpers::{SaveMode, save_mode};
 pub(crate) use helpers::{format_env_vars, parse_env_vars};
@@ -95,28 +77,43 @@ pub use openers::{
     open_sideload_dialog_for_path,
 };
 
-/// The add/edit form.
+#[derive(Default)]
+struct SideloadState {
+    emulated: bool,
+    rom_auto_switched: Option<SharedString>,
+    bios: HashMap<String, SystemBios>,
+    engine_statuses: Vec<EngineStatus>,
+    _detect_rom_task: Option<Task<()>>,
+    replaces: Option<GameId>,
+    pending_steam_link: Option<u32>,
+    pending_igdb_id: Option<u64>,
+    saving: bool,
+    saved: bool,
+    provisional: Option<String>,
+    prefix_state: prefix::PrefixCreateState,
+    finding_prefix_exe: bool,
+    prefix_found_exe: Option<SharedString>,
+    art_url_editor: Option<ArtUrlTarget>,
+    fetching_art: bool,
+    _fetch_art_task: Option<Task<()>>,
+    #[cfg(test)]
+    next_flash_seq: u64,
+    fetcher: Option<Entity<super::metadata_fetch::MetadataFetcher>>,
+    _fetcher_subscription: Option<Subscription>,
+    _picker_subscription: Option<Subscription>,
+}
+
 pub struct SideloadDialog {
-    /// Library id of the app being edited; `None` when adding.
     editing: Option<String>,
     title: Entity<InputState>,
     executable: Entity<InputState>,
     arguments: Entity<InputState>,
-    /// Per-game environment variables (`enviromentOptions`), formatted as
-    /// space-separated `KEY=VALUE` pairs.
     env_vars: Entity<InputState>,
-    /// Whether the edited game already had an explicit `enviromentOptions`
-    /// override, so clearing the field resets it cleanly.
     had_env_override: bool,
-    /// A command line that starts a Linux or macOS game instead of its
-    /// program.
     command: Entity<InputState>,
     install_folder: Entity<InputState>,
-    /// Initial paths when the dialog opened, used to reconcile `install_folder`
-    /// if the user moves `executable` without editing `install_folder` directly.
     initial_executable: Option<PathBuf>,
     initial_install_folder: Option<PathBuf>,
-    /// Value last written to `install_folder` by opening or auto-syncing.
     last_synced_install_folder: String,
     url: Entity<InputState>,
     user_agent: Entity<InputState>,
@@ -127,83 +124,40 @@ pub struct SideloadDialog {
     developer: Entity<InputState>,
     release_date: Entity<InputState>,
     genres: Entity<InputState>,
-    /// Preserved stored `game_modes` override so editing never wipes prior data.
     existing_game_modes: Option<Vec<GameMode>>,
-    /// Steam App ID or IGDB match chosen via "Download metadata", applied on save.
-    pending_steam_link: Option<u32>,
-    pending_igdb_id: Option<u64>,
     platform: SideloadPlatform,
-    /// Whether adding a console/retro game through `EmulationStore` instead of
-    /// a PC/Web sideload app.
-    emulated: bool,
-    /// Chosen emulated system id in `Emulator` mode (all 31 catalog systems).
     rom_system_select: Entity<sections::RomSystemSelect>,
-    /// System name shown in the info banner when a picked ROM auto-switched
-    /// the dialog into `Emulator` mode.
-    rom_auto_switched: Option<SharedString>,
-    /// Per-system BIOS readiness loaded from configured BIOS folders.
-    bios: HashMap<String, SystemBios>,
-    /// Installed emulator statuses so Emulator mode shows live readiness.
-    engine_statuses: Vec<EngineStatus>,
-    /// Background detection of a picked file or folder's emulated system.
-    _detect_rom_task: Option<Task<()>>,
     fullscreen: bool,
-    /// The link another launcher starts the app from (Playnite's games);
-    /// the form doesn't show it, so it is kept as it was.
     launch_link: Option<String>,
-    /// The ROM library entry this new app replaces ("Play as a PC game…"):
-    /// what the user keeps about it moves to the app, and the ROM leaves
-    /// the library.
-    replaces: Option<GameId>,
-    saving: bool,
-    /// Saved successfully (a provisional entry is then kept).
-    saved: bool,
-    /// Library id of an app added only to run its installer; it becomes the
-    /// new app on save and is removed if the dialog closes without saving.
-    provisional: Option<String>,
     installer: InstallerState,
     error: Option<SharedString>,
-    /// The Wine or Proton build and prefix of a Windows program; `None` on
-    /// Windows, which runs it itself.
     wine: Option<Entity<WineChoice>>,
-    /// Wine prefix created from the Compatibility section for a portable game,
-    /// frozen so later title edits never switch prefixes.
     created_prefix: Option<irori_runtime::CreatedPrefix>,
-    /// Live state of creating a Wine prefix before saving.
-    prefix_state: prefix::PrefixCreateState,
-    /// Background executable scan inside `created_prefix.games_dir` is active.
-    finding_prefix_exe: bool,
-    /// Filename auto-filled by "Find executable", shown as inline feedback.
-    prefix_found_exe: Option<SharedString>,
     sandbox: SandboxSettings,
     sandbox_default: SandboxSettings,
     had_sandbox_override: bool,
-    /// Whether the Compatibility disclosure card is expanded.
     compat_expanded: bool,
-    /// Whether the "Launch & details" disclosure card is expanded.
     more: bool,
-    /// Inline URL/path input currently open inside the Library preview panel.
-    art_url_editor: Option<ArtUrlTarget>,
-    /// One-click keyless Steam artwork fetch is currently running.
-    fetching_art: bool,
-    _fetch_art_task: Option<Task<()>>,
-    /// Active 2x border-flash generation on "Find online…" after a Steam miss.
     find_online_flash: Option<u64>,
-    #[cfg(test)]
-    next_flash_seq: u64,
-    /// Playnite-style metadata & artwork fetcher, shown instead of the form while open.
-    fetcher: Option<Entity<super::metadata_fetch::MetadataFetcher>>,
-    /// The SteamGridDB picker, shown instead of the form while open.
     picker: Option<Entity<ArtPicker>>,
     images: Entity<irori_ui::art::LruImageCache>,
-    _fetcher_subscription: Option<Subscription>,
-    _picker_subscription: Option<Subscription>,
+    s: SideloadState,
     _subscriptions: Vec<Subscription>,
 }
 
 impl SideloadDialog {
-    /// The dialog for `editing`, or for a new app filled in from `prefill`
-    /// (a file dropped on the library).
+    pub(super) fn set_error(&mut self, msg: SharedString, cx: &mut Context<Self>) {
+        self.error = Some(msg);
+        cx.notify();
+    }
+
+    pub(super) fn is_native(&self) -> bool {
+        matches!(
+            self.platform,
+            SideloadPlatform::Linux | SideloadPlatform::Mac
+        )
+    }
+
     pub(crate) fn with_app(
         editing: Option<String>,
         prefill: Option<SideloadApp>,
@@ -212,56 +166,37 @@ impl SideloadDialog {
     ) -> Self {
         let stored = editing
             .as_deref()
-            .and_then(|name| crate::sideload_store(cx).and_then(|s| s.app(name)));
+            .and_then(|n| crate::sideload_store(cx)?.app(n));
         let given = stored.is_some() || prefill.is_some();
         let existing = stored.or(prefill).unwrap_or_default();
-        let path_text = |p: &Option<PathBuf>| {
-            p.as_ref()
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        };
+        let opt_path = |p: &Option<PathBuf>| p.as_deref().map(path_str).unwrap_or_default();
         let initial_platform = if given {
             existing.platform
         } else {
             SideloadPlatform::default()
         };
-        let sandbox_default = backend(cx)
-            .settings
-            .app()
-            .store_sandbox_for(Runner::Sideload);
-        let (initial_env, had_env_override, initial_sandbox, had_sandbox_override) = match &editing
-        {
-            Some(name) => {
-                let id = GameId::new(Runner::Sideload, name.as_str());
-                let b = backend(cx);
-                let overrides = b.settings.overrides(&id);
-                let effective = b.settings.game(&id);
-                let (env, had_env) = if overrides.is_overridden("enviromentOptions") {
-                    (format_env_vars(&effective.environment_options), true)
-                } else {
-                    (String::new(), false)
-                };
-                let had_sandbox = overrides.is_overridden("iroriSandbox");
-                let initial_sandbox = sandbox::initial_sideload_sandbox(
-                    had_sandbox,
-                    effective.sandbox,
-                    sandbox_default,
-                );
-                (env, had_env, initial_sandbox, had_sandbox)
-            }
-            None => (String::new(), false, sandbox_default, false),
-        };
-        let user_overrides = editing.as_deref().and_then(|name| {
-            let id = GameId::new(Runner::Sideload, name);
-            backend(cx)
-                .userdata
-                .snapshot()
-                .overrides
-                .get(&id.key())
-                .cloned()
-        });
-        let (initial_cover, initial_background, initial_icon) = if editing.is_some() {
-            effective_sideload_art(&existing, user_overrides.as_ref())
+        let b = backend(cx);
+        let sandbox_default = b.settings.app().store_sandbox_for(Runner::Sideload);
+        let (initial_env, had_env_override, initial_sandbox, had_sandbox_override, user_ov) =
+            match &editing {
+                Some(name) => {
+                    let id = GameId::new(Runner::Sideload, name.as_str());
+                    let (ov, eff) = (b.settings.overrides(&id), b.settings.game(&id));
+                    let had_env = ov.is_overridden("enviromentOptions");
+                    let env = if had_env {
+                        format_env_vars(&eff.environment_options)
+                    } else {
+                        String::new()
+                    };
+                    let had_sb = ov.is_overridden("iroriSandbox");
+                    let sb =
+                        sandbox::initial_sideload_sandbox(had_sb, eff.sandbox, sandbox_default);
+                    (env, had_env, sb, had_sb, game_overrides(&b, &id))
+                }
+                None => (String::new(), false, sandbox_default, false, None),
+            };
+        let (icov, ibg, iico) = if editing.is_some() {
+            effective_sideload_art(&existing, user_ov.as_ref())
         } else {
             (
                 existing.cover_art.clone(),
@@ -269,92 +204,83 @@ impl SideloadDialog {
                 existing.icon_art.clone(),
             )
         };
-        let mut input = |placeholder: SharedString, value: String| {
-            cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder(placeholder)
-                    .default_value(value)
-            })
-        };
-        let title = input(
+        let (opt_ph, img_ph) = (
+            t("library.sideload.placeholder.optional"),
+            t("library.sideload.placeholder.image"),
+        );
+        let mut inp = |ph, val, cx: &mut Context<Self>| labeled_input(ph, val, window, cx);
+        let title = inp(
             t("library.sideload.placeholder.title"),
-            existing.title.clone(),
+            Some(existing.title.clone()),
+            cx,
         );
-        let executable = input("/path/to/game".into(), path_text(&existing.executable));
-        let arguments = input(
+        let executable = inp(
+            "/path/to/game".into(),
+            Some(opt_path(&existing.executable)),
+            cx,
+        );
+        let arguments = inp(
             t("library.sideload.placeholder.arguments"),
-            existing.launcher_args.clone(),
+            Some(existing.launcher_args.clone()),
+            cx,
         );
-        let env_vars = input(env_placeholder(initial_platform), initial_env.clone());
-        let command = input(
+        let env_vars = inp(
+            env_placeholder(initial_platform),
+            Some(initial_env.clone()),
+            cx,
+        );
+        let command = inp(
             t("library.sideload.placeholder.command"),
-            existing.command.clone().unwrap_or_default(),
+            existing.command.clone(),
+            cx,
         );
-        let initial_executable = existing.executable.clone();
-        let initial_install_folder = existing.install_folder.clone();
-        let initial_install_folder_text = path_text(&existing.install_folder);
-        let install_folder = input(
+        let init_folder_str = opt_path(&existing.install_folder);
+        let install_folder = inp(
             t("library.sideload.placeholder.install_folder"),
-            initial_install_folder_text.clone(),
+            Some(init_folder_str.clone()),
+            cx,
         );
-        let url = input(
+        let url = inp(
             "https://example.com/game".into(),
-            existing.browser_url.clone().unwrap_or_default(),
+            existing.browser_url.clone(),
+            cx,
         );
-        let user_agent = input(
-            t("library.sideload.placeholder.optional"),
-            existing.custom_user_agent.clone().unwrap_or_default(),
-        );
-        let cover = input(
-            t("library.sideload.placeholder.image"),
-            initial_cover.unwrap_or_default(),
-        );
-        let background = input(
-            t("library.sideload.placeholder.image"),
-            initial_background.unwrap_or_default(),
-        );
-        let icon = input(
-            t("library.sideload.placeholder.image"),
-            initial_icon.unwrap_or_default(),
-        );
-        let developer = input(
-            t("library.sideload.placeholder.optional"),
-            existing.developer.clone().unwrap_or_default(),
-        );
-        let release_date = input(
-            "2024-05-30".into(),
-            existing.release_date.clone().unwrap_or_default(),
-        );
-        let genres = input(
-            t("library.sideload.placeholder.optional"),
-            existing.genres.join(", "),
-        );
+        let user_agent = inp(opt_ph.clone(), existing.custom_user_agent.clone(), cx);
+        let cover = inp(img_ph.clone(), icov, cx);
+        let background = inp(img_ph.clone(), ibg, cx);
+        let icon = inp(img_ph, iico, cx);
+        let developer = inp(opt_ph.clone(), existing.developer.clone(), cx);
+        let release_date = inp("2024-05-30".into(), existing.release_date.clone(), cx);
+        let genres = inp(opt_ph.clone(), Some(existing.genres.join(", ")), cx);
         let description = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(3, 8)
-                .placeholder(t("library.sideload.placeholder.optional"))
+                .placeholder(opt_ph)
                 .default_value(existing.description.clone().unwrap_or_default())
         });
 
-        let existing_game_modes = user_overrides.as_ref().and_then(|o| o.game_modes.clone());
-
         let wine =
             (irori_core::HostPlatform::current() != irori_core::HostPlatform::Windows).then(|| {
-                let stored = editing.as_deref().and_then(|name| {
-                    let game = crate::sideload_store(cx)?.game(name)?;
-                    Some((GameId::new(Runner::Sideload, name), game))
+                let stored = editing.as_deref().and_then(|n| {
+                    Some((
+                        GameId::new(Runner::Sideload, n),
+                        crate::sideload_store(cx)?.game(n)?,
+                    ))
                 });
                 cx.new(|cx| match stored {
                     Some((id, game)) => WineChoice::for_game(&id, &game, window, cx),
                     None => {
-                        let prefix = openers::new_app_prefix(&existing.title, cx);
-                        let mut choice = WineChoice::new(&prefix, window, cx);
-                        if let Some(detected) = existing
+                        let mut choice = WineChoice::new(
+                            &openers::new_app_prefix(&existing.title, cx),
+                            window,
+                            cx,
+                        );
+                        if let Some(det) = existing
                             .executable
                             .as_deref()
                             .and_then(irori_runtime::enclosing_wine_prefix)
                         {
-                            choice.set_prefix(&detected, window, cx);
+                            choice.set_prefix(&det, window, cx);
                         }
                         choice
                     }
@@ -378,52 +304,45 @@ impl SideloadDialog {
             SelectState::new(sections::rom_system_items(), None, window, cx).searchable(true)
         });
         let art = irori_ui::art::art_store(cx);
-        let mut subscriptions = vec![
+        let mut subs = vec![
             cx.observe(&art, |_, _, cx| cx.notify()),
             cx.observe(&rom_system_select, |_, _, cx| cx.notify()),
         ];
         if let Some(wine) = &wine {
-            subscriptions.push(cx.observe(wine, |_, _, cx| cx.notify()));
-        }
-        // A new app's prefix is named after it until an installer creates one.
-        if editing.is_none()
-            && let Some(wine) = &wine
-        {
-            let wine = wine.clone();
-            subscriptions.push(cx.subscribe_in(&title, window, move |this, st, ev, w, cx| {
-                this.sync_new_app_prefix(st, ev, &wine, w, cx);
-            }));
+            subs.push(cx.observe(wine, |_, _, cx| cx.notify()));
+            if editing.is_none() {
+                let wine = wine.clone();
+                subs.push(cx.subscribe_in(&title, window, move |t, st, ev, w, cx| {
+                    t.sync_new_app_prefix(st, ev, &wine, w, cx)
+                }));
+            }
         }
         for state in [&title, &url, &env_vars] {
-            subscriptions.push(
-                cx.subscribe_in(state, window, |this, _, event, window, cx| match event {
+            subs.push(
+                cx.subscribe_in(state, window, |this, _, ev, w, cx| match ev {
                     InputEvent::Change => {
                         this.error = None;
-                        if matches!(this.prefix_state, prefix::PrefixCreateState::Failed(_)) {
-                            this.prefix_state = prefix::PrefixCreateState::Idle;
+                        if matches!(this.s.prefix_state, prefix::PrefixCreateState::Failed(_)) {
+                            this.s.prefix_state = prefix::PrefixCreateState::Idle;
                         }
                         cx.notify();
                     }
-                    InputEvent::PressEnter { .. } => this.save(window, cx),
+                    InputEvent::PressEnter { .. } => this.save(w, cx),
                     _ => {}
                 }),
             );
         }
-        subscriptions.push(
-            cx.subscribe_in(
-                &executable,
-                window,
-                |this, _, event, window, cx| match event {
-                    InputEvent::Change => {
-                        this.error = None;
-                        this.sync_install_folder_for_executable(window, cx);
-                        this.schedule_rom_detection(window, cx);
-                        cx.notify();
-                    }
-                    InputEvent::PressEnter { .. } => this.save(window, cx),
-                    _ => {}
-                },
-            ),
+        subs.push(
+            cx.subscribe_in(&executable, window, |this, _, ev, w, cx| match ev {
+                InputEvent::Change => {
+                    this.error = None;
+                    this.sync_install_folder_for_executable(w, cx);
+                    this.schedule_rom_detection(w, cx);
+                    cx.notify();
+                }
+                InputEvent::PressEnter { .. } => this.save(w, cx),
+                _ => {}
+            }),
         );
         for state in [
             &cover,
@@ -437,24 +356,14 @@ impl SideloadDialog {
             &release_date,
             &genres,
         ] {
-            subscriptions.push(cx.subscribe(state, |_, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
+            subs.push(cx.subscribe(state, |_, _, ev: &InputEvent, cx| {
+                if matches!(ev, InputEvent::Change) {
                     cx.notify();
                 }
             }));
         }
 
         let mut this = Self {
-            platform: initial_platform,
-            emulated: false,
-            rom_system_select,
-            rom_auto_switched: None,
-            bios: HashMap::new(),
-            engine_statuses: Vec::new(),
-            _detect_rom_task: None,
-            fullscreen: existing.launch_fullscreen,
-            launch_link: existing.launch_link.clone(),
-            replaces: None,
             editing,
             title,
             executable,
@@ -463,9 +372,9 @@ impl SideloadDialog {
             had_env_override,
             command,
             install_folder,
-            initial_executable,
-            initial_install_folder,
-            last_synced_install_folder: initial_install_folder_text,
+            initial_executable: existing.executable,
+            initial_install_folder: existing.install_folder,
+            last_synced_install_folder: init_folder_str,
             url,
             user_agent,
             cover,
@@ -475,36 +384,25 @@ impl SideloadDialog {
             developer,
             release_date,
             genres,
-            existing_game_modes,
-            pending_steam_link: None,
-            pending_igdb_id: None,
-            saving: false,
-            saved: false,
-            provisional: None,
+            existing_game_modes: user_ov.and_then(|o| o.game_modes),
+            platform: initial_platform,
+            rom_system_select,
+            fullscreen: existing.launch_fullscreen,
+            launch_link: existing.launch_link,
             installer: InstallerState::Idle,
             error: None,
             wine,
             created_prefix: None,
-            prefix_state: prefix::PrefixCreateState::Idle,
-            finding_prefix_exe: false,
-            prefix_found_exe: None,
             sandbox: initial_sandbox,
             sandbox_default,
             had_sandbox_override,
             compat_expanded: false,
             more,
-            art_url_editor: None,
-            fetching_art: false,
-            _fetch_art_task: None,
             find_online_flash: None,
-            #[cfg(test)]
-            next_flash_seq: 0,
-            fetcher: None,
             picker: None,
             images: irori_ui::art::LruImageCache::new(16, cx),
-            _fetcher_subscription: None,
-            _picker_subscription: None,
-            _subscriptions: subscriptions,
+            s: SideloadState::default(),
+            _subscriptions: subs,
         };
         if this.editing.is_none() && crate::emulation_store(cx).is_some() {
             this.load_bios(window, cx);
@@ -515,8 +413,6 @@ impl SideloadDialog {
         this
     }
 
-    /// The Wine choice to apply to the app, when it is a Windows program
-    /// played through Wine.
     pub(super) fn wine_setup(&self, cx: &App) -> Option<WineSetup> {
         (self.platform == SideloadPlatform::Windows)
             .then(|| {
@@ -525,7 +421,7 @@ impl SideloadDialog {
                     if setup.prefix.is_empty()
                         && let Some(created) = &self.created_prefix
                     {
-                        setup.prefix = created.prefix.to_string_lossy().into_owned();
+                        setup.prefix = path_str(&created.prefix);
                     }
                     setup
                 })
@@ -537,12 +433,13 @@ impl SideloadDialog {
         if let Some(p) = &self.picker {
             return p.read(cx).kind().title();
         }
-        if self.fetcher.is_some() {
+        if self.s.fetcher.is_some() {
             return t("library.meta_fetch.title");
         }
-        match &self.editing {
-            Some(_) => t("library.sideload.title.edit"),
-            None => t("library.sideload.title.add"),
+        if self.editing.is_some() {
+            t("library.sideload.title.edit")
+        } else {
+            t("library.sideload.title.add")
         }
     }
 
@@ -568,135 +465,113 @@ impl SideloadDialog {
                 .map(str::to_string)
                 .collect(),
             launch_link: self.launch_link.clone(),
-            command: matches!(
-                self.platform,
-                SideloadPlatform::Linux | SideloadPlatform::Mac
-            )
-            .then(|| optional_text(&self.command, cx))
-            .flatten(),
+            command: self
+                .is_native()
+                .then(|| optional_text(&self.command, cx))
+                .flatten(),
         }
     }
 
     pub(super) fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.saving {
+        if self.s.saving {
             return;
         }
-        if self.emulated {
-            self.add_as_rom(window, cx);
-            return;
+        if self.s.emulated {
+            return self.add_as_rom(window, cx);
         }
         let app = self.collect(cx);
         if let Err(e) = app.clone().normalized() {
-            self.error = Some(format!("{e:#}").into());
-            cx.notify();
-            return;
+            return self.set_error(format!("{e:#}").into(), cx);
         }
         let env_vars = if app.platform == SideloadPlatform::Browser {
             Vec::new()
         } else {
             match parse_env_vars(&text(&self.env_vars, cx)) {
                 Ok(vars) => vars,
-                Err(err) => {
-                    self.error = Some(err);
-                    cx.notify();
-                    return;
-                }
+                Err(err) => return self.set_error(err, cx),
             }
         };
         let Some(store) = crate::sideload_store(cx) else {
-            self.error = Some(t("library.sideload.error.unavailable"));
-            cx.notify();
-            return;
+            return self.set_error(t("library.sideload.error.unavailable"), cx);
         };
-        let title = app.title.trim().to_string();
-        let mode = save_mode(self.editing.as_deref(), self.provisional.as_deref());
-        let b = backend(cx);
+        let (title, mode, b) = (
+            app.title.trim().to_string(),
+            save_mode(self.editing.as_deref(), self.s.provisional.as_deref()),
+            backend(cx),
+        );
         let settings = b.settings.app();
-        let modes = self.existing_game_modes.clone();
-        let pending_steam_link = self.pending_steam_link;
-        let pending_igdb_id = self.pending_igdb_id;
-        let setup = self.wine_setup(cx);
-        let had_env_override = self.had_env_override;
-        let sandbox = self.sandbox;
-        let had_sandbox_override = self.had_sandbox_override;
-        let platform = self.platform;
-        let replaces = self.replaces.clone();
-        self.saving = true;
-        self.error = None;
+        let (modes, steam_link, igdb_id, setup) = (
+            self.existing_game_modes.clone(),
+            self.s.pending_steam_link,
+            self.s.pending_igdb_id,
+            self.wine_setup(cx),
+        );
+        let (had_env, sb, had_sb, platform, replaces) = (
+            self.had_env_override,
+            self.sandbox,
+            self.had_sandbox_override,
+            self.platform,
+            self.s.replaces.clone(),
+        );
+        (self.s.saving, self.error) = (true, None);
         cx.notify();
 
-        let ui_language = settings.ui_language.clone();
+        let ui_lang = settings.ui_language.clone();
         let task = irori_ui::run(cx, async move {
             let mut app = app;
-            if matches!(mode, SaveMode::Add | SaveMode::Finish(_))
+            let added = matches!(mode, SaveMode::Add | SaveMode::Finish(_));
+            if added
                 && app.cover_art.is_none()
                 && !cfg!(test)
                 && let Some((cover, hero)) =
-                    irori_extras::wiki::steam_art_for_title_in(&app.title, &ui_language).await
+                    irori_extras::wiki::steam_art_for_title_in(&app.title, &ui_lang).await
             {
                 app.cover_art = Some(cover);
-                if app.background_art.is_none() {
-                    app.background_art = Some(hero);
-                }
+                app.background_art.get_or_insert(hero);
             }
-            let (id, added) = match mode {
-                SaveMode::Edit(name) => {
+            let id = match mode {
+                SaveMode::Edit(name) | SaveMode::Finish(name) => {
                     store.edit_app(&name, app).await?;
-                    (GameId::new(Runner::Sideload, name.as_str()), false)
+                    GameId::new(Runner::Sideload, name.as_str())
                 }
-                SaveMode::Finish(name) => {
-                    store.edit_app(&name, app).await?;
-                    (GameId::new(Runner::Sideload, name.as_str()), true)
-                }
-                SaveMode::Add => (store.add_app(app).await?, true),
+                SaveMode::Add => store.add_app(app).await?,
             };
-            if let Some(setup) = &setup
-                && let Some(game) = store.game(&id.app_name)
-            {
+            if let (Some(setup), Some(game)) = (&setup, store.game(&id.app_name)) {
                 setup.apply(&b, &id, &game);
             }
             if !env_vars.is_empty() {
-                if let Ok(value) = serde_json::to_value(&env_vars) {
+                if let Ok(val) = serde_json::to_value(&env_vars) {
                     b.settings
-                        .set_game_value(&id, "enviromentOptions", Some(value));
+                        .set_game_value(&id, "enviromentOptions", Some(val));
                 }
-            } else if had_env_override {
+            } else if had_env {
                 b.settings.set_game_value(&id, "enviromentOptions", None);
             }
             let store_default = b.settings.app().store_sandbox_for(Runner::Sideload);
             if let Some(plan) = sandbox::plan_sideload_sandbox_override(
                 platform,
-                sandbox,
+                sb,
                 store_default,
-                had_sandbox_override,
+                had_sb,
                 irori_runtime::sandbox::applies_to(Runner::Sideload),
             ) {
-                let value = plan.and_then(|sb| serde_json::to_value(sb).ok());
-                b.settings.set_game_value(&id, "iroriSandbox", value);
+                b.settings.set_game_value(
+                    &id,
+                    "iroriSandbox",
+                    plan.and_then(|s| serde_json::to_value(s).ok()),
+                );
             }
-            let mut own = b
-                .userdata
-                .snapshot()
-                .overrides
-                .get(&id.key())
-                .cloned()
-                .unwrap_or_default();
+            let mut own = game_overrides(&b, &id).unwrap_or_default();
             if sync_saved_sideload_overrides(&mut own, modes) {
                 b.userdata.set_overrides(&id, own);
             }
-            if let Some(app_id) = pending_steam_link {
-                b.set_steam_link(&id, Some(app_id.to_string()));
-            }
-            if let Some(igdb_id) = pending_igdb_id {
-                b.set_igdb_match(&id, Some(igdb_id.to_string()));
-            }
+            apply_pending_links(&b, &id, steam_link, igdb_id);
             if !added {
                 b.refresh_game_shortcuts(&id).await;
                 return Ok(false);
             }
             if let Some(rom) = &replaces {
                 b.userdata.carry_over(rom, &id);
-                // A ROM leaves the library by being hidden there; its file stays.
                 if let Err(e) = b.uninstall(rom, Default::default()).await {
                     tracing::warn!("taking {rom} out of the ROM library: {e:#}");
                 }
@@ -712,27 +587,23 @@ impl SideloadDialog {
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            this.update_in(cx, |this, window, cx| {
-                this.saving = false;
+            let _ = this.update_in(cx, |this, w, cx| {
+                this.s.saving = false;
                 match result {
                     Ok(added) => {
-                        this.saved = true;
-                        window.close_dialog(cx);
-                        let message = if added {
+                        this.s.saved = true;
+                        w.close_dialog(cx);
+                        let msg = if added {
                             t_args("library.sideload.notify.added", &[("title", &title)])
                         } else {
                             t_args("library.sideload.notify.saved", &[("title", &title)])
                         };
-                        window.push_notification(
-                            irori_ui::toast::Toast::success(message).build(cx),
-                            cx,
-                        );
+                        w.push_notification(irori_ui::toast::Toast::success(msg).build(cx), cx);
                     }
                     Err(e) => this.error = Some(format!("{e:#}").into()),
                 }
                 cx.notify();
-            })
-            .ok();
+            });
         })
         .detach();
     }

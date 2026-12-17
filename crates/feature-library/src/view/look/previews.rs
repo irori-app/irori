@@ -5,33 +5,42 @@
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
+    AnyElement, App, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
 };
 use irori_core::settings::{
     CoverCaption, CoverCorners, CoverHover, CoverShape, FocusSidebarMode, LibraryBackground,
 };
+use irori_ui::UiColors;
 use irori_ui::style::KeyboardFocusable as _;
 
 use super::active_accent;
 
-fn glyph_tones(selected: bool, cx: &App) -> (gpui_kit::Hsla, gpui_kit::Hsla, gpui_kit::Hsla) {
-    let theme = cx.theme();
-    let accent = theme.primary;
-    let muted = theme.muted_foreground;
+fn glyph_tones(selected: bool, cx: &App) -> (Hsla, Hsla, Hsla) {
+    let c = UiColors::of(cx);
     if selected {
         (
-            accent.opacity(0.78),
-            accent.opacity(0.32),
-            accent.opacity(0.16),
+            c.primary.opacity(0.78),
+            c.primary.opacity(0.32),
+            c.primary.opacity(0.16),
         )
     } else {
         (
-            muted.opacity(0.55),
-            muted.opacity(0.24),
-            muted.opacity(0.14),
+            c.muted.opacity(0.55),
+            c.muted.opacity(0.24),
+            c.muted.opacity(0.14),
         )
     }
+}
+
+fn centered_box(h: f32, child: Div) -> AnyElement {
+    div()
+        .h(px(h))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(child)
+        .into_any_element()
 }
 
 /// Clickable preview tile: geometric miniature above a short label.
@@ -43,15 +52,13 @@ pub(super) fn visual_tile(
     on_click: impl Fn(&mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let primary = theme.primary;
+    let c = UiColors::of(cx);
     let active_fg = active_accent(cx);
-    let fg = theme.foreground;
-    let muted = theme.muted_foreground;
-    let border = irori_ui::surface::hairline_color(cx);
-    let idle_bg = theme
-        .secondary
-        .opacity(if theme.mode.is_dark() { 0.44 } else { 0.62 });
+    let idle_bg = c.secondary.opacity(if cx.theme().mode.is_dark() {
+        0.44
+    } else {
+        0.62
+    });
     let hover_bg = irori_ui::surface::hover_wash(cx);
 
     v_flex()
@@ -70,15 +77,15 @@ pub(super) fn visual_tile(
         .cursor_pointer()
         .keyboard_focusable(cx)
         .when(selected, |el| {
-            el.bg(primary.opacity(0.14))
-                .border_color(primary.opacity(0.68))
+            el.bg(c.primary.opacity(0.14))
+                .border_color(c.primary.opacity(0.68))
                 .text_color(active_fg)
         })
         .when(!selected, |el| {
             el.bg(idle_bg)
-                .border_color(border)
-                .text_color(muted)
-                .hover(move |s| s.bg(hover_bg).text_color(fg))
+                .border_color(c.hairline)
+                .text_color(c.muted)
+                .hover(move |s| s.bg(hover_bg).text_color(c.fg))
         })
         .child(glyph)
         .child(
@@ -96,14 +103,12 @@ pub(super) fn visual_tile(
 /// Miniature `Grid` mode wireframe (3x2 cover grid).
 pub(super) fn grid_mode_glyph(selected: bool, cx: &App) -> AnyElement {
     let (strong, soft, _) = glyph_tones(selected, cx);
-    let top_row = h_flex()
-        .w_full()
-        .gap(px(3.))
-        .children((0..3).map(|_| div().flex_1().h(px(12.)).rounded(px(2.)).bg(strong)));
-    let bottom_row = h_flex()
-        .w_full()
-        .gap(px(3.))
-        .children((0..3).map(|_| div().flex_1().h(px(8.)).rounded(px(1.5)).bg(soft)));
+    let row = |h: f32, r: f32, bg: Hsla| {
+        h_flex()
+            .w_full()
+            .gap(px(3.))
+            .children((0..3).map(move |_| div().flex_1().h(px(h)).rounded(px(r)).bg(bg)))
+    };
     v_flex()
         .w(px(40.))
         .h(px(26.))
@@ -112,8 +117,8 @@ pub(super) fn grid_mode_glyph(selected: bool, cx: &App) -> AnyElement {
         .border_1()
         .border_color(soft)
         .justify_between()
-        .child(top_row)
-        .child(bottom_row)
+        .child(row(12., 2., strong))
+        .child(row(8., 1.5, soft))
         .into_any_element()
 }
 
@@ -128,18 +133,13 @@ pub(super) fn list_mode_glyph(selected: bool, cx: &App) -> AnyElement {
         .border_1()
         .border_color(soft)
         .justify_between()
-        .children((0..3).map(|i| {
-            let line_w = match i {
-                0 => px(16.),
-                1 => px(19.),
-                _ => px(13.),
-            };
+        .children([16., 19., 13.].into_iter().map(|line_w| {
             h_flex()
                 .w_full()
                 .gap(px(3.))
                 .items_center()
                 .child(div().w(px(5.)).h(px(4.5)).rounded(px(1.2)).bg(strong))
-                .child(div().w(line_w).h(px(3.)).rounded_full().bg(strong))
+                .child(div().w(px(line_w)).h(px(3.)).rounded_full().bg(strong))
                 .child(div().flex_1().h(px(2.5)).rounded_full().bg(soft))
         }))
         .into_any_element()
@@ -226,7 +226,7 @@ pub(super) fn caption_glyph(caption: CoverCaption, selected: bool, cx: &App) -> 
                 .relative()
                 .w(px(20.))
                 .h(
-                    if caption == CoverCaption::None || caption == CoverCaption::Hover {
+                    if matches!(caption, CoverCaption::None | CoverCaption::Hover) {
                         px(24.)
                     } else {
                         px(16.)
@@ -265,13 +265,7 @@ pub(super) fn shape_glyph(shape: CoverShape, selected: bool, cx: &App) -> AnyEle
         CoverShape::Square => (px(21.), px(21.)),
         CoverShape::Banner => (px(32.), px(18.)),
     };
-    div()
-        .h(px(24.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(div().w(w).h(h).rounded(px(3.)).bg(strong))
-        .into_any_element()
+    centered_box(24., div().w(w).h(h).rounded(px(3.)).bg(strong))
 }
 
 /// Miniature cover corner-radius silhouette (`Square`, `Rounded`, `Round`).
@@ -282,79 +276,49 @@ pub(super) fn corners_glyph(corners: CoverCorners, selected: bool, cx: &App) -> 
         CoverCorners::Rounded => px(4.),
         CoverCorners::Round => px(9.),
     };
-    div()
-        .h(px(22.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(div().w(px(26.)).h(px(18.)).rounded(r).bg(strong))
-        .into_any_element()
+    centered_box(22., div().w(px(26.)).h(px(18.)).rounded(r).bg(strong))
 }
 
 /// Miniature hover-feel silhouette (`Lift` vs `Outline`).
 pub(super) fn hover_glyph(hover: CoverHover, selected: bool, cx: &App) -> AnyElement {
     let (strong, soft, _) = glyph_tones(selected, cx);
-    let accent = cx.theme().primary;
-    match hover {
+    let box_el = match hover {
         CoverHover::Lift => div()
-            .h(px(22.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                div()
-                    .w(px(24.))
-                    .h(px(16.))
-                    .mb(px(3.))
-                    .rounded(px(3.5))
-                    .bg(strong)
-                    .shadow_sm(),
-            )
-            .into_any_element(),
+            .w(px(24.))
+            .h(px(16.))
+            .mb(px(3.))
+            .rounded(px(3.5))
+            .bg(strong)
+            .shadow_sm(),
         CoverHover::Outline => div()
-            .h(px(22.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                div()
-                    .w(px(24.))
-                    .h(px(16.))
-                    .rounded(px(3.5))
-                    .bg(soft)
-                    .border_2()
-                    .border_color(if selected { accent } else { strong }),
-            )
-            .into_any_element(),
-    }
+            .w(px(24.))
+            .h(px(16.))
+            .rounded(px(3.5))
+            .bg(soft)
+            .border_2()
+            .border_color(if selected { cx.theme().primary } else { strong }),
+    };
+    centered_box(22., box_el)
 }
 
 /// Miniature library backdrop silhouette (`None`, `Game art`, `Picture`).
 pub(super) fn backdrop_glyph(bg: LibraryBackground, selected: bool, cx: &App) -> AnyElement {
     let (strong, soft, faint) = glyph_tones(selected, cx);
     let border = irori_ui::surface::hairline_color(cx);
-    let popover = cx.theme().popover;
+    let frame = div().w(px(38.)).h(px(24.)).rounded(px(4.)).border_1();
     match bg {
-        LibraryBackground::None => div()
-            .w(px(38.))
-            .h(px(24.))
-            .rounded(px(4.))
+        LibraryBackground::None => frame
             .bg(faint)
-            .border_1()
             .border_color(border)
             .flex()
             .items_center()
             .justify_center()
             .child(div().w(px(16.)).h(px(1.5)).rounded_full().bg(soft))
             .into_any_element(),
-        LibraryBackground::GameArt => div()
+        LibraryBackground::GameArt => frame
             .relative()
-            .w(px(38.))
-            .h(px(24.))
-            .rounded(px(4.))
             .overflow_hidden()
             .bg(soft)
-            .border_1()
             .border_color(border)
             .flex()
             .items_center()
@@ -364,8 +328,7 @@ pub(super) fn backdrop_glyph(bg: LibraryBackground, selected: bool, cx: &App) ->
                     .absolute()
                     .top(px(-4.))
                     .left(px(-2.))
-                    .w(px(18.))
-                    .h(px(18.))
+                    .size(px(18.))
                     .rounded_full()
                     .bg(strong.opacity(0.45)),
             )
@@ -374,23 +337,19 @@ pub(super) fn backdrop_glyph(bg: LibraryBackground, selected: bool, cx: &App) ->
                     .w(px(20.))
                     .h(px(11.))
                     .rounded(px(2.5))
-                    .bg(popover)
+                    .bg(cx.theme().popover)
                     .border_1()
                     .border_color(strong.opacity(0.6)),
             )
             .into_any_element(),
-        LibraryBackground::Picture => div()
-            .w(px(38.))
-            .h(px(24.))
-            .rounded(px(4.))
+        LibraryBackground::Picture => frame
             .bg(faint)
-            .border_1()
             .border_color(strong)
             .flex()
             .flex_col()
             .justify_between()
             .p(px(3.))
-            .child(div().w(px(5.)).h(px(5.)).rounded_full().bg(strong))
+            .child(div().size(px(5.)).rounded_full().bg(strong))
             .child(
                 h_flex()
                     .w_full()

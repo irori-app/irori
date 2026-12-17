@@ -17,6 +17,7 @@ use irori_ui::components::{
     ArtImage, art_image_cover, art_img, art_loading, art_missing, physical_width,
 };
 use irori_ui::style::{KeyboardFocusable as _, art_tint};
+use irori_ui::theme::UiColors;
 use irori_ui::{Route, models, navigate};
 
 use super::menus::game_menu;
@@ -38,20 +39,31 @@ fn logo_decode_width_rem(logo_max_rem: f32) -> f32 {
     (logo_max_rem * 1.5).min(CARD_LOGO_MAX_REM)
 }
 
+/// Sizing and emphasis flags for a top-row spotlight card.
+#[derive(Clone, Copy)]
+pub(super) struct TopCardSpec {
+    pub featured: bool,
+    pub in_recent: bool,
+    pub width_rem: f32,
+    pub height_rem: f32,
+}
+
 impl LibraryView {
     /// A landscape spotlight banner for "Continue playing" or "Favorites", sized
     /// dynamically by [`crate::grid::top_card_widths_for`].
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn render_card(
         &mut self,
         game: &Arc<GameInfo>,
-        featured: bool,
-        in_recent: bool,
-        width_rem: f32,
-        height_rem: f32,
+        spec: TopCardSpec,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let TopCardSpec {
+            featured,
+            in_recent,
+            width_rem,
+            height_rem,
+        } = spec;
         let id = game.id();
         let key = id.key();
         let state = self.state_for(game, in_recent, cx);
@@ -104,13 +116,14 @@ impl LibraryView {
                 spread_radius: px(-4.),
                 inset: false,
             });
+        let c = UiColors::of(cx);
         let theme = cx.theme();
-        let is_dark = theme.mode.is_dark();
+        let (is_dark, primary_fg, mono) = (
+            theme.mode.is_dark(),
+            theme.primary_foreground,
+            theme.mono_font_family.clone(),
+        );
         let radius = rems(0.9);
-        let muted_bg = theme.muted;
-        let mono = theme.mono_font_family.clone();
-        let primary_color = theme.primary;
-        let primary_fg = theme.primary_foreground;
         let scrim_base: Hsla = rgb(0x0a0c10).into();
         let rest_edge = if is_dark {
             gpui_kit::white().opacity(0.08)
@@ -154,67 +167,60 @@ impl LibraryView {
         let primary = commands::primary(&state).map(|command| {
             let id = id.clone();
             let playing = command == GameCommand::Stop;
+            let label = command.label(&state);
+            let button = Button::new(ElementId::Name(format!("card-primary:{key}").into()))
+                .rounded_full()
+                .icon(command.icon(&state))
+                .loading(state.launching)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.run_command(&id, command.clone(), window, cx)
+                }));
             if featured {
-                let button = Button::new(ElementId::Name(format!("card-primary:{key}").into()))
-                    .rounded_full()
+                let button = button
                     .h(rems(2.35))
                     .px_4()
-                    .icon(command.icon(&state))
-                    .label(command.label(&state))
-                    .loading(state.launching)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.run_command(&id, command.clone(), window, cx)
-                    }));
-                let styled = if playing { button } else { button.primary() };
+                    .label(label)
+                    .when(!playing, |b| b.primary());
                 div()
                     .rounded_full()
                     .when(!playing, |d| {
                         d.shadow(vec![BoxShadow {
-                            color: primary_color.opacity(0.44),
+                            color: c.primary.opacity(0.44),
                             offset: point(px(0.), px(5.)),
                             blur_radius: px(18.),
                             spread_radius: px(-1.),
                             inset: false,
                         }])
                     })
-                    .child(styled)
-                    .into_any_element()
+                    .child(button)
             } else {
-                let button = Button::new(ElementId::Name(format!("card-primary:{key}").into()))
-                    .rounded_full()
-                    .ghost()
-                    .size(rems(2.2))
-                    .icon(command.icon(&state))
-                    .tooltip(command.label(&state))
-                    .loading(state.launching)
-                    .bg(if playing {
-                        primary_color
-                    } else {
-                        scrim_base.opacity(0.58)
-                    })
-                    .border_1()
-                    .border_color(if playing {
-                        primary_color
-                    } else {
-                        gpui_kit::white().opacity(0.24)
-                    })
-                    .text_color(if playing {
-                        primary_fg
-                    } else {
-                        gpui_kit::white()
-                    })
-                    .group_hover(group.clone(), move |s| {
-                        s.bg(primary_color)
-                            .border_color(primary_color)
-                            .text_color(primary_fg)
-                    })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.run_command(&id, command.clone(), window, cx)
-                    }));
-                div().rounded_full().child(button).into_any_element()
+                let (bg, border, fg) = if playing {
+                    (c.primary, c.primary, primary_fg)
+                } else {
+                    (
+                        scrim_base.opacity(0.58),
+                        gpui_kit::white().opacity(0.24),
+                        gpui_kit::white(),
+                    )
+                };
+                div().rounded_full().child(
+                    button
+                        .ghost()
+                        .size(rems(2.2))
+                        .tooltip(label)
+                        .bg(bg)
+                        .border_1()
+                        .border_color(border)
+                        .text_color(fg)
+                        .group_hover(group.clone(), move |s| {
+                            s.bg(c.primary)
+                                .border_color(c.primary)
+                                .text_color(primary_fg)
+                        }),
+                )
             }
+            .into_any_element()
         });
 
         let more = div()
@@ -248,7 +254,7 @@ impl LibraryView {
             .h(h_px)
             .rounded(r_px)
             .overflow_hidden()
-            .bg(if image_ready { scrim_base } else { muted_bg })
+            .bg(if image_ready { scrim_base } else { c.muted_bg })
             .child(match image {
                 ArtImage::Ready(img) => img
                     .absolute()
@@ -262,24 +268,8 @@ impl LibraryView {
                 ArtImage::Loading => art_loading(),
                 ArtImage::Missing => art_missing(cx),
             })
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .rounded(radius)
-                    .bg(fade_side),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .rounded(radius)
-                    .bg(fade_bottom),
-            )
+            .child(div().absolute().inset_0().rounded(radius).bg(fade_side))
+            .child(div().absolute().inset_0().rounded(radius).bg(fade_bottom))
             .child(
                 h_flex()
                     .absolute()
@@ -336,14 +326,12 @@ impl LibraryView {
             .child(
                 div()
                     .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
+                    .inset_0()
                     .rounded(radius)
                     .border_1()
                     .border_color(rest_edge)
-                    .group_hover(group.clone(), |s| {
-                        s.border_2().border_color(primary_color.opacity(0.88))
+                    .group_hover(group.clone(), move |s| {
+                        s.border_2().border_color(c.primary.opacity(0.88))
                     }),
             );
 
@@ -379,15 +367,13 @@ impl LibraryView {
         collapsed: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
+        let c = UiColors::of(cx);
         let hover_bg = irori_ui::surface::hover_wash(cx);
-        let muted = theme.muted_foreground;
-        let fg = theme.foreground;
-        let primary = theme.primary;
-        let pill_bg = theme
-            .secondary
-            .opacity(if theme.mode.is_dark() { 0.62 } else { 0.78 });
-        let border = irori_ui::surface::hairline_color(cx);
+        let pill_bg = c.secondary.opacity(if cx.theme().mode.is_dark() {
+            0.62
+        } else {
+            0.78
+        });
         h_flex()
             .id("library-top-collapse")
             .debug_selector(|| "library-top-collapse".into())
@@ -399,7 +385,7 @@ impl LibraryView {
             .when(!collapsed, |el| el.ml(rems(-0.5)))
             .rounded_full()
             .when(collapsed, |el| {
-                el.bg(pill_bg).border_1().border_color(border)
+                el.bg(pill_bg).border_1().border_color(c.hairline)
             })
             .cursor_pointer()
             .hover(move |s| s.bg(hover_bg))
@@ -416,18 +402,18 @@ impl LibraryView {
                     IconName::ChevronDown
                 })
                 .xsmall()
-                .text_color(muted),
+                .text_color(c.muted),
             )
-            .child(div().size(px(6.)).rounded_full().bg(primary))
+            .child(div().size(px(6.)).rounded_full().bg(c.primary))
             .child(irori_ui::style::caption(title, cx))
             .when(collapsed, |el| {
                 el.when_some(collapsed_hint, |el, hint| {
-                    el.child(div().text_xs().text_color(muted.opacity(0.45)).child("·"))
+                    el.child(div().text_xs().text_color(c.muted.opacity(0.45)).child("·"))
                         .child(
                             div()
                                 .text_xs()
                                 .font_semibold()
-                                .text_color(fg)
+                                .text_color(c.fg)
                                 .max_w(rems(20.))
                                 .truncate()
                                 .child(hint),

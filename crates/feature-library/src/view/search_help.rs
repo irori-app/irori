@@ -3,12 +3,10 @@
 //! `-exo:` when eXo packs exist) and offers 1-click popular-tag chips from the
 //! user's own library.
 
-use std::collections::{HashMap, HashSet};
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::popover::Popover;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, Context, Focusable as _, InteractiveElement as _, IntoElement,
@@ -16,10 +14,11 @@ use gpui_kit::{
     rems,
 };
 use irori_services::LibrarySnapshot;
-use irori_services::search::tag_key;
+use irori_ui::UiColors;
+use irori_ui::components::{Pill, PillTone, pill_div};
 use irori_ui::i18n::t;
 use irori_ui::models;
-use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::style::KeyboardFocusable as _;
 
 use super::LibraryView;
 
@@ -109,9 +108,7 @@ fn slug_token(raw: &str) -> String {
     let mut prev_dash = false;
     for c in raw.trim().chars() {
         if c.is_alphanumeric() {
-            for lc in c.to_lowercase() {
-                out.push(lc);
-            }
+            out.extend(c.to_lowercase());
             prev_dash = false;
         } else if !out.is_empty() && !prev_dash {
             out.push('-');
@@ -125,35 +122,17 @@ fn slug_token(raw: &str) -> String {
 }
 
 fn top_library_tags(snapshot: &LibrarySnapshot) -> Vec<(String, String)> {
-    let mut counts: HashMap<String, (String, usize)> = HashMap::new();
-    let mut per_game: HashSet<String> = HashSet::new();
-    for g in &snapshot.games {
-        per_game.clear();
-        for raw in snapshot
-            .store_tags(g)
-            .iter()
-            .map(AsRef::as_ref)
-            .chain(g.genres.iter().map(String::as_str))
-        {
-            let key = tag_key(raw);
-            if key.is_empty() || !per_game.insert(key.clone()) {
-                continue;
-            }
-            counts
-                .entry(key)
-                .or_insert_with(|| (raw.trim().to_owned(), 0))
-                .1 += 1;
-        }
-    }
-    let mut items: Vec<(String, usize)> = counts.into_values().collect();
+    let mut items: Vec<(usize, String)> = crate::filter::count_library_tags(snapshot)
+        .into_values()
+        .collect();
     irori_core::util::sort_by(&mut items, |a, b| {
-        b.1.cmp(&a.1)
-            .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
+        b.0.cmp(&a.0)
+            .then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))
     });
     items
         .into_iter()
         .take(MAX_SUGGESTED_TAGS)
-        .filter_map(|(label, _)| {
+        .filter_map(|(_, label)| {
             let token = slug_token(&label);
             (!token.is_empty()).then_some((label, format!("tag:{token}")))
         })
@@ -210,19 +189,8 @@ impl LibraryView {
             .content(move |_, _, cx| {
                 let snapshot = models(cx).library.read(cx).snapshot.clone();
                 let top_tags = top_library_tags(&snapshot);
-
-                let theme = cx.theme();
-                let fg = theme.foreground;
-                let muted = theme.muted_foreground;
-                let primary = theme.primary;
-                let warning = theme.warning;
-                let secondary = theme.secondary;
-                let popover_bg = theme.popover;
-                let hairline = irori_ui::surface::hairline_color(cx);
+                let c = UiColors::of(cx);
                 let hover_bg = irori_ui::surface::hover_wash(cx);
-                let primary_ink = legible(primary, &[popover_bg], TEXT_CONTRAST, cx);
-                let warning_ink = legible(warning, &[popover_bg], TEXT_CONTRAST, cx);
-                let mono = theme.mono_font_family.clone();
 
                 let rows = BASE_OPERATORS
                     .iter()
@@ -230,13 +198,11 @@ impl LibraryView {
                     .map(|op| {
                         let view = view.clone();
                         let insert = op.insert.to_owned();
-                        let mono = mono.clone();
-                        let (pill_bg, pill_border, pill_fg) = if op.is_exclude {
-                            (warning.opacity(0.14), warning.opacity(0.45), warning_ink)
+                        let tone = if op.is_exclude {
+                            PillTone::Warning
                         } else {
-                            (primary.opacity(0.14), primary.opacity(0.45), primary_ink)
+                            PillTone::Primary
                         };
-
                         h_flex()
                             .id(SharedString::from(format!("search-op-{}", op.id)))
                             .w_full()
@@ -249,27 +215,13 @@ impl LibraryView {
                             .cursor_pointer()
                             .keyboard_focusable(cx)
                             .hover(move |s| s.bg(hover_bg))
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .px_2()
-                                    .py_0p5()
-                                    .rounded_full()
-                                    .bg(pill_bg)
-                                    .border_1()
-                                    .border_color(pill_border)
-                                    .font_family(mono)
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(pill_fg)
-                                    .child(op.example),
-                            )
+                            .child(Pill::tonal(op.example.into(), tone).mono())
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
                                     .text_xs()
-                                    .text_color(muted)
+                                    .text_color(c.muted)
                                     .child(t(op.description_key)),
                             )
                             .on_click(move |_, window, cx| {
@@ -281,7 +233,6 @@ impl LibraryView {
                     });
 
                 let has_tags = !top_tags.is_empty();
-
                 let panel =
                     v_flex()
                         .id("library-search-help-content")
@@ -299,13 +250,13 @@ impl LibraryView {
                                     div()
                                         .text_xs()
                                         .font_semibold()
-                                        .text_color(fg)
+                                        .text_color(c.fg)
                                         .child(t("library.search.operators_title")),
                                 )
                                 .child(
                                     div()
                                         .text_xs()
-                                        .text_color(muted)
+                                        .text_color(c.muted)
                                         .child(t("library.search.op.click_to_insert")),
                                 ),
                         )
@@ -319,38 +270,33 @@ impl LibraryView {
                                         div()
                                             .text_xs()
                                             .font_semibold()
-                                            .text_color(muted)
+                                            .text_color(c.muted)
                                             .child(t("library.search.op.top_tags")),
                                     )
                                     .child(h_flex().w_full().flex_wrap().gap_1().children(
                                         top_tags.into_iter().enumerate().map(
                                             |(ix, (label, token))| {
                                                 let view = view.clone();
-                                                h_flex()
-                                                    .id(SharedString::from(format!(
-                                                        "search-quick-tag-{ix}"
-                                                    )))
-                                                    .items_center()
-                                                    .px_2()
-                                                    .py_0p5()
-                                                    .rounded_full()
-                                                    .bg(secondary.opacity(0.5))
-                                                    .border_1()
-                                                    .border_color(hairline)
-                                                    .text_xs()
-                                                    .text_color(fg)
-                                                    .hover(move |s| s.bg(hover_bg))
-                                                    .cursor_pointer()
-                                                    .keyboard_focusable(cx)
-                                                    .child(label)
-                                                    .on_click(move |_, window, cx| {
-                                                        let token = token.clone();
-                                                        let _ = view.update(cx, |this, cx| {
-                                                            this.insert_search_token(
-                                                                token, window, cx,
-                                                            );
-                                                        });
-                                                    })
+                                                pill_div(
+                                                    label.into(),
+                                                    PillTone::Neutral,
+                                                    None,
+                                                    false,
+                                                    cx,
+                                                )
+                                                .id(SharedString::from(format!(
+                                                    "search-quick-tag-{ix}"
+                                                )))
+                                                .text_color(c.fg)
+                                                .hover(move |s| s.bg(hover_bg))
+                                                .cursor_pointer()
+                                                .keyboard_focusable(cx)
+                                                .on_click(move |_, window, cx| {
+                                                    let token = token.clone();
+                                                    let _ = view.update(cx, |this, cx| {
+                                                        this.insert_search_token(token, window, cx);
+                                                    });
+                                                })
                                             },
                                         ),
                                     )),
@@ -360,7 +306,7 @@ impl LibraryView {
                         .child(
                             div()
                                 .text_xs()
-                                .text_color(muted)
+                                .text_color(c.muted)
                                 .child(t("library.search.op.multi_tip")),
                         );
 
