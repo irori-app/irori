@@ -7,7 +7,7 @@ members = ["crates/*"]
 exclude = ["crates/comet", "crates/gpui-pre", "crates/gpui-pre-windows", "crates/gpui-pre-linux", "crates/gpui-pre-wgpu", "crates/gilrs", "crates/gilrs-core", "fuzz"]
 
 [workspace.package]
-version = "1.6.5"
+version = "1.6.7"
 edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-or-later"
