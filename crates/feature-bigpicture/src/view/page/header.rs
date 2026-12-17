@@ -22,14 +22,15 @@ use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
 
 use super::{HeroBarButton, PageLayout, hero_bar_buttons};
 use crate::layout::Metrics;
-use crate::model::{GameState, click_acts, disabled_reason};
+use crate::model::{GameAction, GameState, click_acts, disabled_reason};
 use crate::text::{self, store_name};
+use crate::view::row_helpers::{bp_dot, bp_h_box};
+use crate::view::tab_rail::{bp_modal_surface, bp_section_cap};
 use crate::view::{BigPictureView, Colors, HeroZone, PageView};
 
 /// Portrait cover width in the 10-foot hero header, in rem.
 pub(crate) const COVER_W: f32 = 10.2;
 pub(crate) const COMPACT_COVER_W: f32 = 6.5;
-/// Logo height and max width in the 10-foot header, in rem.
 const LOGO_H: f32 = 5.4;
 const LOGO_MAX_W: f32 = 26.0;
 
@@ -101,22 +102,11 @@ pub(crate) fn compat_pill(
     c: Colors,
     cx: &App,
 ) -> AnyElement {
+    let ink = legible(accent, &[c.background], ICON_CONTRAST, cx);
     let lead = if dot {
-        Some(
-            div()
-                .flex_shrink_0()
-                .size_1p5()
-                .rounded_full()
-                .bg(legible(accent, &[c.background], ICON_CONTRAST, cx))
-                .into_any_element(),
-        )
+        Some(bp_dot(0.375, ink).into_any_element())
     } else {
-        icon.map(|ic| {
-            Icon::new(ic)
-                .xsmall()
-                .text_color(legible(accent, &[c.background], ICON_CONTRAST, cx))
-                .into_any_element()
-        })
+        icon.map(|ic| Icon::new(ic).xsmall().text_color(ink).into_any_element())
     };
     compat_pill_with_lead(lead, label, None, accent, c, cx)
 }
@@ -130,22 +120,14 @@ pub(crate) fn protondb_pill(
     cx: &App,
 ) -> AnyElement {
     let accent = protondb_color(tier, c);
-    let icon_color = legible(accent, &[c.background], ICON_CONTRAST, cx);
     let lead = Some(
         irori_ui::components::protondb_icon()
             .size(rems(0.75))
             .flex_shrink_0()
-            .text_color(icon_color)
+            .text_color(legible(accent, &[c.background], ICON_CONTRAST, cx))
             .into_any_element(),
     );
-    compat_pill_with_lead(
-        lead,
-        SharedString::from(tier.to_owned()),
-        aria_label,
-        accent,
-        c,
-        cx,
-    )
+    compat_pill_with_lead(lead, tier.to_owned().into(), aria_label, accent, c, cx)
 }
 
 fn compat_pill_with_lead(
@@ -157,22 +139,21 @@ fn compat_pill_with_lead(
     cx: &App,
 ) -> AnyElement {
     let dark = c.background.l < 0.5;
-    let text_color = legible(accent, &[c.background], TEXT_CONTRAST, cx);
-    let base = h_flex()
-        .flex_shrink_0()
-        .items_center()
-        .gap_1p5()
-        .px_2p5()
-        .py_0p5()
-        .rounded_full()
-        .bg(accent.opacity(if dark { 0.16 } else { 0.12 }))
-        .border_1()
-        .border_color(accent.opacity(if dark { 0.36 } else { 0.30 }))
-        .text_xs()
-        .font_semibold()
-        .text_color(text_color)
-        .children(lead)
-        .child(label);
+    let base = bp_h_box(
+        999.0,
+        accent.opacity(if dark { 0.16 } else { 0.12 }),
+        accent.opacity(if dark { 0.36 } else { 0.30 }),
+    )
+    .w_auto()
+    .flex_shrink_0()
+    .gap_1p5()
+    .px_2p5()
+    .py_0p5()
+    .text_xs()
+    .font_semibold()
+    .text_color(legible(accent, &[c.background], TEXT_CONTRAST, cx))
+    .children(lead)
+    .child(label);
     match aria_label {
         Some(a) => base
             .id(ElementId::Name(a.clone()))
@@ -182,17 +163,15 @@ fn compat_pill_with_lead(
     }
 }
 
+fn stat_text(label: SharedString, value: impl Into<SharedString>, c: Colors) -> AnyElement {
+    stat_item(label, div().child(value.into()).into_any_element(), c)
+}
+
 fn stat_item(label: SharedString, value: AnyElement, c: Colors) -> AnyElement {
     v_flex()
         .flex_shrink_0()
         .gap_0p5()
-        .child(
-            div()
-                .text_xs()
-                .font_bold()
-                .text_color(c.muted_foreground)
-                .child(SharedString::from(label.to_uppercase())),
-        )
+        .child(bp_section_cap(label, c.muted_foreground))
         .child(
             h_flex()
                 .items_center()
@@ -225,14 +204,12 @@ impl BigPictureView {
         let page_ref = self.page.as_ref();
         let extra = page_ref.and_then(|p| p.extras.extra.as_ref());
 
-        // Store wordmarks are designed for dark backdrops; light themes show bold title.
-        let logo = Some(game)
-            .filter(|_| is_dark && !m.compact)
-            .and_then(|g| g.art_logo.as_deref())
-            .filter(|url| !url.is_empty())
+        let logo = (is_dark && !m.compact)
+            .then(|| game.art_logo.as_deref().filter(|url| !url.is_empty()))
+            .flatten()
             .and_then(|url| art_img(url, physical_width(rems(LOGO_MAX_W), window), true, cx));
 
-        let heading = match logo {
+        let heading: AnyElement = match logo {
             Some(logo) => div()
                 .id("bp-page-title")
                 .role(Role::Heading)
@@ -293,8 +270,6 @@ impl BigPictureView {
             ));
         }
 
-        // Horizontal console action bar: Play (no "Windows" badge!), Status picker,
-        // Options, Favourite.
         let buttons = hero_bar_buttons(state);
         let bar_focused = self.overlay.is_none()
             && page_ref.is_some_and(|p| p.view == PageView::Hero && p.zone == HeroZone::ActionBar);
@@ -302,16 +277,12 @@ impl BigPictureView {
             .map(|p| p.bar_ix.min(buttons.len().saturating_sub(1)))
             .unwrap_or(0);
         let cur_status = irori_ui::play_status::of(&game.id(), cx);
-        let status_label = match cur_status {
-            Some(s) => irori_ui::play_status::label(s),
-            None => t("bigpicture.overlay.no_status"),
-        };
+        let status_label = cur_status
+            .map(irori_ui::play_status::label)
+            .unwrap_or_else(|| t("bigpicture.overlay.no_status"));
         let status_dot = status_color(cur_status, c);
-        let btn_bg = if irori_ui::theme::reduce_transparency(cx) {
-            c.popover
-        } else {
-            c.popover.opacity(if is_dark { 0.72 } else { 0.90 })
-        };
+        let btn_bg = bp_modal_surface(c, 0.72, 0.90, cx);
+        let is_pending = self.pending.contains(&game.id());
 
         let bar_els: Vec<AnyElement> = buttons
             .iter()
@@ -319,25 +290,18 @@ impl BigPictureView {
             .enumerate()
             .map(|(ix, btn)| {
                 let focused = bar_focused && ix == active_bar_ix;
-                let id_str = match btn {
-                    HeroBarButton::Primary(_) => "bp-hero-play",
-                    HeroBarButton::Stop => "bp-hero-stop",
-                    HeroBarButton::Status => "bp-hero-status",
-                    HeroBarButton::Options => "bp-hero-options",
-                    HeroBarButton::Favourite => "bp-hero-fav",
-                };
-                let (disabled, pending) = match btn {
+                let (id_str, disabled, pending) = match btn {
                     HeroBarButton::Primary(act) => (
+                        "bp-hero-play",
                         disabled_reason(act, state).is_some(),
-                        self.pending.contains(&game.id()),
+                        is_pending,
                     ),
-                    HeroBarButton::Stop => (false, self.pending.contains(&game.id())),
-                    _ => (false, false),
+                    HeroBarButton::Stop => ("bp-hero-stop", false, is_pending),
+                    HeroBarButton::Status => ("bp-hero-status", false, false),
+                    HeroBarButton::Options => ("bp-hero-options", false, false),
+                    HeroBarButton::Favourite => ("bp-hero-fav", false, false),
                 };
-                let is_resume = matches!(
-                    btn,
-                    HeroBarButton::Primary(crate::model::GameAction::BackToGame)
-                );
+                let is_resume = matches!(btn, HeroBarButton::Primary(GameAction::BackToGame));
                 let is_stop = matches!(btn, HeroBarButton::Stop);
                 let ink = if focused {
                     if is_stop {
@@ -351,93 +315,91 @@ impl BigPictureView {
                     c.foreground
                 };
 
-                let base = h_flex()
+                let (bg, bd, fg, hover_bg, bold) = if focused {
+                    let bg = if is_stop { c.danger } else { c.primary };
+                    (bg, bg, ink, None, true)
+                } else if is_resume {
+                    (
+                        c.green.opacity(if is_dark { 0.24 } else { 0.16 }),
+                        c.green.opacity(0.68),
+                        c.foreground,
+                        Some(c.green.opacity(0.34)),
+                        true,
+                    )
+                } else if is_stop {
+                    (
+                        c.danger.opacity(if is_dark { 0.16 } else { 0.12 }),
+                        c.danger.opacity(0.55),
+                        c.danger,
+                        Some(c.danger.opacity(0.26)),
+                        false,
+                    )
+                } else if matches!(btn, HeroBarButton::Primary(_)) {
+                    (
+                        c.primary.opacity(if is_dark { 0.22 } else { 0.16 }),
+                        c.primary.opacity(0.55),
+                        c.foreground,
+                        Some(c.primary.opacity(0.32)),
+                        false,
+                    )
+                } else if matches!(btn, HeroBarButton::Favourite) && state.favourite {
+                    (
+                        c.primary.opacity(0.18),
+                        c.primary.opacity(0.55),
+                        c.primary,
+                        Some(c.primary.opacity(0.28)),
+                        false,
+                    )
+                } else {
+                    (
+                        btn_bg,
+                        c.foreground.opacity(0.16),
+                        c.foreground,
+                        Some(c.foreground.opacity(0.14)),
+                        false,
+                    )
+                };
+                let base = bp_h_box(999.0, bg, bd)
+                    .w_auto()
                     .id(id_str)
                     .role(Role::Button)
                     .h(rems(3.05))
-                    .items_center()
                     .justify_center()
                     .gap_2()
-                    .rounded_full()
                     .border_2()
                     .cursor_pointer()
                     .text_base()
+                    .text_color(fg)
+                    .when(bold, |d| d.font_bold())
+                    .when(!bold, |d| d.font_semibold())
+                    .when(focused, |d| d.shadow_lg())
+                    .when_some(hover_bg, |d, hb| d.hover(move |s| s.bg(hb)))
                     .when(disabled, |d| d.opacity(0.5))
                     .map(|d| match btn {
                         HeroBarButton::Primary(_) => d.min_w(rems(10.0)).px_5(),
-                        HeroBarButton::Stop => d.px_5(),
+                        HeroBarButton::Stop | HeroBarButton::Options => d.px_5(),
                         HeroBarButton::Status => d.min_w(rems(12.2)).px_4().justify_between(),
-                        HeroBarButton::Options => d.px_5(),
                         HeroBarButton::Favourite => d.w(rems(3.05)),
-                    })
-                    .map(|d| {
-                        if focused && is_stop {
-                            d.bg(c.danger)
-                                .border_color(c.danger)
-                                .text_color(gpui_kit::white())
-                                .font_bold()
-                                .shadow_lg()
-                        } else if focused {
-                            d.bg(c.primary)
-                                .border_color(c.primary)
-                                .text_color(c.primary_foreground)
-                                .font_bold()
-                                .shadow_lg()
-                        } else if is_resume {
-                            d.bg(c.green.opacity(if is_dark { 0.24 } else { 0.16 }))
-                                .border_color(c.green.opacity(0.68))
-                                .text_color(c.foreground)
-                                .font_bold()
-                                .hover(|s| s.bg(c.green.opacity(0.34)))
-                        } else if is_stop {
-                            d.bg(c.danger.opacity(if is_dark { 0.16 } else { 0.12 }))
-                                .border_color(c.danger.opacity(0.55))
-                                .text_color(c.danger)
-                                .font_semibold()
-                                .hover(|s| s.bg(c.danger.opacity(0.26)))
-                        } else if matches!(btn, HeroBarButton::Primary(_)) {
-                            d.bg(c.primary.opacity(if is_dark { 0.22 } else { 0.16 }))
-                                .border_color(c.primary.opacity(0.55))
-                                .text_color(c.foreground)
-                                .font_semibold()
-                                .hover(|s| s.bg(c.primary.opacity(0.32)))
-                        } else if matches!(btn, HeroBarButton::Favourite) && state.favourite {
-                            d.bg(c.primary.opacity(0.18))
-                                .border_color(c.primary.opacity(0.55))
-                                .text_color(c.primary)
-                                .hover(|s| s.bg(c.primary.opacity(0.28)))
-                        } else {
-                            d.bg(btn_bg)
-                                .border_color(c.foreground.opacity(0.16))
-                                .text_color(c.foreground)
-                                .font_semibold()
-                                .hover(|s| s.bg(c.foreground.opacity(0.14)))
-                        }
                     });
 
+                let action_icon = |act: GameAction| {
+                    if pending {
+                        Spinner::new().into_any_element()
+                    } else {
+                        Icon::new(act.icon()).text_color(ink).into_any_element()
+                    }
+                };
                 let inner = match btn {
-                    HeroBarButton::Primary(act) => base
-                        .child(if pending {
-                            Spinner::new().into_any_element()
-                        } else {
-                            Icon::new(act.icon()).text_color(ink).into_any_element()
-                        })
-                        .child(act.label()),
+                    HeroBarButton::Primary(act) => base.child(action_icon(act)).child(act.label()),
                     HeroBarButton::Stop => base
-                        .child(if pending {
-                            Spinner::new().into_any_element()
-                        } else {
-                            Icon::new(crate::model::GameAction::Stop.icon())
-                                .text_color(ink)
-                                .into_any_element()
-                        })
-                        .child(crate::model::GameAction::Stop.label()),
+                        .child(action_icon(GameAction::Stop))
+                        .child(GameAction::Stop.label()),
                     HeroBarButton::Status => base
                         .child(
                             h_flex()
                                 .items_center()
                                 .gap_2()
-                                .child(div().size_2().rounded_full().flex_shrink_0().bg(status_dot))
+                                .child(bp_dot(0.5, status_dot))
                                 .child(
                                     div()
                                         .text_xs()
@@ -490,7 +452,6 @@ impl BigPictureView {
             })
             .collect();
 
-        // Borderless inline stats strip: Playtime, Last played, Platform, Released, Review.
         let library = models(cx).library.read(cx);
         let id = game.id();
         let minutes = library.playtime_minutes(&id);
@@ -503,10 +464,6 @@ impl BigPictureView {
             .last_played(&id)
             .and_then(text::last_played)
             .unwrap_or_else(|| t("bigpicture.info.never_played"));
-        let released_year: Option<SharedString> = release_date(game, extra)
-            .filter(|d| d.len() >= 4)
-            .map(|d| d.chars().take(4).collect::<String>().into());
-
         let store_el = h_flex()
             .items_center()
             .gap_1p5()
@@ -517,29 +474,20 @@ impl BigPictureView {
             .into_any_element();
 
         let mut stats = vec![
-            stat_item(
-                t("bigpicture.details.playtime"),
-                div().child(playtime).into_any_element(),
-                c,
-            ),
-            stat_item(
-                t("bigpicture.details.last_played"),
-                div().child(last_played).into_any_element(),
-                c,
-            ),
+            stat_text(t("bigpicture.details.playtime"), playtime, c),
+            stat_text(t("bigpicture.details.last_played"), last_played, c),
             stat_item(t("bigpicture.details.store"), store_el, c),
         ];
-        if let Some(year) = released_year {
-            stats.push(stat_item(
-                t("bigpicture.details.released"),
-                div().child(year).into_any_element(),
-                c,
-            ));
+        if let Some(year) = release_date(game, extra)
+            .filter(|d| d.len() >= 4)
+            .map(|d| d.chars().take(4).collect::<String>())
+        {
+            stats.push(stat_text(t("bigpicture.details.released"), year, c));
         }
         if let Some(rating) = game.rating {
-            stats.push(stat_item(
+            stats.push(stat_text(
                 t("bigpicture.page.compat_rating"),
-                div().child(format!("{rating} / 100")).into_any_element(),
+                format!("{rating} / 100"),
                 c,
             ));
         }

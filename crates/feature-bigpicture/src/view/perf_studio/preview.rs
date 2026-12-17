@@ -10,13 +10,18 @@ use irori_services::vkbasalt::VkBasaltStatus;
 use irori_ui::i18n::t;
 
 use super::actions::PerfSnapshot;
-use super::rows::{gamescope_resolution_label, upscaler_label, vsync_label};
+use super::rows::{
+    fps_or_uncapped, gamescope_resolution_label, on_off_label, opti_lflex_label, opti_reflex_label,
+    upscaler_label, vsync_label,
+};
 use super::steam_sync::SteamSyncStatus;
 use super::{
     FrameGenMethod, OptiFsr4Mode, PerfScope, PerfStudioState, PerfTab, active_frame_gen_method,
     active_opti_fsr4,
 };
 use crate::view::Colors;
+use crate::view::row_helpers::{bp_muted, bp_muted_xs, bp_v_box};
+use crate::view::tab_rail::{bp_bordered_pill, bp_icon_cap};
 
 mod hud_stage;
 
@@ -44,20 +49,18 @@ pub(crate) fn render_perf_preview(
             is_dark,
         ),
     };
-    let launch_card = render_launch_integration_card(st, c, is_dark);
-    v_flex()
-        .w_full()
-        .h_full()
-        .p_4()
-        .gap_3()
-        .justify_between()
-        .rounded(rems(0.95))
-        .bg(c.background.opacity(if is_dark { 0.42 } else { 0.65 }))
-        .border_1()
-        .border_color(c.foreground.opacity(0.09))
-        .child(v_flex().w_full().min_w_0().gap_3().child(body))
-        .child(launch_card)
-        .into_any_element()
+    bp_v_box(
+        0.95,
+        c.background.opacity(if is_dark { 0.42 } else { 0.65 }),
+        c.foreground.opacity(0.09),
+    )
+    .h_full()
+    .p_4()
+    .gap_3()
+    .justify_between()
+    .child(v_flex().w_full().min_w_0().gap_3().child(body))
+    .child(render_launch_integration_card(st, c, is_dark))
+    .into_any_element()
 }
 
 fn render_launch_integration_card(
@@ -77,32 +80,32 @@ fn render_launch_integration_card(
             t("bigpicture.perf.scope_global"),
             Some(t("bigpicture.perf.steam_global_note")),
         ),
-        (PerfScope::Game(_, _), SteamSyncStatus::NotSteam) => (
+        (_, SteamSyncStatus::NotSteam) => (
             IconName::CircleCheck,
             c.green,
             t("bigpicture.perf.auto_launch_note"),
             None,
         ),
-        (PerfScope::Game(_, _), SteamSyncStatus::AureliaDirect) => (
+        (_, SteamSyncStatus::AureliaDirect) => (
             IconName::CircleCheck,
             c.green,
             t("bigpicture.perf.steam_aurelia_note"),
             None,
         ),
-        (PerfScope::Game(_, _), SteamSyncStatus::Loading) => (
+        (_, SteamSyncStatus::Loading) => (
             IconName::RefreshCw,
             c.muted_foreground,
             t("bigpicture.perf.steam_loading"),
             None,
         ),
-        (PerfScope::Game(_, _), SteamSyncStatus::Synced) => (
+        (_, SteamSyncStatus::Synced) => (
             IconName::CircleCheck,
             c.green,
             t("bigpicture.perf.steam_synced"),
             None,
         ),
         (
-            PerfScope::Game(_, _),
+            _,
             SteamSyncStatus::OutOfSync {
                 steam_running,
                 can_close_steam,
@@ -111,13 +114,13 @@ fn render_launch_integration_card(
             IconName::TriangleAlert,
             c.primary,
             t("bigpicture.perf.steam_out_of_sync"),
-            Some(if *steam_running && !*can_close_steam {
-                t("bigpicture.perf.steam_deck_note")
+            Some(t(if *steam_running && !*can_close_steam {
+                "bigpicture.perf.steam_deck_note"
             } else {
-                t("bigpicture.perf.steam_apply")
-            }),
+                "bigpicture.perf.steam_apply"
+            })),
         ),
-        (PerfScope::Game(_, _), SteamSyncStatus::Unavailable(err)) => (
+        (_, SteamSyncStatus::Unavailable(err)) => (
             IconName::TriangleAlert,
             c.muted_foreground,
             t("bigpicture.perf.steam_unavailable"),
@@ -125,61 +128,52 @@ fn render_launch_integration_card(
         ),
     };
 
-    v_flex()
-        .w_full()
-        .p_3()
-        .gap_1p5()
-        .rounded(rems(0.75))
-        .bg(accent.opacity(if is_dark { 0.11 } else { 0.08 }))
-        .border_1()
-        .border_color(accent.opacity(0.32))
-        .child(
-            h_flex()
-                .w_full()
-                .min_w_0()
-                .gap_2()
-                .items_center()
-                .text_xs()
-                .font_semibold()
-                .text_color(c.foreground)
-                .child(Icon::new(icon).xsmall().text_color(accent))
-                .child(div().flex_1().min_w_0().child(headline)),
-        )
-        .when_some(note, |d, n| {
-            d.child(
-                div()
-                    .text_xs()
-                    .text_color(c.muted_foreground)
-                    .line_height(rems(1.1))
-                    .child(n),
-            )
-        })
+    bp_v_box(
+        0.75,
+        accent.opacity(if is_dark { 0.11 } else { 0.08 }),
+        accent.opacity(0.32),
+    )
+    .p_3()
+    .gap_1p5()
+    .child(
+        h_flex()
+            .w_full()
+            .min_w_0()
+            .gap_2()
+            .items_center()
+            .text_xs()
+            .font_semibold()
+            .text_color(c.foreground)
+            .child(Icon::new(icon).xsmall().text_color(accent))
+            .child(div().flex_1().min_w_0().child(headline)),
+    )
+    .when_some(note, |d, n| {
+        d.child(bp_muted_xs(n, c).line_height(rems(1.1)))
+    })
 }
 
 fn render_hud_preview(snap: &PerfSnapshot, c: Colors, is_dark: bool) -> AnyElement {
     let p = &snap.hud_profile;
-    let stage = render_hud_preview_stage(snap, c, is_dark, 12.5);
-
-    let fps_str = match p.fps_limit {
-        Some(fps) => SharedString::from(format!("{fps} FPS")),
-        None => t("bigpicture.quick.fps_uncapped"),
-    };
-
     v_flex()
         .gap_3()
-        .child(section_title(
-            t("bigpicture.perf.preview"),
+        .child(bp_icon_cap(
             IconName::Monitor,
+            t("bigpicture.perf.preview"),
             c,
         ))
-        .child(stage)
-        .child(
-            v_flex()
-                .gap_1p5()
-                .child(pill_kv(t("bigpicture.perf.fps_limit"), fps_str, c, is_dark))
-                .child(pill_kv("VSync", vsync_label(p.vsync), c, is_dark)),
-        )
-        .child(info_note(t("bigpicture.perf.live_reload_note"), c))
+        .child(render_hud_preview_stage(snap, c, is_dark, 12.5))
+        .child(kv_list(
+            [
+                (
+                    t("bigpicture.perf.fps_limit"),
+                    fps_or_uncapped(p.fps_limit.unwrap_or(0)),
+                ),
+                ("VSync".into(), vsync_label(p.vsync)),
+            ],
+            c,
+            is_dark,
+        ))
+        .child(bp_muted_xs(t("bigpicture.perf.live_reload_note"), c))
         .into_any_element()
 }
 
@@ -190,9 +184,9 @@ fn render_framegen_preview(
     is_dark: bool,
 ) -> AnyElement {
     let method = active_frame_gen_method(&snap.lsfg, &snap.afmf);
-    let summary = match method {
+    let summary: SharedString = match method {
         FrameGenMethod::Off => t("bigpicture.toggle.off"),
-        FrameGenMethod::LsfgVk => SharedString::from(format!(
+        FrameGenMethod::LsfgVk => format!(
             "LSFG-VK · {}x · {}%",
             snap.lsfg.multiplier.max(2),
             if snap.lsfg.flow_scale == 0 {
@@ -200,28 +194,26 @@ fn render_framegen_preview(
             } else {
                 snap.lsfg.flow_scale
             }
-        )),
-        FrameGenMethod::Mako => {
-            if snap.lsfg.adaptive_mode {
-                SharedString::from(format!("MAKO · {} FPS", snap.lsfg.target_fps.max(60)))
-            } else {
-                SharedString::from(format!("MAKO · {}x", snap.lsfg.multiplier.max(2)))
-            }
+        )
+        .into(),
+        FrameGenMethod::Mako if snap.lsfg.adaptive_mode => {
+            format!("MAKO · {} FPS", snap.lsfg.target_fps.max(60)).into()
         }
-        FrameGenMethod::Afmf => SharedString::from("AFMF"),
-        FrameGenMethod::SmoothMotion => SharedString::from("Smooth Motion"),
+        FrameGenMethod::Mako => format!("MAKO · {}x", snap.lsfg.multiplier.max(2)).into(),
+        FrameGenMethod::Afmf => "AFMF".into(),
+        FrameGenMethod::SmoothMotion => "Smooth Motion".into(),
     };
-
     let scaling_badge = (method == FrameGenMethod::Mako
         && !snap.lsfg.scaling_method.trim().is_empty())
     .then(|| {
         pill_kv(
             t("bigpicture.perf.spatial_scaling"),
-            SharedString::from(format!(
+            format!(
                 "{} {}%",
                 snap.lsfg.scaling_method.to_uppercase(),
                 snap.lsfg.scaling_sharpness
-            )),
+            )
+            .into(),
             c,
             is_dark,
         )
@@ -229,9 +221,9 @@ fn render_framegen_preview(
 
     v_flex()
         .gap_3()
-        .child(section_title(
-            t("bigpicture.perf.pipeline"),
+        .child(bp_icon_cap(
             IconName::Scaling,
+            t("bigpicture.perf.pipeline"),
             c,
         ))
         .child(
@@ -240,20 +232,21 @@ fn render_framegen_preview(
                 .child(pill_kv(t("bigpicture.perf.method"), summary, c, is_dark))
                 .children(scaling_badge),
         )
-        .child(section_title(
-            t("bigpicture.perf.layers"),
+        .child(bp_icon_cap(
             IconName::Layers,
+            t("bigpicture.perf.layers"),
             c,
         ))
-        .child(tool_status_row(
-            "LSFG-VK",
-            status.lsfg_vk_installed,
-            c,
-            is_dark,
-        ))
-        .child(tool_status_row("MAKO", status.mako_installed, c, is_dark))
-        .child(tool_status_row("AFMF", status.afmf_installed, c, is_dark))
-        .child(info_note(t("bigpicture.perf.next_launch_note"), c))
+        .children(
+            [
+                ("LSFG-VK", status.lsfg_vk_installed),
+                ("MAKO", status.mako_installed),
+                ("AFMF", status.afmf_installed),
+            ]
+            .into_iter()
+            .map(|(name, ok)| tool_status_row(name, ok, c, is_dark)),
+        )
+        .child(bp_muted_xs(t("bigpicture.perf.next_launch_note"), c))
         .into_any_element()
 }
 
@@ -263,34 +256,34 @@ fn render_postfx_preview(
     c: Colors,
     is_dark: bool,
 ) -> AnyElement {
-    let mut chain: Vec<SharedString> = Vec::new();
-    if snap.vkbasalt.smaa > 0 {
-        chain.push(format!("SMAA {}%", snap.vkbasalt.smaa).into());
-    }
-    if snap.vkbasalt.fxaa > 0 {
-        chain.push(format!("FXAA {}%", snap.vkbasalt.fxaa).into());
-    }
-    if snap.vkbasalt.cas > 0 {
-        chain.push(format!("CAS {}%", snap.vkbasalt.cas).into());
-    }
-    if snap.vkbasalt.dls > 0 {
-        chain.push(format!("DLS {}%", snap.vkbasalt.dls).into());
-    }
-    for fx in &snap.vkbasalt.effects {
-        chain.push(SharedString::from(fx.clone()));
-    }
+    let mut chain: Vec<SharedString> = [
+        ("SMAA", snap.vkbasalt.smaa),
+        ("FXAA", snap.vkbasalt.fxaa),
+        ("CAS", snap.vkbasalt.cas),
+        ("DLS", snap.vkbasalt.dls),
+    ]
+    .into_iter()
+    .filter(|(_, v)| *v > 0)
+    .map(|(name, v)| format!("{name} {v}%").into())
+    .collect();
+    chain.extend(
+        snap.vkbasalt
+            .effects
+            .iter()
+            .cloned()
+            .map(SharedString::from),
+    );
 
     let layer_label = if vk_status.availability.via_mako {
         "vkBasalt (MAKO)"
     } else {
         "vkBasalt"
     };
-
     v_flex()
         .gap_3()
-        .child(section_title(
-            t("bigpicture.perf.pipeline"),
+        .child(bp_icon_cap(
             IconName::Palette,
+            t("bigpicture.perf.pipeline"),
             c,
         ))
         .child(tool_status_row(
@@ -300,31 +293,20 @@ fn render_postfx_preview(
             is_dark,
         ))
         .child(if !snap.vkbasalt.enabled || chain.is_empty() {
-            div()
-                .text_sm()
-                .text_color(c.muted_foreground)
-                .child(t("bigpicture.perf.no_effects"))
-                .into_any_element()
+            bp_muted(t("bigpicture.perf.no_effects"), c).into_any_element()
         } else {
             h_flex()
                 .flex_wrap()
                 .gap_1p5()
                 .children(chain.into_iter().map(|item| {
-                    div()
-                        .px_2p5()
+                    bp_bordered_pill(item, c.primary, if is_dark { 0.2 } else { 0.14 }, 0.45)
                         .py_1()
-                        .rounded_full()
-                        .bg(c.primary.opacity(if is_dark { 0.2 } else { 0.14 }))
-                        .border_1()
-                        .border_color(c.primary.opacity(0.45))
-                        .text_xs()
                         .font_semibold()
                         .text_color(c.foreground)
-                        .child(item)
                 }))
                 .into_any_element()
         })
-        .child(info_note(t("bigpicture.perf.next_launch_note"), c))
+        .child(bp_muted_xs(t("bigpicture.perf.next_launch_note"), c))
         .into_any_element()
 }
 
@@ -335,39 +317,20 @@ fn render_upscaling_preview(
     c: Colors,
     is_dark: bool,
 ) -> AnyElement {
-    let gs_state = if snap.gamescope.is_enabled() {
-        if snap.gamescope.enable_upscaling && !snap.gamescope.upscale_method.is_empty() {
+    let gs_state = if !snap.gamescope.is_enabled() {
+        t("bigpicture.toggle.off")
+    } else if snap.gamescope.enable_upscaling && !snap.gamescope.upscale_method.is_empty() {
+        let up = snap.gamescope.upscale_method.to_uppercase();
+        if snap.gamescope.game_width.trim().is_empty() {
+            up.into()
+        } else {
             let res =
                 gamescope_resolution_label(&snap.gamescope.game_width, &snap.gamescope.game_height);
-            if !snap.gamescope.game_width.trim().is_empty() {
-                SharedString::from(format!(
-                    "{} · {res}",
-                    snap.gamescope.upscale_method.to_uppercase()
-                ))
-            } else {
-                SharedString::from(snap.gamescope.upscale_method.to_uppercase())
-            }
-        } else {
-            t("bigpicture.toggle.on")
+            format!("{up} · {res}").into()
         }
     } else {
-        t("bigpicture.toggle.off")
+        t("bigpicture.toggle.on")
     };
-    let reflex = match snap.optiscaler.force_reflex {
-        1 => t("bigpicture.toggle.off"),
-        2 => t("bigpicture.toggle.on"),
-        _ => t("bigpicture.perf.auto"),
-    };
-    let lflex = if !snap.optiscaler.force_latency_flex {
-        t("bigpicture.toggle.off")
-    } else if snap.optiscaler.latency_flex_mode == 1 {
-        t("bigpicture.perf.aggressive")
-    } else {
-        t("bigpicture.perf.conservative")
-    };
-
-    let dx12 = upscaler_label(&snap.optiscaler.dx12_upscaler);
-    let dx11 = upscaler_label(&snap.optiscaler.dx11_upscaler);
     let fsr4: SharedString = match active_opti_fsr4(
         snap.fsr4_upgrade,
         snap.fsr4_rdna3_upgrade,
@@ -379,7 +342,6 @@ fn render_upscaling_preview(
         OptiFsr4Mode::Rdna23 => "RDNA 2/3 (INT8)".into(),
         OptiFsr4Mode::Int8Lite => "INT8 Lite".into(),
     };
-
     let opti_status_el: AnyElement = match (scope, opti_installed) {
         (PerfScope::Global, _) => pill_kv(
             "OptiScaler",
@@ -409,11 +371,42 @@ fn render_upscaling_preview(
         .into_any_element(),
     };
 
+    let mut rows: Vec<(SharedString, SharedString)> = vec![
+        (
+            "DX12".into(),
+            upscaler_label(&snap.optiscaler.dx12_upscaler),
+        ),
+        (
+            "DX11 / VK".into(),
+            upscaler_label(&snap.optiscaler.dx11_upscaler),
+        ),
+        ("FSR 4".into(), fsr4),
+    ];
+    if cfg!(target_os = "linux") {
+        rows.push((
+            t("bigpicture.perf.xess_upgrade"),
+            on_off_label(snap.xess_upgrade),
+        ));
+    }
+    rows.extend([
+        (
+            "Reflex".into(),
+            opti_reflex_label(snap.optiscaler.force_reflex),
+        ),
+        (
+            "LatencyFlex".into(),
+            opti_lflex_label(
+                snap.optiscaler.force_latency_flex,
+                snap.optiscaler.latency_flex_mode,
+            ),
+        ),
+    ]);
+
     v_flex()
         .gap_3()
-        .child(section_title(
-            t("bigpicture.perf.pipeline"),
+        .child(bp_icon_cap(
             IconName::Monitor,
+            t("bigpicture.perf.pipeline"),
             c,
         ))
         .child(
@@ -421,25 +414,9 @@ fn render_upscaling_preview(
                 .gap_1p5()
                 .child(pill_kv("Gamescope", gs_state, c, is_dark))
                 .child(opti_status_el)
-                .child(pill_kv("DX12", dx12, c, is_dark))
-                .child(pill_kv("DX11 / VK", dx11, c, is_dark))
-                .child(pill_kv("FSR 4", fsr4, c, is_dark))
-                .when(cfg!(target_os = "linux"), |d| {
-                    d.child(pill_kv(
-                        t("bigpicture.perf.xess_upgrade"),
-                        t(if snap.xess_upgrade {
-                            "bigpicture.toggle.on"
-                        } else {
-                            "bigpicture.toggle.off"
-                        }),
-                        c,
-                        is_dark,
-                    ))
-                })
-                .child(pill_kv("Reflex", reflex, c, is_dark))
-                .child(pill_kv("LatencyFlex", lflex, c, is_dark)),
+                .children(rows.into_iter().map(|(k, v)| pill_kv(k, v, c, is_dark))),
         )
-        .child(info_note(t("bigpicture.perf.next_launch_note"), c))
+        .child(bp_muted_xs(t("bigpicture.perf.next_launch_note"), c))
         .into_any_element()
 }
 
@@ -451,22 +428,10 @@ fn render_system_preview(
     c: Colors,
     is_dark: bool,
 ) -> AnyElement {
-    let bg_fps = if snap.bg_fps_cap == 0 {
-        t("bigpicture.quick.fps_uncapped")
+    let gamemode_val = if gamemode_available {
+        on_off_label(snap.game_mode)
     } else {
-        SharedString::from(format!("{} FPS", snap.bg_fps_cap))
-    };
-    let on_off = |on: bool| {
-        t(if on {
-            "bigpicture.toggle.on"
-        } else {
-            "bigpicture.toggle.off"
-        })
-    };
-    let gamemode_val = if !gamemode_available {
         t("bigpicture.perf.missing")
-    } else {
-        on_off(snap.game_mode)
     };
     let anti_lag_val = if snap.amd_anti_lag {
         t("bigpicture.toggle.on")
@@ -475,60 +440,48 @@ fn render_system_preview(
     } else {
         t("bigpicture.perf.missing")
     };
+    let mut rows: Vec<(SharedString, SharedString)> = Vec::new();
+    if cfg!(target_os = "linux") {
+        rows.push(("GameMode".into(), gamemode_val));
+        rows.push((t("bigpicture.perf.amd_anti_lag"), anti_lag_val));
+        if matches!(scope, PerfScope::Game(_, _)) {
+            rows.push((
+                t("bigpicture.perf.mesa_glthread"),
+                on_off_label(snap.mesa_glthread),
+            ));
+        }
+    }
+    rows.extend([
+        (t("bigpicture.perf.bg_mute"), on_off_label(snap.bg_mute)),
+        (
+            t("bigpicture.perf.bg_fps"),
+            fps_or_uncapped(snap.bg_fps_cap),
+        ),
+        (
+            t("bigpicture.perf.bg_pause"),
+            on_off_label(snap.bg_pause_playtime),
+        ),
+    ]);
 
     v_flex()
         .gap_3()
-        .child(section_title(
-            t("bigpicture.perf.tab.system"),
+        .child(bp_icon_cap(
             IconName::Flame,
+            t("bigpicture.perf.tab.system"),
             c,
         ))
-        .child(
-            v_flex()
-                .gap_1p5()
-                .when(cfg!(target_os = "linux"), |d| {
-                    d.child(pill_kv("GameMode", gamemode_val, c, is_dark))
-                        .child(pill_kv(
-                            t("bigpicture.perf.amd_anti_lag"),
-                            anti_lag_val,
-                            c,
-                            is_dark,
-                        ))
-                        .when(matches!(scope, PerfScope::Game(_, _)), |d| {
-                            d.child(pill_kv(
-                                t("bigpicture.perf.mesa_glthread"),
-                                on_off(snap.mesa_glthread),
-                                c,
-                                is_dark,
-                            ))
-                        })
-                })
-                .child(pill_kv(
-                    t("bigpicture.perf.bg_mute"),
-                    on_off(snap.bg_mute),
-                    c,
-                    is_dark,
-                ))
-                .child(pill_kv(t("bigpicture.perf.bg_fps"), bg_fps, c, is_dark))
-                .child(pill_kv(
-                    t("bigpicture.perf.bg_pause"),
-                    on_off(snap.bg_pause_playtime),
-                    c,
-                    is_dark,
-                )),
-        )
+        .child(kv_list(rows, c, is_dark))
         .into_any_element()
 }
 
-fn section_title(label: SharedString, icon: IconName, c: Colors) -> impl IntoElement {
-    h_flex()
-        .gap_2()
-        .items_center()
-        .text_sm()
-        .font_semibold()
-        .text_color(c.muted_foreground)
-        .child(Icon::new(icon).small().text_color(c.primary))
-        .child(label)
+fn kv_list(
+    rows: impl IntoIterator<Item = (SharedString, SharedString)>,
+    c: Colors,
+    is_dark: bool,
+) -> impl IntoElement {
+    v_flex()
+        .gap_1p5()
+        .children(rows.into_iter().map(|(k, v)| pill_kv(k, v, c, is_dark)))
 }
 
 fn tool_status_row(label: &str, installed: bool, c: Colors, is_dark: bool) -> impl IntoElement {
@@ -596,8 +549,4 @@ fn pill_kv(
         .text_sm()
         .child(div().text_color(c.muted_foreground).child(k.into()))
         .child(div().font_semibold().text_color(c.foreground).child(v))
-}
-
-fn info_note(text: SharedString, c: Colors) -> impl IntoElement {
-    div().text_xs().text_color(c.muted_foreground).child(text)
 }

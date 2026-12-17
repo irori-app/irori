@@ -5,7 +5,6 @@
 //! The band follows the backdrop, which waits for the focus to rest, so
 //! scrolling through the filmstrip fetches no art for each still passed.
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -15,10 +14,8 @@ use gpui_kit::{
 use irori_ui::motion::rise_in;
 
 use super::home::InfoStyle;
-use super::osk;
 use super::{BigPictureView, Colors};
 use crate::layout::Metrics;
-use crate::layout::home::RAIL_GAP;
 use crate::theme::CoverShape;
 
 impl BigPictureView {
@@ -34,17 +31,13 @@ impl BigPictureView {
         let (row, _) = focused.unwrap_or((0, 0));
         let game = self.tab_game().cloned();
         let key = game.as_ref().map(|g| g.id().key()).unwrap_or_default();
-
-        let osk_h = if self.home_search.osk.is_some() {
-            osk::dock_height(m)
-        } else {
-            0.0
-        };
+        let osk_h = self.home_osk_height(m);
+        let tight = m.compact || osk_h > 0.0;
         let info = game.as_ref().map(|game| {
             let style = InfoStyle {
-                title: if m.compact || osk_h > 0.0 { 2.0 } else { 3.25 },
-                logo: if m.compact || osk_h > 0.0 { 0.0 } else { 6.4 },
-                lines: if m.compact || osk_h > 0.0 { 0 } else { 2 },
+                title: if tight { 2.0 } else { 3.25 },
+                logo: if tight { 0.0 } else { 6.4 },
+                lines: if tight { 0 } else { 2 },
                 centered: false,
                 max_w: m.width * 0.6,
             };
@@ -73,37 +66,19 @@ impl BigPictureView {
                 )
             });
 
-        // Stills are always wide: a filmstrip of box art would read as
-        // shelves.
-        let still = CoverShape::Landscape;
+        // Stills are always wide: a filmstrip of box art would read as shelves.
         v_flex()
             .size_full()
             .when(osk_h > 0.0, |d| d.pb(rems(osk_h)))
             .child(band)
-            .child(
-                v_flex()
-                    .w_full()
-                    .h(rems(cinema.strip))
-                    .flex_shrink_0()
-                    .gap(rems(RAIL_GAP))
-                    .child(div().px(rems(m.gutter)).child(self.shelf_switcher(
-                        row,
-                        (IconName::ChevronUp, IconName::ChevronDown),
-                        false,
-                        c,
-                        cx,
-                    )))
-                    .child(self.render_strip_covers(
-                        row,
-                        focused,
-                        cinema.still,
-                        still,
-                        c,
-                        m,
-                        window,
-                        cx,
-                    )),
-            )
+            .child(self.single_shelf_strip(
+                row,
+                focused,
+                (cinema.strip, cinema.still, CoverShape::Landscape),
+                (c, m),
+                window,
+                cx,
+            ))
             .into_any_element()
     }
 }

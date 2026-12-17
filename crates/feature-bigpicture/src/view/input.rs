@@ -158,14 +158,15 @@ impl BigPictureView {
         } else if self.page.is_some() {
             self.page_input(input, window, cx);
         } else if matches!(input, GamepadInput::PrevPage | GamepadInput::NextPage) {
-            let ix = Tab::ALL.iter().position(|t| *t == self.tab).unwrap_or(0);
-            let len = Tab::ALL.len();
-            let next = if input == GamepadInput::NextPage {
-                (ix + 1) % len
+            let delta = if input == GamepadInput::NextPage {
+                1
             } else {
-                (ix + len - 1) % len
+                -1
             };
-            self.set_tab(Tab::ALL[next], cx);
+            self.set_tab(
+                super::row_helpers::cycle_slice(&Tab::ALL, self.tab, delta),
+                cx,
+            );
         } else {
             match self.tab {
                 Tab::Home => self.home_input(input, window, cx),
@@ -225,17 +226,15 @@ impl BigPictureView {
             match self.home_focus {
                 HomeFocus::ShelfBar => {
                     match input {
-                        GamepadInput::Left => {
+                        GamepadInput::Left | GamepadInput::Right => {
                             self.clear_home_search(window, cx);
                             let lens = self.lens();
-                            if self.grid.apply(crate::grid::GridMove::Up, &lens) {
-                                self.after_focus_change(cx);
-                            }
-                        }
-                        GamepadInput::Right => {
-                            self.clear_home_search(window, cx);
-                            let lens = self.lens();
-                            if self.grid.apply(crate::grid::GridMove::Down, &lens) {
+                            let mv = if input == GamepadInput::Left {
+                                crate::grid::GridMove::Up
+                            } else {
+                                crate::grid::GridMove::Down
+                            };
+                            if self.grid.apply(mv, &lens) {
                                 self.after_focus_change(cx);
                             }
                         }
@@ -461,27 +460,24 @@ impl BigPictureView {
         if let Some(lb_ix) = self.page.as_ref().and_then(|p| p.screenshot_lightbox) {
             let extra = self.page.as_ref().and_then(|p| p.extras.extra.as_ref());
             let total = super::page::overview_screenshots(&game, extra).len();
-            match input {
-                GamepadInput::Left | GamepadInput::PrevPage if total > 0 => {
-                    if let Some(page) = &mut self.page {
-                        let next = (lb_ix + total - 1) % total;
+            if let Some(page) = &mut self.page {
+                match input {
+                    GamepadInput::Left
+                    | GamepadInput::PrevPage
+                    | GamepadInput::Right
+                    | GamepadInput::NextPage
+                        if total > 0 =>
+                    {
+                        let fwd = matches!(input, GamepadInput::Right | GamepadInput::NextPage);
+                        let next = if fwd { lb_ix + 1 } else { lb_ix + total - 1 } % total;
                         page.screenshot_lightbox = Some(next);
                         page.screenshot_ix = next;
                     }
-                }
-                GamepadInput::Right | GamepadInput::NextPage if total > 0 => {
-                    if let Some(page) = &mut self.page {
-                        let next = (lb_ix + 1) % total;
-                        page.screenshot_lightbox = Some(next);
-                        page.screenshot_ix = next;
-                    }
-                }
-                GamepadInput::Back | GamepadInput::Confirm | GamepadInput::Menu => {
-                    if let Some(page) = &mut self.page {
+                    GamepadInput::Back | GamepadInput::Confirm | GamepadInput::Menu => {
                         page.screenshot_lightbox = None;
                     }
+                    _ => {}
                 }
-                _ => {}
             }
             cx.notify();
             return;
@@ -504,45 +500,24 @@ impl BigPictureView {
     ) {
         match overlay {
             Overlay::PowerMenu { ix } => self.power_menu_input(ix, input, window, cx),
-            Overlay::Power { action, choice } => match input {
-                GamepadInput::Up
-                | GamepadInput::Down
-                | GamepadInput::Left
-                | GamepadInput::Right => {
-                    self.overlay = Some(Overlay::Power {
-                        action,
-                        choice: 1 - choice.min(1),
-                    });
+            Overlay::Power { action, choice } => match two_choice_step(input, choice) {
+                Some(TwoChoice::Toggle(c)) => {
+                    self.overlay = Some(Overlay::Power { action, choice: c })
                 }
-                GamepadInput::Confirm | GamepadInput::Alt => {
-                    if choice == 1 {
-                        // The question stays, busy, until the games stopped.
-                        self.power(action, window, cx);
-                    } else {
-                        self.overlay = None;
-                    }
-                }
-                GamepadInput::Back | GamepadInput::Menu => self.overlay = None,
-                _ => {}
+                Some(TwoChoice::Confirm) => self.power(action, window, cx),
+                Some(TwoChoice::Close) => self.overlay = None,
+                None => {}
             },
-            Overlay::DeleteTheme { id, choice } => match input {
-                GamepadInput::Up
-                | GamepadInput::Down
-                | GamepadInput::Left
-                | GamepadInput::Right => {
-                    self.overlay = Some(Overlay::DeleteTheme {
-                        id,
-                        choice: 1 - choice.min(1),
-                    });
+            Overlay::DeleteTheme { id, choice } => match two_choice_step(input, choice) {
+                Some(TwoChoice::Toggle(c)) => {
+                    self.overlay = Some(Overlay::DeleteTheme { id, choice: c });
                 }
-                GamepadInput::Confirm | GamepadInput::Alt => {
+                Some(TwoChoice::Confirm) => {
                     self.overlay = None;
-                    if choice == 1 {
-                        self.delete_theme(id, window, cx);
-                    }
+                    self.delete_theme(id, window, cx);
                 }
-                GamepadInput::Back | GamepadInput::Menu => self.overlay = None,
-                _ => {}
+                Some(TwoChoice::Close) => self.overlay = None,
+                None => {}
             },
             Overlay::Uninstall { id, choice } => {
                 self.uninstall_sheet_input(id, choice, input, window, cx);
@@ -602,15 +577,13 @@ impl BigPictureView {
                         self.quick_tab = self.quick_tab.step(step);
                         self.overlay = Some(Overlay::Menu { ix: 0 });
                     }
-                    GamepadInput::Up => {
-                        self.overlay = Some(Overlay::Menu {
-                            ix: ix.saturating_sub(1),
-                        });
-                    }
-                    GamepadInput::Down => {
-                        self.overlay = Some(Overlay::Menu {
-                            ix: (ix + 1).min(last),
-                        });
+                    GamepadInput::Up | GamepadInput::Down => {
+                        let next = if input == GamepadInput::Up {
+                            ix.saturating_sub(1)
+                        } else {
+                            (ix + 1).min(last)
+                        };
+                        self.overlay = Some(Overlay::Menu { ix: next });
                     }
                     GamepadInput::Confirm | GamepadInput::Alt => {
                         if let Some(row) = rows.get(ix).cloned() {
@@ -666,5 +639,26 @@ impl BigPictureView {
             };
             self.on_input(input, window, cx);
         }
+    }
+}
+
+enum TwoChoice {
+    Toggle(usize),
+    Confirm,
+    Close,
+}
+
+fn two_choice_step(input: GamepadInput, choice: usize) -> Option<TwoChoice> {
+    match input {
+        GamepadInput::Up | GamepadInput::Down | GamepadInput::Left | GamepadInput::Right => {
+            Some(TwoChoice::Toggle(1 - choice.min(1)))
+        }
+        GamepadInput::Confirm | GamepadInput::Alt => Some(if choice == 1 {
+            TwoChoice::Confirm
+        } else {
+            TwoChoice::Close
+        }),
+        GamepadInput::Back | GamepadInput::Menu => Some(TwoChoice::Close),
+        _ => None,
     }
 }

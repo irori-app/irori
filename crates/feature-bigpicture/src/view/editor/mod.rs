@@ -11,13 +11,16 @@ use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, WindowExt as _, h_
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnimationExt as _, AnyElement, App, Context, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, SpringAnimation, StatefulInteractiveElement as _,
-    Styled as _, Task, Window, div, rems,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
+    Window, div, rems,
 };
 use irori_ui::i18n::{t, t_args};
 
-use super::home::SCROLL_SPRING;
+use super::home::spring_scroll_y;
+use super::overlay::step_index;
 use super::picker::PickerKind;
+use super::row_helpers::{bp_dot, bp_trunc};
+use super::tab_rail::bp_modal_surface;
 use super::{BigPictureView, Colors, Overlay, Tab};
 use crate::gamepad::GamepadInput;
 use crate::layout::{HomeLayout, Metrics, list_scroll};
@@ -112,81 +115,33 @@ impl Editor {
         );
     }
 
-    fn push_undo(&mut self, before: EditorSnapshot) {
+    fn record(&mut self, rebuild: bool, f: impl FnOnce(&mut Self)) -> bool {
+        let before = self.snapshot();
+        f(self);
+        if rebuild {
+            self.rebuild_draft();
+        }
         self.history.push(before);
         if self.history.len() > UNDO_STEPS {
             self.history.remove(0);
         }
         self.undone.clear();
+        true
     }
 
-    /// Switch colour scheme without altering layout, background override, or
-    /// Home shelves. Resets any custom accent override so the chosen scheme's
-    /// signature accent shows immediately.
-    pub(in crate::view) fn set_scheme(&mut self, source: ThemeRef, base: Theme) -> bool {
+    fn set_scheme(&mut self, source: ThemeRef, base: Theme) -> bool {
         if self.source == source && self.accent_override.is_none() {
             return false;
         }
-        let before = self.snapshot();
-        self.source = source;
-        self.base = base;
-        self.accent_override = None;
-        self.rebuild_draft();
-        self.push_undo(before);
-        true
+        self.record(true, |s| {
+            s.source = source;
+            s.base = base;
+            s.accent_override = None;
+        })
     }
 
-    pub(in crate::view) fn set_layout(&mut self, layout: HomeLayout) -> bool {
-        if self.layout == layout {
-            return false;
-        }
-        let before = self.snapshot();
-        self.layout = layout;
-        self.push_undo(before);
-        true
-    }
-
-    pub(in crate::view) fn set_accent(&mut self, accent: Option<Rgb>) -> bool {
-        if self.accent_override == accent {
-            return false;
-        }
-        let before = self.snapshot();
-        self.accent_override = accent;
-        self.rebuild_draft();
-        self.push_undo(before);
-        true
-    }
-
-    pub(in crate::view) fn set_backdrop(&mut self, kind: &str) -> bool {
-        let next = Some(kind.to_owned());
-        if self.backdrop_override == next && self.draft.background.kind() == kind {
-            return false;
-        }
-        let before = self.snapshot();
-        self.backdrop_override = next;
-        self.rebuild_draft();
-        self.push_undo(before);
-        true
-    }
-
-    pub(in crate::view) fn toggle_shelf(&mut self, kind: ShelfKind) -> bool {
-        let before = self.snapshot();
-        let mut shelves = self
-            .shelves_override
-            .clone()
-            .unwrap_or_else(|| self.draft.shelves.clone());
-        toggle_shelf_in_list(&mut shelves, kind);
-        self.shelves_override = Some(shelves);
-        self.rebuild_draft();
-        self.push_undo(before);
-        true
-    }
-
-    /// Reset layout, colour scheme, accent, background, and Home shelves to
-    /// Irori's defaults.
-    pub(in crate::view) fn reset_to_defaults(&mut self) -> bool {
+    fn reset_to_defaults(&mut self) -> bool {
         let default_ref = ThemeRef::BuiltIn(gallery::DEFAULT_ID.into());
-        let default_base = gallery::all()[0].theme.clone();
         if self.layout == HomeLayout::default()
             && self.source == default_ref
             && self.accent_override.is_none()
@@ -195,37 +150,31 @@ impl Editor {
         {
             return false;
         }
-        let before = self.snapshot();
-        self.layout = HomeLayout::default();
-        self.source = default_ref;
-        self.base = default_base;
-        self.accent_override = None;
-        self.backdrop_override = None;
-        self.shelves_override = None;
-        self.rebuild_draft();
-        self.push_undo(before);
-        true
+        self.record(true, |s| {
+            s.layout = HomeLayout::default();
+            s.source = default_ref;
+            s.base = gallery::all()[0].theme.clone();
+            s.accent_override = None;
+            s.backdrop_override = None;
+            s.shelves_override = None;
+        })
     }
 
-    /// Take back the last change. Returns whether there was one.
-    pub(crate) fn undo(&mut self) -> bool {
-        let Some(previous) = self.history.pop() else {
+    fn swap_history(&mut self, forward: bool) -> bool {
+        let Some(target) = (if forward {
+            self.undone.pop()
+        } else {
+            self.history.pop()
+        }) else {
             return false;
         };
-        let current = self.snapshot();
-        self.undone.push(current);
-        self.apply_snapshot(previous);
-        true
-    }
-
-    /// Make the last change taken back again. Returns whether there was one.
-    pub(crate) fn redo(&mut self) -> bool {
-        let Some(next) = self.undone.pop() else {
-            return false;
-        };
-        let current = self.snapshot();
-        self.history.push(current);
-        self.apply_snapshot(next);
+        let snap = self.snapshot();
+        if forward {
+            self.history.push(snap);
+        } else {
+            self.undone.push(snap);
+        }
+        self.apply_snapshot(target);
         true
     }
 
@@ -284,6 +233,15 @@ fn blocking<T: Send + 'static>(
             .await
             .map_err(|e| anyhow::anyhow!("task failed: {e}"))?
     })
+}
+
+fn update_ui_prefs(cx: &App, f: impl FnOnce(&mut irori_core::settings::UiPrefs) + Send + 'static) {
+    let b = irori_ui::backend(cx);
+    irori_ui::state::run_infallible(
+        cx,
+        async move { b.settings.update_app(|app| f(&mut app.ui)) },
+    )
+    .detach();
 }
 
 fn notify_error(window: &mut Window, title: SharedString, e: &anyhow::Error, cx: &mut App) {
@@ -351,28 +309,24 @@ impl BigPictureView {
             return;
         };
         let rows = editor.rows();
-        let last = rows.len().saturating_sub(1);
-        let ix = editor.ix.min(last);
-        match input {
-            GamepadInput::Up => editor.ix = ix.saturating_sub(1),
-            GamepadInput::Down => editor.ix = (ix + 1).min(last),
-            GamepadInput::Confirm | GamepadInput::Alt => {
-                if let Some(&row) = rows.get(ix) {
-                    self.activate_editor_row(row, cx);
+        let ix = editor.ix.min(rows.len().saturating_sub(1));
+        if let Some(next) = step_index(ix, rows.len(), input) {
+            editor.ix = next;
+        } else {
+            match input {
+                GamepadInput::Confirm | GamepadInput::Alt => {
+                    if let Some(&row) = rows.get(ix) {
+                        self.activate_editor_row(row, cx);
+                    }
                 }
-            }
-            GamepadInput::Back | GamepadInput::Menu => self.close_editor(cx),
-            GamepadInput::PrevPage | GamepadInput::NextPage => {
-                let done = if input == GamepadInput::PrevPage {
-                    editor.undo()
-                } else {
-                    editor.redo()
-                };
-                if done {
+                GamepadInput::Back | GamepadInput::Menu => self.close_editor(cx),
+                GamepadInput::PrevPage | GamepadInput::NextPage
+                    if editor.swap_history(input == GamepadInput::NextPage) =>
+                {
                     self.refresh(cx);
                 }
+                _ => {}
             }
-            _ => {}
         }
         cx.notify();
     }
@@ -384,48 +338,59 @@ impl BigPictureView {
         ix: usize,
         cx: &mut Context<Self>,
     ) {
-        match row {
-            EditorRow::Layout => {
-                if let Some(&layout) = HomeLayout::VISIBLE.get(ix)
-                    && let Some(editor) = &mut self.look.editor
-                {
-                    editor.set_layout(layout);
+        if !row.is_picker() {
+            return;
+        }
+        let theme_choice = (row == EditorRow::Theme).then(|| {
+            let source = self.look.choices().get(ix).cloned()?;
+            Some((source.clone(), self.look.find(&source)?))
+        });
+        if matches!(theme_choice, Some(None)) {
+            return;
+        }
+        if let Some(ed) = &mut self.look.editor {
+            match row {
+                EditorRow::Layout => {
+                    if let Some(&l) = HomeLayout::VISIBLE.get(ix)
+                        && ed.layout != l
+                    {
+                        ed.record(false, |s| s.layout = l);
+                    }
                 }
-            }
-            EditorRow::Theme => {
-                let choices = self.look.choices();
-                let Some(source) = choices.get(ix).cloned() else {
-                    return;
-                };
-                if let Some(theme) = self.look.find(&source)
-                    && let Some(editor) = &mut self.look.editor
-                {
-                    editor.set_scheme(source, theme);
+                EditorRow::Theme => {
+                    if let Some(Some((src, theme))) = theme_choice {
+                        ed.set_scheme(src, theme);
+                    }
                 }
-            }
-            EditorRow::Accent => {
-                let accents = accent_options();
-                if let Some(&accent) = accents.get(ix)
-                    && let Some(editor) = &mut self.look.editor
-                {
-                    editor.set_accent(accent);
+                EditorRow::Accent => {
+                    if let Some(&a) = accent_options().get(ix)
+                        && ed.accent_override != a
+                    {
+                        ed.record(true, |s| s.accent_override = a);
+                    }
                 }
-            }
-            EditorRow::Backdrop => {
-                if let Some(&kind) = BACKDROP_KINDS.get(ix)
-                    && let Some(editor) = &mut self.look.editor
-                {
-                    editor.set_backdrop(kind);
+                EditorRow::Backdrop => {
+                    if let Some(&k) = BACKDROP_KINDS.get(ix) {
+                        let next = Some(k.to_owned());
+                        if ed.backdrop_override != next || ed.draft.background.kind() != k {
+                            ed.record(true, |s| s.backdrop_override = next);
+                        }
+                    }
                 }
-            }
-            EditorRow::HomeShelves => {
-                if let Some(&kind) = ShelfKind::PRIMARY.get(ix)
-                    && let Some(editor) = &mut self.look.editor
-                {
-                    editor.toggle_shelf(kind);
+                EditorRow::HomeShelves => {
+                    if let Some(&k) = ShelfKind::PRIMARY.get(ix) {
+                        ed.record(true, |s| {
+                            let mut shelves = s
+                                .shelves_override
+                                .clone()
+                                .unwrap_or_else(|| s.draft.shelves.clone());
+                            toggle_shelf_in_list(&mut shelves, k);
+                            s.shelves_override = Some(shelves);
+                        });
+                    }
                 }
+                EditorRow::Reset | EditorRow::Delete => {}
             }
-            EditorRow::Reset | EditorRow::Delete => return,
         }
         self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
         self.refresh(cx);
@@ -434,13 +399,7 @@ impl BigPictureView {
 
     fn activate_editor_row(&mut self, row: EditorRow, cx: &mut Context<Self>) {
         match row {
-            EditorRow::Layout
-            | EditorRow::Theme
-            | EditorRow::Accent
-            | EditorRow::Backdrop
-            | EditorRow::HomeShelves => {
-                self.open_picker(PickerKind::EditorChoice { row }, cx);
-            }
+            r if r.is_picker() => self.open_picker(PickerKind::EditorChoice { row: r }, cx),
             EditorRow::Reset => {
                 if let Some(editor) = &mut self.look.editor
                     && editor.reset_to_defaults()
@@ -461,6 +420,7 @@ impl BigPictureView {
                     });
                 }
             }
+            _ => {}
         }
         cx.notify();
     }
@@ -484,17 +444,13 @@ impl BigPictureView {
         let shelves = editor
             .shelves_override
             .map(|list| list.into_iter().map(|k| k.id().to_owned()).collect());
-        let b = irori_ui::backend(cx);
-        irori_ui::state::run_infallible(cx, async move {
-            b.settings.update_app(|app| {
-                app.ui.big_picture_layout = layout;
-                app.ui.big_picture_theme = theme_setting;
-                app.ui.big_picture_accent = accent;
-                app.ui.big_picture_backdrop = backdrop;
-                app.ui.big_picture_shelves = shelves;
-            })
-        })
-        .detach();
+        update_ui_prefs(cx, move |ui| {
+            ui.big_picture_layout = layout;
+            ui.big_picture_theme = theme_setting;
+            ui.big_picture_accent = accent;
+            ui.big_picture_backdrop = backdrop;
+            ui.big_picture_shelves = shelves;
+        });
         self.refresh(cx);
         cx.notify();
     }
@@ -502,12 +458,7 @@ impl BigPictureView {
     /// Persist a newly selected Home layout immediately.
     pub(crate) fn set_home_layout(&mut self, layout: HomeLayout, cx: &mut Context<Self>) {
         self.look.layout = layout;
-        let b = irori_ui::backend(cx);
-        irori_ui::state::run_infallible(cx, async move {
-            b.settings
-                .update_app(|app| app.ui.big_picture_layout = layout.id().to_owned())
-        })
-        .detach();
+        update_ui_prefs(cx, move |ui| ui.big_picture_layout = layout.id().to_owned());
         self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
         cx.notify();
     }
@@ -524,12 +475,7 @@ impl BigPictureView {
         if self.look.active == ThemeRef::User(id.clone()) {
             self.look.active = default.clone();
             self.look.resolve();
-            let b = irori_ui::backend(cx);
-            irori_ui::state::run_infallible(cx, async move {
-                b.settings
-                    .update_app(|app| app.ui.big_picture_theme = default.setting())
-            })
-            .detach();
+            update_ui_prefs(cx, move |ui| ui.big_picture_theme = default.setting());
         }
         let task = blocking(cx, move || store::delete(&store::themes_dir(), &id));
         cx.spawn_in(window, async move |_, cx| {
@@ -574,7 +520,7 @@ impl BigPictureView {
                 .w(rems(width))
                 .px_5()
                 .pt(rems(m.top_bar))
-                .bg(c.popover.opacity(0.94))
+                .bg(bp_modal_surface(c, 0.94, 0.94, cx))
                 .border_l_1()
                 .border_color(c.border)
                 .shadow_lg()
@@ -606,18 +552,12 @@ impl BigPictureView {
                         .w_full()
                         .relative()
                         .overflow_hidden()
-                        .child(
-                            v_flex()
-                                .absolute()
-                                .left_0()
-                                .right_0()
-                                .children(items)
-                                .with_spring(
-                                    "bp-editor-scroll",
-                                    SpringAnimation::new(SCROLL_SPRING).to(scroll),
-                                    |el, v: f32| el.top(rems(-v)),
-                                ),
-                        ),
+                        .child(spring_scroll_y(
+                            "bp-editor-scroll",
+                            scroll,
+                            |v| -v,
+                            v_flex().absolute().left_0().right_0().children(items),
+                        )),
                 )
                 .with_animation(
                     "bp-editor-in",
@@ -678,7 +618,7 @@ impl BigPictureView {
                 d.bg(if danger { c.danger } else { c.foreground })
             })
             .when_some(row.icon(), |d, icon| d.child(Icon::new(icon)))
-            .child(div().flex_1().min_w_0().truncate().child(label))
+            .child(bp_trunc(label, fg))
             .when_some(value, |d, value| {
                 d.child(
                     h_flex()
@@ -690,13 +630,9 @@ impl BigPictureView {
                         .text_color(muted)
                         .when_some(swatch, |d, rgb| {
                             d.child(
-                                div()
-                                    .flex_shrink_0()
-                                    .size(rems(1.05))
-                                    .rounded_full()
+                                bp_dot(1.05, rgb.hsla())
                                     .border_1()
-                                    .border_color(fg.opacity(0.5))
-                                    .bg(rgb.hsla()),
+                                    .border_color(fg.opacity(0.5)),
                             )
                         })
                         .child(div().min_w_0().truncate().child(value))

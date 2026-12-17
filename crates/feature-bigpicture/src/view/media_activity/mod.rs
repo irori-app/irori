@@ -27,6 +27,7 @@ use super::{BigPictureView, Overlay};
 use crate::nav_sound::Cue;
 use crate::osk::OskState;
 
+#[derive(Default)]
 pub(crate) struct MediaActivityState {
     pub tab: MediaActivityTab,
     pub period: ActivityPeriod,
@@ -49,22 +50,8 @@ pub(crate) struct MediaActivityState {
 impl MediaActivityState {
     pub(crate) fn new() -> Self {
         Self {
-            tab: MediaActivityTab::Activity,
-            period: ActivityPeriod::Month,
-            activity_scope: ActivityScope::Installed,
-            media_filter: MediaFilter::All,
-            journal_filter: JournalBacklogFilter::Notes,
-            media_query: String::new(),
-            ix: 0,
             loading: true,
-            sessions: Vec::new(),
-            screenshots: ScreenshotIndex::default(),
-            achievements: Arc::new(AchievementIndex::default()),
-            lightbox: None,
-            note_reader: None,
-            osk: None,
-            scroll: ScrollHandle::new(),
-            _task: None,
+            ..Self::default()
         }
     }
 }
@@ -77,13 +64,12 @@ impl BigPictureView {
         let backend = irori_ui::backend(cx);
         let b = backend.clone();
         let task = backend.spawn(async move {
-            let b_sessions = b.clone();
-            let b_shots = b.clone();
-            let sessions_fut = irori_core::task::spawn_blocking(move || b_sessions.sessions());
-            let shots_fut = irori_core::task::spawn_blocking(move || b_shots.screenshots());
-            let ach_fut = b.achievement_index();
-            let (sessions_res, shots_res, achievements) =
-                futures::join!(sessions_fut, shots_fut, ach_fut);
+            let (b_sessions, b_shots) = (b.clone(), b.clone());
+            let (sessions_res, shots_res, achievements) = futures::join!(
+                irori_core::task::spawn_blocking(move || b_sessions.sessions()),
+                irori_core::task::spawn_blocking(move || b_shots.screenshots()),
+                b.achievement_index(),
+            );
             (
                 sessions_res.unwrap_or_default(),
                 shots_res.unwrap_or_default(),

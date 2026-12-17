@@ -9,13 +9,15 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
+    AnyElement, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_services::PowerAction;
 use irori_ui::i18n::t;
 use irori_ui::motion::rise_in;
 
+use super::row_helpers::{bp_h_box, bp_muted, bp_tag, bp_tint, bp_v_box};
+use super::tab_rail::bp_modal_surface;
 use super::{BigPictureView, Colors, Overlay, clock_text};
 use crate::gamepad::GamepadInput;
 use crate::layout::Metrics;
@@ -47,37 +49,36 @@ impl PowerMenuItem {
         matches!(self, Self::System(PowerAction::PowerOff) | Self::QuitIrori)
     }
 
-    fn id(self) -> &'static str {
-        match self {
-            Self::System(PowerAction::Sleep) => "bp-power-menu-sleep",
-            Self::System(PowerAction::PowerOff) => "bp-power-menu-power-off",
-            Self::System(PowerAction::Restart) => "bp-power-menu-restart",
-            Self::System(PowerAction::LogOut) => "bp-power-menu-log-out",
-            Self::MinimizeIrori => "bp-power-menu-minimize",
-            Self::ExitBigPicture => "bp-power-menu-exit-bp",
-            Self::QuitIrori => "bp-power-menu-quit",
-            Self::Cancel => "bp-power-menu-cancel",
-        }
-    }
-
-    fn icon(self) -> IconName {
-        match self {
-            Self::System(action) => MenuItem::Power(action).icon(),
-            Self::MinimizeIrori => IconName::Minus,
-            Self::ExitBigPicture => IconName::LogOut,
-            Self::QuitIrori => IconName::Power,
-            Self::Cancel => IconName::X,
-        }
-    }
-
-    fn label(self) -> SharedString {
-        match self {
-            Self::System(action) => t(power_label(action)),
-            Self::MinimizeIrori => t("bigpicture.menu.minimize"),
-            Self::ExitBigPicture => t("bigpicture.exit"),
-            Self::QuitIrori => t("bigpicture.menu.quit"),
-            Self::Cancel => t("bigpicture.hint.cancel"),
-        }
+    fn meta(self) -> (&'static str, IconName, SharedString) {
+        let (id, icon, key) = match self {
+            Self::System(a) => (
+                match a {
+                    PowerAction::Sleep => "bp-power-menu-sleep",
+                    PowerAction::PowerOff => "bp-power-menu-power-off",
+                    PowerAction::Restart => "bp-power-menu-restart",
+                    PowerAction::LogOut => "bp-power-menu-log-out",
+                },
+                MenuItem::Power(a).icon(),
+                power_label(a),
+            ),
+            Self::MinimizeIrori => (
+                "bp-power-menu-minimize",
+                IconName::Minus,
+                "bigpicture.menu.minimize",
+            ),
+            Self::ExitBigPicture => ("bp-power-menu-exit-bp", IconName::LogOut, "bigpicture.exit"),
+            Self::QuitIrori => (
+                "bp-power-menu-quit",
+                IconName::Power,
+                "bigpicture.menu.quit",
+            ),
+            Self::Cancel => (
+                "bp-power-menu-cancel",
+                IconName::X,
+                "bigpicture.hint.cancel",
+            ),
+        };
+        (id, icon, t(key))
     }
 }
 
@@ -86,14 +87,12 @@ pub(crate) fn build_power_menu_items(offered: &[PowerAction]) -> Vec<PowerMenuIt
 }
 
 fn build_power_menu_items_in(offered: &[PowerAction], standalone: bool) -> Vec<PowerMenuItem> {
-    let mut items = Vec::with_capacity(offered.len() + 4);
-    for action in POWER_ORDER {
-        if offered.contains(&action) {
-            items.push(PowerMenuItem::System(action));
-        }
-    }
-    items.push(PowerMenuItem::MinimizeIrori);
-    items.push(PowerMenuItem::ExitBigPicture);
+    let mut items: Vec<_> = POWER_ORDER
+        .into_iter()
+        .filter(|a| offered.contains(a))
+        .map(PowerMenuItem::System)
+        .collect();
+    items.extend([PowerMenuItem::MinimizeIrori, PowerMenuItem::ExitBigPicture]);
     if !standalone || !offered.contains(&PowerAction::LogOut) {
         items.push(PowerMenuItem::QuitIrori);
     }
@@ -104,16 +103,12 @@ fn build_power_menu_items_in(offered: &[PowerAction], standalone: bool) -> Vec<P
 /// Pure 2D spatial step inside the two-column Power modal (left: System,
 /// right: Irori session, bottom: Cancel).
 fn step_power_focus(items: &[PowerMenuItem], cur: usize, input: GamepadInput) -> usize {
-    let len = items.len();
-    if len == 0 {
+    let Some(cancel_ix) = items.len().checked_sub(1) else {
         return 0;
-    }
-    let cur = cur.min(len - 1);
+    };
+    let cur = cur.min(cancel_ix);
     let sys_count = items.iter().take_while(|it| it.is_system()).count();
-    let cancel_ix = len - 1;
-    let app_start = sys_count;
-    let app_count = cancel_ix.saturating_sub(app_start);
-
+    let app_count = cancel_ix.saturating_sub(sys_count);
     if sys_count == 0 {
         return match input {
             GamepadInput::Up => cur.saturating_sub(1),
@@ -121,50 +116,20 @@ fn step_power_focus(items: &[PowerMenuItem], cur: usize, input: GamepadInput) ->
             _ => cur,
         };
     }
-
     match input {
-        GamepadInput::Up => {
-            if cur == cancel_ix {
-                sys_count - 1
-            } else if cur < sys_count {
-                cur.saturating_sub(1)
-            } else {
-                let row = cur - app_start;
-                if row > 0 { cur - 1 } else { cur }
-            }
+        GamepadInput::Up if cur == cancel_ix => sys_count - 1,
+        GamepadInput::Up if cur < sys_count => cur.saturating_sub(1),
+        GamepadInput::Up => cur - usize::from(cur > sys_count),
+        GamepadInput::Down if cur == cancel_ix => cancel_ix,
+        GamepadInput::Down if cur + 1 < sys_count || (cur >= sys_count && cur + 1 < cancel_ix) => {
+            cur + 1
         }
-        GamepadInput::Down => {
-            if cur == cancel_ix {
-                cancel_ix
-            } else if cur < sys_count {
-                if cur + 1 < sys_count {
-                    cur + 1
-                } else {
-                    cancel_ix
-                }
-            } else {
-                let row = cur - app_start;
-                if row + 1 < app_count {
-                    cur + 1
-                } else {
-                    cancel_ix
-                }
-            }
+        GamepadInput::Down => cancel_ix,
+        GamepadInput::Right if cur < sys_count && app_count > 0 => {
+            sys_count + cur.min(app_count - 1)
         }
-        GamepadInput::Right => {
-            if cur < sys_count && app_count > 0 {
-                app_start + cur.min(app_count - 1)
-            } else {
-                cur
-            }
-        }
-        GamepadInput::Left => {
-            if cur >= app_start && cur < cancel_ix {
-                let row = cur - app_start;
-                row.min(sys_count - 1)
-            } else {
-                cur
-            }
+        GamepadInput::Left if cur >= sys_count && cur < cancel_ix => {
+            (cur - sys_count).min(sys_count - 1)
         }
         _ => cur,
     }
@@ -190,12 +155,11 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) {
         let items = self.power_menu_items();
-        let len = items.len();
-        if len == 0 {
+        if items.is_empty() {
             self.overlay = None;
             return;
         }
-        let cur = ix.min(len - 1);
+        let cur = ix.min(items.len() - 1);
         match input {
             GamepadInput::Up | GamepadInput::Down | GamepadInput::Left | GamepadInput::Right => {
                 let next = step_power_focus(&items, cur, input);
@@ -208,9 +172,7 @@ impl BigPictureView {
                     self.activate_power_menu_item(item, window, cx);
                 }
             }
-            GamepadInput::Back | GamepadInput::Menu | GamepadInput::Guide => {
-                self.overlay = None;
-            }
+            GamepadInput::Back | GamepadInput::Menu | GamepadInput::Guide => self.overlay = None,
             _ => {}
         }
     }
@@ -235,9 +197,7 @@ impl BigPictureView {
                 self.overlay = None;
                 crate::exit_big_picture(cx);
             }
-            PowerMenuItem::QuitIrori => {
-                cx.quit();
-            }
+            PowerMenuItem::QuitIrori => cx.quit(),
             PowerMenuItem::Cancel => {
                 self.overlay = None;
                 cx.notify();
@@ -254,74 +214,12 @@ impl BigPictureView {
     ) -> AnyElement {
         let items = self.power_menu_items();
         let ix = ix.min(items.len().saturating_sub(1));
-        let is_dark = c.background.l < 0.5;
         let tile_h = if m.compact { 3.55 } else { 4.1 };
         let kind = super::glyphs::active_kind(cx);
 
-        let build_tile = |i: usize, item: PowerMenuItem, cx: &mut Context<Self>| -> AnyElement {
-            let focused = i == ix;
-            let destructive = item.is_destructive();
-            let accent = if destructive { c.red } else { c.primary };
-            let badge_bg = if focused {
-                accent
-            } else if destructive {
-                c.red.opacity(0.14)
-            } else {
-                c.foreground.opacity(if is_dark { 0.09 } else { 0.07 })
-            };
-            let badge_fg = if focused {
-                c.primary_foreground
-            } else if destructive {
-                c.red.opacity(0.92)
-            } else {
-                c.foreground.opacity(0.85)
-            };
-            let hover_bg = if destructive {
-                c.red.opacity(0.14)
-            } else {
-                c.foreground.opacity(if is_dark { 0.10 } else { 0.07 })
-            };
-            h_flex()
-                .id(item.id())
-                .role(Role::MenuItem)
-                .aria_selected(focused)
-                .w_full()
-                .h(rems(tile_h))
-                .px(rems(0.95))
-                .gap(rems(0.95))
-                .items_center()
-                .rounded(rems(0.75))
-                .border_1()
-                .cursor_pointer()
-                .text_lg()
-                .map(|d| {
-                    if focused {
-                        d.bg(accent.opacity(if is_dark { 0.22 } else { 0.16 }))
-                            .border_color(accent.opacity(0.9))
-                            .text_color(c.foreground)
-                            .font_bold()
-                            .shadow_md()
-                    } else {
-                        d.bg(c.foreground.opacity(if is_dark { 0.045 } else { 0.035 }))
-                            .border_color(c.foreground.opacity(if is_dark { 0.08 } else { 0.09 }))
-                            .text_color(c.foreground.opacity(0.88))
-                            .font_semibold()
-                            .hover(move |s| s.bg(hover_bg).text_color(c.foreground))
-                    }
-                })
-                .child(
-                    div()
-                        .flex()
-                        .flex_shrink_0()
-                        .items_center()
-                        .justify_center()
-                        .size(rems(if m.compact { 2.25 } else { 2.55 }))
-                        .rounded(rems(0.55))
-                        .bg(badge_bg)
-                        .child(Icon::new(item.icon()).text_color(badge_fg)),
-                )
-                .child(div().flex_1().min_w_0().truncate().child(item.label()))
-                .on_mouse_move(cx.listener(move |this, _, _, cx| {
+        let wire_item =
+            |el: Stateful<Div>, i: usize, item: PowerMenuItem, cx: &mut Context<Self>| {
+                el.on_mouse_move(cx.listener(move |this, _, _, cx| {
                     if matches!(this.overlay, Some(Overlay::PowerMenu { ix: cur }) if cur != i) {
                         this.overlay = Some(Overlay::PowerMenu { ix: i });
                         cx.notify();
@@ -331,12 +229,67 @@ impl BigPictureView {
                     this.activate_power_menu_item(item, window, cx);
                     this.focus.focus(window, cx);
                 }))
-                .into_any_element()
+            };
+
+        let build_tile = |i: usize, item: PowerMenuItem, cx: &mut Context<Self>| -> AnyElement {
+            let (id, icon, label) = item.meta();
+            let focused = i == ix;
+            let destructive = item.is_destructive();
+            let accent = if destructive { c.red } else { c.primary };
+            let (badge_bg, badge_fg) = match (focused, destructive) {
+                (true, _) => (accent, c.primary_foreground),
+                (false, true) => (c.red.opacity(0.14), c.red.opacity(0.92)),
+                (false, false) => (
+                    bp_tint(c.foreground, c, 0.09, 0.07),
+                    c.foreground.opacity(0.85),
+                ),
+            };
+            let hover_bg = if destructive {
+                c.red.opacity(0.14)
+            } else {
+                bp_tint(c.foreground, c, 0.10, 0.07)
+            };
+            let (bg, border) = if focused {
+                (bp_tint(accent, c, 0.22, 0.16), accent.opacity(0.9))
+            } else {
+                (
+                    bp_tint(c.foreground, c, 0.045, 0.035),
+                    bp_tint(c.foreground, c, 0.08, 0.09),
+                )
+            };
+            let tile = bp_h_box(0.75, bg, border)
+                .id(id)
+                .role(Role::MenuItem)
+                .aria_selected(focused)
+                .h(rems(tile_h))
+                .px(rems(0.95))
+                .gap(rems(0.95))
+                .cursor_pointer()
+                .text_lg()
+                .map(|d| {
+                    if focused {
+                        d.text_color(c.foreground).font_bold().shadow_md()
+                    } else {
+                        d.text_color(c.foreground.opacity(0.88))
+                            .font_semibold()
+                            .hover(move |s| s.bg(hover_bg).text_color(c.foreground))
+                    }
+                })
+                .child(
+                    h_flex()
+                        .flex_shrink_0()
+                        .items_center()
+                        .justify_center()
+                        .size(rems(if m.compact { 2.25 } else { 2.55 }))
+                        .rounded(rems(0.55))
+                        .bg(badge_bg)
+                        .child(Icon::new(icon).text_color(badge_fg)),
+                )
+                .child(div().flex_1().min_w_0().truncate().child(label));
+            wire_item(tile, i, item, cx).into_any_element()
         };
 
-        let mut sys_tiles = Vec::new();
-        let mut app_tiles = Vec::new();
-        let mut cancel_entry: Option<(usize, PowerMenuItem)> = None;
+        let (mut sys_tiles, mut app_tiles, mut cancel_entry) = (Vec::new(), Vec::new(), None);
         for (i, item) in items.into_iter().enumerate() {
             match item {
                 PowerMenuItem::System(_) => sys_tiles.push(build_tile(i, item, cx)),
@@ -346,8 +299,6 @@ impl BigPictureView {
         }
 
         let has_sys = !sys_tiles.is_empty();
-        let col_bg = c.background.opacity(if is_dark { 0.34 } else { 0.22 });
-        let col_border = c.foreground.opacity(if is_dark { 0.08 } else { 0.10 });
         let wrap_col = |children: Vec<AnyElement>| {
             v_flex()
                 .flex_1()
@@ -355,9 +306,9 @@ impl BigPictureView {
                 .p(rems(0.65))
                 .gap(rems(0.55))
                 .rounded(rems(0.95))
-                .bg(col_bg)
+                .bg(bp_tint(c.background, c, 0.34, 0.22))
                 .border_1()
-                .border_color(col_border)
+                .border_color(bp_tint(c.foreground, c, 0.08, 0.10))
                 .children(children)
         };
 
@@ -369,10 +320,25 @@ impl BigPictureView {
             .child(wrap_col(app_tiles));
 
         let footer = cancel_entry.map(|(i, item)| {
+            let (id, icon, label) = item.meta();
             let focused = i == ix;
             let cancel_glyph = kind.map(|k| k.glyph(GamepadInput::Back));
-            h_flex()
-                .id(item.id())
+            let fg = if focused {
+                c.primary_foreground
+            } else {
+                c.muted_foreground
+            };
+            let (bg, border, text_fg) = if focused {
+                (c.primary, c.ring, c.primary_foreground)
+            } else {
+                (
+                    bp_tint(c.foreground, c, 0.07, 0.06),
+                    c.foreground.opacity(0.14),
+                    c.foreground.opacity(0.85),
+                )
+            };
+            let btn = h_flex()
+                .id(id)
                 .role(Role::MenuItem)
                 .aria_selected(focused)
                 .w(rems(if m.compact { 14.0 } else { 18.0 }))
@@ -383,73 +349,42 @@ impl BigPictureView {
                 .justify_center()
                 .rounded_full()
                 .border_1()
+                .bg(bg)
+                .border_color(border)
+                .text_color(text_fg)
                 .cursor_pointer()
                 .text_base()
                 .map(|d| {
                     if focused {
-                        d.bg(c.primary)
-                            .border_color(c.ring)
-                            .text_color(c.primary_foreground)
-                            .font_bold()
-                            .shadow_md()
+                        d.font_bold().shadow_md()
                     } else {
-                        d.bg(c.foreground.opacity(if is_dark { 0.07 } else { 0.06 }))
-                            .border_color(c.foreground.opacity(0.14))
-                            .text_color(c.foreground.opacity(0.85))
-                            .font_semibold()
+                        d.font_semibold()
                             .hover(|s| s.bg(c.foreground.opacity(0.14)).text_color(c.foreground))
                     }
                 })
-                .child(Icon::new(item.icon()).text_color(if focused {
-                    c.primary_foreground
-                } else {
-                    c.muted_foreground
-                }))
-                .child(item.label())
+                .child(Icon::new(icon).text_color(fg))
+                .child(label)
                 .when_some(cancel_glyph, |d, g| {
+                    let gbg = if focused {
+                        c.primary_foreground.opacity(0.18)
+                    } else {
+                        c.foreground.opacity(0.10)
+                    };
                     d.child(
-                        div()
+                        bp_tag(g.into(), gbg, fg)
                             .px_1p5()
-                            .py_0p5()
                             .rounded(rems(0.3))
-                            .bg(if focused {
-                                c.primary_foreground.opacity(0.18)
-                            } else {
-                                c.foreground.opacity(0.10)
-                            })
-                            .text_xs()
-                            .font_bold()
-                            .text_color(if focused {
-                                c.primary_foreground
-                            } else {
-                                c.muted_foreground
-                            })
-                            .child(g),
+                            .font_bold(),
                     )
-                })
-                .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                    if matches!(this.overlay, Some(Overlay::PowerMenu { ix: cur }) if cur != i) {
-                        this.overlay = Some(Overlay::PowerMenu { ix: i });
-                        cx.notify();
-                    }
-                }))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.activate_power_menu_item(item, window, cx);
-                    this.focus.focus(window, cx);
-                }))
+                });
+            wire_item(btn, i, item, cx)
         });
 
-        let card_bg = if irori_ui::theme::reduce_transparency(cx) {
-            c.popover
-        } else {
-            c.popover.opacity(if is_dark { 0.90 } else { 0.96 })
-        };
-        let modal_w = if m.compact {
-            if has_sys { 38.0 } else { 24.0 }
-        } else if has_sys {
-            48.0
-        } else {
-            28.0
+        let modal_w = match (m.compact, has_sys) {
+            (true, true) => 38.0,
+            (true, false) => 24.0,
+            (false, true) => 48.0,
+            (false, false) => 28.0,
         };
 
         let header = h_flex()
@@ -481,31 +416,25 @@ impl BigPictureView {
                             .child(t("bigpicture.drawer.power")),
                     ),
             )
-            .child(
-                div()
-                    .text_base()
-                    .font_semibold()
-                    .text_color(c.muted_foreground)
-                    .child(clock_text()),
-            );
+            .child(bp_muted(clock_text(), c).text_base().font_semibold());
 
-        let modal = v_flex()
-            .id("bp-power-menu")
-            .role(Role::Menu)
-            .w(rems(modal_w))
-            .max_w(rems(54.0))
-            .p(rems(if m.compact { 1.25 } else { 1.65 }))
-            .gap(rems(if m.compact { 1.0 } else { 1.3 }))
-            .items_center()
-            .rounded(rems(1.3))
-            .bg(card_bg)
-            .border_1()
-            .border_color(c.foreground.opacity(if is_dark { 0.14 } else { 0.16 }))
-            .shadow_2xl()
-            .on_click(|_, _, cx| cx.stop_propagation())
-            .child(header)
-            .child(columns)
-            .when_some(footer, |d, f| d.child(f));
+        let modal = bp_v_box(
+            1.3,
+            bp_modal_surface(c, 0.90, 0.96, cx),
+            bp_tint(c.foreground, c, 0.14, 0.16),
+        )
+        .id("bp-power-menu")
+        .role(Role::Menu)
+        .w(rems(modal_w))
+        .max_w(rems(54.0))
+        .p(rems(if m.compact { 1.25 } else { 1.65 }))
+        .gap(rems(if m.compact { 1.0 } else { 1.3 }))
+        .items_center()
+        .shadow_2xl()
+        .on_click(|_, _, cx| cx.stop_propagation())
+        .child(header)
+        .child(columns)
+        .when_some(footer, |d, f| d.child(f));
 
         let modal_el = if irori_ui::style::reduce_motion(cx) {
             modal.into_any_element()

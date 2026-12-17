@@ -193,53 +193,41 @@ pub(crate) fn build_rows_on(
     };
 
     let mut rows = Vec::new();
+    let mut push_row = |kind: RowKind, games: Vec<Arc<GameInfo>>| rows.push(Row { kind, games });
     for shelf in shelves {
         match shelf {
-            ShelfKind::ContinuePlaying => rows.push(Row {
-                kind: RowKind::ContinuePlaying,
-                games: user
-                    .recent_keys()
+            ShelfKind::ContinuePlaying => push_row(
+                RowKind::ContinuePlaying,
+                user.recent_keys()
                     .iter()
                     .filter(|k| parse_key(k).is_some())
                     .filter_map(|k| by_key.get(k.as_str()).map(|g| (*g).clone()))
                     .take(max_recent.max(1))
                     .collect(),
-            }),
-            ShelfKind::Favourites => rows.push(Row {
-                kind: RowKind::Favourites,
-                games: pick(&|g| user.favourites.contains(&g.id().key())),
-            }),
-            ShelfKind::Installed => rows.push(Row {
-                kind: RowKind::Installed,
-                games: pick(&|g| g.is_installed),
-            }),
+            ),
+            ShelfKind::Favourites => push_row(
+                RowKind::Favourites,
+                pick(&|g| user.favourites.contains(&g.id().key())),
+            ),
+            ShelfKind::Installed => push_row(RowKind::Installed, pick(&|g| g.is_installed)),
             ShelfKind::RecentlyAdded => {
-                let added = |g: &GameInfo| {
-                    g.date_added
-                        .clone()
-                        .or_else(|| user.first_seen.get(&g.id().key()).cloned())
-                };
-                let mut games: Vec<Arc<GameInfo>> =
-                    pick(&|g| added(g).is_some_and(|d| !d.is_empty()));
+                let mut games = pick(&|g| date_added(g, user).is_some_and(|d| !d.is_empty()));
                 irori_core::util::sort_by(&mut games, |a, b| {
-                    added(b)
-                        .cmp(&added(a))
+                    date_added(b, user)
+                        .cmp(&date_added(a, user))
                         .then_with(|| sort_key(a).cmp(&sort_key(b)))
                 });
                 games.truncate(RECENTLY_ADDED);
-                rows.push(Row {
-                    kind: RowKind::RecentlyAdded,
-                    games,
-                });
+                push_row(RowKind::RecentlyAdded, games);
             }
-            ShelfKind::PlanToPlay => rows.push(Row {
-                kind: RowKind::PlanToPlay,
-                games: pick(&|g| user.play_status(&g.id().key()) == Some(PlayStatus::PlanToPlay)),
-            }),
-            ShelfKind::Playing => rows.push(Row {
-                kind: RowKind::Playing,
-                games: pick(&|g| user.play_status(&g.id().key()) == Some(PlayStatus::Playing)),
-            }),
+            ShelfKind::PlanToPlay => push_row(
+                RowKind::PlanToPlay,
+                pick(&|g| user.play_status(&g.id().key()) == Some(PlayStatus::PlanToPlay)),
+            ),
+            ShelfKind::Playing => push_row(
+                RowKind::Playing,
+                pick(&|g| user.play_status(&g.id().key()) == Some(PlayStatus::Playing)),
+            ),
             ShelfKind::MostPlayed => {
                 let minutes = |g: &GameInfo| {
                     user.playtime
@@ -253,10 +241,7 @@ pub(crate) fn build_rows_on(
                         .then_with(|| sort_key(a).cmp(&sort_key(b)))
                 });
                 games.truncate(RECENTLY_ADDED);
-                rows.push(Row {
-                    kind: RowKind::MostPlayed,
-                    games,
-                });
+                push_row(RowKind::MostPlayed, games);
             }
             ShelfKind::Forgotten => {
                 let last = |g: &GameInfo| played_on(user.playtime.get(&g.id().key()));
@@ -269,10 +254,7 @@ pub(crate) fn build_rows_on(
                         .then_with(|| sort_key(a).cmp(&sort_key(b)))
                 });
                 games.truncate(RECENTLY_ADDED);
-                rows.push(Row {
-                    kind: RowKind::Forgotten,
-                    games,
-                });
+                push_row(RowKind::Forgotten, games);
             }
             ShelfKind::PickOfTheDay => {
                 let mut games = pick(&|g| {
@@ -293,29 +275,23 @@ pub(crate) fn build_rows_on(
                         vec![games.swap_remove(ix as usize)]
                     }
                 };
-                rows.push(Row {
-                    kind: RowKind::PickOfTheDay,
-                    games,
-                });
+                push_row(RowKind::PickOfTheDay, games);
             }
             ShelfKind::Stores => {
                 let mut runners: Vec<Runner> = visible.iter().map(|g| g.id().runner).collect();
                 irori_core::util::sort_by_key(&mut runners, |r| store_name(*r));
                 runners.dedup();
                 for runner in runners {
-                    rows.push(Row {
-                        kind: RowKind::Store(runner),
-                        games: pick(&|g| g.id().runner == runner),
-                    });
+                    push_row(RowKind::Store(runner), pick(&|g| g.id().runner == runner));
                 }
             }
             ShelfKind::Systems => {
                 for system in irori_engines::systems::all() {
                     let id = system.id.as_str();
-                    rows.push(Row {
-                        kind: RowKind::System(id),
-                        games: pick(&|g| g.system.as_deref() == Some(id)),
-                    });
+                    push_row(
+                        RowKind::System(id),
+                        pick(&|g| g.system.as_deref() == Some(id)),
+                    );
                 }
             }
         }
@@ -323,10 +299,8 @@ pub(crate) fn build_rows_on(
     // User collections (manual and smart, pinned first then alphabetical)
     // follow the theme's built-in shelves; empty ones are dropped below.
     for (category, name) in user.categories_in_order() {
-        rows.push(Row {
-            games: irori_ui::categories::games_in(&category, library, user, index),
-            kind: RowKind::Category(category, name.into()),
-        });
+        let games = irori_ui::categories::games_in(&category, library, user, index);
+        push_row(RowKind::Category(category, name.into()), games);
     }
     rows.retain(|r| !r.games.is_empty());
     if rows.is_empty() && !visible.is_empty() {
@@ -336,6 +310,12 @@ pub(crate) fn build_rows_on(
         });
     }
     rows
+}
+
+fn date_added<'a>(game: &'a GameInfo, user: &'a UserData) -> Option<&'a str> {
+    game.date_added
+        .as_deref()
+        .or_else(|| user.first_seen.get(&game.id().key()).map(String::as_str))
 }
 
 // ---- Library tab --------------------------------------------------------
@@ -594,12 +574,9 @@ pub(crate) fn library_games(
             )
         }),
         Sort::RecentlyAdded => games.sort_by(|a, b| {
-            let added = |g: &GameInfo| {
-                g.date_added
-                    .clone()
-                    .or_else(|| user.first_seen.get(&g.id().key()).cloned())
-            };
-            added(b).cmp(&added(a)).then_with(|| by_title(a, b))
+            date_added(b, user)
+                .cmp(&date_added(a, user))
+                .then_with(|| by_title(a, b))
         }),
         Sort::RecentActivity => games.sort_by_cached_key(|g| {
             let activity = irori_services::recent_activity(
@@ -954,42 +931,31 @@ pub(crate) enum MenuItem {
 impl MenuItem {
     /// Translated entry label.
     pub(crate) fn label(self) -> SharedString {
-        if let MenuItem::InterfaceSize(percent) = self {
-            return match percent {
-                Some(pct) => t_args(
-                    "bigpicture.menu.interface_size",
-                    &[("percent", pct.to_string().as_str())],
-                ),
-                None => t("bigpicture.menu.interface_size_auto"),
-            };
-        }
-        if let MenuItem::Sounds(sounds) = self {
-            return t_args(
+        match self {
+            MenuItem::InterfaceSize(Some(pct)) => t_args(
+                "bigpicture.menu.interface_size",
+                &[("percent", &pct.to_string())],
+            ),
+            MenuItem::InterfaceSize(None) => t("bigpicture.menu.interface_size_auto"),
+            MenuItem::Sounds(sounds) => t_args(
                 "bigpicture.menu.sounds",
                 &[("sounds", sounds_label(sounds).as_str())],
-            );
-        }
-        if let MenuItem::Layout(layout) = self {
-            return t_args(
+            ),
+            MenuItem::Layout(layout) => t_args(
                 "bigpicture.menu.layout",
                 &[("layout", layout.label().as_str())],
-            );
+            ),
+            MenuItem::Themes => t("bigpicture.menu.themes"),
+            MenuItem::SoundOutput => t("bigpicture.overlay.output"),
+            MenuItem::PauseDownloads => t("bigpicture.menu.pause_downloads"),
+            MenuItem::ResumeDownloads => t("bigpicture.menu.resume_downloads"),
+            MenuItem::ToggleFullscreen => t("bigpicture.menu.toggle_fullscreen"),
+            MenuItem::SetUpEmulation => t("bigpicture.menu.set_up_emulation"),
+            MenuItem::SyncRomm => t("bigpicture.menu.sync_romm"),
+            MenuItem::ExitBigPicture => t("bigpicture.exit"),
+            MenuItem::QuitIrori => t("bigpicture.menu.quit"),
+            MenuItem::Power(action) => t(power_label(action)),
         }
-        t(match self {
-            MenuItem::InterfaceSize(_) | MenuItem::Layout(_) | MenuItem::Sounds(_) => {
-                unreachable!("handled above")
-            }
-            MenuItem::Themes => "bigpicture.menu.themes",
-            MenuItem::SoundOutput => "bigpicture.overlay.output",
-            MenuItem::PauseDownloads => "bigpicture.menu.pause_downloads",
-            MenuItem::ResumeDownloads => "bigpicture.menu.resume_downloads",
-            MenuItem::ToggleFullscreen => "bigpicture.menu.toggle_fullscreen",
-            MenuItem::SetUpEmulation => "bigpicture.menu.set_up_emulation",
-            MenuItem::SyncRomm => "bigpicture.menu.sync_romm",
-            MenuItem::ExitBigPicture => "bigpicture.exit",
-            MenuItem::QuitIrori => "bigpicture.menu.quit",
-            MenuItem::Power(action) => power_label(action),
-        })
     }
 
     pub(crate) fn icon(self) -> IconName {
@@ -1064,8 +1030,7 @@ pub(crate) fn next_sounds(current: NavSounds) -> NavSounds {
 /// Step navigation sounds by `step` (`-1` Left, `+1` Right), wrapping cleanly.
 pub(crate) fn step_sounds(current: NavSounds, step: isize) -> NavSounds {
     const ALL: [NavSounds; 3] = [NavSounds::Off, NavSounds::Soft, NavSounds::Classic];
-    let ix = ALL.iter().position(|s| *s == current).unwrap_or(0) as isize;
-    ALL[(ix + step).rem_euclid(ALL.len() as isize) as usize]
+    crate::view::row_helpers::cycle_slice(&ALL, current, step)
 }
 
 /// Quick menu entries given the download queue state, whether RomM is

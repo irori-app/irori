@@ -16,6 +16,8 @@ use super::super::perf_studio::{
     STUDIO_HUD_PRESETS, active_frame_gen_method, active_opti_fsr4, fps_cap_options,
     frame_gen_method_label, hud_preset_label,
 };
+use super::super::row_helpers::slice_index;
+use super::options::fps_cap_label;
 use crate::quick_access::BG_FPS_CAPS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +53,14 @@ pub(crate) enum PerfChoiceRow {
     BgFpsCap,
 }
 
+fn t_list(keys: &[&str]) -> Vec<SharedString> {
+    keys.iter().map(|k| t(k)).collect()
+}
+
+fn map_opts<T: Copy>(items: &[T], f: impl Fn(T) -> SharedString) -> Vec<SharedString> {
+    items.iter().copied().map(f).collect()
+}
+
 impl PerfChoiceRow {
     pub(crate) fn from_perf_row(row: &PerfRow) -> Option<Self> {
         if let Some(spec) = find_str_choice_by_row(row) {
@@ -84,293 +94,146 @@ impl PerfChoiceRow {
         if let Some(spec) = find_str_choice(self) {
             return (spec.label)();
         }
-        match self {
-            Self::FpsLimit => t("bigpicture.perf.fps_limit"),
-            Self::Vsync => SharedString::new_static("VSync"),
-            Self::FpsLimitMethod => t("bigpicture.perf.fps_method"),
-            Self::HudPreset => t("bigpicture.perf.preset"),
-            Self::HudPosition => t("bigpicture.perf.position"),
-            Self::HudOrientation => t("bigpicture.perf.orientation"),
-            Self::FgMethod => t("bigpicture.perf.method"),
-            Self::LsfgMultiplier => t("bigpicture.perf.multiplier"),
-            Self::MakoTargetFps => t("bigpicture.perf.target_fps"),
-            Self::AfmfMinFps => t("bigpicture.perf.min_fps"),
-            Self::GamescopeUpscale => t("bigpicture.perf.upscaling"),
-            Self::GamescopeResolution => t("bigpicture.perf.gs_resolution"),
-            Self::OptiFsr4Mode => SharedString::new_static("FSR 4"),
-            Self::OptiChannel => t("bigpicture.perf.opti_channel"),
-            Self::OptiReflex => SharedString::new_static("NVIDIA Reflex"),
-            Self::OptiLatencyFlex => SharedString::new_static("LatencyFlex"),
-            Self::OptiSpoofDxgi => t("bigpicture.perf.opti_spoof_dxgi"),
-            Self::OptiSpoofStreamline => t("bigpicture.perf.opti_spoof_streamline"),
-            Self::BgFpsCap => t("bigpicture.perf.bg_fps"),
-            Self::MakoScalingMethod
-            | Self::AfmfMode
-            | Self::AfmfSearch
-            | Self::GamescopeWindow
-            | Self::OptiProxyDll
-            | Self::OptiDx12Upscaler
-            | Self::OptiDx11Upscaler
-            | Self::OptiLowLatency
-            | Self::OptiFgInput
-            | Self::OptiFgOutput => SharedString::default(),
-        }
-    }
-
-    pub(crate) fn option_count(self) -> usize {
-        if let Some(spec) = find_str_choice(self) {
-            return spec.options.len();
-        }
-        match self {
-            Self::FpsLimit => fps_cap_options(None).len(),
-            Self::Vsync => HudVsync::ALL.len(),
-            Self::HudPreset => STUDIO_HUD_PRESETS.len(),
-            Self::HudPosition => STUDIO_HUD_POSITIONS.len(),
-            Self::HudOrientation | Self::OptiChannel | Self::FpsLimitMethod => 2,
-            Self::FgMethod => FrameGenMethod::LINUX_STUDIO.len(),
-            Self::LsfgMultiplier
-            | Self::OptiReflex
-            | Self::OptiLatencyFlex
-            | Self::OptiSpoofDxgi
-            | Self::OptiSpoofStreamline => 3,
-            Self::OptiFsr4Mode => OptiFsr4Mode::ALL.len(),
-            Self::MakoTargetFps => MAKO_TARGET_FPS.len(),
-            Self::AfmfMinFps => AFMF_MIN_FPS.len(),
-            Self::GamescopeUpscale => GAMESCOPE_SCALERS.len(),
-            Self::GamescopeResolution => GAMESCOPE_RESOLUTIONS.len(),
-            Self::BgFpsCap => BG_FPS_CAPS.len(),
-            Self::MakoScalingMethod
-            | Self::AfmfMode
-            | Self::AfmfSearch
-            | Self::GamescopeWindow
-            | Self::OptiProxyDll
-            | Self::OptiDx12Upscaler
-            | Self::OptiDx11Upscaler
-            | Self::OptiLowLatency
-            | Self::OptiFgInput
-            | Self::OptiFgOutput => 0,
-        }
+        let key = match self {
+            Self::FpsLimit => "bigpicture.perf.fps_limit",
+            Self::FpsLimitMethod => "bigpicture.perf.fps_method",
+            Self::HudPreset => "bigpicture.perf.preset",
+            Self::HudPosition => "bigpicture.perf.position",
+            Self::HudOrientation => "bigpicture.perf.orientation",
+            Self::FgMethod => "bigpicture.perf.method",
+            Self::LsfgMultiplier => "bigpicture.perf.multiplier",
+            Self::MakoTargetFps => "bigpicture.perf.target_fps",
+            Self::AfmfMinFps => "bigpicture.perf.min_fps",
+            Self::GamescopeUpscale => "bigpicture.perf.upscaling",
+            Self::GamescopeResolution => "bigpicture.perf.gs_resolution",
+            Self::OptiChannel => "bigpicture.perf.opti_channel",
+            Self::OptiSpoofDxgi => "bigpicture.perf.opti_spoof_dxgi",
+            Self::OptiSpoofStreamline => "bigpicture.perf.opti_spoof_streamline",
+            Self::BgFpsCap => "bigpicture.perf.bg_fps",
+            Self::Vsync => return SharedString::new_static("VSync"),
+            Self::OptiFsr4Mode => return SharedString::new_static("FSR 4"),
+            Self::OptiReflex => return SharedString::new_static("NVIDIA Reflex"),
+            Self::OptiLatencyFlex => return SharedString::new_static("LatencyFlex"),
+            _ => return SharedString::default(),
+        };
+        t(key)
     }
 
     pub(crate) fn current_index(self, snap: &PerfSnapshot) -> usize {
         if let Some(spec) = find_str_choice(self) {
             return str_slice_index(spec.options, (spec.get)(snap));
         }
+        let (hud, lsfg, gs, opti) = (
+            &snap.hud_profile,
+            &snap.lsfg,
+            &snap.gamescope,
+            &snap.optiscaler,
+        );
         match self {
-            Self::FpsLimit => {
-                let cur = snap.hud_profile.fps_limit;
-                fps_cap_options(cur)
-                    .iter()
-                    .position(|c| *c == cur)
-                    .unwrap_or(0)
-            }
-            Self::Vsync => HudVsync::ALL
-                .iter()
-                .position(|v| *v == snap.hud_profile.vsync)
-                .unwrap_or(0),
-            Self::FpsLimitMethod => {
-                usize::from(snap.hud_profile.fps_limit_method == FpsLimitMethod::Late)
-            }
-            Self::HudPreset => STUDIO_HUD_PRESETS
-                .iter()
-                .position(|p| *p == snap.hud_profile.preset)
-                .unwrap_or(0),
-            Self::HudPosition => STUDIO_HUD_POSITIONS
-                .iter()
-                .position(|p| *p == snap.hud_profile.position)
-                .unwrap_or(0),
-            Self::HudOrientation => {
-                usize::from(snap.hud_profile.orientation == HudOrientation::Horizontal)
-            }
-            Self::FgMethod => {
-                let cur = active_frame_gen_method(&snap.lsfg, &snap.afmf);
-                FrameGenMethod::LINUX_STUDIO
-                    .iter()
-                    .position(|m| *m == cur)
-                    .unwrap_or(0)
-            }
-            Self::LsfgMultiplier => LSFG_MULTIPLIERS
-                .iter()
-                .position(|&m| m == snap.lsfg.multiplier.clamp(2, 4))
-                .unwrap_or(0),
-            Self::MakoTargetFps => MAKO_TARGET_FPS
-                .iter()
-                .position(|&f| f == snap.lsfg.target_fps.max(60))
-                .unwrap_or(0),
-            Self::AfmfMinFps => AFMF_MIN_FPS
-                .iter()
-                .position(|&f| f == snap.afmf.min_fps)
-                .unwrap_or(0),
-            Self::GamescopeUpscale => {
-                let cur = if snap.gamescope.enable_upscaling {
-                    snap.gamescope.upscale_method.as_str()
+            Self::FpsLimit => slice_index(&fps_cap_options(hud.fps_limit), &hud.fps_limit),
+            Self::Vsync => slice_index(&HudVsync::ALL, &hud.vsync),
+            Self::FpsLimitMethod => usize::from(hud.fps_limit_method == FpsLimitMethod::Late),
+            Self::HudPreset => slice_index(&STUDIO_HUD_PRESETS, &hud.preset),
+            Self::HudPosition => slice_index(&STUDIO_HUD_POSITIONS, &hud.position),
+            Self::HudOrientation => usize::from(hud.orientation == HudOrientation::Horizontal),
+            Self::FgMethod => slice_index(
+                &FrameGenMethod::LINUX_STUDIO,
+                &active_frame_gen_method(lsfg, &snap.afmf),
+            ),
+            Self::LsfgMultiplier => slice_index(&LSFG_MULTIPLIERS, &lsfg.multiplier.clamp(2, 4)),
+            Self::MakoTargetFps => slice_index(&MAKO_TARGET_FPS, &lsfg.target_fps.max(60)),
+            Self::AfmfMinFps => slice_index(&AFMF_MIN_FPS, &snap.afmf.min_fps),
+            Self::GamescopeUpscale => str_slice_index(
+                &GAMESCOPE_SCALERS,
+                if gs.enable_upscaling {
+                    gs.upscale_method.as_str()
                 } else {
                     ""
-                };
-                str_slice_index(&GAMESCOPE_SCALERS, cur)
-            }
+                },
+            ),
             Self::GamescopeResolution => GAMESCOPE_RESOLUTIONS
                 .iter()
-                .position(|&(w, h)| {
-                    w == snap.gamescope.game_width.trim() && h == snap.gamescope.game_height.trim()
-                })
+                .position(|&(w, h)| w == gs.game_width.trim() && h == gs.game_height.trim())
                 .unwrap_or(0),
-            Self::OptiFsr4Mode => {
-                let cur = active_opti_fsr4(
+            Self::OptiFsr4Mode => slice_index(
+                &OptiFsr4Mode::ALL,
+                &active_opti_fsr4(
                     snap.fsr4_upgrade,
                     snap.fsr4_rdna3_upgrade,
-                    snap.optiscaler.force_fsr4_i8,
-                    snap.optiscaler.fsr4_gpu_mode,
-                );
-                OptiFsr4Mode::ALL
-                    .iter()
-                    .position(|m| *m == cur)
-                    .unwrap_or(0)
-            }
-            Self::OptiChannel => {
-                usize::from(snap.optiscaler.channel.eq_ignore_ascii_case("nightly"))
-            }
-            Self::OptiReflex => usize::from(snap.optiscaler.force_reflex.min(2)),
-            Self::OptiLatencyFlex => {
-                if !snap.optiscaler.force_latency_flex {
-                    0
-                } else if snap.optiscaler.latency_flex_mode == 1 {
-                    2
-                } else {
-                    1
-                }
-            }
-            Self::OptiSpoofDxgi => OPTI_SPOOF_STATES
-                .iter()
-                .position(|v| *v == snap.optiscaler.spoof_dxgi)
-                .unwrap_or(0),
-            Self::OptiSpoofStreamline => OPTI_SPOOF_STATES
-                .iter()
-                .position(|v| *v == snap.optiscaler.streamline_spoofing)
-                .unwrap_or(0),
-            Self::BgFpsCap => BG_FPS_CAPS
-                .iter()
-                .position(|&c| c == snap.bg_fps_cap)
-                .unwrap_or(0),
-            Self::MakoScalingMethod
-            | Self::AfmfMode
-            | Self::AfmfSearch
-            | Self::GamescopeWindow
-            | Self::OptiProxyDll
-            | Self::OptiDx12Upscaler
-            | Self::OptiDx11Upscaler
-            | Self::OptiLowLatency
-            | Self::OptiFgInput
-            | Self::OptiFgOutput => 0,
+                    opti.force_fsr4_i8,
+                    opti.fsr4_gpu_mode,
+                ),
+            ),
+            Self::OptiChannel => usize::from(opti.channel.eq_ignore_ascii_case("nightly")),
+            Self::OptiReflex => usize::from(opti.force_reflex.min(2)),
+            Self::OptiLatencyFlex => match (opti.force_latency_flex, opti.latency_flex_mode) {
+                (false, _) => 0,
+                (true, 1) => 2,
+                (true, _) => 1,
+            },
+            Self::OptiSpoofDxgi => slice_index(&OPTI_SPOOF_STATES, &opti.spoof_dxgi),
+            Self::OptiSpoofStreamline => slice_index(&OPTI_SPOOF_STATES, &opti.streamline_spoofing),
+            Self::BgFpsCap => slice_index(&BG_FPS_CAPS, &snap.bg_fps_cap),
+            _ => 0,
         }
     }
 
     pub(crate) fn option_labels(self) -> Vec<SharedString> {
         if let Some(spec) = find_str_choice(self) {
-            return spec.options.iter().map(|&v| (spec.format)(v)).collect();
+            return map_opts(spec.options, spec.format);
         }
+        let off = || t("bigpicture.toggle.off");
         match self {
-            Self::FpsLimit => fps_cap_options(None)
-                .into_iter()
-                .map(|cap| match cap {
-                    None => t("bigpicture.quick.fps_uncapped"),
-                    Some(v) => SharedString::from(format!("{v} FPS")),
-                })
-                .collect(),
-            Self::Vsync => HudVsync::ALL.into_iter().map(vsync_label).collect(),
-            Self::FpsLimitMethod => vec![
-                t("bigpicture.perf.fps_method_early"),
-                t("bigpicture.perf.fps_method_late"),
-            ],
-            Self::HudPreset => STUDIO_HUD_PRESETS
-                .into_iter()
-                .map(hud_preset_label)
-                .collect(),
-            Self::HudPosition => STUDIO_HUD_POSITIONS
-                .into_iter()
-                .map(hud_position_label)
-                .collect(),
-            Self::HudOrientation => vec![
-                t("bigpicture.perf.vertical"),
-                t("bigpicture.perf.horizontal"),
-            ],
-            Self::FgMethod => FrameGenMethod::LINUX_STUDIO
-                .into_iter()
-                .map(frame_gen_method_label)
-                .collect(),
-            Self::LsfgMultiplier => vec!["2x".into(), "3x".into(), "4x".into()],
-            Self::MakoTargetFps => MAKO_TARGET_FPS
-                .into_iter()
-                .map(|f| SharedString::from(format!("{f} FPS")))
-                .collect(),
-            Self::AfmfMinFps => AFMF_MIN_FPS
-                .into_iter()
-                .map(|f| {
-                    if f == 0 {
-                        t("bigpicture.toggle.off")
-                    } else {
-                        SharedString::from(format!("{f} FPS"))
-                    }
-                })
-                .collect(),
-            Self::GamescopeUpscale => GAMESCOPE_SCALERS
-                .into_iter()
-                .map(|s| {
-                    if s.is_empty() {
-                        t("bigpicture.toggle.off")
-                    } else {
-                        SharedString::from(s.to_uppercase())
-                    }
-                })
-                .collect(),
-            Self::GamescopeResolution => GAMESCOPE_RESOLUTIONS
-                .into_iter()
-                .map(|(w, h)| gamescope_resolution_label(w, h))
-                .collect(),
-            Self::OptiFsr4Mode => OptiFsr4Mode::ALL
-                .into_iter()
-                .map(|mode| match mode.brand_name() {
-                    Some(brand) => SharedString::new_static(brand),
-                    None => t("bigpicture.toggle.off"),
-                })
-                .collect(),
-            Self::OptiChannel => vec![
-                SharedString::new_static("Stable"),
-                SharedString::new_static("Nightly"),
-            ],
-            Self::OptiReflex => vec![
-                t("bigpicture.perf.auto"),
-                t("bigpicture.toggle.off"),
-                t("bigpicture.toggle.on"),
-            ],
-            Self::OptiLatencyFlex => vec![
-                t("bigpicture.toggle.off"),
-                t("bigpicture.perf.conservative"),
-                t("bigpicture.perf.aggressive"),
-            ],
-            Self::OptiSpoofDxgi | Self::OptiSpoofStreamline => {
-                OPTI_SPOOF_STATES.into_iter().map(spoof_label).collect()
+            Self::FpsLimit => map_opts(&fps_cap_options(None), fps_cap_label),
+            Self::Vsync => map_opts(&HudVsync::ALL, vsync_label),
+            Self::FpsLimitMethod => t_list(&[
+                "bigpicture.perf.fps_method_early",
+                "bigpicture.perf.fps_method_late",
+            ]),
+            Self::HudPreset => map_opts(&STUDIO_HUD_PRESETS, hud_preset_label),
+            Self::HudPosition => map_opts(&STUDIO_HUD_POSITIONS, hud_position_label),
+            Self::HudOrientation => {
+                t_list(&["bigpicture.perf.vertical", "bigpicture.perf.horizontal"])
             }
-            Self::BgFpsCap => BG_FPS_CAPS
-                .into_iter()
-                .map(|cap| {
-                    if cap == 0 {
-                        t("bigpicture.quick.fps_uncapped")
-                    } else {
-                        SharedString::from(format!("{cap} FPS"))
-                    }
-                })
-                .collect(),
-            Self::MakoScalingMethod
-            | Self::AfmfMode
-            | Self::AfmfSearch
-            | Self::GamescopeWindow
-            | Self::OptiProxyDll
-            | Self::OptiDx12Upscaler
-            | Self::OptiDx11Upscaler
-            | Self::OptiLowLatency
-            | Self::OptiFgInput
-            | Self::OptiFgOutput => Vec::new(),
+            Self::FgMethod => map_opts(&FrameGenMethod::LINUX_STUDIO, frame_gen_method_label),
+            Self::LsfgMultiplier => vec!["2x".into(), "3x".into(), "4x".into()],
+            Self::MakoTargetFps => map_opts(&MAKO_TARGET_FPS, |f| format!("{f} FPS").into()),
+            Self::AfmfMinFps => map_opts(&AFMF_MIN_FPS, |f| {
+                if f == 0 {
+                    off()
+                } else {
+                    format!("{f} FPS").into()
+                }
+            }),
+            Self::GamescopeUpscale => map_opts(&GAMESCOPE_SCALERS, |s| {
+                if s.is_empty() {
+                    off()
+                } else {
+                    s.to_uppercase().into()
+                }
+            }),
+            Self::GamescopeResolution => map_opts(&GAMESCOPE_RESOLUTIONS, |(w, h)| {
+                gamescope_resolution_label(w, h)
+            }),
+            Self::OptiFsr4Mode => map_opts(&OptiFsr4Mode::ALL, |m| {
+                m.brand_name().map_or_else(off, SharedString::new_static)
+            }),
+            Self::OptiChannel => vec!["Stable".into(), "Nightly".into()],
+            Self::OptiReflex => t_list(&[
+                "bigpicture.perf.auto",
+                "bigpicture.toggle.off",
+                "bigpicture.toggle.on",
+            ]),
+            Self::OptiLatencyFlex => t_list(&[
+                "bigpicture.toggle.off",
+                "bigpicture.perf.conservative",
+                "bigpicture.perf.aggressive",
+            ]),
+            Self::OptiSpoofDxgi | Self::OptiSpoofStreamline => {
+                map_opts(&OPTI_SPOOF_STATES, spoof_label)
+            }
+            Self::BgFpsCap => map_opts(&BG_FPS_CAPS, |cap| fps_cap_label((cap > 0).then_some(cap))),
+            _ => Vec::new(),
         }
     }
 }

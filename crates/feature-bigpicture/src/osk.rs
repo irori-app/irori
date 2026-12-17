@@ -25,127 +25,40 @@ pub(crate) enum OskKey {
     Done,
 }
 
-const ALPHA_ROW_0: &[OskKey] = &[
-    OskKey::Char("Q"),
-    OskKey::Char("W"),
-    OskKey::Char("E"),
-    OskKey::Char("R"),
-    OskKey::Char("T"),
-    OskKey::Char("Y"),
-    OskKey::Char("U"),
-    OskKey::Char("I"),
-    OskKey::Char("O"),
-    OskKey::Char("P"),
-];
+const fn key_row<const N: usize>(spec: [&'static str; N]) -> [OskKey; N] {
+    let mut out = [OskKey::Space; N];
+    let mut i = 0;
+    while i < N {
+        let s = spec[i];
+        out[i] = match s.as_bytes() {
+            b"SHIFT" => OskKey::Shift,
+            b"BKSP" => OskKey::Backspace,
+            b"SPACE" => OskKey::Space,
+            b"CLEAR" => OskKey::Clear,
+            b"LAYER" => OskKey::ToggleLayer,
+            b"DONE" => OskKey::Done,
+            _ => OskKey::Char(s),
+        };
+        i += 1;
+    }
+    out
+}
 
-const ALPHA_ROW_1: &[OskKey] = &[
-    OskKey::Char("A"),
-    OskKey::Char("S"),
-    OskKey::Char("D"),
-    OskKey::Char("F"),
-    OskKey::Char("G"),
-    OskKey::Char("H"),
-    OskKey::Char("J"),
-    OskKey::Char("K"),
-    OskKey::Char("L"),
-    OskKey::Backspace,
-];
+const ALPHA_0: [OskKey; 10] = key_row(["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"]);
+const ALPHA_1: [OskKey; 10] = key_row(["A", "S", "D", "F", "G", "H", "J", "K", "L", "BKSP"]);
+const ALPHA_2: [OskKey; 10] =
+    key_row(["SHIFT", "Z", "X", "C", "V", "B", "N", "M", "LAYER", "CLEAR"]);
+const ACCENT_0: [OskKey; 10] = key_row(["á", "à", "â", "ã", "é", "ê", "í", "ó", "ô", "õ"]);
+const ACCENT_1: [OskKey; 10] = key_row(["ú", "ü", "ç", "ñ", "ä", "ö", "ß", "é", "è", "BKSP"]);
+const ACCENT_2: [OskKey; 10] = key_row(["LAYER", "Á", "Ã", "É", "Í", "Ó", "Õ", "Ú", "Ç", "CLEAR"]);
+const SYMBOL_0: [OskKey; 10] = key_row(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]);
+const SYMBOL_1: [OskKey; 10] = key_row(["-", "/", ":", ";", "(", ")", "&", "@", "\"", "BKSP"]);
+const SYMBOL_2: [OskKey; 9] = key_row(["LAYER", ".", "!", "?", "'", "[", "]", "#", "CLEAR"]);
+const ACTION_ROW: [OskKey; 2] = [OskKey::Space, OskKey::Done];
 
-const ALPHA_ROW_2: &[OskKey] = &[
-    OskKey::Shift,
-    OskKey::Char("Z"),
-    OskKey::Char("X"),
-    OskKey::Char("C"),
-    OskKey::Char("V"),
-    OskKey::Char("B"),
-    OskKey::Char("N"),
-    OskKey::Char("M"),
-    OskKey::ToggleLayer,
-    OskKey::Clear,
-];
-
-const ACCENT_ROW_0: &[OskKey] = &[
-    OskKey::Char("á"),
-    OskKey::Char("à"),
-    OskKey::Char("â"),
-    OskKey::Char("ã"),
-    OskKey::Char("é"),
-    OskKey::Char("ê"),
-    OskKey::Char("í"),
-    OskKey::Char("ó"),
-    OskKey::Char("ô"),
-    OskKey::Char("õ"),
-];
-
-const ACCENT_ROW_1: &[OskKey] = &[
-    OskKey::Char("ú"),
-    OskKey::Char("ü"),
-    OskKey::Char("ç"),
-    OskKey::Char("ñ"),
-    OskKey::Char("ä"),
-    OskKey::Char("ö"),
-    OskKey::Char("ß"),
-    OskKey::Char("é"),
-    OskKey::Char("è"),
-    OskKey::Backspace,
-];
-
-const ACCENT_ROW_2: &[OskKey] = &[
-    OskKey::ToggleLayer,
-    OskKey::Char("Á"),
-    OskKey::Char("Ã"),
-    OskKey::Char("É"),
-    OskKey::Char("Í"),
-    OskKey::Char("Ó"),
-    OskKey::Char("Õ"),
-    OskKey::Char("Ú"),
-    OskKey::Char("Ç"),
-    OskKey::Clear,
-];
-
-const SYMBOL_ROW_0: &[OskKey] = &[
-    OskKey::Char("1"),
-    OskKey::Char("2"),
-    OskKey::Char("3"),
-    OskKey::Char("4"),
-    OskKey::Char("5"),
-    OskKey::Char("6"),
-    OskKey::Char("7"),
-    OskKey::Char("8"),
-    OskKey::Char("9"),
-    OskKey::Char("0"),
-];
-
-const SYMBOL_ROW_1: &[OskKey] = &[
-    OskKey::Char("-"),
-    OskKey::Char("/"),
-    OskKey::Char(":"),
-    OskKey::Char(";"),
-    OskKey::Char("("),
-    OskKey::Char(")"),
-    OskKey::Char("&"),
-    OskKey::Char("@"),
-    OskKey::Char("\""),
-    OskKey::Backspace,
-];
-
-const SYMBOL_ROW_2: &[OskKey] = &[
-    OskKey::ToggleLayer,
-    OskKey::Char("."),
-    OskKey::Char("!"),
-    OskKey::Char("?"),
-    OskKey::Char("'"),
-    OskKey::Char("["),
-    OskKey::Char("]"),
-    OskKey::Char("#"),
-    OskKey::Clear,
-];
-
-const ACTION_ROW: &[OskKey] = &[OskKey::Space, OskKey::Done];
-
-const ALPHA_ROWS: &[&[OskKey]] = &[ALPHA_ROW_0, ALPHA_ROW_1, ALPHA_ROW_2, ACTION_ROW];
-const SYMBOL_ROWS: &[&[OskKey]] = &[SYMBOL_ROW_0, SYMBOL_ROW_1, SYMBOL_ROW_2, ACTION_ROW];
-const ACCENT_ROWS: &[&[OskKey]] = &[ACCENT_ROW_0, ACCENT_ROW_1, ACCENT_ROW_2, ACTION_ROW];
+const ALPHA_ROWS: &[&[OskKey]] = &[&ALPHA_0, &ALPHA_1, &ALPHA_2, &ACTION_ROW];
+const ACCENT_ROWS: &[&[OskKey]] = &[&ACCENT_0, &ACCENT_1, &ACCENT_2, &ACTION_ROW];
+const SYMBOL_ROWS: &[&[OskKey]] = &[&SYMBOL_0, &SYMBOL_1, &SYMBOL_2, &ACTION_ROW];
 
 /// Result of handling one controller input or key press on the OSK.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,7 +79,6 @@ pub(crate) struct OskState {
 }
 
 impl OskState {
-    /// Rows of the active layer.
     pub(crate) fn rows(&self) -> &'static [&'static [OskKey]] {
         match self.layer {
             OskLayer::Alpha | OskLayer::Upper => ALPHA_ROWS,
@@ -175,12 +87,10 @@ impl OskState {
         }
     }
 
-    /// Currently focused key.
     pub(crate) fn focused_key(&self) -> Option<OskKey> {
         self.rows().get(self.row)?.get(self.col).copied()
     }
 
-    /// Cycle between letters, numbers/symbols, and accented letters.
     pub(crate) fn toggle_layer(&mut self) {
         self.layer = match self.layer {
             OskLayer::Alpha | OskLayer::Upper => OskLayer::Symbols,
@@ -190,7 +100,6 @@ impl OskState {
         self.clamp();
     }
 
-    /// Toggle lowercase/uppercase while on the letter layers.
     pub(crate) fn toggle_shift(&mut self) {
         self.layer = match self.layer {
             OskLayer::Alpha => OskLayer::Upper,
@@ -199,13 +108,13 @@ impl OskState {
         };
     }
 
-    /// Apply one key press to `query`.
     pub(crate) fn activate_key(&mut self, key: OskKey, query: &mut String) -> OskOutcome {
         match key {
             OskKey::Char(ch) => {
-                match self.layer {
-                    OskLayer::Alpha => query.push_str(&ch.to_lowercase()),
-                    OskLayer::Upper | OskLayer::Symbols | OskLayer::Accents => query.push_str(ch),
+                if self.layer == OskLayer::Alpha {
+                    query.push_str(&ch.to_lowercase());
+                } else {
+                    query.push_str(ch);
                 }
                 OskOutcome::QueryChanged
             }
@@ -213,25 +122,16 @@ impl OskState {
                 self.toggle_shift();
                 OskOutcome::LayerChanged
             }
-            OskKey::Backspace => {
-                if query.pop().is_some() {
-                    OskOutcome::QueryChanged
-                } else {
-                    OskOutcome::None
-                }
-            }
+            OskKey::Backspace if query.pop().is_some() => OskOutcome::QueryChanged,
             OskKey::Space => {
                 query.push(' ');
                 OskOutcome::QueryChanged
             }
-            OskKey::Clear => {
-                if query.is_empty() {
-                    OskOutcome::None
-                } else {
-                    query.clear();
-                    OskOutcome::QueryChanged
-                }
+            OskKey::Clear if !query.is_empty() => {
+                query.clear();
+                OskOutcome::QueryChanged
             }
+            OskKey::Backspace | OskKey::Clear => OskOutcome::None,
             OskKey::ToggleLayer => {
                 self.toggle_layer();
                 OskOutcome::LayerChanged
@@ -240,60 +140,44 @@ impl OskState {
         }
     }
 
-    /// Handle one controller input while the OSK is open:
-    /// - D-pad/stick navigates keys (`Up` from row 0 closes OSK to the filtered grid)
-    /// - `Confirm` (`A`) activates the focused key
-    /// - `Alt` (`X`) deletes one character from anywhere
-    /// - `Menu` (`Y`) inserts a space from anywhere
-    /// - `PrevPage` / `NextPage` (`LB`/`RB`) toggles `ABC` / `123`
-    /// - `Back` (`B`) closes the OSK and returns focus to the filtered games
+    /// Handle one controller input while the OSK is open (`Up` from row 0 or
+    /// `Back` closes to results; `Alt` deletes; `Search` inserts space;
+    /// `PrevPage`/`NextPage` cycles layers).
     pub(crate) fn handle_input(&mut self, input: GamepadInput, query: &mut String) -> OskOutcome {
         let rows = self.rows();
-        let row_count = rows.len();
-        if row_count == 0 {
+        if rows.is_empty() {
             return OskOutcome::None;
         }
         self.clamp();
         match input {
-            GamepadInput::Up => {
-                if self.row == 0 {
-                    return OskOutcome::CloseToGrid;
-                }
+            GamepadInput::Up | GamepadInput::Down => {
+                let next_row = if input == GamepadInput::Up {
+                    let Some(r) = self.row.checked_sub(1) else {
+                        return OskOutcome::CloseToGrid;
+                    };
+                    r
+                } else if self.row + 1 < rows.len() {
+                    self.row + 1
+                } else {
+                    return OskOutcome::None;
+                };
                 let prev_len = rows.get(self.row).map_or(1, |r| r.len()).max(1);
-                self.row -= 1;
-                let next_len = rows.get(self.row).map_or(1, |r| r.len()).max(1);
+                let next_len = rows.get(next_row).map_or(1, |r| r.len()).max(1);
+                self.row = next_row;
                 self.col = map_col(self.col, prev_len, next_len);
                 OskOutcome::Moved
             }
-            GamepadInput::Down => {
-                if self.row + 1 >= row_count {
-                    return OskOutcome::None;
-                }
-                let prev_len = rows.get(self.row).map_or(1, |r| r.len()).max(1);
-                self.row += 1;
-                let next_len = rows.get(self.row).map_or(1, |r| r.len()).max(1);
-                self.col = map_col(self.col, prev_len, next_len);
-                OskOutcome::Moved
-            }
-            GamepadInput::Left => {
-                if self.col == 0 {
-                    return OskOutcome::None;
-                }
+            GamepadInput::Left if self.col > 0 => {
                 self.col -= 1;
                 OskOutcome::Moved
             }
-            GamepadInput::Right => {
-                let len = rows.get(self.row).map_or(0, |r| r.len());
-                if self.col + 1 >= len {
-                    return OskOutcome::None;
-                }
+            GamepadInput::Right if self.col + 1 < rows.get(self.row).map_or(0, |r| r.len()) => {
                 self.col += 1;
                 OskOutcome::Moved
             }
-            GamepadInput::Confirm => match self.focused_key() {
-                Some(key) => self.activate_key(key, query),
-                None => OskOutcome::None,
-            },
+            GamepadInput::Confirm => self
+                .focused_key()
+                .map_or(OskOutcome::None, |k| self.activate_key(k, query)),
             GamepadInput::Alt => self.activate_key(OskKey::Backspace, query),
             GamepadInput::Search => self.activate_key(OskKey::Space, query),
             GamepadInput::PrevPage | GamepadInput::NextPage => {
@@ -301,10 +185,7 @@ impl OskState {
                 OskOutcome::LayerChanged
             }
             GamepadInput::Back => OskOutcome::CloseToGrid,
-            GamepadInput::Menu
-            | GamepadInput::Guide
-            | GamepadInput::PrevTrigger
-            | GamepadInput::NextTrigger => OskOutcome::None,
+            _ => OskOutcome::None,
         }
     }
 
@@ -316,8 +197,6 @@ impl OskState {
     }
 }
 
-/// Map a column proportionally when moving between rows of different widths
-/// (e.g., from the 9-key bottom letter row to the 2-key Space/Done row).
 fn map_col(col: usize, from_len: usize, to_len: usize) -> usize {
     if from_len == to_len || to_len <= 1 {
         return col.min(to_len.saturating_sub(1));
@@ -336,7 +215,6 @@ mod tests {
     fn typing_backspace_space_clear_and_layer_switch_update_query() {
         let mut osk = OskState::default();
         let mut q = String::new();
-        // Starts on 'Q' (row 0, col 0).
         assert_eq!(osk.focused_key(), Some(OskKey::Char("Q")));
         assert_eq!(
             osk.handle_input(GamepadInput::Confirm, &mut q),
@@ -344,7 +222,6 @@ mod tests {
         );
         assert_eq!(q, "q");
 
-        // Move right to 'W' and type.
         assert_eq!(
             osk.handle_input(GamepadInput::Right, &mut q),
             OskOutcome::Moved
@@ -355,7 +232,6 @@ mod tests {
         );
         assert_eq!(q, "qw");
 
-        // Y (Search) inserts space; X (Alt) deletes one char.
         assert_eq!(
             osk.handle_input(GamepadInput::Search, &mut q),
             OskOutcome::QueryChanged
@@ -367,7 +243,6 @@ mod tests {
         );
         assert_eq!(q, "qw");
 
-        // LB/RB toggles to symbols and types '2'.
         assert_eq!(
             osk.handle_input(GamepadInput::NextPage, &mut q),
             OskOutcome::LayerChanged
@@ -380,7 +255,6 @@ mod tests {
         );
         assert_eq!(q, "qw2");
 
-        // Clear removes the entire query.
         assert_eq!(
             osk.activate_key(OskKey::Clear, &mut q),
             OskOutcome::QueryChanged
@@ -404,7 +278,6 @@ mod tests {
             osk.handle_input(GamepadInput::Back, &mut q),
             OskOutcome::CloseToGrid
         );
-        // Query is preserved when closing to results.
         assert_eq!(q, "hades");
     }
 
@@ -413,14 +286,13 @@ mod tests {
         let mut osk = OskState {
             layer: OskLayer::Alpha,
             row: 2,
-            col: 8, // Clear on right side
+            col: 8,
         };
         let mut q = String::new();
         assert_eq!(
             osk.handle_input(GamepadInput::Down, &mut q),
             OskOutcome::Moved
         );
-        // Right side of row 2 lands on Done (col 1 of action row).
         assert_eq!(osk.focused_key(), Some(OskKey::Done));
         assert_eq!(
             osk.handle_input(GamepadInput::Confirm, &mut q),
@@ -443,7 +315,6 @@ mod tests {
         );
         assert_eq!(q, "Q");
 
-        // NextPage goes Symbols, then Accents, then back to Alpha.
         assert_eq!(
             osk.handle_input(GamepadInput::NextPage, &mut q),
             OskOutcome::LayerChanged

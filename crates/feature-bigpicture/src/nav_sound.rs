@@ -102,22 +102,26 @@ pub fn samples(style: NavSounds, cue: Cue, gain: f32) -> Vec<i16> {
     crate::nav_sound_synth::synth_samples(style, cue, gain)
 }
 
-/// `samples` as a WAV file (PCM, mono, 16-bit, [`RATE`]).
-pub fn wav(samples: &[i16]) -> Vec<u8> {
-    let data = (samples.len() * 2) as u32;
-    let mut out = Vec::with_capacity(44 + data as usize);
+fn wav_header(rate: u32, data_len: u32) -> Vec<u8> {
+    let mut out = Vec::with_capacity(44 + data_len as usize);
     out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&(36 + data).to_le_bytes());
+    out.extend_from_slice(&(36 + data_len).to_le_bytes());
     out.extend_from_slice(b"WAVEfmt ");
     out.extend_from_slice(&16u32.to_le_bytes());
     out.extend_from_slice(&1u16.to_le_bytes()); // PCM
     out.extend_from_slice(&1u16.to_le_bytes()); // mono
-    out.extend_from_slice(&RATE.to_le_bytes());
-    out.extend_from_slice(&(RATE * 2).to_le_bytes());
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * 2).to_le_bytes());
     out.extend_from_slice(&2u16.to_le_bytes());
     out.extend_from_slice(&16u16.to_le_bytes());
     out.extend_from_slice(b"data");
-    out.extend_from_slice(&data.to_le_bytes());
+    out.extend_from_slice(&data_len.to_le_bytes());
+    out
+}
+
+/// `samples` as a WAV file (PCM, mono, 16-bit, [`RATE`]).
+pub fn wav(samples: &[i16]) -> Vec<u8> {
+    let mut out = wav_header(RATE, (samples.len() * 2) as u32);
     for s in samples {
         out.extend_from_slice(&s.to_le_bytes());
     }
@@ -354,20 +358,7 @@ pub(crate) fn decode_delta_planes_to_wav(encoded: &[u8], gain: f32) -> anyhow::R
     let hi = &encoded[12..12 + n];
     let lo = &encoded[12 + n..12 + n * 2];
 
-    let data_len = (n * 2) as u32;
-    let mut out = Vec::with_capacity(44 + data_len as usize);
-    out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&(36 + data_len).to_le_bytes());
-    out.extend_from_slice(b"WAVEfmt ");
-    out.extend_from_slice(&16u32.to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes()); // PCM
-    out.extend_from_slice(&1u16.to_le_bytes()); // mono
-    out.extend_from_slice(&rate.to_le_bytes());
-    out.extend_from_slice(&(rate * 2).to_le_bytes());
-    out.extend_from_slice(&2u16.to_le_bytes());
-    out.extend_from_slice(&16u16.to_le_bytes());
-    out.extend_from_slice(b"data");
-    out.extend_from_slice(&data_len.to_le_bytes());
+    let mut out = wav_header(rate, (n * 2) as u32);
 
     let mut prev: i16 = 0;
     for i in 0..n {

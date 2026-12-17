@@ -35,14 +35,47 @@ pub(crate) enum RowControl {
     },
 }
 
+pub(super) fn on_off_label(on: bool) -> SharedString {
+    t(if on {
+        "bigpicture.toggle.on"
+    } else {
+        "bigpicture.toggle.off"
+    })
+}
+
+pub(super) fn opti_reflex_label(val: u8) -> SharedString {
+    t(match val {
+        1 => "bigpicture.toggle.off",
+        2 => "bigpicture.toggle.on",
+        _ => "bigpicture.perf.auto",
+    })
+}
+
+pub(super) fn opti_lflex_label(enabled: bool, mode: u8) -> SharedString {
+    t(if !enabled {
+        "bigpicture.toggle.off"
+    } else if mode == 1 {
+        "bigpicture.perf.aggressive"
+    } else {
+        "bigpicture.perf.conservative"
+    })
+}
+
+pub(super) fn fps_or_uncapped(fps: u32) -> SharedString {
+    if fps == 0 {
+        t("bigpicture.quick.fps_uncapped")
+    } else {
+        format!("{fps} FPS").into()
+    }
+}
+
 pub(crate) fn gamescope_resolution_label(width: &str, height: &str) -> SharedString {
     if let Some(preset) = gamescope_resolution_preset(width, height) {
         return SharedString::new_static(preset);
     }
-    let w = width.trim();
-    let h = height.trim();
+    let (w, h) = (width.trim(), height.trim());
     if !w.is_empty() && !h.is_empty() {
-        SharedString::from(format!("{w}×{h}"))
+        format!("{w}×{h}").into()
     } else {
         t("bigpicture.perf.auto")
     }
@@ -80,27 +113,27 @@ pub(crate) fn mako_scaler_label(raw: &str) -> SharedString {
 }
 
 pub(crate) fn afmf_mode_label(raw: &str) -> SharedString {
-    match raw {
-        "quality" => t("bigpicture.perf.quality"),
-        "performance" => t("bigpicture.perf.performance"),
-        _ => t("bigpicture.perf.auto"),
-    }
+    t(match raw {
+        "quality" => "bigpicture.perf.quality",
+        "performance" => "bigpicture.perf.performance",
+        _ => "bigpicture.perf.auto",
+    })
 }
 
 pub(crate) fn afmf_search_label(raw: &str) -> SharedString {
-    match raw {
-        "standard" => t("bigpicture.perf.standard"),
-        "high" => t("bigpicture.perf.high"),
-        _ => t("bigpicture.perf.auto"),
-    }
+    t(match raw {
+        "standard" => "bigpicture.perf.standard",
+        "high" => "bigpicture.perf.high",
+        _ => "bigpicture.perf.auto",
+    })
 }
 
 pub(crate) fn gamescope_window_label(raw: &str) -> SharedString {
-    match raw {
-        "borderless" => t("bigpicture.perf.borderless"),
-        "windowed" => t("bigpicture.perf.windowed"),
-        _ => t("bigpicture.perf.fullscreen"),
-    }
+    t(match raw {
+        "borderless" => "bigpicture.perf.borderless",
+        "windowed" => "bigpicture.perf.windowed",
+        _ => "bigpicture.perf.fullscreen",
+    })
 }
 
 pub(crate) fn proxy_dll_label(raw: &str) -> SharedString {
@@ -126,6 +159,13 @@ fn stepper(label: SharedString) -> RowControl {
     RowControl::Stepper { label, fill: None }
 }
 
+fn pct_stepper(pct: u32, fill: f32) -> RowControl {
+    RowControl::Stepper {
+        label: format!("{pct}%").into(),
+        fill: Some(fill),
+    }
+}
+
 impl BigPictureView {
     pub(crate) fn perf_row_meta(
         &self,
@@ -144,16 +184,14 @@ impl BigPictureView {
             let span = f32::from(100u8.saturating_sub(spec.min).max(1));
             return (
                 (spec.label)(),
-                RowControl::Stepper {
-                    label: format!("{v}%").into(),
-                    fill: Some(f32::from(v.saturating_sub(spec.min)) / span),
-                },
+                pct_stepper(u32::from(v), f32::from(v.saturating_sub(spec.min)) / span),
             );
         }
         if let Some(spec) = find_str_choice_by_row(row) {
             return ((spec.label)(), stepper((spec.format)((spec.get)(snap))));
         }
 
+        let st = self.perf_studio.as_ref();
         match row {
             PerfRow::SteamApply => (
                 t("bigpicture.perf.steam_apply"),
@@ -200,10 +238,7 @@ impl BigPictureView {
             ),
             PerfRow::FpsLimit => (
                 t("bigpicture.perf.fps_limit"),
-                stepper(match p.fps_limit {
-                    Some(fps) => format!("{fps} FPS").into(),
-                    None => t("bigpicture.quick.fps_uncapped"),
-                }),
+                stepper(fps_or_uncapped(p.fps_limit.unwrap_or(0))),
             ),
             PerfRow::FpsLimitMethod => (
                 t("bigpicture.perf.fps_method"),
@@ -213,26 +248,20 @@ impl BigPictureView {
                 })),
             ),
             PerfRow::Vsync => ("VSync".into(), stepper(vsync_label(p.vsync))),
-            PerfRow::FontScale => {
-                let pct = (p.font_scale * 100.0).round() as u32;
-                (
-                    t("bigpicture.perf.font_size"),
-                    RowControl::Stepper {
-                        label: format!("{pct}%").into(),
-                        fill: Some((p.font_scale - 0.75) / 0.75),
-                    },
-                )
-            }
-            PerfRow::BgAlpha => {
-                let pct = (p.background_alpha * 100.0).round() as u32;
-                (
-                    t("bigpicture.perf.opacity"),
-                    RowControl::Stepper {
-                        label: format!("{pct}%").into(),
-                        fill: Some(p.background_alpha),
-                    },
-                )
-            }
+            PerfRow::FontScale => (
+                t("bigpicture.perf.font_size"),
+                pct_stepper(
+                    (p.font_scale * 100.0).round() as u32,
+                    (p.font_scale - 0.75) / 0.75,
+                ),
+            ),
+            PerfRow::BgAlpha => (
+                t("bigpicture.perf.opacity"),
+                pct_stepper(
+                    (p.background_alpha * 100.0).round() as u32,
+                    p.background_alpha,
+                ),
+            ),
             PerfRow::FgMethod => (
                 t("bigpicture.perf.method"),
                 stepper(frame_gen_method_label(active_frame_gen_method(
@@ -262,25 +291,17 @@ impl BigPictureView {
                     format!("{} FPS", snap.afmf.min_fps).into()
                 }),
             ),
-            PerfRow::VkBasaltEnabled => {
-                let available = self
-                    .perf_studio
-                    .as_ref()
-                    .is_some_and(|s| s.vkbasalt_status.availability.available);
-                (
-                    "vkBasalt".into(),
-                    gated_toggle(
-                        available,
-                        snap.vkbasalt.enabled,
-                        "bigpicture.perf.vkbasalt_missing",
-                    ),
-                )
-            }
+            PerfRow::VkBasaltEnabled => (
+                "vkBasalt".into(),
+                gated_toggle(
+                    st.is_some_and(|s| s.vkbasalt_status.availability.available),
+                    snap.vkbasalt.enabled,
+                    "bigpicture.perf.vkbasalt_missing",
+                ),
+            ),
             PerfRow::ShaderPack(pack) => {
-                let installed = self
-                    .perf_studio
-                    .as_ref()
-                    .is_some_and(|s| s.vkbasalt_status.installed_packs.contains(pack));
+                let installed =
+                    st.is_some_and(|s| s.vkbasalt_status.installed_packs.contains(pack));
                 (
                     pack.spec().name.into(),
                     RowControl::Action {
@@ -293,10 +314,10 @@ impl BigPictureView {
                     },
                 )
             }
-            PerfRow::FxShader(name) => {
-                let active = snap.vkbasalt.effects.iter().any(|e| e == name);
-                (name.clone().into(), RowControl::Toggle(active))
-            }
+            PerfRow::FxShader(name) => (
+                name.clone().into(),
+                RowControl::Toggle(snap.vkbasalt.effects.iter().any(|e| e == name)),
+            ),
             PerfRow::GamescopeEnabled => (
                 "Gamescope".into(),
                 gated_toggle(
@@ -306,7 +327,6 @@ impl BigPictureView {
                 ),
             ),
             PerfRow::OptiInstall => {
-                let st = self.perf_studio.as_ref();
                 let installed = st.is_some_and(|s| s.optiscaler_installed == Some(true));
                 let enabled = st.is_some_and(|s| s.optiscaler_enabled == Some(true));
                 let version = st.and_then(|s| s.optiscaler_version.clone());
@@ -356,10 +376,10 @@ impl BigPictureView {
                     snap.optiscaler.force_fsr4_i8,
                     snap.optiscaler.fsr4_gpu_mode,
                 );
-                let label = match mode.brand_name() {
-                    Some(brand) => SharedString::new_static(brand),
-                    None => t("bigpicture.toggle.off"),
-                };
+                let label = mode
+                    .brand_name()
+                    .map(SharedString::new_static)
+                    .unwrap_or_else(|| t("bigpicture.toggle.off"));
                 ("FSR 4".into(), stepper(label))
             }
             PerfRow::OptiChannel => (
@@ -372,21 +392,14 @@ impl BigPictureView {
             ),
             PerfRow::OptiReflex => (
                 "NVIDIA Reflex".into(),
-                stepper(match snap.optiscaler.force_reflex {
-                    1 => t("bigpicture.toggle.off"),
-                    2 => t("bigpicture.toggle.on"),
-                    _ => t("bigpicture.perf.auto"),
-                }),
+                stepper(opti_reflex_label(snap.optiscaler.force_reflex)),
             ),
             PerfRow::OptiLatencyFlex => (
                 "LatencyFlex".into(),
-                stepper(if !snap.optiscaler.force_latency_flex {
-                    t("bigpicture.toggle.off")
-                } else if snap.optiscaler.latency_flex_mode == 1 {
-                    t("bigpicture.perf.aggressive")
-                } else {
-                    t("bigpicture.perf.conservative")
-                }),
+                stepper(opti_lflex_label(
+                    snap.optiscaler.force_latency_flex,
+                    snap.optiscaler.latency_flex_mode,
+                )),
             ),
             PerfRow::OptiSpoofDxgi => (
                 t("bigpicture.perf.opti_spoof_dxgi"),
@@ -396,84 +409,36 @@ impl BigPictureView {
                 t("bigpicture.perf.opti_spoof_streamline"),
                 stepper(spoof_label(snap.optiscaler.streamline_spoofing)),
             ),
-            PerfRow::GameMode => {
-                let available = self
-                    .perf_studio
-                    .as_ref()
-                    .is_some_and(|s| s.gamemode_available);
-                (
-                    "GameMode".into(),
-                    gated_toggle(
-                        !cfg!(target_os = "linux") || available,
-                        snap.game_mode,
-                        "bigpicture.perf.gamemode_missing",
-                    ),
-                )
-            }
-            PerfRow::AmdAntiLag => {
-                let available = self
-                    .perf_studio
-                    .as_ref()
-                    .is_some_and(|s| s.mesa_anti_lag_available);
-                (
-                    t("bigpicture.perf.amd_anti_lag"),
-                    gated_toggle(
-                        available,
-                        snap.amd_anti_lag,
-                        "bigpicture.perf.amd_anti_lag_missing",
-                    ),
-                )
-            }
+            PerfRow::GameMode => (
+                "GameMode".into(),
+                gated_toggle(
+                    !cfg!(target_os = "linux") || st.is_some_and(|s| s.gamemode_available),
+                    snap.game_mode,
+                    "bigpicture.perf.gamemode_missing",
+                ),
+            ),
+            PerfRow::AmdAntiLag => (
+                t("bigpicture.perf.amd_anti_lag"),
+                gated_toggle(
+                    st.is_some_and(|s| s.mesa_anti_lag_available),
+                    snap.amd_anti_lag,
+                    "bigpicture.perf.amd_anti_lag_missing",
+                ),
+            ),
             PerfRow::BgMute => (
                 t("bigpicture.perf.bg_mute"),
                 RowControl::Toggle(snap.bg_mute),
             ),
             PerfRow::BgFpsCap => (
                 t("bigpicture.perf.bg_fps"),
-                stepper(if snap.bg_fps_cap == 0 {
-                    t("bigpicture.quick.fps_uncapped")
-                } else {
-                    format!("{} FPS", snap.bg_fps_cap).into()
-                }),
+                stepper(fps_or_uncapped(snap.bg_fps_cap)),
             ),
             PerfRow::BgPausePlaytime => (
                 t("bigpicture.perf.bg_pause"),
                 RowControl::Toggle(snap.bg_pause_playtime),
             ),
-            // Covered by descriptor tables above.
-            PerfRow::MetricFps
-            | PerfRow::MetricFrametimeGraph
-            | PerfRow::MetricFps1Low
-            | PerfRow::MetricGpu
-            | PerfRow::MetricCpu
-            | PerfRow::MetricRam
-            | PerfRow::MetricBattery
-            | PerfRow::LsfgFlowScale
-            | PerfRow::LsfgPerfMode
-            | PerfRow::MakoAdaptive
-            | PerfRow::MakoScalingMethod
-            | PerfRow::MakoScalingSharpness
-            | PerfRow::MakoUltraPerf
-            | PerfRow::AfmfMode
-            | PerfRow::AfmfSearch
-            | PerfRow::AfmfPacing
-            | PerfRow::AfmfHudDetect
-            | PerfRow::VkCas
-            | PerfRow::VkFxaa
-            | PerfRow::VkSmaa
-            | PerfRow::VkDls
-            | PerfRow::GamescopeHdr
-            | PerfRow::GamescopeWindow
-            | PerfRow::OptiProxyDll
-            | PerfRow::OptiPatcher
-            | PerfRow::OptiDx12Upscaler
-            | PerfRow::OptiDx11Upscaler
-            | PerfRow::OptiLowLatency
-            | PerfRow::OptiFgInput
-            | PerfRow::OptiFgOutput
-            | PerfRow::OptiMlfgRdna3
-            | PerfRow::XessUpgrade
-            | PerfRow::MesaGlthread => (SharedString::default(), RowControl::Toggle(false)),
+            // Handled via descriptor tables above.
+            _ => (SharedString::default(), RowControl::Toggle(false)),
         }
     }
 }
@@ -502,44 +467,39 @@ pub(crate) fn section_heading_before(
     }
 }
 
-pub(crate) fn upscaler_label(raw: &str) -> SharedString {
-    match upscaler_brand(raw) {
-        Some(brand) => SharedString::new_static(brand),
-        None => t("bigpicture.perf.auto"),
+fn brand_or_auto(raw: &str, lookup: fn(&str) -> Option<&'static str>) -> SharedString {
+    lookup(raw)
+        .map(SharedString::new_static)
+        .unwrap_or_else(|| t("bigpicture.perf.auto"))
+}
+
+fn fg_brand_or_auto(raw: &str, lookup: fn(&str) -> Option<&'static str>) -> SharedString {
+    if raw.trim().eq_ignore_ascii_case("nofg") {
+        t("bigpicture.perf.opti_no_fg")
+    } else {
+        brand_or_auto(raw, lookup)
     }
 }
 
+pub(crate) fn upscaler_label(raw: &str) -> SharedString {
+    brand_or_auto(raw, upscaler_brand)
+}
+
 pub(crate) fn low_latency_label(raw: &str) -> SharedString {
-    match low_latency_brand(raw) {
-        Some(brand) => SharedString::new_static(brand),
-        None => t("bigpicture.perf.auto"),
-    }
+    brand_or_auto(raw, low_latency_brand)
 }
 
 pub(crate) fn spoof_label(val: Option<bool>) -> SharedString {
     match val {
         None => t("bigpicture.perf.auto"),
-        Some(true) => t("bigpicture.toggle.on"),
-        Some(false) => t("bigpicture.toggle.off"),
+        Some(on) => on_off_label(on),
     }
 }
 
 pub(crate) fn fg_input_label(raw: &str) -> SharedString {
-    if raw.trim().eq_ignore_ascii_case("nofg") {
-        t("bigpicture.perf.opti_no_fg")
-    } else if let Some(brand) = fg_input_brand(raw) {
-        SharedString::new_static(brand)
-    } else {
-        t("bigpicture.perf.auto")
-    }
+    fg_brand_or_auto(raw, fg_input_brand)
 }
 
 pub(crate) fn fg_output_label(raw: &str) -> SharedString {
-    if raw.trim().eq_ignore_ascii_case("nofg") {
-        t("bigpicture.perf.opti_no_fg")
-    } else if let Some(brand) = fg_output_brand(raw) {
-        SharedString::new_static(brand)
-    } else {
-        t("bigpicture.perf.auto")
-    }
+    fg_brand_or_auto(raw, fg_output_brand)
 }

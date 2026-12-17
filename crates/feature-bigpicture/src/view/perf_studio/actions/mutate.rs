@@ -7,15 +7,35 @@ use irori_ui::perf::PerfScope;
 use crate::view::BigPictureView;
 
 impl BigPictureView {
-    pub(crate) fn set_unified_fps_limit(&mut self, cap: Option<u32>, cx: &mut Context<Self>) {
+    fn with_perf_scope<R>(
+        &mut self,
+        clear_status: bool,
+        f: impl FnOnce(&PerfScope, &mut Option<GameSettings>) -> R,
+    ) -> R {
         if let Some(st) = self.perf_studio.as_mut() {
-            irori_ui::perf::set_unified_fps_limit(&st.scope, &mut st.game_settings, cap, cx);
+            if clear_status {
+                st.status_msg = None;
+            }
+            f(&st.scope, &mut st.game_settings)
         } else {
             let mut none = None;
-            irori_ui::perf::set_unified_fps_limit(&PerfScope::Global, &mut none, cap, cx);
+            f(&PerfScope::Global, &mut none)
+        }
+    }
+
+    fn finish_perf_mutation(&mut self, restart_needed: bool, cx: &mut Context<Self>) {
+        if restart_needed {
+            self.enhancer_restart_needed = true;
         }
         self.recompute_steam_sync_status(cx);
         cx.notify();
+    }
+
+    pub(crate) fn set_unified_fps_limit(&mut self, cap: Option<u32>, cx: &mut Context<Self>) {
+        self.with_perf_scope(false, |scope, gs| {
+            irori_ui::perf::set_unified_fps_limit(scope, gs, cap, cx);
+        });
+        self.finish_perf_mutation(false, cx);
     }
 
     pub(crate) fn set_unified_fps_limit_method(
@@ -23,31 +43,17 @@ impl BigPictureView {
         method: FpsLimitMethod,
         cx: &mut Context<Self>,
     ) {
-        if let Some(st) = self.perf_studio.as_mut() {
-            irori_ui::perf::set_unified_fps_limit_method(
-                &st.scope,
-                &mut st.game_settings,
-                method,
-                cx,
-            );
-        } else {
-            let mut none = None;
-            irori_ui::perf::set_unified_fps_limit_method(&PerfScope::Global, &mut none, method, cx);
-        }
-        self.recompute_steam_sync_status(cx);
-        cx.notify();
+        self.with_perf_scope(false, |scope, gs| {
+            irori_ui::perf::set_unified_fps_limit_method(scope, gs, method, cx);
+        });
+        self.finish_perf_mutation(false, cx);
     }
 
     pub(crate) fn mutate_hud_enabled(&mut self, enable: bool, cx: &mut Context<Self>) {
-        if let Some(st) = self.perf_studio.as_mut() {
-            st.status_msg = None;
-            irori_ui::perf::mutate_hud_enabled(&st.scope, &mut st.game_settings, enable, cx);
-        } else {
-            let mut none = None;
-            irori_ui::perf::mutate_hud_enabled(&PerfScope::Global, &mut none, enable, cx);
-        }
-        self.recompute_steam_sync_status(cx);
-        cx.notify();
+        self.with_perf_scope(true, |scope, gs| {
+            irori_ui::perf::mutate_hud_enabled(scope, gs, enable, cx);
+        });
+        self.finish_perf_mutation(false, cx);
     }
 
     pub(crate) fn mutate_hud_profile(
@@ -58,48 +64,18 @@ impl BigPictureView {
         enable_hud: bool,
         cx: &mut Context<Self>,
     ) {
-        self.mutate_hud_profile_boxed(
-            sync_fps_limit,
-            no_display_update,
-            enable_hud,
-            Box::new(f),
-            cx,
-        );
-    }
-
-    pub(crate) fn mutate_hud_profile_boxed(
-        &mut self,
-        sync_fps_limit: bool,
-        no_display_update: Option<bool>,
-        enable_hud: bool,
-        f: Box<dyn FnOnce(&mut MangoHudProfile) + Send>,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(st) = self.perf_studio.as_mut() {
-            st.status_msg = None;
+        self.with_perf_scope(true, |scope, gs| {
             irori_ui::perf::mutate_hud_profile(
-                &st.scope,
-                &mut st.game_settings,
+                scope,
+                gs,
                 sync_fps_limit,
                 no_display_update,
                 enable_hud,
-                f,
+                Box::new(f),
                 cx,
             );
-        } else {
-            let mut none = None;
-            irori_ui::perf::mutate_hud_profile(
-                &PerfScope::Global,
-                &mut none,
-                sync_fps_limit,
-                no_display_update,
-                enable_hud,
-                f,
-                cx,
-            );
-        }
-        self.recompute_steam_sync_status(cx);
-        cx.notify();
+        });
+        self.finish_perf_mutation(false, cx);
     }
 
     pub(crate) fn mutate_optiscaler_game(
@@ -107,24 +83,9 @@ impl BigPictureView {
         f: impl FnOnce(&mut GameSettings) + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        self.mutate_optiscaler_game_boxed(Box::new(f), cx);
-    }
-
-    pub(crate) fn mutate_optiscaler_game_boxed(
-        &mut self,
-        f: Box<dyn FnOnce(&mut GameSettings) + Send>,
-        cx: &mut Context<Self>,
-    ) {
-        let effects = if let Some(st) = self.perf_studio.as_mut() {
-            st.status_msg = None;
-            irori_ui::perf::mutate_optiscaler_game(&st.scope, &mut st.game_settings, f, cx)
-        } else {
-            let mut none = None;
-            irori_ui::perf::mutate_optiscaler_game(&PerfScope::Global, &mut none, f, cx)
-        };
-        if effects.restart_needed {
-            self.enhancer_restart_needed = true;
-        }
+        let effects = self.with_perf_scope(true, |scope, gs| {
+            irori_ui::perf::mutate_optiscaler_game(scope, gs, Box::new(f), cx)
+        });
         if let Some(task) = effects.optiscaler_sync_task {
             cx.spawn(async move |this, cx| {
                 if let Ok(true) = task.await {
@@ -136,8 +97,7 @@ impl BigPictureView {
             })
             .detach();
         }
-        self.recompute_steam_sync_status(cx);
-        cx.notify();
+        self.finish_perf_mutation(effects.restart_needed, cx);
     }
 
     pub(crate) fn mutate_game_perf(
@@ -147,41 +107,16 @@ impl BigPictureView {
         f: impl FnOnce(&mut GameSettings) + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        self.mutate_game_perf_boxed(is_vulkan_layer, sync_vkbasalt, Box::new(f), cx);
-    }
-
-    pub(crate) fn mutate_game_perf_boxed(
-        &mut self,
-        is_vulkan_layer: bool,
-        sync_vkbasalt: bool,
-        f: Box<dyn FnOnce(&mut GameSettings) + Send>,
-        cx: &mut Context<Self>,
-    ) {
-        let effects = if let Some(st) = self.perf_studio.as_mut() {
-            st.status_msg = None;
+        let effects = self.with_perf_scope(true, |scope, gs| {
             irori_ui::perf::mutate_game_perf(
-                &st.scope,
-                &mut st.game_settings,
+                scope,
+                gs,
                 is_vulkan_layer,
                 sync_vkbasalt,
-                f,
+                Box::new(f),
                 cx,
             )
-        } else {
-            let mut none = None;
-            irori_ui::perf::mutate_game_perf(
-                &PerfScope::Global,
-                &mut none,
-                is_vulkan_layer,
-                sync_vkbasalt,
-                f,
-                cx,
-            )
-        };
-        if effects.restart_needed {
-            self.enhancer_restart_needed = true;
-        }
-        self.recompute_steam_sync_status(cx);
-        cx.notify();
+        });
+        self.finish_perf_mutation(effects.restart_needed, cx);
     }
 }

@@ -18,12 +18,9 @@ pub(in crate::view) const BACKDROP_KINDS: [&str; 3] = ["art", "gradient", "solid
 /// default (`None`) followed by twelve evenly spaced hues around the colour
 /// wheel.
 pub(in crate::view) fn accent_options() -> Vec<Option<Rgb>> {
-    let mut out = Vec::with_capacity(13);
-    out.push(None);
-    for i in 0..12 {
-        out.push(Some(Rgb::from_hsl(i as f32 * 30.0 + 10.0, 0.85, 0.6)));
-    }
-    out
+    std::iter::once(None)
+        .chain((0..12).map(|i| Some(Rgb::from_hsl(i as f32 * 30.0 + 10.0, 0.85, 0.6))))
+        .collect()
 }
 
 /// A gradient derived from the theme's background and accent colours.
@@ -86,27 +83,20 @@ impl EditorRow {
     }
 
     pub(in crate::view) fn label(self) -> SharedString {
-        match self {
-            EditorRow::Layout => t("bigpicture.editor.layout"),
-            EditorRow::Theme => t("bigpicture.editor.colour_scheme"),
-            EditorRow::Accent => t("bigpicture.editor.accent"),
-            EditorRow::Backdrop => t("bigpicture.editor.backdrop"),
-            EditorRow::HomeShelves => t("bigpicture.editor.home_shelves"),
-            EditorRow::Reset => t("bigpicture.editor.reset_defaults"),
-            EditorRow::Delete => t("bigpicture.editor.delete"),
-        }
+        t(match self {
+            EditorRow::Layout => "bigpicture.editor.layout",
+            EditorRow::Theme => "bigpicture.editor.colour_scheme",
+            EditorRow::Accent => "bigpicture.editor.accent",
+            EditorRow::Backdrop => "bigpicture.editor.backdrop",
+            EditorRow::HomeShelves => "bigpicture.editor.home_shelves",
+            EditorRow::Reset => "bigpicture.editor.reset_defaults",
+            EditorRow::Delete => "bigpicture.editor.delete",
+        })
     }
 
     /// Whether activating this row opens the centered selector picker modal.
     pub(super) fn is_picker(self) -> bool {
-        matches!(
-            self,
-            EditorRow::Layout
-                | EditorRow::Theme
-                | EditorRow::Accent
-                | EditorRow::Backdrop
-                | EditorRow::HomeShelves
-        )
+        !matches!(self, EditorRow::Reset | EditorRow::Delete)
     }
 
     pub(super) fn icon(self) -> Option<IconName> {

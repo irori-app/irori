@@ -334,6 +334,12 @@ impl PerfStudioState {
             _install_task: None,
         }
     }
+
+    pub(super) fn set_toast(&mut self, msg: SharedString, is_err: bool) {
+        let pair = (msg, is_err);
+        self.status_msg = Some(pair.clone());
+        self.pending_toast = Some(pair);
+    }
 }
 
 pub(crate) fn hud_preset_label(preset: HudPreset) -> SharedString {

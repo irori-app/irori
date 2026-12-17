@@ -17,7 +17,6 @@ use gpui_kit::{
     rems,
 };
 use irori_core::{ExtraInfo, GameInfo};
-use irori_services::NewsKind;
 use irori_services::related::RelatedReason;
 use irori_ui::components::{ArtImage, GameCover, art_image, art_loading, physical_width};
 use irori_ui::i18n::{t, t_args};
@@ -26,12 +25,14 @@ use irori_ui::rich_text::prepare_steam_news_cached;
 
 use super::PageLayout;
 use super::header::genres;
+use super::news::kind_badge as news_kind_badge;
 use super::preview::{card_box, col, trunc};
 use crate::layout::Metrics;
 use crate::model::GameState;
 use crate::text;
-use crate::view::tab_rail::{bp_neutral_pill, bp_pill};
-use crate::view::{BigPictureView, Colors, HeroZone, NewsFilter, NewsFocus, PageView};
+use crate::view::row_helpers::{bp_muted, bp_muted_xs, bp_subtext};
+use crate::view::tab_rail::{bp_icon_cap, bp_neutral_pill, bp_pill, bp_section_cap};
+use crate::view::{BigPictureView, Colors, HeroZone, PageView};
 
 /// Maximum screenshots shown inline in the Hero strip (lightbox browses up to 8).
 const STRIP_SHOTS: usize = 4;
@@ -104,7 +105,7 @@ pub(crate) fn format_news_timestamp(ts: u64) -> SharedString {
 
 use cards::hltb_card;
 
-fn focusable_hero_card(
+pub(super) fn focusable_hero_card(
     id: &'static str,
     focused: bool,
     c: Colors,
@@ -244,15 +245,10 @@ impl BigPictureView {
                         .items_center()
                         .justify_between()
                         .gap_2()
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_bold()
-                                .text_color(c.muted_foreground)
-                                .child(SharedString::from(
-                                    t("bigpicture.page.about").to_uppercase(),
-                                )),
-                        )
+                        .child(bp_section_cap(
+                            t("bigpicture.page.about"),
+                            c.muted_foreground,
+                        ))
                         .when(has_long_desc, |d| {
                             d.child(
                                 h_flex()
@@ -317,11 +313,7 @@ impl BigPictureView {
                 let first = res.items.first()?;
                 let older = res.items.len().saturating_sub(1);
                 let focused = active_hero && zone == HeroZone::NewsCard;
-                let (kind_label, kind_color) = match first.kind {
-                    NewsKind::PatchNotes => (t("bigpicture.news.patch_notes"), c.green),
-                    NewsKind::News => (t("bigpicture.news.announcement"), c.blue),
-                    NewsKind::Promo => (t("bigpicture.news.promo"), c.muted_foreground),
-                };
+                let (kind_label, kind_color) = news_kind_badge(first.kind, c);
                 let date = format_news_timestamp(first.date);
                 let excerpt = prepare_steam_news_cached(&first.contents).excerpt.clone();
                 let more_label = if older > 0 {
@@ -342,35 +334,17 @@ impl BigPictureView {
                                 .items_center()
                                 .justify_between()
                                 .gap_2()
-                                .child(
-                                    h_flex()
-                                        .items_center()
-                                        .gap_1p5()
-                                        .text_xs()
-                                        .font_bold()
-                                        .text_color(c.muted_foreground)
-                                        .child(
-                                            Icon::new(IconName::Megaphone)
-                                                .xsmall()
-                                                .text_color(c.primary),
-                                        )
-                                        .child(SharedString::from(
-                                            t("bigpicture.news.latest_heading").to_uppercase(),
-                                        )),
-                                )
+                                .child(bp_icon_cap(
+                                    IconName::Megaphone,
+                                    t("bigpicture.news.latest_heading"),
+                                    c,
+                                ))
                                 .child(
                                     h_flex()
                                         .items_center()
                                         .gap_1p5()
                                         .child(bp_pill(kind_label, kind_color))
-                                        .when(!date.is_empty(), |d| {
-                                            d.child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(c.muted_foreground)
-                                                    .child(date),
-                                            )
-                                        }),
+                                        .when(!date.is_empty(), |d| d.child(bp_muted_xs(date, c))),
                                 ),
                         )
                         .child(
@@ -383,12 +357,9 @@ impl BigPictureView {
                         )
                         .when(!excerpt.trim().is_empty(), |d| {
                             d.child(
-                                div()
-                                    .text_sm()
+                                bp_muted(excerpt.into(), c)
                                     .line_height(rems(1.4))
-                                    .line_clamp(2)
-                                    .text_color(c.muted_foreground)
-                                    .child(excerpt),
+                                    .line_clamp(2),
                             )
                         })
                         .child(
@@ -409,12 +380,7 @@ impl BigPictureView {
                         )
                         .on_click(cx.listener(|this, _, window, cx| {
                             if let Some(page) = &mut this.page {
-                                page.view = PageView::News;
-                                page.news_filter = NewsFilter::All;
-                                page.news_focus = NewsFocus::Reader;
-                                page.news_ix = 0;
-                                page.news_list_scroll.scroll_to_item(0);
-                                page.news_reader_scroll.scroll_to_item(0);
+                                page.enter_news();
                             }
                             this.focus.focus(window, cx);
                             cx.notify();
@@ -439,11 +405,8 @@ impl BigPictureView {
                         RelatedReason::Developer(name) | RelatedReason::Publisher(name) => {
                             SharedString::from(name.clone())
                         }
-                        RelatedReason::Tags(ts) => SharedString::from(
-                            ts.iter().take(2).cloned().collect::<Vec<_>>().join(" · "),
-                        ),
-                        RelatedReason::Genres(gs) => SharedString::from(
-                            gs.iter().take(2).cloned().collect::<Vec<_>>().join(" · "),
+                        RelatedReason::Tags(xs) | RelatedReason::Genres(xs) => SharedString::from(
+                            xs.iter().take(2).cloned().collect::<Vec<_>>().join(" · "),
                         ),
                     };
                     v_flex()
@@ -478,7 +441,7 @@ impl BigPictureView {
                                 .font_semibold()
                                 .text_color(c.foreground),
                         )
-                        .child(trunc(reason).text_xs().text_color(c.muted_foreground))
+                        .child(bp_subtext(reason, c.muted_foreground))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.open_page(target_id.clone(), cx);
                             this.focus.focus(window, cx);
@@ -490,14 +453,7 @@ impl BigPictureView {
             col()
                 .gap_2()
                 .child(
-                    div()
-                        .px_1()
-                        .text_xs()
-                        .font_bold()
-                        .text_color(c.muted_foreground)
-                        .child(SharedString::from(
-                            t("bigpicture.page.more_like_this").to_uppercase(),
-                        )),
+                    bp_section_cap(t("bigpicture.page.more_like_this"), c.muted_foreground).px_1(),
                 )
                 .child(
                     h_flex()

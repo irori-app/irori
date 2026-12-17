@@ -50,25 +50,23 @@ fn build_radial_bgra(size: u32, stops: &[(f32, [f32; 4])]) -> Arc<RenderImage> {
             let r = ((dx * dx + dy * dy).sqrt() / 0.88).clamp(0.0, 1.0);
             let mut color = stops[stops.len() - 1].1;
             for win in stops.windows(2) {
-                let (r0, c0) = win[0];
-                let (r1, c1) = win[1];
+                let ((r0, c0), (r1, c1)) = (win[0], win[1]);
                 if r >= r0 && r <= r1 {
                     let u = if r1 > r0 { (r - r0) / (r1 - r0) } else { 0.0 };
-                    color = [
-                        c0[0] + (c1[0] - c0[0]) * u,
-                        c0[1] + (c1[1] - c0[1]) * u,
-                        c0[2] + (c1[2] - c0[2]) * u,
-                        c0[3] + (c1[3] - c0[3]) * u,
-                    ];
+                    color = std::array::from_fn(|i| c0[i] + (c1[i] - c0[i]) * u);
                     break;
                 }
             }
-            let a = color[3].clamp(0.0, 1.0);
             let to_u8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
             buf.put_pixel(
                 x,
                 y,
-                image::Rgba([to_u8(color[2]), to_u8(color[1]), to_u8(color[0]), to_u8(a)]),
+                image::Rgba([
+                    to_u8(color[2]),
+                    to_u8(color[1]),
+                    to_u8(color[0]),
+                    to_u8(color[3]),
+                ]),
             );
         }
     }

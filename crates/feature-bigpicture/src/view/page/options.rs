@@ -12,7 +12,7 @@ use irori_ui::i18n::t;
 use crate::gamepad::GamepadInput;
 use crate::model::GameState;
 use crate::view::perf_studio::steam_sync::SteamSyncStatus;
-use crate::view::perf_studio::{PerfConflict, PerfRow, PerfScope, PerfStudioState, PerfTab};
+use crate::view::perf_studio::{PerfConflict, PerfRow, PerfScope, PerfTab};
 use crate::view::picker::PickerKind;
 use crate::view::{BigPictureView, OptionsFocus, OptionsTab, PageView};
 
@@ -300,51 +300,8 @@ impl BigPictureView {
             st.status_msg = None;
             return;
         }
-        let backend = irori_ui::backend(cx);
-        let app = irori_ui::models(cx).settings.read(cx).app.clone();
-        let initial_gs = backend
-            .settings
-            .cached_overrides(&id)
-            .map(|o| o.apply(&app.game));
-        let mut state = PerfStudioState::new(
-            tab,
-            PerfScope::Game(id.clone(), title.clone()),
-            Some((id.clone(), title)),
-            initial_gs,
-        );
-        let b = backend.clone();
-        let load_id = id.clone();
-        let task = backend.spawn(async move {
-            let vk_status = b.vkbasalt_status().await;
-            let fg_status = b.frame_gen_status().await;
-            let b2 = b.clone();
-            let gs = irori_core::task::spawn_blocking(move || b2.settings.game(&load_id))
-                .await
-                .ok();
-            (vk_status, fg_status, gs)
-        });
-        state._load_task = Some(cx.spawn(async move |this, cx| {
-            let Ok((vk_status, fg_status, gs)) = task.await else {
-                return;
-            };
-            let _ = this.update(cx, |this, cx| {
-                if let Some(st) = this.perf_studio.as_mut()
-                    && st.scope.game_id() == Some(&id)
-                {
-                    st.vkbasalt_status = vk_status;
-                    st.frame_gen_status = fg_status;
-                    if let Some(loaded) = gs
-                        && st.game_settings.is_none()
-                    {
-                        st.game_settings = Some(loaded);
-                    }
-                    this.recompute_steam_sync_status(cx);
-                    cx.notify();
-                }
-            });
-        }));
-        self.perf_studio = Some(state);
-        self.refresh_perf_game_probes(cx);
+        let scope = PerfScope::Game(id.clone(), title.clone());
+        self.spawn_perf_studio_state(tab, scope, Some((id.clone(), title)), Some(id), cx);
     }
 
     pub(crate) fn set_options_tab(&mut self, tab: OptionsTab, cx: &mut Context<Self>) {
@@ -377,23 +334,24 @@ impl BigPictureView {
         let managed = irori_ui::backend(cx).store_manages_installs(id.runner);
         let ludusavi_missing =
             self.page.as_ref().and_then(|p| p.extras.ludusavi_installed) == Some(false);
+        let can_manage_dir = managed && !matches!(id.runner, Runner::Sideload | Runner::Emulation);
+        let store_runner = matches!(id.runner, Runner::Steam | Runner::Launchers);
         match tab {
             OptionsTab::Manage => {
                 let mut out = Vec::new();
                 if state.installed && !state.playing {
                     out.push(OptionItem::PlayWithLogs);
-                }
-                if state.installed && !state.playing && state.needs_prepare {
-                    out.push(OptionItem::PrepareGame);
-                }
-                if state.installed && !state.playing && state.has_update {
-                    out.push(OptionItem::UpdateGame);
+                    if state.needs_prepare {
+                        out.push(OptionItem::PrepareGame);
+                    }
+                    if state.has_update {
+                        out.push(OptionItem::UpdateGame);
+                    }
                 }
                 if state.installed || state.playing {
                     out.push(OptionItem::ShowLiveLog);
                     if self.show_log {
-                        out.push(OptionItem::LogErrorsOnly);
-                        out.push(OptionItem::LogFilter);
+                        out.extend([OptionItem::LogErrorsOnly, OptionItem::LogFilter]);
                     }
                 }
                 if state.sync_romm {
@@ -403,26 +361,19 @@ impl BigPictureView {
                     out.push(OptionItem::Mods);
                 }
                 if state.installed && !state.playing {
-                    if managed && !matches!(id.runner, Runner::Sideload | Runner::Emulation) {
-                        out.push(OptionItem::VerifyRepair);
-                        out.push(OptionItem::MoveInstall);
-                    } else if !managed && matches!(id.runner, Runner::Steam | Runner::Launchers) {
+                    if can_manage_dir {
+                        out.extend([OptionItem::VerifyRepair, OptionItem::MoveInstall]);
+                    } else if !managed && store_runner {
                         out.push(OptionItem::VerifyRepair);
                     }
-                } else if !state.installed
-                    && managed
-                    && !matches!(id.runner, Runner::Sideload | Runner::Emulation)
-                {
+                } else if !state.installed && can_manage_dir {
                     out.push(OptionItem::ImportExisting);
                 }
                 if state.installed {
                     out.push(OptionItem::Diagnostics);
                 }
                 out.push(OptionItem::HideFromLibrary);
-                if state.installed
-                    && !state.playing
-                    && (managed || matches!(id.runner, Runner::Steam | Runner::Launchers))
-                {
+                if state.installed && !state.playing && (managed || store_runner) {
                     out.push(OptionItem::Uninstall);
                 }
                 out
@@ -438,13 +389,14 @@ impl BigPictureView {
             OptionsTab::Saves => {
                 let mut out = vec![OptionItem::AutoSyncCloud];
                 if ludusavi_missing {
-                    out.push(OptionItem::InstallLudusavi);
-                    out.push(OptionItem::CheckLudusaviAgain);
+                    out.extend([OptionItem::InstallLudusavi, OptionItem::CheckLudusaviAgain]);
                 } else {
-                    out.push(OptionItem::BackupNow);
-                    out.push(OptionItem::RestoreBackup);
-                    out.push(OptionItem::AutoBackupAfterSession);
-                    out.push(OptionItem::BackupWhilePlaying);
+                    out.extend([
+                        OptionItem::BackupNow,
+                        OptionItem::RestoreBackup,
+                        OptionItem::AutoBackupAfterSession,
+                        OptionItem::BackupWhilePlaying,
+                    ]);
                 }
                 out
             }
@@ -555,48 +507,41 @@ impl BigPictureView {
         let items = self.options_items(game, state, tab, cx);
         let last = items.len().saturating_sub(1);
 
-        match focus {
-            OptionsFocus::Rail => match input {
-                GamepadInput::Up => self.set_options_tab(tab.step(-1), cx),
-                GamepadInput::Down => self.set_options_tab(tab.step(1), cx),
-                GamepadInput::Right | GamepadInput::Confirm => {
-                    if let Some(page) = self.page.as_mut() {
-                        page.opt_focus = OptionsFocus::Content;
-                        page.opt_ix = page.opt_ix.min(last);
-                    }
-                    cx.notify();
+        match (focus, input) {
+            (OptionsFocus::Rail, GamepadInput::Up | GamepadInput::Down) => {
+                let delta = if input == GamepadInput::Down { 1 } else { -1 };
+                self.set_options_tab(tab.step(delta), cx);
+            }
+            (OptionsFocus::Rail, GamepadInput::Right | GamepadInput::Confirm) => {
+                if let Some(page) = self.page.as_mut() {
+                    page.opt_focus = OptionsFocus::Content;
+                    page.opt_ix = page.opt_ix.min(last);
                 }
-                _ => {}
-            },
-            OptionsFocus::Content => match input {
-                GamepadInput::Up => {
-                    if let Some(page) = self.page.as_mut() {
-                        page.opt_ix = page.opt_ix.saturating_sub(1);
-                        page.opt_scroll.scroll_to_item(page.opt_ix);
-                    }
-                    cx.notify();
+                cx.notify();
+            }
+            (OptionsFocus::Content, GamepadInput::Up | GamepadInput::Down) => {
+                if let Some(page) = self.page.as_mut() {
+                    page.opt_ix = if input == GamepadInput::Up {
+                        page.opt_ix.saturating_sub(1)
+                    } else {
+                        (page.opt_ix + 1).min(last)
+                    };
+                    page.opt_scroll.scroll_to_item(page.opt_ix);
                 }
-                GamepadInput::Down => {
-                    if let Some(page) = self.page.as_mut() {
-                        page.opt_ix = (page.opt_ix + 1).min(last);
-                        page.opt_scroll.scroll_to_item(page.opt_ix);
-                    }
-                    cx.notify();
+                cx.notify();
+            }
+            (OptionsFocus::Content, GamepadInput::Left) => {
+                if let Some(page) = self.page.as_mut() {
+                    page.opt_focus = OptionsFocus::Rail;
                 }
-                GamepadInput::Left => {
-                    if let Some(page) = self.page.as_mut() {
-                        page.opt_focus = OptionsFocus::Rail;
-                    }
-                    cx.notify();
+                cx.notify();
+            }
+            (OptionsFocus::Content, GamepadInput::Confirm | GamepadInput::Alt) => {
+                if let Some(item) = items.get(ix.min(last)).cloned() {
+                    self.activate_option_item(item, game, window, cx);
                 }
-                GamepadInput::Right => {}
-                GamepadInput::Confirm | GamepadInput::Alt => {
-                    if let Some(item) = items.get(ix.min(last)).cloned() {
-                        self.activate_option_item(item, game, window, cx);
-                    }
-                }
-                _ => {}
-            },
+            }
+            _ => {}
         }
     }
 }

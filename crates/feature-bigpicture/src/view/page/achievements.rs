@@ -17,17 +17,20 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex, v_virtual_list};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Hsla, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
-    Role, SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window,
-    div, relative, rems,
+    AnyElement, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_core::achievement_sets::SetProgress;
 use irori_core::{Achievement, AchievementKind};
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 
-use super::preview::{card_box, trunc};
+use super::preview::{AchIconStyle, ach_icon_box, card_box, trunc};
 use crate::text;
+use crate::view::row_helpers::{bp_h_box, bp_muted, bp_muted_xs, bp_subtext, bp_trunc};
+use crate::view::tab_rail::{
+    bp_bordered_pill, bp_filter_pill, bp_header_pill_btn, bp_progress_bar,
+};
 use crate::view::{AchFocus, AchievementFilter, BigPictureView, Colors};
 use cache::{ACH_ROW_REMS, ACH_SET_REMS, AchRow};
 
@@ -43,19 +46,23 @@ fn kind_badge(kind: AchievementKind, c: Colors) -> (SharedString, Hsla) {
 }
 
 fn small_pill(label: SharedString, accent: Hsla, is_dark: bool) -> AnyElement {
-    div()
-        .flex_shrink_0()
-        .px_1p5()
-        .py_0p5()
-        .rounded_full()
-        .border_1()
-        .bg(accent.opacity(if is_dark { 0.18 } else { 0.12 }))
-        .border_color(accent.opacity(if is_dark { 0.42 } else { 0.30 }))
-        .text_size(rems(0.65))
-        .font_bold()
-        .text_color(accent)
-        .child(label)
-        .into_any_element()
+    bp_bordered_pill(
+        label,
+        accent,
+        if is_dark { 0.18 } else { 0.12 },
+        if is_dark { 0.42 } else { 0.30 },
+    )
+    .px_1p5()
+    .text_size(rems(0.65))
+    .into_any_element()
+}
+
+struct AchRowMeta {
+    row_ix: usize,
+    item_ix: usize,
+    focused: bool,
+    revealed: bool,
+    icon_px: u32,
 }
 
 impl BigPictureView {
@@ -119,12 +126,8 @@ impl BigPictureView {
             )
         };
         let locked_count = total.saturating_sub(unlocked_count);
-        let fraction = if total == 0 {
-            0.0
-        } else {
-            (unlocked_count as f32 / total as f32).clamp(0.0, 1.0)
-        };
-        let pct = SharedString::from(format!("{}%", (fraction * 100.0).round() as u32));
+        let fraction = (unlocked_count as f32 / total.max(1) as f32).clamp(0.0, 1.0);
+        let pct: SharedString = format!("{}%", (fraction * 100.0).round() as u32).into();
         let is_dark = c.background.l < 0.5;
 
         let tiers_row =
@@ -134,29 +137,24 @@ impl BigPictureView {
                 .items_center()
                 .children(counts.into_iter().map(|(tier, u, tot)| {
                     let col_accent = tier.color(c);
-                    h_flex()
-                        .gap_1()
-                        .items_center()
-                        .px_2()
-                        .py_0p5()
-                        .rounded_full()
-                        .border_1()
-                        .border_color(col_accent.opacity(if is_dark { 0.24 } else { 0.18 }))
-                        .bg(c.foreground.opacity(if is_dark { 0.05 } else { 0.04 }))
-                        .child(Icon::new(IconName::Trophy).xsmall().text_color(col_accent))
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_bold()
-                                .text_color(c.foreground)
-                                .child(format!("{u}/{tot}")),
-                        )
-                        .child(
-                            div()
-                                .text_size(rems(0.66))
-                                .text_color(c.muted_foreground)
-                                .child(tier.label()),
-                        )
+                    bp_h_box(
+                        999.0,
+                        c.foreground.opacity(if is_dark { 0.05 } else { 0.04 }),
+                        col_accent.opacity(if is_dark { 0.24 } else { 0.18 }),
+                    )
+                    .w_auto()
+                    .gap_1()
+                    .px_2()
+                    .py_0p5()
+                    .child(Icon::new(IconName::Trophy).xsmall().text_color(col_accent))
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_bold()
+                            .text_color(c.foreground)
+                            .child(format!("{u}/{tot}")),
+                    )
+                    .child(bp_muted_xs(tier.label(), c).text_size(rems(0.66)))
                 }));
 
         let summary_card = card_box(c)
@@ -198,18 +196,18 @@ impl BigPictureView {
                             )
                             .when(points_total > 0, |r| {
                                 r.child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .text_xs()
-                                        .font_semibold()
-                                        .text_color(c.muted_foreground)
-                                        .child(t_args(
+                                    bp_muted_xs(
+                                        t_args(
                                             "bigpicture.ach.summary_points",
                                             &[
                                                 ("unlocked", &points_unlocked.to_string()),
                                                 ("total", &points_total.to_string()),
                                             ],
-                                        )),
+                                        ),
+                                        c,
+                                    )
+                                    .flex_shrink_0()
+                                    .font_semibold(),
                                 )
                             })
                             .when(hardcore_count > 0, |r| {
@@ -225,94 +223,43 @@ impl BigPictureView {
                     )
                     .child(tiers_row),
             )
-            .child(
-                div()
-                    .w_full()
-                    .h(rems(0.35))
-                    .rounded_full()
-                    .bg(c.foreground.opacity(0.14))
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .h_full()
-                            .w(relative(fraction))
-                            .rounded_full()
-                            .bg(c.primary),
-                    ),
-            );
+            .child(bp_progress_bar(fraction, 0.35, c.primary, c));
 
-        let filter_pill = |target: AchievementFilter, label: SharedString| {
-            let active = active_filter == target;
-            div()
-                .id(match target {
-                    AchievementFilter::All => "bp-ach-filter-all",
-                    AchievementFilter::Unlocked => "bp-ach-filter-unlocked",
-                    AchievementFilter::Locked => "bp-ach-filter-locked",
-                })
-                .px_3()
-                .py_1()
-                .rounded_full()
-                .border_1()
-                .cursor_pointer()
-                .text_xs()
-                .font_bold()
-                .map(|d| {
-                    if active {
-                        d.bg(c.primary)
-                            .border_color(c.primary)
-                            .text_color(c.primary_foreground)
-                    } else {
-                        d.bg(c.foreground.opacity(if is_dark { 0.08 } else { 0.06 }))
-                            .border_color(gpui_kit::transparent_black())
-                            .text_color(c.muted_foreground)
-                            .hover(|s| s.bg(c.foreground.opacity(0.14)))
-                    }
-                })
-                .child(label)
-                .on_click(cx.listener(move |this, _, window, cx| {
+        let make_filter = |target: AchievementFilter, id: &'static str, key: &str, count: usize| {
+            bp_filter_pill(
+                id,
+                t_args(key, &[("count", &count.to_string())]),
+                active_filter == target,
+                c,
+                Box::new(cx.listener(move |this, _, window, cx| {
                     if let Some(page) = &mut this.page {
                         page.ach_focus = AchFocus::Grid;
                         page.set_ach_filter(target);
                     }
                     this.focus.focus(window, cx);
                     cx.notify();
-                }))
+                })),
+            )
         };
 
-        let sort_label = t_args(
-            "bigpicture.ach.sort_by",
-            &[("order", active_sort.label().as_str())],
-        );
-        let sort_pill = h_flex()
-            .id("bp-ach-sort-cycle")
-            .flex_shrink_0()
-            .px_3()
-            .py_1()
-            .gap_1p5()
-            .items_center()
-            .rounded_full()
-            .border_1()
-            .cursor_pointer()
-            .text_xs()
-            .font_bold()
-            .bg(c.foreground.opacity(if is_dark { 0.08 } else { 0.06 }))
-            .border_color(c.foreground.opacity(0.10))
-            .text_color(c.foreground.opacity(0.88))
-            .hover(|s| s.bg(c.foreground.opacity(0.14)))
-            .child(
-                Icon::new(IconName::ArrowDownUp)
-                    .xsmall()
-                    .text_color(c.muted_foreground),
-            )
-            .child(sort_label)
-            .on_click(cx.listener(|this, _, window, cx| {
+        let sort_pill = bp_header_pill_btn(
+            "bp-ach-sort-cycle",
+            Some(IconName::ArrowDownUp),
+            Some(t_args(
+                "bigpicture.ach.sort_by",
+                &[("order", active_sort.label().as_str())],
+            )),
+            None,
+            c,
+            Box::new(cx.listener(|this, _, window, cx| {
                 if let Some(page) = &mut this.page {
                     page.ach_focus = AchFocus::Grid;
                     page.cycle_ach_sort();
                 }
                 this.focus.focus(window, cx);
                 cx.notify();
-            }));
+            })),
+        );
 
         let filters = h_flex()
             .w_full()
@@ -320,30 +267,30 @@ impl BigPictureView {
             .justify_between()
             .gap_2()
             .child(
-                h_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(filter_pill(
-                        AchievementFilter::All,
-                        t_args(
+                h_flex().items_center().gap_2().children(
+                    [
+                        (
+                            AchievementFilter::All,
+                            "bp-ach-filter-all",
                             "bigpicture.ach.filter_all",
-                            &[("count", &total.to_string())],
+                            total,
                         ),
-                    ))
-                    .child(filter_pill(
-                        AchievementFilter::Unlocked,
-                        t_args(
+                        (
+                            AchievementFilter::Unlocked,
+                            "bp-ach-filter-unlocked",
                             "bigpicture.ach.filter_unlocked",
-                            &[("count", &unlocked_count.to_string())],
+                            unlocked_count,
                         ),
-                    ))
-                    .child(filter_pill(
-                        AchievementFilter::Locked,
-                        t_args(
+                        (
+                            AchievementFilter::Locked,
+                            "bp-ach-filter-locked",
                             "bigpicture.ach.filter_locked",
-                            &[("count", &locked_count.to_string())],
+                            locked_count,
                         ),
-                    )),
+                    ]
+                    .into_iter()
+                    .map(|(f, id, key, count)| make_filter(f, id, key, count)),
+                ),
             )
             .child(sort_pill);
 
@@ -356,9 +303,7 @@ impl BigPictureView {
             card_box(c)
                 .p_5()
                 .items_center()
-                .text_sm()
-                .text_color(c.muted_foreground)
-                .child(t(empty_key))
+                .child(bp_muted(t(empty_key), c))
                 .into_any_element()
         } else {
             v_virtual_list(
@@ -412,14 +357,17 @@ impl BigPictureView {
                 }
                 AchRow::Item { item_ix, ach_ix } => {
                     let ach = list.get(ach_ix)?;
-                    let focused = in_pane && item_ix == active_ix;
-                    let revealed = self
-                        .page
-                        .as_ref()
-                        .is_some_and(|p| p.ach_revealed.contains(&ach.id));
-                    Some(self.render_full_achievement_row(
-                        row_ix, item_ix, ach, focused, revealed, icon_px, c, cx,
-                    ))
+                    let meta = AchRowMeta {
+                        row_ix,
+                        item_ix,
+                        focused: in_pane && item_ix == active_ix,
+                        revealed: self
+                            .page
+                            .as_ref()
+                            .is_some_and(|p| p.ach_revealed.contains(&ach.id)),
+                        icon_px,
+                    };
+                    Some(self.render_full_achievement_row(ach, meta, c, cx))
                 }
             })
             .collect()
@@ -431,19 +379,14 @@ impl BigPictureView {
             Some(g) if !g.name.trim().is_empty() => SharedString::from(g.name.clone()),
             _ => t("bigpicture.ach.set_other"),
         };
-        let is_dlc = set.group.as_ref().is_some_and(|g| g.dlc_app_id.is_some());
         let badge = if set.unearnable() {
             Some((t("bigpicture.ach.set_not_owned"), c.muted_foreground))
-        } else if is_dlc {
+        } else if set.group.as_ref().is_some_and(|g| g.dlc_app_id.is_some()) {
             Some((t("bigpicture.ach.set_dlc"), c.info))
         } else {
             None
         };
-        let fraction = if set.total == 0 {
-            0.0
-        } else {
-            (set.unlocked as f32 / set.total as f32).clamp(0.0, 1.0)
-        };
+        let fraction = (set.unlocked as f32 / set.total.max(1) as f32).clamp(0.0, 1.0);
         let bar_color = if set.complete() {
             c.green
         } else if set.unearnable() {
@@ -458,85 +401,59 @@ impl BigPictureView {
             .h(rems(ACH_SET_REMS))
             .pb_1p5()
             .child(
-                h_flex()
-                    .w_full()
-                    .h_full()
-                    .px_3p5()
-                    .gap_3()
-                    .items_center()
-                    .rounded(rems(0.65))
-                    .bg(c.foreground.opacity(if is_dark { 0.07 } else { 0.05 }))
-                    .border_1()
-                    .border_color(c.foreground.opacity(0.08))
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_2()
-                            .items_center()
-                            .child(trunc(name).text_xs().font_bold().text_color(c.foreground))
-                            .when_some(badge, |d, (label, accent)| {
-                                d.child(small_pill(label, accent, is_dark))
-                            }),
-                    )
-                    .child(
-                        h_flex()
-                            .flex_shrink_0()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                div()
-                                    .w(rems(4.5))
-                                    .h(rems(0.32))
-                                    .rounded_full()
-                                    .bg(c.foreground.opacity(0.14))
-                                    .overflow_hidden()
-                                    .child(
-                                        div()
-                                            .h_full()
-                                            .w(relative(fraction))
-                                            .rounded_full()
-                                            .bg(bar_color),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(c.muted_foreground)
-                                    .child(format!("{}/{}", set.unlocked, set.total)),
-                            ),
-                    ),
+                bp_h_box(
+                    0.65,
+                    c.foreground.opacity(if is_dark { 0.07 } else { 0.05 }),
+                    c.foreground.opacity(0.08),
+                )
+                .h_full()
+                .px_3p5()
+                .gap_3()
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_2()
+                        .items_center()
+                        .child(trunc(name).text_xs().font_bold().text_color(c.foreground))
+                        .when_some(badge, |d, (label, accent)| {
+                            d.child(small_pill(label, accent, is_dark))
+                        }),
+                )
+                .child(
+                    h_flex()
+                        .flex_shrink_0()
+                        .gap_2()
+                        .items_center()
+                        .child(bp_progress_bar(fraction, 0.32, bar_color, c).w(rems(4.5)))
+                        .child(
+                            bp_muted_xs(format!("{}/{}", set.unlocked, set.total).into(), c)
+                                .font_semibold(),
+                        ),
+                ),
             )
             .into_any_element()
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn render_full_achievement_row(
         &self,
-        row_ix: usize,
-        item_ix: usize,
         ach: &Achievement,
-        focused: bool,
-        revealed: bool,
-        icon_px: u32,
+        meta: AchRowMeta,
         c: Colors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let unlocked = ach.is_unlocked();
         let hardcore = ach.hardcore_unlocked_at.is_some();
         let unearnable = ach.is_unearnable();
-        let hidden_covered = !unlocked && !ach.visible && !revealed;
+        let hidden_covered = !unlocked && !ach.visible && !meta.revealed;
         let is_dark = c.background.l < 0.5;
-        let icon_url = if unlocked {
+        let icon_url = if unlocked || ach.image_locked.is_empty() {
             ach.image_unlocked.as_str()
-        } else if !ach.image_locked.is_empty() {
-            ach.image_locked.as_str()
         } else {
-            ach.image_unlocked.as_str()
+            ach.image_locked.as_str()
         };
         let image = (!icon_url.is_empty() && !hidden_covered)
-            .then(|| art_img(icon_url, icon_px, true, cx))
+            .then(|| art_img(icon_url, meta.icon_px, true, cx))
             .flatten();
 
         let tier = RarityTier::classify(ach.rarity);
@@ -544,19 +461,18 @@ impl BigPictureView {
         let title: SharedString = if hidden_covered {
             t("bigpicture.ach.hidden_title")
         } else {
-            SharedString::from(ach.name.clone())
+            ach.name.clone().into()
         };
         let desc: Option<SharedString> = if hidden_covered {
             Some(t("bigpicture.ach.hidden_hint"))
         } else {
-            (!ach.description.trim().is_empty())
-                .then(|| SharedString::from(ach.description.clone()))
+            (!ach.description.trim().is_empty()).then(|| ach.description.clone().into())
         };
         let progress = ach
             .progress
             .filter(|p| p.is_finite() && !unlocked && !hidden_covered && !unearnable)
             .map(|p| p.clamp(0.0, 1.0));
-        let points_label: Option<SharedString> = (ach.points > 0).then(|| {
+        let points_label = (ach.points > 0).then(|| {
             t_args(
                 if ach.points == 1 {
                     "bigpicture.overlay.notice.points_one"
@@ -580,93 +496,78 @@ impl BigPictureView {
             t("bigpicture.ach.not_unlocked")
         };
 
-        let icon_box = div()
-            .size(rems(ACH_ICON_REM))
-            .flex_shrink_0()
-            .relative()
-            .rounded(rems(0.55))
-            .overflow_hidden()
-            .bg(if unlocked {
-                c.primary.opacity(0.16)
-            } else {
-                c.foreground.opacity(0.08)
-            })
-            .border_1()
-            .border_color(if hardcore {
-                c.primary.opacity(0.80)
-            } else if unlocked {
-                c.primary.opacity(0.42)
-            } else {
-                c.foreground.opacity(0.12)
-            })
-            .map(|d| match image {
-                Some(img) => d.child(
-                    img.image_cache(&self.image_cache)
-                        .size_full()
-                        .object_fit(ObjectFit::Cover)
-                        .when(!unlocked, |el| el.opacity(0.45)),
-                ),
-                None => d.flex().items_center().justify_center().child(
-                    Icon::new(if unlocked {
-                        IconName::Trophy
-                    } else {
-                        IconName::Lock
-                    })
-                    .small()
-                    .text_color(if unlocked {
-                        c.primary
-                    } else {
-                        c.muted_foreground
-                    }),
-                ),
-            })
-            .when(!unlocked, |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .bottom_0p5()
-                        .right_0p5()
-                        .p_0p5()
-                        .rounded_full()
-                        .bg(gpui_kit::black().opacity(0.72))
-                        .child(
-                            Icon::new(IconName::Lock)
-                                .xsmall()
-                                .text_color(gpui_kit::white().opacity(0.85)),
-                        ),
-                )
-            });
+        let (fallback, fallback_color, icon_bg) = if unlocked {
+            (IconName::Trophy, c.primary, c.primary.opacity(0.16))
+        } else {
+            (
+                IconName::Lock,
+                c.muted_foreground,
+                c.foreground.opacity(0.08),
+            )
+        };
+        let icon_box = ach_icon_box(
+            image,
+            &self.image_cache,
+            AchIconStyle {
+                size_rem: ACH_ICON_REM,
+                fallback,
+                fallback_color,
+                bg: icon_bg,
+                border: Some(if hardcore {
+                    c.primary.opacity(0.80)
+                } else if unlocked {
+                    c.primary.opacity(0.42)
+                } else {
+                    c.foreground.opacity(0.12)
+                }),
+                dim_image: !unlocked,
+            },
+        )
+        .when(!unlocked, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .bottom_0p5()
+                    .right_0p5()
+                    .p_0p5()
+                    .rounded_full()
+                    .bg(gpui_kit::black().opacity(0.72))
+                    .child(
+                        Icon::new(IconName::Lock)
+                            .xsmall()
+                            .text_color(gpui_kit::white().opacity(0.85)),
+                    ),
+            )
+        });
 
-        let ach_id_click = ach.id.clone();
+        let (ach_id_click, item_ix, focused) = (ach.id.clone(), meta.item_ix, meta.focused);
+        let (row_bg, row_bd) = if focused {
+            (
+                c.primary.opacity(if is_dark { 0.22 } else { 0.14 }),
+                c.primary.opacity(0.85),
+            )
+        } else {
+            (
+                c.background.opacity(if is_dark { 0.42 } else { 0.65 }),
+                c.foreground.opacity(0.08),
+            )
+        };
         div()
             .w_full()
             .h(rems(ACH_ROW_REMS))
             .pb_1p5()
             .child(
-                h_flex()
-                    .id(("bp-ach-full-row", row_ix))
+                bp_h_box(0.75, row_bg, row_bd)
+                    .id(("bp-ach-full-row", meta.row_ix))
                     .role(Role::MenuItem)
                     .aria_selected(focused)
-                    .w_full()
                     .h_full()
                     .min_w_0()
                     .px_3p5()
                     .py_2()
                     .gap_3()
-                    .items_center()
-                    .rounded(rems(0.75))
-                    .border_1()
                     .cursor_pointer()
-                    .map(|d| {
-                        if focused {
-                            d.bg(c.primary.opacity(if is_dark { 0.22 } else { 0.14 }))
-                                .border_color(c.primary.opacity(0.85))
-                        } else {
-                            d.bg(c.background.opacity(if is_dark { 0.42 } else { 0.65 }))
-                                .border_color(c.foreground.opacity(0.08))
-                                .hover(|s| s.bg(c.foreground.opacity(0.08)))
-                        }
-                    })
+                    .when(!focused, |d| d.hover(|s| s.bg(c.foreground.opacity(0.08))))
                     .child(icon_box)
                     .child(
                         v_flex()
@@ -678,13 +579,18 @@ impl BigPictureView {
                                     .min_w_0()
                                     .gap_1p5()
                                     .items_center()
-                                    .child(trunc(title).text_sm().font_bold().text_color(
-                                        if unlocked || focused {
-                                            c.foreground
-                                        } else {
-                                            c.foreground.opacity(0.82)
-                                        },
-                                    ))
+                                    .child(
+                                        bp_trunc(
+                                            title,
+                                            if unlocked || focused {
+                                                c.foreground
+                                            } else {
+                                                c.foreground.opacity(0.82)
+                                            },
+                                        )
+                                        .text_sm()
+                                        .font_bold(),
+                                    )
                                     .when(hardcore, |d| {
                                         d.child(small_pill(
                                             t("bigpicture.ach.hardcore"),
@@ -697,7 +603,7 @@ impl BigPictureView {
                                     }),
                             )
                             .when_some(desc, |d, text| {
-                                d.child(trunc(text).text_xs().text_color(c.muted_foreground))
+                                d.child(bp_subtext(text, c.muted_foreground))
                             })
                             .when_some(progress, |d, p| {
                                 d.child(
@@ -705,27 +611,14 @@ impl BigPictureView {
                                         .gap_2()
                                         .items_center()
                                         .pt_0p5()
+                                        .child(bp_progress_bar(p, 0.32, c.primary, c).w(rems(8.0)))
                                         .child(
-                                            div()
-                                                .w(rems(8.0))
-                                                .h(rems(0.32))
-                                                .rounded_full()
-                                                .bg(c.foreground.opacity(0.14))
-                                                .overflow_hidden()
-                                                .child(
-                                                    div()
-                                                        .h_full()
-                                                        .w(relative(p))
-                                                        .rounded_full()
-                                                        .bg(c.primary),
-                                                ),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(rems(0.68))
-                                                .font_semibold()
-                                                .text_color(c.muted_foreground)
-                                                .child(format!("{}%", (p * 100.0).round() as u32)),
+                                            bp_muted_xs(
+                                                format!("{}%", (p * 100.0).round() as u32).into(),
+                                                c,
+                                            )
+                                            .text_size(rems(0.68))
+                                            .font_semibold(),
                                         ),
                                 )
                             }),
@@ -761,14 +654,8 @@ impl BigPictureView {
                                 )
                             })
                             .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(if unlocked {
-                                        c.foreground.opacity(0.75)
-                                    } else {
-                                        c.muted_foreground
-                                    })
-                                    .child(status_text),
+                                bp_muted_xs(status_text, c)
+                                    .when(unlocked, |d| d.text_color(c.foreground.opacity(0.75))),
                             ),
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
