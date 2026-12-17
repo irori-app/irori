@@ -90,7 +90,7 @@ fn platform_of(name: &str) -> Option<InstallPlatform> {
 pub(crate) fn compose_record(
     rec: &GameRecord,
     installed: &InstalledMap,
-    owned: &HashSet<String>,
+    owned: &HashSet<&str>,
     assets: &Assets,
 ) -> Option<GameInfo> {
     let m = &rec.metadata;
@@ -162,16 +162,16 @@ pub(crate) fn compose_record(
         }
     }
 
-    let mut seen = HashSet::new();
+    let mut seen: HashSet<&str> = HashSet::new();
     let dlcs: Vec<DlcInfo> = m
         .dlc_item_list
         .iter()
         .filter_map(|d| {
-            let app = d.release_info.first()?.app_id.clone();
-            (!app.is_empty() && seen.insert(app.clone())).then(|| DlcInfo {
-                is_installed: installed.contains_key(&app),
-                owned: owned.contains(&app),
-                app_name: app,
+            let app = d.release_info.first()?.app_id.as_str();
+            (!app.is_empty() && seen.insert(app)).then(|| DlcInfo {
+                is_installed: installed.contains_key(app),
+                owned: owned.contains(app),
+                app_name: app.to_string(),
                 title: d.title.clone(),
             })
         })
@@ -383,7 +383,7 @@ mod tests {
                 "SugarDlc":{"platform":"Mac"}}"#,
         );
         let assets = parse_assets(r#"{"Mac":{"Sugar":"1.1"}}"#);
-        let owned: HashSet<String> = ["Sugar".to_string()].into();
+        let owned: HashSet<&str> = ["Sugar"].into();
         let g = compose_record(&rec, &installed, &owned, &assets).unwrap();
         assert!(g.is_installed);
         assert!(g.is_mac_native);
@@ -414,7 +414,7 @@ mod tests {
                               {"appId":"Sugar","id":"r3","platform":["Mac"]}]"#,
         );
         let rec = record(&json);
-        let owned: HashSet<String> = ["Sugar".to_string()].into();
+        let owned: HashSet<&str> = ["Sugar"].into();
         let g = compose_record(&rec, &InstalledMap::new(), &owned, &Assets::default()).unwrap();
         assert!(g.is_mac_native);
     }
@@ -423,7 +423,7 @@ mod tests {
     fn a_mac_asset_alone_makes_it_native() {
         let json = META.replace(r#","Mac"]"#, "]");
         let rec = record(&json);
-        let owned: HashSet<String> = ["Sugar".to_string()].into();
+        let owned: HashSet<&str> = ["Sugar"].into();
         let none = compose_record(&rec, &InstalledMap::new(), &owned, &Assets::default()).unwrap();
         assert!(!none.is_mac_native);
         let assets = parse_assets(r#"{"Mac":{"Sugar":"1.1"}}"#);

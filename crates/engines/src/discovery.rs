@@ -129,14 +129,18 @@ pub(crate) fn find_with(
             ..base(Origin::Managed, m.program.clone())
         });
     }
+    let mut probe_buf = PathBuf::with_capacity(128);
     for source in &manifest.sources {
         match source {
             Source::Flatpak { id }
                 if probe.os == Os::Linux
-                    && probe
-                        .flatpak_roots
-                        .iter()
-                        .any(|root| root.join(id).join("current").exists()) =>
+                    && probe.flatpak_roots.iter().any(|root| {
+                        probe_buf.clear();
+                        probe_buf.push(root);
+                        probe_buf.push(id);
+                        probe_buf.push("current");
+                        probe_buf.exists()
+                    }) =>
             {
                 out.push(Installation {
                     flatpak: Some(id.clone()),
@@ -144,22 +148,24 @@ pub(crate) fn find_with(
                 });
             }
             Source::Path { names } => {
-                let cwd = std::env::current_dir().unwrap_or_default();
-                if let Some(program) = names.iter().find_map(|n| {
-                    which::which_in(n, probe.path.as_ref(), &cwd)
-                        .ok()
-                        .filter(|p| !is_flatpak_export(p))
-                }) {
+                if let Some(program) = find_on_path(names, probe.path.as_deref(), &mut probe_buf) {
                     out.push(base(Origin::System, program));
                 }
             }
             Source::MacApp { bundle } if probe.os == Os::Macos => {
-                if let Some(app) = probe
-                    .applications
-                    .iter()
-                    .map(|dir| dir.join(bundle))
-                    .find(|p| p.join("Contents/Info.plist").exists())
-                {
+                if let Some(app) = probe.applications.iter().find_map(|dir| {
+                    probe_buf.clear();
+                    probe_buf.push(dir);
+                    probe_buf.push(bundle);
+                    probe_buf.push("Contents/Info.plist");
+                    if probe_buf.exists() {
+                        probe_buf.pop();
+                        probe_buf.pop();
+                        Some(probe_buf.clone())
+                    } else {
+                        None
+                    }
+                }) {
                     out.push(base(Origin::App, app));
                 }
             }
@@ -179,8 +185,61 @@ pub(crate) fn find_with(
     out
 }
 
+/// Probe `names` in order across `path_env`, reusing `buf` to avoid
+/// per-candidate `Path::join` heap allocations on Unix.
+fn find_on_path(
+    names: &[String],
+    path_env: Option<&std::ffi::OsStr>,
+    buf: &mut PathBuf,
+) -> Option<PathBuf> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let path_env = path_env?;
+        let dirs: Vec<PathBuf> = std::env::split_paths(path_env)
+            .filter(|dir| !dir.as_os_str().is_empty() && !is_flatpak_export_dir(dir))
+            .collect();
+        for name in names {
+            if name.is_empty() {
+                continue;
+            }
+            for dir in &dirs {
+                buf.clear();
+                buf.push(dir);
+                buf.push(name);
+                if let Ok(meta) = std::fs::metadata(buf.as_path())
+                    && meta.is_file()
+                    && (meta.permissions().mode() & 0o111) != 0
+                {
+                    return Some(buf.clone());
+                }
+            }
+        }
+        None
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = buf;
+        let cwd = std::env::current_dir().unwrap_or_default();
+        names.iter().find_map(|n| {
+            which::which_in(n, path_env, &cwd)
+                .ok()
+                .filter(|p| !is_flatpak_export(p))
+        })
+    }
+}
+
 /// Flatpak's exported launchers (`…/flatpak/exports/bin/<id>`) are found as
 /// Flatpaks already.
+#[cfg(unix)]
+fn is_flatpak_export_dir(dir: &Path) -> bool {
+    let s = dir.to_string_lossy();
+    let trimmed = s.trim_end_matches('/');
+    trimmed.ends_with("/flatpak/exports/bin") || trimmed.contains("/flatpak/exports/bin/")
+}
+
+#[cfg(not(unix))]
 fn is_flatpak_export(path: &Path) -> bool {
     path.to_string_lossy().contains("/flatpak/exports/bin/")
 }
@@ -194,11 +253,13 @@ fn expand_env_with(path: &str, lookup: impl Fn(&str) -> Option<String>) -> PathB
     let mut out = String::new();
     let mut rest = path;
     while let Some(start) = rest.find('%') {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 1..];
+        if let Some(before) = rest.get(..start) {
+            out.push_str(before);
+        }
+        let after = rest.get(start + 1..).unwrap_or("");
         match after.find('%') {
             Some(end) => {
-                let name = &after[..end];
+                let name = after.get(..end).unwrap_or("");
                 match lookup(name) {
                     Some(v) => out.push_str(&v),
                     None => {
@@ -207,10 +268,12 @@ fn expand_env_with(path: &str, lookup: impl Fn(&str) -> Option<String>) -> PathB
                         out.push('%');
                     }
                 }
-                rest = &after[end + 1..];
+                rest = after.get(end + 1..).unwrap_or("");
             }
             None => {
-                out.push_str(&rest[start..]);
+                if let Some(tail) = rest.get(start..) {
+                    out.push_str(tail);
+                }
                 rest = "";
             }
         }

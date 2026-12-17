@@ -193,24 +193,28 @@ impl Backend {
             );
             let app = self.settings.app();
             let tree = staging.path().join("tree");
+            let display_name = package.name.replace('_', " ");
+            let dependencies = package
+                .dependencies
+                .iter()
+                .filter_map(|d| thunderstore::split_dependency(d))
+                .map(|(ns, n)| format!("{ns}-{n}"))
+                .collect();
+            let summary = (!package.description.is_empty()).then_some(package.description);
+            let author = Some(package.namespace.clone());
             let entry = new_entry(
-                package.name.replace('_', " "),
-                Some(package.version.clone()),
+                display_name.clone(),
+                Some(package.version),
                 ModSource::Thunderstore {
                     community: community.id.clone(),
-                    namespace: package.namespace.clone(),
-                    name: package.name.clone(),
+                    namespace: package.namespace,
+                    name: package.name,
                 },
             );
             let entry = ModEntry {
-                author: Some(package.namespace.clone()),
-                summary: (!package.description.is_empty()).then(|| package.description.clone()),
-                dependencies: package
-                    .dependencies
-                    .iter()
-                    .filter_map(|d| thunderstore::split_dependency(d))
-                    .map(|(ns, n)| format!("{ns}-{n}"))
-                    .collect(),
+                author,
+                summary,
+                dependencies,
                 ..entry
             };
             self.spawn_blocking(move || -> Result<()> {
@@ -231,7 +235,7 @@ impl Backend {
                 Ok(())
             })
             .await??;
-            done.push(package.name.replace('_', " "));
+            done.push(display_name);
             self.mods_changed(id);
         }
         Ok(done)
@@ -477,15 +481,16 @@ impl Backend {
                     }
                 }
                 let changelog_text = (!changelogs.is_empty()).then(|| {
+                    use std::fmt::Write as _;
                     let mut entries: Vec<(&String, &Vec<String>)> = changelogs.iter().collect();
                     irori_core::util::sort_by(&mut entries, |(a, _), (b, _)| {
                         natural_version_cmp(b, a)
                     });
                     let mut out = String::new();
                     for (ver, lines) in entries.into_iter().take(12) {
-                        out.push_str(&format!("### {ver}\n"));
+                        let _ = writeln!(out, "### {ver}");
                         for line in lines {
-                            out.push_str(&format!("- {line}\n"));
+                            let _ = writeln!(out, "- {line}");
                         }
                         out.push('\n');
                     }

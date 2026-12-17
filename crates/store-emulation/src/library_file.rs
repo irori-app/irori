@@ -6,6 +6,36 @@ use irori_core::GameInfo;
 use crate::romm::OwnedPathIndex;
 use crate::{LibraryFile, RomEntry, State};
 
+/// Rebuild `cur.games` in place from `cur`'s local entries, manual additions,
+/// removals, and currently visible RomM entries without cloning the stored
+/// `RomEntry` lists.
+pub(crate) fn rebuild_games(
+    cur: &mut State,
+    romm_entries: &[RomEntry],
+    mut build: impl FnMut(&RomEntry) -> Arc<GameInfo>,
+) {
+    let owned_romm = OwnedPathIndex::from_entries(romm_entries);
+    let mut seen: HashSet<&str> =
+        HashSet::with_capacity(cur.entries.len() + cur.added.len() + romm_entries.len());
+    let mut games: Vec<Arc<GameInfo>> = cur
+        .entries
+        .iter()
+        .chain(&cur.added)
+        .filter(|e| {
+            !cur.removed.contains(&e.path)
+                && !owned_romm.shadows_local(e)
+                && seen.insert(e.app_name.as_str())
+        })
+        .map(&mut build)
+        .collect();
+    for entry in romm_entries {
+        if seen.insert(entry.app_name.as_str()) {
+            games.push(build(entry));
+        }
+    }
+    cur.games = games;
+}
+
 /// Merge live in-memory edits into a startup disk load and update `cur`.
 ///
 /// `romm_entries` contains the currently visible RomM entries (empty when
@@ -17,7 +47,7 @@ pub(crate) fn apply(
     romm_entries: &[RomEntry],
     cur: &mut State,
     merge: bool,
-    mut build: impl FnMut(&RomEntry) -> Arc<GameInfo>,
+    build: impl FnMut(&RomEntry) -> Arc<GameInfo>,
 ) {
     if merge {
         for e in &cur.entries {
@@ -33,26 +63,8 @@ pub(crate) fn apply(
         f.removed.extend(cur.removed.iter().cloned());
         f.added.retain(|x| !f.removed.contains(&x.path));
     }
-    let owned_romm = OwnedPathIndex::from_entries(romm_entries);
-    let mut seen = HashSet::new();
-    let mut games: Vec<Arc<GameInfo>> = f
-        .entries
-        .iter()
-        .chain(&f.added)
-        .filter(|e| {
-            !f.removed.contains(&e.path)
-                && !owned_romm.shadows_local(e)
-                && seen.insert(e.app_name.clone())
-        })
-        .map(&mut build)
-        .collect();
-    for entry in romm_entries {
-        if seen.insert(entry.app_name.clone()) {
-            games.push(build(entry));
-        }
-    }
     let folders = if merge && f.folders.is_empty() {
-        cur.folders.clone()
+        std::mem::take(&mut cur.folders)
     } else {
         f.folders
     };
@@ -61,6 +73,7 @@ pub(crate) fn apply(
         added: f.added,
         removed: f.removed,
         folders,
-        games,
+        games: Vec::new(),
     };
+    rebuild_games(cur, romm_entries, build);
 }

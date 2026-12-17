@@ -152,7 +152,9 @@ pub struct WrapperParts {
 /// A sandboxed game has gamescope and gamemoderun outside the sandbox, as
 /// they need the compositor and D-Bus (gamemoderun then registers the
 /// sandbox, which lives as long as the game), and the rest inside it.
-pub fn setup_wrappers(gs: &GameSettings, parts: &WrapperParts) -> Vec<Vec<String>> {
+/// Like [`setup_wrappers`], consuming `parts` by value to avoid cloning
+/// wrapper argv vectors.
+pub fn setup_wrappers_owned(gs: &GameSettings, parts: WrapperParts) -> Vec<Vec<String>> {
     let mut chain: Vec<Vec<String>> = Vec::new();
     let push_cleaned = |chain: &mut Vec<Vec<String>>, cmd: Vec<String>| {
         let cleaned: Vec<String> = cmd.into_iter().filter(|a| !a.is_empty()).collect();
@@ -160,15 +162,17 @@ pub fn setup_wrappers(gs: &GameSettings, parts: &WrapperParts) -> Vec<Vec<String
             chain.push(cleaned);
         }
     };
-    if !parts.gamescope.is_empty() {
-        push_cleaned(&mut chain, parts.gamescope.clone());
+    let has_gamescope = !parts.gamescope.is_empty();
+    if has_gamescope {
+        push_cleaned(&mut chain, parts.gamescope);
     }
     let sandboxed = parts.sandbox.first().is_some_and(|exe| !exe.is_empty());
+    let mut gamemode = parts.gamemode;
     if sandboxed {
-        if let Some(gm) = &parts.gamemode {
-            push_cleaned(&mut chain, vec![gm.clone()]);
+        if let Some(gm) = gamemode.take() {
+            push_cleaned(&mut chain, vec![gm]);
         }
-        chain.push(parts.sandbox.clone());
+        chain.push(parts.sandbox);
     }
     for w in &gs.wrapper_options {
         let exe = w.exe.trim();
@@ -180,7 +184,7 @@ pub fn setup_wrappers(gs: &GameSettings, parts: &WrapperParts) -> Vec<Vec<String
         push_cleaned(&mut chain, cmd);
     }
     if !parts.frame_generation.is_empty() {
-        push_cleaned(&mut chain, parts.frame_generation.clone());
+        push_cleaned(&mut chain, parts.frame_generation);
     }
     let user_has_mangohud = gs.wrapper_options.iter().any(|w| {
         std::path::Path::new(w.exe.trim())
@@ -188,16 +192,20 @@ pub fn setup_wrappers(gs: &GameSettings, parts: &WrapperParts) -> Vec<Vec<String
             .and_then(|n| n.to_str())
             .is_some_and(|n| n == "mangohud")
     });
-    if parts.gamescope.is_empty() && !parts.mangohud.is_empty() && !user_has_mangohud {
-        push_cleaned(&mut chain, parts.mangohud.clone());
+    if !has_gamescope && !parts.mangohud.is_empty() && !user_has_mangohud {
+        push_cleaned(&mut chain, parts.mangohud);
     }
-    if let Some(gm) = parts.gamemode.as_ref().filter(|_| !sandboxed) {
-        push_cleaned(&mut chain, vec![gm.clone()]);
+    if let Some(gm) = gamemode {
+        push_cleaned(&mut chain, vec![gm]);
     }
     if !parts.steam_runtime.is_empty() {
-        push_cleaned(&mut chain, parts.steam_runtime.clone());
+        push_cleaned(&mut chain, parts.steam_runtime);
     }
     chain
+}
+
+pub fn setup_wrappers(gs: &GameSettings, parts: &WrapperParts) -> Vec<Vec<String>> {
+    setup_wrappers_owned(gs, parts.clone())
 }
 
 /// Join an argv into one shell-quoted string (Python `shlex.join` style), as

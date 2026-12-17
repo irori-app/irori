@@ -252,6 +252,70 @@ impl fmt::Display for InstallPlatform {
     }
 }
 
+/// Stack-backed `<runner>:<app_name>` key for zero-allocation lookups in
+/// `String`-keyed maps and sets; falls back to heap allocation only when the
+/// formatted key exceeds 96 UTF-8 bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GameKey {
+    Inline { buf: [u8; 96], len: u8 },
+    Heap(String),
+}
+
+impl GameKey {
+    pub fn from_parts(runner: Runner, app_name: &str) -> Self {
+        let prefix = runner.id().as_bytes();
+        let app = app_name.as_bytes();
+        let total = prefix.len().saturating_add(1).saturating_add(app.len());
+        if total <= 96 {
+            let mut buf = [0u8; 96];
+            if let Some(slot) = buf.get_mut(..prefix.len()) {
+                slot.copy_from_slice(prefix);
+            }
+            if let Some(sep) = buf.get_mut(prefix.len()) {
+                *sep = b':';
+            }
+            if let Some(slot) = buf.get_mut(prefix.len() + 1..total) {
+                slot.copy_from_slice(app);
+            }
+            return Self::Inline {
+                buf,
+                len: total as u8,
+            };
+        }
+        Self::Heap(format!("{}:{app_name}", runner.id()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Inline { buf, len } => buf
+                .get(..usize::from(*len))
+                .and_then(|bytes| std::str::from_utf8(bytes).ok())
+                .unwrap_or(""),
+            Self::Heap(s) => s.as_str(),
+        }
+    }
+}
+
+impl std::ops::Deref for GameKey {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl AsRef<str> for GameKey {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl fmt::Display for GameKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// Stable identity of a game across stores: the runner plus the store's app name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct GameId {
@@ -270,6 +334,11 @@ impl GameId {
     /// `runner:app_name`, used as element IDs and log/file keys.
     pub fn key(&self) -> String {
         format!("{}:{}", self.runner.id(), self.app_name)
+    }
+
+    /// Borrowable `runner:app_name` key without heap allocation for typical IDs.
+    pub fn key_str(&self) -> GameKey {
+        GameKey::from_parts(self.runner, &self.app_name)
     }
 }
 
@@ -324,5 +393,19 @@ mod tests {
         assert!(!Runner::Gog.is_read_only());
         assert!(!Runner::Gog.has_client());
         assert!(Runner::Gog.manages_installs());
+    }
+
+    #[test]
+    fn game_key_inline_and_heap_match_key() {
+        let short = GameId::new(Runner::Legendary, "baldursgate3");
+        let k = short.key_str();
+        assert!(matches!(k, GameKey::Inline { .. }));
+        assert_eq!(k.as_str(), short.key());
+
+        let long_app = "a".repeat(120);
+        let long = GameId::new(Runner::Emulation, long_app.as_str());
+        let lk = long.key_str();
+        assert!(matches!(lk, GameKey::Heap(_)));
+        assert_eq!(lk.as_str(), long.key());
     }
 }

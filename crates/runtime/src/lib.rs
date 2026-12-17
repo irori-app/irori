@@ -17,6 +17,8 @@ pub mod frame_limit;
 pub mod graphics;
 pub mod hooks;
 pub mod hud;
+mod launch_prep;
+mod launch_sandbox;
 pub mod locations;
 pub mod mac_driver;
 pub mod mako_env;
@@ -26,6 +28,7 @@ pub mod metalfx;
 pub mod perf_domain;
 pub mod perf_probes;
 pub mod prefix;
+mod prefix_ops;
 mod prefix_paths;
 mod prefix_run;
 pub mod protontricks;
@@ -48,15 +51,15 @@ pub mod wrappers;
 pub mod xbox;
 
 use std::collections::HashMap;
-use std::hash::{Hash as _, Hasher as _};
+use std::hash::Hasher as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, anyhow, bail};
-use irori_core::process::{CommandSpec, ExecResult};
+use anyhow::{Context as _, Result, bail};
+use irori_core::process::CommandSpec;
 use irori_core::{
     AppSettings, GameId, GameInfo, GameSettings, InstallPlatform, LaunchEnvironment, OpContext,
-    PrepareStep, PrepareStepOutcome, WineInstallation, WineKind, WineLaunch,
+    PrepareStep, WineInstallation, WineKind, WineLaunch,
 };
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
@@ -64,16 +67,34 @@ use parking_lot::Mutex;
 pub use discovery::{DiscoveredWine, WineSource, recommended};
 pub use download::{Cancelled, is_cancelled};
 pub use hooks::{LaunchHooks, set_hooks};
+#[cfg(test)]
+use launch_prep::frame_limits;
+#[cfg(all(test, target_os = "linux"))]
+use launch_prep::wrapper_parts;
+use launch_prep::{Gather, gather_facts, mangohud_env};
+pub use launch_prep::{needs_prefix_setup, prefetch_runtime_tools};
+use launch_sandbox::sandbox_wrapper;
+pub use launch_sandbox::{sandbox_wine_parts, umu_data_dir};
 pub use manager::{Release, ReleaseKind, available_releases};
 pub use prefix::{
-    CreatedPrefix, PreparedPrefix, WineContext, create_game_prefix, create_wine_prefix,
+    CreatedPrefix, PrefixWaitOutcome, PreparedPrefix, WineContext, create_game_prefix,
+    create_wine_prefix,
 };
+use prefix_ops::compat_mounts_for_args;
+pub use prefix_ops::{
+    PreparedPrefixCommand, apply_prefix_profile, default_prefix, enclosing_wine_prefix,
+    install_prefix, is_prefix, kill_game_prefix, kill_prefix, kill_wine_prefix, open_prefix_folder,
+    open_uri_in_prefix, prefix_is_shared, prefix_path, prefixes_in, prefixes_root,
+    prepare_in_prefix, prepare_uri_in_prefix, regedit, run_exe, run_in_prefix, set_dx_tool,
+    wait_prefix, wait_wine_prefix, wait_wine_prefix_timeout, wine_installations,
+    wine_installations_with_sources, winecfg, winetricks,
+};
+#[cfg(test)]
+use prefix_ops::{build_prefix_command_with_home, resolve_for_settings};
 pub use prefix_run::{open_uri_in_prefix_dir, run_in_prefix_dir, wine_context_for_prefix};
 pub use tools::{DxTool, PrefixProfileReport, VerbOutcome};
 
 use env::HostEnv;
-use prefix::WineCommand;
-use runtimes::RuntimeName;
 use wrappers::WrapperParts;
 
 /// The game being launched or operated on.
@@ -103,10 +124,18 @@ static ACTIVE: Lazy<Mutex<HashMap<u64, (WineInstallation, PathBuf)>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 
 fn fingerprint(settings: &GameSettings) -> u64 {
+    struct HashWriter<'a>(&'a mut std::collections::hash_map::DefaultHasher);
+    impl std::io::Write for HashWriter<'_> {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.write(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    serde_json::to_string(settings)
-        .unwrap_or_default()
-        .hash(&mut h);
+    let _ = serde_json::to_writer(HashWriter(&mut h), settings);
     h.finish()
 }
 
@@ -208,10 +237,17 @@ pub async fn wine_context(
     Ok(WineContext::new(wine, prefix, uses_umu, umu))
 }
 
-fn with_wine(settings: &GameSettings, wine: &WineInstallation) -> GameSettings {
-    GameSettings {
-        wine_version: wine.clone(),
-        ..settings.clone()
+fn with_wine<'a>(
+    settings: &'a GameSettings,
+    wine: &WineInstallation,
+) -> std::borrow::Cow<'a, GameSettings> {
+    if settings.wine_version == *wine {
+        std::borrow::Cow::Borrowed(settings)
+    } else {
+        std::borrow::Cow::Owned(GameSettings {
+            wine_version: wine.clone(),
+            ..settings.clone()
+        })
     }
 }
 
@@ -260,218 +296,9 @@ pub struct MangoUse {
     pub uses_session_file: bool,
 }
 
-/// The launch's frame limit and limiter ([`frame_limit`]), the settings
-/// the rest of the launch reads (only that limiter switched on), and how
-/// MangoHud takes part: when the in-game stats show it, or when it limits
-/// (hidden then). The stats switched off for the game leave it out as a
-/// limiter. Steam Deck's Game Mode has Steam's own MangoHud and gamescope.
-fn frame_limits(
-    app: &AppSettings,
-    settings: &GameSettings,
-    platform: InstallPlatform,
-    deck_game_mode: bool,
-    gamescope_session: bool,
-    hud_plan: &hud::launch_env::HudLaunchPlan,
-) -> (GameSettings, Option<frame_limit::FrameLimit>, MangoUse) {
-    let linux = cfg!(target_os = "linux") && !deck_game_mode;
-    let shown = hud_plan.use_mangoapp || hud_plan.env_set.get("MANGOHUD").is_some_and(|v| v == "1");
-    let disabled = hud_plan.env_set.contains_key("DISABLE_MANGOHUD");
-    let has_mangohud = linux
-        && !disabled
-        && (shown || find_on_path("mangohud").is_some() || find_on_path("mangoapp").is_some());
-    let cx = frame_limit::LimitContext {
-        linux: cfg!(target_os = "linux"),
-        gamescope: linux && !gamescope_session && wrappers::gamescope_enabled(&settings.gamescope),
-        mangohud: has_mangohud,
-        mangohud_shown: linux && shown,
-        wine: platform.needs_wine(),
-    };
-    let hud_fps_limit = if disabled {
-        None
-    } else if settings.game_hud.mode == irori_core::GameHudMode::Custom {
-        settings
-            .game_hud
-            .custom_mangohud
-            .as_ref()
-            .and_then(|p| p.fps_limit)
-    } else {
-        app.hud.mangohud.fps_limit
-    };
-    let limit = frame_limit::resolve_with_hud_limit(settings, cx, hud_fps_limit);
-    let limits = linux && limit.is_some_and(|l| l.limiter == frame_limit::Limiter::MangoHud);
-    let vsync_override = has_mangohud && settings.vsync != irori_core::HudVsync::Default;
-    // Keep MangoHud / mangoapp loaded hidden when the in-game overlay is
-    // enabled so toggling the HUD or FPS cap mid-game always works on the fly.
-    let overlay_standby = linux && app.overlay.enabled && has_mangohud;
-    let loads = linux && (shown || limits || vsync_override || overlay_standby);
-    let needs_session_override =
-        limits || vsync_override || overlay_standby || settings.mangohud_hidden;
-    let mango = MangoUse {
-        loads,
-        shown: linux && shown,
-        limit_only: loads && !shown,
-        uses_session_file: loads && (!hud_plan.external_config || needs_session_override),
-    };
-    (frame_limit::apply(settings, limit), limit, mango)
-}
-
-/// MangoHud's file or variable for the session ([`mangohud::prepare`]),
-/// over the in-game stats' configuration when they set one: hidden unless
-/// it shows (and isn't started hidden), with the limit when it is the
-/// launch's limiter.
-async fn mangohud_env(
-    id: &irori_core::GameId,
-    settings: &GameSettings,
-    limit: Option<frame_limit::FrameLimit>,
-    vars: &mut env::EnvMap,
-    host: &HostEnv,
-    shown: bool,
-    inject_timing: bool,
-) {
-    let ours = limit.filter(|l| l.limiter == frame_limit::Limiter::MangoHud);
-    let limits = limit.is_none() || ours.is_some();
-    let hidden = settings.mangohud_hidden || !shown;
-    let (id, mut moved, host) = (id.clone(), vars.clone(), host.clone());
-    let (method, vsync) = (settings.fps_limit_method, settings.vsync);
-    let done = irori_core::task::spawn_blocking(move || {
-        mangohud::prepare_with_timing(
-            &id,
-            &mut moved,
-            &host,
-            hidden,
-            ours.map(|l| l.fps),
-            limits,
-            inject_timing,
-            method,
-            vsync,
-        );
-        moved
-    })
-    .await;
-    match done {
-        Ok(back) => *vars = back,
-        Err(e) => tracing::warn!("setting MangoHud up: {e}"),
-    }
-}
-
-/// Resolve GameMode, MAKO, gamescope and the MangoHud wrapper (Heroic's
-/// `prepareLaunch` steps 7–9): the in-game stats' `mangohud` wrapper (enabled
-/// by default for OpenGL + Vulkan compatibility whenever the binary is
-/// available), or `mangohud --dlsym` when only the frame limit loads MangoHud.
-/// A missing `gamescope`, `mako` or (for the limit) `mangohud` fails the
-/// launch; a missing `gamemoderun` is skipped with a warning because GameMode
-/// is a best-effort CPU governor hint and distros such as Bazzite omit it.
-/// Vulkan-layer MangoHud and gamescope `--mangoapp` never require the
-/// `mangohud` wrapper binary.
-async fn wrapper_parts(
-    settings: &GameSettings,
-    hud_plan: &hud::launch_env::HudLaunchPlan,
-    limit_only: bool,
-    ctx: Option<&OpContext>,
-) -> Result<WrapperParts> {
-    if !cfg!(target_os = "linux") {
-        return Ok(WrapperParts::default());
-    }
-    let gamescope_session = locations::is_gamescope_session();
-    let mut parts = WrapperParts::default();
-    let gamescope_active = wrappers::gamescope_enabled(&settings.gamescope) && !gamescope_session;
-    if let Some(wrapper) = &hud_plan.opengl_wrapper {
-        parts.mangohud = wrapper.clone();
-    } else if limit_only && !gamescope_active {
-        let flatpak_hint = if locations::is_flatpak() {
-            ". Make sure to install the MangoHud Flatpak extension matching Irori's runtime and restart Irori."
-        } else {
-            ""
-        };
-        let bin = find_on_path("mangohud").ok_or_else(|| {
-            anyhow!("Mangohud is enabled, but `mangohud` executable could not be found on $PATH{flatpak_hint}")
-        })?;
-        parts.mangohud = vec![bin, "--dlsym".into()];
-    }
-    if settings.use_game_mode {
-        match find_on_path("gamemoderun") {
-            Some(bin) => parts.gamemode = Some(bin),
-            None => {
-                let msg = "GameMode is enabled, but `gamemoderun` executable could not be found on $PATH; continuing without GameMode";
-                match ctx {
-                    Some(ctx) => note(ctx, msg),
-                    None => tracing::warn!("{msg}"),
-                }
-            }
-        }
-    }
-    if settings.lsfg.active_layer() == Some(irori_core::FrameGenLayer::Mako) {
-        let bin = graphics::find_mako(&HostEnv::current(), &locations::home()).ok_or_else(|| {
-            anyhow!(
-                "MAKO frame generation is enabled, but neither `mako-launch` nor `mako-run` could be found on $PATH or in ~/.local/bin. Install MAKO Renderer, or choose lsfg-vk."
-            )
-        })?;
-        parts.frame_generation = vec![bin.to_string_lossy().into_owned()];
-    }
-    if wrappers::gamescope_enabled(&settings.gamescope) && !gamescope_session {
-        let bin = which::which("gamescope").map_err(|_| {
-            let hint = if locations::is_flatpak() {
-                ". Make sure to install the gamescope Flatpak extension matching Irori's runtime and restart Irori."
-            } else {
-                ""
-            };
-            anyhow!("Gamescope is enabled, but `gamescope` executable could not be found on $PATH{hint}")
-        })?;
-        let new_cli = gamescope_new_cli(&bin).await;
-        let mut cmd = vec![bin.to_string_lossy().into_owned()];
-        cmd.extend(wrappers::gamescope_args(
-            &settings.gamescope,
-            hud_plan.use_mangoapp || limit_only,
-            new_cli,
-        ));
-        parts.gamescope = cmd;
-    }
-    Ok(parts)
-}
-
 pub use hud::plan::{
     apply_hud_to_command, apply_hud_to_command_with_paths, prepare_hud_plan_for_paths,
 };
-
-/// Resolve the effective Performance HUD for `target`, write any Irori-managed
-/// `MangoHud.conf` atomically (only when `write`), and return the launch
-/// mutations.
-async fn prepare_hud_plan(
-    app: &AppSettings,
-    settings: &GameSettings,
-    target: Target<'_>,
-    write: bool,
-) -> Result<hud::launch_env::HudLaunchPlan> {
-    let gamescope_session = cfg!(target_os = "linux") && locations::is_gamescope_session();
-    let gamescope_enabled = cfg!(target_os = "linux")
-        && wrappers::gamescope_enabled(&settings.gamescope)
-        && !gamescope_session;
-    prepare_hud_plan_for_paths(
-        irori_core::Paths::get(),
-        app,
-        settings,
-        Some(target.id),
-        target.platform,
-        gamescope_enabled,
-        write,
-    )
-    .await
-}
-
-/// [`graphics::graphics_env`] for a launch, probing the host on a blocking
-/// thread when the settings need it. Linux only.
-async fn graphics_env(app: &AppSettings, settings: &GameSettings, host: &HostEnv) -> env::EnvMap {
-    if !cfg!(target_os = "linux") {
-        return env::EnvMap::new();
-    }
-    let (app, settings, host) = (app.clone(), settings.clone(), host.clone());
-    irori_core::task::spawn_blocking(move || {
-        let found = graphics::HostGraphics::probe_for(&app, &settings, &host);
-        graphics::graphics_env(&settings, &found)
-    })
-    .await
-    .unwrap_or_default()
-}
 
 /// What a launch's variables are made from, once the system has been
 /// asked: everything [`compose_env`] needs and nothing it looks up itself.
@@ -539,7 +366,7 @@ pub fn compose_env(app: &AppSettings, target: Target<'_>, facts: &LaunchFacts) -
                 ),
             );
             mako_env::layer_graphics(&mut vars, &facts.settings, &facts.graphics);
-            env::layer(&mut vars, facts.fixes.clone());
+            vars.extend(facts.fixes.iter().map(|(k, v)| (k.clone(), v.clone())));
             // The game's own variables decide when they set it.
             if let Some((key, value)) = &facts.appimage
                 && !vars.contains_key(key)
@@ -554,22 +381,19 @@ pub fn compose_env(app: &AppSettings, target: Target<'_>, facts: &LaunchFacts) -
                 env::generic_env(&effective, install_path.as_deref(), None, host),
             );
             mako_env::layer_graphics(&mut vars, &facts.settings, &facts.graphics);
-            env::layer(&mut vars, facts.fixes.clone());
+            vars.extend(facts.fixes.iter().map(|(k, v)| (k.clone(), v.clone())));
             env::layer(
                 &mut vars,
                 prefix::wine_env_for(app, &effective, wc, &target.folder_id(), host),
             );
             env::layer(&mut vars, env::game_debug_env(&effective, host));
             if !facts.auto_proxy_dlls.is_empty() {
-                let auto_overrides: Vec<irori_core::DllOverride> = facts
+                let auto_overrides: Vec<(&str, &str)> = facts
                     .auto_proxy_dlls
                     .iter()
-                    .map(|dll| irori_core::DllOverride {
-                        dll: dll.clone(),
-                        mode: "n,b".into(),
-                    })
+                    .map(|dll| (dll.as_str(), "n,b"))
                     .collect();
-                env::apply_dll_overrides(&mut vars, &auto_overrides);
+                env::apply_dll_override_pairs(&mut vars, &auto_overrides);
             }
             env::apply_dll_overrides(&mut vars, &effective.dll_overrides);
             facts.dxmt.add_to(&mut vars, host.get("WINEDLLPATH_DXMT"));
@@ -592,414 +416,6 @@ pub fn compose_env(app: &AppSettings, target: Target<'_>, facts: &LaunchFacts) -
     // MangoHud's for stats switched off.
     hud::launch_env::apply_hud_env(&mut vars, &facts.hud_plan);
     vars
-}
-
-/// How the facts are gathered: for a launch, setting the game up on the
-/// way; for a preview, only looking.
-#[derive(Clone, Copy)]
-enum Gather<'a> {
-    Launch(&'a OpContext),
-    Preview,
-}
-
-/// Gather what [`compose_env`] needs for `target`. For a launch this also
-/// creates or upgrades the prefix, installs DXVK/VKD3D/NVAPI and anticheat
-/// runtimes when enabled and downloads umu or the Steam runtime; for a
-/// preview nothing is created, downloaded or written.
-async fn gather_facts(
-    app: &AppSettings,
-    settings: &GameSettings,
-    target: Target<'_>,
-    how: Gather<'_>,
-) -> Result<(LaunchFacts, Vec<PrepareStep>)> {
-    let host = HostEnv::current();
-    // A Windows build whose program is one of this system's (a native
-    // replacement) starts without Wine, as a native build does.
-    let without_wine = target.platform.needs_wine()
-        && match how {
-            Gather::Launch(_) => without_wine::runs_without_wine(settings, target.game).await?,
-            Gather::Preview => without_wine::decides(settings, target.game).await?,
-        };
-    let target = if without_wine {
-        Target {
-            platform: irori_core::HostPlatform::current().native(),
-            ..target
-        }
-    } else {
-        target
-    };
-    let write = matches!(how, Gather::Launch(_));
-    let mut hud_plan = prepare_hud_plan(app, settings, target, write).await?;
-    let deck = cfg!(target_os = "linux") && locations::is_steam_deck_game_mode();
-    let gs = cfg!(target_os = "linux") && locations::is_gamescope_session();
-    let (adjusted, limit, mango) =
-        frame_limits(app, settings, target.platform, deck, gs, &hud_plan);
-    let settings = &adjusted;
-    if cfg!(target_os = "linux")
-        && mango.limit_only
-        && wrappers::gamescope_enabled(&settings.gamescope)
-        && !gs
-    {
-        for key in ["MANGOHUD", "MANGOHUD_DLSYM", "DISABLE_MANGOHUD"] {
-            if !hud_plan.env_remove.iter().any(|k| k == key) {
-                hud_plan.env_remove.push(key.into());
-            }
-        }
-    }
-    let ctx = match how {
-        Gather::Launch(ctx) => Some(ctx),
-        Gather::Preview => None,
-    };
-    let mut parts = wrapper_parts(settings, &hud_plan, mango.limit_only, ctx).await?;
-    let vkbasalt_config = (cfg!(target_os = "linux") && settings.vkbasalt.is_active()).then(|| {
-        irori_core::Paths::get()
-            .vkbasalt_config_file(&irori_core::vkbasalt_scope_name(Some(target.id)))
-    });
-    let vkbasalt_layer_dir = vkbasalt_config
-        .as_ref()
-        .and_then(|_| mako_env::vkbasalt_extra_implicit_layer_dir());
-    let fixes = if cfg!(target_os = "linux") {
-        hooks::hooks().known_fixes_env(target.id).await
-    } else {
-        Default::default()
-    };
-
-    if !target.platform.needs_wine() {
-        let runtime = settings
-            .steam_runtime
-            .as_deref()
-            .filter(|r| cfg!(target_os = "linux") && !r.trim().is_empty())
-            .map(runtimes::steam_runtime_protonpath);
-        if runtime.is_some() {
-            let umu = match how {
-                Gather::Launch(ctx) => runtimes::ensure_umu(ctx)
-                    .await
-                    .context("The Steam runtime needs umu-run")?,
-                Gather::Preview => runtimes::umu_path(),
-            };
-            parts.steam_runtime = vec![umu.to_string_lossy().into_owned()];
-        }
-        let program = without_wine::launch_program(settings, target.game);
-        let appimage = if program.as_deref().is_some_and(|p| {
-            irori_core::program_kind::is_appimage(
-                &p.file_name().unwrap_or_default().to_string_lossy(),
-            )
-        }) {
-            let fuse = irori_core::task::spawn_blocking(without_wine::fuse_usable)
-                .await
-                .unwrap_or(false);
-            without_wine::appimage_env(program.as_deref(), fuse)
-        } else {
-            None
-        };
-        return Ok((
-            LaunchFacts {
-                graphics: graphics_env(app, settings, &host).await,
-                host,
-                settings: adjusted.clone(),
-                limit,
-                mango,
-                hud_plan,
-                parts,
-                fixes,
-                runtime,
-                wine: None,
-                umu_game_id: None,
-                without_wine,
-                appimage,
-                dxmt: dxmt::Applied::default(),
-                metalfx: metalfx::Applied::default(),
-                vkbasalt_config,
-                vkbasalt_layer_dir,
-                auto_proxy_dlls: Vec::new(),
-            },
-            Vec::new(),
-        ));
-    }
-
-    let (wc, dxmt, metalfx, steps) = match how {
-        Gather::Launch(ctx) => {
-            let wc = prefix::wine_context_for_target(app, settings, target, ctx, true).await?;
-            let (dxmt, metalfx, steps) =
-                Box::pin(set_up_prefix(app, settings, target, &wc, ctx)).await?;
-            (wc, dxmt, metalfx, steps)
-        }
-        Gather::Preview => {
-            let wc = preview_wine_context(app, settings, target.game).await?;
-            let effective = with_wine(settings, &wc.wine);
-            let wc = prefix::attach_umu_identity(wc, target, &effective).await;
-            let (dxmt, metalfx) = if cfg!(target_os = "macos") {
-                let (w, s) = (wc.wine.clone(), settings.clone());
-                irori_core::task::spawn_blocking(move || {
-                    let dx = dxmt::planned_in(&dxmt::dxmt_dir(), &w, &s);
-                    let fx = metalfx::planned_with_dxmt(&w, dx.dll_dir.as_deref(), s.metal_fx_dlss);
-                    (dx, fx)
-                })
-                .await
-                .unwrap_or_default()
-            } else {
-                Default::default()
-            };
-            (wc, dxmt, metalfx, Vec::new())
-        }
-    };
-    let effective = with_wine(settings, &wc.wine);
-    let umu_game_id = wc.umu_game_id.clone();
-    let auto_proxy_dlls = if effective.auto_proxy_dlls
-        && let Some(root) = target.game.install_path()
-    {
-        let exe = without_wine::launch_program(&effective, target.game);
-        irori_core::task::spawn_blocking(move || {
-            proxy_dlls::detect_local_proxy_dlls(&root, exe.as_deref(), &[])
-        })
-        .await
-        .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
-    Ok((
-        LaunchFacts {
-            graphics: graphics_env(app, &effective, &host).await,
-            host,
-            settings: adjusted.clone(),
-            limit,
-            mango,
-            hud_plan,
-            parts,
-            fixes,
-            runtime: None,
-            wine: Some(wc),
-            umu_game_id,
-            without_wine: false,
-            appimage: None,
-            dxmt,
-            metalfx,
-            vkbasalt_config,
-            vkbasalt_layer_dir,
-            auto_proxy_dlls,
-        },
-        steps,
-    ))
-}
-
-/// A launch's work in the prefix before the game starts: verify or create
-/// it, Retina mode and DLSS through MetalFX on macOS, record the game,
-/// DXVK/VKD3D/NVAPI and the anticheat runtimes. What can't be done is said
-/// in the status line and doesn't stop the launch, a cancel aside. Returns
-/// what MetalFX leaves the variables to do, plus per-step preparation results.
-async fn set_up_prefix(
-    app: &AppSettings,
-    settings: &GameSettings,
-    target: Target<'_>,
-    wc: &WineContext,
-    ctx: &OpContext,
-) -> Result<(dxmt::Applied, metalfx::Applied, Vec<PrepareStep>)> {
-    let mut steps = Vec::new();
-    let effective = with_wine(settings, &wc.wine);
-    ACTIVE
-        .lock()
-        .insert(fingerprint(settings), (wc.wine.clone(), wc.prefix.clone()));
-
-    if let Err(e) = sikarugir::ensure_for_wine(&wc.wine, ctx).await {
-        if is_cancelled(&e) {
-            return Err(e);
-        }
-        note(
-            ctx,
-            &format!("Could not fetch Sikarugir support libraries: {e:#}"),
-        );
-    }
-    let created = prefix::verify_prefix(app, &effective, wc, ctx).await?;
-    if created {
-        steps.push(PrepareStep {
-            label: "Wine prefix".into(),
-            outcome: PrepareStepOutcome::Installed,
-            interactive: false,
-        });
-        tools::apply_configured_prefix_profile_steps(
-            app,
-            &effective,
-            wc,
-            &target.id.app_name,
-            ctx,
-            &mut steps,
-        )
-        .await?;
-    }
-    if cfg!(target_os = "macos")
-        && let Err(e) =
-            mac_driver::apply_retina_mode(app, &effective, wc, settings.retina_mode, ctx).await
-    {
-        if is_cancelled(&e) {
-            return Err(e);
-        }
-        note(ctx, &format!("Could not change Retina mode: {e:#}"));
-    }
-    let dxmt = if cfg!(target_os = "macos") {
-        let mut add = |outcome| {
-            steps.push(PrepareStep {
-                label: "DXMT".into(),
-                outcome,
-                interactive: false,
-            });
-        };
-        match Box::pin(dxmt::prepare(&wc.wine, &effective, ctx)).await {
-            Ok(a) => {
-                if let Some(why) = a.unavailable {
-                    note(ctx, why);
-                } else if a.dll_dir.is_some() {
-                    add(PrepareStepOutcome::Installed);
-                }
-                a
-            }
-            Err(e) if is_cancelled(&e) => return Err(e),
-            Err(e) => {
-                let reason = format!("{e:#}");
-                note(ctx, &format!("Could not set up DXMT: {reason}"));
-                add(PrepareStepOutcome::Failed { reason });
-                dxmt::Applied::default()
-            }
-        }
-    } else {
-        dxmt::Applied::default()
-    };
-    let metalfx = if cfg!(target_os = "macos") {
-        let d = dxmt.dll_dir.as_deref();
-        match Box::pin(metalfx::apply(
-            app,
-            &effective,
-            wc,
-            d,
-            settings.metal_fx_dlss,
-            ctx,
-        ))
-        .await
-        {
-            Ok(applied) => {
-                if let Some(why) = applied.unavailable {
-                    note(ctx, why);
-                }
-                applied
-            }
-            Err(e) if is_cancelled(&e) => return Err(e),
-            Err(e) => {
-                note(
-                    ctx,
-                    &format!("Could not set up DLSS through MetalFX: {e:#}"),
-                );
-                metalfx::Applied::default()
-            }
-        }
-    } else {
-        metalfx::Applied::default()
-    };
-    match prefix::register_game(&wc.prefix, &target.id.app_name).await {
-        Ok(true) => {
-            tracing::info!("Created/Updated Wineprefix at {}", wc.prefix.display());
-            match hooks::hooks()
-                .prefix_initialized(target.id, target.game, &wc.prefix, ctx)
-                .await
-            {
-                Ok(()) => {}
-                Err(e) => {
-                    let reason = format!("{e:#}");
-                    tracing::warn!("prefix setup for {}: {reason}", target.id);
-                    steps.push(PrepareStep {
-                        label: "Known fixes".into(),
-                        outcome: PrepareStepOutcome::Failed { reason },
-                        interactive: false,
-                    });
-                }
-            }
-        }
-        Ok(false) => {}
-        Err(e) => tracing::warn!("{e:#}"),
-    }
-
-    if cfg!(target_os = "linux") && wc.wine.kind == WineKind::Wine {
-        let mut wanted = Vec::new();
-        if settings.auto_install_dxvk {
-            wanted.push(DxTool::Dxvk);
-        }
-        if settings.auto_install_dxvk_nvapi {
-            wanted.push(DxTool::DxvkNvapi);
-        }
-        if settings.auto_install_vkd3d {
-            wanted.push(DxTool::Vkd3d);
-        }
-        if !wanted.is_empty() {
-            match Box::pin(tools::install_tools(app, &effective, wc, &wanted, ctx)).await {
-                Ok(()) => {
-                    steps.push(PrepareStep {
-                        label: "DXVK/VKD3D".into(),
-                        outcome: PrepareStepOutcome::Installed,
-                        interactive: false,
-                    });
-                }
-                Err(e) if is_cancelled(&e) => return Err(e),
-                Err(e) => {
-                    let reason = format!("{e:#}");
-                    note(ctx, &format!("Could not install DXVK/VKD3D: {reason}"));
-                    steps.push(PrepareStep {
-                        label: "DXVK/VKD3D".into(),
-                        outcome: PrepareStepOutcome::Failed { reason },
-                        interactive: false,
-                    });
-                }
-            }
-        }
-    }
-
-    for (enabled, runtime) in [
-        (settings.eac_runtime, RuntimeName::EacRuntime),
-        (settings.battl_eye_runtime, RuntimeName::BattlEyeRuntime),
-    ] {
-        if !cfg!(target_os = "linux") || !enabled {
-            continue;
-        }
-        match runtimes::ensure(runtime, ctx).await {
-            Ok(_) => {
-                steps.push(PrepareStep {
-                    label: runtime.label().into(),
-                    outcome: PrepareStepOutcome::Installed,
-                    interactive: false,
-                });
-            }
-            Err(e) if is_cancelled(&e) => return Err(e),
-            Err(e) => {
-                let reason = format!("{e:#}");
-                note(
-                    ctx,
-                    &format!("Could not download the {}: {reason}", runtime.label()),
-                );
-                steps.push(PrepareStep {
-                    label: runtime.label().into(),
-                    outcome: PrepareStepOutcome::Failed { reason },
-                    interactive: false,
-                });
-            }
-        }
-    }
-    Ok((dxmt, metalfx, steps))
-}
-
-/// The Wine layer a launch would use, found without downloading a build or
-/// umu and without asking for Rosetta.
-async fn preview_wine_context(
-    app: &AppSettings,
-    settings: &GameSettings,
-    game: &GameInfo,
-) -> Result<WineContext> {
-    let wine = resolve_wine(app, settings, &OpContext::detached(), false).await?;
-    let prefix = if wine.kind == WineKind::Crossover {
-        locations::crossover_bottles_dir(app).join(settings.wine_crossover_bottle.trim())
-    } else {
-        prefix_path(app, settings, game)
-    };
-    let effective = with_wine(settings, &wine);
-    let umu = runtimes::umu_path();
-    let uses_umu = runtimes::is_umu_supported(&effective, false) && umu.is_file();
-    Ok(WineContext::new(wine, prefix, uses_umu, umu))
 }
 
 /// Prepare everything needed to start `target`: create/upgrade the prefix,
@@ -1041,13 +457,13 @@ pub async fn prepare_launch_with_report(
         Box::pin(gather_facts(app, settings, target, Gather::Launch(ctx))).await?;
     let target = facts.target(target);
     let mut vars = compose_env(app, target, &facts);
-    let effective = match &facts.wine {
-        Some(wc) => with_wine(&facts.settings, &wc.wine),
-        None => facts.settings.clone(),
-    };
     if facts.mango.uses_session_file {
         let shown = facts.mango.shown;
         let inject_timing = !shown || facts.hud_plan.external_config;
+        let effective = match &facts.wine {
+            Some(wc) => with_wine(&facts.settings, &wc.wine),
+            None => std::borrow::Cow::Borrowed(&facts.settings),
+        };
         mangohud_env(
             target.id,
             &effective,
@@ -1076,11 +492,12 @@ pub async fn prepare_launch_with_report(
         &hud_ro_binds,
     )
     .await?;
+    let wrappers = wrappers::setup_wrappers_owned(&facts.settings, facts.parts);
     Ok((
         LaunchEnvironment {
             env: vars,
-            env_remove: facts.hud_plan.env_remove.clone(),
-            wrappers: wrappers::setup_wrappers(&facts.settings, &facts.parts),
+            env_remove: facts.hud_plan.env_remove,
+            wrappers,
             wine: facts.wine.as_ref().map(wine_launch),
             without_wine: facts.without_wine,
         },
@@ -1096,95 +513,6 @@ pub async fn prepare_launch(
 ) -> Result<LaunchEnvironment> {
     let (env, _) = Box::pin(prepare_launch_with_report(app, settings, target, ctx)).await?;
     Ok(env)
-}
-
-/// Whether `target` still needs Wine prefix creation or first-time game
-/// registration in its resolved prefix. Purely local (no network or spawning).
-pub async fn needs_prefix_setup(
-    app: &AppSettings,
-    settings: &GameSettings,
-    target: Target<'_>,
-) -> bool {
-    if !target.platform.needs_wine() {
-        return false;
-    }
-    if without_wine::decides(settings, target.game)
-        .await
-        .unwrap_or(false)
-    {
-        return false;
-    }
-    let Ok(wc) = preview_wine_context(app, settings, target.game).await else {
-        return true;
-    };
-    if wc.wine.kind == WineKind::Crossover {
-        return false;
-    }
-    !prefix::prefix_complete(&wc)
-        || !prefix::is_game_registered(&wc.prefix, &target.id.app_name).await
-}
-
-/// Pre-download shared runtime tools needed for `target` during an explicit
-/// `install` or `update` (umu-run, umu game id cache, DXVK/VKD3D archives for
-/// plain Wine, and enabled EAC/BattlEye runtimes) without creating a prefix or
-/// downloading Wine/Proton builds.
-pub async fn prefetch_runtime_tools(
-    app: &AppSettings,
-    settings: &GameSettings,
-    target: Target<'_>,
-    ctx: &OpContext,
-) -> Result<()> {
-    if !target.platform.needs_wine() || (!cfg!(target_os = "linux") && !cfg!(target_os = "macos")) {
-        return Ok(());
-    }
-    if without_wine::decides(settings, target.game)
-        .await
-        .unwrap_or(false)
-    {
-        return Ok(());
-    }
-    let Ok(wine) = resolve_wine(app, settings, ctx, false).await else {
-        return Ok(());
-    };
-    let effective = with_wine(settings, &wine);
-    if cfg!(target_os = "macos") {
-        if let Err(e) = Box::pin(dxmt::prefetch(&wine, &effective, ctx)).await {
-            tracing::warn!("prefetching DXMT: {e:#}");
-        }
-        return Ok(());
-    }
-    if runtimes::is_umu_supported(&effective, false) {
-        if let Err(e) = runtimes::ensure_umu(ctx).await {
-            tracing::warn!("prefetching umu-run: {e:#}");
-        }
-        let _ = umu::resolve(target.id, &target.game.title, &effective).await;
-    }
-    if wine.kind == WineKind::Wine {
-        let mut wanted = Vec::new();
-        if settings.auto_install_dxvk {
-            wanted.push(DxTool::Dxvk);
-        }
-        if settings.auto_install_dxvk_nvapi {
-            wanted.push(DxTool::DxvkNvapi);
-        }
-        if settings.auto_install_vkd3d {
-            wanted.push(DxTool::Vkd3d);
-        }
-        if !wanted.is_empty()
-            && let Err(e) = tools::prefetch_tools(&effective, &wanted, ctx).await
-        {
-            tracing::warn!("prefetching DXVK/VKD3D: {e:#}");
-        }
-    }
-    for (enabled, runtime) in [
-        (settings.eac_runtime, RuntimeName::EacRuntime),
-        (settings.battl_eye_runtime, RuntimeName::BattlEyeRuntime),
-    ] {
-        if enabled && let Err(e) = runtimes::ensure(runtime, ctx).await {
-            tracing::warn!("prefetching {}: {e:#}", runtime.label());
-        }
-    }
-    Ok(())
 }
 
 /// The Wine layer a store starts a Windows game with.
@@ -1255,11 +583,11 @@ pub async fn preview_launch(
     let (mut facts, _) = Box::pin(gather_facts(app, settings, target, Gather::Preview)).await?;
     let target = facts.target(target);
     let mut vars = compose_env(app, target, &facts);
-    let effective = match &facts.wine {
-        Some(wc) => with_wine(&facts.settings, &wc.wine),
-        None => facts.settings.clone(),
-    };
     if facts.mango.uses_session_file {
+        let effective = match &facts.wine {
+            Some(wc) => with_wine(&facts.settings, &wc.wine),
+            None => std::borrow::Cow::Borrowed(&facts.settings),
+        };
         let ours = facts
             .limit
             .filter(|l| l.limiter == frame_limit::Limiter::MangoHud);
@@ -1276,9 +604,10 @@ pub async fn preview_launch(
     if sandboxed {
         facts.parts.sandbox = sandbox::preview_wrapper_on(irori_core::HostPlatform::current());
     }
+    let wrappers = wrappers::setup_wrappers_owned(&facts.settings, facts.parts);
     Ok(LaunchPreview {
         env: vars.into_iter().collect(),
-        wrappers: wrappers::setup_wrappers(&facts.settings, &facts.parts),
+        wrappers,
         runner: facts
             .wine
             .as_ref()
@@ -1288,735 +617,6 @@ pub async fn preview_launch(
         sandboxed,
         without_wine: facts.without_wine,
     })
-}
-
-/// The sandbox wrapper for a launch of a game set to run sandboxed; empty
-/// otherwise. Collects the folders the game needs (its install folder and
-/// prefix writable; the Wine or Proton build, umu and the anticheat runtimes
-/// read-only) and refuses when bubblewrap can't run.
-async fn sandbox_wrapper(
-    app: &AppSettings,
-    settings: &GameSettings,
-    target: Target<'_>,
-    wc: Option<&WineContext>,
-    parts: &WrapperParts,
-    vars: &env::EnvMap,
-    hud_ro_binds: &[PathBuf],
-) -> Result<Vec<String>> {
-    if !settings.sandbox.is_enabled() {
-        return Ok(Vec::new());
-    }
-    anyhow::ensure!(
-        target.id.runner != irori_core::Runner::Emulation,
-        "Emulated games can't run in a sandbox yet. Turn the sandbox off in the game's settings."
-    );
-    // On Windows, sandboxing uses the restricted `irori-sandbox` local account
-    // and Win32 Job Object in `irori_services::windows_sandbox` at spawn time
-    // rather than wrapping argv with bubblewrap.
-    if cfg!(windows) {
-        return Ok(Vec::new());
-    }
-    let mut game_dirs: Vec<PathBuf> = target.game.install_path().into_iter().collect();
-    let exe = Path::new(settings.target_exe.trim());
-    if exe.is_absolute() {
-        game_dirs.extend(exe.parent().map(Path::to_path_buf));
-    }
-    let mut tool_dirs: Vec<PathBuf> = hud_ro_binds.to_vec();
-    let mut overlay_dirs: Vec<PathBuf> = Vec::new();
-    let uses_umu = !parts.steam_runtime.is_empty() || wc.is_some_and(|w| w.uses_umu);
-    let kind = match wc {
-        None if uses_umu => sandbox::SandboxKind::PressureVessel,
-        None => sandbox::SandboxKind::Native,
-        Some(wc) => {
-            let (kind, tools) = sandbox_wine_parts(app, wc).await?;
-            game_dirs.push(wc.prefix.clone());
-            tool_dirs.extend(tools);
-            kind
-        }
-    };
-    if uses_umu {
-        let umu = parts
-            .steam_runtime
-            .first()
-            .map(PathBuf::from)
-            .or_else(|| wc.map(|w| w.umu.clone()))
-            .unwrap_or_else(runtimes::umu_path);
-        tool_dirs.extend(umu.parent().map(Path::to_path_buf));
-        overlay_dirs.extend(umu_data_dir());
-    }
-    for key in [
-        "PROTONPATH",
-        "PROTON_EAC_RUNTIME",
-        "PROTON_BATTLEYE_RUNTIME",
-    ] {
-        if let Some(p) = vars.get(key).map(PathBuf::from).filter(|p| p.is_absolute()) {
-            tool_dirs.push(p);
-        }
-    }
-    // MangoHud's session config and presets folders, which it reads and watches.
-    for key in ["MANGOHUD_CONFIGFILE", "MANGOHUD_PRESETSFILE"] {
-        if let Some(dir) = vars
-            .get(key)
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .and_then(|p| p.parent().map(Path::to_path_buf))
-            && !tool_dirs.contains(&dir)
-        {
-            tool_dirs.push(dir);
-        }
-    }
-    let plan = sandbox::SandboxPlan {
-        settings: settings.sandbox,
-        kind,
-        game_dirs,
-        tool_dirs,
-        overlay_dirs,
-        home: sandbox::sandbox_home(target.id),
-        gamescope: !parts.gamescope.is_empty(),
-    };
-    sandbox::wrapper(target.id, plan).await
-}
-
-/// How a Wine context runs in the sandbox and the read-only folders its
-/// build needs. Creates the prefix folder, which umu would otherwise create
-/// in the sandbox's empty root rather than on disk.
-pub async fn sandbox_wine_parts(
-    app: &AppSettings,
-    wc: &WineContext,
-) -> Result<(sandbox::SandboxKind, Vec<PathBuf>)> {
-    tokio::fs::create_dir_all(&wc.prefix)
-        .await
-        .with_context(|| format!("Could not create {}", wc.prefix.display()))?;
-    let bin = Path::new(&wc.wine.bin);
-    let mut tools: Vec<PathBuf> = Vec::new();
-    if wc.wine.kind == WineKind::Proton {
-        tools.extend(bin.parent().map(Path::to_path_buf));
-        // Proton copies Steam's client libraries from here; the rest of
-        // Steam's folder (its logins among it) stays hidden.
-        tools.push(locations::steam_client_install_path(app).join("legacycompat"));
-    } else {
-        tools.extend(bin.parent().and_then(Path::parent).map(Path::to_path_buf));
-    }
-    let kind = if wc.uses_umu {
-        tools.extend(wc.umu.parent().map(Path::to_path_buf));
-        sandbox::SandboxKind::PressureVessel
-    } else if wc.wine.kind == WineKind::Proton {
-        sandbox::SandboxKind::Proton
-    } else {
-        sandbox::SandboxKind::Wine {
-            wineserver: prefix::server_for(&wc.wine, &wc.prefix).0,
-        }
-    };
-    Ok((kind, tools))
-}
-
-/// Where umu keeps the Steam runtime it runs Proton in.
-pub fn umu_data_dir() -> Option<PathBuf> {
-    dirs::data_dir().map(|d| d.join("umu"))
-}
-
-/// A Windows command or URI prepared to run inside a game's Wine prefix,
-/// ready for the caller to spawn and track.
-#[derive(Debug, Clone)]
-pub struct PreparedPrefixCommand {
-    pub command: irori_core::process::CommandSpec,
-    pub wine: WineInstallation,
-    pub prefix: PathBuf,
-}
-
-const SYSTEM_MOUNT_ROOTS: &[&str] = &[
-    "/bin", "/dev", "/etc", "/lib", "/lib32", "/lib64", "/proc", "/sbin", "/sys", "/usr",
-];
-
-fn host_path_from_arg(raw: &str) -> Option<PathBuf> {
-    let trimmed = raw.trim().trim_matches('"');
-    if trimmed.is_empty() {
-        return None;
-    }
-    let bytes = trimmed.as_bytes();
-    if bytes.len() >= 3
-        && matches!(bytes.first(), Some(b'Z' | b'z'))
-        && bytes.get(1) == Some(&b':')
-        && matches!(bytes.get(2), Some(b'\\' | b'/'))
-    {
-        let rest = trimmed.get(2..)?.replace('\\', "/");
-        return Some(PathBuf::from(rest));
-    }
-    if trimmed.starts_with('/')
-        && !trimmed.contains('\\')
-        && trimmed.get(1..).is_some_and(|rest| rest.contains('/'))
-    {
-        return Some(PathBuf::from(trimmed));
-    }
-    None
-}
-
-fn mount_dir_for_candidate(p: &Path) -> Option<PathBuf> {
-    let text = p.to_string_lossy();
-    if !text.starts_with('/') {
-        return None;
-    }
-    let trimmed = text.trim_end_matches('/');
-    if trimmed.is_empty() {
-        return None;
-    }
-    let p = Path::new(trimmed);
-    let dir = if p.is_dir() {
-        p.to_path_buf()
-    } else if p.is_file() {
-        p.parent()?.to_path_buf()
-    } else if let Some(parent) = p.parent().filter(|parent| parent.is_dir()) {
-        parent.to_path_buf()
-    } else if p.extension().is_some() {
-        p.parent()?.to_path_buf()
-    } else {
-        p.to_path_buf()
-    };
-    let dir_str = dir.to_string_lossy();
-    let dir_clean = dir_str.trim_end_matches('/');
-    if dir_clean.is_empty()
-        || SYSTEM_MOUNT_ROOTS
-            .iter()
-            .any(|root| dir_clean == *root || dir_clean.starts_with(&format!("{root}/")))
-    {
-        return None;
-    }
-    Some(PathBuf::from(dir_clean))
-}
-
-/// Collect host directories referenced by `argv` (both Unix paths and Wine
-/// `Z:\...` arguments such as `/DIR=Z:\mnt\games\Foo` or
-/// `/LOADINF=Z:\mnt\games\setup.inf`) plus `extra` paths, deduplicated and
-/// colon-separated for `STEAM_COMPAT_MOUNTS`, omitting paths already inside
-/// `home`.
-fn compat_mounts_for_args(argv: &[String], extra: &[&Path], home: Option<&Path>) -> Option<String> {
-    let mut mounts: Vec<String> = Vec::new();
-    let mut push_path = |candidate: &Path| {
-        let Some(dir) = mount_dir_for_candidate(candidate) else {
-            return;
-        };
-        if home.is_some_and(|h| !h.as_os_str().is_empty() && dir.starts_with(h)) {
-            return;
-        }
-        let s = dir.to_string_lossy().into_owned();
-        if !mounts.contains(&s) {
-            mounts.push(s);
-        }
-    };
-
-    for path in extra {
-        push_path(path);
-    }
-    for arg in argv {
-        if let Some((_, value)) = arg.split_once('=') {
-            if let Some(path) = host_path_from_arg(value) {
-                push_path(&path);
-            }
-            continue;
-        }
-        if let Some(path) = host_path_from_arg(arg) {
-            push_path(&path);
-        }
-    }
-
-    (!mounts.is_empty()).then(|| mounts.join(":"))
-}
-
-fn build_prefix_command(
-    target: Target<'_>,
-    argv: Vec<String>,
-    wait: bool,
-    wc: &WineContext,
-) -> WineCommand {
-    build_prefix_command_with_home(target, argv, wait, wc, dirs::home_dir().as_deref())
-}
-
-fn build_prefix_command_with_home(
-    target: Target<'_>,
-    argv: Vec<String>,
-    wait: bool,
-    wc: &WineContext,
-    home: Option<&Path>,
-) -> WineCommand {
-    let original_install = target.game.install_path();
-    let mut cmd = WineCommand::new(argv);
-    cmd.env = env::wrapper_env(target.id);
-    prefix::apply_umu_game_id(&mut cmd.env, wc);
-    cmd.install_path = original_install.clone();
-    cmd.game_id = target.folder_id();
-    if let Some(file) = cmd.argv.iter().find_map(|arg| {
-        let p = Path::new(arg);
-        (p.is_absolute() && p.is_file()).then_some(p)
-    }) {
-        cmd.cwd = file.parent().map(Path::to_path_buf);
-    }
-    if wait {
-        cmd.wait = true;
-        cmd.verb = "waitforexitandrun";
-        cmd.run_step = Some("Running installer");
-        // Point Proton's game drive (`S:`) at `<prefix>/drive_c` while an
-        // installer runs so installers defaulting to `S:\Games\<Title>` (such as
-        // FitGirl repacks) avoid root-owned `/home` on Btrfs `/home` subvolumes.
-        let drive_c = wc.wine_prefix_dir().join("drive_c");
-        let dc = drive_c.to_string_lossy().into_owned();
-        cmd.install_path = Some(drive_c);
-        cmd.env.insert("STEAM_COMPAT_LIBRARY_PATHS".into(), dc);
-    } else {
-        cmd.detach = true;
-    }
-    if wc.is_proton() || wc.uses_umu {
-        let mut extra: Vec<&Path> = Vec::new();
-        if let Some(dir) = cmd.cwd.as_deref() {
-            extra.push(dir);
-        }
-        if let Some(dir) = original_install.as_deref() {
-            extra.push(dir);
-        }
-        if let Some(mounts) = compat_mounts_for_args(&cmd.argv, &extra, home) {
-            cmd.env.insert("STEAM_COMPAT_MOUNTS".into(), mounts);
-        }
-    }
-    cmd
-}
-
-/// Prepare a Windows command (an `.exe`, `.msi`, `.bat`, `winecfg`, `regedit`…)
-/// to run inside the game's prefix without spawning it yet, so the caller can
-/// spawn, log, and track it like a running session.
-pub async fn prepare_in_prefix(
-    app: &AppSettings,
-    settings: &GameSettings,
-    target: Target<'_>,
-    argv: Vec<String>,
-    ctx: OpContext,
-) -> Result<PreparedPrefixCommand> {
-    if argv.is_empty() {
-        bail!("nothing to run");
-    }
-    let wc = prefix::wine_context_for_target(app, settings, target, &ctx, false).await?;
-    let effective = with_wine(settings, &wc.wine);
-    let cmd = build_prefix_command(target, argv, false, &wc);
-    ACTIVE
-        .lock()
-        .insert(fingerprint(settings), (wc.wine.clone(), wc.prefix.clone()));
-    let command = prefix::prepare_wine_spec(app, &effective, &wc, &cmd, &ctx).await?;
-    Ok(PreparedPrefixCommand {
-        command,
-        wine: wc.wine,
-        prefix: wc.prefix,
-    })
-}
-
-/// Prepare a forwarded URI (`ddnet:…`) to open inside the game's prefix without
-/// spawning it yet, so the caller can spawn, log, and track it.
-pub async fn prepare_uri_in_prefix(
-    app: &AppSettings,
-    settings: &GameSettings,
-    target: Target<'_>,
-    uri: &str,
-    ctx: OpContext,
-) -> Result<PreparedPrefixCommand> {
-    if !windows_uri::is_forwarded_uri(uri) {
-        bail!("Irori doesn't open this kind of link in a Wine prefix");
-    }
-    let wc = wine_context(app, settings, target.game, &ctx, false).await?;
-    let effective = with_wine(settings, &wc.wine);
-    let mut cmd = windows_uri::wine_command(&wc, uri);
-    let mut env = env::wrapper_env(target.id);
-    env.append(&mut cmd.env);
-    cmd.env = env;
-    cmd.install_path = target.game.install_path();
-    cmd.game_id = target.folder_id();
-    cmd.detach = true;
-    ACTIVE
-        .lock()
-        .insert(fingerprint(settings), (wc.wine.clone(), wc.prefix.clone()));
-    let command = prefix::prepare_wine_spec(app, &effective, &wc, &cmd, &ctx).await?;
-    Ok(PreparedPrefixCommand {
-        command,
-        wine: wc.wine,
-        prefix: wc.prefix,
-    })
-}
-
-/// Run a Windows command inside the game's prefix (winecfg, regedit, an exe).
-/// When `wait` is false, returns as soon as the process started.
-pub async fn run_in_prefix(
-    app: &AppSettings,
-    settings: &GameSettings,
-    target: Target<'_>,
-    argv: Vec<String>,
-    wait: bool,
-    ctx: OpContext,
-) -> Result<ExecResult> {
-    if argv.is_empty() {
-        bail!("nothing to run");
-    }
-    let wc = prefix::wine_context_for_target(app, settings, target, &ctx, false).await?;
-    let effective = with_wine(settings, &wc.wine);
-    let cmd = build_prefix_command(target, argv, wait, &wc);
-    prefix::run_wine(app, &effective, &wc, cmd, &ctx).await
-}
-
-/// Open a link of another program's scheme in the game's prefix with
-/// Wine's `start` ([`windows_uri::wine_command`]), so the Windows program
-/// that registered the scheme there takes it. Returns once it has started.
-pub async fn open_uri_in_prefix(
-    app: &AppSettings,
-    settings: &GameSettings,
-    target: Target<'_>,
-    uri: &str,
-    ctx: OpContext,
-) -> Result<ExecResult> {
-    if !windows_uri::is_forwarded_uri(uri) {
-        bail!("Irori doesn't open this kind of link in a Wine prefix");
-    }
-    let wc = wine_context(app, settings, target.game, &ctx, false).await?;
-    let effective = with_wine(settings, &wc.wine);
-    let mut cmd = windows_uri::wine_command(&wc, uri);
-    let mut env = env::wrapper_env(target.id);
-    env.append(&mut cmd.env);
-    cmd.env = env;
-    cmd.install_path = target.game.install_path();
-    cmd.game_id = target.folder_id();
-    cmd.detach = true;
-    prefix::run_wine(app, &effective, &wc, cmd, &ctx).await
-}
-
-/// Settings-only lookup of the build and prefix of a game (explicit prefix
-/// setting, else the prefix its last launch used).
-fn resolve_for_settings(settings: &GameSettings) -> Option<(WineInstallation, PathBuf)> {
-    let recorded = ACTIVE.lock().get(&fingerprint(settings)).cloned();
-    let prefix =
-        if settings.wine_prefix.is_empty() || settings.wine_version.kind == WineKind::Crossover {
-            recorded.as_ref().map(|(_, p)| p.clone())?
-        } else {
-            irori_core::paths::expand_home(&settings.wine_prefix)
-        };
-    let wine = if discovery::is_usable(&settings.wine_version) {
-        settings.wine_version.clone()
-    } else {
-        recorded.map(|(w, _)| w)?
-    };
-    Some((wine, prefix))
-}
-
-/// Kill every process in the prefix (`wineserver -k`).
-pub async fn kill_prefix(settings: &GameSettings) -> Result<()> {
-    match resolve_for_settings(settings) {
-        Some((wine, prefix)) => prefix::kill(&wine, &prefix).await,
-        None => {
-            tracing::debug!("kill_prefix: prefix unknown for these settings");
-            Ok(())
-        }
-    }
-}
-
-/// Kill every process in a specific Wine build and prefix (`wineserver -k`).
-pub async fn kill_wine_prefix(wine: &WineInstallation, prefix: &Path) -> Result<()> {
-    prefix::kill(wine, prefix).await
-}
-
-/// Kill every process in a game's prefix, resolving the default prefix from
-/// the game (preferred over [`kill_prefix`]).
-pub async fn kill_game_prefix(
-    app: &AppSettings,
-    settings: &GameSettings,
-    game: &GameInfo,
-) -> Result<()> {
-    let prefix = prefix_path(app, settings, game);
-    let wine = if discovery::is_usable(&settings.wine_version) {
-        settings.wine_version.clone()
-    } else if discovery::is_usable(&app.game.wine_version) {
-        app.game.wine_version.clone()
-    } else if let Some((recorded, _)) = ACTIVE
-        .lock()
-        .get(&fingerprint(settings))
-        .cloned()
-        .filter(|(w, _)| discovery::is_usable(w))
-    {
-        recorded
-    } else {
-        app.game.wine_version.clone()
-    };
-    prefix::kill(&wine, &prefix).await
-}
-
-pub use prefix_paths::{default_prefix, prefixes_root};
-
-/// The prefixes directly inside `root` (folders holding an initialised
-/// prefix, flat or Proton's `pfx/`), sorted by name. Reads the folder; call
-/// off the UI thread.
-pub fn prefixes_in(root: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return Vec::new();
-    };
-    let mut found: Vec<PathBuf> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.is_dir() && is_prefix(p))
-        .collect();
-    irori_core::util::sort_by_key(&mut found, |p| {
-        p.file_name().map(|n| n.to_string_lossy().to_lowercase())
-    });
-    found
-}
-
-/// Every Wine/Proton build usable on this system (system Wine, downloaded
-/// builds, Steam Proton, Lutris/Bottles builds, custom paths).
-pub async fn wine_installations(app: &AppSettings) -> Vec<WineInstallation> {
-    discovery::discover(app)
-        .await
-        .into_iter()
-        .map(|d| d.installation)
-        .collect()
-}
-
-/// Every usable build, as [`wine_installations`], each with its source when
-/// another build has the same name, for pickers to tell them apart.
-pub async fn wine_installations_with_sources(
-    app: &AppSettings,
-) -> Vec<(WineInstallation, Option<discovery::WineSource>)> {
-    discovery::sources_where_shared(discovery::discover(app).await)
-}
-
-/// Run winetricks for the game's prefix: GUI when `verbs` is empty.
-pub async fn winetricks(
-    app: &AppSettings,
-    settings: &GameSettings,
-    target: Target<'_>,
-    verbs: Vec<String>,
-    ctx: OpContext,
-) -> Result<ExecResult> {
-    let wc = prefix::wine_context_for_target(app, settings, target, &ctx, false).await?;
-    let effective = with_wine(settings, &wc.wine);
-    prefix::verify_prefix(app, &effective, &wc, &ctx).await?;
-    tools::run_winetricks(app, &effective, &wc, &target.id.app_name, &verbs, &ctx).await
-}
-
-/// Apply `profile_id` (`"gaming"`, or a custom profile from
-/// `app.prefix_profiles`) to the game's prefix, installing only the verbs
-/// missing from `winetricks.log` and updating `.irori-prefix-profile.json`.
-pub async fn apply_prefix_profile(
-    app: &AppSettings,
-    settings: &GameSettings,
-    target: Target<'_>,
-    profile_id: &str,
-    ctx: OpContext,
-) -> Result<PrefixProfileReport> {
-    let wc = prefix::wine_context_for_target(app, settings, target, &ctx, false).await?;
-    let effective = with_wine(settings, &wc.wine);
-    prefix::verify_prefix(app, &effective, &wc, &ctx).await?;
-    Box::pin(tools::apply_prefix_profile_to_prefix(
-        app,
-        &effective,
-        &wc,
-        &target.id.app_name,
-        profile_id,
-        &ctx,
-    ))
-    .await
-}
-
-/// Whether a path holds a valid initialised prefix.
-pub fn is_prefix(path: &Path) -> bool {
-    path.join("system.reg").is_file() || path.join("pfx/system.reg").is_file()
-}
-
-/// Find the Wine or Proton prefix that encloses `path` (typically a Windows
-/// executable inside `drive_c`), if any. Recognises flat Wine/umu prefixes,
-/// Proton compatdata directories (`pfx/drive_c` with Proton metadata files),
-/// and umu's `pfx -> .` symlink.
-pub fn enclosing_wine_prefix(path: &Path) -> Option<PathBuf> {
-    for drive_c in path.ancestors() {
-        if !drive_c
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n.eq_ignore_ascii_case("drive_c"))
-        {
-            continue;
-        }
-        let Some(parent) = drive_c.parent() else {
-            continue;
-        };
-        if parent.file_name().and_then(|n| n.to_str()) == Some("pfx")
-            && let Some(grandparent) = parent.parent()
-        {
-            if prefix::prefix_layout(grandparent) == (prefix::PrefixLayout::Flat { pfx_link: true })
-            {
-                return Some(grandparent.to_path_buf());
-            }
-            let has_proton_meta = ["version", "pfx.lock", "config_info"]
-                .iter()
-                .any(|f| grandparent.join(f).is_file());
-            if parent.join("system.reg").is_file() && has_proton_meta {
-                return Some(grandparent.to_path_buf());
-            }
-        }
-        if parent.join("system.reg").is_file() {
-            return Some(parent.to_path_buf());
-        }
-    }
-    None
-}
-
-/// Outcome of waiting for a Wine prefix to drain within a timeout.
-pub use prefix::PrefixWaitOutcome;
-
-/// Wait until every process in a specific Wine build and prefix has exited
-/// (`wineserver -w`).
-pub async fn wait_wine_prefix(wine: &WineInstallation, prefix: &Path) -> Result<()> {
-    prefix::wait(wine, prefix).await
-}
-
-/// Wait up to `timeout` for every process in a specific Wine build and prefix
-/// to exit (`wineserver -w`), terminating the waiter cleanly on timeout.
-pub async fn wait_wine_prefix_timeout(
-    wine: &WineInstallation,
-    prefix: &Path,
-    timeout: std::time::Duration,
-) -> Result<PrefixWaitOutcome> {
-    prefix::wait_with_timeout(wine, prefix, timeout).await
-}
-
-/// Wait until every process in the game's prefix has exited (`wineserver -w`).
-/// Used to keep tracking games whose launcher process exits early.
-pub async fn wait_prefix(settings: &GameSettings) -> Result<()> {
-    match resolve_for_settings(settings) {
-        Some((wine, prefix)) => prefix::wait(&wine, &prefix).await,
-        None => Ok(()),
-    }
-}
-
-/// Resolve the prefix path a game uses (settings value, or the default).
-pub fn prefix_path(app: &AppSettings, settings: &GameSettings, game: &GameInfo) -> PathBuf {
-    let wine = if settings.wine_version.is_set() {
-        &settings.wine_version
-    } else {
-        &app.game.wine_version
-    };
-    if cfg!(target_os = "macos") && wine.kind == WineKind::Crossover {
-        let bottle = settings.wine_crossover_bottle.trim();
-        if !bottle.is_empty() && !bottle.contains(['/', '\\']) && bottle != "." && bottle != ".." {
-            return locations::crossover_bottles_dir(app).join(bottle);
-        }
-    }
-    if settings.wine_prefix.is_empty() {
-        default_prefix(app, game)
-    } else {
-        irori_core::paths::expand_home(&settings.wine_prefix)
-    }
-}
-
-/// The prefix to suggest when installing: the game's saved prefix while it
-/// still exists, else the one the defaults give it. A prefix deleted since
-/// (by hand, or a cleanup) would otherwise be offered again.
-pub fn install_prefix(app: &AppSettings, settings: &GameSettings, game: &GameInfo) -> PathBuf {
-    let saved = prefix_path(app, settings, game);
-    if settings.wine_prefix.is_empty() || saved.exists() {
-        return saved;
-    }
-    let defaults = GameSettings {
-        wine_version: settings.wine_version.clone(),
-        wine_crossover_bottle: settings.wine_crossover_bottle.clone(),
-        wine_prefix: app.game.wine_prefix.clone(),
-        ..GameSettings::default()
-    };
-    prefix_path(app, &defaults, game)
-}
-
-/// Whether `prefix` is shared by several games: the root that holds every
-/// game's own prefix, the prefix set for all games in the defaults, or the
-/// prefix of another launcher (the linked Epic Games Launcher's, the one
-/// `game` was installed in). Deleting it with one game would take the others'
-/// saves, or the launcher, with it.
-pub fn prefix_is_shared(app: &AppSettings, game: &GameInfo, prefix: &Path) -> bool {
-    let same = |setting: &str| {
-        !setting.trim().is_empty() && irori_core::paths::expand_home(setting.trim()) == prefix
-    };
-    let store_prefix = game
-        .install
-        .as_ref()
-        .and_then(|i| i.store_prefix.as_deref())
-        .unwrap_or_default();
-    same(&app.default_wine_prefix_dir)
-        || same(&app.game.wine_prefix)
-        || same(&app.egs_linked_path)
-        || same(store_prefix)
-}
-
-/// Install (`enabled`) or remove a DLL tool in the game's prefix (the DXVK /
-/// VKD3D / NVAPI toggles). Only Wine prefixes are affected; Proton ships its
-/// own.
-pub async fn set_dx_tool(
-    app: &AppSettings,
-    settings: &GameSettings,
-    target: Target<'_>,
-    tool: DxTool,
-    enabled: bool,
-    ctx: OpContext,
-) -> Result<()> {
-    anyhow::ensure!(
-        cfg!(target_os = "linux"),
-        "DXVK management is available on Linux. macOS runtimes manage their own graphics libraries."
-    );
-    let wc = prefix::wine_context_for_target(app, settings, target, &ctx, false).await?;
-    let effective = with_wine(settings, &wc.wine);
-    prefix::verify_prefix(app, &effective, &wc, &ctx).await?;
-    if enabled {
-        Box::pin(tools::install_tools(app, &effective, &wc, &[tool], &ctx)).await
-    } else {
-        tools::remove_tool(app, &effective, &wc, tool, &ctx).await
-    }
-}
-
-/// Open `winecfg` for the game's prefix.
-pub async fn winecfg(
-    app: &AppSettings,
-    settings: &GameSettings,
-    target: Target<'_>,
-    ctx: OpContext,
-) -> Result<ExecResult> {
-    run_in_prefix(app, settings, target, vec!["winecfg".into()], false, ctx).await
-}
-
-/// Open the registry editor for the game's prefix.
-pub async fn regedit(
-    app: &AppSettings,
-    settings: &GameSettings,
-    target: Target<'_>,
-    ctx: OpContext,
-) -> Result<ExecResult> {
-    run_in_prefix(app, settings, target, vec!["regedit".into()], false, ctx).await
-}
-
-/// Start a Windows executable in the game's prefix (from its own folder).
-pub async fn run_exe(
-    app: &AppSettings,
-    settings: &GameSettings,
-    target: Target<'_>,
-    exe: &Path,
-    ctx: OpContext,
-) -> Result<ExecResult> {
-    run_in_prefix(
-        app,
-        settings,
-        target,
-        vec![exe.to_string_lossy().into_owned()],
-        false,
-        ctx,
-    )
-    .await
-}
-
-/// Open the game's prefix folder in the file manager.
-pub fn open_prefix_folder(
-    app: &AppSettings,
-    settings: &GameSettings,
-    game: &GameInfo,
-) -> Result<()> {
-    let prefix = prefix_path(app, settings, game);
-    let wc = WineContext::new(settings.wine_version.clone(), prefix, false, PathBuf::new());
-    tools::open_prefix_folder(&wc)
 }
 
 #[cfg(test)]

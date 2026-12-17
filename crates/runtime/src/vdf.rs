@@ -39,9 +39,12 @@ impl Vdf {
     }
 }
 
+use std::borrow::Cow;
+use std::str::CharIndices;
+
 #[derive(Debug, PartialEq)]
-enum Token {
-    Str(String),
+enum Token<'a> {
+    Str(Cow<'a, str>),
     Open,
     Close,
 }
@@ -54,147 +57,179 @@ fn is_windows_drive_prefix(s: &str) -> bool {
     }
 }
 
-fn tokenize(input: &str) -> Vec<Token> {
-    let input = input.strip_prefix('\u{feff}').unwrap_or(input);
-    let mut out = Vec::new();
-    let mut chars = input.chars().peekable();
-    while let Some(&c) = chars.peek() {
-        match c {
-            c if c.is_whitespace() => {
-                chars.next();
-            }
-            '/' => {
-                chars.next();
-                if chars.peek() == Some(&'/') {
-                    for c in chars.by_ref() {
-                        if c == '\n' {
+/// Streaming KeyValues lexer that borrows unescaped quoted and bare tokens
+/// directly from `input` without allocating an intermediate `Vec<Token>`.
+struct Lexer<'a> {
+    input: &'a str,
+    chars: std::iter::Peekable<CharIndices<'a>>,
+}
+
+impl<'a> Lexer<'a> {
+    fn new(input: &'a str) -> Self {
+        let input = input.strip_prefix('\u{feff}').unwrap_or(input);
+        Self {
+            input,
+            chars: input.char_indices().peekable(),
+        }
+    }
+
+    fn slice(&self, start: usize, end: usize) -> &'a str {
+        self.input.get(start..end).unwrap_or("")
+    }
+
+    fn next_token(&mut self) -> Option<Token<'a>> {
+        while let Some(&(pos, c)) = self.chars.peek() {
+            match c {
+                c if c.is_whitespace() => {
+                    self.chars.next();
+                }
+                '/' => {
+                    self.chars.next();
+                    if self.chars.peek().is_some_and(|&(_, n)| n == '/') {
+                        for (_, ch) in self.chars.by_ref() {
+                            if ch == '\n' {
+                                break;
+                            }
+                        }
+                    }
+                }
+                '{' => {
+                    self.chars.next();
+                    return Some(Token::Open);
+                }
+                '}' => {
+                    self.chars.next();
+                    return Some(Token::Close);
+                }
+                '"' => {
+                    self.chars.next();
+                    return Some(Token::Str(self.read_quoted(pos + 1)));
+                }
+                '[' => {
+                    // Conditional suffixes like `[$WIN32]` are ignored.
+                    for (_, ch) in self.chars.by_ref() {
+                        if ch == ']' {
                             break;
                         }
                     }
                 }
-            }
-            '{' => {
-                chars.next();
-                out.push(Token::Open);
-            }
-            '}' => {
-                chars.next();
-                out.push(Token::Close);
-            }
-            '"' => {
-                chars.next();
-                let mut s = String::new();
-                while let Some(c) = chars.next() {
-                    match c {
-                        '"' => break,
-                        '\\' => match chars.peek().copied() {
-                            Some('\\') => {
-                                chars.next();
-                                s.push('\\');
-                            }
-                            Some('"') => {
-                                chars.next();
-                                let after_quote = chars.peek().copied();
-                                if is_windows_drive_prefix(&s)
-                                    && after_quote
-                                        .is_none_or(|n| n.is_whitespace() || matches!(n, '{' | '}'))
-                                {
-                                    s.push('\\');
-                                    break;
-                                }
-                                s.push('"');
-                            }
-                            Some('n') => {
-                                chars.next();
-                                if is_windows_drive_prefix(&s) {
-                                    s.push('\\');
-                                    s.push('n');
-                                } else {
-                                    s.push('\n');
-                                }
-                            }
-                            Some('t') => {
-                                chars.next();
-                                if is_windows_drive_prefix(&s) {
-                                    s.push('\\');
-                                    s.push('t');
-                                } else {
-                                    s.push('\t');
-                                }
-                            }
-                            Some(other) => {
-                                chars.next();
-                                s.push('\\');
-                                s.push(other);
-                            }
-                            None => {
-                                s.push('\\');
-                                break;
-                            }
-                        },
-                        c => s.push(c),
+                _ => {
+                    let start = pos;
+                    let mut end = pos;
+                    while let Some(&(idx, ch)) = self.chars.peek() {
+                        if ch.is_whitespace() || ch == '{' || ch == '}' || ch == '"' {
+                            break;
+                        }
+                        end = idx + ch.len_utf8();
+                        self.chars.next();
                     }
+                    return Some(Token::Str(Cow::Borrowed(self.slice(start, end))));
                 }
-                out.push(Token::Str(s));
-            }
-            '[' => {
-                // Conditional suffixes like `[$WIN32]` are ignored.
-                for c in chars.by_ref() {
-                    if c == ']' {
-                        break;
-                    }
-                }
-            }
-            _ => {
-                let mut s = String::new();
-                while let Some(&c) = chars.peek() {
-                    if c.is_whitespace() || c == '{' || c == '}' || c == '"' {
-                        break;
-                    }
-                    s.push(c);
-                    chars.next();
-                }
-                out.push(Token::Str(s));
             }
         }
+        None
     }
-    out
+
+    fn read_quoted(&mut self, start: usize) -> Cow<'a, str> {
+        let mut owned: Option<String> = None;
+        while let Some((idx, c)) = self.chars.next() {
+            match c {
+                '"' => {
+                    return match owned {
+                        Some(s) => Cow::Owned(s),
+                        None => Cow::Borrowed(self.slice(start, idx)),
+                    };
+                }
+                '\\' => {
+                    let s = owned.get_or_insert_with(|| {
+                        let prefix = self.slice(start, idx);
+                        let mut buf = String::with_capacity(prefix.len() + 16);
+                        buf.push_str(prefix);
+                        buf
+                    });
+                    match self.chars.peek().map(|&(_, ch)| ch) {
+                        Some('\\') => {
+                            self.chars.next();
+                            s.push('\\');
+                        }
+                        Some('"') => {
+                            self.chars.next();
+                            let after_quote = self.chars.peek().map(|&(_, ch)| ch);
+                            if is_windows_drive_prefix(s)
+                                && after_quote
+                                    .is_none_or(|n| n.is_whitespace() || matches!(n, '{' | '}'))
+                            {
+                                s.push('\\');
+                                return Cow::Owned(owned.unwrap_or_default());
+                            }
+                            s.push('"');
+                        }
+                        Some('n') => {
+                            self.chars.next();
+                            if is_windows_drive_prefix(s) {
+                                s.push('\\');
+                                s.push('n');
+                            } else {
+                                s.push('\n');
+                            }
+                        }
+                        Some('t') => {
+                            self.chars.next();
+                            if is_windows_drive_prefix(s) {
+                                s.push('\\');
+                                s.push('t');
+                            } else {
+                                s.push('\t');
+                            }
+                        }
+                        Some(other) => {
+                            self.chars.next();
+                            s.push('\\');
+                            s.push(other);
+                        }
+                        None => {
+                            s.push('\\');
+                            return Cow::Owned(owned.unwrap_or_default());
+                        }
+                    }
+                }
+                other => {
+                    if let Some(s) = owned.as_mut() {
+                        s.push(other);
+                    }
+                }
+            }
+        }
+        match owned {
+            Some(s) => Cow::Owned(s),
+            None => Cow::Borrowed(self.slice(start, self.input.len())),
+        }
+    }
 }
 
 /// Parse a text VDF document into its root object. Malformed trailing input
 /// is ignored rather than rejected, as Steam itself tolerates it.
 pub fn parse(input: &str) -> Vdf {
-    let tokens = tokenize(input);
-    let mut pos = 0;
-    Vdf::Obj(parse_object(&tokens, &mut pos))
+    let mut lexer = Lexer::new(input);
+    Vdf::Obj(parse_object(&mut lexer))
 }
 
-fn parse_object(tokens: &[Token], pos: &mut usize) -> Vec<(String, Vdf)> {
+fn parse_object(lexer: &mut Lexer<'_>) -> Vec<(String, Vdf)> {
     let mut items = Vec::new();
-    while *pos < tokens.len() {
-        match &tokens[*pos] {
-            Token::Close => {
-                *pos += 1;
-                break;
-            }
-            Token::Open => {
-                *pos += 1;
-            }
-            Token::Str(key) => {
-                *pos += 1;
-                match tokens.get(*pos) {
-                    Some(Token::Str(value)) => {
-                        *pos += 1;
-                        items.push((key.clone(), Vdf::Str(value.clone())));
-                    }
-                    Some(Token::Open) => {
-                        *pos += 1;
-                        let child = parse_object(tokens, pos);
-                        items.push((key.clone(), Vdf::Obj(child)));
-                    }
-                    _ => break,
+    while let Some(tok) = lexer.next_token() {
+        match tok {
+            Token::Close => break,
+            Token::Open => {}
+            Token::Str(key) => match lexer.next_token() {
+                Some(Token::Str(value)) => {
+                    items.push((key.into_owned(), Vdf::Str(value.into_owned())));
                 }
-            }
+                Some(Token::Open) => {
+                    let child = parse_object(lexer);
+                    items.push((key.into_owned(), Vdf::Obj(child)));
+                }
+                _ => break,
+            },
         }
     }
     items

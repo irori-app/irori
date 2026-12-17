@@ -73,7 +73,7 @@ pub use prefix_profiles::{
     ResolvedPrefixProfile, VerbValidationError,
 };
 pub use review_scores::ReviewScores;
-pub use runner::{GameId, InstallPlatform, Runner};
+pub use runner::{GameId, GameKey, InstallPlatform, Runner};
 pub use settings::*;
 pub use status::{GameStatus, StatusKind};
 pub use store::{

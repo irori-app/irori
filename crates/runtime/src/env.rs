@@ -16,6 +16,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use irori_core::{GameId, GameSettings, Runner, WineInstallation, WineKind};
 use once_cell::sync::Lazy;
@@ -25,14 +26,14 @@ use regex::Regex;
 pub type EnvMap = BTreeMap<String, String>;
 
 /// Snapshot of the host process environment that env assembly consults
-/// (`LD_PRELOAD`, `LD_LIBRARY_PATH`, `SteamAppId`, …).
+/// (`LD_PRELOAD`, `LD_LIBRARY_PATH`, `SteamAppId`, …). Cheap to clone (`Arc`).
 #[derive(Debug, Clone, Default)]
-pub struct HostEnv(HashMap<String, String>);
+pub struct HostEnv(Arc<HashMap<String, String>>);
 
 impl HostEnv {
     /// The current process environment.
     pub fn current() -> Self {
-        Self(std::env::vars().collect())
+        Self(Arc::new(std::env::vars().collect()))
     }
 
     /// A synthetic environment (tests).
@@ -42,12 +43,12 @@ impl HostEnv {
         K: Into<String>,
         V: Into<String>,
     {
-        Self(
+        Self(Arc::new(
             pairs
                 .into_iter()
                 .map(|(k, v)| (k.into(), v.into()))
                 .collect(),
-        )
+        ))
     }
 
     pub fn get(&self, key: &str) -> Option<&str> {
@@ -77,12 +78,12 @@ fn with_vkd3d_flag(config: &str, flag: &str) -> String {
 /// `(merged, has_existing_cap)` where `merged` is `None` when `existing`
 /// already sets the cap.
 fn with_dxvk_fps_limit(existing: &str, cap: i32) -> (Option<String>, bool) {
-    let existing = remove_quote_if_necessary(existing);
-    let mut entries: Vec<String> = existing
+    let existing = strip_quotes(existing);
+    let mut entries: Vec<std::borrow::Cow<'_, str>> = existing
         .split([';', '\n'])
         .map(str::trim)
         .filter(|e| !e.is_empty())
-        .map(str::to_string)
+        .map(std::borrow::Cow::Borrowed)
         .collect();
 
     let mut has_global = false;
@@ -106,10 +107,10 @@ fn with_dxvk_fps_limit(existing: &str, cap: i32) -> (Option<String>, bool) {
         return (None, has_existing_cap);
     }
     if !has_dxgi {
-        entries.push(format!("dxgi.maxFrameRate={cap}"));
+        entries.push(std::borrow::Cow::Owned(format!("dxgi.maxFrameRate={cap}")));
     }
     if !has_d3d9 {
-        entries.push(format!("d3d9.maxFrameRate={cap}"));
+        entries.push(std::borrow::Cow::Owned(format!("d3d9.maxFrameRate={cap}")));
     }
     (Some(entries.join(";")), has_existing_cap)
 }
@@ -129,9 +130,8 @@ pub fn apply_fps_limit(env: &mut EnvMap, gs: &GameSettings, host: &HostEnv, incl
     let cap = cap_val.to_string();
     let user_var = |key: &str| gs.environment_options.iter().rfind(|v| v.key.trim() == key);
 
-    let user_dxvk = user_var("DXVK_CONFIG").map(|v| remove_quote_if_necessary(&v.value));
-    let existing = user_dxvk
-        .as_deref()
+    let existing = user_var("DXVK_CONFIG")
+        .map(|v| strip_quotes(&v.value))
         .or_else(|| host.get("DXVK_CONFIG"))
         .unwrap_or("");
     let (merged, has_existing_cap) = with_dxvk_fps_limit(existing, cap_val);
@@ -156,14 +156,19 @@ pub fn layer(base: &mut EnvMap, top: EnvMap) {
     base.extend(top);
 }
 
+/// Borrowed equivalent of [`remove_quote_if_necessary`].
+pub(crate) fn strip_quotes(s: &str) -> &str {
+    if s.len() >= 2 && s.starts_with('"') && s.ends_with('"') {
+        s.trim_matches('"')
+    } else {
+        s
+    }
+}
+
 /// Heroic's `removeQuoteIfNecessary`: a value wrapped in double quotes loses
 /// all leading and trailing `"` characters; anything else is kept verbatim.
 pub fn remove_quote_if_necessary(s: &str) -> String {
-    if s.len() >= 2 && s.starts_with('"') && s.ends_with('"') {
-        s.trim_matches('"').to_string()
-    } else {
-        s.to_string()
-    }
+    strip_quotes(s).to_string()
 }
 
 /// Add DLL overrides to a `WINEDLLOVERRIDES` value: each `(dll, mode)` (as
@@ -177,11 +182,7 @@ pub fn add_dll_overrides(existing: Option<&str>, add: &[(&str, &str)]) -> String
     };
     let ours: Vec<String> = add.iter().map(|(dll, _)| norm(dll)).collect();
     let mut entries: Vec<String> = Vec::new();
-    for entry in existing
-        .map(remove_quote_if_necessary)
-        .unwrap_or_default()
-        .split(';')
-    {
+    for entry in existing.map(strip_quotes).unwrap_or("").split(';') {
         let entry = entry.trim();
         if entry.is_empty() {
             continue;
@@ -210,6 +211,21 @@ pub fn add_dll_overrides(existing: Option<&str>, add: &[(&str, &str)]) -> String
     entries.join(";")
 }
 
+/// Add `(dll, mode)` pairs directly to `WINEDLLOVERRIDES` in `env` without
+/// allocating intermediate [`irori_core::DllOverride`] records.
+pub fn apply_dll_override_pairs(env: &mut EnvMap, add: &[(&str, &str)]) {
+    if add.is_empty() {
+        return;
+    }
+    let key = env
+        .keys()
+        .find(|k| k.eq_ignore_ascii_case("WINEDLLOVERRIDES"))
+        .cloned()
+        .unwrap_or_else(|| "WINEDLLOVERRIDES".to_string());
+    let value = add_dll_overrides(env.get(&key).map(String::as_str), add);
+    env.insert(key, value);
+}
+
 /// Add the game's own DLL overrides (`iroriDllOverrides`) to the
 /// `WINEDLLOVERRIDES` in `env`, under whatever letter case the user wrote
 /// the variable in. Each replaces what the variable said about its DLL;
@@ -222,14 +238,8 @@ pub fn apply_dll_overrides(env: &mut EnvMap, overrides: &[irori_core::DllOverrid
     if pairs.is_empty() {
         return;
     }
-    let key = env
-        .keys()
-        .find(|k| k.eq_ignore_ascii_case("WINEDLLOVERRIDES"))
-        .cloned()
-        .unwrap_or_else(|| "WINEDLLOVERRIDES".to_string());
     let add: Vec<(&str, &str)> = pairs.iter().map(|(d, m)| (d.as_str(), *m)).collect();
-    let value = add_dll_overrides(env.get(&key).map(String::as_str), &add);
-    env.insert(key, value);
+    apply_dll_override_pairs(env, &add);
 }
 
 /// `HEROIC_APP_SOURCE` value of a runner.
