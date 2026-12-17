@@ -13,14 +13,137 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, rems,
+    AnyElement, App, Context, ElementId, Entity, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    rems,
 };
 use irori_sideload::SideloadPlatform;
+use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::style::KeyboardFocusable as _;
+use irori_ui::surface::icon_halo;
 use irori_ui::wine_choice::WineChoice;
 use irori_ui::{Route, navigate};
+
+struct CollapsibleCardSpec {
+    card_id: Option<&'static str>,
+    toggle_id: &'static str,
+    icon: IconName,
+    icon_tone: Hsla,
+    title: SharedString,
+    pill: Option<AnyElement>,
+    summary: SharedString,
+    expanded: bool,
+    collapsed_action: SharedString,
+}
+
+type SideloadToggleFn = Box<dyn Fn(&mut SideloadDialog, &mut Context<SideloadDialog>)>;
+
+fn render_collapsible_card(
+    spec: CollapsibleCardSpec,
+    on_toggle: SideloadToggleFn,
+    body: Option<AnyElement>,
+    cx: &mut Context<SideloadDialog>,
+) -> AnyElement {
+    let hairline = irori_ui::surface::hairline_color(cx);
+    let hairline_strong = irori_ui::surface::hairline_strong(cx);
+    let theme = cx.theme();
+    let card_bg = theme.secondary.opacity(0.35);
+    let hover_bg = theme.secondary.opacity(0.55);
+    let fg = theme.foreground;
+    let muted = theme.muted_foreground;
+
+    let toggle = h_flex()
+        .id(ElementId::Name(spec.toggle_id.into()))
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .px_3()
+        .py_2()
+        .cursor_pointer()
+        .keyboard_focusable(cx)
+        .hover(move |s| s.bg(hover_bg))
+        .on_click(cx.listener(move |this, _, _, cx| on_toggle(this, cx)))
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap_2p5()
+                .child(icon_halo(spec.icon, spec.icon_tone, rems(1.45), cx))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_1p5()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_semibold()
+                                        .text_color(fg)
+                                        .truncate()
+                                        .child(spec.title),
+                                )
+                                .children(spec.pill),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .truncate()
+                                .child(spec.summary),
+                        ),
+                ),
+        )
+        .child(
+            h_flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap_1()
+                .text_xs()
+                .text_color(muted)
+                .child(if spec.expanded {
+                    t("library.sideload.hide")
+                } else {
+                    spec.collapsed_action
+                })
+                .child(
+                    Icon::new(if spec.expanded {
+                        IconName::ChevronUp
+                    } else {
+                        IconName::ChevronDown
+                    })
+                    .xsmall(),
+                ),
+        );
+
+    let card = v_flex()
+        .w_full()
+        .rounded(rems(0.75))
+        .bg(card_bg)
+        .border_1()
+        .border_color(if spec.expanded {
+            hairline_strong
+        } else {
+            hairline
+        })
+        .overflow_hidden()
+        .child(toggle)
+        .children(body);
+
+    match spec.card_id {
+        Some(id) => card
+            .id(ElementId::Name(id.into()))
+            .debug_selector(move || id.into())
+            .into_any_element(),
+        None => card.into_any_element(),
+    }
+}
 
 use super::{optional_text, text};
 
@@ -297,41 +420,18 @@ impl SideloadDialog {
             self.platform,
             SideloadPlatform::Linux | SideloadPlatform::Mac
         );
-        let mut count = 0usize;
-        if browser {
-            if !text(&self.user_agent, cx).is_empty() {
-                count += 1;
-            }
-            if self.fullscreen {
-                count += 1;
-            }
+        let non_empty = |inputs: &[&Entity<gpui_kit::component::input::InputState>]| {
+            inputs.iter().filter(|i| !text(i, cx).is_empty()).count()
+        };
+        let mode_count = if browser {
+            non_empty(&[&self.user_agent]) + usize::from(self.fullscreen)
         } else {
-            if !text(&self.arguments, cx).is_empty() {
-                count += 1;
-            }
-            if !text(&self.env_vars, cx).is_empty() {
-                count += 1;
-            }
-            if native && !text(&self.command, cx).is_empty() {
-                count += 1;
-            }
-            if !text(&self.install_folder, cx).is_empty() {
-                count += 1;
-            }
-        }
-        if !text(&self.developer, cx).is_empty() {
-            count += 1;
-        }
-        if !text(&self.release_date, cx).is_empty() {
-            count += 1;
-        }
-        if !text(&self.genres, cx).is_empty() {
-            count += 1;
-        }
-        if !self.description.read(cx).value().trim().is_empty() {
-            count += 1;
-        }
-        count
+            non_empty(&[&self.arguments, &self.env_vars, &self.install_folder])
+                + usize::from(native && !text(&self.command, cx).is_empty())
+        };
+        mode_count
+            + non_empty(&[&self.developer, &self.release_date, &self.genres])
+            + usize::from(!self.description.read(cx).value().trim().is_empty())
     }
 
     /// Plain-language readiness hint for the footer bar.
@@ -373,7 +473,7 @@ impl SideloadDialog {
         &self,
         wine: Entity<WineChoice>,
         cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
+    ) -> AnyElement {
         let (build_name, customized, no_builds, has_custom_prefix) = {
             let w = wine.read(cx);
             (
@@ -397,151 +497,55 @@ impl SideloadDialog {
         };
 
         let hairline = irori_ui::surface::hairline_color(cx);
-        let hairline_strong = irori_ui::surface::hairline_strong(cx);
         let theme = cx.theme();
-        let card_bg = theme.secondary.opacity(0.35);
         let body_bg = theme.background.opacity(0.35);
-        let hover_bg = theme.secondary.opacity(0.55);
-        let fg = theme.foreground;
-        let muted = theme.muted_foreground;
-        let primary = theme.primary;
-        let success = theme.success;
-        let warning = theme.warning;
         let info = theme.info;
-        let pill_muted_bg = theme.muted.opacity(0.75);
-        let active_fg = active_accent(cx);
-        let ready_fg = legible(success, &[theme.background], TEXT_CONTRAST, cx);
-        let warn_fg = legible(warning, &[theme.background], TEXT_CONTRAST, cx);
 
-        let (pill_label, pill_bg, pill_fg) = if no_builds {
-            (
-                t("library.sideload.compat_no_runtime"),
-                warning.opacity(0.18),
-                warn_fg,
-            )
+        let pill = if no_builds {
+            Pill::tonal(t("library.sideload.compat_no_runtime"), PillTone::Warning)
         } else if self.created_prefix.is_some() {
-            (
-                t("library.sideload.compat_prefix_ready"),
-                success.opacity(0.16),
-                ready_fg,
-            )
+            Pill::tonal(t("library.sideload.compat_prefix_ready"), PillTone::Success)
         } else if customized {
-            (
-                t("library.sideload.compat_customized"),
-                primary.opacity(0.16),
-                active_fg,
-            )
+            Pill::tonal(t("library.sideload.compat_customized"), PillTone::Primary)
         } else {
-            (t("library.sideload.compat_default"), pill_muted_bg, muted)
+            Pill::neutral(t("library.sideload.compat_default"))
         };
         let prefix_tools =
             (expanded && self.editing.is_none()).then(|| self.render_prefix_tools(no_builds, cx));
+        let body = expanded.then(|| {
+            v_flex()
+                .id("sideload-compatibility-body")
+                .debug_selector(|| "sideload-compatibility-body".into())
+                .w_full()
+                .p_3()
+                .gap_3()
+                .bg(body_bg)
+                .border_t_1()
+                .border_color(hairline)
+                .child(wine)
+                .children(prefix_tools)
+                .into_any_element()
+        });
 
-        v_flex()
-            .id("sideload-compatibility-card")
-            .debug_selector(|| "sideload-compatibility-card".into())
-            .w_full()
-            .rounded(rems(0.75))
-            .bg(card_bg)
-            .border_1()
-            .border_color(if expanded { hairline_strong } else { hairline })
-            .overflow_hidden()
-            .child(
-                h_flex()
-                    .id("sideload-compatibility-toggle")
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .px_3()
-                    .py_2()
-                    .cursor_pointer()
-                    .keyboard_focusable(cx)
-                    .hover(move |s| s.bg(hover_bg))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.compat_expanded = !this.compat_expanded;
-                        cx.notify();
-                    }))
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .items_center()
-                            .gap_2p5()
-                            .child(icon_halo(IconName::Cpu, info, cx))
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(
-                                        h_flex()
-                                            .items_center()
-                                            .gap_1p5()
-                                            .min_w_0()
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .font_semibold()
-                                                    .text_color(fg)
-                                                    .truncate()
-                                                    .child(t("library.sideload.compatibility")),
-                                            )
-                                            .child(
-                                                div()
-                                                    .flex_shrink_0()
-                                                    .px_1p5()
-                                                    .py_0p5()
-                                                    .rounded_full()
-                                                    .bg(pill_bg)
-                                                    .text_xs()
-                                                    .font_medium()
-                                                    .text_color(pill_fg)
-                                                    .child(pill_label),
-                                            ),
-                                    )
-                                    .child(
-                                        div().text_xs().text_color(muted).truncate().child(summary),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .flex_shrink_0()
-                            .items_center()
-                            .gap_1()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(if expanded {
-                                t("library.sideload.hide")
-                            } else {
-                                t("library.sideload.customize")
-                            })
-                            .child(
-                                Icon::new(if expanded {
-                                    IconName::ChevronUp
-                                } else {
-                                    IconName::ChevronDown
-                                })
-                                .xsmall(),
-                            ),
-                    ),
-            )
-            .when(expanded, |card| {
-                card.child(
-                    v_flex()
-                        .id("sideload-compatibility-body")
-                        .debug_selector(|| "sideload-compatibility-body".into())
-                        .w_full()
-                        .p_3()
-                        .gap_3()
-                        .bg(body_bg)
-                        .border_t_1()
-                        .border_color(hairline)
-                        .child(wine)
-                        .children(prefix_tools),
-                )
-            })
-            .into_any_element()
+        render_collapsible_card(
+            CollapsibleCardSpec {
+                card_id: Some("sideload-compatibility-card"),
+                toggle_id: "sideload-compatibility-toggle",
+                icon: IconName::Cpu,
+                icon_tone: info,
+                title: t("library.sideload.compatibility"),
+                pill: Some(pill.into_any_element()),
+                summary,
+                expanded,
+                collapsed_action: t("library.sideload.customize"),
+            },
+            Box::new(|this, cx| {
+                this.compat_expanded = !this.compat_expanded;
+                cx.notify();
+            }),
+            body,
+            cx,
+        )
     }
 
     /// Collapsible "Launch & details" card holding launch arguments,
@@ -550,7 +554,7 @@ impl SideloadDialog {
         &self,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
+    ) -> AnyElement {
         let browser = self.platform == SideloadPlatform::Browser;
         let native = matches!(
             self.platform,
@@ -560,16 +564,9 @@ impl SideloadDialog {
         let expanded = self.more;
 
         let hairline = irori_ui::surface::hairline_color(cx);
-        let hairline_strong = irori_ui::surface::hairline_strong(cx);
         let theme = cx.theme();
-        let card_bg = theme.secondary.opacity(0.35);
         let body_bg = theme.background.opacity(0.35);
-        let hover_bg = theme.secondary.opacity(0.55);
-        let fg = theme.foreground;
-        let muted = theme.muted_foreground;
-        let primary = theme.primary;
         let chart_5 = theme.chart_5;
-        let active_fg = active_accent(cx);
 
         let count_pill = (count > 0).then(|| {
             let label = if count == 1 {
@@ -580,16 +577,7 @@ impl SideloadDialog {
                     &[("count", &count.to_string())],
                 )
             };
-            div()
-                .flex_shrink_0()
-                .px_1p5()
-                .py_0p5()
-                .rounded_full()
-                .bg(primary.opacity(0.16))
-                .text_xs()
-                .font_medium()
-                .text_color(active_fg)
-                .child(label)
+            Pill::tonal(label, PillTone::Primary).into_any_element()
         });
 
         let summary = if count > 0 {
@@ -598,200 +586,134 @@ impl SideloadDialog {
             t("library.sideload.launch_details_summary")
         };
 
-        let launch_card = v_flex()
-            .w_full()
-            .rounded(rems(0.75))
-            .bg(card_bg)
-            .border_1()
-            .border_color(if expanded { hairline_strong } else { hairline })
-            .overflow_hidden()
-            .child(
-                h_flex()
-                    .id("sideload-more")
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .px_3()
-                    .py_2()
-                    .cursor_pointer()
-                    .keyboard_focusable(cx)
-                    .hover(move |s| s.bg(hover_bg))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.more = !this.more;
-                        cx.notify();
-                    }))
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .items_center()
-                            .gap_2p5()
-                            .child(icon_halo(IconName::SlidersHorizontal, chart_5, cx))
+        let body = expanded.then(|| {
+            div()
+                .debug_selector(|| "sideload-panel-details".into())
+                .w_full()
+                .p_3()
+                .bg(body_bg)
+                .border_t_1()
+                .border_color(hairline)
+                .child(
+                    v_form()
+                        .when(!browser, |form| {
+                            form.child(
+                                field()
+                                    .label(t("library.sideload.field.arguments"))
+                                    .child(Input::new(&self.arguments)),
+                            )
                             .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(
-                                        h_flex()
-                                            .items_center()
-                                            .gap_1p5()
-                                            .min_w_0()
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .font_semibold()
-                                                    .text_color(fg)
-                                                    .truncate()
-                                                    .child(t("library.sideload.launch_details")),
-                                            )
-                                            .children(count_pill),
-                                    )
+                                field()
+                                    .label(t("library.sideload.field.env_vars"))
+                                    .description(t("library.sideload.env_vars_hint"))
                                     .child(
                                         div()
-                                            .text_xs()
-                                            .text_color(muted)
-                                            .truncate()
-                                            .child(summary),
+                                            .id("sideload-env-vars")
+                                            .debug_selector(|| "sideload-env-vars".into())
+                                            .w_full()
+                                            .child(Input::new(&self.env_vars)),
                                     ),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .flex_shrink_0()
-                            .items_center()
-                            .gap_1()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(if expanded {
-                                t("library.sideload.hide")
-                            } else {
-                                t("library.sideload.configure")
+                            )
+                            .when(native, |form| {
+                                form.child(
+                                    field()
+                                        .label(t("library.sideload.field.command"))
+                                        .description(t("library.sideload.command_hint"))
+                                        .child(Input::new(&self.command)),
+                                )
                             })
                             .child(
-                                Icon::new(if expanded {
-                                    IconName::ChevronUp
-                                } else {
-                                    IconName::ChevronDown
-                                })
-                                .xsmall(),
-                            ),
-                    ),
-            )
-            .when(expanded, |card| {
-                card.child(
-                    div()
-                        .debug_selector(|| "sideload-panel-details".into())
-                        .w_full()
-                        .p_3()
-                        .bg(body_bg)
-                        .border_t_1()
-                        .border_color(hairline)
+                                field()
+                                    .label(t("library.sideload.field.install_folder"))
+                                    .description(t("library.sideload.install_folder_hint"))
+                                    .child(self.path_row(
+                                        "browse-folder",
+                                        |this| &this.install_folder,
+                                        true,
+                                        window,
+                                        cx,
+                                    )),
+                            )
+                        })
+                        .when(browser, |form| {
+                            form.child(
+                                field()
+                                    .label(t("library.sideload.field.user_agent"))
+                                    .description(t("library.sideload.user_agent_hint"))
+                                    .child(Input::new(&self.user_agent)),
+                            )
+                            .child(
+                                field().label_indent(false).child(
+                                    Switch::new("sideload-fullscreen")
+                                        .label(t("library.sideload.fullscreen"))
+                                        .checked(self.fullscreen)
+                                        .on_change(cx.listener(|this, v: &bool, _, cx| {
+                                            this.fullscreen = *v;
+                                            cx.notify();
+                                        })),
+                                ),
+                            )
+                        })
                         .child(
-                            v_form()
-                                .when(!browser, |form| {
-                                    form.child(
-                                        field()
-                                            .label(t("library.sideload.field.arguments"))
-                                            .child(Input::new(&self.arguments)),
-                                    )
+                            field().label_indent(false).child(
+                                h_flex()
+                                    .w_full()
+                                    .gap_3()
                                     .child(
-                                        field()
-                                            .label(t("library.sideload.field.env_vars"))
-                                            .description(t("library.sideload.env_vars_hint"))
-                                            .child(
-                                                div()
-                                                    .id("sideload-env-vars")
-                                                    .debug_selector(|| "sideload-env-vars".into())
-                                                    .w_full()
-                                                    .child(Input::new(&self.env_vars)),
+                                        div().flex_1().min_w_0().child(
+                                            v_form().child(
+                                                field()
+                                                    .label(t("library.sideload.field.developer"))
+                                                    .child(Input::new(&self.developer)),
                                             ),
-                                    )
-                                    .when(native, |form| {
-                                        form.child(
-                                            field()
-                                                .label(t("library.sideload.field.command"))
-                                                .description(t("library.sideload.command_hint"))
-                                                .child(Input::new(&self.command)),
-                                        )
-                                    })
-                                    .child(
-                                        field()
-                                            .label(t("library.sideload.field.install_folder"))
-                                            .description(t("library.sideload.install_folder_hint"))
-                                                .child(self.path_row(
-                                                    "browse-folder",
-                                                    |this| &this.install_folder,
-                                                    true,
-                                                    window,
-                                                    cx,
-                                                )),
-                                    )
-                                })
-                                .when(browser, |form| {
-                                    form.child(
-                                        field()
-                                            .label(t("library.sideload.field.user_agent"))
-                                            .description(t("library.sideload.user_agent_hint"))
-                                            .child(Input::new(&self.user_agent)),
-                                    )
-                                    .child(
-                                        field().label_indent(false).child(
-                                            Switch::new("sideload-fullscreen")
-                                                .label(t("library.sideload.fullscreen"))
-                                                .checked(self.fullscreen)
-                                                .on_change(cx.listener(|this, v: &bool, _, cx| {
-                                                    this.fullscreen = *v;
-                                                    cx.notify();
-                                                })),
                                         ),
                                     )
-                                })
-                                .child(
-                                    field().label_indent(false).child(
-                                        h_flex()
-                                            .w_full()
-                                            .gap_3()
-                                            .child(
-                                                div().flex_1().min_w_0().child(
-                                                    v_form().child(
-                                                        field()
-                                                            .label(t(
-                                                                "library.sideload.field.developer",
-                                                            ))
-                                                            .child(Input::new(&self.developer)),
-                                                    ),
-                                                ),
-                                            )
-                                            .child(
-                                                div().flex_1().min_w_0().child(
-                                                    v_form().child(
-                                                        field()
-                                                            .label(t(
-                                                                "library.sideload.field.release_date",
-                                                            ))
-                                                            .child(Input::new(&self.release_date)),
-                                                    ),
-                                                ),
+                                    .child(
+                                        div().flex_1().min_w_0().child(
+                                            v_form().child(
+                                                field()
+                                                    .label(t("library.sideload.field.release_date"))
+                                                    .child(Input::new(&self.release_date)),
                                             ),
+                                        ),
                                     ),
-                                )
-                                .child(
-                                    field()
-                                        .label(t("library.sideload.field.genres"))
-                                        .description(t("library.sideload.genres_hint"))
-                                        .child(Input::new(&self.genres)),
-                                )
-                                .child(
-                                    field()
-                                        .label(t("library.sideload.field.description"))
-                                        .description(t("library.sideload.description_hint"))
-                                        .child(Textarea::new(&self.description)),
-                                ),
+                            ),
+                        )
+                        .child(
+                            field()
+                                .label(t("library.sideload.field.genres"))
+                                .description(t("library.sideload.genres_hint"))
+                                .child(Input::new(&self.genres)),
+                        )
+                        .child(
+                            field()
+                                .label(t("library.sideload.field.description"))
+                                .description(t("library.sideload.description_hint"))
+                                .child(Textarea::new(&self.description)),
                         ),
                 )
-            })
-            .into_any_element();
+                .into_any_element()
+        });
+
+        let launch_card = render_collapsible_card(
+            CollapsibleCardSpec {
+                card_id: None,
+                toggle_id: "sideload-more",
+                icon: IconName::SlidersHorizontal,
+                icon_tone: chart_5,
+                title: t("library.sideload.launch_details"),
+                pill: count_pill,
+                summary,
+                expanded,
+                collapsed_action: t("library.sideload.configure"),
+            },
+            Box::new(|this, cx| {
+                this.more = !this.more;
+                cx.notify();
+            }),
+            body,
+            cx,
+        );
         self.with_sandbox_card(launch_card, cx)
     }
 }

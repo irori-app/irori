@@ -1,0 +1,349 @@
+//! Pure non-generic tile sub-renderers shared by [`super::tile`]:
+//! top-right markers, status overlay, bottom badge strip, and caption rows.
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::tag::Tag;
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, Div, ElementId, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, SharedString, Styled as _, div,
+};
+use irori_core::StatusKind;
+use irori_core::settings::CoverCaption;
+use irori_ui::i18n::{t, t_args};
+use irori_ui::motion::gliding_progress;
+
+use crate::commands::GameState;
+use crate::format::CardMetadata;
+
+#[derive(Clone, Copy)]
+pub(super) struct TileStatusSummary {
+    pub(super) kind: Option<StatusKind>,
+    pub(super) percent: Option<f32>,
+    pub(super) busy: bool,
+}
+
+pub(super) struct TileFooterBadges {
+    pub(super) top_tags: Option<AnyElement>,
+    pub(super) foot_tags: Option<AnyElement>,
+    pub(super) compat_badge: Option<crate::compat_badges::CompatBadge>,
+    pub(super) playtime_text: Option<String>,
+    pub(super) width_rem: f32,
+}
+
+pub(super) struct TileHoverCtx {
+    pub(super) id: irori_core::GameId,
+    pub(super) key: SharedString,
+    pub(super) banner: bool,
+    pub(super) show_hover_title: bool,
+    pub(super) in_recent: bool,
+    pub(super) radius: Pixels,
+    pub(super) bg: Hsla,
+}
+
+pub(super) struct TileCaptionCtx {
+    pub(super) caption_kind: CoverCaption,
+    pub(super) caption_text: String,
+    pub(super) card_meta: CardMetadata,
+    pub(super) dim: bool,
+    pub(super) muted: Hsla,
+    pub(super) key: SharedString,
+}
+
+pub(super) fn render_tile_markers(
+    state: &GameState,
+    copies: usize,
+    show_copies_badge: bool,
+    favourite_star: bool,
+    scrim: Hsla,
+) -> Div {
+    h_flex()
+        .absolute()
+        .top_2()
+        .right_2()
+        .gap_1()
+        .when(show_copies_badge, |el| {
+            el.child(
+                h_flex()
+                    .gap_0p5()
+                    .px_1()
+                    .py_0p5()
+                    .rounded_full()
+                    .bg(scrim)
+                    .text_xs()
+                    .child(Icon::new(IconName::Layers).xsmall())
+                    .child(copies.to_string()),
+            )
+        })
+        .when(
+            state.has_update && state.installed && !state.sideload,
+            |el| {
+                el.child(
+                    div()
+                        .p_1()
+                        .rounded_full()
+                        .bg(scrim)
+                        .child(Icon::new(IconName::CircleArrowDown).xsmall()),
+                )
+            },
+        )
+        .when(state.favourite && favourite_star, |el| {
+            el.child(
+                div()
+                    .p_1()
+                    .rounded_full()
+                    .bg(scrim)
+                    .child(Icon::new(IconName::Star).xsmall()),
+            )
+        })
+}
+
+pub(super) fn render_tile_status_overlay(
+    status: TileStatusSummary,
+    queue_place: Option<usize>,
+    busy_more: Option<AnyElement>,
+    key: &SharedString,
+    scrim: Hsla,
+) -> Option<AnyElement> {
+    match status.kind? {
+        StatusKind::Playing => Some(
+            div()
+                .absolute()
+                .bottom_2()
+                .left_2()
+                .child(Tag::success().xsmall().child(t("library.status.playing")))
+                .into_any_element(),
+        ),
+        StatusKind::Queued => Some(
+            div()
+                .absolute()
+                .bottom_2()
+                .left_2()
+                .child(
+                    Tag::secondary()
+                        .xsmall()
+                        .child(crate::i18n::queued_label(queue_place)),
+                )
+                .into_any_element(),
+        ),
+        kind if kind.is_busy() => {
+            let pct = status.percent;
+            Some(
+                v_flex()
+                    .absolute()
+                    .bottom_0()
+                    .left_0()
+                    .right_0()
+                    .p_2()
+                    .gap_1()
+                    .bg(scrim)
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .text_xs()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(crate::i18n::status_label(kind)),
+                            )
+                            .children(pct.map(|p| {
+                                t_args("library.status.percent", &[("percent", &format!("{p:.0}"))])
+                            }))
+                            .children(busy_more),
+                    )
+                    .child(gliding_progress(
+                        ElementId::Name(format!("progress:{key}").into()),
+                        pct,
+                    ))
+                    .into_any_element(),
+            )
+        }
+        _ => None,
+    }
+}
+
+fn render_playtime_pill(
+    playtime: String,
+    key: SharedString,
+    scrim: Hsla,
+    fg: Hsla,
+) -> impl IntoElement {
+    h_flex()
+        .debug_selector(move || format!("cover-playtime:{key}"))
+        .max_w_full()
+        .min_w_0()
+        .overflow_hidden()
+        .items_center()
+        .gap_1()
+        .px_1p5()
+        .py_0p5()
+        .rounded_full()
+        .bg(scrim)
+        .text_xs()
+        .font_semibold()
+        .text_color(fg)
+        .child(Icon::new(IconName::Clock).xsmall().flex_none())
+        .child(div().min_w_0().truncate().child(playtime))
+}
+
+pub(super) fn render_tile_footer_badges(
+    badges: TileFooterBadges,
+    key: &SharedString,
+    scrim: Hsla,
+    cx: &App,
+) -> Option<AnyElement> {
+    let TileFooterBadges {
+        top_tags,
+        foot_tags,
+        compat_badge,
+        playtime_text,
+        width_rem,
+    } = badges;
+    let has_foot_row = compat_badge.is_some() || playtime_text.is_some();
+    if top_tags.is_none() && foot_tags.is_none() && !has_foot_row {
+        return None;
+    }
+    let stack_foot = compat_badge.is_some() && playtime_text.is_some() && width_rem < 14.0;
+    let fg = cx.theme().foreground;
+    let compact_compat = width_rem < 10.0;
+
+    let foot_block = (foot_tags.is_some() || has_foot_row).then(|| {
+        let mut col = v_flex()
+            .absolute()
+            .bottom_2()
+            .left_2()
+            .right_2()
+            .gap_1()
+            .children(foot_tags);
+        if has_foot_row && stack_foot {
+            if let Some(badge) = compat_badge {
+                col = col.child(
+                    h_flex()
+                        .w_full()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .items_center()
+                        .child(crate::compat_badges::render_cover_pill_sized(
+                            badge,
+                            scrim,
+                            compact_compat,
+                            cx,
+                        )),
+                );
+            }
+            if let Some(playtime) = playtime_text {
+                col = col.child(
+                    h_flex()
+                        .w_full()
+                        .min_w_0()
+                        .justify_end()
+                        .child(render_playtime_pill(playtime, key.clone(), scrim, fg)),
+                );
+            }
+        } else if has_foot_row {
+            col = col.child(
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .items_center()
+                    .gap_1()
+                    .when_some(compat_badge, |el, badge| {
+                        el.child(div().min_w_0().overflow_hidden().child(
+                            crate::compat_badges::render_cover_pill_sized(
+                                badge,
+                                scrim,
+                                compact_compat,
+                                cx,
+                            ),
+                        ))
+                    })
+                    .when_some(playtime_text, |el, playtime| {
+                        el.child(
+                            div()
+                                .ml_auto()
+                                .max_w_full()
+                                .min_w_0()
+                                .flex_shrink_0()
+                                .child(render_playtime_pill(playtime, key.clone(), scrim, fg)),
+                        )
+                    }),
+            );
+        }
+        col
+    });
+
+    Some(
+        div()
+            .absolute()
+            .inset_0()
+            .children(top_tags)
+            .children(foot_block)
+            .into_any_element(),
+    )
+}
+
+pub(super) fn render_tile_caption(title: &str, ctx: TileCaptionCtx) -> Option<AnyElement> {
+    if matches!(ctx.caption_kind, CoverCaption::None | CoverCaption::Hover) {
+        return None;
+    }
+    let TileCaptionCtx {
+        caption_kind,
+        caption_text,
+        card_meta,
+        dim,
+        muted,
+        key,
+    } = ctx;
+    let has_playtime = card_meta.playtime.is_some();
+    let has_caption = !caption_text.is_empty();
+    let show_meta = caption_kind == CoverCaption::Full
+        && (has_caption || card_meta.sorted_by.is_some() || has_playtime);
+
+    Some(
+        v_flex()
+            .min_w_0()
+            .child(
+                div()
+                    .text_sm()
+                    .font_semibold()
+                    .truncate()
+                    .when(dim, |el| el.text_color(muted))
+                    .child(title.to_owned()),
+            )
+            .when(show_meta, |el| {
+                el.child(
+                    h_flex()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .gap_1()
+                        .text_xs()
+                        .text_color(muted)
+                        .when_some(card_meta.sorted_by, |el, (icon, value)| {
+                            el.child(Icon::new(icon).xsmall().flex_none())
+                                .child(div().min_w_0().truncate().child(value))
+                                .when(has_playtime || has_caption, |el| {
+                                    el.child(div().flex_none().child("·"))
+                                })
+                        })
+                        .when_some(card_meta.playtime, |el, playtime| {
+                            el.child(
+                                h_flex()
+                                    .debug_selector(move || format!("tile-playtime:{key}"))
+                                    .min_w_0()
+                                    .gap_1()
+                                    .child(Icon::new(IconName::Clock).xsmall().flex_none())
+                                    .child(div().min_w_0().truncate().child(playtime)),
+                            )
+                            .when(has_caption, |el| el.child(div().flex_none().child("·")))
+                        })
+                        .when(has_caption, |el| {
+                            el.child(div().min_w_0().truncate().child(caption_text))
+                        }),
+                )
+            })
+            .into_any_element(),
+    )
+}

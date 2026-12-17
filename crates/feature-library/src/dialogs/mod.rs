@@ -16,7 +16,6 @@ pub mod folder;
 pub mod lutris;
 pub mod metadata;
 pub(crate) mod metadata_fetch;
-mod metadata_fetch_ui;
 pub mod shuffle;
 pub mod sideload;
 pub mod smart;

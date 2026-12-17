@@ -1,4 +1,4 @@
-//! GPUI presentation for [`super::metadata_fetch::MetadataFetcher`]:
+//! GPUI presentation for [`super::MetadataFetcher`]:
 //! Step 1 (search & pick candidate across Libretro / LaunchBox / Steam / IGDB /
 //! SteamGridDB, with an inline console system picker in Emulator mode and an
 //! inline Web images fallback when structured sources return no matches) and
@@ -6,32 +6,26 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::select::Select;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, rems, transparent_black,
+    AnyElement, App, Context, Div, InteractiveElement as _, IntoElement, ObjectFit,
+    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, StyledImage as _, Window, div, rems, transparent_black,
 };
-use irori_extras::web_images::WebImage;
-use irori_ui::components::{art_img, physical_width};
+use irori_ui::components::{Pill, PillTone, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible, max_h_scroll};
+use irori_ui::style::{KeyboardFocusable as _, legible, max_h_scroll};
 use irori_ui::surface::hairline_color;
 
-use super::collection_look::capsule_input;
-use super::metadata_fetch::web_fallback::WebSlot;
-use super::metadata_fetch::{
-    ART_SLOTS, Candidate, FetchSource, FetchedArt, FetcherMode, FetcherStep, MetadataFetchEvent,
-    MetadataFetcher, ResolvedBundle,
-};
-use super::steamgrid::{ArtKind, ArtPicker, ArtPickerEvent, ArtSource};
+use super::super::collection_look::capsule_input;
+use super::super::steamgrid::ArtKind;
+use super::{Candidate, FetchSource, FetcherStep, MetadataFetchEvent, MetadataFetcher};
 
-fn slot_short_label(kind: ArtKind) -> SharedString {
+pub(super) fn slot_short_label(kind: ArtKind) -> SharedString {
     t(match kind {
         ArtKind::Cover => "library.edit.slot.cover",
         ArtKind::Square => "library.edit.slot.square",
@@ -53,100 +47,91 @@ fn source_label(source: FetchSource) -> SharedString {
     }
 }
 
-fn source_badge(source: FetchSource, cx: &App) -> AnyElement {
+pub(super) fn source_badge(source: FetchSource, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let tone = match source {
-        FetchSource::Libretro | FetchSource::LaunchBox => theme.chart_5,
-        FetchSource::Steam => theme.info,
-        FetchSource::Igdb | FetchSource::SteamGridDb => theme.primary,
-        FetchSource::All => theme.muted_foreground,
+        FetchSource::Libretro | FetchSource::LaunchBox => PillTone::Custom(theme.chart_5),
+        FetchSource::Steam => PillTone::Info,
+        FetchSource::Igdb | FetchSource::SteamGridDb => PillTone::Primary,
+        FetchSource::All => PillTone::Neutral,
     };
-    let bg = tone.opacity(0.16);
-    div()
-        .px_2()
-        .py(rems(0.06))
+    Pill::tonal(source_label(source), tone).into_any_element()
+}
+
+pub(super) fn tag_pill(text: impl Into<SharedString>) -> AnyElement {
+    Pill::neutral(text.into()).into_any_element()
+}
+
+pub(super) fn segmented_pill_rail(items: Vec<AnyElement>, cx: &App) -> AnyElement {
+    h_flex()
+        .flex_shrink_0()
+        .p(rems(0.16))
+        .gap(rems(0.15))
         .rounded_full()
+        .bg(cx.theme().secondary.opacity(0.55))
         .border_1()
-        .border_color(tone.opacity(0.45))
-        .bg(bg)
-        .text_xs()
-        .font_semibold()
-        .text_color(legible(tone, &[bg, theme.background], TEXT_CONTRAST, cx))
-        .child(source_label(source))
+        .border_color(hairline_color(cx))
+        .children(items)
         .into_any_element()
 }
 
-fn tag_pill(text: impl Into<SharedString>, cx: &App) -> AnyElement {
+pub(super) fn segmented_pill_item(id: SharedString, active: bool, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
-    div()
-        .px_2()
-        .py(rems(0.06))
+    let active_bg = theme.primary.opacity(0.16);
+    let active_border = theme.primary.opacity(0.55);
+    let fg = theme.foreground;
+    let muted = theme.muted_foreground;
+    let hover = theme.secondary_hover;
+
+    h_flex()
+        .id(id)
+        .items_center()
+        .gap_1()
+        .px_2p5()
+        .py(rems(0.18))
         .rounded_full()
         .border_1()
-        .border_color(hairline_color(cx))
-        .bg(theme.secondary.opacity(0.65))
+        .border_color(if active {
+            active_border
+        } else {
+            transparent_black()
+        })
+        .bg(if active {
+            active_bg
+        } else {
+            transparent_black()
+        })
         .text_xs()
-        .font_medium()
-        .text_color(theme.muted_foreground)
-        .child(text.into())
-        .into_any_element()
+        .font_semibold()
+        .text_color(if active { fg } else { muted })
+        .cursor_pointer()
+        .hover(move |s| {
+            if active {
+                s
+            } else {
+                s.bg(hover).text_color(fg)
+            }
+        })
+        .keyboard_focusable(cx)
 }
 
 impl MetadataFetcher {
     fn render_source_rail(&self, cx: &mut Context<Self>) -> AnyElement {
-        let options = self.available_sources();
-        let theme = cx.theme();
-        let active_bg = theme.primary.opacity(0.16);
-        let active_border = theme.primary.opacity(0.55);
-        let fg = theme.foreground;
-        let muted = theme.muted_foreground;
-        let hover = theme.secondary_hover;
-
-        h_flex()
-            .flex_shrink_0()
-            .p(rems(0.16))
-            .gap(rems(0.15))
-            .rounded_full()
-            .bg(theme.secondary.opacity(0.55))
-            .border_1()
-            .border_color(hairline_color(cx))
-            .children(options.into_iter().map(|src| {
+        let items: Vec<AnyElement> = self
+            .available_sources()
+            .into_iter()
+            .map(|src| {
                 let active = self.source == src;
                 let id = SharedString::from(format!("meta-fetch-src-{src:?}"));
-                div()
-                    .id(id)
-                    .px_2p5()
-                    .py(rems(0.2))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(if active {
-                        active_border
-                    } else {
-                        transparent_black()
-                    })
-                    .bg(if active {
-                        active_bg
-                    } else {
-                        transparent_black()
-                    })
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(if active { fg } else { muted })
-                    .cursor_pointer()
-                    .hover(move |s| {
-                        if active {
-                            s
-                        } else {
-                            s.bg(hover).text_color(fg)
-                        }
-                    })
-                    .keyboard_focusable(cx)
+                segmented_pill_item(id, active, cx)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.set_source(src, window, cx);
                     }))
                     .child(source_label(src))
-            }))
-            .into_any_element()
+                    .into_any_element()
+            })
+            .collect();
+        segmented_pill_rail(items, cx)
     }
 
     fn render_system_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -303,9 +288,7 @@ impl MetadataFetcher {
                                     .text_color(theme.foreground)
                                     .child(c.title.clone()),
                             )
-                            .when_some(c.year, |row, year| {
-                                row.child(tag_pill(year.to_string(), cx))
-                            })
+                            .when_some(c.year, |row, year| row.child(tag_pill(year.to_string())))
                             .child(source_badge(c.source, cx)),
                     )
                     .when_some(c.subtitle.clone(), |col, sub| {
@@ -479,11 +462,6 @@ impl MetadataFetcher {
             .into_any_element()
     }
 }
-
-#[path = "metadata_fetch_preview.rs"]
-mod preview;
-#[path = "metadata_fetch_web_ui.rs"]
-mod web_ui;
 
 impl Render for MetadataFetcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

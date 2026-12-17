@@ -13,13 +13,13 @@ use irori_ui::components::{BadgeMark, StoreBadge, StoreLogo};
 pub(super) const COVER_TAGS: usize = 2;
 
 /// A game's primary Steam tags (or fallback genres) as compact chips.
-pub(super) fn tag_chips_row(names: &[String], scrim: Hsla, fg: Hsla) -> AnyElement {
+pub(super) fn tag_chips_row(names: &[&str], scrim: Hsla, fg: Hsla) -> AnyElement {
     h_flex()
         .w_full()
         .gap_1()
         .min_w_0()
         .overflow_hidden()
-        .children(names.iter().take(COVER_TAGS).map(|name| {
+        .children(names.iter().take(COVER_TAGS).map(|&name| {
             div()
                 .min_w_0()
                 .px_1p5()
@@ -30,7 +30,7 @@ pub(super) fn tag_chips_row(names: &[String], scrim: Hsla, fg: Hsla) -> AnyEleme
                 .font_medium()
                 .text_color(fg)
                 .truncate()
-                .child(name.clone())
+                .child(name.to_owned())
         }))
         .into_any_element()
 }
@@ -38,7 +38,7 @@ pub(super) fn tag_chips_row(names: &[String], scrim: Hsla, fg: Hsla) -> AnyEleme
 /// Positioned tag chips used when a generated placeholder cover puts the title
 /// at its foot, so tags sit along the top edge instead.
 pub(super) fn tag_chips_overlay(
-    names: &[String],
+    names: &[&str],
     at_foot: bool,
     scrim: Hsla,
     fg: Hsla,
