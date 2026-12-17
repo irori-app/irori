@@ -4,7 +4,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use irori_core::{AppSettings, GameSettings, LaunchEnvironment, WineKind};
+use irori_core::{
+    AppSettings, GameSettings, InstallInfoQuery, InstallPlatform, InstallRequest,
+    LaunchEnvironment, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs, SyncDirection,
+    UpdateRequest, WineKind, WineLaunch,
+};
 use irori_depot::test_server::{Resp, TestServer};
 use irori_epic_api::chunk;
 use irori_epic_api::{ChunkInfo, ChunkPart, FileManifest, Guid};

@@ -64,12 +64,16 @@ use crate::journal::{JournalEntry, LeftOff};
 use crate::play_status::PlayStatusRecord;
 use crate::sessions::Session;
 use crate::smart_categories::{CategoryLook, SmartCategory};
-use crate::userdata::{MAX_RATING, UserData};
+use crate::userdata::UserData;
 pub use irori_sync::crdt::{Lww, Millis, Reg, Seen};
 
 #[path = "merge_playtime.rs"]
 mod playtime;
+#[path = "merge_view.rs"]
+mod view;
 use playtime::merge_playtime;
+pub use view::shared_overrides;
+use view::{View, differing, values};
 
 /// Every register a device publishes.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -333,6 +337,17 @@ pub fn record(
     dating: Dating,
 ) -> usize {
     let view = View::of(data);
+    record_with_view(regs, data, &view, known_playtime, me, dating)
+}
+
+fn record_with_view(
+    regs: &mut Registers,
+    data: &UserData,
+    view: &View,
+    known_playtime: &BTreeSet<String>,
+    me: &str,
+    dating: Dating,
+) -> usize {
     let plain = dating.at(None);
     let mut changed = 0;
     changed += note(&mut regs.favourites, &view.favourites, me, |_| plain);
@@ -345,6 +360,7 @@ pub fn record(
         |v: &Option<PlayStatusRecord>| dating.at(v.as_ref().map(|r| r.since.as_str())),
     );
     changed += note(&mut regs.categories, &view.categories, me, |_| plain);
+    let empty_members: BTreeMap<String, bool> = BTreeMap::new();
     let names: BTreeSet<String> = regs
         .category_games
         .keys()
@@ -352,9 +368,9 @@ pub fn record(
         .cloned()
         .collect();
     for name in names {
-        let members = view.category_games.get(&name).cloned().unwrap_or_default();
+        let members = view.category_games.get(&name).unwrap_or(&empty_members);
         let regs = regs.category_games.entry(name).or_default();
-        changed += note(regs, &members, me, |_| plain);
+        changed += note(regs, members, me, |_| plain);
     }
     changed += note(&mut regs.overrides, &view.overrides, me, |_| plain);
     changed += note(&mut regs.backlog_goals, &view.backlog_goals, me, |_| plain);
@@ -406,8 +422,15 @@ pub fn merge(local: Local<'_>, remotes: &[&Shared]) -> Merged {
     let me = local.device;
     let dating = Dating::for_now(local.synced, local.now, local.clock);
     let mut regs = local.registers.clone();
-    record(&mut regs, local.data, local.known_playtime, me, dating);
     let before = View::of(local.data);
+    record_with_view(
+        &mut regs,
+        local.data,
+        &before,
+        local.known_playtime,
+        me,
+        dating,
+    );
 
     // Keep the newest of every register. A change of ours replaced by
     // another device's that never saw it is a conflict.
@@ -570,17 +593,25 @@ fn note<K: Ord + Clone, T: Default + PartialEq + Clone>(
     me: &str,
     at: impl Fn(&T) -> Millis,
 ) -> usize {
-    let keys: BTreeSet<K> = regs.keys().chain(current.keys()).cloned().collect();
     let absent = T::default();
     let mut changed = 0;
-    for key in keys {
-        let now = current.get(&key).unwrap_or(&absent);
-        let was = regs.get(&key).map_or(&absent, |r| &r.value);
+    for (key, now) in current {
+        let was = regs.get(key).map_or(&absent, |r| &r.value);
         if now != was {
             let when = at(now);
-            set(regs, &key, now.clone(), when, me);
+            set(regs, key, now.clone(), when, me);
             changed += 1;
         }
+    }
+    let removed: Vec<K> = regs
+        .iter()
+        .filter(|(k, r)| !current.contains_key(*k) && r.value != absent)
+        .map(|(k, _)| k.clone())
+        .collect();
+    for key in removed {
+        let when = at(&absent);
+        set(regs, &key, T::default(), when, me);
+        changed += 1;
     }
     changed
 }
@@ -623,336 +654,22 @@ fn take<K: Ord + Clone, T: Clone + PartialEq>(
     }
 }
 
-/// The values the user sets, as maps from key to non-default value.
-#[derive(Debug, Default, PartialEq)]
-struct View {
-    favourites: BTreeMap<String, bool>,
-    hidden: BTreeMap<String, bool>,
-    ratings: BTreeMap<String, Option<u8>>,
-    play_status: BTreeMap<String, Option<PlayStatusRecord>>,
-    categories: BTreeMap<String, bool>,
-    category_games: BTreeMap<String, BTreeMap<String, bool>>,
-    overrides: BTreeMap<String, Option<GameOverrides>>,
-    backlog_goals: BTreeMap<i32, Option<u32>>,
-    smart_categories: BTreeMap<String, Option<SmartCategory>>,
-    category_looks: BTreeMap<String, Option<CategoryLook>>,
-    links: BTreeMap<String, Option<Vec<GameLink>>>,
-    journal: BTreeMap<String, Option<SharedNote>>,
-    left_off: BTreeMap<String, Option<LeftOff>>,
-    news_followed: BTreeMap<String, bool>,
-    news_muted: BTreeMap<String, bool>,
-}
-
-fn on(keys: &BTreeSet<String>) -> BTreeMap<String, bool> {
-    keys.iter().map(|k| (k.clone(), true)).collect()
-}
-
-fn values<K: Ord + Clone, T: Clone + Default + PartialEq>(regs: &Lww<K, T>) -> BTreeMap<K, T> {
-    regs.iter()
-        .filter(|(_, r)| r.value != T::default())
-        .map(|(k, r)| (k.clone(), r.value.clone()))
-        .collect()
-}
-
-impl View {
-    fn of(d: &UserData) -> Self {
-        Self {
-            favourites: on(&d.favourites),
-            hidden: on(&d.hidden),
-            ratings: d
-                .ratings
-                .iter()
-                .filter(|(_, s)| **s > 0)
-                .map(|(k, s)| (k.clone(), Some(*s)))
-                .collect(),
-            play_status: d
-                .play_status
-                .iter()
-                .map(|(k, r)| (k.clone(), Some(r.clone())))
-                .collect(),
-            categories: d.categories.keys().map(|k| (k.clone(), true)).collect(),
-            category_games: d
-                .categories
-                .iter()
-                .map(|(name, games)| (name.clone(), on(games)))
-                .collect(),
-            overrides: d
-                .overrides
-                .iter()
-                .filter_map(|(k, o)| Some((k.clone(), Some(shared_overrides(o)?))))
-                .collect(),
-            backlog_goals: d
-                .backlog_goals
-                .iter()
-                .filter(|(_, g)| **g > 0)
-                .map(|(y, g)| (*y, Some(*g)))
-                .collect(),
-            smart_categories: d
-                .smart_categories
-                .iter()
-                .map(|(id, c)| (id.clone(), Some(c.clone())))
-                .collect(),
-            category_looks: d
-                .category_looks
-                .iter()
-                .filter(|(name, look)| !look.is_empty() && d.categories.contains_key(*name))
-                .map(|(name, look)| (name.clone(), Some(look.clone())))
-                .collect(),
-            links: d
-                .overrides
-                .iter()
-                .filter(|(_, o)| !o.links.is_empty())
-                .map(|(k, o)| (k.clone(), Some(o.links.clone())))
-                .collect(),
-            journal: d
-                .journal
-                .iter()
-                .flat_map(|(game, days)| {
-                    days.iter().flat_map(move |(day, notes)| {
-                        notes.iter().map(move |n| {
-                            let shared = SharedNote {
-                                game: game.clone(),
-                                day: *day,
-                                note: n.clone(),
-                            };
-                            (note_key(game, &n.id), Some(shared))
-                        })
-                    })
-                })
-                .collect(),
-            left_off: d
-                .left_off
-                .iter()
-                .map(|(k, l)| (k.clone(), Some(l.clone())))
-                .collect(),
-            news_followed: on(&d.news_followed),
-            news_muted: on(&d.news_muted),
-        }
-    }
-
-    fn from_registers(regs: &Registers) -> Self {
-        // A category deleted on one device stays when a game was added to
-        // it later on another: that game's place in it isn't lost.
-        let mut categories = values(&regs.categories);
-        for (name, members) in &regs.category_games {
-            let deleted = regs.categories.get(name);
-            let revived = members
-                .values()
-                .any(|m| m.value && deleted.is_none_or(|d| m.after(d)));
-            if revived {
-                categories.insert(name.clone(), true);
-            }
-        }
-        let category_games = categories
-            .keys()
-            .map(|name| {
-                let members = regs
-                    .category_games
-                    .get(name)
-                    .map(values)
-                    .unwrap_or_default();
-                (name.clone(), members)
-            })
-            .collect();
-        Self {
-            favourites: values(&regs.favourites),
-            hidden: values(&regs.hidden),
-            ratings: values(&regs.ratings),
-            play_status: values(&regs.play_status),
-            categories,
-            category_games,
-            overrides: values(&regs.overrides),
-            backlog_goals: values(&regs.backlog_goals),
-            smart_categories: values(&regs.smart_categories),
-            category_looks: values(&regs.category_looks),
-            links: values(&regs.links),
-            journal: values(&regs.journal),
-            left_off: values(&regs.left_off),
-            news_followed: values(&regs.news_followed),
-            news_muted: values(&regs.news_muted),
-        }
-    }
-
-    /// How many values differ from `other`'s.
-    fn differences(&self, other: &View) -> usize {
-        let members = |a: &BTreeMap<String, BTreeMap<String, bool>>,
-                       b: &BTreeMap<String, BTreeMap<String, bool>>| {
-            let names: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
-            names
-                .into_iter()
-                .map(|n| {
-                    let empty = BTreeMap::new();
-                    differing(a.get(n).unwrap_or(&empty), b.get(n).unwrap_or(&empty))
-                })
-                .sum::<usize>()
-        };
-        differing(&self.favourites, &other.favourites)
-            + differing(&self.hidden, &other.hidden)
-            + differing(&self.ratings, &other.ratings)
-            + differing(&self.play_status, &other.play_status)
-            + differing(&self.categories, &other.categories)
-            + members(&self.category_games, &other.category_games)
-            + differing(&self.overrides, &other.overrides)
-            + differing(&self.backlog_goals, &other.backlog_goals)
-            + differing(&self.smart_categories, &other.smart_categories)
-            + differing(&self.category_looks, &other.category_looks)
-            + differing(&self.links, &other.links)
-            + differing(&self.journal, &other.journal)
-            + differing(&self.left_off, &other.left_off)
-            + differing(&self.news_followed, &other.news_followed)
-            + differing(&self.news_muted, &other.news_muted)
-    }
-
-    /// Put these values into `d`, whose values were `before`. Returns how
-    /// many changed.
-    fn apply(&self, d: &mut UserData, before: &View) -> usize {
-        let changed = self.differences(before);
-        d.favourites = self.favourites.keys().cloned().collect();
-        d.hidden = self.hidden.keys().cloned().collect();
-        d.news_followed = self.news_followed.keys().cloned().collect();
-        d.news_muted = self.news_muted.keys().cloned().collect();
-        d.ratings = self
-            .ratings
-            .iter()
-            .filter_map(|(k, s)| Some((k.clone(), (*s)?.clamp(1, MAX_RATING))))
-            .collect();
-        d.play_status = self
-            .play_status
-            .iter()
-            .filter_map(|(k, r)| Some((k.clone(), r.clone()?)))
-            .collect();
-        d.categories = self
-            .category_games
-            .iter()
-            .map(|(name, games)| (name.clone(), games.keys().cloned().collect()))
-            .collect();
-        let mut overrides = BTreeMap::new();
-        let keys: BTreeSet<&String> = d
-            .overrides
-            .keys()
-            .chain(self.overrides.keys())
-            .chain(self.links.keys())
-            .collect();
-        for key in keys {
-            let local = d.overrides.get(key).cloned().unwrap_or_default();
-            let shared = self.overrides.get(key).cloned().flatten();
-            let mut o = with_local_art(shared.unwrap_or_default(), &local);
-            o.links = self.links.get(key).cloned().flatten().unwrap_or_default();
-            if !o.is_empty() {
-                overrides.insert(key.clone(), o);
-            }
-        }
-        d.overrides = overrides;
-        d.backlog_goals = self
-            .backlog_goals
-            .iter()
-            .filter_map(|(y, g)| Some((*y, (*g)?)))
-            .collect();
-        d.smart_categories = self
-            .smart_categories
-            .iter()
-            .filter_map(|(id, c)| Some((id.clone(), c.clone()?)))
-            .collect();
-        // A look stays only with its category.
-        d.category_looks = self
-            .category_looks
-            .iter()
-            .filter(|(name, _)| d.categories.contains_key(*name))
-            .filter_map(|(name, look)| Some((name.clone(), look.clone()?)))
-            .collect();
-        d.left_off = self
-            .left_off
-            .iter()
-            .filter_map(|(k, l)| Some((k.clone(), l.clone()?)))
-            .collect();
-        d.journal = crate::journal::from_notes(
-            self.journal
-                .values()
-                .flatten()
-                .map(|n| (n.game.clone(), n.day, n.note.clone())),
-        );
-        changed
-    }
-}
-
-/// How many keys have different values in `a` and `b`.
-fn differing<K: Ord, T: PartialEq>(a: &BTreeMap<K, T>, b: &BTreeMap<K, T>) -> usize {
-    let only_b = b.keys().filter(|k| !a.contains_key(*k)).count();
-    a.iter().filter(|(k, v)| b.get(*k) != Some(*v)).count() + only_b
-}
-
-/// Whether an art override can be shown on another computer: an address on
-/// the web, not a file on this one.
-fn is_web(art: &Option<String>) -> bool {
-    art.as_deref()
-        .is_some_and(|a| a.starts_with("https://") || a.starts_with("http://"))
-}
-
-/// The part of a game's custom title, game modes, copies and art other
-/// computers can use: art from files on this computer stays here.
-pub fn shared_overrides(o: &GameOverrides) -> Option<GameOverrides> {
-    let web = |art: &Option<String>| art.clone().filter(|_| is_web(art));
-    let shared = GameOverrides {
-        title: o.title.clone(),
-        art_cover: web(&o.art_cover),
-        art_square: web(&o.art_square),
-        art_wide: web(&o.art_wide),
-        art_background: web(&o.art_background),
-        art_logo: web(&o.art_logo),
-        art_icon: web(&o.art_icon),
-        game_modes: o.game_modes.clone(),
-        copy_of: o.copy_of.clone(),
-        default_copy: o.default_copy,
-        // A register of their own.
-        links: Vec::new(),
-        developer: o.developer.clone(),
-        publisher: o.publisher.clone(),
-        genres: o.genres.clone(),
-    };
-    (!shared.is_empty()).then_some(shared)
-}
-
-/// `shared`, keeping art from files on this computer where `shared` sets
-/// none.
-fn with_local_art(shared: GameOverrides, local: &GameOverrides) -> GameOverrides {
-    let pick = |s: Option<String>, l: &Option<String>| match s {
-        Some(s) => Some(s),
-        None => l.clone().filter(|_| !is_web(l)),
-    };
-    GameOverrides {
-        title: shared.title,
-        art_cover: pick(shared.art_cover, &local.art_cover),
-        art_square: pick(shared.art_square, &local.art_square),
-        art_wide: pick(shared.art_wide, &local.art_wide),
-        art_background: pick(shared.art_background, &local.art_background),
-        art_logo: pick(shared.art_logo, &local.art_logo),
-        art_icon: pick(shared.art_icon, &local.art_icon),
-        game_modes: shared.game_modes,
-        copy_of: shared.copy_of,
-        default_copy: shared.default_copy,
-        links: Vec::new(),
-        developer: shared.developer,
-        publisher: shared.publisher,
-        genres: shared.genres,
-    }
-}
-
 /// A session's identity across devices.
-fn session_id(s: &Session) -> (String, Millis, String) {
+fn session_id(s: &Session) -> (&str, Millis, &str) {
     // The same start written with another offset is the same session.
     let at = parse_millis(&s.started).unwrap_or(Millis::MIN);
     let raw = if at == Millis::MIN {
-        s.started.clone()
+        s.started.as_str()
     } else {
-        String::new()
+        ""
     };
-    (s.game.clone(), at, raw)
+    (s.game.as_str(), at, raw)
 }
 
 /// Every session of this device and the others, oldest first, and how many
 /// came from the others.
 fn union_sessions(local: &[Session], remotes: &[&Shared]) -> (Vec<Session>, usize) {
-    let mut seen = BTreeSet::new();
+    let mut seen: BTreeSet<(&str, Millis, &str)> = BTreeSet::new();
     let mut all = Vec::with_capacity(local.len());
     for s in local {
         if seen.insert(session_id(s)) {
@@ -968,8 +685,11 @@ fn union_sessions(local: &[Session], remotes: &[&Shared]) -> (Vec<Session>, usiz
             }
         }
     }
-    irori_core::util::sort_by_key(&mut all, |s| {
-        (parse_millis(&s.started).unwrap_or(0), s.game.clone())
+    irori_core::util::sort_by(&mut all, |a, b| {
+        parse_millis(&a.started)
+            .unwrap_or(0)
+            .cmp(&parse_millis(&b.started).unwrap_or(0))
+            .then_with(|| a.game.cmp(&b.game))
     });
     (all, added)
 }

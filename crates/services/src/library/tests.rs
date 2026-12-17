@@ -1,6 +1,10 @@
 use super::*;
 use std::collections::HashSet;
 
+use crate::search::Query;
+use crate::userdata::UserData;
+use irori_core::InstallPlatform;
+
 fn game(runner: Runner, app: &str, title: &str, installed: bool) -> Arc<GameInfo> {
     Arc::new(
         GameInfo {

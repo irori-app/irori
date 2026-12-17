@@ -301,9 +301,8 @@ impl Backend {
         }
 
         // Programs alongside run with the Wine layer the store gets.
-        let request_env = environment.clone();
         let mut programs = self
-            .plan_programs(id, &game, &settings, &request_env)
+            .plan_programs(id, &game, &settings, &environment)
             .map(|plan| crate::programs::Programs::prepare(plan, &log_file));
         // Under umu, a game whose programs join its container offers it.
         if crate::programs::shares_container(
@@ -756,7 +755,7 @@ impl Backend {
             self.restore_mods(&id, &title).await;
         }
         if self.is_online() {
-            let (b, id, title) = (self.clone(), id.clone(), title.clone());
+            let (b, id) = (self.clone(), id.clone());
             irori_core::task::spawn(async move { b.after_session_achievements(&id, &title).await });
         }
         self.bus.emit(Event::GameExited {

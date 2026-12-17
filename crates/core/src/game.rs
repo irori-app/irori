@@ -11,12 +11,12 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::runner::{GameId, InstallPlatform, Runner};
+use crate::runner::{GameId, GameKey, InstallPlatform, Runner};
 
 /// Everything the launcher knows about one library entry. Built by a store and
 /// shared read-only (`Arc<GameInfo>`) with the UI; mutations go through the
 /// store, which publishes a fresh value.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GameInfo {
     pub runner: Option<Runner>,
@@ -169,6 +169,11 @@ impl GameInfo {
         )
     }
 
+    /// Borrowable `runner:app_name` key without allocating a `GameId` or `String`.
+    pub fn key_str(&self) -> GameKey {
+        GameKey::from_parts(self.runner(), &self.app_name)
+    }
+
     pub fn runner(&self) -> Runner {
         self.runner.unwrap_or(Runner::Sideload)
     }
@@ -319,7 +324,7 @@ fn roman(word: &str, word_index: usize) -> Option<u32> {
 }
 
 /// State of an installed game.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct InstalledInfo {
     pub install_path: String,
@@ -360,7 +365,7 @@ pub struct InstalledInfo {
 }
 
 /// A DLC entry of a base game.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DlcInfo {
     pub app_name: String,
@@ -444,7 +449,7 @@ mod saves_path_found_tests {
 }
 
 /// Store-side details that are fetched lazily for the game page.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ExtraInfo {
     pub description: Option<String>,
@@ -556,7 +561,7 @@ impl ExtraInfo {
 }
 
 /// One row of system requirements.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Requirement {
     pub title: String,
