@@ -20,12 +20,16 @@ impl Render for SetupGuide {
         if self.language.changed() {
             self.folder_selects.clear();
         }
-        let app = models(cx).settings.read(cx).app.clone();
-        let folders = app.rom_folders.clone();
         let report = crate::emulation_store(cx)
             .map(|s| s.scan_report())
             .unwrap_or_default();
-        let folder_rows_data = folders::collect_folder_rows(&app, &report);
+        let (folder_rows_data, has_configured_folders) = {
+            let app = &models(cx).settings.read(cx).app;
+            (
+                folders::collect_folder_rows(app, &report),
+                !app.rom_folders.is_empty(),
+            )
+        };
         let folder_rows = self.render_folder_rows(&folder_rows_data, window, cx);
         let counts = self.counts(cx);
         let games: usize = counts.values().sum();
@@ -203,18 +207,7 @@ impl Render for SetupGuide {
                         .into_any_element()
                 })
                 .collect();
-            let mut list = v_flex()
-                .rounded(radius)
-                .border_1()
-                .border_color(hairline)
-                .bg(secondary)
-                .overflow_hidden();
-            for (idx, row) in rows.into_iter().enumerate() {
-                if idx > 0 {
-                    list = list.child(irori_ui::surface::hairline(cx));
-                }
-                list = list.child(row);
-            }
+            let list = crate::common::divided_list(rows, cx);
             v_flex()
                 .gap_2()
                 .pt_2p5()
@@ -249,18 +242,7 @@ impl Render for SetupGuide {
             .cloned();
 
         let bios_section = (!bios_rows.is_empty()).then(|| {
-            let mut list = v_flex()
-                .rounded(radius)
-                .border_1()
-                .border_color(hairline)
-                .bg(secondary)
-                .overflow_hidden();
-            for (idx, row) in bios_rows.into_iter().enumerate() {
-                if idx > 0 {
-                    list = list.child(irori_ui::surface::hairline(cx));
-                }
-                list = list.child(row);
-            }
+            let list = crate::common::divided_list(bios_rows, cx);
             v_flex()
                 .gap_2()
                 .pt_2p5()
@@ -292,30 +274,25 @@ impl Render for SetupGuide {
                         "manage.emulators.bios.detected_found",
                         &[("source", &det.label), ("systems", &sys_names.join(", "))],
                     );
-                    col.child(
-                        h_flex()
-                            .gap_2()
-                            .px_3()
-                            .py_2()
-                            .rounded(radius)
-                            .bg(info.opacity(0.1))
-                            .border_1()
-                            .border_color(info.opacity(0.32))
-                            .items_center()
-                            .child(Icon::new(IconName::FolderSearch).small().text_color(info))
-                            .child(div().flex_1().min_w_0().text_xs().truncate().child(label))
-                            .child(
-                                Button::new("setup-use-detected-bios")
-                                    .primary()
-                                    .xsmall()
-                                    .rounded(PILL)
-                                    .label(t("manage.emulators.bios.use_detected"))
-                                    .disabled(self.scanning)
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.apply_detected_bios(det.clone(), window, cx)
-                                    })),
-                            ),
-                    )
+                    let action = Button::new("setup-use-detected-bios")
+                        .primary()
+                        .xsmall()
+                        .rounded(PILL)
+                        .label(t("manage.emulators.bios.use_detected"))
+                        .disabled(self.scanning)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.apply_detected_bios(det.clone(), window, cx)
+                        }))
+                        .into_any_element();
+                    col.child(crate::common::status_banner_card(
+                        "setup-detected-bios-banner",
+                        IconName::FolderSearch,
+                        info,
+                        None,
+                        label,
+                        Some(action),
+                        cx,
+                    ))
                 })
                 .child(list)
         });
@@ -372,20 +349,8 @@ impl Render for SetupGuide {
                 )
                 .into_any_element()
         } else {
-            let mut folders_list = v_flex()
-                .w_full()
-                .rounded(radius)
-                .border_1()
-                .border_color(hairline)
-                .bg(secondary)
-                .overflow_hidden();
             let has_folders = !folder_rows.is_empty();
-            for (idx, row) in folder_rows.into_iter().enumerate() {
-                if idx > 0 {
-                    folders_list = folders_list.child(irori_ui::surface::hairline(cx));
-                }
-                folders_list = folders_list.child(row);
-            }
+            let folders_list = has_folders.then(|| crate::common::divided_list(folder_rows, cx));
             let mut sys_occurrences: HashMap<&str, usize> = HashMap::new();
             for (sys_id, _) in &found_add_entries {
                 *sys_occurrences.entry(sys_id.as_str()).or_insert(0) += 1;
@@ -511,12 +476,12 @@ impl Render for SetupGuide {
                         ),
                     ))
                 })
-                .when(has_folders, |d| {
+                .when_some(folders_list, |d, list| {
                     d.child(
                         v_flex()
                             .gap_1p5()
                             .child(caption(t("manage.setup.active_folders"), cx))
-                            .child(folders_list),
+                            .child(list),
                     )
                 })
                 .child(
@@ -544,7 +509,7 @@ impl Render for SetupGuide {
                                     this.pick_rom_folders(window, cx)
                                 })),
                         )
-                        .when(self.scanning || !folders.is_empty(), |row| {
+                        .when(self.scanning || has_configured_folders, |row| {
                             row.child(
                                 h_flex()
                                     .gap_1p5()

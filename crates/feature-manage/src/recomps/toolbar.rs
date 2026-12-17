@@ -13,11 +13,10 @@ use irori_recomp_api::CatalogEntry;
 use irori_ui::components::SectionTitle;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{TEXT_CONTRAST, legible};
-use irori_ui::surface::icon_halo;
 
 use crate::common::{
-    capsule_input, notify_success, segmented_pill, segmented_track, tonal_pill_surface,
-    wrapped_tooltip,
+    capsule_input, notify_success, segmented_pill, segmented_track, status_banner_card,
+    tonal_pill_surface, wrapped_tooltip,
 };
 
 use super::actions::DisplayGroup;
@@ -285,14 +284,9 @@ impl RecompsSection {
         if self.banner_dismissed || self.discovered_rom_folders.is_empty() {
             return None;
         }
-        let (primary, fg, muted, radius) = {
+        let (primary, muted) = {
             let theme = cx.theme();
-            (
-                theme.primary,
-                theme.foreground,
-                theme.muted_foreground,
-                theme.radius_lg,
-            )
+            (theme.primary, theme.muted_foreground)
         };
         let count = self.discovered_rom_folders.len();
         let preview = self
@@ -312,75 +306,59 @@ impl RecompsSection {
         };
         let folders_to_link = self.discovered_rom_folders.clone();
         let dismiss_tip = t("manage.recomps.banner.dismiss");
+        let trailing = h_flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1p5()
+            .child(
+                Button::new("recomp-banner-link")
+                    .primary()
+                    .xsmall()
+                    .rounded_full()
+                    .icon(IconName::Link)
+                    .label(t("manage.recomps.banner.link_cta"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let linked_count = folders_to_link.len();
+                        add_recomp_sources(folders_to_link.clone(), cx);
+                        this.discovered_rom_folders.clear();
+                        this.banner_dismissed = true;
+                        notify_success(
+                            t_args(
+                                "manage.recomps.banner.linked_ok",
+                                &[("count", &linked_count.to_string())],
+                            ),
+                            window,
+                            cx,
+                        );
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("recomp-banner-dismiss")
+                    .ghost()
+                    .xsmall()
+                    .compact()
+                    .rounded_full()
+                    .icon(IconName::X)
+                    .text_color(muted)
+                    .tooltip(dismiss_tip.clone())
+                    .accessibility_label(dismiss_tip)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.banner_dismissed = true;
+                        cx.notify();
+                    })),
+            )
+            .into_any_element();
 
-        Some(
-            h_flex()
-                .w_full()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .px_3p5()
-                .py_2()
-                .rounded(radius)
-                .border_1()
-                .border_color(primary.opacity(0.32))
-                .bg(primary.opacity(0.08))
-                .child(
-                    h_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .items_center()
-                        .gap_2p5()
-                        .child(icon_halo(IconName::FolderSearch, primary, rems(1.5), cx))
-                        .child(div().text_xs().text_color(fg).truncate().child(msg)),
-                )
-                .child(
-                    h_flex()
-                        .flex_shrink_0()
-                        .items_center()
-                        .gap_1p5()
-                        .child(
-                            Button::new("recomp-banner-link")
-                                .primary()
-                                .xsmall()
-                                .rounded_full()
-                                .icon(IconName::Link)
-                                .label(t("manage.recomps.banner.link_cta"))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    let linked_count = folders_to_link.len();
-                                    add_recomp_sources(folders_to_link.clone(), cx);
-                                    this.discovered_rom_folders.clear();
-                                    this.banner_dismissed = true;
-                                    notify_success(
-                                        t_args(
-                                            "manage.recomps.banner.linked_ok",
-                                            &[("count", &linked_count.to_string())],
-                                        ),
-                                        window,
-                                        cx,
-                                    );
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            Button::new("recomp-banner-dismiss")
-                                .ghost()
-                                .xsmall()
-                                .compact()
-                                .rounded_full()
-                                .icon(IconName::X)
-                                .text_color(muted)
-                                .tooltip(dismiss_tip.clone())
-                                .accessibility_label(dismiss_tip)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.banner_dismissed = true;
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .into_any_element(),
-        )
+        Some(status_banner_card(
+            "recomp-discovered-banner",
+            IconName::FolderSearch,
+            primary,
+            None,
+            msg,
+            Some(trailing),
+            cx,
+        ))
     }
 
     /// Top showcase heading ("Ready in your library" when local copies are

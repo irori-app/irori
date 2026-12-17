@@ -4,22 +4,20 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme as _, Icon, Side, Sizable as _, StyledExt as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Side, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_core::{GameId, Runner};
 use irori_services::{CategoryRef, NewsKind, NewsScope};
 use irori_ui::categories::{CategoryEntry, entries as category_entries};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
-use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
-use irori_ui::surface::{hairline_color, hover_wash};
 
 use super::{NewsSection, set_news_shown};
-use crate::common::{backend_op, segmented_pill, segmented_track};
+use crate::common::{backend_op, segmented_pill, segmented_track, tonal_pill_surface};
 
 impl NewsSection {
     fn muted_news_games(cx: &gpui_kit::App) -> Vec<(GameId, String)> {
@@ -305,27 +303,6 @@ impl NewsSection {
             );
 
         let unread_active = self.my_games.unread_only;
-        let unread_fg = if unread_active {
-            legible(
-                primary,
-                &[theme.background, theme.secondary],
-                TEXT_CONTRAST,
-                cx,
-            )
-        } else {
-            theme.foreground
-        };
-        let unread_bg = if unread_active {
-            primary.opacity(0.15)
-        } else {
-            theme.secondary.opacity(0.55)
-        };
-        let unread_border = if unread_active {
-            primary.opacity(0.55)
-        } else {
-            hairline_color(cx)
-        };
-        let hover_bg = hover_wash(cx);
         let unread_label: SharedString = if unread_count > 0 {
             t_args(
                 "manage.news.unread_count",
@@ -334,27 +311,14 @@ impl NewsSection {
         } else {
             t("manage.news.unread")
         };
-        let unread_pill = h_flex()
-            .id("news-unread-toggle")
-            .keyboard_focusable(cx)
-            .cursor_pointer()
-            .items_center()
-            .gap_1p5()
+        let unread_pill = tonal_pill_surface("news-unread-toggle", unread_active, primary, cx)
             .px_2p5()
             .py_1()
-            .rounded_full()
-            .bg(unread_bg)
-            .border_1()
-            .border_color(unread_border)
-            .text_xs()
-            .font_medium()
-            .text_color(unread_fg)
-            .when(!unread_active, |el| el.hover(move |s| s.bg(hover_bg)))
+            .gap_1p5()
             .when(unread_count > 0, |r| {
                 r.child(
                     div()
-                        .w(px(6.))
-                        .h(px(6.))
+                        .size(rems(0.375))
                         .flex_shrink_0()
                         .rounded_full()
                         .bg(primary),

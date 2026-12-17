@@ -16,9 +16,10 @@ use gpui_kit::{
 };
 use irori_services::Backend;
 use irori_ui::backend;
+use irori_ui::components::{PageHeader, divided_stack};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
-use irori_ui::surface::{hairline_color, hover_wash, icon_halo};
+use irori_ui::surface::{hairline_color, hover_wash, icon_halo, surface_box};
 use irori_ui::toast::Toast;
 
 /// Pill/capsule border radius for buttons and chips across management screens.
@@ -265,26 +266,27 @@ pub(crate) fn open_github_token_settings(cx: &mut App) {
     irori_ui::navigate(irori_ui::Route::Settings("field:githubApiToken".into()), cx);
 }
 
-/// Warning banner for GitHub release-check rate limits with a 1-click shortcut
-/// to add a personal GitHub API token in Settings.
-pub(crate) fn github_rate_limit_banner(
+/// Translucent tonal status banner with a circular [`icon_halo`], optional
+/// title, wrapped message, and optional trailing action.
+pub(crate) fn status_banner_card(
     id: &'static str,
+    icon: IconName,
+    tone: Hsla,
     title: Option<SharedString>,
     message: SharedString,
+    trailing: Option<AnyElement>,
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
-    let warning = theme.warning;
     let radius = theme.radius_lg;
     let muted = theme.muted_foreground;
     let title_fg = legible(
-        warning,
+        tone,
         &[theme.background, theme.secondary],
         TEXT_CONTRAST,
         cx,
     );
     let has_title = title.is_some();
-    let btn_id = ElementId::Name(format!("{id}-add-token").into());
     h_flex()
         .id(id)
         .w_full()
@@ -293,11 +295,11 @@ pub(crate) fn github_rate_limit_banner(
         .px_3()
         .py_1p5()
         .rounded(radius)
-        .bg(warning.opacity(0.10))
+        .bg(tone.opacity(0.10))
         .border_1()
-        .border_color(warning.opacity(0.32))
+        .border_color(tone.opacity(0.32))
         .items_center()
-        .child(icon_halo(IconName::Clock, warning, rems(1.45), cx))
+        .child(icon_halo(icon, tone, rems(1.45), cx))
         .child(
             v_flex()
                 .flex_1()
@@ -320,16 +322,83 @@ pub(crate) fn github_rate_limit_banner(
                         .child(message),
                 ),
         )
-        .child(
-            Button::new(btn_id)
-                .outline()
-                .xsmall()
-                .rounded_full()
-                .icon(IconName::KeyRound)
-                .label(t("manage.github.add_token"))
-                .on_click(|_, _, cx| open_github_token_settings(cx)),
-        )
+        .children(trailing)
         .into_any_element()
+}
+
+/// Surface-bordered vertical list with 1 px hairline dividers between rows.
+pub(crate) fn divided_list(rows: Vec<AnyElement>, cx: &App) -> AnyElement {
+    surface_box(cx)
+        .w_full()
+        .overflow_hidden()
+        .child(divided_stack(rows, cx))
+        .into_any_element()
+}
+
+/// Responsive page header that keeps `actions` inline when `width` is at least
+/// `min_inline_rem` and wraps them cleanly onto a second row on narrow windows.
+pub(crate) fn responsive_page_header(
+    width: Pixels,
+    min_inline_rem: f32,
+    header: PageHeader,
+    actions: AnyElement,
+    window: &Window,
+) -> AnyElement {
+    let compact = width > px(0.) && width / window.rem_size() < min_inline_rem;
+    if compact {
+        v_flex()
+            .w_full()
+            .gap_2()
+            .child(header)
+            .child(actions)
+            .into_any_element()
+    } else {
+        header.action(actions).into_any_element()
+    }
+}
+
+/// Shared hairline-bordered tonal filter toolbar strip.
+pub(crate) fn filter_toolbar_bar(cx: &App) -> Div {
+    let theme = cx.theme();
+    h_flex()
+        .w_full()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .px_3()
+        .py_2()
+        .rounded(theme.radius_lg)
+        .bg(theme.secondary.opacity(0.60))
+        .border_1()
+        .border_color(hairline_color(cx))
+}
+
+/// Warning banner for GitHub release-check rate limits with a 1-click shortcut
+/// to add a personal GitHub API token in Settings.
+pub(crate) fn github_rate_limit_banner(
+    id: &'static str,
+    title: Option<SharedString>,
+    message: SharedString,
+    cx: &App,
+) -> AnyElement {
+    let btn_id = ElementId::Name(format!("{id}-add-token").into());
+    let btn = Button::new(btn_id)
+        .outline()
+        .xsmall()
+        .rounded_full()
+        .icon(IconName::KeyRound)
+        .label(t("manage.github.add_token"))
+        .on_click(|_, _, cx| open_github_token_settings(cx))
+        .into_any_element();
+    status_banner_card(
+        id,
+        IconName::Clock,
+        cx.theme().warning,
+        title,
+        message,
+        Some(btn),
+        cx,
+    )
 }
 
 /// Render [`github_rate_limit_banner`] only when `limited_until` is still in
@@ -384,12 +453,18 @@ pub(crate) fn info_tip(id: impl Into<SharedString>, text: SharedString, cx: &App
     irori_ui::tooltip::info_tip(id, text, cx)
 }
 
+/// Columns of tiles at least `min_item` rem wide with `gap_rem` between them
+/// that fit inside `available` rem, clamped to `[1, max_columns]`.
+pub(crate) fn grid_columns(available: f32, min_item: f32, gap_rem: f32, max_columns: u16) -> u16 {
+    let cap = max_columns.max(1);
+    let fit = ((available + gap_rem) / (min_item + gap_rem)).floor();
+    fit.clamp(1., f32::from(cap)) as u16
+}
+
 /// Columns of cards at least `min_card` rem wide that fit `available` rem,
 /// clamped to `[1, max_columns]`.
 fn card_columns(available: f32, min_card: f32, max_columns: u16) -> u16 {
-    let cap = max_columns.max(1);
-    let fit = ((available + CARD_GAP_REM) / (min_card + CARD_GAP_REM)).floor();
-    fit.clamp(1., f32::from(cap)) as u16
+    grid_columns(available, min_card, CARD_GAP_REM, max_columns)
 }
 
 /// Cards in equal columns that fill the width, with every row as tall as the
@@ -471,26 +546,45 @@ pub(crate) fn with_grid_arrows(
     })
 }
 
-fn card_grid_inner(
+/// Layout parameters for [`responsive_grid`].
+#[derive(Clone, Copy)]
+pub(crate) struct GridSpec {
+    pub min_item: f32,
+    pub gap_rem: f32,
+    pub default_columns: u16,
+    pub max_columns: u16,
+    pub equal_rows: bool,
+}
+
+/// Responsive self-measuring grid supporting configurable gap, fallback column
+/// count, and equal vs natural row heights.
+pub(crate) fn responsive_grid(
     width: &Rc<Cell<Pixels>>,
-    min_card: f32,
-    max_columns: u16,
-    cards: Vec<AnyElement>,
-    equal_rows: bool,
+    spec: GridSpec,
+    items: Vec<AnyElement>,
     window: &Window,
 ) -> Div {
-    let cap = max_columns.max(1);
+    let cap = spec.max_columns.max(1);
     let measured = width.get();
     let columns = if measured > px(0.) {
-        card_columns(measured / window.rem_size(), min_card, cap)
+        grid_columns(
+            measured / window.rem_size(),
+            spec.min_item,
+            spec.gap_rem,
+            cap,
+        )
     } else {
-        DEFAULT_COLUMNS.min(cap)
+        spec.default_columns.min(cap)
     };
-    let rows = cards.len().div_ceil(usize::from(columns)).max(1);
+    let rows = items.len().div_ceil(usize::from(columns)).max(1);
     let row_count = u16::try_from(rows).unwrap_or(u16::MAX);
     let width = width.clone();
-    let mut grid = div().w_full().grid().grid_cols(columns).gap_4();
-    grid = if equal_rows {
+    let mut grid = div()
+        .w_full()
+        .grid()
+        .grid_cols(columns)
+        .gap(rems(spec.gap_rem));
+    grid = if spec.equal_rows {
         // Fractional rows share the tallest card's height.
         grid.grid_rows_min_content(row_count)
     } else {
@@ -515,7 +609,29 @@ fn card_grid_inner(
             .left_0()
             .size_full(),
         )
-        .child(grid.children(cards))
+        .child(grid.children(items))
+}
+
+fn card_grid_inner(
+    width: &Rc<Cell<Pixels>>,
+    min_card: f32,
+    max_columns: u16,
+    cards: Vec<AnyElement>,
+    equal_rows: bool,
+    window: &Window,
+) -> Div {
+    responsive_grid(
+        width,
+        GridSpec {
+            min_item: min_card,
+            gap_rem: CARD_GAP_REM,
+            default_columns: DEFAULT_COLUMNS,
+            max_columns,
+            equal_rows,
+        },
+        cards,
+        window,
+    )
 }
 
 #[cfg(test)]

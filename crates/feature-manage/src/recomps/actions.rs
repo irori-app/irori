@@ -6,23 +6,18 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex,
-};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _};
 use gpui_kit::{
     AnyElement, App, ElementId, Global, Hsla, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Window, div, rems,
+    Styled as _, Window, div,
 };
 use irori_core::settings::{RecompLayout, RecompSortPref};
 use irori_core::{GameId, HostPlatform, Runner};
 use irori_recomp::{DetectedCopy, RecompStore};
 use irori_recomp_api::CatalogEntry;
+use irori_ui::components::{PillTone, pill_div};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{
-    ICON_CONTRAST, MenuItemTone, TEXT_CONTRAST, danger_menu_item, legible, styled_menu_item,
-};
-use irori_ui::surface::hairline_color;
+use irori_ui::style::{ICON_CONTRAST, MenuItemTone, danger_menu_item, legible, styled_menu_item};
 use irori_ui::{Route, backend, models, navigate, web_url};
 
 use crate::common::{backend_op, notify_error, notify_success};
@@ -205,49 +200,13 @@ pub(crate) fn badge_pill(
     label: SharedString,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let fg = legible(
-        tone,
-        &[theme.secondary, theme.background],
-        TEXT_CONTRAST,
-        cx,
-    );
-    h_flex()
-        .items_center()
-        .gap_1()
-        .px_2()
-        .py_0p5()
-        .rounded_full()
-        .bg(tone.opacity(0.14))
-        .border_1()
-        .border_color(tone.opacity(0.38))
-        .text_xs()
-        .font_medium()
-        .text_color(fg)
-        .when_some(icon, |row, ic| {
-            row.child(Icon::new(ic).size(rems(0.72)).text_color(fg))
-        })
-        .child(label)
-        .into_any_element()
+    pill_div(label, PillTone::Custom(tone), icon, false, cx).into_any_element()
 }
 
 /// Hairline neutral capsule badge for console origin, version, star count, or
 /// feature metadata.
 pub(crate) fn neutral_pill(label: impl Into<SharedString>, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let hairline = hairline_color(cx);
-    div()
-        .px_2()
-        .py_0p5()
-        .rounded_full()
-        .bg(theme.muted.opacity(0.55))
-        .border_1()
-        .border_color(hairline)
-        .text_xs()
-        .font_medium()
-        .text_color(theme.muted_foreground)
-        .child(label.into())
-        .into_any_element()
+    pill_div(label.into(), PillTone::Neutral, None, false, cx).into_any_element()
 }
 
 /// Host-adaptive compatibility capsule with soft tinted contrast that stays

@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -16,15 +16,21 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, Focusable as _, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Rems, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div, px, rems,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px, rems,
     transparent_black,
 };
+use irori_ui::components::{PillTone as UiPillTone, pill_div};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, legible};
-use irori_ui::surface::{hairline_color, hairline_strong, hover_wash};
+use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::surface::{hairline_color, hairline_strong, hover_wash, icon_halo};
 use irori_ui::wine_installs::OpLive;
 
 use super::WineManagerView;
+#[cfg(test)]
+use crate::common::grid_columns;
+use crate::common::{
+    GridSpec, capsule_input, responsive_grid, segmented_pill, segmented_track, tonal_pill_surface,
+};
 use crate::format;
 
 /// Gap between tiles in a [`capsule_grid`] (`gap_2`), in rem.
@@ -41,31 +47,15 @@ pub(super) enum PillTone {
     Muted,
 }
 
-fn tone_colors(tone: PillTone, cx: &App) -> (Hsla, Hsla, Hsla) {
-    let t = cx.theme();
-    let surfaces = [t.secondary, t.background];
-    match tone {
-        PillTone::Accent => (
-            legible(t.primary, &surfaces, TEXT_CONTRAST, cx),
-            t.primary.opacity(0.14),
-            t.primary.opacity(0.35),
-        ),
-        PillTone::Success => (
-            legible(t.success, &surfaces, TEXT_CONTRAST, cx),
-            t.success.opacity(0.14),
-            t.success.opacity(0.34),
-        ),
-        PillTone::Info => (
-            legible(t.info, &surfaces, TEXT_CONTRAST, cx),
-            t.info.opacity(0.14),
-            t.info.opacity(0.34),
-        ),
-        PillTone::Warning => (
-            legible(t.warning, &surfaces, TEXT_CONTRAST, cx),
-            t.warning.opacity(0.15),
-            t.warning.opacity(0.36),
-        ),
-        PillTone::Muted => (muted_color(cx), t.background, hairline_color(cx)),
+impl PillTone {
+    fn to_ui(self) -> UiPillTone {
+        match self {
+            Self::Accent => UiPillTone::Primary,
+            Self::Success => UiPillTone::Success,
+            Self::Info => UiPillTone::Info,
+            Self::Warning => UiPillTone::Warning,
+            Self::Muted => UiPillTone::Neutral,
+        }
     }
 }
 
@@ -101,24 +91,32 @@ pub(super) fn inset_fill(cx: &App) -> Hsla {
 }
 
 pub(super) fn pill(label: SharedString, tone: PillTone, dot: bool, cx: &App) -> Div {
-    let (fg, bg, border) = tone_colors(tone, cx);
-    h_flex()
-        .items_center()
-        .gap_1()
-        .px_2()
-        .py_0p5()
-        .rounded_full()
-        .bg(bg)
-        .border_1()
-        .border_color(border)
-        .text_xs()
-        .font_semibold()
-        .text_color(fg)
-        .flex_shrink_0()
-        .when(dot, |p| {
-            p.child(div().w_1p5().h_1p5().rounded_full().bg(fg))
+    if !dot {
+        return pill_div(label, tone.to_ui(), None, false, cx);
+    }
+    let ui_tone = tone.to_ui();
+    let fg = ui_tone
+        .accent(cx)
+        .map(|a| {
+            legible(
+                a,
+                &[cx.theme().background, cx.theme().secondary],
+                TEXT_CONTRAST,
+                cx,
+            )
         })
-        .child(label)
+        .unwrap_or_else(|| muted_color(cx));
+    pill_with_icon(
+        div()
+            .w_1p5()
+            .h_1p5()
+            .rounded_full()
+            .bg(fg)
+            .into_any_element(),
+        label,
+        tone,
+        cx,
+    )
 }
 
 pub(super) fn pill_with_icon(
@@ -127,7 +125,25 @@ pub(super) fn pill_with_icon(
     tone: PillTone,
     cx: &App,
 ) -> Div {
-    let (fg, bg, border) = tone_colors(tone, cx);
+    let ui_tone = tone.to_ui();
+    let theme = cx.theme();
+    let (fg, bg, border) = match ui_tone.accent(cx) {
+        Some(accent) => (
+            legible(
+                accent,
+                &[theme.background, theme.secondary],
+                TEXT_CONTRAST,
+                cx,
+            ),
+            accent.opacity(0.15),
+            accent.opacity(0.42),
+        ),
+        None => (
+            muted_color(cx),
+            theme.muted.opacity(0.48),
+            hairline_strong(cx),
+        ),
+    };
     h_flex()
         .items_center()
         .gap_1()
@@ -147,41 +163,23 @@ pub(super) fn pill_with_icon(
 
 /// Circular semantic icon halo matching Settings and modal headers.
 pub(super) fn circle_halo(icon: IconName, tone: Option<PillTone>, diameter: Rems, cx: &App) -> Div {
-    let t = cx.theme();
-    let (fg, bg, border) = match tone {
-        Some(PillTone::Accent) => (
-            legible(t.primary, &[t.secondary, t.background], ICON_CONTRAST, cx),
-            t.primary.opacity(0.15),
-            t.primary.opacity(0.35),
-        ),
-        Some(PillTone::Warning) => (
-            legible(t.warning, &[t.secondary, t.background], ICON_CONTRAST, cx),
-            t.warning.opacity(0.15),
-            t.warning.opacity(0.35),
-        ),
-        Some(PillTone::Info) => (
-            legible(t.info, &[t.secondary, t.background], ICON_CONTRAST, cx),
-            t.info.opacity(0.14),
-            t.info.opacity(0.35),
-        ),
-        Some(PillTone::Success) => (
-            legible(t.success, &[t.secondary, t.background], ICON_CONTRAST, cx),
-            t.success.opacity(0.14),
-            t.success.opacity(0.35),
-        ),
-        Some(PillTone::Muted) | None => (muted_color(cx), t.background, hairline_color(cx)),
-    };
-    let icon_size = diameter * 0.50;
+    if let Some(accent) = tone.and_then(|t| t.to_ui().accent(cx)) {
+        return icon_halo(icon, accent, diameter, cx);
+    }
     h_flex()
         .size(diameter)
         .items_center()
         .justify_center()
         .rounded_full()
-        .bg(bg)
+        .bg(cx.theme().background)
         .border_1()
-        .border_color(border)
+        .border_color(hairline_color(cx))
         .flex_shrink_0()
-        .child(Icon::new(icon).size(icon_size).text_color(fg))
+        .child(
+            Icon::new(icon)
+                .size(diameter * 0.50)
+                .text_color(muted_color(cx)),
+        )
 }
 
 /// Ghost danger capsule button for direct row actions such as prefix Trash.
@@ -295,14 +293,7 @@ pub(super) fn section_bar(
 }
 
 pub(super) fn seg_group(cx: &App) -> Div {
-    let t = cx.theme();
-    h_flex()
-        .p(rems(0.16))
-        .gap(rems(0.14))
-        .rounded_full()
-        .bg(t.secondary)
-        .border_1()
-        .border_color(hairline_color(cx))
+    segmented_track(cx)
 }
 
 pub(super) fn seg_button(
@@ -311,37 +302,10 @@ pub(super) fn seg_button(
     cx: &App,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
-    let t = cx.theme();
-    let (fg, muted, hover) = (t.foreground, muted_color(cx), hover_wash(cx));
-    let active_bg = t
-        .primary
-        .opacity(if t.mode.is_dark() { 0.18 } else { 0.12 });
-    let active_border = t.primary.opacity(0.55);
-    let el = h_flex()
-        .id(id)
-        .cursor_pointer()
-        .keyboard_focusable(cx)
+    segmented_pill(id, active, cx.theme().primary, cx)
         .whitespace_nowrap()
         .px_3()
-        .py_1()
-        .gap_1p5()
-        .rounded_full()
-        .border_1()
-        .items_center()
-        .justify_center()
-        .text_xs()
-        .on_click(on_click);
-    if active {
-        el.bg(active_bg)
-            .border_color(active_border)
-            .text_color(fg)
-            .font_semibold()
-    } else {
-        el.border_color(transparent_black())
-            .text_color(muted)
-            .font_medium()
-            .hover(move |s| s.bg(hover).text_color(fg))
-    }
+        .on_click(on_click)
 }
 
 pub(super) fn choice_pill(
@@ -351,45 +315,14 @@ pub(super) fn choice_pill(
     cx: &App,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
-    let t = cx.theme();
-    let (fg, muted, border, strong) = (
-        t.foreground,
-        muted_color(cx),
-        hairline_color(cx),
-        hairline_strong(cx),
-    );
-    let active_bg = t
-        .primary
-        .opacity(if t.mode.is_dark() { 0.18 } else { 0.12 });
-    let active_border = t.primary.opacity(0.55);
-    let el = div()
-        .id(id)
-        .cursor_pointer()
-        .keyboard_focusable(cx)
+    tonal_pill_surface(id, active, cx.theme().primary, cx)
         .whitespace_nowrap()
-        .px_2p5()
-        .py_1()
-        .rounded_full()
-        .border_1()
-        .text_xs()
         .on_click(on_click)
-        .child(label.into());
-    if active {
-        el.bg(active_bg)
-            .border_color(active_border)
-            .text_color(fg)
-            .font_semibold()
-    } else {
-        el.bg(t.background)
-            .border_color(border)
-            .text_color(muted)
-            .font_medium()
-            .hover(move |s| s.text_color(fg).border_color(strong))
-    }
+        .child(label.into())
 }
 
-/// Capsule text/search input (`appearance(false)`) with recessed page-surface
-/// fill and a hairline border that shifts to accent on focus.
+/// Capsule text/search input (`appearance(false)`) with a hairline border that
+/// shifts to accent on focus.
 pub(super) fn wine_capsule_input(
     state: &Entity<InputState>,
     search_icon: bool,
@@ -398,40 +331,22 @@ pub(super) fn wine_capsule_input(
     window: &Window,
     cx: &App,
 ) -> AnyElement {
-    let focused = state.focus_handle(cx).is_focused(window);
-    let theme = cx.theme();
-    let border = if focused {
-        theme.primary.opacity(0.65)
+    let prefix = search_icon.then(|| {
+        Icon::new(IconName::Search)
+            .xsmall()
+            .text_color(muted_color(cx))
+            .into_any_element()
+    });
+    let el = capsule_input(state, prefix, true, cleanable, window, cx);
+    if mono {
+        div()
+            .w_full()
+            .font_family(cx.theme().mono_font_family.clone())
+            .child(el)
+            .into_any_element()
     } else {
-        hairline_strong(cx)
-    };
-    let muted = muted_color(cx);
-    let mono_font = theme.mono_font_family.clone();
-    let input = Input::new(state)
-        .small()
-        .appearance(false)
-        .cleanable(cleanable);
-    h_flex()
-        .w_full()
-        .h(rems(2.0))
-        .px_2p5()
-        .gap_1p5()
-        .items_center()
-        .rounded_full()
-        .bg(theme.background)
-        .border_1()
-        .border_color(border)
-        .when(search_icon, |row| {
-            row.child(Icon::new(IconName::Search).xsmall().text_color(muted))
-        })
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .when(mono, |d| d.font_family(mono_font))
-                .child(input),
-        )
-        .into_any_element()
+        el
+    }
 }
 
 /// Capsule select dropdown (`appearance(false)`) with a hairline border that
@@ -647,10 +562,9 @@ pub(super) fn view_menu_item(
 }
 
 /// Number of equal-width columns that fit inside `available` rem, clamped to `[1, max_columns]`.
+#[cfg(test)]
 pub(super) fn capsule_columns(available: f32, min_capsule: f32, max_columns: u16) -> u16 {
-    let cap = max_columns.max(1);
-    let fit = ((available + CAPSULE_GAP_REM) / (min_capsule + CAPSULE_GAP_REM)).floor();
-    fit.clamp(1., f32::from(cap)) as u16
+    grid_columns(available, min_capsule, CAPSULE_GAP_REM, max_columns)
 }
 
 /// Responsive tile grid that measures its own laid-out width and reflows
@@ -662,42 +576,18 @@ pub(super) fn capsule_grid(
     items: Vec<AnyElement>,
     window: &Window,
 ) -> Div {
-    let cap = max_columns.max(1);
-    let measured = width.get();
-    let columns = if measured > px(0.) {
-        capsule_columns(measured / window.rem_size(), min_capsule, cap)
-    } else {
-        DEFAULT_CAPSULE_COLUMNS.min(cap)
-    };
-    let rows = items.len().div_ceil(usize::from(columns)).max(1);
-    let row_count = u16::try_from(rows).unwrap_or(u16::MAX);
-    let width = width.clone();
-    div()
-        .relative()
-        .w_full()
-        .child(
-            canvas(
-                move |bounds, window, _| {
-                    if width.replace(bounds.size.width) != bounds.size.width {
-                        window.refresh();
-                    }
-                },
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full(),
-        )
-        .child(
-            div()
-                .w_full()
-                .grid()
-                .grid_cols(columns)
-                .grid_rows_min_content(row_count)
-                .gap_2()
-                .children(items),
-        )
+    responsive_grid(
+        width,
+        GridSpec {
+            min_item: min_capsule,
+            gap_rem: CAPSULE_GAP_REM,
+            default_columns: DEFAULT_CAPSULE_COLUMNS,
+            max_columns,
+            equal_rows: true,
+        },
+        items,
+        window,
+    )
 }
 
 #[cfg(test)]

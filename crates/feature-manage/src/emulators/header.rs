@@ -7,7 +7,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -18,13 +18,15 @@ use irori_ui::backend;
 use irori_ui::components::PageHeader;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible, visible_size};
-use irori_ui::surface::{hairline_color, hover_wash};
 
 use super::ui::{MakerFilter, can_install_engine, install_choice, system_needs_attention};
 use super::{
     EmulatorsView, bios_dialog, cores, open_custom_engine_dialog, open_emulation_setup, ops, retro,
 };
-use crate::common::{PILL, capsule_input, plain_tooltip};
+use crate::common::{
+    PILL, capsule_input, filter_toolbar_bar, plain_tooltip, responsive_page_header,
+    tonal_pill_surface,
+};
 
 pub(super) struct HeaderMetrics {
     pub updates_count: usize,
@@ -291,9 +293,6 @@ impl EmulatorsView {
                 .into_any_element(),
         );
 
-        // `PageHeader` does not wrap its trailing actions row; drop actions to
-        // a wrapping row below the title when the content pane is too narrow to
-        // keep the title single-line alongside all capsule buttons.
         let rem = window.rem_size();
         let avail_w = if self.grid_width.get() > px(0.) {
             self.grid_width.get()
@@ -301,28 +300,19 @@ impl EmulatorsView {
             visible_size(window).width - rem * 3.
         };
         let min_inline_rem = if updates_count > 0 { 47. } else { 37. };
-        let title = t("manage.emulators.title");
-        if avail_w >= rem * min_inline_rem {
-            let mut header = PageHeader::new(title);
-            for action in actions {
-                header = header.action(action);
-            }
-            header.into_any_element()
-        } else {
-            v_flex()
-                .w_full()
-                .gap_2p5()
-                .child(PageHeader::new(title))
-                .child(
-                    h_flex()
-                        .w_full()
-                        .gap_2()
-                        .flex_wrap()
-                        .items_center()
-                        .children(actions),
-                )
-                .into_any_element()
-        }
+        let actions_row = h_flex()
+            .gap_2()
+            .flex_wrap()
+            .items_center()
+            .children(actions)
+            .into_any_element();
+        responsive_page_header(
+            avail_w,
+            min_inline_rem,
+            PageHeader::new(t("manage.emulators.title")),
+            actions_row,
+            window,
+        )
     }
 
     pub(super) fn render_filter_bar(
@@ -332,8 +322,7 @@ impl EmulatorsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let (radius_lg, secondary, bg, primary, muted, fg, warning) = (
-            theme.radius_lg,
+        let (secondary, bg, primary, muted, fg, warning) = (
             theme.secondary,
             theme.background,
             theme.primary,
@@ -341,9 +330,6 @@ impl EmulatorsView {
             theme.foreground,
             theme.warning,
         );
-        let hairline = hairline_color(cx);
-        let hover = hover_wash(cx);
-        let active_primary_fg = legible(primary, &[bg, secondary], TEXT_CONTRAST, cx);
         let warn_fg = legible(warning, &[bg, secondary], TEXT_CONTRAST, cx);
         let ready_systems = metrics.ready_systems;
         let systems_attention = metrics.systems_attention;
@@ -358,18 +344,7 @@ impl EmulatorsView {
             .text_color(muted)
             .into_any_element();
 
-        h_flex()
-            .w_full()
-            .px_3()
-            .py_2()
-            .gap_3()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .rounded(radius_lg)
-            .bg(secondary)
-            .border_1()
-            .border_color(hairline)
+        filter_toolbar_bar(cx)
             .child(
                 h_flex()
                     .flex_1()
@@ -395,50 +370,28 @@ impl EmulatorsView {
                     .child({
                         let active = self.installed_only && !self.attention_only;
                         let show_count = ready_systems > 0;
-                        div()
-                            .id("maker-filter-installed")
+                        tonal_pill_surface("maker-filter-installed", active, primary, cx)
                             .debug_selector(|| "maker-filter-installed".into())
-                            .keyboard_focusable(cx)
-                            .cursor_pointer()
                             .px_2p5()
                             .py_1()
-                            .rounded_full()
-                            .border_1()
-                            .text_xs()
-                            .when(active, |d| {
-                                d.bg(primary.opacity(0.16))
-                                    .border_color(primary.opacity(0.55))
-                                    .text_color(active_primary_fg)
-                                    .font_semibold()
-                            })
-                            .when(!active, |d| {
-                                d.border_color(hairline)
-                                    .text_color(muted)
-                                    .font_medium()
-                                    .hover(move |s| s.bg(hover).text_color(fg))
-                            })
+                            .gap_1p5()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.installed_only = !this.installed_only;
                                 this.attention_only = false;
                                 cx.notify();
                             }))
-                            .child(
-                                h_flex()
-                                    .gap_1p5()
-                                    .items_center()
-                                    .child(t("manage.emulators.filter.installed"))
-                                    .when(show_count, |r| {
-                                        r.child(
-                                            div()
-                                                .px_1p5()
-                                                .rounded_full()
-                                                .text_xs()
-                                                .font_semibold()
-                                                .bg(fg.opacity(if active { 0.12 } else { 0.08 }))
-                                                .child(ready_systems.to_string()),
-                                        )
-                                    }),
-                            )
+                            .child(t("manage.emulators.filter.installed"))
+                            .when(show_count, |r| {
+                                r.child(
+                                    div()
+                                        .px_1p5()
+                                        .rounded_full()
+                                        .text_xs()
+                                        .font_semibold()
+                                        .bg(fg.opacity(if active { 0.12 } else { 0.08 }))
+                                        .child(ready_systems.to_string()),
+                                )
+                            })
                     })
                     .when(systems_attention > 0, |row| {
                         let active = self.attention_only;
@@ -505,28 +458,10 @@ impl EmulatorsView {
             .child(h_flex().gap_1p5().flex_wrap().items_center().children(
                 MakerFilter::ALL.into_iter().map(|filter| {
                     let active = self.maker_filter == filter && !self.attention_only;
-                    div()
-                        .id(ElementId::Name(filter.id().into()))
+                    tonal_pill_surface(ElementId::Name(filter.id().into()), active, primary, cx)
                         .debug_selector(move || filter.id().into())
-                        .keyboard_focusable(cx)
-                        .cursor_pointer()
                         .px_2p5()
                         .py_1()
-                        .rounded_full()
-                        .border_1()
-                        .text_xs()
-                        .when(active, |d| {
-                            d.bg(primary.opacity(0.16))
-                                .border_color(primary.opacity(0.55))
-                                .text_color(active_primary_fg)
-                                .font_semibold()
-                        })
-                        .when(!active, |d| {
-                            d.border_color(hairline)
-                                .text_color(muted)
-                                .font_medium()
-                                .hover(move |s| s.bg(hover).text_color(fg))
-                        })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.maker_filter = filter;
                             this.attention_only = false;

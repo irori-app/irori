@@ -7,16 +7,16 @@ use std::rc::Rc;
 use anyhow::Result;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, Window, div, rems,
+    SharedString, Styled as _, Window, div,
 };
 use irori_core::{AppSettings, Event, fs_guard};
 use irori_runtime::manager::{self, Release};
 use irori_services::prefixes::PrefixEntry;
+use irori_ui::components::{ModalShell, PillTone, clamped_modal_width, modal_title_with_icon};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::hairline_color;
 use irori_ui::{backend, models};
@@ -46,13 +46,13 @@ pub(super) fn open_wine_confirm_dialog(
     cx: &mut App,
 ) {
     let on_confirm = Rc::new(on_confirm);
-    let width = window.rem_size() * 27.5;
+    let width = clamped_modal_width(27.5, window);
     window.open_dialog(cx, move |dialog, _, cx| {
         let theme = cx.theme();
         let tone = if spec.danger {
-            theme.danger
+            PillTone::Danger
         } else {
-            theme.primary
+            PillTone::Primary
         };
         let (fg, bg, muted_fg, radius, mono, hairline) = (
             theme.foreground,
@@ -63,27 +63,18 @@ pub(super) fn open_wine_confirm_dialog(
             hairline_color(cx),
         );
         let on_confirm = on_confirm.clone();
-        let title_el = h_flex()
-            .items_center()
-            .gap_2p5()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .flex_shrink_0()
-                    .size(rems(1.9))
-                    .rounded_full()
-                    .bg(tone.opacity(0.14))
-                    .border_1()
-                    .border_color(tone.opacity(0.35))
-                    .child(Icon::new(spec.icon).small().text_color(tone)),
-            )
-            .child(spec.title.clone());
+        let title_el = modal_title_with_icon(spec.icon, tone, spec.title.clone(), cx);
         let cancel_sel = format!("{}-cancel", spec.id_prefix);
         let confirm_sel = format!("{}-confirm", spec.id_prefix);
         let cancel_id = ElementId::Name(cancel_sel.clone().into());
         let confirm_id = ElementId::Name(confirm_sel.clone().into());
+        let cancel_btn = Button::new(cancel_id)
+            .debug_selector(move || cancel_sel.clone())
+            .ghost()
+            .rounded(PILL)
+            .label(t("manage.wine.cancel"))
+            .on_click(|_, window, cx| window.close_dialog(cx))
+            .into_any_element();
         let confirm_btn = Button::new(confirm_id)
             .debug_selector(move || confirm_sel.clone())
             .rounded(PILL)
@@ -95,48 +86,39 @@ pub(super) fn open_wine_confirm_dialog(
                 window.close_dialog(cx);
                 let cb = on_confirm.clone();
                 window.defer(cx, move |window, cx| cb(window, cx));
-            });
-        dialog.title(title_el).w(width).child(
-            v_flex()
-                .w_full()
-                .gap_3()
-                .child(
+            })
+            .into_any_element();
+        let body = v_flex()
+            .w_full()
+            .gap_3()
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(muted_fg)
+                    .child(spec.description.clone()),
+            )
+            .when_some(spec.detail.clone(), |col, detail| {
+                col.child(
                     div()
-                        .text_sm()
-                        .text_color(muted_fg)
-                        .child(spec.description.clone()),
+                        .w_full()
+                        .px_2p5()
+                        .py_1p5()
+                        .rounded(radius)
+                        .bg(bg)
+                        .border_1()
+                        .border_color(hairline)
+                        .font_family(mono)
+                        .text_xs()
+                        .text_color(fg)
+                        .truncate()
+                        .child(detail),
                 )
-                .when_some(spec.detail.clone(), |col, detail| {
-                    col.child(
-                        div()
-                            .w_full()
-                            .px_2p5()
-                            .py_1p5()
-                            .rounded(radius)
-                            .bg(bg)
-                            .border_1()
-                            .border_color(hairline)
-                            .font_family(mono)
-                            .text_xs()
-                            .text_color(fg)
-                            .truncate()
-                            .child(detail),
-                    )
-                })
-                .child(
-                    DialogFooter::new()
-                        .child(
-                            Button::new(cancel_id)
-                                .debug_selector(move || cancel_sel.clone())
-                                .ghost()
-                                .rounded(PILL)
-                                .label(t("manage.wine.cancel"))
-                                .on_click(|_, window, cx| window.close_dialog(cx)),
-                        )
-                        .child(confirm_btn),
-                )
-                .into_any_element(),
-        )
+            })
+            .into_any_element();
+        dialog
+            .title(title_el)
+            .w(width)
+            .child(ModalShell::new(body).footer_actions(vec![cancel_btn, confirm_btn]))
     });
 }
 
