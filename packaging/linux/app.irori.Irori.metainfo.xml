@@ -85,6 +85,17 @@
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.6.7" date="2026-12-16">
+      <description>
+        <p>Brings the redesigned desktop Library, side panel, Game Page, Focus mode, and Achievements view alongside official IsThereAnyDeal Deals, revamped News and Mod Store, Controller Studio, split OptiScaler and Frame gen tabs, and major startup, search, and binary-size optimizations.</p>
+        <ul>
+          <li>Redesigned Library hero banners, drag-and-drop collection tabs, anchored + Add toolbar, single-flow side panel, softer ambient backdrops, shared horizontal Game Page and Focus tabs, and Big Picture-style desktop Achievements</li>
+          <li>Rebuilt Stores &gt; Deals on IsThereAnyDeal across 12 regions with expandable Bundles, redesigned Stores &gt; News (Updates, Press, Releases), added Ready in your library detection to PC Recomp, overhauled Mod Store with drag-and-drop load order, and added opt-in Game Jolt support</li>
+          <li>Added silent Steam tray launch, Steam Favorites and collections auto-sync, portable emulator updates with RPCS3/shadPS4 trophies and user-owned RetroArch cores/settings, RomM per-platform folders, optional Cloud Debrid downloads, and automatic portable folder path relocation</li>
+          <li>Modernized Controller Studio, split OptiScaler and Frame gen tabs, refined Wine &amp; Proton Manager, upgraded Big Picture Game Pages and Guide shortcut, and cut search latency 3x to 4x, startup peak heap by 23.6%, and the Linux release binary by 5.01 MiB</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.6.5" date="2026-12-12">
       <description>
         <p>Delivers the controller-first Big Picture console shell revamp, unified Global and Game Settings overhaul, 67 emulated platforms across 34 emulators, opt-in self-hosted RomM support, and a standalone Linux Wayland gaming session.</p>
