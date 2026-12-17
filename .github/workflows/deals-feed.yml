@@ -1,10 +1,7 @@
 name: Deals feed
 
 on:
-  schedule:
-    # Refresh regional Deals, 12-month History, Bundles, and Giveaways every 2 hours
-    # at an off-peak minute to avoid top-of-hour GitHub Actions scheduler queues.
-    - cron: '23 */2 * * *'
+  # Triggered every 2 hours by an external scheduler via workflow_dispatch.
   workflow_dispatch:
   push:
     branches: [main]
