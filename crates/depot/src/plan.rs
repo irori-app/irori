@@ -13,6 +13,14 @@ use crate::hash::Digest;
 /// formats). Called on a blocking thread.
 pub trait Decoder: Send + Sync {
     fn decode(&self, data: Vec<u8>) -> Result<Vec<u8>>;
+
+    /// Whether decoded chunks may carry padding past [`Chunk::size`] that no
+    /// file references (Epic pads every chunk to 1 MiB, even when the
+    /// manifest window is smaller). The engine keeps the first `size` bytes
+    /// instead of rejecting the chunk; shorter chunks still fail.
+    fn pads(&self) -> bool {
+        false
+    }
 }
 
 /// How a chunk is stored on the server.
@@ -27,6 +35,13 @@ pub enum Codec {
     Deflate,
     /// A store-specific container.
     Custom(Arc<dyn Decoder>),
+}
+
+impl Codec {
+    /// See [`Decoder::pads`].
+    pub(crate) fn pads(&self) -> bool {
+        matches!(self, Codec::Custom(d) if d.pads())
+    }
 }
 
 impl fmt::Debug for Codec {

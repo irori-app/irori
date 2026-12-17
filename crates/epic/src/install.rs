@@ -371,4 +371,73 @@ mod tests {
         assert_eq!(p.files.len(), 1);
         assert_eq!(p.files[0].path, "Bin/Game.exe");
     }
+
+    /// Epic zero-pads chunks to 1 MiB even when the manifest window is
+    /// smaller (seen on Fortnite: window 162357, decoded 1048576).
+    #[tokio::test]
+    async fn downloads_chunk_padded_past_its_window() {
+        use irori_depot::test_server::{TestServer, serve_bytes};
+        use sha1::{Digest as _, Sha1};
+
+        const WINDOW: usize = 162_357;
+        let payload: Vec<u8> = (0..WINDOW).map(|i| (i % 251) as u8 + 1).collect();
+        let (wire, hash, sha) = crate::chunk::encode(guid(40), &payload).unwrap();
+
+        let mut m = sample(18);
+        let info = crate::manifest::ChunkInfo {
+            guid: guid(40),
+            hash,
+            sha1: sha,
+            window_size: WINDOW as u32,
+            file_size: wire.len() as u64,
+            ..Default::default()
+        };
+        let path = format!("/base/{}", m.chunk_path(&info));
+        m.chunks = vec![info];
+        m.files = vec![FileManifest {
+            filename: "Content/tail.pak".into(),
+            sha1: Sha1::digest(&payload).into(),
+            parts: vec![ChunkPart {
+                guid: guid(40),
+                offset: 0,
+                size: WINDOW as u32,
+                file_offset: 0,
+            }],
+            size: WINDOW as u64,
+            ..Default::default()
+        }];
+
+        let server = TestServer::start(move |req| serve_bytes(req, &wire, true));
+        let bases = vec![server.url("/base")];
+        let builder = EntryBuilder::new(&m, &bases, Arc::default());
+        let files = builder.all(&[]).unwrap();
+        assert!(server.requests().is_empty());
+
+        let dir = tempfile::tempdir().unwrap();
+        let opts = irori_depot::Options {
+            workers: 1,
+            retries: 0,
+            ..Default::default()
+        };
+        irori_depot::download(
+            &reqwest::Client::new(),
+            irori_depot::Job {
+                root: dir.path(),
+                files: &files,
+                remove: &[],
+            },
+            &opts,
+            irori_depot::ignore_progress(),
+            &irori_depot::CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            std::fs::read(dir.path().join("Content/tail.pak")).unwrap(),
+            payload
+        );
+        let requests = server.requests();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].path, path);
+    }
 }
