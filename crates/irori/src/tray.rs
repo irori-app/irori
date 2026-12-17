@@ -51,29 +51,22 @@ fn downsample_pixmap_to_icon(src: &resvg::tiny_skia::Pixmap, dst_size: u32) -> O
     let mut data = Vec::with_capacity((dst_size * dst_size * 4) as usize);
     let scale = src_size as f32 / dst_size as f32;
     for dy in 0..dst_size {
-        let sy0 = dy as f32 * scale;
-        let sy1 = (dy + 1) as f32 * scale;
-        let iy0 = sy0.floor() as u32;
-        let iy1 = (sy1.ceil() as u32).min(src_size);
+        let (sy0, sy1) = (dy as f32 * scale, (dy + 1) as f32 * scale);
+        let (iy0, iy1) = (sy0.floor() as u32, (sy1.ceil() as u32).min(src_size));
         for dx in 0..dst_size {
-            let sx0 = dx as f32 * scale;
-            let sx1 = (dx + 1) as f32 * scale;
-            let ix0 = sx0.floor() as u32;
-            let ix1 = (sx1.ceil() as u32).min(src_size);
-            let mut acc = [0.0f32; 4];
-            let mut weight_sum = 0.0f32;
+            let (sx0, sx1) = (dx as f32 * scale, (dx + 1) as f32 * scale);
+            let (ix0, ix1) = (sx0.floor() as u32, (sx1.ceil() as u32).min(src_size));
+            let (mut acc, mut weight_sum) = ([0.0f32; 4], 0.0f32);
             for sy in iy0..iy1 {
                 let wy = (sy1.min((sy + 1) as f32) - sy0.max(sy as f32)).max(0.0);
                 let row_off = (sy * src_size) as usize;
                 for sx in ix0..ix1 {
-                    let wx = (sx1.min((sx + 1) as f32) - sx0.max(sx as f32)).max(0.0);
-                    let w = wx * wy;
+                    let w = wy * (sx1.min((sx + 1) as f32) - sx0.max(sx as f32)).max(0.0);
                     let off = (row_off + sx as usize) * 4;
                     if let Some(p) = src_data.get(off..off + 4) {
-                        acc[0] += p[0] as f32 * w;
-                        acc[1] += p[1] as f32 * w;
-                        acc[2] += p[2] as f32 * w;
-                        acc[3] += p[3] as f32 * w;
+                        for i in 0..4 {
+                            acc[i] += p[i] as f32 * w;
+                        }
                         weight_sum += w;
                     }
                 }
@@ -87,12 +80,11 @@ fn downsample_pixmap_to_icon(src: &resvg::tiny_skia::Pixmap, dst_size: u32) -> O
             if a == 0 {
                 data.extend_from_slice(&[0, 0, 0, 0]);
             } else {
-                let r = (acc[0] * inv).round().clamp(0.0, a as f32) as u8;
-                let g = (acc[1] * inv).round().clamp(0.0, a as f32) as u8;
-                let b = (acc[2] * inv).round().clamp(0.0, a as f32) as u8;
-                let c = resvg::tiny_skia::PremultipliedColorU8::from_rgba(r, g, b, a)
-                    .map(|p| p.demultiply());
-                match c {
+                let ch = |i: usize| (acc[i] * inv).round().clamp(0.0, a as f32) as u8;
+                let (r, g, b) = (ch(0), ch(1), ch(2));
+                match resvg::tiny_skia::PremultipliedColorU8::from_rgba(r, g, b, a)
+                    .map(|p| p.demultiply())
+                {
                     Some(c) => data.extend_from_slice(&[c.alpha(), c.red(), c.green(), c.blue()]),
                     None => data.extend_from_slice(&[a, r, g, b]),
                 }
@@ -244,115 +236,89 @@ impl ksni::Tray for IroriTray {
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         use ksni::menu::{Disposition, StandardItem, SubMenu};
-        let mut items: Vec<ksni::MenuItem<Self>> = Vec::new();
-        for game in self.recent.iter().take(MAX_TRAY_RECENT) {
-            let id = game.id.clone();
-            let icon_data = game
+        let cmd_item = |label: String,
+                        icon_data: Vec<u8>,
+                        disposition: Disposition,
+                        cmd: ShellCommand|
+         -> ksni::MenuItem<Self> {
+            StandardItem {
+                label,
+                icon_data,
+                disposition,
+                activate: Box::new(move |t: &mut Self| {
+                    let _ = t.tx.unbounded_send(cmd.clone());
+                }),
+                ..Default::default()
+            }
+            .into()
+        };
+        let game_item = |game: &TrayGameEntry| {
+            let icon = game
                 .icon
                 .as_ref()
                 .map(|b| b.png.clone())
                 .unwrap_or_else(|| self.menu_icons.game_fallback.png.clone());
-            items.push(
-                StandardItem {
-                    label: crate::tray_recent::truncate_tray_title(&game.title),
-                    icon_data,
-                    activate: Box::new(move |t: &mut Self| {
-                        let _ = t.tx.unbounded_send(ShellCommand::Launch(id.clone()));
-                    }),
-                    ..Default::default()
-                }
-                .into(),
-            );
-        }
+            cmd_item(
+                crate::tray_recent::truncate_tray_title(&game.title),
+                icon,
+                Disposition::Normal,
+                ShellCommand::Launch(game.id.clone()),
+            )
+        };
+        let mut items: Vec<ksni::MenuItem<Self>> = self
+            .recent
+            .iter()
+            .take(MAX_TRAY_RECENT)
+            .map(game_item)
+            .collect();
         if !self.favorites.is_empty() {
-            let submenu = self
-                .favorites
-                .iter()
-                .map(|game| {
-                    let id = game.id.clone();
-                    let icon_data = game
-                        .icon
-                        .as_ref()
-                        .map(|b| b.png.clone())
-                        .unwrap_or_else(|| self.menu_icons.game_fallback.png.clone());
-                    StandardItem {
-                        label: crate::tray_recent::truncate_tray_title(&game.title),
-                        icon_data,
-                        activate: Box::new(move |t: &mut Self| {
-                            let _ = t.tx.unbounded_send(ShellCommand::Launch(id.clone()));
-                        }),
-                        ..Default::default()
-                    }
-                    .into()
-                })
-                .collect();
             items.push(
                 SubMenu {
                     label: t("shell.tray.favorites").to_string(),
                     icon_data: self.menu_icons.favorites.png.clone(),
-                    submenu,
+                    submenu: self.favorites.iter().map(game_item).collect(),
                     ..Default::default()
                 }
                 .into(),
             );
         }
         if self.replay {
-            items.push(
-                StandardItem {
-                    label: t("shell.tray.save_clip").to_string(),
-                    icon_data: self.menu_icons.save_clip.png.clone(),
-                    activate: Box::new(|t: &mut Self| {
-                        let _ = t.tx.unbounded_send(ShellCommand::SaveClip);
-                    }),
-                    ..Default::default()
-                }
-                .into(),
-            );
+            items.push(cmd_item(
+                t("shell.tray.save_clip").to_string(),
+                self.menu_icons.save_clip.png.clone(),
+                Disposition::Normal,
+                ShellCommand::SaveClip,
+            ));
         }
         if !items.is_empty() {
             items.push(ksni::MenuItem::Separator);
         }
         items.extend([
-            StandardItem {
-                label: t("shell.nav.library").to_string(),
-                icon_data: self.menu_icons.library.png.clone(),
-                activate: Box::new(|t: &mut Self| {
-                    let _ = t.tx.unbounded_send(ShellCommand::OpenRoute(Route::Library));
-                }),
-                ..Default::default()
-            }
-            .into(),
-            StandardItem {
-                label: t("shell.nav.settings").to_string(),
-                icon_data: self.menu_icons.settings.png.clone(),
-                activate: Box::new(|t: &mut Self| {
-                    let _ = t
-                        .tx
-                        .unbounded_send(ShellCommand::OpenRoute(Route::Settings("general".into())));
-                }),
-                ..Default::default()
-            }
-            .into(),
-            StandardItem {
-                label: t("shell.nav.big_picture").to_string(),
-                icon_data: self.menu_icons.big_picture.png.clone(),
-                activate: Box::new(|t: &mut Self| {
-                    let _ = t.tx.unbounded_send(ShellCommand::BigPicture);
-                }),
-                ..Default::default()
-            }
-            .into(),
+            cmd_item(
+                t("shell.nav.library").to_string(),
+                self.menu_icons.library.png.clone(),
+                Disposition::Normal,
+                ShellCommand::OpenRoute(Route::Library),
+            ),
+            cmd_item(
+                t("shell.nav.settings").to_string(),
+                self.menu_icons.settings.png.clone(),
+                Disposition::Normal,
+                ShellCommand::OpenRoute(Route::Settings("general".into())),
+            ),
+            cmd_item(
+                t("shell.nav.big_picture").to_string(),
+                self.menu_icons.big_picture.png.clone(),
+                Disposition::Normal,
+                ShellCommand::BigPicture,
+            ),
             ksni::MenuItem::Separator,
-            StandardItem {
-                label: t("shell.tray.exit").to_string(),
-                icon_data: self.menu_icons.exit.png.clone(),
-                disposition: Disposition::Alert,
-                activate: Box::new(|t: &mut Self| {
-                    let _ = t.tx.unbounded_send(ShellCommand::Quit);
-                }),
-                ..Default::default()
-            }
-            .into(),
+            cmd_item(
+                t("shell.tray.exit").to_string(),
+                self.menu_icons.exit.png.clone(),
+                Disposition::Alert,
+                ShellCommand::Quit,
+            ),
         ]);
         items
     }

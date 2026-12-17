@@ -6,26 +6,28 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
-};
+use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, rems,
+    ParentElement as _, Render, SharedString, Styled as _, Window, div, rems,
 };
 use irori_core::{GameId, InstallRequest, Runner};
 use irori_gog::FoundInstaller;
+use irori_ui::components::{
+    CapsuleBtn, CapsuleBtnVariant, SectionCard, close_modal_button, inline_empty_state,
+    modal_footer,
+};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::max_h_scroll;
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
 use crate::hooks::gog_store;
 use crate::i18n::platform_label;
-use crate::ops::{notify_error, pick_path};
+use crate::ops::{muted_sm, muted_xs, notify_error, open_entity_modal, pick_path, title_of};
 
 /// Ask for a folder, look for GOG installers in it and list them.
 pub fn open_import_installers_dialog(window: &mut Window, cx: &mut App) {
@@ -61,13 +63,7 @@ fn show(folder: PathBuf, found: Vec<FoundInstaller>, window: &mut Window, cx: &m
             })
             .collect(),
     });
-    let width = window.rem_size() * 44.0;
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog
-            .title(t("game.import.title"))
-            .w(width)
-            .child(view.clone())
-    });
+    open_entity_modal(t("game.import.title"), 44.0, view, window, cx);
 }
 
 struct Row {
@@ -134,8 +130,7 @@ impl ImportInstallers {
     }
 
     fn render_row(&self, ix: usize, row: &Row, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
+        let colors = UiColors::of(cx);
         let file = file_name(&row.found.path);
         let readiness = Self::readiness(row, cx);
         let game: AnyElement = match &row.choice {
@@ -171,31 +166,30 @@ impl ImportInstallers {
             }
         };
         let status: AnyElement = match readiness {
-            Readiness::Ready => Button::new(("import-install", ix))
-                .small()
-                .primary()
-                .icon(IconName::Download)
-                .label(t("game.import.install"))
-                .on_click(cx.listener(move |this, _, _, cx| {
+            Readiness::Ready => CapsuleBtn {
+                icon: Some(IconName::Download),
+                label: Some(t("game.import.install")),
+                on_click: Some(Box::new(cx.listener(move |this, _, _, cx| {
                     this.install(ix, cx);
                     cx.notify();
-                }))
-                .into_any_element(),
-            Readiness::Installed => note(t("game.import.installed"), muted),
-            Readiness::Queued => note(t("game.import.queued"), muted),
-            Readiness::NoGame => note(t("game.import.not_recognised"), muted),
+                }))),
+                ..CapsuleBtn::new(("import-install", ix).into(), CapsuleBtnVariant::Primary)
+            }
+            .into_any_element(),
+            Readiness::Installed => note(t("game.import.installed"), colors.muted),
+            Readiness::Queued => note(t("game.import.queued"), colors.muted),
+            Readiness::NoGame => note(t("game.import.not_recognised"), colors.muted),
             Readiness::MissingTool(tool) => note(
                 t_args("game.import.needs_tool", &[("tool", tool)]),
-                theme.warning,
+                colors.warn_fg,
             ),
         };
         h_flex()
             .id(ElementId::Name(format!("import-row-{ix}").into()))
             .w_full()
             .gap_3()
+            .px_4()
             .py_2()
-            .border_b_1()
-            .border_color(theme.border)
             .child(
                 v_flex()
                     .flex_1()
@@ -203,11 +197,11 @@ impl ImportInstallers {
                     .gap_0p5()
                     .child(div().font_medium().truncate().child(game))
                     .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .truncate()
-                            .child(format!("{} · {file}", platform_label(row.found.platform))),
+                        muted_xs(
+                            format!("{} · {file}", platform_label(row.found.platform)),
+                            cx,
+                        )
+                        .truncate(),
                     ),
             )
             .child(
@@ -223,61 +217,62 @@ impl ImportInstallers {
 
 impl Render for ImportInstallers {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
         let ready: Vec<usize> = (0..self.rows.len())
             .filter(|ix| Self::readiness(&self.rows[*ix], cx) == Readiness::Ready)
             .collect();
+        let ready_count = ready.len();
         let rows: Vec<AnyElement> = (0..self.rows.len())
-            .map(|ix| {
-                let row = &self.rows[ix];
-                self.render_row(ix, row, cx)
-            })
+            .map(|ix| self.render_row(ix, &self.rows[ix], cx))
             .collect();
         v_flex()
             .gap_3()
-            .child(div().text_sm().text_color(muted).child(t_args(
-                "game.import.found_in",
-                &[("folder", &self.folder.display().to_string())],
-            )))
+            .child(muted_sm(
+                t_args(
+                    "game.import.found_in",
+                    &[("folder", &self.folder.display().to_string())],
+                ),
+                cx,
+            ))
             .map(|d| {
                 if rows.is_empty() {
-                    d.child(div().text_sm().py_4().child(t("game.import.none_found")))
+                    d.child(inline_empty_state(
+                        IconName::Info,
+                        t("game.import.none_found"),
+                        None,
+                        cx,
+                    ))
                 } else {
-                    d.child(
-                        v_flex()
-                            .id("import-rows")
-                            .max_h(rems(26.))
-                            .overflow_y_scroll()
-                            .children(rows),
-                    )
+                    d.child(max_h_scroll(
+                        "import-rows",
+                        rems(26.),
+                        div().w_full().child(SectionCard::new().rows(rows)),
+                    ))
                 }
             })
-            .child(
-                h_flex()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        Button::new("import-close")
-                            .ghost()
-                            .label(t("game.import.close"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("import-all")
-                            .primary()
-                            .disabled(ready.len() < 2)
-                            .label(t_args(
+            .child(modal_footer(
+                None,
+                vec![
+                    close_modal_button("import-close", t("game.import.close")),
+                    CapsuleBtn {
+                        disabled: ready_count < 2,
+                        on_click: Some(Box::new(cx.listener(move |this, _, _, cx| {
+                            for ix in &ready {
+                                this.install(*ix, cx);
+                            }
+                            cx.notify();
+                        }))),
+                        ..CapsuleBtn::primary(
+                            "import-all",
+                            t_args(
                                 "game.import.install_all",
-                                &[("count", &ready.len().to_string())],
-                            ))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                for ix in &ready {
-                                    this.install(*ix, cx);
-                                }
-                                cx.notify();
-                            })),
-                    ),
-            )
+                                &[("count", &ready_count.to_string())],
+                            ),
+                        )
+                    }
+                    .into_any_element(),
+                ],
+                cx,
+            ))
     }
 }
 
@@ -294,16 +289,6 @@ fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default()
-}
-
-fn title_of(id: &GameId, cx: &App) -> String {
-    models(cx)
-        .library
-        .read(cx)
-        .snapshot
-        .get(id)
-        .map(|g| g.title.clone())
-        .unwrap_or_else(|| id.app_name.to_string())
 }
 
 /// Owned GOG games that are not installed, by title, for assigning an

@@ -15,6 +15,7 @@ use irori_core::GameInfo;
 use irori_ui::i18n::t;
 
 use super::GamePage;
+use super::ui::sm;
 use crate::load::Load;
 
 /// Height (in rem) the description is clamped to until "Read more".
@@ -22,16 +23,7 @@ const ABOUT_CLAMP_REM: f32 = 10.;
 
 impl GamePage {
     fn has_description_or_body(&self, game: &GameInfo, cx: &Context<Self>) -> bool {
-        let has_desc = match &self.extra {
-            Load::Ready(e) => e
-                .description
-                .as_deref()
-                .or(e.short_description.as_deref())
-                .or(game.description.as_deref()),
-            _ => game.description.as_deref(),
-        }
-        .is_some_and(|d| !d.trim().is_empty());
-        has_desc
+        self.description_text(game, false).is_some()
             || matches!(self.extra, Load::Loading | Load::Failed(_))
             || crate::redmod::applies(game, cx)
             || crate::recomp_setup::render_game_page_card(&self.id, cx).is_some()
@@ -44,13 +36,9 @@ impl GamePage {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let ink = self.ink;
-        let meta = self.render_meta_line(game, cx).map(|s| {
-            div()
-                .text_sm()
-                .text_color(ink.panel_muted)
-                .line_clamp(2)
-                .child(s)
-        });
+        let meta = self
+            .render_meta_line(game, cx)
+            .map(|s| sm(s, ink.panel_muted).line_clamp(2));
         let mut badges = Vec::new();
         if let Some(reviews) = self.render_reception_badge(cx) {
             badges.push(reviews);

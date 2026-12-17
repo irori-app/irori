@@ -20,7 +20,6 @@ use anyhow::{Context as _, Result, bail};
 use futures::channel::mpsc;
 use gpui_kit::App;
 use irori_core::{Event, GameId};
-use irori_ui::i18n::t;
 use irori_ui::{Route, nav};
 use parking_lot::Mutex;
 
@@ -127,6 +126,17 @@ impl Wait {
     fn is_done(&self) -> bool {
         self.done.load(Ordering::SeqCst)
     }
+
+    fn watch_hangup(self: Arc<Self>, on_hangup: impl FnOnce() + Send + 'static) {
+        let _ = std::thread::Builder::new()
+            .name("irori-wait".into())
+            .spawn(move || {
+                self.waiter.wait_for_hangup();
+                if !self.done.swap(true, Ordering::SeqCst) {
+                    on_hangup();
+                }
+            });
+    }
 }
 
 /// Serve a waiting invocation in the running Irori.
@@ -196,23 +206,16 @@ fn game(id: GameId, wait: Arc<Wait>, app: &Arc<Mutex<AppHandles>>, cx: &mut App)
         });
     }
     {
-        let (b, id, wait) = (b.clone(), id.clone(), wait.clone());
-        std::thread::Builder::new()
-            .name("irori-wait".into())
-            .spawn(move || {
-                wait.waiter.wait_for_hangup();
-                if !wait.is_done() {
-                    wait.done.store(true, Ordering::SeqCst);
-                    tracing::info!("the program waiting for {id} ended; stopping the game");
-                    let stop = b.clone();
-                    b.spawn(async move {
-                        if let Err(e) = stop.stop(&id).await {
-                            tracing::warn!("stopping {id}: {e:#}");
-                        }
-                    });
+        let (b, id) = (b.clone(), id.clone());
+        wait.clone().watch_hangup(move || {
+            tracing::info!("the program waiting for {id} ended; stopping the game");
+            let stop = b.clone();
+            b.spawn(async move {
+                if let Err(e) = stop.stop(&id).await {
+                    tracing::warn!("stopping {id}: {e:#}");
                 }
-            })
-            .ok();
+            });
+        });
     }
     if b.is_running(&id) {
         return;
@@ -238,19 +241,7 @@ fn game(id: GameId, wait: Arc<Wait>, app: &Arc<Mutex<AppHandles>>, cx: &mut App)
             let asked = window.is_some_and(|handle| {
                 handle
                     .update(cx, |_, window, cx| {
-                        let asked = irori_ui::save_conflict::resolve_launch_error(
-                            &id,
-                            Default::default(),
-                            &e,
-                            window,
-                            cx,
-                        );
-                        if !asked {
-                            irori_ui::toast::Toast::error(format!("{e:#}"))
-                                .title(t("shell.launch_failed"))
-                                .push(window, cx);
-                        }
-                        asked
+                        crate::shell::report_launch_error(&id, &e, window, cx)
                     })
                     .unwrap_or(false)
             });
@@ -285,14 +276,7 @@ fn big_picture(
             holder.borrow_mut().take();
         }
     }));
-    std::thread::Builder::new()
-        .name("irori-wait".into())
-        .spawn(move || {
-            wait.waiter.wait_for_hangup();
-            if !wait.is_done() {
-                wait.done.store(true, Ordering::SeqCst);
-                let _ = tx.unbounded_send(ShellCommand::LeaveBigPicture);
-            }
-        })
-        .ok();
+    wait.watch_hangup(move || {
+        let _ = tx.unbounded_send(ShellCommand::LeaveBigPicture);
+    });
 }

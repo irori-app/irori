@@ -128,33 +128,8 @@ pub fn run(args: &[String]) -> Result<i32> {
         match args[0].as_str() {
             "accounts" => accounts(&backend),
             "import-heroic" => Box::pin(import_heroic(&backend)).await,
-            "import-lutris" => Box::pin(import_lutris(&backend)).await,
-            "import-bottles" => {
-                let s = Box::pin(crate::lutris::import_bottles(
-                    &backend,
-                    crate::stores::SIDELOAD.get().cloned(),
-                ))
-                .await?;
-                print_launcher_summary("Bottles", &s);
-                Ok(0)
-            }
-            "import-faugus" => {
-                let s = Box::pin(crate::lutris::import_faugus(
-                    &backend,
-                    crate::stores::SIDELOAD.get().cloned(),
-                ))
-                .await?;
-                print_launcher_summary("Faugus Launcher", &s);
-                Ok(0)
-            }
-            "import-playnite" => {
-                let s = Box::pin(crate::playnite::import(
-                    &backend,
-                    crate::stores::SIDELOAD.get().cloned(),
-                ))
-                .await?;
-                print_launcher_summary("Playnite", &s);
-                Ok(0)
+            "import-lutris" | "import-bottles" | "import-faugus" | "import-playnite" => {
+                Box::pin(import_launcher(&backend, args[0].as_str())).await
             }
             "import-steam-collections" => {
                 let steam = crate::stores::STEAM
@@ -164,10 +139,7 @@ pub fn run(args: &[String]) -> Result<i32> {
                 let s = Box::pin(crate::steam_collections::import(&backend, &steam, false)).await?;
                 if !s.known {
                     println!("No readable Steam collections were found on this computer.");
-                } else if s.favourites_added == 0
-                    && s.collections_added == 0
-                    && s.collections_extended == 0
-                {
+                } else if s.favourites_added + s.collections_added + s.collections_extended == 0 {
                     println!("Already up to date.");
                 } else {
                     println!(
@@ -368,26 +340,28 @@ fn accounts(backend: &Backend) -> Result<i32> {
         let name = store.runner().store_name();
         let accounts = store.accounts();
         if accounts.is_empty() || !store.runner().has_account() {
-            let state = match store.user() {
-                Some(u) => format!("logged in as {}", u.display_name),
-                None => "not logged in".into(),
-            };
-            let count = backend.library().count(store.runner());
-            println!("{name:<16} {state} ({count} games)");
+            let state = store.user().map_or_else(
+                || "not logged in".into(),
+                |u| format!("logged in as {}", u.display_name),
+            );
+            println!(
+                "{name:<16} {state} ({} games)",
+                backend.library().count(store.runner())
+            );
             continue;
         }
-        for account in accounts {
-            let state = if account.expired.is_some() {
-                format!("{} must log in again", account.display_name)
-            } else if account.signed_in {
-                format!("logged in as {}", account.display_name)
+        for a in accounts {
+            let state = if a.expired.is_some() {
+                format!("{} must log in again", a.display_name)
+            } else if a.signed_in {
+                format!("logged in as {}", a.display_name)
             } else {
-                format!("{} logged out", account.display_name)
+                format!("{} logged out", a.display_name)
             };
-            let count = if account.signed_in {
-                format!("{} games", account.games)
+            let count = if a.signed_in {
+                format!("{} games", a.games)
             } else {
-                format!("{} installed", account.installed)
+                format!("{} installed", a.installed)
             };
             println!("{name:<16} {state} ({count})");
         }
@@ -425,50 +399,50 @@ async fn import_heroic(backend: &Backend) -> Result<i32> {
     accounts(backend)
 }
 
-/// What a Bottles, Faugus Launcher or Playnite import did, for the terminal.
-fn print_launcher_summary(launcher: &str, s: &irori_ui::hooks::LutrisSummary) {
-    println!("{} games in {launcher}: {} imported", s.found, s.imported);
-    if s.matched > 0 {
-        println!("{} already in Irori", s.matched);
-    }
-    if s.favourites + s.categories + s.playtime_games > 0 {
+/// Run a launcher import (`import-lutris`, `import-bottles`, `import-faugus`,
+/// or `import-playnite`) and print its terminal summary.
+async fn import_launcher(backend: &Backend, cmd: &str) -> Result<i32> {
+    let sideload = crate::stores::SIDELOAD.get().cloned();
+    let (launcher, s) = match cmd {
+        "import-lutris" => (
+            "Lutris",
+            crate::lutris::import(backend, sideload, crate::stores::EMULATION.get().cloned())
+                .await?,
+        ),
+        "import-bottles" => (
+            "Bottles",
+            crate::lutris::import_bottles(backend, sideload).await?,
+        ),
+        "import-faugus" => (
+            "Faugus Launcher",
+            crate::lutris::import_faugus(backend, sideload).await?,
+        ),
+        _ => (
+            "Playnite",
+            crate::playnite::import(backend, sideload).await?,
+        ),
+    };
+    if cmd == "import-lutris" {
+        println!(
+            "{} games in Lutris: {} imported, {} already in Irori",
+            s.found, s.imported, s.matched
+        );
         println!(
             "{} favourites, {} category entries, playtime for {} games",
             s.favourites, s.categories, s.playtime_games
         );
-    }
-    for (title, store) in &s.store_games {
-        println!("→ {title}: log in to {store} in Irori to see it");
-    }
-    for (title, build) in &s.wine_missing {
-        println!("! {title}: Wine build {build} isn't installed; it uses your default build");
-    }
-    for skip in &s.skipped {
-        match &skip.detail {
-            Some(d) => println!("✗ {}: {} ({d})", skip.title, skip.reason),
-            None => println!("✗ {}: {}", skip.title, skip.reason),
+    } else {
+        println!("{} games in {launcher}: {} imported", s.found, s.imported);
+        if s.matched > 0 {
+            println!("{} already in Irori", s.matched);
+        }
+        if s.favourites + s.categories + s.playtime_games > 0 {
+            println!(
+                "{} favourites, {} category entries, playtime for {} games",
+                s.favourites, s.categories, s.playtime_games
+            );
         }
     }
-    for w in &s.warnings {
-        println!("! {w}");
-    }
-}
-
-async fn import_lutris(backend: &Backend) -> Result<i32> {
-    let s = crate::lutris::import(
-        backend,
-        crate::stores::SIDELOAD.get().cloned(),
-        crate::stores::EMULATION.get().cloned(),
-    )
-    .await?;
-    println!(
-        "{} games in Lutris: {} imported, {} already in Irori",
-        s.found, s.imported, s.matched
-    );
-    println!(
-        "{} favourites, {} category entries, playtime for {} games",
-        s.favourites, s.categories, s.playtime_games
-    );
     for (title, store) in &s.store_games {
         println!("→ {title}: log in to {store} in Irori to see it");
     }

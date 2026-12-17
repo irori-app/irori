@@ -2,31 +2,35 @@
 //! for GOG), manual sync in every direction, and automatic sync around play
 //! sessions.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::select::{Select, SelectEvent};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement,
-    Render, SharedString, Styled, Subscription, Window, div, rems,
+    Render, SharedString, Styled, Subscription, Window, div,
 };
 use irori_core::{CloudSaveLocation, GameId, GameInfo, InstallPlatform, Runner, SyncDirection};
+use irori_ui::components::{
+    CapsuleBtn, CapsuleBtnVariant, ConfirmModalSpec, inline_empty_state, open_confirm_modal,
+};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 use serde_json::Value;
 
 use crate::choice::{Choice, ChoiceSelect, choice_select};
-use crate::ops::{notify_error, open_path, pick_path};
+use crate::ops::{muted_xs, notify_error, open_entity_sheet, open_path, pick_path};
 
 /// Why cloud saves are or aren't available for a game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -228,12 +232,7 @@ pub fn open_cloud_saves_sheet(id: GameId, window: &mut Window, cx: &mut App) {
     };
     let title = t_args("game.saves.sheet_title", &[("title", &game.title)]);
     let panel = cx.new(|cx| CloudSavesPanel::new(game, window, cx));
-    window.open_sheet(cx, move |sheet, _, _| {
-        sheet
-            .title(title.clone())
-            .size(rems(30.))
-            .child(panel.clone())
-    });
+    open_entity_sheet(title, 30.0, panel, window, cx);
 }
 
 impl CloudSavesPanel {
@@ -592,19 +591,23 @@ impl CloudSavesPanel {
             None => self.sync(window, cx),
             Some((title, description, ok)) => {
                 let this = cx.entity();
-                window.open_alert_dialog(cx, move |alert, _, _| {
-                    let this = this.clone();
-                    alert
-                        .title(title.clone())
-                        .description(description.clone())
-                        .confirm()
-                        .ok_text(ok.clone())
-                        .ok_variant(ButtonVariant::Danger)
-                        .on_ok(move |_, window, cx| {
-                            this.update(cx, |p, cx| p.sync(window, cx));
-                            true
-                        })
-                });
+                let spec = ConfirmModalSpec::new(
+                    "saves-force-sync",
+                    IconName::RefreshCw,
+                    title,
+                    description,
+                    t("game.common.cancel"),
+                    ok,
+                )
+                .danger(true);
+                open_confirm_modal(
+                    spec,
+                    Rc::new(move |window, cx| {
+                        this.update(cx, |p, cx| p.sync(window, cx));
+                    }),
+                    window,
+                    cx,
+                );
             }
         }
     }
@@ -659,15 +662,15 @@ impl CloudSavesPanel {
         div()
             .text_sm()
             .font_semibold()
-            .text_color(cx.theme().muted_foreground)
+            .text_color(UiColors::of(cx).muted)
             .child(title)
             .into_any_element()
     }
 
     /// The single save folder of Epic and other stores.
     fn render_single(&self, busy: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let has_path = !self.path.read(cx).value().trim().is_empty();
         let path_value = self.path.read(cx).value();
+        let has_path = !path_value.trim().is_empty();
         v_flex()
             .gap_2()
             .child(Self::section_title(t("game.saves.save_folder"), cx))
@@ -680,45 +683,40 @@ impl CloudSavesPanel {
                             .min_w_0()
                             .child(Input::new(&self.path).disabled(busy)),
                     )
-                    .child(
-                        Button::new("saves-browse")
-                            .outline()
-                            .icon(IconName::FolderOpen)
-                            .tooltip(t("game.common.choose_folder"))
-                            .disabled(busy)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.browse(None, window, cx)),
-                            ),
-                    ),
+                    .child(CapsuleBtn {
+                        icon: Some(IconName::FolderOpen),
+                        tooltip: Some(t("game.common.choose_folder")),
+                        disabled: busy,
+                        on_click: Some(Box::new(
+                            cx.listener(|this, _, window, cx| this.browse(None, window, cx)),
+                        )),
+                        ..CapsuleBtn::new("saves-browse".into(), CapsuleBtnVariant::Outline)
+                    }),
             )
             .child(
                 h_flex()
                     .gap_2()
-                    .child(
-                        Button::new("saves-detect")
-                            .small()
-                            .ghost()
-                            .icon(IconName::Search)
-                            .label(t("game.saves.detect"))
-                            .loading(self.detecting)
-                            .disabled(busy)
-                            .on_click(cx.listener(|this, _, window, cx| this.detect(window, cx))),
-                    )
-                    .child(
-                        Button::new("saves-open")
-                            .small()
-                            .ghost()
-                            .icon(IconName::Folder)
-                            .label(t("game.common.open_folder"))
-                            .disabled(!has_path)
-                            .on_click(move |_, window, cx| {
-                                open_path(
-                                    irori_core::paths::expand_home(path_value.trim()),
-                                    window,
-                                    cx,
-                                )
-                            }),
-                    ),
+                    .child(CapsuleBtn {
+                        icon: Some(IconName::Search),
+                        loading: self.detecting,
+                        disabled: busy,
+                        on_click: Some(Box::new(
+                            cx.listener(|this, _, window, cx| this.detect(window, cx)),
+                        )),
+                        ..CapsuleBtn::ghost("saves-detect", t("game.saves.detect"))
+                    })
+                    .child(CapsuleBtn {
+                        icon: Some(IconName::Folder),
+                        disabled: !has_path,
+                        on_click: Some(Box::new(move |_, window, cx| {
+                            open_path(
+                                irori_core::paths::expand_home(path_value.trim()),
+                                window,
+                                cx,
+                            )
+                        })),
+                        ..CapsuleBtn::ghost("saves-open", t("game.common.open_folder"))
+                    }),
             )
             .into_any_element()
     }
@@ -728,32 +726,25 @@ impl CloudSavesPanel {
         let rows = self.locations.as_deref().unwrap_or_default();
         let present: Vec<String> = rows.iter().map(|r| r.name.clone()).collect();
         let addable = missing_names(&location_names(&self.game), &present);
-        let muted = cx.theme().muted_foreground;
         let mut col = v_flex()
             .gap_3()
             .child(Self::section_title(t("game.saves.save_folders"), cx));
         if rows.is_empty() && !self.detecting {
-            col = col.child(
-                div()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(t("game.saves.no_folders")),
-            );
+            col = col.child(inline_empty_state(
+                IconName::Folder,
+                t("game.saves.no_folders"),
+                None,
+                cx,
+            ));
         }
         for (ix, row) in rows.iter().enumerate() {
             let value = row.input.read(cx).value();
             let has_path = !value.trim().is_empty();
-            let browse_name = row.name.clone();
-            let remove_name = row.name.clone();
+            let (browse_name, remove_name) = (row.name.clone(), row.name.clone());
             col = col.child(
                 v_flex()
                     .gap_1()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(location_label(&row.name)),
-                    )
+                    .child(muted_xs(location_label(&row.name), cx))
                     .child(
                         h_flex()
                             .gap_1()
@@ -763,40 +754,48 @@ impl CloudSavesPanel {
                                     .min_w_0()
                                     .child(Input::new(&row.input).disabled(busy)),
                             )
-                            .child(
-                                Button::new(("saves-row-browse", ix))
-                                    .outline()
-                                    .icon(IconName::FolderOpen)
-                                    .tooltip(t("game.common.choose_folder"))
-                                    .disabled(busy)
-                                    .on_click(cx.listener(move |this, _, window, cx| {
+                            .child(CapsuleBtn {
+                                icon: Some(IconName::FolderOpen),
+                                tooltip: Some(t("game.common.choose_folder")),
+                                disabled: busy,
+                                on_click: Some(Box::new(cx.listener(
+                                    move |this, _, window, cx| {
                                         this.browse(Some(browse_name.clone()), window, cx)
-                                    })),
-                            )
-                            .child(
-                                Button::new(("saves-row-open", ix))
-                                    .ghost()
-                                    .icon(IconName::Folder)
-                                    .tooltip(t("game.common.open_folder"))
-                                    .disabled(!has_path)
-                                    .on_click(move |_, window, cx| {
-                                        open_path(
-                                            irori_core::paths::expand_home(value.trim()),
-                                            window,
-                                            cx,
-                                        )
-                                    }),
-                            )
-                            .child(
-                                Button::new(("saves-row-remove", ix))
-                                    .ghost()
-                                    .icon(IconName::X)
-                                    .tooltip(t("game.saves.remove_location"))
-                                    .disabled(busy)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.remove_row(&remove_name, cx)
-                                    })),
-                            ),
+                                    },
+                                ))),
+                                ..CapsuleBtn::new(
+                                    ("saves-row-browse", ix).into(),
+                                    CapsuleBtnVariant::Outline,
+                                )
+                            })
+                            .child(CapsuleBtn {
+                                icon: Some(IconName::Folder),
+                                tooltip: Some(t("game.common.open_folder")),
+                                disabled: !has_path,
+                                on_click: Some(Box::new(move |_, window, cx| {
+                                    open_path(
+                                        irori_core::paths::expand_home(value.trim()),
+                                        window,
+                                        cx,
+                                    )
+                                })),
+                                ..CapsuleBtn::new(
+                                    ("saves-row-open", ix).into(),
+                                    CapsuleBtnVariant::Ghost,
+                                )
+                            })
+                            .child(CapsuleBtn {
+                                icon: Some(IconName::X),
+                                tooltip: Some(t("game.saves.remove_location")),
+                                disabled: busy,
+                                on_click: Some(Box::new(cx.listener(move |this, _, _, cx| {
+                                    this.remove_row(&remove_name, cx)
+                                }))),
+                                ..CapsuleBtn::new(
+                                    ("saves-row-remove", ix).into(),
+                                    CapsuleBtnVariant::Ghost,
+                                )
+                            }),
                     ),
             );
         }
@@ -815,8 +814,7 @@ impl CloudSavesPanel {
                             .disabled(busy)
                             .dropdown_menu(move |mut menu, _, _| {
                                 for name in &addable {
-                                    let this = this.clone();
-                                    let n = name.clone();
+                                    let (this, n) = (this.clone(), name.clone());
                                     menu = menu.item(
                                         PopupMenuItem::new(location_label(name)).on_click(
                                             move |_, window, cx| {
@@ -831,18 +829,15 @@ impl CloudSavesPanel {
                             }),
                     )
                 })
-                .child(
-                    Button::new("saves-reset")
-                        .small()
-                        .ghost()
-                        .icon(IconName::RotateCcw)
-                        .label(t("game.saves.reset"))
-                        .loading(self.detecting)
-                        .disabled(busy)
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.reset_to_defaults(window, cx)),
-                        ),
-                ),
+                .child(CapsuleBtn {
+                    icon: Some(IconName::RotateCcw),
+                    loading: self.detecting,
+                    disabled: busy,
+                    on_click: Some(Box::new(
+                        cx.listener(|this, _, window, cx| this.reset_to_defaults(window, cx)),
+                    )),
+                    ..CapsuleBtn::ghost("saves-reset", t("game.saves.reset"))
+                }),
         )
         .into_any_element()
     }
@@ -856,11 +851,10 @@ impl Render for CloudSavesPanel {
                 .child(Alert::info("cloud-unsupported", text))
                 .into_any_element();
         }
-        let b = backend(cx);
-        let auto_sync = b.settings.game(&self.id).auto_sync_saves;
+        let colors = UiColors::of(cx);
+        let auto_sync = backend(cx).settings.game(&self.id).auto_sync_saves;
         let complete = self.is_complete(cx);
         let busy = self.syncing || self.detecting;
-        let muted = cx.theme().muted_foreground;
         let folders = if self.locations.is_some() {
             self.render_locations(busy, cx)
         } else {
@@ -877,31 +871,28 @@ impl Render for CloudSavesPanel {
                     .gap_2()
                     .child(Self::section_title(t("game.saves.sync_now"), cx))
                     .child(Select::new(&self.direction_select).disabled(busy))
-                    .child(
-                        h_flex().child(
-                            Button::new("saves-sync")
-                                .outline()
-                                .icon(IconName::RefreshCw)
-                                .label(if self.syncing {
-                                    t("game.saves.syncing")
-                                } else {
-                                    t("game.saves.sync")
-                                })
-                                .loading(self.syncing)
-                                .disabled(busy || !complete)
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| {
-                                        this.request_sync(window, cx)
-                                    }),
-                                ),
-                        ),
-                    )
+                    .child(h_flex().child(CapsuleBtn {
+                        icon: Some(IconName::RefreshCw),
+                        loading: self.syncing,
+                        disabled: busy || !complete,
+                        on_click: Some(Box::new(
+                            cx.listener(|this, _, window, cx| this.request_sync(window, cx)),
+                        )),
+                        ..CapsuleBtn::outline(
+                            "saves-sync",
+                            if self.syncing {
+                                t("game.saves.syncing")
+                            } else {
+                                t("game.saves.sync")
+                            },
+                        )
+                    }))
                     .when_some(self.output.clone(), |col, out| {
                         col.child(
                             div()
                                 .p_2()
                                 .rounded(cx.theme().radius)
-                                .bg(cx.theme().muted)
+                                .bg(colors.muted_bg)
                                 .text_xs()
                                 .font_family(cx.theme().mono_font_family.clone())
                                 .child(out),
@@ -921,12 +912,7 @@ impl Render for CloudSavesPanel {
                                 cx.listener(|this, v: &bool, _, cx| this.set_auto_sync(*v, cx)),
                             ),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(t("game.saves.auto_sync_help")),
-                    ),
+                    .child(muted_xs(t("game.saves.auto_sync_help"), cx)),
             )
             .into_any_element()
     }

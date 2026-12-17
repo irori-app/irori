@@ -18,11 +18,10 @@ pub(super) fn rows(cx: &App) -> Vec<Row> {
     let settings_root_label = t("shell.nav.settings");
     let mut out = Vec::new();
 
-    // Every Settings section in `SettingsSection::ALL` (single source of truth).
-    for section in SettingsSection::ALL {
-        if !section.supported_on_host() {
-            continue;
-        }
+    for section in SettingsSection::ALL
+        .into_iter()
+        .filter(|s| s.supported_on_host())
+    {
         let entry = Entry::new()
             .label(section.label())
             .english_label(section.english_label())
@@ -31,19 +30,11 @@ pub(super) fn rows(cx: &App) -> Vec<Row> {
             .kind(EntryKind::Page)
             .finish();
         out.push(Row {
-            entry,
-            target: PaletteTarget::Route(section.route()),
-            game: None,
-            about: None,
             detail: Some(settings_root_label.clone()),
-            setting_path: None,
-            help: None,
-            badge_count: None,
-            accent_color: None,
+            ..Row::command(entry, PaletteTarget::Route(section.route()))
         });
     }
 
-    // Notable Settings sub-tabs (Backup › Sync, Backup › Export, Replay, etc.).
     for sub in searchable_subtabs() {
         let entry = Entry::new()
             .label(sub.label)
@@ -57,29 +48,24 @@ pub(super) fn rows(cx: &App) -> Vec<Row> {
             .kind(EntryKind::Page)
             .finish();
         out.push(Row {
-            entry,
-            target: PaletteTarget::Route(Route::Settings(sub.route_id.into())),
-            game: None,
-            about: None,
             detail: Some(sub.breadcrumb),
-            setting_path: None,
-            help: None,
-            badge_count: None,
-            accent_color: None,
+            ..Row::command(
+                entry,
+                PaletteTarget::Route(Route::Settings(sub.route_id.into())),
+            )
         });
     }
 
-    // Every editable App and Game-defaults setting from the settings registry.
     for s in searchable_settings(cx) {
         let mut keywords: Vec<gpui_kit::SharedString> = Vec::with_capacity(s.keywords.len() + 5);
-        keywords.push(s.section.label());
-        keywords.push(s.section.english_label().into());
-        keywords.push(s.group);
-        keywords.push(s.english_group.into());
-        keywords.push(s.path.into());
-        for &kw in s.keywords {
-            keywords.push(kw.into());
-        }
+        keywords.extend([
+            s.section.label(),
+            s.section.english_label().into(),
+            s.group,
+            s.english_group.into(),
+            s.path.into(),
+        ]);
+        keywords.extend(s.keywords.iter().map(|&kw| kw.into()));
         let help_for_preview = (!s.help.is_empty()).then(|| s.help.clone());
         let entry = Entry::new()
             .label(s.label)
@@ -91,15 +77,10 @@ pub(super) fn rows(cx: &App) -> Vec<Row> {
             .kind(EntryKind::Setting)
             .finish();
         out.push(Row {
-            entry,
-            target: PaletteTarget::OpenSetting(s.path),
-            game: None,
-            about: None,
             detail: Some(s.breadcrumb),
             setting_path: Some(s.path),
             help: help_for_preview,
-            badge_count: None,
-            accent_color: None,
+            ..Row::command(entry, PaletteTarget::OpenSetting(s.path))
         });
     }
 

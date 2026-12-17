@@ -192,38 +192,19 @@ fn apply_user_data(
     game: &PlayniteGame,
     summary: &mut LutrisSummary,
 ) {
-    let key = id.key();
-    if game.favourite {
-        summary.favourites += 1;
-    }
-    summary.categories += game.categories.len();
-    if game.playtime_minutes > 0 {
-        summary.playtime_games += 1;
-    }
-    backend.userdata.update(Some(id), |d| {
-        if game.favourite {
-            d.favourites.insert(key.clone());
-        }
-        if game.hidden {
-            d.hidden.insert(key.clone());
-        }
-        for category in &game.categories {
-            d.categories
-                .entry(category.clone())
-                .or_default()
-                .insert(key.clone());
-        }
-        if game.playtime_minutes > 0 || game.last_played.is_some() {
-            let rec = d.playtime.entry(key.clone()).or_default();
-            // Keep the larger total: playing in both launchers isn't counted twice.
-            rec.total_minutes = rec.total_minutes.max(game.playtime_minutes);
-            if let Some(last) = &game.last_played
-                && rec.last_played.as_deref().is_none_or(|l| l < last.as_str())
-            {
-                rec.last_played = Some(last.clone());
-            }
-        }
-    });
+    crate::lutris::apply_imported_user_data(
+        backend,
+        id,
+        crate::lutris::ImportedUserData {
+            favourite: game.favourite,
+            hidden: game.hidden,
+            categories: &game.categories,
+            playtime_minutes: game.playtime_minutes,
+            last_played: game.last_played.as_deref(),
+            cover: None,
+        },
+        summary,
+    );
 }
 
 #[cfg(test)]

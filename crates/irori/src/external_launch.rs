@@ -13,16 +13,22 @@ use parking_lot::Mutex;
 
 use crate::{AppHandles, open_main_window, shell, stores};
 
+fn open_window_deferred(
+    app: &Arc<Mutex<AppHandles>>,
+    cx: &mut App,
+    f: impl FnOnce(&mut gpui_kit::Window, &mut App) + 'static,
+) {
+    open_main_window(app, cx);
+    if let Some(handle) = app.lock().window {
+        let _ = handle.update(cx, |_, window, cx| window.defer(cx, f));
+    }
+}
+
 pub(crate) fn blocked_by_viewer_mode(app: &Arc<Mutex<AppHandles>>, cx: &mut App) -> bool {
     if !irori_ui::models::viewer_mode(cx) {
         return false;
     }
-    open_main_window(app, cx);
-    if let Some(handle) = app.lock().window {
-        let _ = handle.update(cx, |_, window, cx| {
-            window.defer(cx, shell::notify_viewer_mode_blocked)
-        });
-    }
+    open_window_deferred(app, cx, shell::notify_viewer_mode_blocked);
     true
 }
 
@@ -70,36 +76,27 @@ pub(crate) fn confirm_link_launch(id: GameId, app: &Arc<Mutex<AppHandles>>, cx: 
         launch_from_outside(id, app, cx);
         return;
     };
-    open_main_window(app, cx);
-    let window = app.lock().window;
-    let Some(handle) = window else {
-        return;
-    };
-    let app = app.clone();
+    let app_clone = app.clone();
     let heading = t_args("shell.link_launch.title", &[("title", &game.title)]);
-    let _ = handle.update(cx, |_, window, cx| {
-        window.defer(cx, move |window, cx| {
-            // A page opening a link in a loop must not pile up prompts, or
-            // cover a question the user is already answering.
-            if window.has_active_dialog(cx) {
-                return;
-            }
-            window.open_alert_dialog(cx, move |alert, _, _| {
-                let (id, app) = (id.clone(), app.clone());
-                alert
-                    .title(heading.clone())
-                    .description(t("shell.link_launch.body"))
-                    .confirm()
-                    .ok_text(t("shell.link_launch.confirm"))
-                    .on_ok(move |_, _, cx| {
-                        // This runs inside the window's update, which
-                        // `launch_from_outside` needs for itself.
-                        let (id, app) = (id.clone(), app.clone());
-                        cx.defer(move |cx| launch_from_outside(id, &app, cx));
-                        true
-                    })
-            });
-        })
+    open_window_deferred(app, cx, move |window, cx| {
+        // Avoid piling up prompts or covering an active dialog from a looping page.
+        if window.has_active_dialog(cx) {
+            return;
+        }
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (id, app) = (id.clone(), app_clone.clone());
+            alert
+                .title(heading.clone())
+                .description(t("shell.link_launch.body"))
+                .confirm()
+                .ok_text(t("shell.link_launch.confirm"))
+                .on_ok(move |_, _, cx| {
+                    // Runs inside the window update, which `launch_from_outside` needs.
+                    let (id, app) = (id.clone(), app.clone());
+                    cx.defer(move |cx| launch_from_outside(id, &app, cx));
+                    true
+                })
+        });
     });
 }
 
@@ -149,25 +146,8 @@ pub(crate) fn launch_from_outside(id: GameId, app: &Arc<Mutex<AppHandles>>, cx: 
 /// Bring the window up to explain a launch that failed while it was hidden,
 /// with the same fixes the game page offers.
 fn show_launch_error(id: GameId, e: anyhow::Error, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
-    open_main_window(app, cx);
-    let window = app.lock().window;
-    let Some(handle) = window else {
-        return;
-    };
-    let _ = handle.update(cx, |_, window, cx| {
-        window.defer(cx, move |window, cx| {
-            if !irori_ui::save_conflict::resolve_launch_error(
-                &id,
-                Default::default(),
-                &e,
-                window,
-                cx,
-            ) {
-                irori_ui::toast::Toast::error(format!("{e:#}"))
-                    .title(t("shell.launch_failed"))
-                    .push(window, cx);
-            }
-        })
+    open_window_deferred(app, cx, move |window, cx| {
+        shell::report_launch_error(&id, &e, window, cx);
     });
 }
 

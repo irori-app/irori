@@ -36,13 +36,12 @@ impl InstallSheet {
             .map(|t| irori_core::paths::expand_home(t.base_path.trim()))
             .collect();
         let task = cx.background_spawn(async move {
-            let spaces: Vec<(usize, u64)> = configured
+            let spaces: Vec<_> = configured
                 .iter()
                 .enumerate()
                 .filter_map(|(ix, path)| free_space(path).ok().map(|free| (ix, free)))
                 .collect();
-            let probe = irori_services::probe_install_drives(&configured);
-            (spaces, probe)
+            (spaces, irori_services::probe_install_drives(&configured))
         });
         cx.spawn_in(window, async move |this, cx| {
             let (spaces, probe) = task.await;
@@ -95,9 +94,7 @@ impl InstallSheet {
         self.info = Load::Loading;
         self.dlc_sizes.clear();
         cx.notify();
-        let b = backend(cx);
-        let id = self.id.clone();
-        let platform = self.platform;
+        let (b, id, platform) = (backend(cx), self.id.clone(), self.platform);
         let query = InstallInfoQuery {
             branch: self.branch.clone(),
             build: self.chosen_build(),
@@ -111,9 +108,9 @@ impl InstallSheet {
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            let _ = this.update_in(cx, |this, w, cx| {
                 if this.info_rev == rev {
-                    this.apply_info(result, window, cx);
+                    this.apply_info(result, w, cx);
                 }
             });
         })
@@ -142,13 +139,13 @@ impl InstallSheet {
         self.language = preferred_language(&info.languages, self.language.as_deref(), &ui_language);
         let mut languages = info.languages.clone();
         languages.sort();
-        let items = languages
+        let lang_items = languages
             .iter()
             .map(|l| Choice::new(l.clone(), language_name(l)))
             .collect();
         set_choices(
             &self.language_select,
-            items,
+            lang_items,
             self.language.as_deref(),
             window,
             cx,
@@ -175,7 +172,7 @@ impl InstallSheet {
             .iter()
             .filter(|b| b.branch == self.branch)
             .map(|b| {
-                let date = b.date.chars().take(10).collect::<String>();
+                let date: String = b.date.chars().take(10).collect();
                 let label = if date.is_empty() {
                     b.version_name.clone()
                 } else {
@@ -201,7 +198,6 @@ impl InstallSheet {
 
         let owned: BTreeSet<String> = info.dlcs.iter().map(|d| d.app_name.clone()).collect();
         if self.selection_made {
-            // A refetch (branch, build, password) keeps the user's choices.
             let sdl_ids: BTreeSet<String> = info.sdl.iter().map(|o| o.id.clone()).collect();
             self.sdl.retain(|id| sdl_ids.contains(id));
             self.selected_dlcs.retain(|d| owned.contains(d));
@@ -216,7 +212,7 @@ impl InstallSheet {
                 .collect();
             self.selected_dlcs = self.default_dlcs(&owned);
         }
-        let dlc_ids: Vec<String> = info.dlcs.iter().map(|d| d.app_name.clone()).collect();
+        let dlc_ids = info.dlcs.iter().map(|d| d.app_name.clone()).collect();
         self.info = Load::Ready(info);
         self.fetch_dlc_sizes(dlc_ids, window, cx);
         cx.notify();
@@ -245,15 +241,13 @@ impl InstallSheet {
         if dlcs.is_empty() {
             return;
         }
-        let rev = self.info_rev;
-        let b = backend(cx);
-        let runner = self.id.runner;
-        let platform = self.platform;
+        let (rev, b, runner, platform) =
+            (self.info_rev, backend(cx), self.id.runner, self.platform);
         let task = irori_ui::run(cx, async move {
             let store = b
                 .store(runner)
                 .ok_or_else(|| crate::i18n::store_unavailable(runner))?;
-            let sizes: Vec<(String, InstallSize)> = futures::stream::iter(dlcs)
+            let sizes: Vec<_> = futures::stream::iter(dlcs)
                 .map(|dlc| {
                     let store = store.clone();
                     async move {
@@ -291,23 +285,21 @@ impl InstallSheet {
             return;
         }
         let b = backend(cx);
-        let app = b.settings.app();
-        let settings = b.settings.game(&self.id);
+        let (app, settings) = (b.settings.app(), b.settings.game(&self.id));
         if settings.wine_prefix.is_empty() {
             return;
         }
-        let shown = self.prefix.read(cx).value().to_string();
-        let game = self.game.clone();
+        let (shown, game) = (self.prefix.read(cx).value().to_string(), self.game.clone());
         let task = irori_ui::run(cx, async move {
             Ok(irori_runtime::install_prefix(&app, &settings, &game))
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(suggested) = task.await else { return };
-            let _ = this.update_in(cx, |this, window, cx| {
+            let _ = this.update_in(cx, |this, w, cx| {
                 let suggested = suggested.to_string_lossy().into_owned();
                 if this.prefix.read(cx).value() == shown && suggested != shown {
                     this.prefix
-                        .update(cx, |s, cx| s.set_value(suggested, window, cx));
+                        .update(cx, |s, cx| s.set_value(suggested, w, cx));
                 }
             });
         })
@@ -329,8 +321,7 @@ impl InstallSheet {
     }
 
     pub(super) fn install_dir(&self, cx: &App) -> PathBuf {
-        let raw = self.path.read(cx).value();
-        irori_core::paths::expand_home(raw.trim())
+        irori_core::paths::expand_home(self.path.read(cx).value().trim())
     }
 
     fn disk_probe_dir(&self, cx: &App) -> Option<PathBuf> {
@@ -365,28 +356,22 @@ impl InstallSheet {
         .detach();
     }
 
-    pub(super) fn browse_install_dir(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn browse_folder(
+        &mut self,
+        for_prefix: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let pick = pick_path(window, cx, true, t("game.common.select"));
         cx.spawn_in(window, async move |this, cx| {
             if let Some(path) = pick.await {
-                let _ = this.update_in(cx, |this, window, cx| {
+                let _ = this.update_in(cx, |this, w, cx| {
                     let value = path.to_string_lossy().into_owned();
-                    this.path.update(cx, |s, cx| s.set_value(value, window, cx));
-                    this.refresh_disk(window, cx);
-                });
-            }
-        })
-        .detach();
-    }
-
-    pub(super) fn browse_prefix(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let pick = pick_path(window, cx, true, t("game.common.select"));
-        cx.spawn_in(window, async move |this, cx| {
-            if let Some(path) = pick.await {
-                let _ = this.update_in(cx, |this, window, cx| {
-                    let value = path.to_string_lossy().into_owned();
-                    this.prefix
-                        .update(cx, |s, cx| s.set_value(value, window, cx));
+                    let target = if for_prefix { &this.prefix } else { &this.path };
+                    target.update(cx, |s, cx| s.set_value(value, w, cx));
+                    if !for_prefix {
+                        this.refresh_disk(w, cx);
+                    }
                 });
             }
         })
@@ -400,11 +385,11 @@ impl InstallSheet {
         let task = hooks::set_branch_password(self.id.clone(), password, cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            let _ = this.update_in(cx, |this, w, cx| {
                 this.password_busy = false;
                 match result {
-                    Ok(()) => this.fetch_info(window, cx),
-                    Err(e) => notify_error(window, cx, t("game.install.password_failed"), &e),
+                    Ok(()) => this.fetch_info(w, cx),
+                    Err(e) => notify_error(w, cx, t("game.install.password_failed"), &e),
                 }
                 cx.notify();
             });

@@ -9,12 +9,12 @@ use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Context, IntoElement, ParentElement, Render, Styled, Subscription, Window, div, rems,
+    App, Context, IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Window,
+    rems,
 };
 use irori_core::process::CancellationToken;
 use irori_core::{
@@ -23,8 +23,10 @@ use irori_core::{
 use irori_epic::{EOS_OVERLAY_APP_NAME, EosOverlayStatus};
 use irori_ui::components::ProgressSummary;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
+use super::ui::{load_failed, sm, xs};
 use crate::hooks;
 use crate::load::Load;
 use crate::ops::{notify_error, notify_success};
@@ -143,9 +145,9 @@ impl EosOverlayPanel {
             })
         });
         cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
+            let res = task.await;
             let _ = this.update(cx, |this, cx| {
-                this.state = Load::from_result(result);
+                this.state = Load::from_result(res);
                 cx.notify();
             });
         })
@@ -170,14 +172,16 @@ impl EosOverlayPanel {
             }
             let id = overlay_id();
             let _guard = b.statuses.guard(&id, StatusKind::Installing);
-            let statuses = b.statuses.clone();
-            let progress_id = id.clone();
-            let step_statuses = b.statuses.clone();
-            let step_id = id.clone();
+            let (s1, p_id, s2, st_id) = (
+                b.statuses.clone(),
+                id.clone(),
+                b.statuses.clone(),
+                id.clone(),
+            );
             let ctx = OpContext {
-                progress: Arc::new(move |p| statuses.progress(&progress_id, p)),
+                progress: Arc::new(move |p| s1.progress(&p_id, p)),
                 cancel,
-                step: Arc::new(move |s| step_statuses.context(&step_id, s)),
+                step: Arc::new(move |s| s2.context(&st_id, s)),
                 log_file: (!b.settings.app().disable_logs)
                     .then(|| Paths::get().operation_log_file(&id)),
                 settings: None,
@@ -232,12 +236,12 @@ impl EosOverlayPanel {
             let _ = this.update_in(cx, |this, window, cx| {
                 this.toggling = false;
                 if let Err(e) = result {
-                    let title = if on {
-                        t("game.overlay.enable_failed")
+                    let key = if on {
+                        "game.overlay.enable_failed"
                     } else {
-                        t("game.overlay.disable_failed")
+                        "game.overlay.disable_failed"
                     };
-                    notify_error(window, cx, title, &e);
+                    notify_error(window, cx, t(key), &e);
                 }
                 this.reload(window, cx);
                 cx.notify();
@@ -286,15 +290,16 @@ impl EosOverlayPanel {
     }
 }
 
+fn overlay_btn(id: &'static str, icon: IconName, label: SharedString) -> Button {
+    Button::new(id).small().icon(icon).label(label)
+}
+
 impl Render for EosOverlayPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
-        let title = div()
-            .text_sm()
-            .font_semibold()
-            .text_color(muted)
-            .child(t("game.overlay.title"));
-        let mut col = v_flex().gap_2().child(title);
+        let muted = UiColors::of(cx).muted;
+        let mut col = v_flex()
+            .gap_2()
+            .child(sm(t("game.overlay.title"), muted).font_semibold());
         let installing = self.installing(cx);
         let progress = models(cx).statuses.read(cx).get(&overlay_id()).cloned();
         match &self.state {
@@ -305,24 +310,15 @@ impl Render for EosOverlayPanel {
             }
             Load::Failed(e) => {
                 return col
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(muted)
-                            .child(t_args("game.overlay.read_failed", &[("error", e.as_ref())])),
-                    )
-                    .child(
-                        h_flex().child(
-                            Button::new("overlay-retry")
-                                .small()
-                                .outline()
-                                .icon(IconName::RefreshCw)
-                                .label(t("game.common.retry"))
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.reload(window, cx)),
-                                ),
-                        ),
-                    )
+                    .child(load_failed(
+                        "overlay-retry",
+                        None,
+                        t_args("game.overlay.read_failed", &[("error", e.as_ref())]),
+                        t("game.common.retry"),
+                        Some(IconName::RefreshCw),
+                        cx.listener(|this, _, window, cx| this.reload(window, cx)),
+                        cx,
+                    ))
                     .into_any_element();
             }
             Load::Ready(_) => {}
@@ -332,12 +328,7 @@ impl Render for EosOverlayPanel {
         };
         let action = overlay_action(&state.status, state.latest.as_deref());
         let busy = installing || self.toggling || self.removing;
-        col = col.child(
-            div()
-                .text_xs()
-                .text_color(muted)
-                .child(t("game.overlay.description")),
-        );
+        col = col.child(xs(t("game.overlay.description"), muted));
         if installing {
             col = col
                 .when_some(progress, |c, status| {
@@ -345,11 +336,8 @@ impl Render for EosOverlayPanel {
                 })
                 .child(
                     h_flex().child(
-                        Button::new("overlay-cancel")
-                            .small()
+                        overlay_btn("overlay-cancel", IconName::X, t("game.common.cancel"))
                             .ghost()
-                            .icon(IconName::X)
-                            .label(t("game.common.cancel"))
                             .disabled(self.cancel.is_none())
                             .on_click(cx.listener(|this, _, _, cx| this.cancel_install(cx))),
                     ),
@@ -360,13 +348,14 @@ impl Render for EosOverlayPanel {
             return col
                 .child(
                     h_flex().child(
-                        Button::new("overlay-install")
-                            .small()
-                            .outline()
-                            .icon(IconName::Download)
-                            .label(t("game.overlay.install"))
-                            .disabled(busy)
-                            .on_click(cx.listener(|this, _, window, cx| this.install(window, cx))),
+                        overlay_btn(
+                            "overlay-install",
+                            IconName::Download,
+                            t("game.overlay.install"),
+                        )
+                        .outline()
+                        .disabled(busy)
+                        .on_click(cx.listener(|this, _, window, cx| this.install(window, cx))),
                     ),
                 )
                 .into_any_element();
@@ -387,28 +376,30 @@ impl Render for EosOverlayPanel {
                         }),
                     ),
             )
-            .child(div().text_xs().text_color(muted).child(version));
+            .child(xs(version, muted));
         let mut buttons = h_flex().gap_2().flex_wrap();
         if let OverlayAction::Update { latest } = action {
             buttons = buttons.child(
-                Button::new("overlay-update")
-                    .small()
-                    .outline()
-                    .icon(IconName::CloudDownload)
-                    .label(t_args("game.overlay.update_to", &[("version", &latest)]))
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, window, cx| this.install(window, cx))),
+                overlay_btn(
+                    "overlay-update",
+                    IconName::CloudDownload,
+                    t_args("game.overlay.update_to", &[("version", &latest)]),
+                )
+                .outline()
+                .disabled(busy)
+                .on_click(cx.listener(|this, _, window, cx| this.install(window, cx))),
             );
         }
         buttons = buttons.child(
-            Button::new("overlay-remove")
-                .small()
-                .ghost()
-                .icon(IconName::Trash)
-                .label(t("game.overlay.remove_ellipsis"))
-                .loading(self.removing)
-                .disabled(busy)
-                .on_click(cx.listener(|this, _, window, cx| this.request_remove(window, cx))),
+            overlay_btn(
+                "overlay-remove",
+                IconName::Trash,
+                t("game.overlay.remove_ellipsis"),
+            )
+            .ghost()
+            .loading(self.removing)
+            .disabled(busy)
+            .on_click(cx.listener(|this, _, window, cx| this.request_remove(window, cx))),
         );
         col.child(buttons).into_any_element()
     }

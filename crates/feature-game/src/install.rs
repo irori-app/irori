@@ -15,6 +15,7 @@ mod submit;
 mod tests;
 
 use std::collections::{BTreeSet, HashMap};
+use std::path::Path;
 use std::sync::Arc;
 
 use gpui_kit::component::WindowExt as _;
@@ -29,6 +30,7 @@ use gpui_kit::{
 };
 use irori_core::{GameId, GameInfo, InstallInfo, InstallPlatform, Runner, WineInstallation};
 use irori_ui::backend;
+use irori_ui::components::clamped_modal_width;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{reduce_motion, visible_size};
 use irori_ui::wine_installs;
@@ -68,15 +70,10 @@ pub struct InstallSheet {
     mode: InstallMode,
     platforms: Vec<InstallPlatform>,
     platform: InstallPlatform,
-    /// Accounts owning the game (id, name), when more than one does.
     owners: Vec<(String, String)>,
-    /// The account to install with; the first owner by default.
     account: Option<String>,
     path: Entity<InputState>,
-    /// Initial path shown when the modal opened, so an async store default
-    /// does not overwrite a folder the user already picked.
     initial_path: String,
-    /// Configured library folders plus extra mounted drives detected in background.
     install_targets: Vec<InstallTarget>,
     info: Load<InstallInfo>,
     info_auth_required: bool,
@@ -101,9 +98,7 @@ pub struct InstallSheet {
     prefix: Entity<InputState>,
     disk: Load<DiskSpace>,
     disk_rev: u64,
-    /// Defaults for DLCs and components were applied once.
     selection_made: bool,
-    /// Whether the collapsible "More options" card is expanded.
     options_expanded: bool,
     compat: Option<CompatibilityInfo>,
     anticheat_ack: bool,
@@ -128,7 +123,6 @@ fn open_sheet(id: GameId, mode: InstallMode, window: &mut Window, cx: &mut App) 
     if id.runner.is_read_only() {
         return;
     }
-    // Steam (without Aurelia) and third-party launchers install their own games, with their own dialogs.
     if !backend(cx).store_manages_installs(id.runner) {
         if mode == InstallMode::Install {
             crate::ops::client_action(&id, irori_core::ClientAction::Install, window, cx);
@@ -160,7 +154,7 @@ fn open_sheet(id: GameId, mode: InstallMode, window: &mut Window, cx: &mut App) 
         } else {
             DialogEntrance::FadeSlide
         };
-        d.width(modal_width(window))
+        d.width(clamped_modal_width(48.0, window))
             .margin_top(modal_margin_top(window))
             .p_0()
             .gap_0()
@@ -201,19 +195,10 @@ pub(crate) fn nothing_to_install_text(runner: Runner) -> &'static str {
     }
 }
 
-/// The modal's width: 48 rem, at most 92% of the visible window.
-fn modal_width(window: &Window) -> Pixels {
-    let visible = visible_size(window).width;
-    (window.rem_size() * 48.).min(visible * 0.92)
-}
-
-/// Top offset that centers compact modals nicely while letting taller ones snap up.
 fn modal_margin_top(window: &Window) -> Pixels {
-    let visible = visible_size(window).height;
-    (visible * 0.16).clamp(px(36.), px(160.))
+    (visible_size(window).height * 0.16).clamp(px(36.), px(160.))
 }
 
-/// Whether the "More options" card should start or become expanded.
 fn should_auto_expand_options(
     mode: InstallMode,
     needs_wine: bool,
@@ -257,6 +242,26 @@ pub fn installable_platforms(game: &GameInfo) -> Vec<InstallPlatform> {
     out
 }
 
+fn default_target_label(dir: &Path, base_label: SharedString) -> SharedString {
+    let drive = drive_label(dir);
+    if drive.is_empty() {
+        base_label
+    } else {
+        format!("{base_label} ({drive})").into()
+    }
+}
+
+impl InstallTarget {
+    fn new(label: SharedString, base_path: String, is_default: bool) -> Self {
+        Self {
+            label,
+            base_path,
+            free: None,
+            is_default,
+        }
+    }
+}
+
 /// Default download folder and quick-pick destination chips for a RomM game:
 /// the effective RomM download folder (default) followed by configured ROM
 /// folders, deduplicated.
@@ -265,35 +270,82 @@ pub(crate) fn romm_install_targets(app: &irori_core::AppSettings) -> (String, Ve
     let default_path = default_dir.display().to_string();
     let base_label =
         irori_ui::library_folders::label(&irori_core::settings::LibraryFolder::default());
-    let drive = drive_label(&default_dir);
-    let default_label: SharedString = if drive.is_empty() {
-        base_label
-    } else {
-        format!("{base_label} ({drive})").into()
-    };
-    let mut targets = vec![InstallTarget {
-        label: default_label,
-        base_path: default_path.clone(),
-        free: None,
-        is_default: true,
-    }];
-    for folder in &app.rom_folders {
-        let trimmed = folder.trim();
-        if trimmed.is_empty()
-            || targets
-                .iter()
-                .any(|existing| irori_core::settings::same_folder(&existing.base_path, trimmed))
+    let mut targets = vec![InstallTarget::new(
+        default_target_label(&default_dir, base_label),
+        default_path.clone(),
+        true,
+    )];
+    for trimmed in app
+        .rom_folders
+        .iter()
+        .map(|f| f.trim())
+        .filter(|s| !s.is_empty())
+    {
+        if !targets
+            .iter()
+            .any(|e| irori_core::settings::same_folder(&e.base_path, trimmed))
         {
-            continue;
+            targets.push(InstallTarget::new(
+                irori_core::settings::folder_name(trimmed).into(),
+                trimmed.to_string(),
+                false,
+            ));
         }
-        targets.push(InstallTarget {
-            label: irori_core::settings::folder_name(trimmed).into(),
-            base_path: trimmed.to_string(),
-            free: None,
-            is_default: false,
-        });
     }
     (default_path, targets)
+}
+
+fn build_install_targets(
+    app: &irori_core::AppSettings,
+    id: &GameId,
+    mode: InstallMode,
+) -> (String, Vec<InstallTarget>) {
+    if crate::is_romm_game(id) {
+        let (path, targets) = romm_install_targets(app);
+        return (
+            path,
+            if mode == InstallMode::Install {
+                targets
+            } else {
+                Vec::new()
+            },
+        );
+    }
+    let path = app.install_folder(id.runner);
+    if mode != InstallMode::Install {
+        return (path, Vec::new());
+    }
+    let targets = app
+        .library_folders()
+        .into_iter()
+        .filter(|f| !f.path.trim().is_empty())
+        .map(|f| {
+            let (base, is_default) = (irori_ui::library_folders::label(&f), f.is_default());
+            let label = if is_default {
+                default_target_label(&irori_core::paths::expand_home(f.path.trim()), base)
+            } else {
+                base
+            };
+            InstallTarget::new(label, f.path, is_default)
+        })
+        .collect();
+    (path, targets)
+}
+
+fn on_select(
+    select: &Entity<ChoiceSelect>,
+    window: &mut Window,
+    cx: &mut Context<InstallSheet>,
+    f: impl Fn(&mut InstallSheet, Option<String>, &mut Window, &mut Context<InstallSheet>) + 'static,
+) -> Subscription {
+    cx.subscribe_in(
+        select,
+        window,
+        move |this, _, e: &SelectEvent<Vec<Choice>>, w, cx| {
+            let SelectEvent::Confirm(v) = e;
+            f(this, v.as_ref().map(|v| v.to_string()), w, cx);
+        },
+    )
 }
 
 impl InstallSheet {
@@ -305,8 +357,7 @@ impl InstallSheet {
     ) -> Self {
         let b = backend(cx);
         let id = game.id();
-        let app = b.settings.app();
-        let settings = b.settings.game(&id);
+        let (app, settings) = (b.settings.app(), b.settings.game(&id));
         let platforms = match (mode, game.installed_platform()) {
             (InstallMode::Modify, Some(p)) => vec![p],
             _ => installable_platforms(&game),
@@ -316,7 +367,8 @@ impl InstallSheet {
         let owners: Vec<(String, String)> = if mode == InstallMode::Install && !game.is_installed {
             let accounts = irori_ui::models(cx).accounts.read(cx);
             let accounts = accounts.accounts(id.runner);
-            b.library()
+            let list: Vec<_> = b
+                .library()
                 .owners(&id)
                 .iter()
                 .map(|owner| {
@@ -328,57 +380,13 @@ impl InstallSheet {
                         .unwrap_or_else(|| owner.clone());
                     (owner.clone(), name)
                 })
-                .collect()
+                .collect();
+            if list.len() > 1 { list } else { Vec::new() }
         } else {
             Vec::new()
         };
-        let owners = if owners.len() > 1 { owners } else { Vec::new() };
         let account = owners.first().map(|(id, _)| id.clone());
-
-        let is_romm = crate::is_romm_game(&id);
-        let (default_path, install_targets) = if is_romm {
-            let (default_path, targets) = romm_install_targets(&app);
-            (
-                default_path,
-                if mode == InstallMode::Install {
-                    targets
-                } else {
-                    Vec::new()
-                },
-            )
-        } else {
-            let default_path = app.install_folder(id.runner);
-            let targets: Vec<InstallTarget> = if mode == InstallMode::Install {
-                app.library_folders()
-                    .into_iter()
-                    .filter(|f| !f.path.trim().is_empty())
-                    .map(|f| {
-                        let expanded = irori_core::paths::expand_home(f.path.trim());
-                        let base_label = irori_ui::library_folders::label(&f);
-                        let is_default = f.is_default();
-                        let label: SharedString = if is_default {
-                            let drive = drive_label(&expanded);
-                            if drive.is_empty() {
-                                base_label
-                            } else {
-                                format!("{base_label} ({drive})").into()
-                            }
-                        } else {
-                            base_label
-                        };
-                        InstallTarget {
-                            label,
-                            base_path: f.path,
-                            free: None,
-                            is_default,
-                        }
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            (default_path, targets)
-        };
+        let (default_path, install_targets) = build_install_targets(&app, &id, mode);
         let initial_path = default_path.clone();
         let path = cx.new(|cx| {
             InputState::new(window, cx)
@@ -398,64 +406,44 @@ impl InstallSheet {
             settings.wine_prefix.clone()
         };
         let prefix = cx.new(|cx| InputState::new(window, cx).default_value(prefix_default));
-
         let language_select = choice_select(Vec::new(), None, window, cx);
         let branch_select = choice_select(Vec::new(), None, window, cx);
         let build_select = choice_select(Vec::new(), None, window, cx);
         let wine_select = choice_select(Vec::new(), None, window, cx);
-
+        let installs = wine_installs::wine_ops(cx);
         let subscriptions = vec![
-            cx.subscribe_in(&path, window, |this, _, e: &InputEvent, window, cx| {
+            cx.subscribe_in(&path, window, |this, _, e: &InputEvent, w, cx| {
                 if matches!(e, InputEvent::Change) {
-                    this.refresh_disk(window, cx);
+                    this.refresh_disk(w, cx);
                 }
             }),
-            cx.subscribe_in(
-                &language_select,
-                window,
-                |this, _, e: &SelectEvent<Vec<Choice>>, _, cx| {
-                    let SelectEvent::Confirm(v) = e;
-                    this.language = v.as_ref().map(|v| v.to_string());
-                    cx.notify();
-                },
-            ),
-            cx.subscribe_in(
-                &branch_select,
-                window,
-                |this, _, e: &SelectEvent<Vec<Choice>>, window, cx| {
-                    let SelectEvent::Confirm(v) = e;
-                    let next = v.as_ref().map(|v| v.to_string()).filter(|v| !v.is_empty());
-                    if next != this.branch {
-                        this.branch = next;
-                        this.build = None;
-                        this.fetch_info(window, cx);
-                    }
-                },
-            ),
-            cx.subscribe_in(
-                &build_select,
-                window,
-                |this, _, e: &SelectEvent<Vec<Choice>>, window, cx| {
-                    let SelectEvent::Confirm(v) = e;
-                    let next = v.as_ref().map(|v| v.to_string());
-                    if next != this.build {
-                        this.build = next;
-                        // Sizes and languages differ between builds.
-                        this.fetch_info(window, cx);
-                    }
-                },
-            ),
-            cx.subscribe_in(
-                &wine_select,
-                window,
-                |this, _, e: &SelectEvent<Vec<Choice>>, _, cx| {
-                    let SelectEvent::Confirm(v) = e;
-                    if let (Some(bin), Some(list)) = (v, this.wines.ready()) {
-                        this.wine = list.iter().find(|w| w.bin == bin.as_ref()).cloned();
-                    }
-                    cx.notify();
-                },
-            ),
+            on_select(&language_select, window, cx, |this, v, _, cx| {
+                this.language = v;
+                cx.notify();
+            }),
+            on_select(&branch_select, window, cx, |this, v, w, cx| {
+                let next = v.filter(|s| !s.is_empty());
+                if next != this.branch {
+                    this.branch = next;
+                    this.build = None;
+                    this.fetch_info(w, cx);
+                }
+            }),
+            on_select(&build_select, window, cx, |this, v, w, cx| {
+                if v != this.build {
+                    this.build = v;
+                    this.fetch_info(w, cx);
+                }
+            }),
+            on_select(&wine_select, window, cx, |this, v, _, cx| {
+                if let (Some(bin), Some(list)) = (v, this.wines.ready()) {
+                    this.wine = list.iter().find(|w| w.bin == bin).cloned();
+                }
+                cx.notify();
+            }),
+            cx.observe_in(&installs, window, |this, _, w, cx| {
+                this.proton_progressed(w, cx)
+            }),
         ];
 
         let needs_wine = id.runner != Runner::Emulation && platform.needs_wine();
@@ -507,11 +495,6 @@ impl InstallSheet {
             game,
             _subscriptions: subscriptions,
         };
-        let installs = wine_installs::wine_ops(cx);
-        this._subscriptions
-            .push(cx.observe_in(&installs, window, |this, _, window, cx| {
-                this.proton_progressed(window, cx)
-            }));
         this.fetch_info(window, cx);
         this.fetch_wines(window, cx);
         this.fetch_compat(window, cx);
@@ -555,15 +538,15 @@ impl InstallSheet {
         let Some(target) = self.install_targets.get(index) else {
             return;
         };
-        let app = irori_ui::models(cx).settings.read(cx).app.clone();
-        let dir = app.install_folder_in(&target.base_path, self.id.runner);
-        self.path
-            .update(cx, |state, cx| state.set_value(dir, window, cx));
+        let dir = irori_ui::models(cx)
+            .settings
+            .read(cx)
+            .app
+            .install_folder_in(&target.base_path, self.id.runner);
+        self.path.update(cx, |s, cx| s.set_value(dir, window, cx));
         self.refresh_disk(window, cx);
     }
 
-    /// Preselect the store's preferred folder (a RomM platform's own download
-    /// folder), adding it as a destination chip when no chip names it yet.
     fn apply_store_default_dir(
         &mut self,
         info: &InstallInfo,
@@ -577,19 +560,17 @@ impl InstallSheet {
             return;
         };
         let dir = dir.display().to_string();
-        let listed = self
+        if !self
             .install_targets
             .iter()
-            .any(|target| irori_core::settings::same_folder(&target.base_path, &dir));
-        if !listed {
-            // Appended rather than inserted: the drive probe updates chips by index.
+            .any(|t| irori_core::settings::same_folder(&t.base_path, &dir))
+        {
             let ix = self.install_targets.len();
-            self.install_targets.push(InstallTarget {
-                label: irori_core::settings::folder_name(&dir).into(),
-                base_path: dir.clone(),
-                free: None,
-                is_default: false,
-            });
+            self.install_targets.push(InstallTarget::new(
+                irori_core::settings::folder_name(&dir).into(),
+                dir.clone(),
+                false,
+            ));
             let probe_path = irori_core::paths::expand_home(dir.trim());
             let task =
                 cx.background_spawn(async move { crate::sizes::free_space(&probe_path).ok() });
@@ -605,19 +586,15 @@ impl InstallSheet {
             .detach();
         }
         if self.path.read(cx).value() == self.initial_path {
-            self.path
-                .update(cx, |state, cx| state.set_value(dir, window, cx));
+            self.path.update(cx, |s, cx| s.set_value(dir, window, cx));
             self.refresh_disk(window, cx);
         }
     }
 
-    /// The store offers packages to choose between rather than builds to
-    /// pin (the Microsoft Store's PC and Xbox packages, editions).
     fn package_choice(&self) -> bool {
         matches!(self.id.runner, Runner::Xbox | Runner::GameJolt) && !self.is_modify()
     }
 
-    /// The build to install or describe: a pinned one, or the chosen package.
     fn chosen_build(&self) -> Option<String> {
         self.build
             .clone()
@@ -632,11 +609,8 @@ impl Render for InstallSheet {
         let platform = self.render_platform(cx);
         let account = self.render_account(cx);
         let location = self.render_location(cx);
-        let sdl = self.info.ready().and_then(|info| self.render_sdl(info, cx));
-        let dlcs = self
-            .info
-            .ready()
-            .and_then(|info| self.render_dlcs(info, cx));
+        let sdl = self.info.ready().and_then(|i| self.render_sdl(i, cx));
+        let dlcs = self.info.ready().and_then(|i| self.render_dlcs(i, cx));
         let more_options = self.render_more_options(cx);
         let modify_loading = (self.is_modify()
             && self.info.is_loading()

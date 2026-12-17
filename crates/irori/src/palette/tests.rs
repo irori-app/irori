@@ -991,3 +991,316 @@ fn steam_silent_launch_palette_entry_toggles_and_matches_keywords() {
     assert_eq!(off_entry.label.as_ref(), "Show Steam window on launch");
     assert!(off_entry.matches_text("silent"));
 }
+
+#[test]
+fn pass2_every_static_palette_command_resolves_i18n_has_icon_and_filters() {
+    irori_ui::i18n::register(crate::strings::CATALOGS);
+    irori_ui::i18n::register(irori_settings::CATALOGS);
+    irori_ui::i18n::register(irori_library::CATALOGS);
+    irori_ui::i18n::register(irori_game::CATALOGS);
+    irori_ui::i18n::register(irori_manage::CATALOGS);
+
+    use irori_services::CategoryRef;
+    let categories = [
+        irori_ui::categories::CategoryEntry {
+            category: CategoryRef::Smart("s-1".into()),
+            name: "Short games".into(),
+            count: 3,
+            pinned: true,
+            colour: None,
+            icon: None,
+            readable: true,
+        },
+        irori_ui::categories::CategoryEntry {
+            category: CategoryRef::Manual("RPG".into()),
+            name: "RPG".into(),
+            count: 5,
+            pinned: false,
+            colour: None,
+            icon: None,
+            readable: true,
+        },
+    ];
+    let views: Vec<(u64, SharedString)> = vec![(1, "Deck Ready".into())];
+    let open_game = Arc::new(
+        irori_core::GameInfo {
+            runner: Some(Runner::Gog),
+            app_name: "1207658924".into(),
+            title: "Chrono Quest".into(),
+            is_installed: true,
+            ..Default::default()
+        }
+        .finalize(),
+    );
+
+    let mut total_checked = 0usize;
+    for layout in [
+        LibraryLayout::Grid,
+        LibraryLayout::List,
+        LibraryLayout::Focus,
+    ] {
+        let mut targets = Vec::new();
+        let library = LibraryCommands {
+            grouped: Some(false),
+            grouped_by_mode: Some(false),
+            grouped_by_genre: Some(false),
+            grouped_by_category: Some(false),
+            grouping: Some(Grouping::None),
+            categories: &categories,
+            views: &views,
+            layout,
+            install: Some(InstallFilter::Any),
+            favourites: Some(false),
+            hidden: Some(HiddenMode::Hide),
+            hidden_pin: Some(false),
+        };
+        let open = Some((
+            open_game.clone(),
+            Some(PlayStatus::Playing),
+            vec![(
+                0,
+                irori_core::UserAction {
+                    name: "Open Wiki".into(),
+                    target: "https://example.invalid".into(),
+                    args: String::new(),
+                    in_prefix: false,
+                    counts_as_playing: false,
+                },
+            )],
+        ));
+        let items = Palette::items(
+            Some("Chrono Quest"),
+            open,
+            library,
+            true,
+            &[Runner::Gog, Runner::Steam],
+            (true, true),
+            &mut targets,
+        );
+        assert_eq!(items.len(), targets.len());
+        assert!(
+            items.len() >= 30,
+            "expected comprehensive static command table, got {}",
+            items.len()
+        );
+
+        for (entry, target) in items.iter().zip(targets.iter()) {
+            let label = entry.label.trim();
+            assert!(
+                !label.is_empty(),
+                "command label must be non-empty for target {:?}",
+                std::mem::discriminant(target)
+            );
+            let raw_prefix = ["shell", "."].concat();
+            assert!(
+                !label.starts_with(&raw_prefix),
+                "unresolved i18n key in static palette command label: {label:?}"
+            );
+            assert!(
+                entry.icon.is_some(),
+                "static palette command {label:?} is missing an icon"
+            );
+            assert!(
+                entry.matches_text(label),
+                "static palette command {label:?} failed matches_text on its own label"
+            );
+            let query = irori_services::search::Query::new(label)
+                .unwrap_or_else(|| panic!("query failed to parse for label {label:?}"));
+            assert!(
+                entry.score(&query).is_some(),
+                "static palette command {label:?} did not score against its own label"
+            );
+            total_checked += 1;
+        }
+    }
+    assert!(total_checked >= 90);
+}
+
+#[gpui_kit::test]
+fn pass2_palette_filters_and_dispatches_navigation_theme_and_quick_actions(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::component::WindowExt as _;
+    use gpui_kit::{AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
+    use irori_ui::nav::navigator;
+
+    let _tour_lock = crate::shell::title_bar_tests::lock_tour_test();
+    let (backend, _store) = crate::shell::title_bar_tests::start(cx);
+    backend.settings.update_app(|s| {
+        s.ui.viewer_mode = false;
+        s.ui.font_size = irori_core::settings::UiPrefs::default().font_size;
+    });
+    cx.update(|cx| {
+        irori_library::init(cx);
+        irori_game::init(cx);
+        irori_manage::init(cx);
+        irori_bigpicture::init(cx);
+        crate::actions::bind_keys(cx);
+    });
+
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(1200.), px(800.)),
+        ))),
+        ..Default::default()
+    };
+    let (handle, palette_view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| PaletteView::new(Host::Dialog, window, cx))
+            })
+        })
+        .expect("palette test window opens");
+    cx.run_until_parked();
+
+    // Every command row (static commands + settings rows) resolves non-empty text and has an icon.
+    let rows = cx
+        .update_window(handle, |_, window, cx| command_rows(window, cx))
+        .expect("build command rows");
+    assert!(
+        rows.len() >= 40,
+        "expected static + settings rows, got {}",
+        rows.len()
+    );
+    for row in &rows {
+        let label = row.entry.label.trim();
+        assert!(!label.is_empty(), "empty label in command_rows");
+        let raw_shell = ["shell", "."].concat();
+        let raw_settings = ["settings", "."].concat();
+        assert!(
+            !label.starts_with(&raw_shell) && !label.starts_with(&raw_settings),
+            "unresolved translation key in command_rows: {label:?}"
+        );
+        assert!(
+            row.entry.icon.is_some(),
+            "missing icon for command row {label:?}"
+        );
+    }
+
+    // Filtering inside PaletteView surfaces navigation, theme/appearance, and quick action rows.
+    for query in ["downloads", "stores", "theme", "sidebar", "offline"] {
+        cx.update_window(handle, |_, _, cx| {
+            palette_view.update(cx, |v, cx| v.set_query(query, cx));
+        })
+        .expect("set query");
+        cx.run_until_parked();
+        let shown = cx.read(|cx| palette_view.read(cx).shown_rows());
+        assert!(
+            !shown.is_empty(),
+            "query {query:?} returned zero rows in PaletteView"
+        );
+    }
+
+    // 1. Navigation dispatch through PaletteView::confirm.
+    for route in [
+        Route::Downloads,
+        Route::Stores,
+        Route::Stats,
+        Route::Settings("general".into()),
+        Route::BigPicture,
+        Route::YearInReview(None),
+        Route::Library,
+    ] {
+        let target_route = route.clone();
+        cx.update_window(handle, |_, window, cx| {
+            PaletteView::confirm_target(
+                &palette_view,
+                Host::Dialog,
+                PaletteTarget::Route(target_route),
+                window,
+                cx,
+            );
+        })
+        .expect("dispatch route");
+        cx.run_until_parked();
+        assert_eq!(
+            cx.read(|cx| navigator(cx).read(cx).current().clone()),
+            route
+        );
+    }
+
+    // 2. Theme setting dispatch navigates straight to the theme field in Settings.
+    let theme_path = rows
+        .iter()
+        .find_map(|r| match r.target {
+            PaletteTarget::OpenSetting(path) if path.contains("theme") => Some(path),
+            _ => None,
+        })
+        .expect("settings rows must index a theme setting");
+    cx.update_window(handle, |_, window, cx| {
+        run_target(PaletteTarget::OpenSetting(theme_path), window, cx);
+    })
+    .expect("dispatch theme setting");
+    cx.run_until_parked();
+    assert_eq!(
+        cx.read(|cx| navigator(cx).read(cx).current().clone()),
+        Route::Settings(format!("field:{theme_path}").into())
+    );
+
+    // 3. Interface size quick action steps up and resets font_size.
+    let initial_size = backend.settings.app().ui.font_size;
+    cx.update_window(handle, |_, window, cx| {
+        run_target(PaletteTarget::InterfaceSize(SizeStep::Larger), window, cx);
+    })
+    .expect("increase interface size");
+    cx.run_until_parked();
+    assert!(
+        backend.settings.app().ui.font_size > initial_size,
+        "InterfaceSize(Larger) should increase font_size"
+    );
+    cx.update_window(handle, |_, window, cx| {
+        run_target(PaletteTarget::InterfaceSize(SizeStep::Reset), window, cx);
+    })
+    .expect("reset interface size");
+    cx.run_until_parked();
+    assert_eq!(backend.settings.app().ui.font_size, initial_size);
+
+    // 4. Quick actions: AddGame (deferred modal), ViewerMode toggle, and ManageCategories.
+    cx.update_window(handle, |_, window, cx| {
+        run_target(PaletteTarget::AddGame, window, cx);
+    })
+    .expect("dispatch AddGame");
+    cx.run_until_parked();
+    assert!(
+        cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
+            .expect("AddGame opens dialog")
+    );
+    cx.update_window(handle, |_, window, cx| window.close_dialog(cx))
+        .expect("close AddGame dialog");
+    cx.run_until_parked();
+
+    cx.update_window(handle, |_, window, cx| {
+        run_target(PaletteTarget::ManageCategories, window, cx);
+    })
+    .expect("dispatch ManageCategories");
+    cx.run_until_parked();
+    assert!(
+        cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
+            .expect("ManageCategories opens dialog")
+    );
+    cx.update_window(handle, |_, window, cx| window.close_dialog(cx))
+        .expect("close ManageCategories dialog");
+    cx.run_until_parked();
+
+    cx.update_window(handle, |_, window, cx| {
+        run_target(PaletteTarget::ViewerMode(true), window, cx);
+    })
+    .expect("enable viewer mode");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !backend.settings.app().ui.viewer_mode {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        cx.run_until_parked();
+    }
+    cx.update_window(handle, |_, window, cx| {
+        run_target(PaletteTarget::ViewerMode(false), window, cx);
+    })
+    .expect("disable viewer mode");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while backend.settings.app().ui.viewer_mode {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        cx.run_until_parked();
+    }
+}

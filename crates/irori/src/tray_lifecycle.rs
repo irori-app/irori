@@ -37,6 +37,12 @@ pub(crate) fn start_tray(
         icon_rev: u64,
         starting: bool,
     }
+    impl TrayLifecycle {
+        fn next_rev(&mut self) -> u64 {
+            self.icon_rev = self.icon_rev.wrapping_add(1);
+            self.icon_rev
+        }
+    }
 
     let initial = backend.settings.app().tray_icon_mode();
     let state = Rc::new(RefCell::new(TrayLifecycle {
@@ -48,9 +54,7 @@ pub(crate) fn start_tray(
 
     let spawn_tray =
         {
-            let state = state.clone();
-            let app = app.clone();
-            let tx = tx.clone();
+            let (state, app, tx) = (state.clone(), app.clone(), tx.clone());
             move |mode: TrayIconMode, open_window_on_unavailable: bool, cx: &mut App| {
                 let my_gen = {
                     let mut s = state.borrow_mut();
@@ -63,8 +67,7 @@ pub(crate) fn start_tray(
                 let task = irori_ui::state::run_infallible(cx, async move {
                     tray::start(tx, mode, dark).await
                 });
-                let state = state.clone();
-                let app = app.clone();
+                let (state, app) = (state.clone(), app.clone());
                 cx.spawn(async move |cx| {
                     let Some(Some(handle)) = task.await else {
                         cx.update(|cx| {
@@ -96,17 +99,12 @@ pub(crate) fn start_tray(
                         app.lock().tray = Some(handle.clone());
                         let desired = state.borrow().mode;
                         if desired != mode {
-                            let rev = {
-                                let mut s = state.borrow_mut();
-                                s.icon_rev = s.icon_rev.wrapping_add(1);
-                                s.icon_rev
-                            };
+                            let rev = state.borrow_mut().next_rev();
                             let h = handle.clone();
                             b.spawn(async move { tray::set_icon(&h, desired, rev).await });
                         }
                         let replay = b.replay().is_some();
-                        let h = handle.clone();
-                        let b_work = b.clone();
+                        let (h, b_work) = (handle.clone(), b.clone());
                         b.spawn(async move {
                             let (recent, favorites) = irori_core::task::spawn_blocking(move || {
                                 let (recent_specs, fav_specs) = tray_game_specs(&b_work);
@@ -135,29 +133,23 @@ pub(crate) fn start_tray(
     let observed = settings.clone();
     cx.observe(&observed, move |_, cx| {
         let next = settings.read(cx).app.tray_icon_mode();
-        let prev = state.borrow().mode;
-        if next == prev {
+        if next == state.borrow().mode {
             return;
         }
         state.borrow_mut().mode = next;
         let b = irori_ui::backend(cx);
         if next == TrayIconMode::Off {
-            {
-                let mut s = state.borrow_mut();
-                s.generation = s.generation.wrapping_add(1);
-                s.starting = false;
-            }
+            let mut s = state.borrow_mut();
+            s.generation = s.generation.wrapping_add(1);
+            s.starting = false;
+            drop(s);
             if let Some(old) = app.lock().tray.take() {
                 b.spawn(async move { tray::stop(&old).await });
             }
             return;
         }
         if let Some(handle) = app.lock().tray.clone() {
-            let rev = {
-                let mut s = state.borrow_mut();
-                s.icon_rev = s.icon_rev.wrapping_add(1);
-                s.icon_rev
-            };
+            let rev = state.borrow_mut().next_rev();
             b.spawn(async move { tray::set_icon(&handle, next, rev).await });
         } else if !state.borrow().starting {
             spawn_tray(next, false, cx);

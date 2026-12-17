@@ -127,11 +127,14 @@ fn needs_wine_export(runner: Runner, host: HostPlatform, platform: InstallPlatfo
     runner.manages_installs() && host.needs_wine(platform)
 }
 
-/// Whether `raw` looks like a Windows UNC / network share path (`\\host\...`
-/// or `//host/...`), which must never be probed because Windows performs an
-/// outbound SMB/NTLM lookup.
+/// Reject Windows UNC paths (`\\host\...`, `//host/...`) before probing so
+/// Windows never triggers outbound SMB/NTLM lookups.
 fn is_unc_path(raw: &str) -> bool {
     raw.starts_with("//") || raw.starts_with("\\\\")
+}
+
+fn existing_local_file(path: PathBuf) -> Option<PathBuf> {
+    (!is_unc_path(&path.to_string_lossy()) && path.is_absolute() && path.is_file()).then_some(path)
 }
 
 /// Resolve an art reference (`file://` URL, absolute/home path, or cached
@@ -157,56 +160,29 @@ pub(crate) fn local_art_path(source: &str, paths: &Paths) -> Option<PathBuf> {
                 return None;
             }
             if let Ok(path) = parsed.to_file_path()
-                && !is_unc_path(&path.to_string_lossy())
-                && path.is_file()
+                && let Some(found) = existing_local_file(path)
             {
-                return Some(path);
+                return Some(found);
             }
         }
         // Stores and program_icons format `file://{}` directly from OS paths,
         // which may contain Windows drive letters or literal `%` characters.
-        if is_unc_path(rest) {
-            return None;
-        }
-        let raw = PathBuf::from(rest);
-        return (raw.is_absolute() && raw.is_file()).then_some(raw);
+        return (!is_unc_path(rest))
+            .then(|| existing_local_file(PathBuf::from(rest)))
+            .flatten();
     }
-    if is_unc_path(source) {
-        return None;
-    }
-    let path = irori_core::paths::expand_home(source);
-    if is_unc_path(&path.to_string_lossy()) {
-        return None;
-    }
-    (path.is_absolute() && path.is_file()).then_some(path)
+    (!is_unc_path(source))
+        .then(|| existing_local_file(irori_core::paths::expand_home(source)))
+        .flatten()
 }
 
-/// Resolve existing local `icon` and `cover` files for `game` under `paths`.
-///
-/// Strictly read-only and offline: never downloads or generates files.
-/// `cover` follows [`GameInfo::cover_art`] order (`art_cover` -> `art_square`
-/// -> `art_wide`). `icon` prefers explicit user overrides (`custom_art_icon`),
-/// then Irori's generated shortcut PNGs (`icon_path_in` / `exe_icon_path_in`),
-/// then dedicated local icons (GOG bundled icon, Steam Linux hicolor icon,
-/// store `art_icon`, `program_icon`), then `art_square`, and finally falls back
-/// to the resolved cover.
 #[cfg(test)]
 pub fn resolve_local_media(game: &GameInfo, paths: &Paths) -> LocalMedia {
     resolve_local_media_in(game, paths, None, false)
 }
 
-/// Resolve existing local `icon` and `cover` files for `game` under `paths`,
-/// with explicit host `hicolor_root` (e.g. `~/.local/share`) and `from_exe`
-/// preference so `irori list --json` resolves a deterministic icon even when
-/// no desktop shortcut exists.
-///
-/// Strictly read-only and offline: never downloads or generates files.
-/// `cover` follows [`GameInfo::cover_art`] order (`art_cover` -> `art_square`
-/// -> `art_wide`). `icon` prefers explicit user overrides (`custom_art_icon`),
-/// then Irori's generated shortcut PNGs (`icon_path_in` / `exe_icon_path_in`),
-/// then dedicated local icons (GOG bundled icon, Steam Linux hicolor icon,
-/// store `art_icon`, `program_icon`), then `art_square`, and finally falls back
-/// to the resolved cover.
+/// Resolve existing local `icon` and `cover` files offline for `game` under
+/// `paths`, with optional `hicolor_root` and `from_exe` shortcut preference.
 pub fn resolve_local_media_in(
     game: &GameInfo,
     paths: &Paths,

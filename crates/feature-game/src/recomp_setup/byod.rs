@@ -4,27 +4,27 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
-};
+use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, ElementId, IntoElement, ParentElement as _, PathPromptOptions,
     Render, SharedString, Styled as _, Window, div, rems,
 };
 use irori_core::GameId;
-use irori_recomp::{InstalledPcGame, RecompStatus, RomCandidate};
+use irori_recomp::{RecompStatus, RomCandidate};
 use irori_services::LaunchParams;
+use irori_ui::backend;
+use irori_ui::components::close_modal_button;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::max_h_scroll;
-use irori_ui::{backend, models};
+use irori_ui::surface::{surface, surface_box};
+use irori_ui::theme::UiColors;
 
-use super::recomp_store;
-use crate::ops::{notify_error, notify_success, play_with_direct};
+use super::{
+    btn_ghost, btn_outline, btn_primary, candidate_row, muted_xs, open_recomp_modal, recomp_store,
+    run_recomp_save, scanning_row, suggest_copies_task,
+};
 
 /// Open the guided BYOD setup modal for linking the player's own ROM/ISO/folder.
 pub(crate) fn open_byod_dialog(
@@ -37,10 +37,7 @@ pub(crate) fn open_byod_dialog(
     crate::i18n::register();
     let title = t_args("game.recomp.byod.title", &[("title", &status.title)]);
     let view = cx.new(|cx| ByodSetupDialog::new(id, status, launch_after, window, cx));
-    let width = window.rem_size() * 44.;
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog.title(title.clone()).width(width).child(view.clone())
-    });
+    open_recomp_modal(title, view, window, cx);
 }
 
 struct ByodSetupDialog {
@@ -60,13 +57,7 @@ impl ByodSetupDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        if let Some(store) = recomp_store(cx) {
-            let app = id.app_name.clone();
-            let installed_pc =
-                InstalledPcGame::collect_from_library(&models(cx).library.read(cx).snapshot.games);
-            let task = irori_ui::run(cx, async move {
-                Ok(store.suggest_copies(&app, installed_pc).await)
-            });
+        if let Some(task) = suggest_copies_task(id.app_name.clone(), cx) {
             cx.spawn_in(window, async move |this, cx| {
                 let found = task.await.unwrap_or_default();
                 let _ = this.update(cx, |this, cx| {
@@ -121,30 +112,19 @@ impl ByodSetupDialog {
         self.linking = true;
         cx.notify();
         let app = self.id.app_name.clone();
-        let id = self.id.clone();
-        let launch_after = self.launch_after.clone();
         let task = irori_ui::run(cx, async move { store.configure_byod(&app, source).await });
-        cx.spawn_in(window, async move |this, cx| {
-            let res = task.await;
-            let _ = cx.update(|window, cx| match res {
-                Ok(_) => {
-                    window.close_dialog(cx);
-                    if let Some(params) = launch_after {
-                        play_with_direct(&id, params, window, cx).detach();
-                    } else {
-                        notify_success(window, cx, t("game.recomp.byod.linked_ok"));
-                    }
-                }
-                Err(e) => {
-                    let _ = this.update(cx, |this, cx| {
-                        this.linking = false;
-                        cx.notify();
-                    });
-                    notify_error(window, cx, t("game.recomp.byod.link_failed"), &e);
-                }
-            });
-        })
-        .detach();
+        run_recomp_save(
+            task,
+            self.id.clone(),
+            self.launch_after.clone(),
+            (
+                t("game.recomp.byod.linked_ok"),
+                t("game.recomp.byod.link_failed"),
+            ),
+            |this| this.linking = false,
+            window,
+            cx,
+        );
     }
 
     fn pick(&mut self, directories: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -163,12 +143,9 @@ impl ByodSetupDialog {
             let Ok(Ok(Some(paths))) = prompt.await else {
                 return;
             };
-            let Some(chosen) = paths.into_iter().next() else {
-                return;
-            };
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.link_path(chosen, remember, window, cx);
-            });
+            if let Some(chosen) = paths.into_iter().next() {
+                let _ = this.update_in(cx, |this, w, cx| this.link_path(chosen, remember, w, cx));
+            }
         })
         .detach();
     }
@@ -195,16 +172,7 @@ fn picker_preference(accepts: Option<&str>) -> PickerPreference {
 
 impl Render for ByodSetupDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (muted, border, card_bg, radius, radius_lg) = {
-            let theme = cx.theme();
-            (
-                theme.muted_foreground,
-                theme.border,
-                theme.group_box,
-                theme.radius,
-                theme.radius_lg,
-            )
-        };
+        let c = UiColors::of(cx);
         let req = self
             .status
             .requirement
@@ -215,157 +183,92 @@ impl Render for ByodSetupDialog {
         } else {
             t("game.recomp.byod.use_file")
         };
-        let has_candidates = self
-            .candidates
-            .as_ref()
-            .is_some_and(|list| !list.is_empty());
+        let has_candidates = self.candidates.as_ref().is_some_and(|l| !l.is_empty());
         let empty_scan = self.candidates.as_ref().is_some_and(Vec::is_empty);
-        let pref = picker_preference(self.status.accepts.as_deref());
 
-        let auto_section =
-            match &self.candidates {
-                None => Some(
-                    h_flex()
-                        .px_3p5()
-                        .py_2p5()
-                        .gap_2p5()
-                        .items_center()
-                        .rounded(radius_lg)
-                        .border_1()
-                        .border_color(border)
-                        .bg(card_bg)
-                        .child(Spinner::new().small())
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(t("game.recomp.byod.scanning")),
+        let auto_section = match &self.candidates {
+            None => Some(
+                surface_box(cx)
+                    .px_3p5()
+                    .py_2p5()
+                    .child(scanning_row(t("game.recomp.byod.scanning"), cx))
+                    .into_any_element(),
+            ),
+            Some(list) if !list.is_empty() => {
+                let rows = v_flex()
+                    .w_full()
+                    .gap_2()
+                    .children(list.iter().enumerate().map(|(ix, cand)| {
+                        let p = cand.path.clone();
+                        let btn = btn_primary(
+                            ElementId::Name(format!("recomp-cand-{ix}").into()),
+                            use_label.clone(),
                         )
-                        .into_any_element(),
-                ),
-                Some(list) if !list.is_empty() => Some(
-                    v_flex()
-                        .p_4()
-                        .gap_3()
-                        .rounded(radius_lg)
-                        .border_1()
-                        .border_color(border)
-                        .bg(card_bg)
+                        .disabled(self.linking)
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.link_path(p.clone(), false, w, cx);
+                        }));
+                        candidate_row(
+                            SharedString::from(cand.label.clone()),
+                            Some(SharedString::from(cand.path.display().to_string())),
+                            btn,
+                            cx,
+                        )
+                    }));
+                Some(
+                    surface(cx)
                         .child(
                             div()
                                 .text_sm()
                                 .font_semibold()
                                 .child(t("game.recomp.byod.found_heading")),
                         )
-                        .child(max_h_scroll(
-                            "recomp-byod-candidates",
-                            rems(10.),
-                            v_flex()
-                                .w_full()
-                                .gap_2()
-                                .children(list.iter().enumerate().map(|(ix, cand)| {
-                                    let p = cand.path.clone();
-                                    h_flex()
-                                        .px_3()
-                                        .py_2()
-                                        .gap_3()
-                                        .items_center()
-                                        .rounded(radius)
-                                        .border_1()
-                                        .border_color(border)
-                                        .child(
-                                            v_flex()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .gap_0p5()
-                                                .child(
-                                                    div().text_xs().font_medium().truncate().child(
-                                                        SharedString::from(cand.label.clone()),
-                                                    ),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .text_xs()
-                                                        .text_color(muted)
-                                                        .truncate()
-                                                        .child(SharedString::from(
-                                                            cand.path.display().to_string(),
-                                                        )),
-                                                ),
-                                        )
-                                        .child(
-                                            Button::new(ElementId::Name(
-                                                format!("recomp-cand-{ix}").into(),
-                                            ))
-                                            .primary()
-                                            .small()
-                                            .flex_shrink_0()
-                                            .disabled(self.linking)
-                                            .label(use_label.clone())
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.link_path(p.clone(), false, window, cx);
-                                            })),
-                                        )
-                                })),
-                        ))
+                        .child(max_h_scroll("recomp-byod-candidates", rems(10.), rows))
                         .into_any_element(),
-                ),
-                Some(_) => None,
-            };
+                )
+            }
+            Some(_) => None,
+        };
 
-        let file_btn = |primary: bool, ghost: bool| {
-            let mut btn = Button::new("recomp-pick-file")
-                .icon(IconName::FolderInput)
-                .disabled(self.linking)
-                .label(t("game.recomp.byod.choose_file"))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.pick(false, window, cx);
-                }));
-            btn = if primary {
-                btn.primary()
-            } else if ghost {
-                btn.ghost()
+        let pick_btn = |dirs: bool, primary: bool, ghost: bool| {
+            let (id, icon, label) = if dirs {
+                (
+                    "recomp-pick-folder",
+                    IconName::FolderOpen,
+                    t("game.recomp.byod.choose_folder"),
+                )
             } else {
-                btn.outline()
+                (
+                    "recomp-pick-file",
+                    IconName::FolderInput,
+                    t("game.recomp.byod.choose_file"),
+                )
             };
-            btn
-        };
-        let folder_btn = |primary: bool, ghost: bool| {
-            let mut btn = Button::new("recomp-pick-folder")
-                .icon(IconName::FolderOpen)
-                .disabled(self.linking)
-                .label(t("game.recomp.byod.choose_folder"))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.pick(true, window, cx);
-                }));
-            btn = if primary {
-                btn.primary()
+            let base = if primary {
+                btn_primary(id, label)
             } else if ghost {
-                btn.ghost()
+                btn_ghost(id, label)
             } else {
-                btn.outline()
+                btn_outline(id, label)
             };
-            btn
+            base.icon(icon)
+                .disabled(self.linking)
+                .on_click(cx.listener(move |this, _, w, cx| this.pick(dirs, w, cx)))
         };
-
-        let picker_buttons = match pref {
-            PickerPreference::Folder => h_flex()
-                .flex_wrap()
-                .gap_2()
-                .child(folder_btn(!has_candidates, false))
-                .child(file_btn(false, true)),
-            PickerPreference::File => h_flex()
-                .flex_wrap()
-                .gap_2()
-                .child(file_btn(!has_candidates, false))
-                .child(folder_btn(false, true)),
-            PickerPreference::Either => h_flex()
-                .flex_wrap()
-                .gap_2()
-                .child(file_btn(!has_candidates, false))
-                .child(folder_btn(false, false)),
+        let (first_btn, second_btn) = match picker_preference(self.status.accepts.as_deref()) {
+            PickerPreference::Folder => (
+                pick_btn(true, !has_candidates, false),
+                pick_btn(false, false, true),
+            ),
+            PickerPreference::File => (
+                pick_btn(false, !has_candidates, false),
+                pick_btn(true, false, true),
+            ),
+            PickerPreference::Either => (
+                pick_btn(false, !has_candidates, false),
+                pick_btn(true, false, false),
+            ),
         };
-
         let manual_heading = if has_candidates {
             t("game.recomp.byod.manual_heading_alt")
         } else {
@@ -379,18 +282,16 @@ impl Render for ByodSetupDialog {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(|note| {
-                h_flex()
+                surface_box(cx)
+                    .flex()
                     .p_3p5()
                     .gap_2p5()
                     .items_start()
-                    .rounded(radius_lg)
-                    .border_1()
-                    .border_color(border)
                     .child(
                         div()
                             .pt_0p5()
                             .flex_shrink_0()
-                            .child(Icon::new(IconName::Info).small().text_color(muted)),
+                            .child(Icon::new(IconName::Info).small().text_color(c.muted)),
                     )
                     .child(
                         v_flex()
@@ -403,12 +304,7 @@ impl Render for ByodSetupDialog {
                                     .font_semibold()
                                     .child(t("game.recomp.byod.first_launch_heading")),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(SharedString::from(note.to_owned())),
-                            ),
+                            .child(muted_xs(note.to_owned(), cx)),
                     )
             });
 
@@ -417,33 +313,28 @@ impl Render for ByodSetupDialog {
             .child(Alert::info("recomp-byod-req", req).title(t("game.recomp.byod.needed_heading")))
             .children(auto_section)
             .child(
-                v_flex()
-                    .p_4()
-                    .gap_3()
-                    .rounded(radius_lg)
-                    .border_1()
-                    .border_color(border)
-                    .bg(card_bg)
+                surface(cx)
                     .child(
                         v_flex()
                             .gap_1()
                             .child(div().text_sm().font_semibold().child(manual_heading))
                             .when(empty_scan, |col| {
-                                col.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(t("game.recomp.byod.no_matches")),
-                                )
+                                col.child(muted_xs(t("game.recomp.byod.no_matches"), cx))
                             }),
                     )
-                    .child(picker_buttons)
+                    .child(
+                        h_flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(first_btn)
+                            .child(second_btn),
+                    )
                     .child(
                         v_flex()
                             .pt_1()
                             .gap_1()
                             .border_t_1()
-                            .border_color(border)
+                            .border_color(c.hairline)
                             .child(
                                 Checkbox::new("recomp-remember-parent")
                                     .label(t("game.recomp.byod.remember_folder"))
@@ -453,13 +344,7 @@ impl Render for ByodSetupDialog {
                                         cx.notify();
                                     })),
                             )
-                            .child(
-                                div()
-                                    .pl_6()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(t("game.recomp.byod.remember_folder_help")),
-                            ),
+                            .child(muted_xs(t("game.recomp.byod.remember_folder_help"), cx).pl_6()),
                     ),
             )
             .children(player_note)
@@ -480,24 +365,18 @@ impl Render for ByodSetupDialog {
                                 Icon::new(IconName::Shield)
                                     .small()
                                     .flex_shrink_0()
-                                    .text_color(muted),
+                                    .text_color(c.muted),
                             )
                             .child(
-                                div()
+                                muted_xs(t("game.recomp.byod.safe_note"), cx)
                                     .flex_1()
-                                    .min_w_0()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(t("game.recomp.byod.safe_note")),
+                                    .min_w_0(),
                             ),
                     )
-                    .child(
-                        Button::new("recomp-byod-cancel")
-                            .outline()
-                            .flex_shrink_0()
-                            .label(t("game.common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    ),
+                    .child(close_modal_button(
+                        "recomp-byod-cancel",
+                        t("game.common.cancel"),
+                    )),
             )
     }
 }

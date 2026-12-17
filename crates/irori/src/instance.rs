@@ -168,18 +168,26 @@ enum Acquired {
     Forwarded(Forwarded),
 }
 
-/// `waiting` is `Some` for a waiting instance, with who started it.
-fn acquire_in(dir: &Path, args: &[String], waiting: Option<Caller>) -> Result<Acquired> {
-    let wait = waiting.is_some();
-    std::fs::create_dir_all(dir)?;
+fn private_open_options(read: bool, truncate: bool) -> OpenOptions {
     let mut options = OpenOptions::new();
-    options.read(true).write(true).create(true).truncate(false);
+    options
+        .read(read)
+        .write(true)
+        .create(true)
+        .truncate(truncate);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt as _;
         options.mode(0o600);
     }
-    let lock = options.open(dir.join("instance.lock"))?;
+    options
+}
+
+/// `waiting` is `Some` for a waiting instance, with who started it.
+fn acquire_in(dir: &Path, args: &[String], waiting: Option<Caller>) -> Result<Acquired> {
+    let wait = waiting.is_some();
+    std::fs::create_dir_all(dir)?;
+    let lock = private_open_options(true, false).open(dir.join("instance.lock"))?;
     let endpoint_file = dir.join("instance.json");
     // The lock holder may still be publishing its endpoint. Never delete an
     // active instance's lock or start a second writer to the same settings.
@@ -192,14 +200,7 @@ fn acquire_in(dir: &Path, args: &[String], waiting: Option<Caller>) -> Result<Ac
                     port: listener.local_addr()?.port(),
                     token: token.clone(),
                 };
-                let mut private = OpenOptions::new();
-                private.write(true).create(true).truncate(true);
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::OpenOptionsExt as _;
-                    private.mode(0o600);
-                }
-                private
+                private_open_options(false, true)
                     .open(&endpoint_file)?
                     .write_all(&serde_json::to_vec(&endpoint)?)?;
                 return Ok(Acquired::Primary(Instance {

@@ -26,22 +26,15 @@ use irori_ui::i18n::t;
 
 use crate::palette::{Host, PaletteTarget, PaletteView, run_target};
 
-/// The launcher's largest size in logical pixels (the window exists before
-/// any rem does); room for the list and its preview.
 const WIDTH: f32 = 860.;
 const HEIGHT: f32 = 550.;
 
-/// Plays a game as a shortcut would.
 type Launch = Rc<dyn Fn(GameId, &mut App)>;
 
-/// What the launcher needs of the shell, which owns the main window.
 #[derive(Clone)]
 pub(crate) struct ShellAccess {
-    /// Open (or bring up) the main window.
     pub(crate) show: Rc<dyn Fn(&mut App)>,
-    /// The main window, while it is open.
     pub(crate) window: Rc<dyn Fn() -> Option<AnyWindowHandle>>,
-    /// Play a game as a shortcut would (failures bring the window up).
     pub(crate) launch: Launch,
 }
 
@@ -52,7 +45,6 @@ struct Launcher {
 
 impl Global for Launcher {}
 
-/// Let the launcher reach the shell. Call once at startup.
 pub(crate) fn install(shell: ShellAccess, cx: &mut App) {
     cx.set_global(Launcher {
         shell,
@@ -143,9 +135,7 @@ mod native {
     }
 }
 
-/// Where the launcher goes on a screen with `screen` bounds: its size (90%
-/// of a smaller screen), centred across, a fifth of the way down, where the
-/// eye already is.
+/// Centred across `screen`, a fifth of the way down, clamped to 90% on small screens.
 pub(crate) fn placement(screen: Bounds<Pixels>) -> Bounds<Pixels> {
     let width = px(WIDTH).min(screen.size.width * 0.9);
     let height = px(HEIGHT).min(screen.size.height * 0.9);
@@ -154,30 +144,24 @@ pub(crate) fn placement(screen: Bounds<Pixels>) -> Bounds<Pixels> {
     Bounds::new(point(x, y), size(width, height))
 }
 
-/// The launcher's window, while it is open.
 fn open_window(cx: &mut App) -> Option<AnyWindowHandle> {
     let handle = cx.try_global::<Launcher>()?.window?;
-    // It may have closed itself (focus lost, Escape).
     handle.update(cx, |_, _, _| ()).ok().map(|_| handle)
 }
 
-/// Whether `window` is the launcher's.
 pub(crate) fn is_launcher(window: gpui_kit::WindowId, cx: &App) -> bool {
     cx.try_global::<Launcher>()
         .and_then(|l| l.window)
         .is_some_and(|w| w.window_id() == window)
 }
 
-/// Open the launcher, or close it when it is open.
 pub(crate) fn toggle(cx: &mut App) {
     match open_window(cx) {
-        Some(handle) => close_window(handle, cx),
+        Some(handle) => {
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+        }
         None => open(cx),
     }
-}
-
-fn close_window(handle: AnyWindowHandle, cx: &mut App) {
-    let _ = handle.update(cx, |_, window, _| window.remove_window());
 }
 
 /// The screen the launcher opens on: the main window's while it is in front,
@@ -284,10 +268,9 @@ fn open(cx: &mut App) {
     }
 }
 
-/// Close the launcher.
 pub(crate) fn close(cx: &mut App) {
     if let Some(handle) = open_window(cx) {
-        close_window(handle, cx);
+        let _ = handle.update(cx, |_, window, _| window.remove_window());
     }
 }
 
@@ -329,21 +312,21 @@ pub(crate) fn show_in_main(target: PaletteTarget, cx: &mut App) {
     run_in_main(target, cx);
 }
 
+fn with_main_window(cx: &mut App, f: impl FnOnce(&mut gpui_kit::Window, &mut App)) {
+    if let Some(handle) = cx.try_global::<Launcher>().and_then(|l| (l.shell.window)()) {
+        let _ = handle.update(cx, |_, window, cx| f(window, cx));
+    }
+}
+
 /// Run `target` in the main window, once the update that opened it is over.
 fn run_in_main(target: PaletteTarget, cx: &mut App) {
-    let Some(handle) = cx.try_global::<Launcher>().and_then(|l| (l.shell.window)()) else {
-        return;
-    };
-    let _ = handle.update(cx, |_, window, cx| {
+    with_main_window(cx, |window, cx| {
         window.defer(cx, move |window, cx| run_target(target, window, cx))
     });
 }
 
 fn notify_main(note: Notification, cx: &mut App) {
-    let Some(handle) = cx.try_global::<Launcher>().and_then(|l| (l.shell.window)()) else {
-        return;
-    };
-    let _ = handle.update(cx, |_, window, cx| window.push_notification(note, cx));
+    with_main_window(cx, |window, cx| window.push_notification(note, cx));
 }
 
 #[cfg(test)]

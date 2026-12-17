@@ -20,6 +20,8 @@ use gpui_kit::{
 use irori_ui::art::LruImageCache;
 use irori_ui::models::{models, now_playing_art_img};
 
+use irori_ui::theme::UiColors;
+
 /// Volume step per mouse wheel notch, in percent.
 const WHEEL_VOLUME_STEP: i32 = 5;
 /// How long the pill shows the updated volume percentage after scrolling.
@@ -86,22 +88,20 @@ impl Render for TitleBarMediaPill {
 
         let thumb_px = irori_ui::components::physical_width(rems(1.3), window);
         let art = now_playing_art_img(thumb_px, cx);
-        let theme = cx.theme();
-        let dark = theme.mode.is_dark();
-        let primary = theme.primary;
+        let c = UiColors::of(cx);
+        let dark = cx.theme().mode.is_dark();
         let pill_bg = if dark {
-            theme.secondary.opacity(0.72)
+            c.secondary.opacity(0.72)
         } else {
-            theme.background.opacity(0.78)
+            c.bg.opacity(0.78)
         };
         let border_color = if player.playing {
-            primary.opacity(if dark { 0.45 } else { 0.38 })
+            c.primary.opacity(if dark { 0.45 } else { 0.38 })
         } else {
             irori_ui::surface::hairline_strong(cx)
         };
-        let hover_bg = theme.foreground.opacity(if dark { 0.12 } else { 0.08 });
-        let fg = theme.foreground;
-        let muted = theme.muted_foreground;
+        let hover_bg = c.fg.opacity(if dark { 0.12 } else { 0.08 });
+        let (fg, muted, primary) = (c.fg, c.muted, c.primary);
 
         let play_icon = if player.playing {
             IconName::Pause
@@ -130,6 +130,30 @@ impl Render for TitleBarMediaPill {
         };
         let multi = state.players.len() > 1;
         let has_art = art.is_some();
+        let ctrl_btn = |id: &'static str, size: f32, icon: IconName, color, cmd: u8| {
+            h_flex()
+                .id(id)
+                .size(rems(size))
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .text_color(color)
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover_bg).text_color(fg))
+                .child(Icon::new(icon).xsmall())
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    let b = irori_ui::backend(cx);
+                    irori_ui::run(cx, async move {
+                        match cmd {
+                            0 => b.now_playing_previous().await,
+                            1 => b.now_playing_play_pause().await,
+                            _ => b.now_playing_next().await,
+                        }
+                    })
+                    .detach();
+                })
+        };
 
         div().flex_shrink(1.).min_w_0().child(
             h_flex()
@@ -171,7 +195,7 @@ impl Render for TitleBarMediaPill {
                                 .flex_shrink_0()
                                 .rounded_full()
                                 .overflow_hidden()
-                                .bg(theme.muted)
+                                .bg(c.muted_bg)
                                 .flex()
                                 .items_center()
                                 .justify_center()
@@ -223,66 +247,27 @@ impl Render for TitleBarMediaPill {
                         .flex_shrink_0()
                         .items_center()
                         .gap_0p5()
-                        .child(
-                            h_flex()
-                                .id("title-bar-media-prev")
-                                .size(rems(1.3))
-                                .items_center()
-                                .justify_center()
-                                .rounded_full()
-                                .text_color(muted)
-                                .cursor_pointer()
-                                .hover(move |s| s.bg(hover_bg).text_color(fg))
-                                .child(Icon::new(IconName::SkipBack).xsmall())
-                                .on_click(|_, _, cx| {
-                                    cx.stop_propagation();
-                                    let b = irori_ui::backend(cx);
-                                    irori_ui::run(
-                                        cx,
-                                        async move { b.now_playing_previous().await },
-                                    )
-                                    .detach();
-                                }),
-                        )
-                        .child(
-                            h_flex()
-                                .id("title-bar-media-play")
-                                .size(rems(1.35))
-                                .items_center()
-                                .justify_center()
-                                .rounded_full()
-                                .text_color(if player.playing { primary } else { fg })
-                                .cursor_pointer()
-                                .hover(move |s| s.bg(hover_bg).text_color(fg))
-                                .child(Icon::new(play_icon).xsmall())
-                                .on_click(|_, _, cx| {
-                                    cx.stop_propagation();
-                                    let b = irori_ui::backend(cx);
-                                    irori_ui::run(
-                                        cx,
-                                        async move { b.now_playing_play_pause().await },
-                                    )
-                                    .detach();
-                                }),
-                        )
-                        .child(
-                            h_flex()
-                                .id("title-bar-media-next")
-                                .size(rems(1.3))
-                                .items_center()
-                                .justify_center()
-                                .rounded_full()
-                                .text_color(muted)
-                                .cursor_pointer()
-                                .hover(move |s| s.bg(hover_bg).text_color(fg))
-                                .child(Icon::new(IconName::SkipForward).xsmall())
-                                .on_click(|_, _, cx| {
-                                    cx.stop_propagation();
-                                    let b = irori_ui::backend(cx);
-                                    irori_ui::run(cx, async move { b.now_playing_next().await })
-                                        .detach();
-                                }),
-                        ),
+                        .child(ctrl_btn(
+                            "title-bar-media-prev",
+                            1.3,
+                            IconName::SkipBack,
+                            muted,
+                            0,
+                        ))
+                        .child(ctrl_btn(
+                            "title-bar-media-play",
+                            1.35,
+                            play_icon,
+                            if player.playing { primary } else { fg },
+                            1,
+                        ))
+                        .child(ctrl_btn(
+                            "title-bar-media-next",
+                            1.3,
+                            IconName::SkipForward,
+                            muted,
+                            2,
+                        )),
                 ),
         )
     }

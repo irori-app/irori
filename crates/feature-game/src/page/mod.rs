@@ -36,6 +36,7 @@ mod sandbox;
 mod screenshots;
 mod timeline;
 mod trailer;
+mod ui;
 
 use std::cell::Cell;
 use std::collections::HashSet;
@@ -265,7 +266,6 @@ pub struct GamePage {
     tab: InfoTab,
     pending_tab: Option<InfoTab>,
     tab_chosen: bool,
-    launch_pending: bool,
     /// Commands in flight, keyed by command name (for loading states).
     pending: HashSet<&'static str>,
     image_cache: Entity<LruImageCache>,
@@ -329,6 +329,21 @@ impl Focusable for GamePage {
     }
 }
 
+fn lookup_game(id: &GameId, cx: &App) -> Option<Arc<GameInfo>> {
+    models(cx)
+        .library
+        .read(cx)
+        .snapshot
+        .enriched(id)
+        .or_else(|| backend(cx).game(id))
+}
+
+fn steam_link_of(game: Option<&Arc<GameInfo>>, cx: &App) -> irori_services::SteamLink {
+    game.map_or(irori_services::SteamLink::Unknown, |g| {
+        backend(cx).steam_link(g)
+    })
+}
+
 impl GamePage {
     /// Create the page for `id` and start loading store details,
     /// achievements, launch options and compatibility data.
@@ -355,28 +370,22 @@ impl GamePage {
         cx: &mut Context<Self>,
     ) -> Self {
         let m = models(cx).clone();
-        let game = m
-            .library
-            .read(cx)
-            .snapshot
-            .enriched(&id)
-            .or_else(|| backend(cx).game(&id));
+        let game = lookup_game(&id, cx);
         let launch_select = choice_select(Vec::new(), None, window, cx);
-        let achievement_query =
-            cx.new(|cx| InputState::new(window, cx).placeholder(t("game.achievements.search")));
-        let journal_query =
-            cx.new(|cx| InputState::new(window, cx).placeholder(t("game.journal.search")));
+        let make_query = |key: &str, window: &mut Window, cx: &mut Context<Self>| {
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder(t(key)));
+            let sub = cx.subscribe(&input, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            });
+            (input, sub)
+        };
+        let (achievement_query, ach_sub) = make_query("game.achievements.search", window, cx);
+        let (journal_query, journal_sub) = make_query("game.journal.search", window, cx);
         let mut subscriptions = vec![
-            cx.subscribe(&achievement_query, |_, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify();
-                }
-            }),
-            cx.subscribe(&journal_query, |_, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify();
-                }
-            }),
+            ach_sub,
+            journal_sub,
             cx.observe_in(&m.library, window, |this, _, window, cx| {
                 this.on_library_changed(window, cx)
             }),
@@ -417,11 +426,7 @@ impl GamePage {
             window.focus(&focus, cx);
         }
         let was_installed = game.as_ref().is_some_and(|g| g.is_installed);
-        let steam_link = game
-            .as_ref()
-            .map_or(irori_services::SteamLink::Unknown, |g| {
-                backend(cx).steam_link(g)
-            });
+        let steam_link = steam_link_of(game.as_ref(), cx);
         let news_video = cx.new(irori_ui::rich_text::NewsVideoHost::new);
         subscriptions.push(cx.observe(&news_video, |_, _, cx| cx.notify()));
         let pending_tab = if panel.is_none() {
@@ -469,7 +474,6 @@ impl GamePage {
             tab: InfoTab::About,
             pending_tab,
             tab_chosen: false,
-            launch_pending: false,
             pending: HashSet::new(),
             image_cache: LruImageCache::with_budget(48, GAME_PAGE_IMAGE_BUDGET_BYTES, cx),
             was_installed,
@@ -595,29 +599,46 @@ impl GamePage {
         cx.notify();
     }
 
+    /// Await `task`, run `apply` on the page, and notify observers.
+    pub(super) fn spawn_task<T: 'static, F: std::future::Future<Output = T> + 'static>(
+        &self,
+        task: F,
+        apply: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            let out = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                apply(this, out, window, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn load_extra(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // An added game's page is asked too: what the user wrote, filled in
         // by IGDB when it is on and by the Steam app the game is linked to.
         self.extra = Load::Loading;
-        let b = backend(cx);
-        let id = self.id.clone();
+        let (b, id) = (backend(cx), self.id.clone());
         let task = irori_ui::run(cx, async move {
             if b.store(id.runner).is_none() {
                 return Err(crate::i18n::store_unavailable(id.runner));
             }
             b.extra_info(&id).await
         });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+        self.spawn_task(
+            task,
+            |this, result, window, cx| {
                 this.extra = Load::from_result(result);
                 this.about_height.set(None);
                 this.refresh_pc_check();
                 this.sync_trailer(Some(window), cx);
-                cx.notify();
-            });
-        })
-        .detach();
+            },
+            window,
+            cx,
+        );
     }
 
     fn load_achievements(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -629,17 +650,16 @@ impl GamePage {
         if !matches!(self.achievements, Load::Ready(_)) {
             self.achievements = Load::Loading;
         }
-        let id = self.id.clone();
-        let language = b.settings.app().ui_language.clone();
+        let (id, language) = (self.id.clone(), b.settings.app().ui_language.clone());
         let task = irori_ui::run(cx, async move {
             if b.store(id.runner).is_none() {
                 return Err(crate::i18n::store_unavailable(id.runner));
             }
             b.achievements(&id, &language).await
         });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |this, cx| {
+        self.spawn_task(
+            task,
+            |this, result, _, _| {
                 this.achievements = Load::from_result(result);
                 if !this.has_achievements() {
                     if this.tab == InfoTab::Achievements {
@@ -649,31 +669,21 @@ impl GamePage {
                         this.pending_tab = None;
                     }
                 }
-                cx.notify();
-            });
-        })
-        .detach();
+            },
+            window,
+            cx,
+        );
     }
 
     fn on_library_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let next = models(cx)
-            .library
-            .read(cx)
-            .snapshot
-            .enriched(&self.id)
-            .or_else(|| backend(cx).game(&self.id));
+        let next = lookup_game(&self.id, cx);
         let first = self.game.is_none() && next.is_some();
         let title_changed = match (&self.game, &next) {
             (Some(a), Some(b)) => a.title != b.title,
             _ => false,
         };
         let previous = std::mem::replace(&mut self.game, next);
-        let link = self
-            .game
-            .as_ref()
-            .map_or(irori_services::SteamLink::Unknown, |g| {
-                backend(cx).steam_link(g)
-            });
+        let link = steam_link_of(self.game.as_ref(), cx);
         let relinked = std::mem::replace(&mut self.steam_link, link) != link;
         self.possible_copies = backend(cx).possible_copies(&self.id);
         if first {
@@ -734,7 +744,7 @@ impl GamePage {
         let has_update = m.library.read(cx).has_update(&self.id);
         let mut inputs = ActionInputs::from_game(game, status, queue, has_update);
         inputs.files_available = self.files_available;
-        inputs.launch_pending = self.launch_pending;
+        inputs.launch_pending = self.pending.contains("launch");
         let action = PrimaryAction::from_inputs(&inputs);
         if irori_ui::models::viewer_mode(cx) && !matches!(action, PrimaryAction::Stop) {
             return None;
@@ -787,7 +797,7 @@ impl GamePage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.launch_pending || irori_ui::models::viewer_mode(cx) {
+        if self.pending.contains("launch") || irori_ui::models::viewer_mode(cx) {
             return;
         }
         let online = models(cx).accounts.read(cx).online;
@@ -800,17 +810,8 @@ impl GamePage {
                 cx,
             );
         }
-        self.launch_pending = true;
-        cx.notify();
         let task = ops::play_with(&self.id, params, window, cx);
-        cx.spawn(async move |this, cx| {
-            task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.launch_pending = false;
-                cx.notify();
-            });
-        })
-        .detach();
+        self.run_pending("launch", task, cx);
     }
 
     /// Track a command for its loading state.
@@ -837,69 +838,9 @@ impl GamePage {
         ops::set_favourite(&self.id, !fav, cx);
     }
 
-    fn on_run_primary(
-        &mut self,
-        _: &RunPrimaryAction,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.run_primary(window, cx);
-    }
-
-    fn on_toggle_favourite(&mut self, _: &ToggleFavourite, _: &mut Window, cx: &mut Context<Self>) {
-        self.toggle_favourite(cx);
-    }
-
-    fn on_open_log(&mut self, _: &OpenGameLog, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_diagnostics_if_managed(&self, window: &mut Window, cx: &mut App) {
         if self.id.runner.manages_installs() {
             crate::open_diagnostics(self.id.clone(), window, cx);
-        }
-    }
-
-    fn on_back_to_game(&mut self, _: &BackToGame, window: &mut Window, cx: &mut Context<Self>) {
-        if models(cx).statuses.read(cx).is_playing(&self.id) {
-            irori_ui::game_window::back_to_game(self.id.clone(), window, cx);
-        }
-    }
-
-    fn on_troubleshoot(
-        &mut self,
-        _: &TroubleshootLaunch,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.id.runner.manages_installs() {
-            crate::open_diagnostics(self.id.clone(), window, cx);
-        }
-    }
-
-    fn on_open_settings(
-        &mut self,
-        _: &OpenGameSettingsAction,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(section) = ops::settings_section(&self.id) {
-            ops::open_settings(&self.id, section, cx);
-        }
-    }
-
-    /// Escape cancels a launch being prepared; otherwise it goes on to
-    /// whatever else takes it.
-    fn on_cancel_launch(&mut self, _: &CancelLaunch, _: &mut Window, cx: &mut Context<Self>) {
-        if self.primary_action(cx) == Some(PrimaryAction::Launching)
-            && irori_ui::backend(cx).cancel_launch(&self.id)
-        {
-            return;
-        }
-        cx.propagate();
-    }
-
-    fn on_toggle_trailer(&mut self, _: &ToggleTrailer, _: &mut Window, cx: &mut Context<Self>) {
-        if self.has_trailer(cx) {
-            self.toggle_trailer(cx);
-        } else {
-            cx.propagate();
         }
     }
 
@@ -936,6 +877,14 @@ impl GamePage {
         }
     }
 
+    fn backdrop(&self, art: Option<String>, strength: f32) -> ArtBackdrop {
+        ArtBackdrop::new(art)
+            .panel_backed()
+            .strength(strength)
+            .dim(0.08)
+            .image_cache(&self.image_cache)
+    }
+
     fn step_tab(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
         let tabs = self.tabs(cx);
         if tabs.len() < 2 {
@@ -957,14 +906,38 @@ impl Render for GamePage {
             .id("game-page")
             .key_context(GAME_PAGE_CONTEXT)
             .track_focus(&self.focus)
-            .on_action(cx.listener(Self::on_run_primary))
-            .on_action(cx.listener(Self::on_toggle_favourite))
-            .on_action(cx.listener(Self::on_open_log))
-            .on_action(cx.listener(Self::on_open_settings))
-            .on_action(cx.listener(Self::on_troubleshoot))
-            .on_action(cx.listener(Self::on_back_to_game))
-            .on_action(cx.listener(Self::on_cancel_launch))
-            .on_action(cx.listener(Self::on_toggle_trailer))
+            .on_action(cx.listener(|this, _: &RunPrimaryAction, w, cx| this.run_primary(w, cx)))
+            .on_action(cx.listener(|this, _: &ToggleFavourite, _, cx| this.toggle_favourite(cx)))
+            .on_action(cx.listener(|this, _: &OpenGameLog, w, cx| {
+                this.open_diagnostics_if_managed(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &OpenGameSettingsAction, _, cx| {
+                if let Some(section) = ops::settings_section(&this.id) {
+                    ops::open_settings(&this.id, section, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &TroubleshootLaunch, w, cx| {
+                this.open_diagnostics_if_managed(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &BackToGame, w, cx| {
+                if models(cx).statuses.read(cx).is_playing(&this.id) {
+                    irori_ui::game_window::back_to_game(this.id.clone(), w, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &CancelLaunch, _, cx| {
+                if this.primary_action(cx) != Some(PrimaryAction::Launching)
+                    || !backend(cx).cancel_launch(&this.id)
+                {
+                    cx.propagate();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ToggleTrailer, _, cx| {
+                if this.has_trailer(cx) {
+                    this.toggle_trailer(cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
             .on_action(cx.listener(|this, _: &NextInfoTab, w, cx| this.step_tab(1, w, cx)))
             .on_action(cx.listener(|this, _: &PrevInfoTab, w, cx| this.step_tab(-1, w, cx)))
             .on_action(
@@ -1000,15 +973,7 @@ impl Render for GamePage {
                 || models(cx).settings.read(cx).app.ui.library_info_panel_solid;
             let art = (!hide).then(|| game.backdrop_art()).flatten();
             self.ink = BackdropInk::of_panel_backed(art, cx);
-            let backdrop = art.map(|a| {
-                ArtBackdrop::new(Some(a.to_owned()))
-                    .radius(px(0.))
-                    .panel_backed()
-                    .strength(0.90)
-                    .dim(0.08)
-                    .radius(rems(0.85))
-                    .image_cache(&self.image_cache)
-            });
+            let backdrop = art.map(|a| self.backdrop(Some(a.to_owned()), 0.90).radius(rems(0.85)));
             return base
                 .relative()
                 .children(backdrop)
@@ -1034,13 +999,7 @@ impl Render for GamePage {
         let reduce_t = irori_ui::theme::reduce_transparency(cx);
         self.ink =
             BackdropInk::of_panel_backed((!reduce_t).then_some(art.as_deref()).flatten(), cx);
-        let backdrop = (self.panel.is_none() && !reduce_t).then(|| {
-            ArtBackdrop::new(art)
-                .panel_backed()
-                .strength(0.95)
-                .dim(0.08)
-                .image_cache(&self.image_cache)
-        });
+        let backdrop = (self.panel.is_none() && !reduce_t).then(|| self.backdrop(art, 0.95));
         let header = self.render_header(&game, window, cx);
         let body = self.render_body(&game, window, cx);
         self.sticky = self.sticky_wanted();

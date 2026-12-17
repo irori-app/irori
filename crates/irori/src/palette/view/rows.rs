@@ -14,9 +14,9 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
 };
 use irori_core::{GameInfo, StatusKind};
-use irori_ui::components::{GameCover, StoreLogo};
+use irori_ui::components::{GameCover, Pill, PillTone, StoreLogo, pill_div};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::hairline_color;
+use irori_ui::theme::UiColors;
 use irori_ui::{Route, models};
 
 use super::super::PaletteTarget;
@@ -46,52 +46,29 @@ pub(crate) fn tone_for_row(row: &Row, cx: &App) -> Hsla {
         PaletteTarget::Back | PaletteTarget::Feedback(_) => theme.muted_foreground,
         _ => match row.entry.kind {
             EntryKind::Live => theme.success,
-            EntryKind::CurrentGame => theme.primary,
+            EntryKind::CurrentGame | EntryKind::Page | EntryKind::Game => theme.primary,
             EntryKind::Setting => theme.info,
-            EntryKind::Page => theme.primary,
-            EntryKind::Game => theme.primary,
             EntryKind::Command => theme.chart_5,
         },
     }
 }
 
 /// Circular tinted icon halo used across rows, preview headers, and empty state.
-pub(crate) fn icon_halo(
-    icon: IconName,
-    tone: Hsla,
-    size_rem: f32,
-    large: bool,
-    cx: &App,
-) -> AnyElement {
-    let surface = cx.theme().popover;
-    let ink = irori_ui::style::legible(tone, &[surface], 4.5, cx);
-    let icon_el = if large {
-        Icon::new(icon).large().text_color(ink)
-    } else {
-        Icon::new(icon).xsmall().text_color(ink)
-    };
-    div()
-        .flex()
-        .items_center()
-        .justify_center()
-        .size(rems(size_rem))
-        .rounded_full()
-        .flex_shrink_0()
-        .bg(tone.opacity(0.15))
+pub(crate) fn icon_halo(icon: IconName, tone: Hsla, size_rem: f32, cx: &App) -> AnyElement {
+    irori_ui::surface::icon_halo(icon, tone, rems(size_rem), cx)
         .border_1()
         .border_color(tone.opacity(0.28))
-        .child(icon_el)
         .into_any_element()
 }
 
 /// Semantic color for a game's current runtime/install status.
 pub(crate) fn game_state_tone(game: &GameInfo, kind: Option<StatusKind>, cx: &App) -> Hsla {
-    let theme = cx.theme();
+    let c = UiColors::of(cx);
     match kind {
-        Some(StatusKind::Playing) => theme.success,
-        Some(StatusKind::Launching) => theme.warning,
-        _ if game.is_installed => theme.info,
-        _ => theme.muted_foreground,
+        Some(StatusKind::Playing) => c.success,
+        Some(StatusKind::Launching) => c.warning,
+        _ if game.is_installed => c.info,
+        _ => c.muted,
     }
 }
 
@@ -100,7 +77,7 @@ pub(super) fn game_row(game: Arc<GameInfo>, label: SharedString, cx: &App) -> An
     let kind = models(cx).statuses.read(cx).kind(&game.id());
     let tone = game_state_tone(&game, kind, cx);
     let state = state_label(&game, kind);
-    let border = hairline_color(cx);
+    let border = irori_ui::surface::hairline_color(cx);
     let logo = StoreLogo::of_runner(game.runner()).map(|l| l.icon().xsmall().opacity(0.72));
 
     h_flex()
@@ -141,9 +118,7 @@ pub(super) fn game_row(game: Arc<GameInfo>, label: SharedString, cx: &App) -> An
 /// A page, setting, collection, saved-view, or command row with semantic icon
 /// halo, optional live value / count badge / breadcrumb, and inline `Kbd`.
 pub(super) fn command_row(row: &Row, window: &mut Window, cx: &App) -> AnyElement {
-    let theme = cx.theme();
     let tone = tone_for_row(row, cx);
-    let border = hairline_color(cx);
     let key =
         shortcut(&row.target).and_then(|(a, ctx)| Kbd::binding_for_action(a.as_ref(), ctx, window));
     let setting_value = row
@@ -159,7 +134,7 @@ pub(super) fn command_row(row: &Row, window: &mut Window, cx: &App) -> AnyElemen
         .gap_2p5()
         .items_center()
         .when_some(row.entry.icon, |r, icon| {
-            r.child(icon_halo(icon, tone, 1.45, false, cx))
+            r.child(icon_halo(icon, tone, 1.45, cx))
         })
         .child(
             div()
@@ -180,55 +155,19 @@ pub(super) fn command_row(row: &Row, window: &mut Window, cx: &App) -> AnyElemen
             )
         })
         .when_some(setting_value, |r, value| {
-            let (bg, bd, ink) = match toggle_on {
-                Some(true) => (
-                    theme.success.opacity(0.15),
-                    theme.success.opacity(0.4),
-                    irori_ui::style::legible(theme.success, &[theme.popover], 4.5, cx),
-                ),
-                Some(false) => (
-                    theme.secondary.opacity(0.55),
-                    border,
-                    theme.muted_foreground,
-                ),
-                None => (
-                    theme.info.opacity(0.12),
-                    theme.info.opacity(0.32),
-                    irori_ui::style::legible(theme.info, &[theme.popover], 4.5, cx),
-                ),
+            let pill_tone = match toggle_on {
+                Some(true) => PillTone::Success,
+                Some(false) => PillTone::Neutral,
+                None => PillTone::Info,
             };
             r.child(
-                div()
-                    .flex_shrink_0()
+                pill_div(value, pill_tone, None, true, cx)
                     .max_w(rems(6.5))
-                    .truncate()
-                    .px_1p5()
-                    .py(px(1.))
-                    .rounded_full()
-                    .bg(bg)
-                    .border_1()
-                    .border_color(bd)
-                    .font_family(theme.mono_font_family.clone())
-                    .text_xs()
-                    .text_color(ink)
-                    .child(value),
+                    .truncate(),
             )
         })
         .when_some(row.badge_count.filter(|&n| n > 0), |r, count| {
-            r.child(
-                div()
-                    .flex_shrink_0()
-                    .px_1p5()
-                    .py(px(1.))
-                    .rounded_full()
-                    .bg(theme.secondary.opacity(0.55))
-                    .border_1()
-                    .border_color(border)
-                    .font_family(theme.mono_font_family.clone())
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(count.to_string()),
-            )
+            r.child(Pill::neutral(count.to_string().into()).mono())
         })
         .when_some(key, |r, kbd| r.child(kbd.flex_shrink_0()))
         .into_any_element()
@@ -236,18 +175,18 @@ pub(super) fn command_row(row: &Row, window: &mut Window, cx: &App) -> AnyElemen
 
 /// Small monospace keycap used in the scope rail and contextual bottom footer.
 pub(crate) fn keycap(text: impl Into<SharedString>, cx: &App) -> AnyElement {
-    let theme = cx.theme();
+    let c = UiColors::of(cx);
     div()
         .flex_shrink_0()
         .px_1p5()
         .py(px(1.))
         .rounded(px(5.))
-        .bg(theme.secondary.opacity(0.65))
+        .bg(c.secondary.opacity(0.65))
         .border_1()
-        .border_color(hairline_color(cx))
-        .font_family(theme.mono_font_family.clone())
+        .border_color(c.hairline)
+        .font_family(cx.theme().mono_font_family.clone())
         .text_xs()
-        .text_color(theme.foreground.opacity(0.85))
+        .text_color(c.fg.opacity(0.85))
         .child(text.into())
         .into_any_element()
 }
@@ -263,21 +202,23 @@ pub(super) fn top_bar(
     on_back: UiCallback,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let border = hairline_color(cx);
-    let surface = theme.popover;
+    let c = UiColors::of(cx);
+    let (surface, mono) = {
+        let theme = cx.theme();
+        (theme.popover, theme.mono_font_family.clone())
+    };
 
     if *level != Level::Root {
+        let game_title = |id, fallback| {
+            irori_ui::backend(cx)
+                .game(id)
+                .map(|g| SharedString::from(g.title.clone()))
+                .unwrap_or_else(|| t(fallback))
+        };
         let context_title: SharedString = match level {
-            Level::Game(id) => irori_ui::backend(cx)
-                .game(id)
-                .map(|g| SharedString::from(g.title.clone()))
-                .unwrap_or_else(|| t("shell.palette.actions")),
+            Level::Game(id) => game_title(id, "shell.palette.actions"),
             Level::Random => t("shell.palette.random"),
-            Level::Picked(_, id) => irori_ui::backend(cx)
-                .game(id)
-                .map(|g| SharedString::from(g.title.clone()))
-                .unwrap_or_else(|| t("shell.palette.random")),
+            Level::Picked(_, id) => game_title(id, "shell.palette.random"),
             Level::Root => SharedString::default(),
         };
         return h_flex()
@@ -287,7 +228,7 @@ pub(super) fn top_bar(
             .gap_2()
             .items_center()
             .border_b_1()
-            .border_color(border)
+            .border_color(c.hairline)
             .child(
                 Button::new("palette-level-back")
                     .xsmall()
@@ -300,7 +241,7 @@ pub(super) fn top_bar(
             .child(
                 Icon::new(IconName::ChevronRight)
                     .xsmall()
-                    .text_color(theme.muted_foreground),
+                    .text_color(c.muted),
             )
             .child(
                 div()
@@ -309,14 +250,14 @@ pub(super) fn top_bar(
                     .truncate()
                     .text_xs()
                     .font_semibold()
-                    .text_color(theme.foreground)
+                    .text_color(c.fg)
                     .child(context_title),
             )
             .into_any_element();
     }
 
     let current = active.rail_scope();
-    let scopes: [(ScopeFilter, &'static str, SharedString, IconName); 4] = [
+    let scopes = [
         (
             ScopeFilter::All,
             "",
@@ -342,8 +283,7 @@ pub(super) fn top_bar(
             IconName::Bookmark,
         ),
     ];
-
-    let primary_ink = irori_ui::style::legible(theme.primary, &[surface], 4.5, cx);
+    let primary_ink = irori_ui::style::legible(c.primary, &[surface], 4.5, cx);
 
     h_flex()
         .w_full()
@@ -353,7 +293,7 @@ pub(super) fn top_bar(
         .items_center()
         .justify_between()
         .border_b_1()
-        .border_color(border)
+        .border_color(c.hairline)
         .child(
             h_flex().gap_1p5().items_center().flex_wrap().children(
                 scopes
@@ -362,25 +302,18 @@ pub(super) fn top_bar(
                     .map(|(ix, (scope, prefix, label, icon))| {
                         let is_active = scope == current;
                         let cb = on_scope.clone();
-                        let pill_bg = if is_active {
-                            theme.primary.opacity(0.16)
+                        let (pill_bg, pill_border, text_col) = if is_active {
+                            (
+                                c.primary.opacity(0.16),
+                                c.primary.opacity(0.55),
+                                primary_ink,
+                            )
                         } else {
-                            theme.secondary.opacity(0.45)
+                            (c.secondary.opacity(0.45), c.hairline, c.muted)
                         };
-                        let pill_border = if is_active {
-                            theme.primary.opacity(0.55)
-                        } else {
-                            border
-                        };
-                        let text_col = if is_active {
-                            primary_ink
-                        } else {
-                            theme.muted_foreground
-                        };
-                        div()
+                        h_flex()
                             .id(("palette-scope", ix))
                             .cursor_pointer()
-                            .flex()
                             .items_center()
                             .gap_1p5()
                             .px_2p5()
@@ -393,10 +326,7 @@ pub(super) fn top_bar(
                             .font_medium()
                             .text_color(text_col)
                             .when(!is_active, |el| {
-                                el.hover(|s| {
-                                    s.bg(theme.secondary.opacity(0.75))
-                                        .text_color(theme.foreground)
-                                })
+                                el.hover(move |s| s.bg(c.secondary.opacity(0.75)).text_color(c.fg))
                             })
                             .on_click(move |_, window, cx| cb(scope, window, cx))
                             .when(prefix.is_empty(), |el| {
@@ -405,12 +335,12 @@ pub(super) fn top_bar(
                             .when(!prefix.is_empty(), |el| {
                                 el.child(
                                     div()
-                                        .font_family(theme.mono_font_family.clone())
+                                        .font_family(mono.clone())
                                         .font_semibold()
                                         .text_color(if is_active {
                                             primary_ink
                                         } else {
-                                            theme.foreground.opacity(0.75)
+                                            c.fg.opacity(0.75)
                                         })
                                         .child(prefix),
                                 )
@@ -428,7 +358,7 @@ pub(super) fn top_bar(
                 .child(
                     div()
                         .text_xs()
-                        .text_color(theme.muted_foreground)
+                        .text_color(c.muted)
                         .child(t("shell.palette.footer.scope")),
                 ),
         )
@@ -442,7 +372,7 @@ pub(super) fn empty_state(
     on_reset: UiCallback,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
+    let muted = cx.theme().muted_foreground;
     let show_reset = has_query || scope != ScopeFilter::All;
     let cta_label = if scope != ScopeFilter::All {
         t("shell.palette.empty.search_all")
@@ -457,17 +387,11 @@ pub(super) fn empty_state(
         .gap_3()
         .items_center()
         .justify_center()
-        .child(icon_halo(
-            IconName::SearchX,
-            theme.muted_foreground,
-            2.6,
-            true,
-            cx,
-        ))
+        .child(icon_halo(IconName::SearchX, muted, 2.6, cx))
         .child(
             div()
                 .text_sm()
-                .text_color(theme.muted_foreground)
+                .text_color(muted)
                 .child(t("shell.palette.empty.title")),
         )
         .when(show_reset, |box_el| {
@@ -492,63 +416,52 @@ pub(super) fn footer_bar(
     total_rows: usize,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let border = hairline_color(cx);
-    let muted = theme.muted_foreground;
-
-    let hint = |keys: &'static str, label: SharedString| {
-        h_flex()
-            .gap_1()
-            .items_center()
-            .child(keycap(keys, cx))
-            .child(div().text_xs().text_color(muted).child(label))
-    };
-
-    let mut hints: Vec<AnyElement> = Vec::with_capacity(4);
+    let c = UiColors::of(cx);
+    let mut hints: Vec<(&'static str, SharedString)> = Vec::with_capacity(4);
     if *level != Level::Root {
-        hints.push(hint("↵", t("shell.palette.footer.run")).into_any_element());
-        hints.push(hint("←", t("shell.palette.back")).into_any_element());
-        hints.push(hint("Esc", t("shell.palette.back")).into_any_element());
-    } else if let Some(row) = selected {
-        if let Some(game) = &row.game {
-            match host {
-                Host::Dialog => {
-                    hints.push(hint("↵", t("shell.palette.footer.open")).into_any_element());
-                    if game.is_installed && !irori_ui::models::viewer_mode(cx) {
-                        hints.push(hint("⇧↵", t("shell.palette.footer.play")).into_any_element());
+        hints.extend([
+            ("↵", t("shell.palette.footer.run")),
+            ("←", t("shell.palette.back")),
+            ("Esc", t("shell.palette.back")),
+        ]);
+    } else {
+        if let Some(row) = selected {
+            if let Some(game) = &row.game {
+                let open = t("shell.palette.footer.open");
+                let play = t("shell.palette.footer.play");
+                match host {
+                    Host::Dialog => {
+                        hints.push(("↵", open));
+                        if game.is_installed && !irori_ui::models::viewer_mode(cx) {
+                            hints.push(("⇧↵", play));
+                        }
                     }
-                }
-                Host::Window => {
-                    hints.push(
-                        hint(
+                    Host::Window => {
+                        hints.push((
                             "↵",
                             if game.is_installed {
-                                t("shell.palette.footer.play")
+                                play
                             } else {
-                                t("shell.palette.footer.open")
+                                open.clone()
                             },
-                        )
-                        .into_any_element(),
-                    );
-                    hints.push(hint("⇧↵", t("shell.palette.footer.open")).into_any_element());
+                        ));
+                        hints.push(("⇧↵", open));
+                    }
                 }
+                hints.push(("→", t("shell.palette.actions")));
+            } else if row.setting_path.is_some() || matches!(row.target, PaletteTarget::Route(_)) {
+                hints.push(("↵", t("shell.palette.footer.open")));
+            } else {
+                hints.push(("↵", t("shell.palette.footer.run")));
             }
-            hints.push(hint("→", t("shell.palette.actions")).into_any_element());
-        } else if row.setting_path.is_some() || matches!(row.target, PaletteTarget::Route(_)) {
-            hints.push(hint("↵", t("shell.palette.footer.open")).into_any_element());
-        } else {
-            hints.push(hint("↵", t("shell.palette.footer.run")).into_any_element());
         }
-        hints.push(hint("Esc", t("shell.palette.footer.close")).into_any_element());
-    } else {
-        hints.push(hint("Esc", t("shell.palette.footer.close")).into_any_element());
+        hints.push(("Esc", t("shell.palette.footer.close")));
     }
 
     let count_label = t_args(
         "shell.palette.footer.count",
         &[("count", &total_rows.to_string())],
     );
-
     h_flex()
         .w_full()
         .px_3()
@@ -557,15 +470,27 @@ pub(super) fn footer_bar(
         .items_center()
         .justify_between()
         .border_t_1()
-        .border_color(border)
-        .bg(theme.secondary.opacity(0.24))
-        .child(h_flex().gap_3().items_center().flex_wrap().children(hints))
+        .border_color(c.hairline)
+        .bg(c.secondary.opacity(0.24))
+        .child(
+            h_flex()
+                .gap_3()
+                .items_center()
+                .flex_wrap()
+                .children(hints.into_iter().map(|(keys, label)| {
+                    h_flex()
+                        .gap_1()
+                        .items_center()
+                        .child(keycap(keys, cx))
+                        .child(div().text_xs().text_color(c.muted).child(label))
+                })),
+        )
         .child(
             div()
                 .flex_shrink_0()
-                .font_family(theme.mono_font_family.clone())
+                .font_family(cx.theme().mono_font_family.clone())
                 .text_xs()
-                .text_color(muted)
+                .text_color(c.muted)
                 .child(count_label),
         )
         .into_any_element()
