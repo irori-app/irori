@@ -23,6 +23,7 @@ use irori_ui::components::{GameCover, MAX_BADGES, StoreBadge, badge_row};
 use irori_ui::models;
 use irori_ui::motion::HOVER_SPRING;
 use irori_ui::style::reduce_motion;
+use irori_ui::theme::UiColors;
 
 use super::TileLook;
 use super::parts::{
@@ -281,17 +282,14 @@ impl LibraryView {
         let panel_selected = selected && self.panel_kind().is_some();
         let queue_place = models(cx).downloads.read(cx).queue.queue_place(&id);
 
-        let theme = cx.theme();
-        let bg = theme.background;
-        let scrim = bg.opacity(0.88);
-        let fg = theme.foreground;
-        let primary_color = theme.primary;
-        let cover_edge = if theme.mode.is_dark() {
+        let c = UiColors::of(cx);
+        let scrim = c.bg.opacity(0.88);
+        let cover_edge = if cx.theme().mode.is_dark() {
             gpui_kit::white().opacity(0.09)
         } else {
             gpui_kit::black().opacity(0.07)
         };
-        let muted = self.frame.muted_ink.unwrap_or(theme.muted_foreground);
+        let muted = self.frame.muted_ink.unwrap_or(c.muted);
         let radius = irori_ui::components::cover_radius(corners, cx);
 
         let selecting = self.selection.is_active();
@@ -344,7 +342,7 @@ impl LibraryView {
                     show_hover_title,
                     in_recent,
                     radius,
-                    bg,
+                    bg: c.bg,
                 },
                 window,
                 cx,
@@ -357,30 +355,22 @@ impl LibraryView {
                 let (top_tags, foot_tags) = if cover_categories && !focus_view {
                     let lib = models(cx).library.read(cx);
                     let store_tags = lib.snapshot.store_tags(game);
-                    let mut tag_refs: [&str; COVER_TAGS] = [""; COVER_TAGS];
-                    let mut len = 0usize;
-                    if !store_tags.is_empty() {
-                        for tag in store_tags.iter().take(COVER_TAGS) {
-                            if let Some(slot) = tag_refs.get_mut(len) {
-                                *slot = tag.as_ref();
-                                len += 1;
-                            }
-                        }
+                    let mut tag_refs = [""; COVER_TAGS];
+                    let len = if !store_tags.is_empty() {
+                        itertools_tags(store_tags.iter().map(AsRef::as_ref), &mut tag_refs)
                     } else {
-                        for genre in game.genres.iter().take(COVER_TAGS) {
-                            if let Some(slot) = tag_refs.get_mut(len) {
-                                *slot = genre.as_str();
-                                len += 1;
-                            }
-                        }
-                    }
+                        itertools_tags(game.genres.iter().map(String::as_str), &mut tag_refs)
+                    };
                     let shown_tags = tag_refs.get(..len).unwrap_or(&[]);
                     if shown_tags.is_empty() {
                         (None, None)
                     } else if has_art {
-                        (None, Some(tag_chips_row(shown_tags, scrim, fg)))
+                        (None, Some(tag_chips_row(shown_tags, scrim, c.fg)))
                     } else {
-                        (Some(tag_chips_overlay(shown_tags, false, scrim, fg)), None)
+                        (
+                            Some(tag_chips_overlay(shown_tags, false, scrim, c.fg)),
+                            None,
+                        )
                     }
                 } else {
                     (None, None)
@@ -411,8 +401,8 @@ impl LibraryView {
         let hover_caption = (show_hover_title && actions.is_none()).then(|| {
             let fade = linear_gradient(
                 180.,
-                linear_color_stop(bg.opacity(0.0), 0.0),
-                linear_color_stop(bg.opacity(0.9), 1.0),
+                linear_color_stop(c.bg.opacity(0.0), 0.0),
+                linear_color_stop(c.bg.opacity(0.9), 1.0),
             );
             div()
                 .absolute()
@@ -433,7 +423,7 @@ impl LibraryView {
                 )
         });
         let picked_glow = picked.then(|| BoxShadow {
-            color: primary_color.opacity(0.36),
+            color: c.primary.opacity(0.36),
             offset: point(px(0.), px(6.)),
             blur_radius: px(20.),
             spread_radius: px(-2.),
@@ -446,6 +436,20 @@ impl LibraryView {
         } else {
             1.0
         };
+        let border_ring = div().absolute().inset_0().rounded(radius).when_else(
+            active || selected,
+            |el| {
+                let alpha = if panel_selected {
+                    1.
+                } else if active {
+                    0.9
+                } else {
+                    0.72
+                };
+                el.border_2().border_color(c.primary.opacity(alpha))
+            },
+            |el| el.border_1().border_color(cover_edge),
+        );
         let cover = div()
             .relative()
             .rounded(radius)
@@ -461,39 +465,7 @@ impl LibraryView {
                 }
             }))
             .children(hover_caption)
-            .when_else(
-                active || selected,
-                |el| {
-                    el.child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .size_full()
-                            .rounded(radius)
-                            .border_2()
-                            .border_color(primary_color.opacity(if panel_selected {
-                                1.
-                            } else if active {
-                                0.9
-                            } else {
-                                0.72
-                            })),
-                    )
-                },
-                |el| {
-                    el.child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .size_full()
-                            .rounded(radius)
-                            .border_1()
-                            .border_color(cover_edge),
-                    )
-                },
-            )
+            .child(border_ring)
             .when(draw_badges, |el| {
                 let row = badge_row(irori_ui::copies::badge_marks(game, cx), MAX_BADGES);
                 let badge_key = key.clone();
@@ -530,13 +502,11 @@ impl LibraryView {
                 el.child(
                     div()
                         .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full()
+                        .inset_0()
                         .rounded(radius)
-                        .bg(primary_color.opacity(0.14))
+                        .bg(c.primary.opacity(0.14))
                         .border_3()
-                        .border_color(primary_color),
+                        .border_color(c.primary),
                 )
             })
             .when(selecting, |el| {
@@ -607,4 +577,18 @@ impl LibraryView {
             })
             .into_any_element()
     }
+}
+
+fn itertools_tags<'a>(
+    iter: impl Iterator<Item = &'a str>,
+    out: &mut [&'a str; COVER_TAGS],
+) -> usize {
+    let mut len = 0;
+    for tag in iter.take(COVER_TAGS) {
+        if let Some(slot) = out.get_mut(len) {
+            *slot = tag;
+            len += 1;
+        }
+    }
+    len
 }

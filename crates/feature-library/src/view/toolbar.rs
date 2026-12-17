@@ -10,9 +10,7 @@ use gpui_kit::component::input::{Input, MoveDown, MoveUp};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Selectable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{Icon, Selectable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, Context, Focusable as _, InteractiveElement as _,
@@ -25,10 +23,11 @@ use irori_services::StoreFilter;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::theme::UiColors;
 
 use super::{Item, LibraryView, item_rem};
 use crate::chips::{self, FilterChipKind};
-use crate::filter::{AccountFilter, Grouping, ViewFilter};
+use crate::filter::{AccountFilter, ViewFilter};
 use crate::{grid, views};
 
 /// Height of the tabs + toolbar block before it was first measured, in rem.
@@ -150,24 +149,10 @@ impl LibraryView {
             chips::active_tab_for_collections(filter, self.active_tab.as_ref(), &col_tabs);
         let filter_chips = chips::active_filter_chips(filter, active_tab.as_ref(), &user);
         let active = filter_chips.len();
-        let sort = filter.sort;
-        let group = filter.group;
         let panel = self.filters_panel.clone();
         let filters_tooltip = {
-            let order = crate::i18n::sort_summary_label(sort, filter.score_provider);
-            let mut parts = vec![
-                t("library.toolbar.filters_tooltip").to_string(),
-                t_args("library.toolbar.filters_sort_summary", &[("order", &order)]).to_string(),
-            ];
-            if group != Grouping::None {
-                parts.push(
-                    t_args(
-                        "library.toolbar.filters_group_summary",
-                        &[("group", &group.label())],
-                    )
-                    .to_string(),
-                );
-            }
+            let mut parts = vec![t("library.toolbar.filters_tooltip").to_string()];
+            parts.extend(crate::filters_panel::organize_summary(filter));
             SharedString::from(parts.join(" · "))
         };
 
@@ -194,12 +179,13 @@ impl LibraryView {
         .left_0()
         .size_full();
 
-        let theme = cx.theme();
-        let primary = theme.primary;
-        let chip_fg = legible(primary, &[theme.background], TEXT_CONTRAST, cx);
-        let chip_bg = primary.opacity(0.14);
-        let chip_hover = primary.opacity(0.24);
-        let chip_border = primary.opacity(0.36);
+        let c = UiColors::of(cx);
+        let chip_fg = legible(c.primary, &[c.bg], TEXT_CONTRAST, cx);
+        let (chip_bg, chip_hover, chip_border) = (
+            c.primary.opacity(0.14),
+            c.primary.opacity(0.24),
+            c.primary.opacity(0.36),
+        );
 
         let multi_account_stores: Vec<(Runner, Vec<(String, String)>)> = {
             let accounts_model = models(cx).accounts.read(cx);
@@ -375,9 +361,6 @@ impl LibraryView {
             .any(|g| g.exo_collection.is_some());
         let search_expanded = self.search_open || self.search_help_open || !filter.query.is_empty();
         let search_focused = self.search.focus_handle(cx).is_focused(window);
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let muted = theme.muted_foreground;
-        let secondary = theme.secondary;
         let rem_px = f32::from(window.rem_size()).max(1.);
         let width_rem = f32::from(irori_ui::style::visible_size(window).width) / rem_px;
         let search_expand_delta = if width_rem >= 68. {
@@ -398,12 +381,12 @@ impl LibraryView {
                 .gap_1()
                 .items_center()
                 .rounded_full()
-                .bg(secondary)
+                .bg(c.secondary)
                 .border_1()
                 .border_color(if search_focused || self.search_help_open {
-                    primary.opacity(0.65)
+                    c.primary.opacity(0.65)
                 } else {
-                    hairline
+                    c.hairline
                 })
                 .overflow_hidden()
                 .flex_shrink_0()
@@ -428,7 +411,7 @@ impl LibraryView {
                 .child(
                     Icon::new(IconName::Search)
                         .xsmall()
-                        .text_color(muted)
+                        .text_color(c.muted)
                         .flex_shrink_0(),
                 )
                 .child(
@@ -466,7 +449,7 @@ impl LibraryView {
                         .small()
                         .ghost()
                         .rounded_full()
-                        .text_color(muted)
+                        .text_color(c.muted)
                         .icon(IconName::Search)
                         .accessibility_label(search_tooltip.clone())
                         .tooltip(search_tooltip)
@@ -507,14 +490,14 @@ impl LibraryView {
                             })
                             .tooltip(filters_tooltip)
                             .when(active > 0, |b| {
-                                b.bg(primary.opacity(0.16))
+                                b.bg(c.primary.opacity(0.16))
                                     .border_1()
-                                    .border_color(primary.opacity(0.65))
+                                    .border_color(c.primary.opacity(0.65))
                                     .text_color(chip_fg)
                                     .font_semibold()
                                     .label(active.to_string())
                             })
-                            .when(active == 0, |b| b.text_color(muted)),
+                            .when(active == 0, |b| b.text_color(c.muted)),
                     )
                     .content(move |_, _, _| panel.clone()),
             )
@@ -612,12 +595,9 @@ impl LibraryView {
         .top_0()
         .left_0()
         .size_full();
-        let theme = cx.theme();
+        let c = UiColors::of(cx);
         let (surface, border) = if stuck {
-            (
-                irori_ui::glass::page(theme.background, cx),
-                irori_ui::surface::hairline_color(cx),
-            )
+            (irori_ui::glass::page(c.bg, cx), c.hairline)
         } else {
             (transparent_black(), transparent_black())
         };

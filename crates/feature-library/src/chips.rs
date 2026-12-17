@@ -482,18 +482,28 @@ pub fn active_filter_chips(
         out.push(FilterChip { kind, label });
     };
 
+    let sep = t("library.filter.list_separator");
+    let push_joined = |out: &mut Vec<FilterChip>, kind: FilterChipKind, parts: Vec<String>| {
+        if !parts.is_empty() {
+            out.push(FilterChip {
+                kind,
+                label: parts.join(&sep),
+            });
+        }
+    };
     let selected_stores = filter.selected_stores();
     let tab_is_emulated = active_tab == Some(&TabKey::Emulated)
         && selected_stores.len() == 1
         && selected_stores.contains(&Runner::Emulation);
-    if !selected_stores.is_empty() && !tab_is_emulated {
-        let sep = t("library.filter.list_separator");
-        let label = selected_stores
-            .iter()
-            .map(|r| r.store_name())
-            .collect::<Vec<_>>()
-            .join(&sep);
-        push(&mut out, FilterChipKind::Store, label);
+    if !tab_is_emulated {
+        push_joined(
+            &mut out,
+            FilterChipKind::Store,
+            selected_stores
+                .iter()
+                .map(|r| r.store_name().to_string())
+                .collect(),
+        );
     }
     if let Some(account) = &filter.account {
         push(
@@ -512,90 +522,72 @@ pub fn active_filter_chips(
 
     let tab_is_installed =
         active_tab == Some(&TabKey::Installed) && filter.install == InstallFilter::Installed;
-    if !tab_is_installed {
-        match filter.install {
-            InstallFilter::Any => {}
-            InstallFilter::Installed => push(
-                &mut out,
-                FilterChipKind::Install,
-                t("library.filter.describe.installed").to_string(),
-            ),
-            InstallFilter::NotInstalled => push(
-                &mut out,
-                FilterChipKind::Install,
-                t("library.filter.describe.not_installed").to_string(),
-            ),
+    let bool_chips = [
+        (
+            !tab_is_installed && filter.install == InstallFilter::Installed,
+            FilterChipKind::Install,
+            "library.filter.describe.installed",
+        ),
+        (
+            !tab_is_installed && filter.install == InstallFilter::NotInstalled,
+            FilterChipKind::Install,
+            "library.filter.describe.not_installed",
+        ),
+        (
+            filter.favourites_only && active_tab != Some(&TabKey::Favorites),
+            FilterChipKind::Favourites,
+            "library.filter.describe.favourites",
+        ),
+        (
+            filter.hidden == HiddenMode::Show,
+            FilterChipKind::Hidden,
+            "library.filter.describe.hidden_shown",
+        ),
+        (
+            filter.hidden == HiddenMode::Only,
+            FilterChipKind::Hidden,
+            "library.filter.describe.hidden_only",
+        ),
+        (
+            filter.offline_only,
+            FilterChipKind::Offline,
+            "library.filter.describe.offline",
+        ),
+        (
+            filter.hide_third_party,
+            FilterChipKind::HideThirdParty,
+            "library.filter.describe.no_third_party",
+        ),
+        (
+            filter.updates_only,
+            FilterChipKind::Updates,
+            "library.filter.describe.updates",
+        ),
+        (
+            filter.hide_unavailable,
+            FilterChipKind::HideUnavailable,
+            "library.filter.describe.missing_hidden",
+        ),
+        (
+            filter.has_achievements_only,
+            FilterChipKind::HasAchievements,
+            "library.filters.has_achievements",
+        ),
+    ];
+    for (active, kind, key) in bool_chips {
+        if active {
+            push(&mut out, kind, t(key).to_string());
         }
     }
-
-    if filter.favourites_only && active_tab != Some(&TabKey::Favorites) {
-        push(
-            &mut out,
-            FilterChipKind::Favourites,
-            t("library.filter.describe.favourites").to_string(),
-        );
-    }
-    match filter.hidden {
-        HiddenMode::Hide => {}
-        HiddenMode::Show => push(
-            &mut out,
-            FilterChipKind::Hidden,
-            t("library.filter.describe.hidden_shown").to_string(),
-        ),
-        HiddenMode::Only => push(
-            &mut out,
-            FilterChipKind::Hidden,
-            t("library.filter.describe.hidden_only").to_string(),
-        ),
-    }
-    if filter.offline_only {
-        push(
-            &mut out,
-            FilterChipKind::Offline,
-            t("library.filter.describe.offline").to_string(),
-        );
-    }
-    if filter.hide_third_party {
-        push(
-            &mut out,
-            FilterChipKind::HideThirdParty,
-            t("library.filter.describe.no_third_party").to_string(),
-        );
-    }
-    if filter.updates_only {
-        push(
-            &mut out,
-            FilterChipKind::Updates,
-            t("library.filter.describe.updates").to_string(),
-        );
-    }
-    if filter.hide_unavailable {
-        push(
-            &mut out,
-            FilterChipKind::HideUnavailable,
-            t("library.filter.describe.missing_hidden").to_string(),
-        );
-    }
-    if filter.has_achievements_only {
-        push(
-            &mut out,
-            FilterChipKind::HasAchievements,
-            t("library.filters.has_achievements").to_string(),
-        );
-    }
-    if !filter.achievement_statuses.is_empty() {
-        let sep = t("library.filter.list_separator");
-        let names: Vec<String> = filter
+    push_joined(
+        &mut out,
+        FilterChipKind::AchievementStatuses,
+        filter
             .achievement_statuses
             .iter()
             .map(|s| filter::achievement_status_label(*s).to_string())
-            .collect();
-        push(
-            &mut out,
-            FilterChipKind::AchievementStatuses,
-            names.join(&sep),
-        );
-    }
+            .collect(),
+    );
     if filter.released != ReleaseWindow::Any {
         let when = filter.released.label();
         push(
@@ -604,36 +596,43 @@ pub fn active_filter_chips(
             t_args("library.filter.describe.released", &[("when", &when)]).to_string(),
         );
     }
-    let sep = t("library.filter.list_separator");
-    if !filter.release_years.is_empty() {
-        let years: Vec<String> = filter
+    push_joined(
+        &mut out,
+        FilterChipKind::ReleaseYears,
+        filter
             .release_years
             .iter()
             .rev()
             .map(ToString::to_string)
-            .collect();
-        push(&mut out, FilterChipKind::ReleaseYears, years.join(&sep));
+            .collect(),
+    );
+    if !tab_is_emulated {
+        push_joined(
+            &mut out,
+            FilterChipKind::Systems,
+            filter
+                .systems
+                .iter()
+                .map(|id| {
+                    irori_engines::systems::get(id).map_or_else(|| id.clone(), |s| s.short.clone())
+                })
+                .collect(),
+        );
     }
-    if !filter.systems.is_empty() && !tab_is_emulated {
-        let names: Vec<&str> = filter
-            .systems
-            .iter()
-            .map(|id| irori_engines::systems::get(id).map_or(id.as_str(), |s| s.short.as_str()))
-            .collect();
-        push(&mut out, FilterChipKind::Systems, names.join(&sep));
-    }
-    if !filter.exo_collections.is_empty() {
-        let names: Vec<&str> = filter.exo_collections.iter().map(String::as_str).collect();
-        push(&mut out, FilterChipKind::ExoCollections, names.join(&sep));
-    }
-    if !filter.statuses.is_empty() {
-        let names: Vec<String> = filter
+    push_joined(
+        &mut out,
+        FilterChipKind::ExoCollections,
+        filter.exo_collections.iter().cloned().collect(),
+    );
+    push_joined(
+        &mut out,
+        FilterChipKind::Statuses,
+        filter
             .statuses
             .iter()
             .map(|s| irori_ui::play_status::label(*s).to_string())
-            .collect();
-        push(&mut out, FilterChipKind::Statuses, names.join(&sep));
-    }
+            .collect(),
+    );
     if let Some(age) = filter.max_age {
         let key = if filter.include_unrated {
             "library.filter.describe.max_age_unrated"
@@ -646,14 +645,15 @@ pub fn active_filter_chips(
             t_args(key, &[("age", &age.to_string())]).to_string(),
         );
     }
-    if !filter.modes.is_empty() {
-        let names: Vec<String> = filter
+    push_joined(
+        &mut out,
+        FilterChipKind::Modes,
+        filter
             .modes
             .iter()
             .map(|m| irori_ui::game_mode::label(*m).to_string())
-            .collect();
-        push(&mut out, FilterChipKind::Modes, names.join(&sep));
-    }
+            .collect(),
+    );
     if let Some(level) = filter.controller {
         push(
             &mut out,
@@ -661,37 +661,36 @@ pub fn active_filter_chips(
             filter::controller_label(level).to_string(),
         );
     }
-    if !filter.genres.is_empty() {
-        let names: Vec<&str> = filter.genres.iter().map(String::as_str).collect();
-        push(&mut out, FilterChipKind::Genres, names.join(&sep));
-    }
-    if !filter.tags.is_empty() {
-        let names: Vec<&str> = filter.tags.iter().map(String::as_str).collect();
-        push(&mut out, FilterChipKind::Tags, names.join(&sep));
-    }
-    if !filter.developers.is_empty() {
-        let names: Vec<&str> = filter.developers.iter().map(String::as_str).collect();
-        push(
-            &mut out,
+    push_joined(
+        &mut out,
+        FilterChipKind::Genres,
+        filter.genres.iter().cloned().collect(),
+    );
+    push_joined(
+        &mut out,
+        FilterChipKind::Tags,
+        filter.tags.iter().cloned().collect(),
+    );
+    for (set, kind, key) in [
+        (
+            &filter.developers,
             FilterChipKind::Developers,
-            t_args(
-                "library.filter.describe.developers",
-                &[("names", &names.join(&sep))],
-            )
-            .to_string(),
-        );
-    }
-    if !filter.publishers.is_empty() {
-        let names: Vec<&str> = filter.publishers.iter().map(String::as_str).collect();
-        push(
-            &mut out,
+            "library.filter.describe.developers",
+        ),
+        (
+            &filter.publishers,
             FilterChipKind::Publishers,
-            t_args(
-                "library.filter.describe.publishers",
-                &[("names", &names.join(&sep))],
-            )
-            .to_string(),
-        );
+            "library.filter.describe.publishers",
+        ),
+    ] {
+        if !set.is_empty() {
+            let names: Vec<&str> = set.iter().map(String::as_str).collect();
+            push(
+                &mut out,
+                kind,
+                t_args(key, &[("names", &names.join(&sep))]).to_string(),
+            );
+        }
     }
 
     let tab_is_this_collection = matches!(

@@ -1,12 +1,5 @@
-//! "Install with a Lutris script": find a game's community install script
-//! on lutris.net (or open a script file), pick a version, choose where the
-//! game goes and the files it needs, read and approve everything the
-//! script will do, then watch it run and answer its questions. Nothing runs
-//! before the consent step; shell commands are shown verbatim and need
-//! their own acknowledgement. Cancel or failure rolls the game folder back
-//! and keeps downloads. A finished install becomes an added app or a
-//! console game, with the script recorded for later reinstalls
-//! (`docs/design/engines.md` section 8).
+//! "Install with a Lutris script": find a community install script on lutris.net
+//! or locally, review and approve every action, run it, and add the game to the library.
 
 mod render;
 mod render_steps;
@@ -14,17 +7,14 @@ mod runner;
 mod state;
 
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures::channel::oneshot;
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::{
-    App, AppContext as _, Context, Entity, Focusable as _, ParentElement as _, SharedString,
-    Subscription, Task, Window,
-};
+use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Subscription, Task, Window};
 use irori_core::GameId;
 use irori_core::process::CancellationToken;
 use irori_scripts::model::AutosetupStore;
@@ -37,15 +27,12 @@ use irori_ui::backend;
 use irori_ui::i18n::t;
 use parking_lot::Mutex;
 
-use super::{dialog_width, pick_path, text};
+use super::{labeled_input, open_modal_focused, pick_path, subscribe_enter, text};
 use state::{Choice, ConsentChecks, Step, refusal};
 
-/// How often a running install repaints.
 const TICK: Duration = Duration::from_millis(250);
-/// Search results shown; more means the search should be narrower.
 const MAX_RESULTS: usize = 50;
 
-/// A question from the running script.
 enum Pending {
     Menu {
         request: MenuRequest,
@@ -63,13 +50,10 @@ enum Pending {
     },
 }
 
-/// Why the install stopped.
 struct Failure {
     message: SharedString,
     cancelled: bool,
-    /// The files are in place; only the program is missing.
     unfinished: Option<Box<Outcome>>,
-    /// The script wanted a store Irori has natively.
     store: Option<AutosetupStore>,
 }
 
@@ -79,18 +63,15 @@ struct Running {
     log_file: PathBuf,
 }
 
-pub struct LutrisDialog {
-    step: Step,
-    query: Entity<InputState>,
+#[derive(Default)]
+struct LutrisState {
     searching: bool,
     results: Option<Vec<GameResult>>,
-    /// The game whose scripts are listed.
     game: Option<(String, String)>,
     page_url: Option<String>,
     loading: bool,
     choices: Vec<Choice>,
     selected: Option<usize>,
-    destination: Entity<InputState>,
     free_space: Option<u64>,
     consent: Option<Consent>,
     probing: bool,
@@ -105,55 +86,35 @@ pub struct LutrisDialog {
     done: Option<(GameId, Option<String>)>,
     last_install: Option<ScriptInstall>,
     error: Option<SharedString>,
-    _ticker: Option<Task<()>>,
+    ticker: Option<Task<()>>,
+}
+
+pub struct LutrisDialog {
+    step: Step,
+    query: Entity<InputState>,
+    destination: Entity<InputState>,
+    s: LutrisState,
     _subscriptions: Vec<Subscription>,
 }
 
 impl LutrisDialog {
     fn new(slug: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let query = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(t("library.lutris.find.placeholder"))
-        });
+        let query = labeled_input(t("library.lutris.find.placeholder"), None, window, cx);
         let destination = cx.new(|cx| InputState::new(window, cx));
-        let subscriptions = vec![
-            cx.subscribe_in(&query, window, |this, _, event, window, cx| {
-                if let InputEvent::PressEnter { .. } = event {
-                    this.search(window, cx);
-                }
-            }),
-            cx.subscribe_in(&destination, window, |this, _, event, window, cx| {
-                if let InputEvent::Change = event {
-                    this.destination_changed(window, cx);
+        let _subscriptions = vec![
+            subscribe_enter(&query, window, cx, Self::search),
+            cx.subscribe_in(&destination, window, |t, _, ev, w, cx| {
+                if let InputEvent::Change = ev {
+                    t.destination_changed(w, cx);
                 }
             }),
         ];
         let mut this = Self {
             step: Step::Find,
             query,
-            searching: false,
-            results: None,
-            game: None,
-            page_url: None,
-            loading: false,
-            choices: Vec::new(),
-            selected: None,
             destination,
-            free_space: None,
-            consent: None,
-            probing: false,
-            picked: BTreeMap::new(),
-            checks: ConsentChecks::default(),
-            wine: None,
-            running: None,
-            pending: None,
-            show_details: false,
-            failure: None,
-            finishing: false,
-            done: None,
-            last_install: None,
-            error: None,
-            _ticker: None,
-            _subscriptions: subscriptions,
+            s: LutrisState::default(),
+            _subscriptions,
         };
         if let Some(slug) = slug.filter(|s| !s.trim().is_empty()) {
             this.open_game(slug.clone(), slug, window, cx);
@@ -161,13 +122,51 @@ impl LutrisDialog {
         this
     }
 
+    fn spawn_apply<F: Future + 'static>(
+        &mut self,
+        fut: F,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+        apply: impl FnOnce(&mut Self, F::Output, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        cx.spawn_in(w, async move |this, cx| {
+            let out = fut.await;
+            let _ = this.update_in(cx, |this, w, cx| {
+                apply(this, out, w, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn pick_apply(
+        &mut self,
+        dirs: bool,
+        prompt: SharedString,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+        apply: impl FnOnce(&mut Self, PathBuf, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let picked = pick_path(dirs, prompt, cx);
+        self.spawn_apply(picked, w, cx, |this, path, w, cx| {
+            if let Some(path) = path {
+                apply(this, path, w, cx);
+            }
+        });
+    }
+
     fn script(&self) -> Option<Arc<Script>> {
-        let choice = self.choices.get(self.selected?)?;
-        choice.script.as_ref().ok().cloned()
+        self.s
+            .choices
+            .get(self.s.selected?)?
+            .script
+            .as_ref()
+            .ok()
+            .cloned()
     }
 
     fn has_files(&self) -> bool {
-        self.consent.as_ref().is_some_and(|c| {
+        self.s.consent.as_ref().is_some_and(|c| {
             !c.downloads.is_empty() || !c.user_files.is_empty() || !c.steam_files.is_empty()
         })
     }
@@ -176,167 +175,144 @@ impl LutrisDialog {
         irori_core::paths::expand_home(&text(&self.destination, cx))
     }
 
-    // ---- Find ------------------------------------------------------------
+    fn set_destination(&self, dir: &std::path::Path, w: &mut Window, cx: &mut App) {
+        let val = dir.to_string_lossy().into_owned();
+        self.destination.update(cx, |s, cx| s.set_value(val, w, cx));
+    }
 
-    fn search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn set_err(&mut self, e: anyhow::Error) {
+        self.s.error = Some(format!("{e:#}").into());
+    }
+
+    fn search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let query = text(&self.query, cx);
-        if query.is_empty() || self.searching {
+        if query.is_empty() || self.s.searching {
             return;
         }
-        self.searching = true;
-        self.error = None;
+        (self.s.searching, self.s.error) = (true, None);
         cx.notify();
         let b = backend(cx);
         let task = irori_ui::run(cx, async move { b.search_lutris(query).await });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            this.update(cx, |this, cx| {
-                this.searching = false;
-                match result {
-                    Ok(results) => this.results = Some(results),
-                    Err(e) => this.error = Some(format!("{e:#}").into()),
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+        self.spawn_apply(task, w, cx, |t, res, _, _| {
+            t.s.searching = false;
+            match res {
+                Ok(r) => t.s.results = Some(r),
+                Err(e) => t.set_err(e),
+            }
+        });
     }
 
-    /// List the scripts lutris.net has for `slug`.
-    fn open_game(
-        &mut self,
-        slug: String,
-        name: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.loading = true;
-        self.error = None;
-        self.step = Step::Version;
-        self.game = Some((slug.clone(), name));
-        self.page_url = Some(irori_scripts::api::page_url(&slug));
-        self.choices.clear();
-        self.selected = None;
+    fn open_game(&mut self, slug: String, name: String, w: &mut Window, cx: &mut Context<Self>) {
+        (self.s.loading, self.s.error, self.step, self.s.selected) =
+            (true, None, Step::Version, None);
+        self.s.game = Some((slug.clone(), name));
+        self.s.page_url = Some(irori_scripts::api::page_url(&slug));
+        self.s.choices.clear();
         cx.notify();
         let b = backend(cx);
         let task = irori_ui::run(cx, async move { b.lutris_installers(slug).await });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            this.update_in(cx, |this, window, cx| {
-                this.loading = false;
-                match result {
-                    Ok(listings) => {
-                        if let Some(first) = listings.first()
-                            && let Some(game) = &mut this.game
-                        {
-                            game.1 = first.name.clone();
-                        }
-                        let choices = listings.iter().map(Choice::from_listing).collect();
-                        this.set_choices(choices, window, cx);
+        self.spawn_apply(task, w, cx, |t, res, _, _| {
+            t.s.loading = false;
+            match res {
+                Ok(listings) => {
+                    if let (Some(first), Some(game)) = (listings.first(), &mut t.s.game) {
+                        game.1 = first.name.clone();
                     }
-                    Err(e) => this.error = Some(format!("{e:#}").into()),
+                    t.set_choices(listings.iter().map(Choice::from_listing).collect());
                 }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+                Err(e) => t.set_err(e),
+            }
+        });
     }
 
-    fn open_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let picked = pick_path(false, t("library.lutris.find.open_file"), cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let Some(path) = picked.await else { return };
-            let Ok(task) = this.update(cx, |this, cx| {
-                this.loading = true;
-                this.error = None;
-                cx.notify();
-                let p = path.clone();
-                let b = backend(cx);
-                irori_ui::run(cx, async move {
+    fn open_file(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.pick_apply(
+            false,
+            t("library.lutris.find.open_file"),
+            w,
+            cx,
+            |t, path, w, cx| {
+                (t.s.loading, t.s.error) = (true, None);
+                let (p, b) = (path.clone(), backend(cx));
+                let task = irori_ui::run(cx, async move {
                     let shown = p.display().to_string();
-                    let text = b
+                    let raw = b
                         .spawn_blocking(move || std::fs::read_to_string(&p))
                         .await?
                         .map_err(|e| anyhow::anyhow!("{shown}: {e}"))?;
-                    Ok(Script::parse_all(&text)?)
-                })
-            }) else {
-                return;
-            };
-            let result = task.await;
-            this.update_in(cx, |this, window, cx| {
-                this.loading = false;
-                match result {
-                    Ok(scripts) => {
-                        if let Some(first) = scripts.first() {
-                            let info = &first.info;
-                            this.game = Some((info.game_slug.clone(), info.name.clone()));
-                            this.page_url = Some(info.page_url());
-                            let choices = scripts
-                                .into_iter()
-                                .map(|s| Choice::from_script(s, &path))
-                                .collect();
-                            this.step = Step::Version;
-                            this.set_choices(choices, window, cx);
-                        } else {
-                            this.error = Some(t("library.lutris.find.empty_file"));
-                        }
+                    Ok(Script::parse_all(&raw)?)
+                });
+                t.spawn_apply(task, w, cx, move |t, res, _, _| {
+                    t.s.loading = false;
+                    match res {
+                        Ok(scripts) => match scripts.first() {
+                            Some(first) => {
+                                let info = &first.info;
+                                t.s.game = Some((info.game_slug.clone(), info.name.clone()));
+                                t.s.page_url = Some(info.page_url());
+                                t.step = Step::Version;
+                                t.set_choices(
+                                    scripts
+                                        .into_iter()
+                                        .map(|s| Choice::from_script(s, &path))
+                                        .collect(),
+                                );
+                            }
+                            None => {
+                                t.s.error =
+                                    Some(irori_ui::i18n::t("library.lutris.find.empty_file"))
+                            }
+                        },
+                        Err(e) => t.set_err(e),
                     }
-                    Err(e) => this.error = Some(format!("{e:#}").into()),
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+                });
+            },
+        );
     }
 
-    fn set_choices(&mut self, choices: Vec<Choice>, _: &mut Window, _: &mut Context<Self>) {
-        self.selected = choices
+    fn set_choices(&mut self, choices: Vec<Choice>) {
+        self.s.selected = choices
             .iter()
             .position(|c| c.script.as_ref().is_ok_and(|s| refusal(s).is_none()));
-        self.choices = choices;
+        self.s.choices = choices;
     }
 
-    // ---- Steps -----------------------------------------------------------
-
-    fn next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.error = None;
+    fn next(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.s.error = None;
         match self.step {
             Step::Version => {
                 let Some(script) = self.script() else { return };
-                let app = backend(cx).settings.app();
-                let dir =
-                    state::default_game_dir(&app.default_install_path, &script.info.game_slug);
-                let value = dir.to_string_lossy().into_owned();
-                self.destination
-                    .update(cx, |s, cx| s.set_value(value, window, cx));
+                let dir = state::default_game_dir(
+                    &backend(cx).settings.app().default_install_path,
+                    &script.info.game_slug,
+                );
+                self.set_destination(&dir, w, cx);
                 self.step = Step::Destination;
-                self.destination_changed(window, cx);
+                self.destination_changed(w, cx);
             }
             Step::Destination => {
                 let dir = self.game_dir(cx);
                 if dir.as_os_str().is_empty() || !dir.is_absolute() {
-                    self.error = Some(t("library.lutris.destination.invalid"));
+                    self.s.error = Some(t("library.lutris.destination.invalid"));
                     cx.notify();
                     return;
                 }
                 let Some(script) = self.script() else { return };
-                let app = backend(cx).settings.app();
-                let ctx = script_context(&app, &script, &dir);
-                let plan = consent(&script, &ctx);
-                self.checks = ConsentChecks::new(&plan);
-                self.picked
+                let plan = consent(
+                    &script,
+                    &script_context(&backend(cx).settings.app(), &script, &dir),
+                );
+                self.s.checks = ConsentChecks::new(&plan);
+                self.s
+                    .picked
                     .retain(|id, _| plan.user_files.iter().any(|f| &f.file_id == id));
-                self.consent = Some(plan);
+                self.s.consent = Some(plan);
                 self.step = self.step.next(self.has_files());
-                self.probe_sizes(window, cx);
-                self.load_wine(window, cx);
+                self.probe_sizes(w, cx);
+                self.load_wine(w, cx);
             }
             Step::Files => self.step = Step::Consent,
-            Step::Consent => self.install(window, cx),
+            Step::Consent => self.install(w, cx),
             _ => {}
         }
         cx.notify();
@@ -344,46 +320,33 @@ impl LutrisDialog {
 
     fn back(&mut self, cx: &mut Context<Self>) {
         if let Some(step) = self.step.back(self.has_files()) {
-            self.step = step;
-            self.error = None;
-            self.failure = None;
+            (self.step, self.s.error, self.s.failure) = (step, None, None);
             cx.notify();
         }
     }
 
-    fn destination_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn destination_changed(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let dir = self.game_dir(cx);
         let task = irori_ui::state::run_infallible(cx, async move {
             irori_services::scripts::free_space(&dir)
         });
-        cx.spawn_in(window, async move |this, cx| {
-            let free = task.await.flatten();
-            this.update(cx, |this, cx| {
-                this.free_space = free;
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+        self.spawn_apply(task, w, cx, |t, free, _, _| t.s.free_space = free.flatten());
     }
 
-    fn browse_destination(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let picked = pick_path(true, t("library.lutris.destination.choose"), cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let Some(folder) = picked.await else { return };
-            this.update_in(cx, |this, window, cx| {
-                let slug = this
+    fn browse_destination(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.pick_apply(
+            true,
+            t("library.lutris.destination.choose"),
+            w,
+            cx,
+            |t, folder, w, cx| {
+                let slug = t
                     .script()
                     .map(|s| s.info.game_slug.clone())
                     .unwrap_or_default();
-                let dir = folder.join(irori_core::paths::sanitize(&slug));
-                let value = dir.to_string_lossy().into_owned();
-                this.destination
-                    .update(cx, |s, cx| s.set_value(value, window, cx));
-            })
-            .ok();
-        })
-        .detach();
+                t.set_destination(&folder.join(irori_core::paths::sanitize(&slug)), w, cx);
+            },
+        );
     }
 }
 
@@ -392,10 +355,9 @@ impl LutrisDialog {
 pub fn open_lutris_installer(slug: Option<String>, window: &mut Window, cx: &mut App) {
     crate::init(cx);
     let view = cx.new(|cx| {
-        cx.on_release(|this: &mut LutrisDialog, _| {
-            // Closing the window stops the install it started.
-            if let Some(run) = &this.running
-                && this.step == Step::Progress
+        cx.on_release(|t: &mut LutrisDialog, _| {
+            if let Some(run) = &t.s.running
+                && t.step == Step::Progress
             {
                 run.cancel.cancel();
             }
@@ -403,16 +365,6 @@ pub fn open_lutris_installer(slug: Option<String>, window: &mut Window, cx: &mut
         .detach();
         LutrisDialog::new(slug, window, cx)
     });
-    let width = dialog_width(window, 44.);
-    let focus = std::cell::Cell::new(true);
-    window.open_dialog(cx, move |dialog, window, cx| {
-        if focus.replace(false) {
-            let input = view.read(cx).query.clone();
-            input.focus_handle(cx).focus(window, cx);
-        }
-        dialog
-            .title(t("library.lutris.title"))
-            .w(width)
-            .child(view.clone())
-    });
+    let focus = view.read(cx).query.clone();
+    open_modal_focused(t("library.lutris.title"), 44., view, focus, window, cx);
 }

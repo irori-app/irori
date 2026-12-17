@@ -1,24 +1,27 @@
-//! Bento Row 1 Right of Activity -> Overview: concise pulse chips from real
-//! `Discoveries` findings plus `NextMilestone` progress tracks with ETAs.
+//! Bento Row 1 Right of Overview: pulse chips from `Discoveries` plus `NextMilestone` tracks.
+
+use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
-    relative, rems,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, relative, rems,
 };
 use irori_core::{GameId, GameInfo};
 use irori_services::LibrarySnapshot;
-use irori_ui::components::{GameCover, SectionTitle};
+use irori_ui::UiColors;
+use irori_ui::components::{Pill, PillTone, SectionTitle};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible, panel};
 use irori_ui::surface::surface_inset;
 
 use super::discoveries::{Finding, Metric, NextMilestone};
-use super::hero::chip;
+use super::hero::{
+    between, chip, cover_thumb, game_title, mono_xs, pill_box, progress_bar, row_mid, text_tip,
+    trunc, xs,
+};
 use super::overview::Overview;
 use super::{StatsView, Tab, text};
 
@@ -29,29 +32,30 @@ enum Target {
     Memories,
 }
 
+struct PulsePillSpec {
+    id: SharedString,
+    icon: IconName,
+    cover: Option<Arc<GameInfo>>,
+    label: SharedString,
+    color: Hsla,
+    tooltip: Option<SharedString>,
+    target: Option<Target>,
+}
+
 impl StatsView {
-    /// Bento Row 1 Right: Pulse chips (top findings) + Next milestone tracks.
     pub(super) fn render_pulse_card(
         &self,
         o: &Overview,
         library: &LibrarySnapshot,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let (muted, primary, info, mono) = (
-            theme.muted_foreground,
-            theme.primary,
-            theme.info,
-            theme.mono_font_family.clone(),
-        );
+        let c = UiColors::of(cx);
         let mut pills: Vec<AnyElement> = self
             .discoveries
             .as_ref()
             .map(|d| {
                 d.findings
                     .iter()
-                    // Streak, Busiest day, and Variety already appear in the
-                    // Overview hero strip and Playtime rhythm header right next door.
                     .filter(|s| {
                         !matches!(
                             s.finding,
@@ -71,30 +75,30 @@ impl StatsView {
             .as_ref()
             .filter(|a| a.period == o.period && !a.shots.is_empty())
         {
-            let label = text::count(
-                "library.stats.overview.captures_one",
-                "library.stats.overview.captures_other",
-                album.shots.len() as u64,
-            );
             pills.push(self.render_target_pill(
-                "stats-pulse-memories",
-                IconName::Camera,
-                None,
-                label,
-                info,
-                None,
-                Some(Target::Memories),
+                PulsePillSpec {
+                    id: "stats-pulse-memories".into(),
+                    icon: IconName::Camera,
+                    cover: None,
+                    label: text::count(
+                        "library.stats.overview.captures_one",
+                        "library.stats.overview.captures_other",
+                        album.shots.len() as u64,
+                    ),
+                    color: c.info,
+                    tooltip: None,
+                    target: Some(Target::Memories),
+                },
                 cx,
             ));
         }
-        let pulse_strip: Option<AnyElement> = if pills.is_empty() {
+        let pulse_strip = if pills.is_empty() {
             (o.seconds == 0).then(|| {
                 h_flex()
                     .child(chip(
                         Some(IconName::Activity),
                         t("library.stats.discoveries.quiet"),
-                        muted,
-                        cx,
+                        c.muted,
                     ))
                     .into_any_element()
             })
@@ -109,12 +113,7 @@ impl StatsView {
             )
         };
         let show_eta = o.period.is_current(Self::today());
-        let milestones_caption = div()
-            .text_xs()
-            .font_medium()
-            .text_color(muted)
-            .child(t("library.stats.span.all"));
-        let milestones: AnyElement = match &self.discoveries {
+        let milestone_rows: Vec<AnyElement> = match &self.discoveries {
             Some(d) if !d.next.is_empty() => {
                 let mut next: Vec<&NextMilestone> = d.next.iter().collect();
                 next.sort_by(|a, b| {
@@ -125,59 +124,38 @@ impl StatsView {
                     rb.total_cmp(&ra)
                         .then_with(|| b.estimate.is_some().cmp(&a.estimate.is_some()))
                 });
-                v_flex()
-                    .w_full()
-                    .gap_2()
-                    .child(milestones_caption)
-                    .children(
-                        next.into_iter()
-                            .take(3)
-                            .map(|n| render_next_milestone(n, show_eta, cx)),
-                    )
-                    .into_any_element()
+                next.into_iter()
+                    .take(3)
+                    .map(|n| render_next_milestone(n, show_eta, cx))
+                    .collect()
             }
-            Some(d) if !d.reached.is_empty() => v_flex()
-                .w_full()
-                .gap_2()
-                .child(milestones_caption)
-                .children(d.reached.iter().take(3).map(|m| {
+            Some(d) if !d.reached.is_empty() => d
+                .reached
+                .iter()
+                .take(3)
+                .map(|m| {
                     let when = m
                         .day
                         .map(text::long_date)
                         .unwrap_or_else(|| t("library.stats.discoveries.before_history"));
                     surface_inset(cx)
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
                         .px_3()
                         .py_2()
-                        .child(
-                            h_flex()
+                        .child(between(
+                            row_mid(0.5)
                                 .min_w_0()
-                                .items_center()
-                                .gap_2()
-                                .child(Icon::new(IconName::Trophy).xsmall().text_color(primary))
+                                .child(Icon::new(IconName::Trophy).xsmall().text_color(c.primary))
                                 .child(
-                                    div()
+                                    trunc(milestone_name(m.metric, m.value))
                                         .text_xs()
-                                        .font_semibold()
-                                        .truncate()
-                                        .child(milestone_name(m.metric, m.value)),
+                                        .font_semibold(),
                                 ),
-                        )
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .font_family(mono.clone())
-                                .text_xs()
-                                .text_color(muted)
-                                .child(when),
-                        )
-                }))
-                .into_any_element(),
-            _ => div().into_any_element(),
+                            mono_xs(when, c.muted, cx).flex_shrink_0(),
+                        ))
+                        .into_any_element()
+                })
+                .collect(),
+            _ => Vec::new(),
         };
         panel(cx)
             .flex_grow(5.)
@@ -186,7 +164,15 @@ impl StatsView {
             .gap_4()
             .child(SectionTitle::new(t("library.stats.overview.pulse")))
             .children(pulse_strip)
-            .child(milestones)
+            .when(!milestone_rows.is_empty(), |col| {
+                col.child(
+                    v_flex()
+                        .w_full()
+                        .gap_2()
+                        .child(xs(t("library.stats.span.all"), c.muted).font_medium())
+                        .children(milestone_rows),
+                )
+            })
             .into_any_element()
     }
 
@@ -197,227 +183,143 @@ impl StatsView {
         library: &LibrarySnapshot,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
+        let th = cx.theme();
         let kind = kind_label(f.kind());
+        let game_spec = |icon, game: &GameId, color, detail: &str| {
+            (
+                icon,
+                library.get(game).cloned(),
+                color,
+                format!("{} · {detail}", game_title(game, library)),
+                Some(Target::Game(game.clone())),
+            )
+        };
+        let plain = |icon, color, detail: &str, target| {
+            (icon, None, color, format!("{kind} · {detail}"), target)
+        };
         let (icon, cover, color, label, target) = match f {
             Finding::Comeback {
                 game, days_away, ..
-            } => (
+            } => game_spec(
                 IconName::Undo2,
-                library.get(game).cloned(),
-                theme.chart_3,
-                format!(
-                    "{} · {}",
-                    game_title(game, library),
-                    t_args(
-                        "library.stats.backlog.shelf.days_short",
-                        &[("days", &days_away.to_string())],
-                    )
-                )
-                .into(),
-                Some(Target::Game(game.clone())),
+                game,
+                th.chart_3,
+                &t_args(
+                    "library.stats.backlog.shelf.days_short",
+                    &[("days", &days_away.to_string())],
+                ),
             ),
-            Finding::Marathon { game, seconds, .. } => (
-                IconName::Timer,
-                library.get(game).cloned(),
-                theme.primary,
-                format!(
-                    "{} · {}",
-                    game_title(game, library),
-                    text::duration(*seconds)
-                )
-                .into(),
-                Some(Target::Game(game.clone())),
-            ),
-            Finding::Streak { days } => (
+            Finding::Marathon { game, seconds, .. } => {
+                game_spec(IconName::Timer, game, th.primary, &text::duration(*seconds))
+            }
+            Finding::NewFavourite { game, seconds } => {
+                game_spec(IconName::Sparkles, game, th.info, &text::duration(*seconds))
+            }
+            Finding::Devotion { game, share } => {
+                game_spec(IconName::Heart, game, th.chart_5, &pct_str(*share))
+            }
+            Finding::Streak { days } => plain(
                 IconName::Flame,
+                th.primary,
+                &text::count(
+                    "library.year.records.streak_days_one",
+                    "library.year.records.streak_days_other",
+                    *days,
+                ),
                 None,
-                theme.primary,
-                format!(
-                    "{kind} · {}",
-                    text::count(
-                        "library.year.records.streak_days_one",
-                        "library.year.records.streak_days_other",
-                        *days
-                    )
-                )
-                .into(),
-                None,
-            ),
-            Finding::NewFavourite { game, seconds } => (
-                IconName::Sparkles,
-                library.get(game).cloned(),
-                theme.info,
-                format!(
-                    "{} · {}",
-                    game_title(game, library),
-                    text::duration(*seconds)
-                )
-                .into(),
-                Some(Target::Game(game.clone())),
             ),
             Finding::BusiestDay { day, seconds } => (
                 IconName::CalendarDays,
                 None,
-                theme.chart_2,
-                format!("{} · {}", text::short_date(*day), text::duration(*seconds)).into(),
+                th.chart_2,
+                format!("{} · {}", text::short_date(*day), text::duration(*seconds)),
                 None,
             ),
-            Finding::NightOwl { share } => (
-                IconName::MoonStar,
-                None,
-                theme.chart_4,
-                format!("{kind} · {}", pct_str(*share)).into(),
-                None,
-            ),
-            Finding::EarlyBird { share } => (
-                IconName::Sun,
-                None,
-                theme.warning,
-                format!("{kind} · {}", pct_str(*share)).into(),
-                None,
-            ),
-            Finding::Weekends { share } => (
-                IconName::CalendarDays,
-                None,
-                theme.chart_2,
-                format!("{kind} · {}", pct_str(*share)).into(),
-                None,
-            ),
-            Finding::Devotion { game, share } => (
-                IconName::Heart,
-                library.get(game).cloned(),
-                theme.chart_5,
-                format!("{} · {}", game_title(game, library), pct_str(*share)).into(),
-                Some(Target::Game(game.clone())),
-            ),
-            Finding::Variety { games } => (
-                IconName::Layers,
-                None,
-                theme.chart_3,
-                format!("{kind} · {games}").into(),
-                None,
-            ),
-            Finding::Beaten { count } => (
+            Finding::NightOwl { share } => {
+                plain(IconName::MoonStar, th.chart_4, &pct_str(*share), None)
+            }
+            Finding::EarlyBird { share } => {
+                plain(IconName::Sun, th.warning, &pct_str(*share), None)
+            }
+            Finding::Weekends { share } => {
+                plain(IconName::CalendarDays, th.chart_2, &pct_str(*share), None)
+            }
+            Finding::Variety { games } => {
+                plain(IconName::Layers, th.chart_3, &games.to_string(), None)
+            }
+            Finding::Beaten { count } => plain(
                 IconName::Flag,
-                None,
-                theme.success,
-                format!("{kind} · {count}").into(),
+                th.success,
+                &count.to_string(),
                 Some(Target::Backlog),
             ),
         };
-        let tip = finding_sentence(f, library);
         self.render_target_pill(
-            format!("stats-pulse-{ix}"),
-            icon,
-            cover,
-            label,
-            color,
-            Some(tip),
-            target,
+            PulsePillSpec {
+                id: format!("stats-pulse-{ix}").into(),
+                icon,
+                cover,
+                label: label.into(),
+                color,
+                tooltip: Some(finding_sentence(f, library)),
+                target,
+            },
             cx,
         )
     }
 
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "pill builder forwards icon, optional game cover, tone, tooltip, and click target"
-    )]
-    fn render_target_pill(
-        &self,
-        id: impl Into<SharedString>,
-        icon: IconName,
-        cover: Option<std::sync::Arc<GameInfo>>,
-        label: SharedString,
-        color: Hsla,
-        tooltip: Option<SharedString>,
-        target: Option<Target>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let fg = legible(color, &[cx.theme().secondary], TEXT_CONTRAST, cx);
-        let hover_bg = color.opacity(0.22);
-        let has_cover = cover.is_some();
-        h_flex()
-            .id(ElementId::Name(id.into()))
+    fn render_target_pill(&self, spec: PulsePillSpec, cx: &mut Context<Self>) -> AnyElement {
+        let fg = legible(spec.color, &[cx.theme().secondary], TEXT_CONTRAST, cx);
+        let hover_bg = spec.color.opacity(0.22);
+        pill_box(spec.color.opacity(0.14), spec.color.opacity(0.34))
+            .id(ElementId::Name(spec.id))
             .max_w(rems(18.))
-            .gap_1p5()
-            .items_center()
-            .pl(if has_cover { rems(0.25) } else { rems(0.625) })
+            .pl(if spec.cover.is_some() {
+                rems(0.25)
+            } else {
+                rems(0.625)
+            })
             .pr_2p5()
             .py_1()
-            .rounded_full()
-            .bg(color.opacity(0.14))
-            .border_1()
-            .border_color(color.opacity(0.34))
             .text_xs()
             .font_semibold()
             .text_color(fg)
-            .when(target.is_some(), |d| {
+            .when_some(spec.tooltip, |d, tip| d.tooltip(text_tip(tip)))
+            .when_some(spec.target, |d, target| {
                 d.keyboard_focusable(cx)
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover_bg))
+                    .on_click(cx.listener(move |this, _, window, cx| match &target {
+                        Target::Game(id) => this.open_game_sheet(id.clone(), window, cx),
+                        Target::Backlog => this.set_tab(Tab::Backlog, cx),
+                        Target::Memories => this.set_tab(Tab::Memories, cx),
+                    }))
             })
-            .when_some(tooltip, |d, tip| {
-                d.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .map(|row| match spec.cover {
+                Some(game) => row.child(cover_thumb(&game, 1.05, 3.)),
+                None => row.child(Icon::new(spec.icon).xsmall().flex_shrink_0().text_color(fg)),
             })
-            .when_some(target, |d, target| {
-                d.on_click(cx.listener(move |this, _, window, cx| match &target {
-                    Target::Game(id) => this.open_game_sheet(id.clone(), window, cx),
-                    Target::Backlog => this.set_tab(Tab::Backlog, cx),
-                    Target::Memories => this.set_tab(Tab::Memories, cx),
-                }))
-            })
-            .map(|row| match cover {
-                Some(game) => row.child(GameCover::new(game).width(rems(1.05)).radius(px(3.))),
-                None => row.child(Icon::new(icon).xsmall().flex_shrink_0().text_color(fg)),
-            })
-            .child(div().min_w_0().truncate().child(label))
+            .child(trunc(spec.label))
             .into_any_element()
     }
 }
 
-pub(super) fn progress_bar(fraction: f32, height_rem: f32, fill: Hsla, cx: &App) -> AnyElement {
-    div()
-        .w_full()
-        .h(rems(height_rem))
-        .rounded_full()
-        .bg(cx.theme().background.opacity(0.6))
-        .overflow_hidden()
-        .child(
-            div()
-                .h_full()
-                .w(relative(fraction.clamp(0., 1.).max(0.03)))
-                .rounded_full()
-                .bg(fill),
-        )
-        .into_any_element()
-}
-
 fn render_next_milestone(n: &NextMilestone, show_eta: bool, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let (muted, mono) = (theme.muted_foreground, theme.mono_font_family.clone());
+    let th = cx.theme();
     let (icon, accent) = match n.metric {
-        Metric::Hours => (IconName::Clock, theme.primary),
-        Metric::Games => (IconName::Gamepad2, theme.chart_2),
-        Metric::Beaten => (IconName::Flag, theme.success),
-        Metric::Days => (IconName::CalendarDays, theme.chart_3),
+        Metric::Hours => (IconName::Clock, th.primary),
+        Metric::Games => (IconName::Gamepad2, th.chart_2),
+        Metric::Beaten => (IconName::Flag, th.success),
+        Metric::Days => (IconName::CalendarDays, th.chart_3),
     };
-    let accent_fg = legible(accent, &[theme.secondary, theme.muted], TEXT_CONTRAST, cx);
+    let accent_fg = legible(accent, &[th.secondary, th.muted], TEXT_CONTRAST, cx);
     let progress = (n.now as f32 / n.value.max(1) as f32).clamp(0., 1.);
     let eta = show_eta.then_some(n.estimate).flatten().map(|day| {
-        div()
-            .flex_shrink_0()
-            .px_2()
-            .py_0p5()
-            .rounded_full()
-            .bg(accent.opacity(0.14))
-            .border_1()
-            .border_color(accent.opacity(0.32))
-            .font_family(mono.clone())
-            .text_xs()
-            .font_medium()
-            .text_color(accent_fg)
-            .child(format!("~{}", text::month_year(day)))
+        Pill::tonal(
+            format!("~{}", text::month_year(day)).into(),
+            PillTone::Custom(accent),
+        )
+        .mono()
     });
     surface_inset(cx)
         .flex()
@@ -425,49 +327,29 @@ fn render_next_milestone(n: &NextMilestone, show_eta: bool, cx: &App) -> AnyElem
         .w_full()
         .p_3()
         .gap_2()
-        .child(
-            h_flex()
-                .w_full()
-                .items_center()
-                .justify_between()
-                .gap_2()
+        .child(between(
+            row_mid(0.375)
+                .min_w_0()
+                .child(Icon::new(icon).xsmall().text_color(accent_fg))
                 .child(
-                    h_flex()
-                        .min_w_0()
-                        .items_center()
-                        .gap_1p5()
-                        .child(Icon::new(icon).xsmall().text_color(accent_fg))
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_semibold()
-                                .truncate()
-                                .child(milestone_name(n.metric, n.value)),
-                        ),
-                )
-                .child(
-                    h_flex()
-                        .flex_shrink_0()
-                        .items_center()
-                        .gap_2()
-                        .children(eta)
-                        .child(
-                            div()
-                                .font_family(mono)
-                                .text_xs()
-                                .text_color(muted)
-                                .child(format!("{} / {}", n.now, n.value)),
-                        ),
+                    trunc(milestone_name(n.metric, n.value))
+                        .text_xs()
+                        .font_semibold(),
                 ),
-        )
-        .child(progress_bar(progress, 0.34, accent, cx))
+            row_mid(0.5).flex_shrink_0().children(eta).child(mono_xs(
+                format!("{} / {}", n.now, n.value),
+                th.muted_foreground,
+                cx,
+            )),
+        ))
+        .child(progress_bar(
+            progress,
+            0.34,
+            0.03,
+            accent,
+            th.background.opacity(0.6),
+        ))
         .into_any_element()
-}
-
-pub(super) fn game_title(id: &GameId, library: &LibrarySnapshot) -> String {
-    library
-        .get(id)
-        .map_or_else(|| id.app_name.to_string(), |g| g.title.clone())
 }
 
 fn pct_str(share: f32) -> String {
@@ -491,7 +373,6 @@ fn kind_label(kind: &str) -> SharedString {
 }
 
 fn milestone_name(metric: Metric, value: u64) -> SharedString {
-    let val = value.to_string();
     let key = match metric {
         Metric::Hours => "library.stats.discoveries.milestone.hours",
         Metric::Games => "library.stats.discoveries.milestone.games",
@@ -499,7 +380,7 @@ fn milestone_name(metric: Metric, value: u64) -> SharedString {
         Metric::Beaten => "library.stats.discoveries.milestone.beaten_other",
         Metric::Days => "library.stats.discoveries.milestone.days",
     };
-    t_args(key, &[("value", &val)])
+    t_args(key, &[("value", &value.to_string())])
 }
 
 pub(super) fn finding_sentence(f: &Finding, library: &LibrarySnapshot) -> SharedString {

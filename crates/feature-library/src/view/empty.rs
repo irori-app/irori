@@ -10,8 +10,8 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
-    Window, div,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    Styled as _, Window, div,
 };
 use irori_ui::components::EmptyState;
 use irori_ui::i18n::t;
@@ -20,20 +20,17 @@ use irori_ui::{Route, models, navigate};
 use super::LibraryView;
 use crate::dialogs;
 
-fn add_game() -> Button {
-    Button::new("empty-add")
+fn outline_btn(
+    id: &'static str,
+    icon: IconName,
+    key: &'static str,
+    on_click: fn(&mut Window, &mut App),
+) -> Button {
+    Button::new(id)
         .outline()
-        .icon(IconName::Plus)
-        .label(t("library.header.add_game"))
-        .on_click(|_, window, cx| dialogs::sideload::open_add_game_dialog(window, cx))
-}
-
-fn set_up_emulation() -> Button {
-    Button::new("empty-emulation")
-        .outline()
-        .icon(IconName::Joystick)
-        .label(t("library.empty.set_up_emulation"))
-        .on_click(|_, window, cx| irori_ui::hooks::open_emulation_setup(window, cx))
+        .icon(icon)
+        .label(t(key))
+        .on_click(move |_, w, cx| on_click(w, cx))
 }
 
 impl LibraryView {
@@ -46,110 +43,117 @@ impl LibraryView {
         if self.found_sources.is_none() {
             self.found_sources = irori_ui::hooks::found_sources(window, cx);
         }
-        if let Some(found) = self.found_sources.clone() {
+        let body: AnyElement = if let Some(found) = self.found_sources.clone() {
+            type QuickAction = (
+                &'static str,
+                IconName,
+                &'static str,
+                fn(&mut Window, &mut App),
+            );
+            let quick: [QuickAction; 4] = [
+                (
+                    "empty-add",
+                    IconName::Plus,
+                    "library.header.add_game",
+                    dialogs::sideload::open_add_game_dialog,
+                ),
+                (
+                    "empty-folder",
+                    IconName::FolderPlus,
+                    "library.folder.title",
+                    dialogs::folder::open_add_folder_dialog,
+                ),
+                (
+                    "empty-refresh",
+                    IconName::RefreshCw,
+                    "library.header.refresh",
+                    |_, cx| irori_ui::models::refresh_library(false, cx),
+                ),
+                (
+                    "empty-stores",
+                    IconName::Store,
+                    "library.empty.log_in",
+                    |_, cx| navigate(Route::Stores, cx),
+                ),
+            ];
             let actions = h_flex()
                 .gap_1p5()
                 .flex_wrap()
                 .items_center()
                 .justify_center()
-                .child(
-                    Button::new("empty-add")
+                .children(quick.into_iter().map(|(id, icon, key, on_click)| {
+                    Button::new(id)
                         .ghost()
                         .small()
                         .rounded_full()
-                        .icon(IconName::Plus)
-                        .label(t("library.header.add_game"))
-                        .on_click(|_, window, cx| {
-                            dialogs::sideload::open_add_game_dialog(window, cx)
-                        }),
-                )
+                        .icon(icon)
+                        .label(t(key))
+                        .on_click(move |_, w, cx| on_click(w, cx))
+                }));
+            div()
+                .id("library-empty")
+                .size_full()
+                .overflow_y_scrollbar()
                 .child(
-                    Button::new("empty-folder")
-                        .ghost()
-                        .small()
-                        .rounded_full()
-                        .icon(IconName::FolderPlus)
-                        .label(t("library.folder.title"))
-                        .on_click(|_, window, cx| {
-                            dialogs::folder::open_add_folder_dialog(window, cx)
-                        }),
+                    v_flex()
+                        .w_full()
+                        .items_center()
+                        .px_6()
+                        .py_10()
+                        .gap_4()
+                        .child(found)
+                        .child(actions),
                 )
-                .child(
+                .into_any_element()
+        } else {
+            let logged_in = models(cx).accounts.read(cx).any_logged_in();
+            let (icon, title, desc, lead) = if logged_in {
+                (
+                    IconName::Gamepad2,
+                    "library.empty.title",
+                    "library.empty.description",
                     Button::new("empty-refresh")
-                        .ghost()
-                        .small()
-                        .rounded_full()
                         .icon(IconName::RefreshCw)
                         .label(t("library.header.refresh"))
                         .on_click(|_, _, cx| irori_ui::models::refresh_library(false, cx)),
                 )
-                .child(
-                    Button::new("empty-stores")
-                        .ghost()
-                        .small()
-                        .rounded_full()
-                        .icon(IconName::Store)
+            } else {
+                (
+                    IconName::LogIn,
+                    "library.empty.no_stores_title",
+                    "library.empty.no_stores_description",
+                    Button::new("empty-accounts")
+                        .primary()
+                        .icon(IconName::LogIn)
                         .label(t("library.empty.log_in"))
                         .on_click(|_, _, cx| navigate(Route::Stores, cx)),
-                );
-            return div()
-                .relative()
-                .size_full()
-                .child(
-                    div()
-                        .id("library-empty")
-                        .size_full()
-                        .overflow_y_scrollbar()
-                        .child(
-                            v_flex()
-                                .w_full()
-                                .items_center()
-                                .px_6()
-                                .py_10()
-                                .gap_4()
-                                .child(found)
-                                .child(actions),
-                        ),
                 )
-                .child(irori_ui::tour::mark(irori_ui::tour::anchors::LIBRARY_GAMES))
-                .into_any_element();
-        }
-        let state = if models(cx).accounts.read(cx).any_logged_in() {
-            EmptyState::new(IconName::Gamepad2, t("library.empty.title"))
-                .description(t("library.empty.description"))
+            };
+            EmptyState::new(icon, t(title))
+                .description(t(desc))
                 .action(
                     h_flex()
                         .gap_2()
-                        .child(
-                            Button::new("empty-refresh")
-                                .icon(IconName::RefreshCw)
-                                .label(t("library.header.refresh"))
-                                .on_click(|_, _, cx| irori_ui::models::refresh_library(false, cx)),
-                        )
-                        .child(add_game())
-                        .child(set_up_emulation()),
+                        .child(lead)
+                        .child(outline_btn(
+                            "empty-add",
+                            IconName::Plus,
+                            "library.header.add_game",
+                            dialogs::sideload::open_add_game_dialog,
+                        ))
+                        .child(outline_btn(
+                            "empty-emulation",
+                            IconName::Joystick,
+                            "library.empty.set_up_emulation",
+                            irori_ui::hooks::open_emulation_setup,
+                        )),
                 )
-        } else {
-            EmptyState::new(IconName::LogIn, t("library.empty.no_stores_title"))
-                .description(t("library.empty.no_stores_description"))
-                .action(
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            Button::new("empty-accounts")
-                                .primary()
-                                .icon(IconName::LogIn)
-                                .label(t("library.empty.log_in"))
-                                .on_click(|_, _, cx| navigate(Route::Stores, cx)),
-                        )
-                        .child(add_game())
-                        .child(set_up_emulation()),
-                )
+                .into_any_element()
         };
         div()
             .relative()
             .size_full()
-            .child(state)
+            .child(body)
             .child(irori_ui::tour::mark(irori_ui::tour::anchors::LIBRARY_GAMES))
             .into_any_element()
     }

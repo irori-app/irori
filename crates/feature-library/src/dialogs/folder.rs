@@ -13,31 +13,32 @@ use std::rc::Rc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex, v_virtual_list,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _,
+    h_flex, v_flex, v_virtual_list,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ObjectFit, ParentElement as _, Pixels, Render, SharedString, Size,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Window, div, px,
-    rems, size,
+    ObjectFit, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, StyledImage as _, Subscription, Window, div, px, rems, size,
 };
 use irori_core::GameId;
 use irori_emulation::RomEntry;
 use irori_sideload::scan::{FoundGame, FoundKind};
 use irori_sideload::{SideloadApp, SideloadPlatform};
-use irori_ui::components::{art_img, physical_width};
+use irori_ui::components::{art_img, close_modal_button, modal_footer, physical_width};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::theme::UiColors;
 
 use super::steamgrid::{ArtKind, ArtPicker, ArtPickerEvent};
-use super::{dialog_width, pick_path};
+use super::{
+    CapsuleBtnExt as _, ghost_btn, icon_btn, muted_sm, open_modal, pick_path, primary_btn,
+};
 
 const ROW_REMS: f32 = 3.85;
 
@@ -79,13 +80,9 @@ impl ScannedItem {
 /// One found game and whether it will be added.
 struct Row {
     item: ScannedItem,
-    /// Already in the library (same program or ROM).
     known: bool,
-    /// Library id when already in the library, so cover art edits save right away.
     existing_id: Option<GameId>,
-    /// Cover URL shown in the row thumbnail (auto-detected or user-picked).
     cover_url: Option<String>,
-    /// Whether the user explicitly chose `cover_url` from the art picker.
     custom_cover: bool,
     picked: bool,
 }
@@ -94,22 +91,16 @@ struct Row {
 pub struct AddFolderDialog {
     folder: PathBuf,
     rows: Vec<Row>,
-    /// Programs and ROMs the library already has, mapped to `(GameId, cover_url)`.
     known: HashMap<PathBuf, (GameId, Option<String>)>,
-    /// The row whose title is being edited, with its field.
     renaming: Option<(usize, Entity<InputState>)>,
-    /// Inline art picker currently open for a row.
     picker: Option<Entity<ArtPicker>>,
     _picker_sub: Option<Subscription>,
     find_art: bool,
-    /// Whether this folder can be added to `iroriRomFolders` to auto-watch for
-    /// future console games.
     can_watch_roms: bool,
     watch_roms: bool,
-    /// Game-like disc/ROM files whose console could not be inferred automatically.
     unrecognized_roms: usize,
     adding: bool,
-    sizes: Rc<Vec<Size<Pixels>>>,
+    sizes: Rc<Vec<gpui_kit::Size<Pixels>>>,
     sized_for: (usize, Pixels),
     images: Entity<irori_ui::art::LruImageCache>,
     _renaming: Option<Subscription>,
@@ -129,44 +120,40 @@ impl AddFolderDialog {
         let mut seen = HashSet::new();
         let mut rows = Vec::with_capacity(found_pc.len() + found_roms.len());
         let mut has_roms = false;
+        let mut push_item = |path: PathBuf, item: ScannedItem, fallback_cover: Option<String>| {
+            if !seen.insert(path.clone()) {
+                return false;
+            }
+            let existing = known.get(&path);
+            let is_known = existing.is_some();
+            rows.push(Row {
+                item,
+                known: is_known,
+                existing_id: existing.map(|(id, _)| id.clone()),
+                cover_url: existing.and_then(|(_, c)| c.clone()).or(fallback_cover),
+                custom_cover: false,
+                picked: !is_known,
+            });
+            true
+        };
         for (rom, preview_cover) in found_roms {
-            if seen.insert(rom.path.clone()) {
-                let existing = known.get(&rom.path);
-                let is_known = existing.is_some();
-                let cover_url = existing.and_then(|(_, c)| c.clone()).or(preview_cover);
+            if push_item(
+                rom.path.clone(),
+                ScannedItem::Rom(Box::new(rom)),
+                preview_cover,
+            ) {
                 has_roms = true;
-                rows.push(Row {
-                    item: ScannedItem::Rom(Box::new(rom)),
-                    known: is_known,
-                    existing_id: existing.map(|(id, _)| id.clone()),
-                    cover_url,
-                    custom_cover: false,
-                    picked: !is_known,
-                });
             }
         }
         for game in found_pc {
-            if seen.insert(game.executable.clone()) {
-                let existing = known.get(&game.executable);
-                let is_known = existing.is_some();
-                let cover_url = existing.and_then(|(_, c)| c.clone()).or_else(|| {
-                    game.icon
-                        .as_ref()
-                        .filter(|p| super::is_picture(p))
-                        .map(|p| p.display().to_string())
-                });
-                rows.push(Row {
-                    item: ScannedItem::Pc(game),
-                    known: is_known,
-                    existing_id: existing.map(|(id, _)| id.clone()),
-                    cover_url,
-                    custom_cover: false,
-                    picked: !is_known,
-                });
-            }
+            let cover = game
+                .icon
+                .as_ref()
+                .filter(|p| super::is_picture(p))
+                .map(|p| p.display().to_string());
+            push_item(game.executable.clone(), ScannedItem::Pc(game), cover);
         }
         let art = irori_ui::art::art_store(cx);
-        let _art_sub = cx.observe(&art, |_, _, cx| cx.notify());
         Self {
             folder,
             rows,
@@ -183,7 +170,7 @@ impl AddFolderDialog {
             sized_for: (0, px(0.)),
             images: irori_ui::art::LruImageCache::new(24, cx),
             _renaming: None,
-            _art_sub,
+            _art_sub: cx.observe(&art, |_, _, cx| cx.notify()),
         }
     }
 
@@ -191,11 +178,8 @@ impl AddFolderDialog {
         if self.adding {
             return;
         }
-        let Some(row) = self.rows.get(ix) else {
-            return;
-        };
-        let title = row.item.title().to_string();
-        let existing_id = row.existing_id.clone();
+        let Some(row) = self.rows.get(ix) else { return };
+        let (title, existing_id) = (row.item.title().to_string(), row.existing_id.clone());
         let picker = cx.new(|cx| match existing_id.as_ref() {
             Some(id) => ArtPicker::for_game(ArtKind::Cover, Some(id), &title, window, cx),
             None => ArtPicker::for_sideload(ArtKind::Cover, &title, window, cx),
@@ -205,26 +189,17 @@ impl AddFolderDialog {
             &picker,
             window,
             move |this, _, event: &ArtPickerEvent, _, cx| {
-                if let ArtPickerEvent::Picked(url) = event {
-                    let url = url.clone();
-                    if let Some(row) = this.rows.get_mut(ix) {
-                        row.cover_url = Some(url.clone());
-                        row.custom_cover = true;
-                        if let Some(id) = row.existing_id.clone() {
-                            let b = irori_ui::backend(cx);
-                            irori_ui::state::run_infallible(cx, async move {
-                                let mut o = b
-                                    .userdata
-                                    .snapshot()
-                                    .overrides
-                                    .get(&id.key())
-                                    .cloned()
-                                    .unwrap_or_default();
-                                o.art_cover = Some(url);
-                                b.userdata.set_overrides(&id, o);
-                            })
-                            .detach();
-                        }
+                if let ArtPickerEvent::Picked(url) = event
+                    && let Some(row) = this.rows.get_mut(ix)
+                {
+                    row.cover_url = Some(url.clone());
+                    row.custom_cover = true;
+                    if let Some(id) = row.existing_id.clone() {
+                        let (b, url) = (irori_ui::backend(cx), url.clone());
+                        irori_ui::state::run_infallible(cx, async move {
+                            set_cover_override(&b, &id, url);
+                        })
+                        .detach();
                     }
                 }
                 this.picker = None;
@@ -236,11 +211,8 @@ impl AddFolderDialog {
         cx.notify();
     }
 
-    /// Edit the title of row `ix` in place.
     fn start_rename(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(row) = self.rows.get(ix) else {
-            return;
-        };
+        let Some(row) = self.rows.get(ix) else { return };
         let title = row.item.title().to_string();
         let input = cx.new(|cx| InputState::new(window, cx).default_value(title));
         input.update(cx, |s, cx| s.focus(window, cx));
@@ -255,7 +227,6 @@ impl AddFolderDialog {
         cx.notify();
     }
 
-    /// Keep the edited title and stop editing.
     fn finish_rename(&mut self, cx: &mut Context<Self>) {
         let Some((ix, input)) = self.renaming.take() else {
             return;
@@ -268,7 +239,6 @@ impl AddFolderDialog {
         cx.notify();
     }
 
-    /// Start row `ix`'s game with `program` (one of its folder's others).
     fn choose_program(&mut self, ix: usize, program: PathBuf, cx: &mut Context<Self>) {
         let Some(row) = self.rows.get_mut(ix) else {
             return;
@@ -319,44 +289,38 @@ impl AddFolderDialog {
     fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.finish_rename(cx);
         let items = self.picked();
-        let sideload = crate::sideload_store(cx);
-        let emulation = crate::emulation_store(cx);
+        let (sideload, emulation) = (crate::sideload_store(cx), crate::emulation_store(cx));
         let watch_roms = self.can_watch_roms && self.watch_roms;
         if (items.is_empty() && !watch_roms) || self.adding {
             return;
         }
         self.adding = true;
         cx.notify();
-        let find_art = self.find_art;
-        let ui_language = irori_ui::i18n::language();
-        let folder = self.folder.clone();
-        let backend = irori_ui::backend(cx);
+        let (find_art, ui_language, folder, backend) = (
+            self.find_art,
+            irori_ui::i18n::language(),
+            self.folder.clone(),
+            irori_ui::backend(cx),
+        );
         let task = irori_ui::run(cx, async move {
-            let mut added = 0usize;
-            let mut failed = Vec::new();
+            let (mut added, mut failed) = (0usize, Vec::new());
             for (item, custom_cover) in items {
                 match item {
                     ScannedItem::Pc(game) => {
                         let Some(store) = sideload.as_ref() else {
                             continue;
                         };
-                        // Pictures only: themed icon names and SVGs are not cover art.
                         let picture = game.icon.as_ref().filter(|p| super::is_picture(p));
                         let (cover, background) = match custom_cover
                             .or_else(|| picture.map(|p| p.display().to_string()))
                         {
                             Some(c) => (Some(c), None),
-                            None if find_art => {
-                                match irori_extras::wiki::steam_art_for_title_in(
-                                    &game.title,
-                                    &ui_language,
-                                )
-                                .await
-                                {
-                                    Some((c, h)) => (Some(c), Some(h)),
-                                    None => (None, None),
-                                }
-                            }
+                            None if find_art => irori_extras::wiki::steam_art_for_title_in(
+                                &game.title,
+                                &ui_language,
+                            )
+                            .await
+                            .map_or((None, None), |(c, h)| (Some(c), Some(h))),
                             None => (None, None),
                         };
                         let app = SideloadApp {
@@ -384,15 +348,7 @@ impl AddFolderDialog {
                         {
                             Ok(id) => {
                                 if let Some(url) = custom_cover {
-                                    let mut o = backend
-                                        .userdata
-                                        .snapshot()
-                                        .overrides
-                                        .get(&id.key())
-                                        .cloned()
-                                        .unwrap_or_default();
-                                    o.art_cover = Some(url);
-                                    backend.userdata.set_overrides(&id, o);
+                                    set_cover_override(&backend, &id, url);
                                 }
                                 added += 1;
                             }
@@ -448,12 +404,8 @@ impl AddFolderDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let border = theme.border;
-        let muted_bg = theme.muted;
-        let primary = theme.primary;
-        let radius = theme.radius;
+        let c = UiColors::of(cx);
+        let radius = cx.theme().radius;
         let thumb_px = physical_width(rems(2.5), window);
         range
             .filter_map(|ix| {
@@ -518,11 +470,11 @@ impl AddFolderDialog {
                         .flex_shrink_0()
                         .rounded(radius)
                         .overflow_hidden()
-                        .bg(muted_bg)
+                        .bg(c.muted_bg)
                         .border_1()
-                        .border_color(border)
+                        .border_color(c.border)
                         .cursor_pointer()
-                        .hover(move |s| s.border_color(primary))
+                        .hover(move |s| s.border_color(c.primary))
                         .tooltip(move |w, cx| Tooltip::new(art_tip.clone()).build(w, cx))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.open_art_picker(ix, window, cx)
@@ -533,7 +485,7 @@ impl AddFolderDialog {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .child(Icon::new(IconName::Image).small().text_color(muted)),
+                                .child(Icon::new(IconName::Image).small().text_color(c.muted)),
                         });
                 Some(
                     h_flex()
@@ -543,7 +495,7 @@ impl AddFolderDialog {
                         .px_1()
                         .items_center()
                         .border_b_1()
-                        .border_color(border)
+                        .border_color(c.border)
                         .child(
                             Checkbox::new(SharedString::from(format!("folder-game-{ix}")))
                                 .checked(row.picked && !row.known)
@@ -569,25 +521,28 @@ impl AddFolderDialog {
                                         .child(item.title().to_string())
                                         .into_any_element(),
                                 })
-                                .child(div().text_xs().text_color(muted).truncate().child(detail)),
+                                .child(
+                                    div().text_xs().text_color(c.muted).truncate().child(detail),
+                                ),
                         )
                         .when(editing.is_none() && !row.known, |d| {
                             d.child(
-                                Button::new(SharedString::from(format!("folder-rename-{ix}")))
-                                    .xsmall()
-                                    .ghost()
-                                    .icon(IconName::Pencil)
-                                    .tooltip(t("library.folder.rename"))
-                                    .disabled(self.adding)
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.start_rename(ix, window, cx)
-                                    })),
+                                icon_btn(
+                                    SharedString::from(format!("folder-rename-{ix}")),
+                                    IconName::Pencil,
+                                    t("library.folder.rename"),
+                                    cx.listener(move |this, _, w, cx| this.start_rename(ix, w, cx)),
+                                )
+                                .with_disabled(self.adding)
+                                .with_size(Size::XSmall),
                             )
                         })
                         .when(!programs.is_empty() && !self.adding, |d| {
-                            let view = cx.entity().downgrade();
-                            let current = current_path.clone();
-                            let folder = item_install_folder.clone();
+                            let (view, current, folder) = (
+                                cx.entity().downgrade(),
+                                current_path.clone(),
+                                item_install_folder.clone(),
+                            );
                             d.child(
                                 Button::new(SharedString::from(format!("folder-program-{ix}")))
                                     .xsmall()
@@ -618,7 +573,7 @@ impl AddFolderDialog {
                             div()
                                 .flex_shrink_0()
                                 .text_xs()
-                                .text_color(muted)
+                                .text_color(c.muted)
                                 .child(platform),
                         )
                         .into_any_element(),
@@ -628,7 +583,18 @@ impl AddFolderDialog {
     }
 }
 
-/// Give `game` the title `title`; an empty one keeps the title it had.
+fn set_cover_override(backend: &irori_services::Backend, id: &GameId, url: String) {
+    let mut o = backend
+        .userdata
+        .snapshot()
+        .overrides
+        .get(&id.key())
+        .cloned()
+        .unwrap_or_default();
+    o.art_cover = Some(url);
+    backend.userdata.set_overrides(id, o);
+}
+
 fn rename(game: &mut FoundGame, title: &str) {
     let title = title.trim();
     if !title.is_empty() {
@@ -636,8 +602,6 @@ fn rename(game: &mut FoundGame, title: &str) {
     }
 }
 
-/// Every program `game` can start with: the chosen one first, then its
-/// folder's others. Empty when there is nothing to choose between.
 fn programs_of(game: &FoundGame) -> Vec<PathBuf> {
     if game.others.is_empty() {
         return Vec::new();
@@ -647,8 +611,6 @@ fn programs_of(game: &FoundGame) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Start `game` with `program`, one of [`programs_of`]; the program it had
-/// joins the others. False when `program` isn't one of them.
 fn choose_program(game: &mut FoundGame, program: &Path) -> bool {
     if game.executable == program {
         return true;
@@ -665,7 +627,6 @@ fn choose_program(game: &mut FoundGame, program: &Path) -> bool {
     true
 }
 
-/// `path` shown from inside `folder`.
 fn relative(path: &Path, folder: &Path) -> String {
     path.strip_prefix(folder)
         .unwrap_or(path)
@@ -673,15 +634,22 @@ fn relative(path: &Path, folder: &Path) -> String {
         .to_string()
 }
 
+fn ensure_sideload_available(window: &mut Window, cx: &mut App) -> bool {
+    if crate::sideload_store(cx).is_some() {
+        return true;
+    }
+    crate::notify_error(
+        t("library.folder.title"),
+        &anyhow::anyhow!(t("library.sideload.error.unavailable").to_string()),
+        window,
+        cx,
+    );
+    false
+}
+
 /// Pick a folder, look for games in it and offer them.
 pub fn open_add_folder_dialog(window: &mut Window, cx: &mut App) {
-    if crate::sideload_store(cx).is_none() {
-        crate::notify_error(
-            t("library.folder.title"),
-            &anyhow::anyhow!(t("library.sideload.error.unavailable").to_string()),
-            window,
-            cx,
-        );
+    if !ensure_sideload_available(window, cx) {
         return;
     }
     let pick = pick_path(true, t("library.folder.pick"), cx);
@@ -695,26 +663,16 @@ pub fn open_add_folder_dialog(window: &mut Window, cx: &mut App) {
 
 /// Look for games in a folder dropped on the library and offer them.
 pub(crate) fn open_add_dropped_folder_dialog(folder: PathBuf, window: &mut Window, cx: &mut App) {
-    if crate::sideload_store(cx).is_none() {
-        crate::notify_error(
-            t("library.folder.title"),
-            &anyhow::anyhow!(t("library.sideload.error.unavailable").to_string()),
-            window,
-            cx,
-        );
-        return;
+    if ensure_sideload_available(window, cx) {
+        offer_folder(folder, window, cx);
     }
-    offer_folder(folder, window, cx);
 }
 
-/// Scan `folder` off the UI thread for both PC games and console ROMs, then
-/// offer everything found in it.
 fn offer_folder(folder: PathBuf, window: &mut Window, cx: &mut App) {
     window
         .spawn(cx, async move |cx| {
             let scan = cx.update(|_, cx| {
-                let folder = folder.clone();
-                let emulation = crate::emulation_store(cx);
+                let (folder, emulation) = (folder.clone(), crate::emulation_store(cx));
                 let scan = irori_ui::backend(cx).spawn_blocking(move || {
                     let pc = irori_sideload::scan::scan_folder(&folder);
                     let (roms, unrecognized) = emulation
@@ -778,13 +736,7 @@ fn offer_folder(folder: PathBuf, window: &mut Window, cx: &mut App) {
                         cx,
                     )
                 });
-                let width = dialog_width(window, 38.);
-                window.open_dialog(cx, move |dialog, _, _| {
-                    dialog
-                        .title(t("library.folder.title"))
-                        .w(width)
-                        .child(view.clone())
-                });
+                open_modal(t("library.folder.title"), 38.0, view, window, cx);
             });
         })
         .detach();

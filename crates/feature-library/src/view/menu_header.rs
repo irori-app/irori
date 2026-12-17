@@ -16,6 +16,7 @@ use irori_services::PlayStatus;
 use irori_ui::art::LruImageCache;
 use irori_ui::components::{ArtImage, GameCover, art_image};
 use irori_ui::i18n::t;
+use irori_ui::theme::UiColors;
 
 use crate::commands::GameState;
 
@@ -41,25 +42,17 @@ fn render_header_inner(
     images: &Entity<LruImageCache>,
     cx: &mut App,
 ) -> AnyElement {
-    let (fg, muted, muted_bg, mono, icon_radius, warning, dot_color) = {
+    let c = UiColors::of(cx);
+    let (mono, icon_radius) = {
         let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let dot_color = if state.is_playing() || state.installed {
-            theme.success
-        } else if state.unavailable || (state.has_update && !state.sideload) {
-            theme.warning
-        } else {
-            muted.opacity(0.45)
-        };
-        (
-            theme.foreground,
-            muted,
-            theme.muted,
-            theme.mono_font_family.clone(),
-            theme.radius * 0.55,
-            theme.warning,
-            dot_color,
-        )
+        (theme.mono_font_family.clone(), theme.radius * 0.55)
+    };
+    let dot_color = if state.is_playing() || state.installed {
+        c.success
+    } else if state.unavailable || (state.has_update && !state.sideload) {
+        c.warning
+    } else {
+        c.muted.opacity(0.45)
     };
 
     let thumb_rem = 2.15;
@@ -73,7 +66,6 @@ fn render_header_inner(
             });
     // Popup menus paint inside GPUI `deferred()`, where `window.image_cache_stack`
     // is empty, so attach the bounded cache directly inside the deferred subtree.
-    let hairline = irori_ui::surface::hairline_color(cx);
     let thumb: AnyElement = match icon_img {
         Some(img) => div()
             .size(rems(thumb_rem))
@@ -81,8 +73,8 @@ fn render_header_inner(
             .rounded(icon_radius)
             .overflow_hidden()
             .border_1()
-            .border_color(hairline)
-            .bg(muted_bg)
+            .border_color(c.hairline)
+            .bg(c.muted_bg)
             .child(
                 img.image_cache(images)
                     .size_full()
@@ -93,7 +85,7 @@ fn render_header_inner(
             .image_cache(images.clone())
             .rounded(icon_radius)
             .border_1()
-            .border_color(hairline)
+            .border_color(c.hairline)
             .child(
                 GameCover::new(game.clone())
                     .shape(CoverShape::Square)
@@ -148,7 +140,7 @@ fn render_header_inner(
                                 .min_w_0()
                                 .text_sm()
                                 .font_semibold()
-                                .text_color(fg)
+                                .text_color(c.fg)
                                 .truncate()
                                 .child(game.title.clone()),
                         )
@@ -157,7 +149,7 @@ fn render_header_inner(
                                 Icon::new(IconName::StarFill)
                                     .xsmall()
                                     .flex_shrink_0()
-                                    .text_color(warning),
+                                    .text_color(c.warning),
                             )
                         }),
                 )
@@ -174,7 +166,7 @@ fn render_header_inner(
                                 .min_w_0()
                                 .text_xs()
                                 .font_family(mono)
-                                .text_color(muted)
+                                .text_color(c.muted)
                                 .truncate()
                                 .child(SharedString::from(meta_parts.join(" · "))),
                         ),

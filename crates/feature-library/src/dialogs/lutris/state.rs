@@ -12,15 +12,10 @@ use irori_scripts::{Approvals, Consent, InstallerListing, Script, ScriptError};
 /// The installer's steps, in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
-    /// Search lutris.net, or open a script file.
     Find,
-    /// Pick one of the game's scripts.
     Version,
-    /// Where the game goes.
     Destination,
-    /// Files the user provides; what is downloaded.
     Files,
-    /// What the script will do, approved by the user.
     Consent,
     Progress,
     Done,
@@ -28,8 +23,7 @@ pub enum Step {
 }
 
 impl Step {
-    /// The step after this one. The Files step is skipped when the script
-    /// needs no files.
+    /// The step after this one. The Files step is skipped when the script needs no files.
     pub fn next(self, has_files: bool) -> Step {
         match self {
             Step::Find => Step::Version,
@@ -58,7 +52,6 @@ impl Step {
 /// One script the user can pick, with its attribution.
 #[derive(Debug, Clone)]
 pub struct Choice {
-    /// The installer's name ("GOG", "Setup"…).
     pub version: String,
     pub runner: String,
     pub author: Option<String>,
@@ -71,6 +64,10 @@ pub struct Choice {
     pub script: Result<Arc<Script>, ScriptError>,
 }
 
+fn non_empty(text: &Option<String>) -> Option<String> {
+    text.clone().filter(|d| !d.trim().is_empty())
+}
+
 impl Choice {
     pub fn from_listing(listing: &InstallerListing) -> Self {
         Self {
@@ -78,8 +75,8 @@ impl Choice {
             runner: listing.runner.clone(),
             author: listing.author.clone(),
             date: listing.date().map(day),
-            description: listing.description.clone().filter(|d| !d.trim().is_empty()),
-            notes: listing.notes.clone().filter(|d| !d.trim().is_empty()),
+            description: non_empty(&listing.description),
+            notes: non_empty(&listing.notes),
             source: listing.page_url.clone(),
             script: listing.script().map(Arc::new),
         }
@@ -96,8 +93,8 @@ impl Choice {
                 .as_deref()
                 .or(info.created_at.as_deref())
                 .map(day),
-            description: info.description.clone().filter(|d| !d.trim().is_empty()),
-            notes: info.notes.clone().filter(|d| !d.trim().is_empty()),
+            description: non_empty(&info.description),
+            notes: non_empty(&info.notes),
             source: file.display().to_string(),
             script: Ok(Arc::new(script)),
         }
@@ -112,10 +109,7 @@ fn day(date: &str) -> String {
 /// Why a parsed script still can't be installed by Irori.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
-    /// It adds to another game (`extends`) or installs into one
-    /// (`requires`), which Irori doesn't manage for Lutris games.
     NeedsGame(String),
-    /// Irori can't add games of this runner to its library.
     Runner(String),
 }
 
@@ -132,8 +126,7 @@ pub fn refusal(script: &Script) -> Option<Refusal> {
         .then(|| Refusal::Runner(runner.to_string()))
 }
 
-/// Letters and digits of a title, lower-cased, for matching titles across
-/// stores ("The Witcher 3: Wild Hunt" ≈ "the witcher 3 wild hunt").
+/// Letters and digits of a title, lower-cased, for matching titles across stores.
 pub fn title_key(title: &str) -> String {
     title
         .chars()
@@ -142,7 +135,6 @@ pub fn title_key(title: &str) -> String {
         .collect()
 }
 
-/// Stores whose games Irori installs natively.
 const NATIVE: [Runner; 6] = [
     Runner::Legendary,
     Runner::Gog,
@@ -169,11 +161,8 @@ pub fn native_game<'a>(
 
 /// The suggested game folder: `<install root>/<slug>`.
 pub fn default_game_dir(install_root: &str, slug: &str) -> PathBuf {
-    let root = if install_root.trim().is_empty() {
-        irori_core::paths::expand_home("~/Games")
-    } else {
-        irori_core::paths::expand_home(install_root.trim())
-    };
+    let raw = install_root.trim();
+    let root = irori_core::paths::expand_home(if raw.is_empty() { "~/Games" } else { raw });
     root.join(irori_core::paths::sanitize(slug))
 }
 
@@ -188,11 +177,8 @@ pub fn files_ready(consent: &Consent, picked: &BTreeMap<String, PathBuf>) -> boo
 /// The consent screen's boxes.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ConsentChecks {
-    /// "I understand what these commands do".
     pub shell_acknowledged: bool,
-    /// One per [`Consent::outside_writes`] entry.
     pub outside: Vec<bool>,
-    /// Run the installer's programs, and the game, sandboxed (Linux).
     pub sandbox: irori_core::SandboxSettings,
 }
 
@@ -205,10 +191,6 @@ impl ConsentChecks {
         }
     }
 
-    /// Whether the user ticked every box the install needs: the shell
-    /// acknowledgement when there are shell commands, and every write
-    /// outside the game folder that can be approved. (Writes whose path
-    /// depends on a later choice are checked when they run instead.)
     pub fn ready(&self, consent: &Consent) -> bool {
         (!consent.needs_shell_ack() || self.shell_acknowledged)
             && consent
@@ -218,7 +200,6 @@ impl ConsentChecks {
                 .all(|(w, ticked)| w.resolved.is_none() || *ticked)
     }
 
-    /// What the user approved.
     pub fn approvals(&self, consent: &Consent) -> Approvals {
         Approvals {
             accepted: self.ready(consent),
@@ -334,7 +315,6 @@ mod tests {
             native_game("the witcher 3 wild hunt", &games),
             Some(games[1].id())
         );
-        // Added apps and DLC don't count.
         assert_eq!(native_game("Hades", &games), None);
         assert_eq!(native_game("", &games), None);
     }

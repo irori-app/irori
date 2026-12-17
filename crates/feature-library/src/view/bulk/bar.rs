@@ -3,9 +3,65 @@
 use gpui_kit::StatefulInteractiveElement as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::tooltip::Tooltip;
+use irori_ui::UiColors;
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, PillTone, RowClickFn};
 use irori_ui::style::danger_menu_item;
 
 use super::*;
+
+fn count_arg(key: &str, count: usize) -> SharedString {
+    t_args(key, &[("count", &count.to_string())])
+}
+
+fn membership_item(
+    name: &str,
+    membership: Membership,
+    total: usize,
+    empty_icon: Option<IconName>,
+) -> PopupMenuItem {
+    let mut row = PopupMenuItem::new(category_row_label(name, membership, total))
+        .checked(membership == Membership::All);
+    if let Membership::Some(_) = membership {
+        row = row.icon(IconName::Minus);
+    } else if membership == Membership::None
+        && let Some(icon) = empty_icon
+    {
+        row = row.icon(icon);
+    }
+    row
+}
+
+fn dock_btn(
+    id: &'static str,
+    variant: CapsuleBtnVariant,
+    icon: Option<IconName>,
+    label: SharedString,
+    on_click: RowClickFn,
+) -> CapsuleBtn {
+    let mut btn = CapsuleBtn::new(id.into(), variant);
+    btn.icon = icon;
+    btn.label = Some(label);
+    btn.on_click = Some(on_click);
+    btn
+}
+
+fn category_undo_message(add: bool, count: usize, name: &str) -> SharedString {
+    counted(
+        if add {
+            (
+                "library.bulk.done.categorized_one",
+                "library.bulk.done.categorized_other",
+            )
+        } else {
+            (
+                "library.bulk.done.uncategorized_one",
+                "library.bulk.done.uncategorized_other",
+            )
+        },
+        count,
+        &[("category", name)],
+    )
+}
 
 impl LibraryView {
     /// Floating dock shown over the library while selection mode is active.
@@ -36,36 +92,19 @@ impl LibraryView {
         let viewer = irori_ui::models::viewer_mode(cx);
         let view = cx.entity().downgrade();
 
+        let c = UiColors::of(cx);
         let theme = cx.theme();
         let is_dark = theme.mode.is_dark();
         let glass_bg = theme.popover.opacity(if is_dark { 0.95 } else { 0.98 });
         let glass_border = irori_ui::surface::hairline_strong(cx);
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let specular = if is_dark {
-            gpui_kit::white().opacity(0.08)
-        } else {
-            gpui_kit::white().opacity(0.6)
-        };
-        let accent = irori_ui::style::legible(
-            theme.primary,
+        let specular = gpui_kit::white().opacity(if is_dark { 0.08 } else { 0.6 });
+        let danger_fg = irori_ui::style::legible(
+            c.danger,
             &[theme.popover],
             irori_ui::style::TEXT_CONTRAST,
             cx,
         );
-        let danger = irori_ui::style::legible(
-            theme.danger,
-            &[theme.popover],
-            irori_ui::style::TEXT_CONTRAST,
-            cx,
-        );
-        let primary_tint = theme.primary.opacity(0.16);
-        let primary_border = theme.primary.opacity(0.36);
-        let danger_bg = theme.danger.opacity(0.12);
-        let danger_hover = theme.danger.opacity(0.22);
-        let danger_border = theme.danger.opacity(0.34);
-        let muted_fg = theme.muted_foreground;
         let mono_font = theme.mono_font_family.clone();
-        let pop_fg = theme.popover_foreground;
 
         let divider = || {
             div()
@@ -73,10 +112,9 @@ impl LibraryView {
                 .w(gpui_kit::px(1.))
                 .h(rems(1.1))
                 .mx_0p5()
-                .bg(hairline)
+                .bg(c.hairline)
         };
 
-        // 1. Selection status: clean muted text when empty; hearth pill when active.
         let status: SharedString = match count {
             0 => t("library.bulk.none"),
             1 => t("library.bulk.count_one"),
@@ -91,65 +129,47 @@ impl LibraryView {
                 .pr_1()
                 .font_family(mono_font.clone())
                 .text_xs()
-                .text_color(muted_fg)
-                .child(
-                    Icon::new(IconName::ListChecks)
-                        .xsmall()
-                        .text_color(muted_fg),
-                )
+                .text_color(c.muted)
+                .child(Icon::new(IconName::ListChecks).xsmall().text_color(c.muted))
                 .child(status)
                 .into_any_element()
         } else {
-            h_flex()
-                .flex_shrink_0()
-                .items_center()
-                .px_2p5()
-                .py_1()
-                .rounded_full()
-                .bg(primary_tint)
-                .border_1()
-                .border_color(primary_border)
-                .font_family(mono_font.clone())
-                .text_xs()
-                .font_semibold()
-                .text_color(accent)
-                .child(status)
+            Pill::tonal(status, PillTone::Primary)
+                .mono()
                 .into_any_element()
         };
 
         let select_toggle = if all_selected {
-            Button::new("bulk-clear")
-                .small()
-                .ghost()
-                .rounded_full()
-                .icon(IconName::X)
-                .label(t("library.bulk.clear"))
-                .on_click(cx.listener(|this, _, _, cx| this.clear_selection(cx)))
+            dock_btn(
+                "bulk-clear",
+                CapsuleBtnVariant::Ghost,
+                Some(IconName::X),
+                t("library.bulk.clear"),
+                Box::new(cx.listener(|this, _, _, cx| this.clear_selection(cx))),
+            )
         } else {
-            Button::new("bulk-select-all")
-                .small()
-                .ghost()
-                .rounded_full()
-                .label(t("library.bulk.select_all"))
-                .disabled(shown == 0)
-                .on_click(cx.listener(|this, _, _, cx| this.select_all(cx)))
+            let mut btn = dock_btn(
+                "bulk-select-all",
+                CapsuleBtnVariant::Ghost,
+                None,
+                t("library.bulk.select_all"),
+                Box::new(cx.listener(|this, _, _, cx| this.select_all(cx))),
+            );
+            btn.disabled = shown == 0;
+            btn
         };
 
-        // 2. Primary & frequent actions (kept concise on the dock).
         let install = (!viewer && !installable.is_empty()).then(|| {
             let games = installable.clone();
-            Button::new("bulk-install")
-                .small()
-                .primary()
-                .rounded_full()
-                .icon(IconName::Download)
-                .label(t_args(
-                    "library.bulk.install",
-                    &[("count", &installable.len().to_string())],
-                ))
-                .on_click(cx.listener(move |this, _, window, cx| {
+            dock_btn(
+                "bulk-install",
+                CapsuleBtnVariant::Primary,
+                Some(IconName::Download),
+                count_arg("library.bulk.install", installable.len()),
+                Box::new(cx.listener(move |this, _, window, cx| {
                     this.install_picked(games.to_vec(), window, cx)
-                }))
+                })),
+            )
         });
 
         let categories_button =
@@ -168,21 +188,20 @@ impl LibraryView {
 
         let favourite = {
             let ids = ids.clone();
-            Button::new("bulk-favourite")
-                .small()
-                .ghost()
-                .rounded_full()
-                .icon(if all_favourite {
+            dock_btn(
+                "bulk-favourite",
+                CapsuleBtnVariant::Ghost,
+                Some(if all_favourite {
                     IconName::StarOff
                 } else {
                     IconName::Star
-                })
-                .label(if all_favourite {
-                    t("library.bulk.unfavourite")
+                }),
+                t(if all_favourite {
+                    "library.bulk.unfavourite"
                 } else {
-                    t("library.bulk.favourite")
-                })
-                .on_click(move |_, window, cx| {
+                    "library.bulk.favourite"
+                }),
+                Box::new(move |_, window, cx| {
                     let on = !all_favourite;
                     let key = if on {
                         (
@@ -203,24 +222,25 @@ impl LibraryView {
                         window,
                         cx,
                     )
-                })
+                }),
+            )
         };
 
         let combine = (count >= 2).then(|| {
             let ids = ids.clone();
-            Button::new("bulk-combine")
-                .small()
-                .ghost()
-                .rounded_full()
-                .icon(IconName::Combine)
-                .label(t("library.bulk.combine"))
-                .tooltip(t("library.bulk.combine_tooltip"))
-                .on_click(cx.listener(move |this, _, window, cx| {
+            let mut btn = dock_btn(
+                "bulk-combine",
+                CapsuleBtnVariant::Ghost,
+                Some(IconName::Combine),
+                t("library.bulk.combine"),
+                Box::new(cx.listener(move |this, _, window, cx| {
                     this.combine_picked(ids.to_vec(), window, cx)
-                }))
+                })),
+            );
+            btn.tooltip = Some(t("library.bulk.combine_tooltip"));
+            btn
         });
 
-        // 3. Overflow `More` menu: Hide, Details >, Move to folder >, Steam, Remove/Uninstall.
         let folders: Vec<_> = irori_ui::library_folders::all(cx)
             .into_iter()
             .filter(|f| !f.path.trim().is_empty())
@@ -236,7 +256,6 @@ impl LibraryView {
             to_remove,
         });
 
-        // Compact danger capsule for quick 1-click uninstall when installed games are picked.
         let quick_uninstall = (!viewer && !removable.is_empty()).then(|| {
             let games = removable.clone();
             let count_str = removable.len().to_string();
@@ -250,16 +269,16 @@ impl LibraryView {
                 .px_2p5()
                 .rounded_full()
                 .cursor_pointer()
-                .bg(danger_bg)
+                .bg(c.danger.opacity(0.12))
                 .border_1()
-                .border_color(danger_border)
-                .text_color(danger)
-                .hover(move |s| s.bg(danger_hover))
+                .border_color(c.danger.opacity(0.34))
+                .text_color(danger_fg)
+                .hover(move |s| s.bg(c.danger.opacity(0.22)))
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                .child(Icon::new(IconName::Trash).xsmall().text_color(danger))
+                .child(Icon::new(IconName::Trash).xsmall().text_color(danger_fg))
                 .child(
                     div()
-                        .font_family(mono_font.clone())
+                        .font_family(mono_font)
                         .text_xs()
                         .font_semibold()
                         .child(count_str),
@@ -269,12 +288,13 @@ impl LibraryView {
                 }))
         });
 
-        let done = Button::new("bulk-done")
-            .small()
-            .outline()
-            .rounded_full()
-            .label(t("library.bulk.done"))
-            .on_click(cx.listener(|this, _, _, cx| this.end_selection(cx)));
+        let done = dock_btn(
+            "bulk-done",
+            CapsuleBtnVariant::Outline,
+            None,
+            t("library.bulk.done"),
+            Box::new(cx.listener(|this, _, _, cx| this.end_selection(cx))),
+        );
 
         Some(
             div()
@@ -306,7 +326,7 @@ impl LibraryView {
                         .max_w_full()
                         .rounded_full()
                         .bg(glass_bg)
-                        .text_color(pop_fg)
+                        .text_color(theme.popover_foreground)
                         .border_1()
                         .border_color(glass_border)
                         .shadow(irori_ui::surface::elevation_shadow(cx))
@@ -320,42 +340,22 @@ impl LibraryView {
                                 .bg(specular),
                         )
                         .child(status_el)
-                        .when(!nothing, |bar| {
-                            bar.child(select_toggle)
-                                .child(divider())
-                                .children(install)
-                                .child(categories_button)
-                                .child(status_button)
-                                .child(favourite)
-                                .children(combine)
-                                .child(more_button)
-                                .children(quick_uninstall)
-                                .child(divider())
-                                .child(done)
-                        })
-                        .when(nothing, |bar| {
-                            bar.child(divider())
-                                .child(
-                                    Button::new("bulk-select-all")
-                                        .small()
-                                        .ghost()
-                                        .rounded_full()
-                                        .label(t("library.bulk.select_all"))
-                                        .disabled(shown == 0)
-                                        .on_click(
-                                            cx.listener(|this, _, _, cx| this.select_all(cx)),
-                                        ),
-                                )
-                                .child(
-                                    Button::new("bulk-done")
-                                        .small()
-                                        .outline()
-                                        .rounded_full()
-                                        .label(t("library.bulk.done"))
-                                        .on_click(
-                                            cx.listener(|this, _, _, cx| this.end_selection(cx)),
-                                        ),
-                                )
+                        .map(|bar| {
+                            if !nothing {
+                                bar.child(select_toggle)
+                                    .child(divider())
+                                    .children(install)
+                                    .child(categories_button)
+                                    .child(status_button)
+                                    .child(favourite)
+                                    .children(combine)
+                                    .child(more_button)
+                                    .children(quick_uninstall)
+                                    .child(divider())
+                                    .child(done)
+                            } else {
+                                bar.child(divider()).child(select_toggle).child(done)
+                            }
                         }),
                 )
                 .into_any_element(),
@@ -384,17 +384,15 @@ fn build_collections_button(
                     col.name.clone(),
                     membership.adds(),
                 );
-                let mut row = PopupMenuItem::new(category_row_label(&name, membership, ids.len()))
-                    .checked(membership == Membership::All);
-                if let Membership::Some(_) = membership {
-                    row = row.icon(IconName::Minus);
-                } else if membership == Membership::None {
-                    let glyph = irori_ui::categories::icon_for(
+                let row = membership_item(
+                    &name,
+                    membership,
+                    ids.len(),
+                    Some(irori_ui::categories::icon_for(
                         &CategoryRef::Smart(sid.clone()),
                         col.icon.as_deref(),
-                    );
-                    row = row.icon(glyph);
-                }
+                    )),
+                );
                 menu = menu.item(row.on_click(move |_, window, cx| {
                     let b = backend(cx);
                     let lib = models(cx).library.read(cx);
@@ -421,21 +419,7 @@ fn build_collections_button(
                                 .collect()
                         })
                         .unwrap_or_default();
-                    let message = counted(
-                        if add {
-                            (
-                                "library.bulk.done.categorized_one",
-                                "library.bulk.done.categorized_other",
-                            )
-                        } else {
-                            (
-                                "library.bulk.done.uncategorized_one",
-                                "library.bulk.done.uncategorized_other",
-                            )
-                        },
-                        ids.len(),
-                        &[("category", &name)],
-                    );
+                    let message = category_undo_message(add, ids.len(), &name);
                     let sid = sid.clone();
                     edit_with_undo(
                         ids.to_vec(),
@@ -472,28 +456,9 @@ fn build_collections_button(
                 for (name, inside) in categories.iter() {
                     let membership = Membership::of(*inside, ids.len());
                     let (ids, name, add) = (ids.clone(), name.clone(), membership.adds());
-                    let mut row =
-                        PopupMenuItem::new(category_row_label(&name, membership, ids.len()))
-                            .checked(membership == Membership::All);
-                    if let Membership::Some(_) = membership {
-                        row = row.icon(IconName::Minus);
-                    }
+                    let row = membership_item(&name, membership, ids.len(), None);
                     menu = menu.item(row.on_click(move |_, window, cx| {
-                        let message = counted(
-                            if add {
-                                (
-                                    "library.bulk.done.categorized_one",
-                                    "library.bulk.done.categorized_other",
-                                )
-                            } else {
-                                (
-                                    "library.bulk.done.uncategorized_one",
-                                    "library.bulk.done.uncategorized_other",
-                                )
-                            },
-                            ids.len(),
-                            &[("category", &name)],
-                        );
+                        let message = category_undo_message(add, ids.len(), &name);
                         let name = name.clone();
                         edit_with_undo(
                             ids.to_vec(),
@@ -505,9 +470,8 @@ fn build_collections_button(
                     }));
                 }
             }
-            menu = menu.separator();
             let view = view.clone();
-            menu.item(
+            menu.separator().item(
                 PopupMenuItem::new(t("library.bulk.manage_categories"))
                     .icon(IconName::Settings2)
                     .on_click(move |_, window, cx| {
@@ -538,16 +502,14 @@ fn build_more_button(ctx: MoreContext) -> impl IntoElement + use<> {
         .icon(IconName::Ellipsis)
         .label(t("library.bulk.more"))
         .dropdown_menu(move |mut menu, window, cx| {
-            // Group 1: Visibility & Metadata Details.
             {
-                let ids = ctx.ids.clone();
-                let all_hidden = ctx.all_hidden;
+                let (ids, all_hidden) = (ctx.ids.clone(), ctx.all_hidden);
                 menu = menu.item(
-                    PopupMenuItem::new(if all_hidden {
-                        t("library.bulk.unhide")
+                    PopupMenuItem::new(t(if all_hidden {
+                        "library.bulk.unhide"
                     } else {
-                        t("library.bulk.hide")
-                    })
+                        "library.bulk.hide"
+                    }))
                     .icon(if all_hidden {
                         IconName::Eye
                     } else {
@@ -566,10 +528,9 @@ fn build_more_button(ctx: MoreContext) -> impl IntoElement + use<> {
                                 "library.bulk.done.unhidden_other",
                             )
                         };
-                        let message = counted(key, ids.len(), &[]);
                         edit_with_undo(
                             ids.to_vec(),
-                            message,
+                            counted(key, ids.len(), &[]),
                             move |u, ids| u.set_hidden_many(ids, on),
                             window,
                             cx,
@@ -578,8 +539,7 @@ fn build_more_button(ctx: MoreContext) -> impl IntoElement + use<> {
                 );
             }
             {
-                let details_view = ctx.view.clone();
-                let details_ids = ctx.ids.clone();
+                let (details_view, details_ids) = (ctx.view.clone(), ctx.ids.clone());
                 menu = menu.submenu_with_icon(
                     Some(Icon::new(IconName::RefreshCw)),
                     t("library.bulk.details.menu"),
@@ -595,15 +555,13 @@ fn build_more_button(ctx: MoreContext) -> impl IntoElement + use<> {
                 );
             }
 
-            // Group 2: Library folder & Steam shortcuts.
             let has_move = !ctx.viewer && ctx.folders.len() > 1 && !ctx.removable.is_empty();
             let has_steam = !ctx.viewer && !ctx.for_steam.is_empty();
             if has_move || has_steam {
                 menu = menu.separator();
             }
             if has_move {
-                let folders = ctx.folders.clone();
-                let games = ctx.removable.clone();
+                let (folders, games) = (ctx.folders.clone(), ctx.removable.clone());
                 menu = menu.submenu_with_icon(
                     Some(Icon::new(IconName::FolderInput)),
                     t("library.bulk.move"),
@@ -631,52 +589,49 @@ fn build_more_button(ctx: MoreContext) -> impl IntoElement + use<> {
                 );
             }
             if has_steam {
-                let add_view = ctx.view.clone();
-                let add_games = ctx.for_steam.clone();
-                let count = ctx.for_steam.len().to_string();
-                menu = menu.item(
-                    PopupMenuItem::new(t_args("library.bulk.add_to_steam", &[("count", &count)]))
-                        .icon(IconName::Gamepad2)
+                let n = ctx.for_steam.len();
+                let (add_view, add_games) = (ctx.view.clone(), ctx.for_steam.clone());
+                let (rm_view, rm_games) = (ctx.view.clone(), ctx.for_steam.clone());
+                let rm_label = count_arg("library.bulk.remove_from_steam", n);
+                menu = menu
+                    .item(
+                        PopupMenuItem::new(count_arg("library.bulk.add_to_steam", n))
+                            .icon(IconName::Gamepad2)
+                            .on_click(move |_, window, cx| {
+                                let games = add_games.to_vec();
+                                let _ = add_view.update(cx, |this, cx| {
+                                    this.add_picked_to_steam(games, window, cx)
+                                });
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::element(move |_, _| {
+                            h_flex()
+                                .debug_selector(|| "bulk-steam-remove".into())
+                                .h(rems(1.85))
+                                .items_center()
+                                .child(rm_label.clone())
+                        })
+                        .icon(IconName::CircleMinus)
                         .on_click(move |_, window, cx| {
-                            let games = add_games.to_vec();
-                            let _ = add_view
-                                .update(cx, |this, cx| this.add_picked_to_steam(games, window, cx));
+                            let games = rm_games.to_vec();
+                            let _ = rm_view.update(cx, |this, cx| {
+                                this.confirm_remove_from_steam(games, window, cx)
+                            });
                         }),
-                );
-                let rm_view = ctx.view.clone();
-                let rm_games = ctx.for_steam.clone();
-                let rm_label = t_args("library.bulk.remove_from_steam", &[("count", &count)]);
-                menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
-                        h_flex()
-                            .debug_selector(|| "bulk-steam-remove".into())
-                            .h(rems(1.85))
-                            .items_center()
-                            .child(rm_label.clone())
-                    })
-                    .icon(IconName::CircleMinus)
-                    .on_click(move |_, window, cx| {
-                        let games = rm_games.to_vec();
-                        let _ = rm_view.update(cx, |this, cx| {
-                            this.confirm_remove_from_steam(games, window, cx)
-                        });
-                    }),
-                );
+                    );
             }
 
-            // Group 3: Destructive actions (Remove from library / Uninstall).
             let has_remove = !ctx.viewer && !ctx.to_remove.remove.is_empty();
             let has_uninstall = !ctx.viewer && !ctx.removable.is_empty();
             if has_remove || has_uninstall {
                 menu = menu.separator();
             }
             if has_remove {
-                let rm_view = ctx.view.clone();
-                let plan = ctx.to_remove.clone();
-                let count = ctx.to_remove.remove.len().to_string();
+                let (rm_view, plan) = (ctx.view.clone(), ctx.to_remove.clone());
                 menu = menu.item(
                     danger_menu_item(
-                        t_args("library.bulk.remove", &[("count", &count)]),
+                        count_arg("library.bulk.remove", ctx.to_remove.remove.len()),
                         IconName::ListX,
                         false,
                     )
@@ -688,12 +643,10 @@ fn build_more_button(ctx: MoreContext) -> impl IntoElement + use<> {
                 );
             }
             if has_uninstall {
-                let un_view = ctx.view.clone();
-                let games = ctx.removable.clone();
-                let count = ctx.removable.len().to_string();
+                let (un_view, games) = (ctx.view.clone(), ctx.removable.clone());
                 menu = menu.item(
                     danger_menu_item(
-                        t_args("library.bulk.uninstall", &[("count", &count)]),
+                        count_arg("library.bulk.uninstall", ctx.removable.len()),
                         IconName::Trash,
                         false,
                     )

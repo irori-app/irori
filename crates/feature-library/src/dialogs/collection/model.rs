@@ -7,13 +7,14 @@ use std::rc::Rc;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Sizable as _, WindowExt as _};
-use gpui_kit::{App, Pixels, Size, Window};
+use gpui_kit::{App, Pixels, SharedString, Size, Window};
 use irori_services::search::tag_key;
 use irori_services::smart_categories::IndexKey;
 use irori_services::{Condition, Match, Rule, SmartCategory};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
+use super::super::categories::{NameError, validate_name};
 use super::super::collection_games::{GameRow, UnifiedGames};
 use super::super::collection_tags::POPULAR_TAGS;
 use crate::views::{self, TabKey};
@@ -31,25 +32,32 @@ pub(crate) fn is_simple_tag_collection(category: &SmartCategory) -> bool {
             .all(|c| matches!(c.rule, Some(Rule::Tags { .. } | Rule::Genre { .. })))
 }
 
-/// Extract every tag and genre currently matched by `category`, deduplicated by [`tag_key`].
-pub(crate) fn extract_terms(category: &SmartCategory) -> Vec<String> {
+fn dedup_terms<'a>(terms: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let mut seen = HashSet::new();
-    let mut out = Vec::new();
-    for cond in &category.rules {
-        let items: &[String] = match &cond.rule {
-            Some(Rule::Tags { tags }) => tags,
-            Some(Rule::Genre { genres }) => genres,
-            _ => continue,
-        };
-        for raw in items {
+    terms
+        .into_iter()
+        .filter_map(|raw| {
             let trimmed = raw.trim();
             let key = tag_key(trimmed);
-            if !key.is_empty() && seen.insert(key) {
-                out.push(trimmed.to_owned());
-            }
-        }
-    }
-    out
+            (!key.is_empty() && seen.insert(key)).then(|| trimmed.to_owned())
+        })
+        .collect()
+}
+
+/// Extract every tag and genre currently matched by `category`, deduplicated by [`tag_key`].
+pub(crate) fn extract_terms(category: &SmartCategory) -> Vec<String> {
+    dedup_terms(
+        category
+            .rules
+            .iter()
+            .filter_map(|c| match &c.rule {
+                Some(Rule::Tags { tags }) => Some(tags.as_slice()),
+                Some(Rule::Genre { genres }) => Some(genres.as_slice()),
+                _ => None,
+            })
+            .flatten()
+            .map(String::as_str),
+    )
 }
 
 /// Build a [`SmartCategory`] from `base`, replacing its name, colour, icon,
@@ -74,18 +82,7 @@ pub(crate) fn build_collection_category(
     next.look.icon = icon.filter(|slug| slug != "sparkles");
     next.included_games = included_games.clone();
     next.excluded_games = excluded_games.clone();
-    let cleaned: Vec<String> = {
-        let mut seen = HashSet::new();
-        let mut list = Vec::new();
-        for term in terms {
-            let trimmed = term.trim();
-            let key = tag_key(trimmed);
-            if !key.is_empty() && seen.insert(key) {
-                list.push(trimmed.to_owned());
-            }
-        }
-        list
-    };
+    let cleaned = dedup_terms(terms.iter().map(String::as_str));
     next.manual_only = cleaned.is_empty();
     next.rules = if cleaned.is_empty() {
         Vec::new()
@@ -137,16 +134,13 @@ pub(crate) fn available_terms(library: &irori_services::LibrarySnapshot) -> Vec<
         let key = tag_key(popular);
         map.entry(key).or_insert_with(|| (popular.to_owned(), 0));
     }
-    let mut out: Vec<(String, String, usize)> = map
-        .into_iter()
-        .map(|(k, (name, count))| (k, name, count))
-        .collect();
-    irori_core::util::sort_by(&mut out, |(ka, na, ca), (kb, nb, cb)| {
+    let mut out: Vec<(String, (String, usize))> = map.into_iter().collect();
+    irori_core::util::sort_by(&mut out, |(ka, (na, ca)), (kb, (nb, cb))| {
         cb.cmp(ca)
             .then_with(|| na.to_lowercase().cmp(&nb.to_lowercase()))
             .then_with(|| ka.cmp(kb))
     });
-    out.into_iter().map(|(k, name, _)| (k, name)).collect()
+    out.into_iter().map(|(k, (name, _))| (k, name)).collect()
 }
 
 /// Delete smart category `id`, remove its tab metadata, and push an Undo notification.
@@ -225,6 +219,67 @@ pub(crate) fn delete_collection_with_undo(id: String, window: &mut Window, cx: &
             .autohide(true),
         cx,
     );
+}
+
+/// Validate a collection or smart category name against existing user categories.
+pub(crate) fn validate_category_name(
+    id: Option<&str>,
+    base_name: &str,
+    current_name: &str,
+    cx: &App,
+) -> Result<String, NameError> {
+    let existing: Vec<String> = models(cx)
+        .library
+        .read(cx)
+        .user
+        .categories_in_order()
+        .into_iter()
+        .map(|(_, n)| n)
+        .collect();
+    let renaming = id.map(|_| base_name);
+    match validate_name(current_name, &existing, renaming) {
+        Err(NameError::Unchanged) => Ok(base_name.to_owned()),
+        other => other,
+    }
+}
+
+/// Save a collection/smart category, make new tabs visible, close the dialog, and notify.
+pub(crate) fn save_category_and_notify(
+    id: Option<&str>,
+    name: String,
+    mut category: SmartCategory,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    category.name = name.clone();
+    let is_new = id.is_none();
+    let target_id = id
+        .map(str::to_owned)
+        .unwrap_or_else(irori_services::smart_categories::new_id);
+    let save_id = target_id.clone();
+    let b = backend(cx);
+    irori_ui::state::run_infallible(cx, async move {
+        b.userdata.save_smart_category(Some(&save_id), category);
+    })
+    .detach();
+    if is_new {
+        let tab = TabKey::Collection(target_id);
+        views::saved_views(cx).update(cx, |m, cx| m.update(|v| v.ensure_tab_visible(&tab), cx));
+    }
+    window.close_dialog(cx);
+    window.push_notification(
+        Notification::success(t_args("library.smart.saved", &[("name", &name)])),
+        cx,
+    );
+}
+
+/// Localized live game-match count badge label shared by collection and smart editors.
+pub(crate) fn match_count_label(count: usize) -> SharedString {
+    match count {
+        0 => t("library.collection.zero_games"),
+        1 => t("library.smart.matches_one"),
+        n => t_args("library.smart.matches_other", &[("count", &n.to_string())]),
+    }
 }
 
 /// Inputs that affect rule evaluation and the unified `Games` pane.

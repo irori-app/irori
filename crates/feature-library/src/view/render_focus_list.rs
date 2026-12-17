@@ -17,11 +17,12 @@ use irori_core::settings::{CoverShape, FocusCoverSize, FocusSidebarMode, Library
 use irori_ui::components::{ArtImage, GameCover, art_image};
 use irori_ui::i18n::t;
 use irori_ui::motion::gliding_progress;
+use irori_ui::theme::UiColors;
 use irori_ui::{models, play_status};
 
 use super::menus::game_menu;
 use super::render_list::pick_mark;
-use super::{LibraryView, persist_ui, status_text};
+use super::{LibraryView, status_text};
 
 impl LibraryView {
     /// Switch Focus cover size for the active tab (or globally when no tab is active).
@@ -30,9 +31,11 @@ impl LibraryView {
             return;
         }
         self.focus_cover_size = size;
-        if !self.save_active_tab_prefs(|p| p.focus_cover_size = Some(size), cx) {
-            persist_ui(cx, move |ui| ui.library_focus_cover_size = size);
-        }
+        self.save_tab_or_global(
+            |p| p.focus_cover_size = Some(size),
+            move |ui| ui.library_focus_cover_size = size,
+            cx,
+        );
         cx.notify();
     }
 
@@ -50,9 +53,11 @@ impl LibraryView {
         if !self.compat_active() {
             self.cancel_compat();
         }
-        if !self.save_active_tab_prefs(|p| p.focus_sidebar_mode = Some(mode), cx) {
-            persist_ui(cx, move |ui| ui.library_focus_sidebar_mode = mode);
-        }
+        self.save_tab_or_global(
+            |p| p.focus_sidebar_mode = Some(mode),
+            move |ui| ui.library_focus_sidebar_mode = mode,
+            cx,
+        );
         self.scroll_to_focused();
         cx.notify();
     }
@@ -93,8 +98,7 @@ impl LibraryView {
 
     /// Discovery and display controls (icon-only "Surprise me" + Display studio popover).
     pub(super) fn render_display_controls(&self, cx: &mut Context<Self>) -> AnyElement {
-        let divider = irori_ui::surface::hairline_color(cx);
-        let muted = cx.theme().muted_foreground;
+        let c = UiColors::of(cx);
         h_flex()
             .flex_shrink_0()
             .items_center()
@@ -105,7 +109,7 @@ impl LibraryView {
                     .small()
                     .ghost()
                     .rounded_full()
-                    .text_color(muted)
+                    .text_color(c.muted)
                     .icon(IconName::Dices)
                     .accessibility_label(t("library.random.button"))
                     .tooltip(t("library.random.tooltip"))
@@ -113,7 +117,7 @@ impl LibraryView {
                         crate::dialogs::shuffle::open_shuffle_dialog(window, cx)
                     }),
             )
-            .child(div().w(px(1.)).h(rems(0.95)).mx_0p5().bg(divider))
+            .child(div().w(px(1.)).h(rems(0.95)).mx_0p5().bg(c.hairline))
             .child(self.render_look_popover(cx))
             .into_any_element()
     }
@@ -152,34 +156,19 @@ impl LibraryView {
             .then(|| self.compat.get(&id))
             .flatten();
 
-        let (
-            mono,
-            muted,
-            muted_bg,
-            active_bg,
-            ring,
-            dot_ok,
-            dot_warn,
-            dot_idle,
-            pill_bg,
-            icon_radius,
-        ) = {
+        let c = UiColors::of(cx);
+        let (mono, active_bg, icon_radius, ring, hover_bg) = {
             let theme = cx.theme();
             (
                 theme.mono_font_family.clone(),
-                theme.muted_foreground,
-                theme.muted,
                 theme.list_active,
-                theme.ring,
-                theme.success,
-                theme.warning,
-                theme.muted_foreground.opacity(0.4),
-                theme.secondary.opacity(0.75),
                 theme.radius * 0.6,
+                theme.ring,
+                irori_ui::surface::hover_wash(cx),
             )
         };
-        let hover_bg = irori_ui::surface::hover_wash(cx);
-        let pill_border = irori_ui::surface::hairline_color(cx);
+        let dot_idle = c.muted.opacity(0.4);
+        let pill_bg = c.secondary.opacity(0.75);
 
         let scale = self.density.row_scale().min(1.0);
         let icon_rem = 2.65 * scale;
@@ -197,7 +186,7 @@ impl LibraryView {
                 .flex_shrink_0()
                 .rounded(icon_radius)
                 .overflow_hidden()
-                .bg(muted_bg)
+                .bg(c.muted_bg)
                 .child(img.size_full().object_fit(ObjectFit::Contain))
                 .into_any_element(),
             None => GameCover::new(game.clone())
@@ -222,7 +211,7 @@ impl LibraryView {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(muted)
+                            .text_color(c.muted)
                             .truncate()
                             .child(status_text(s)),
                     )
@@ -236,21 +225,21 @@ impl LibraryView {
                 .items_center()
                 .gap_1p5()
                 .min_w_0()
-                .child(div().flex_none().size(px(6.)).rounded_full().bg(dot_ok))
+                .child(div().flex_none().size(px(6.)).rounded_full().bg(c.success))
                 .child(
                     div()
                         .text_xs()
                         .font_semibold()
-                        .text_color(dot_ok)
+                        .text_color(c.success)
                         .truncate()
                         .child(t("library.status.playing")),
                 )
                 .into_any_element(),
             _ => {
                 let dot_color = if state.unavailable || (state.has_update && !state.sideload) {
-                    dot_warn
+                    c.warning
                 } else if state.installed {
-                    dot_ok
+                    c.success
                 } else {
                     dot_idle
                 };
@@ -286,7 +275,7 @@ impl LibraryView {
                             .truncate()
                             .text_xs()
                             .font_family(mono)
-                            .text_color(muted)
+                            .text_color(c.muted)
                             .child(parts.join(" · ")),
                     )
                     .into_any_element()
@@ -310,20 +299,20 @@ impl LibraryView {
                     .rounded_full()
                     .bg(pill_bg)
                     .border_1()
-                    .border_color(pill_border)
+                    .border_color(c.hairline)
                     .text_size(rems(0.66))
                     .font_semibold()
                     .text_color(fg)
                     .child(label)
             };
-            let status_pill = play_status_val.map(|st| {
-                let col = play_status::color(st, cx);
-                pill(play_status::label(st), col)
-            });
+            let status_pill =
+                play_status_val.map(|st| pill(play_status::label(st), play_status::color(st, cx)));
             let compat_pill = compat_badge.and_then(|b| {
                 b.tier.map(|tier| {
-                    let col = crate::compat_badges::tier_color(tier, cx);
-                    pill(tier.label().into(), col)
+                    pill(
+                        tier.label().into(),
+                        crate::compat_badges::tier_color(tier, cx),
+                    )
                 })
             });
             h_flex()
@@ -332,7 +321,7 @@ impl LibraryView {
                 .overflow_hidden()
                 .items_center()
                 .gap_1()
-                .child(pill(store_text.into(), muted))
+                .child(pill(store_text.into(), c.muted))
                 .children(status_pill)
                 .children(compat_pill)
         };
@@ -409,7 +398,7 @@ impl LibraryView {
                                             Icon::new(IconName::Star)
                                                 .xsmall()
                                                 .flex_shrink_0()
-                                                .text_color(muted),
+                                                .text_color(c.muted),
                                         )
                                     }),
                             )

@@ -70,92 +70,63 @@ pub fn link_picked_to_steam(window: &mut Window, cx: &mut App) {
     }
 }
 
+fn join_counted(entries: &[(bool, usize, &str, &str)]) -> SharedString {
+    entries
+        .iter()
+        .filter(|(include, count, _, _)| *include || *count > 0)
+        .map(|(_, count, one, other)| counted((one, other), *count, &[]).to_string())
+        .collect::<Vec<_>>()
+        .join(" ")
+        .into()
+}
+
 /// What "Fetch details again" says when done: how many games were read,
 /// failed and aren't on IGDB, each part only when it happened.
 pub(crate) fn refreshed_message(report: &irori_services::DetailsReport) -> SharedString {
-    let mut parts: Vec<String> = Vec::new();
-    if report.refreshed > 0 {
-        parts.push(
-            counted(
-                (
-                    "library.bulk.details.refreshed_one",
-                    "library.bulk.details.refreshed_other",
-                ),
-                report.refreshed,
-                &[],
-            )
-            .to_string(),
-        );
-    }
-    if report.failed > 0 {
-        parts.push(
-            counted(
-                (
-                    "library.bulk.details.failed_one",
-                    "library.bulk.details.failed_other",
-                ),
-                report.failed,
-                &[],
-            )
-            .to_string(),
-        );
-    }
-    if report.not_on_igdb > 0 {
-        parts.push(
-            counted(
-                (
-                    "library.bulk.details.not_on_igdb_one",
-                    "library.bulk.details.not_on_igdb_other",
-                ),
-                report.not_on_igdb,
-                &[],
-            )
-            .to_string(),
-        );
-    }
-    parts.join(" ").into()
+    join_counted(&[
+        (
+            false,
+            report.refreshed,
+            "library.bulk.details.refreshed_one",
+            "library.bulk.details.refreshed_other",
+        ),
+        (
+            false,
+            report.failed,
+            "library.bulk.details.failed_one",
+            "library.bulk.details.failed_other",
+        ),
+        (
+            false,
+            report.not_on_igdb,
+            "library.bulk.details.not_on_igdb_one",
+            "library.bulk.details.not_on_igdb_other",
+        ),
+    ])
 }
 
 /// What "Find on Steam by title" says when done.
 pub(crate) fn linked_message(report: &irori_services::TitleLinkReport) -> SharedString {
-    let mut parts = vec![
-        counted(
-            (
-                "library.bulk.details.linked_one",
-                "library.bulk.details.linked_other",
-            ),
+    join_counted(&[
+        (
+            true,
             report.linked,
-            &[],
-        )
-        .to_string(),
-    ];
-    if report.not_found > 0 {
-        parts.push(
-            counted(
-                (
-                    "library.bulk.details.not_found_one",
-                    "library.bulk.details.not_found_other",
-                ),
-                report.not_found,
-                &[],
-            )
-            .to_string(),
-        );
-    }
-    if report.skipped > 0 {
-        parts.push(
-            counted(
-                (
-                    "library.bulk.details.skipped_one",
-                    "library.bulk.details.skipped_other",
-                ),
-                report.skipped,
-                &[],
-            )
-            .to_string(),
-        );
-    }
-    parts.join(" ").into()
+            "library.bulk.details.linked_one",
+            "library.bulk.details.linked_other",
+        ),
+        (
+            false,
+            report.not_found,
+            "library.bulk.details.not_found_one",
+            "library.bulk.details.not_found_other",
+        ),
+        (
+            false,
+            report.skipped,
+            "library.bulk.details.skipped_one",
+            "library.bulk.details.skipped_other",
+        ),
+    ])
 }
 
 impl LibraryView {
@@ -206,30 +177,28 @@ impl LibraryView {
         if ids.is_empty() {
             return;
         }
-        window.push_notification(
-            Notification::info(counted(
-                (
-                    "library.bulk.details.refreshing_one",
-                    "library.bulk.details.refreshing_other",
-                ),
-                ids.len(),
-                &[],
-            )),
-            cx,
+        let started = counted(
+            (
+                "library.bulk.details.refreshing_one",
+                "library.bulk.details.refreshing_other",
+            ),
+            ids.len(),
+            &[],
         );
+        window.push_notification(Notification::info(started), cx);
         let b = backend(cx);
         let task = irori_ui::run(cx, async move { Ok(b.refresh_details(&ids).await) });
         cx.spawn_in(window, async move |_, cx| {
             let result = task.await;
             let _ = cx.update(|window, cx| match result {
-                Ok(report) if report.refreshed == 0 && report.failed > 0 => window
-                    .push_notification(
-                        Notification::error(report.error.clone().unwrap_or_default())
-                            .title(refreshed_message(&report)),
-                        cx,
-                    ),
                 Ok(report) => {
-                    window.push_notification(Notification::success(refreshed_message(&report)), cx)
+                    let note = if report.refreshed == 0 && report.failed > 0 {
+                        Notification::error(report.error.clone().unwrap_or_default())
+                            .title(refreshed_message(&report))
+                    } else {
+                        Notification::success(refreshed_message(&report))
+                    };
+                    window.push_notification(note, cx);
                 }
                 Err(e) => crate::notify_error(t("library.bulk.details.refresh"), &e, window, cx),
             });
@@ -246,31 +215,28 @@ impl LibraryView {
         if ids.is_empty() {
             return;
         }
-        window.push_notification(
-            Notification::info(counted(
-                (
-                    "library.bulk.details.linking_one",
-                    "library.bulk.details.linking_other",
-                ),
-                ids.len(),
-                &[],
-            )),
-            cx,
+        let started = counted(
+            (
+                "library.bulk.details.linking_one",
+                "library.bulk.details.linking_other",
+            ),
+            ids.len(),
+            &[],
         );
+        window.push_notification(Notification::info(started), cx);
         let b = backend(cx);
         let task = irori_ui::run(cx, async move { Ok(b.link_by_title(&ids).await) });
         cx.spawn_in(window, async move |_, cx| {
             let result = task.await;
             let _ = cx.update(|window, cx| match result {
-                Ok(report) => match &report.failed {
-                    Some(e) => window.push_notification(
-                        Notification::error(e.clone()).title(t("library.bulk.details.link_failed")),
-                        cx,
-                    ),
-                    None => {
-                        window.push_notification(Notification::success(linked_message(&report)), cx)
-                    }
-                },
+                Ok(report) => {
+                    let note = match &report.failed {
+                        Some(e) => Notification::error(e.clone())
+                            .title(t("library.bulk.details.link_failed")),
+                        None => Notification::success(linked_message(&report)),
+                    };
+                    window.push_notification(note, cx);
+                }
                 Err(e) => {
                     crate::notify_error(t("library.bulk.details.link_failed"), &e, window, cx)
                 }

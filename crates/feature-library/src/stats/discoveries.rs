@@ -1,9 +1,4 @@
-//! What the Discoveries tab says about one period: findings, each scored by
-//! how unusual it is (the highest leads); the milestones reached, with their
-//! days, and the next ones with when they would be reached at the pace of
-//! the last 90 days; and what was played (and written) a year ago. Pure
-//! functions over the history, the overview and the user data, so they can
-//! be unit-tested.
+//! Scored period findings, reached/next milestones, and "A year ago" memories.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,55 +6,60 @@ use chrono::{Datelike as _, Days, Months, NaiveDate, Weekday};
 use irori_core::GameId;
 use irori_services::{PlayStatus, UserData};
 
-use super::model::{History, longest_streak, rfc3339_day};
+use super::model::{
+    History, estimate_date, game_id, longest_streak, record_seconds, status_days, status_keys,
+};
 use super::overview::Overview;
 
-/// Days counted for the pace towards the next milestones.
 const PACE_DAYS: u64 = 90;
-/// Pace estimates farther out than this are dropped rather than shown as far-future dates.
-const MAX_ESTIMATE_DAYS: u64 = 365 * 10;
-/// A game counts as a comeback after this many days without it.
 const COMEBACK_DAYS: u32 = 60;
-/// Days around today's date a year ago the memories cover, on each side.
 const MEMORY_DAYS: u64 = 3;
 
-/// One thing worth saying about the period.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Finding {
-    /// A game played again after a long break.
     Comeback {
         game: GameId,
         days_away: u32,
         day: NaiveDate,
     },
-    /// The longest session.
     Marathon {
         game: GameId,
         seconds: u64,
         day: NaiveDate,
     },
-    /// The longest run of days played.
-    Streak { days: u32 },
-    /// The most played game first played in the period.
-    NewFavourite { game: GameId, seconds: u64 },
-    /// The day with the most play.
-    BusiestDay { day: NaiveDate, seconds: u64 },
-    /// Share of play started late at night (22:00–04:59).
-    NightOwl { share: f32 },
-    /// Share of play started early (05:00–08:59).
-    EarlyBird { share: f32 },
-    /// Share of play on weekends.
-    Weekends { share: f32 },
-    /// One game took most of the time.
-    Devotion { game: GameId, share: f32 },
-    /// Many different games.
-    Variety { games: usize },
-    /// Games beaten in the period.
-    Beaten { count: usize },
+    Streak {
+        days: u32,
+    },
+    NewFavourite {
+        game: GameId,
+        seconds: u64,
+    },
+    BusiestDay {
+        day: NaiveDate,
+        seconds: u64,
+    },
+    NightOwl {
+        share: f32,
+    },
+    EarlyBird {
+        share: f32,
+    },
+    Weekends {
+        share: f32,
+    },
+    Devotion {
+        game: GameId,
+        share: f32,
+    },
+    Variety {
+        games: usize,
+    },
+    Beaten {
+        count: usize,
+    },
 }
 
 impl Finding {
-    /// The id its kind's pin or hide is kept under.
     pub fn kind(&self) -> &'static str {
         match self {
             Finding::Comeback { .. } => "comeback",
@@ -77,14 +77,12 @@ impl Finding {
     }
 }
 
-/// A finding with how unusual it is: 1 is worth saying, more is rarer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scored {
     pub finding: Finding,
     pub score: f32,
 }
 
-/// What can be measured towards a milestone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Metric {
     Hours,
@@ -106,8 +104,6 @@ impl Metric {
     }
 }
 
-/// A milestone: `value` of `metric`, reached on `day` (`None` when it was
-/// reached before the history begins).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Milestone {
     pub metric: Metric,
@@ -115,8 +111,6 @@ pub struct Milestone {
     pub day: Option<NaiveDate>,
 }
 
-/// The next milestone of a metric: how far there is to go and when it
-/// would be reached at the pace of the last 90 days.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NextMilestone {
     pub metric: Metric,
@@ -125,28 +119,22 @@ pub struct NextMilestone {
     pub estimate: Option<NaiveDate>,
 }
 
-/// What was played and written around today's date a year ago.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Memories {
     pub from: NaiveDate,
     pub to: NaiveDate,
-    /// Most played first.
     pub games: Vec<(GameId, u64)>,
-    /// Notes written then: game, day and the note's first words.
     pub notes: Vec<(GameId, NaiveDate, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Discoveries {
-    /// Highest score first.
     pub findings: Vec<Scored>,
-    /// Newest first.
     pub reached: Vec<Milestone>,
     pub next: Vec<NextMilestone>,
     pub memories: Option<Memories>,
 }
 
-/// The discoveries of the overview's period.
 pub fn compute(
     history: &History,
     overview: &Overview,
@@ -172,9 +160,8 @@ fn findings(
     is_game: &impl Fn(&GameId) -> bool,
     today: NaiveDate,
 ) -> Vec<Scored> {
-    let period = o.period;
-    let end = period.end(today);
-    let sessions: Vec<&super::model::Played> = history
+    let (period, end) = (o.period, o.period.end(today));
+    let sessions: Vec<_> = history
         .between(period.start, end)
         .iter()
         .filter(|p| is_game(&p.game))
@@ -197,11 +184,11 @@ fn findings(
             1. + c.after_days as f32 / 120.,
         );
     }
-    // The longest session, against the usual one of the whole history.
     if let Some(longest) = sessions
         .iter()
         .filter(|p| p.is_start)
         .max_by_key(|p| p.session_seconds)
+        && longest.session_seconds >= 2 * 3600
     {
         let mut all: Vec<u64> = history
             .sessions
@@ -211,17 +198,14 @@ fn findings(
             .collect();
         all.sort_unstable();
         let median = all.get(all.len() / 2).copied().unwrap_or(0).max(600);
-        let ratio = longest.session_seconds as f32 / median as f32;
-        if longest.session_seconds >= 2 * 3600 {
-            push(
-                Finding::Marathon {
-                    game: longest.game.clone(),
-                    seconds: longest.session_seconds,
-                    day: longest.day,
-                },
-                ratio / 2.,
-            );
-        }
+        push(
+            Finding::Marathon {
+                game: longest.game.clone(),
+                seconds: longest.session_seconds,
+                day: longest.day,
+            },
+            longest.session_seconds as f32 / median as f32 / 2.,
+        );
     }
     let streak = longest_streak(&history.played_days, period.start, end);
     if streak >= 3 {
@@ -241,21 +225,18 @@ fn findings(
         *by_day.entry(p.day).or_default() += p.seconds;
     }
     if by_day.len() >= 3
-        && let Some((day, seconds)) = by_day
+        && let Some((&day, &seconds)) = by_day
             .iter()
             .max_by_key(|(d, s)| (**s, std::cmp::Reverse(**d)))
     {
         let average = o.seconds as f32 / by_day.len() as f32;
         push(
-            Finding::BusiestDay {
-                day: *day,
-                seconds: *seconds,
-            },
-            *seconds as f32 / average.max(1.) / 1.5,
+            Finding::BusiestDay { day, seconds },
+            seconds as f32 / average.max(1.) / 1.5,
         );
     }
     if o.seconds >= 3 * 3600 {
-        let share = |keep: &dyn Fn(&super::model::Played) -> bool| {
+        let share = |keep: fn(&super::model::Played) -> bool| {
             sessions
                 .iter()
                 .filter(|p| keep(p))
@@ -263,27 +244,26 @@ fn findings(
                 .sum::<u64>() as f32
                 / o.seconds as f32
         };
-        let night = share(&|p| p.hour >= 22 || p.hour < 5);
+        let night = share(|p| p.hour >= 22 || p.hour < 5);
         push(Finding::NightOwl { share: night }, night * 3.);
-        let early = share(&|p| (5..9).contains(&p.hour));
+        let early = share(|p| (5..9).contains(&p.hour));
         push(Finding::EarlyBird { share: early }, early * 4.);
-        let weekend = share(&|p| matches!(p.day.weekday(), Weekday::Sat | Weekday::Sun));
-        // Weekends hold 2/7 of the days; far from that is worth a word.
+        let weekend = share(|p| matches!(p.day.weekday(), Weekday::Sat | Weekday::Sun));
         push(
             Finding::Weekends { share: weekend },
             (weekend - 2. / 7.).abs() * 3.5,
         );
-        if let Some(top) = o.games.first() {
-            let share = top.seconds as f32 / o.seconds as f32;
-            if o.games.len() >= 2 {
-                push(
-                    Finding::Devotion {
-                        game: top.id.clone(),
-                        share,
-                    },
-                    share * 1.6,
-                );
-            }
+        if o.games.len() >= 2
+            && let Some(top) = o.games.first()
+        {
+            let s = top.seconds as f32 / o.seconds as f32;
+            push(
+                Finding::Devotion {
+                    game: top.id.clone(),
+                    share: s,
+                },
+                s * 1.6,
+            );
         }
     }
     push(
@@ -292,23 +272,9 @@ fn findings(
         },
         o.games.len() as f32 / 6.,
     );
-    let beaten = user
-        .play_status
-        .keys()
-        .chain(user.status_history.keys())
-        .collect::<BTreeSet<_>>()
+    let beaten = status_keys(user)
         .into_iter()
-        .filter(|key| {
-            let changes = user.status_history.get(*key).map_or(&[][..], Vec::as_slice);
-            irori_services::play_status::times_set(
-                changes,
-                user.play_status.get(*key),
-                PlayStatus::Beaten,
-            )
-            .into_iter()
-            .filter_map(rfc3339_day)
-            .any(|d| period.contains(d, today))
-        })
+        .filter(|key| status_days(user, key, PlayStatus::Beaten).any(|d| period.contains(d, today)))
         .count();
     if beaten > 0 {
         push(Finding::Beaten { count: beaten }, 1. + beaten as f32 / 2.);
@@ -316,8 +282,6 @@ fn findings(
     out
 }
 
-/// The days each metric grew, one entry per unit, oldest first; and the
-/// count reached before the history began.
 fn growth(
     history: &History,
     user: &UserData,
@@ -326,21 +290,18 @@ fn growth(
 ) -> (u64, Vec<(NaiveDate, u64)>) {
     match metric {
         Metric::Hours => {
-            // Time beyond the sessions (imports, store totals) counts as
-            // played before the history.
-            let mut by_game: BTreeMap<String, u64> = BTreeMap::new();
-            let mut by_day: BTreeMap<NaiveDate, u64> = BTreeMap::new();
+            let (mut by_game, mut by_day): (BTreeMap<String, u64>, BTreeMap<NaiveDate, u64>) =
+                Default::default();
             for p in &history.sessions {
                 *by_game.entry(p.game.key()).or_default() += p.seconds;
                 *by_day.entry(p.day).or_default() += p.seconds;
             }
-            let before: u64 = user
+            let before = user
                 .playtime
                 .iter()
-                .filter(|(key, _)| super::model::game_id(key).is_some_and(|id| is_game(&id)))
-                .map(|(key, r)| {
-                    (r.total_minutes * 60 + r.extra_seconds)
-                        .saturating_sub(by_game.get(key).copied().unwrap_or(0))
+                .filter(|(k, _)| game_id(k).is_some_and(|id| is_game(&id)))
+                .map(|(k, r)| {
+                    record_seconds(r).saturating_sub(by_game.get(k).copied().unwrap_or(0))
                 })
                 .sum();
             (before, by_day.into_iter().collect())
@@ -348,104 +309,85 @@ fn growth(
         Metric::Games => {
             let mut keys: BTreeSet<String> = user.playtime.keys().cloned().collect();
             keys.extend(history.first_session.keys().map(GameId::key));
-            let mut before = 0;
-            let mut by_day: BTreeMap<NaiveDate, u64> = BTreeMap::new();
-            for id in keys.iter().filter_map(|k| super::model::game_id(k)) {
-                if !is_game(&id) {
-                    continue;
-                }
+            let (mut before, mut by_day): (u64, BTreeMap<NaiveDate, u64>) = (0, BTreeMap::new());
+            for id in keys
+                .iter()
+                .filter_map(|k| game_id(k))
+                .filter(|id| is_game(id))
+            {
                 let played = user
                     .playtime
                     .get(&id.key())
                     .is_some_and(|r| r.total_minutes > 0 || r.last_played.is_some())
                     || history.first_session.contains_key(&id);
-                if !played {
-                    continue;
-                }
-                match history.first_played(&id, &user.playtime) {
-                    Some(day) => *by_day.entry(day).or_default() += 1,
-                    None => before += 1,
+                if played {
+                    match history.first_played(&id, &user.playtime) {
+                        Some(day) => *by_day.entry(day).or_default() += 1,
+                        None => before += 1,
+                    }
                 }
             }
             (before, by_day.into_iter().collect())
         }
         Metric::Beaten => {
             let mut by_day: BTreeMap<NaiveDate, u64> = BTreeMap::new();
-            let keys: BTreeSet<&String> = user
-                .play_status
-                .keys()
-                .chain(user.status_history.keys())
-                .collect();
-            for key in keys {
-                let changes = user.status_history.get(key).map_or(&[][..], Vec::as_slice);
-                // A game counts once, on the first day it was beaten.
-                let first = irori_services::play_status::times_set(
-                    changes,
-                    user.play_status.get(key),
-                    PlayStatus::Beaten,
-                )
-                .into_iter()
-                .filter_map(rfc3339_day)
-                .min();
-                if let Some(day) = first {
+            for key in status_keys(user) {
+                if let Some(day) = status_days(user, key, PlayStatus::Beaten).min() {
                     *by_day.entry(day).or_default() += 1;
                 }
             }
             (0, by_day.into_iter().collect())
         }
-        Metric::Days => (0, history.played_days.iter().map(|d| (*d, 1)).collect()),
+        Metric::Days => (0, history.played_days.iter().map(|&d| (d, 1)).collect()),
     }
 }
 
-/// Milestones reached (newest first) and the next one of each metric.
 pub fn milestones(
     history: &History,
     user: &UserData,
     is_game: &impl Fn(&GameId) -> bool,
     today: NaiveDate,
 ) -> (Vec<Milestone>, Vec<NextMilestone>) {
-    let mut reached = Vec::new();
-    let mut next = Vec::new();
+    let (mut reached, mut next) = (Vec::new(), Vec::new());
     let since = today - Days::new(PACE_DAYS);
     for metric in Metric::ALL {
-        let (before, days) = growth(history, user, is_game, metric);
+        let (mut total, days) = growth(history, user, is_game, metric);
         let scale = if metric == Metric::Hours { 3600 } else { 1 };
-        let mut total = before;
         let mut recent = 0;
         let mut steps = metric.steps().iter().peekable();
-        // Steps already passed before the history.
-        while let Some(step) = steps.next_if(|s| total >= **s * scale) {
+        while let Some(&value) = steps.next_if(|s| total >= **s * scale) {
             reached.push(Milestone {
                 metric,
-                value: *step,
+                value,
                 day: None,
             });
         }
-        for (day, amount) in &days {
+        for (day, amount) in days {
             total += amount;
-            if *day > since && *day <= today {
+            if day > since && day <= today {
                 recent += amount;
             }
-            while let Some(step) = steps.next_if(|s| total >= **s * scale) {
+            while let Some(&value) = steps.next_if(|s| total >= **s * scale) {
                 reached.push(Milestone {
                     metric,
-                    value: *step,
-                    day: Some(*day),
+                    value,
+                    day: Some(day),
                 });
             }
         }
-        if let Some(step) = steps.next() {
-            let left = (step * scale).saturating_sub(total);
-            let estimate = (recent > 0).then_some(()).and_then(|()| {
-                let days = (left as f64 * PACE_DAYS as f64 / recent as f64).ceil();
-                if !days.is_finite() || days > MAX_ESTIMATE_DAYS as f64 {
-                    return None;
-                }
-                today.checked_add_days(Days::new((days as u64).max(1)))
-            });
+        if let Some(&value) = steps.next() {
+            let left = (value * scale).saturating_sub(total);
+            let estimate = (recent > 0)
+                .then(|| {
+                    estimate_date(
+                        today,
+                        (left as f64 * PACE_DAYS as f64 / recent as f64).ceil(),
+                    )
+                })
+                .flatten();
             next.push(NextMilestone {
                 metric,
-                value: *step,
+                value,
                 now: total / scale,
                 estimate,
             });
@@ -455,8 +397,6 @@ pub fn milestones(
     (reached, next)
 }
 
-/// What was played and written in the week around today's date a year ago;
-/// `None` when nothing was.
 pub fn memories(
     history: &History,
     user: &UserData,
@@ -464,15 +404,16 @@ pub fn memories(
     today: NaiveDate,
 ) -> Option<Memories> {
     let then = today.checked_sub_months(Months::new(12))?;
-    let from = then - Days::new(MEMORY_DAYS);
-    let to = then + Days::new(MEMORY_DAYS);
-    let mut games: BTreeMap<GameId, u64> = BTreeMap::new();
-    for p in history.between(from, to + Days::new(1)) {
-        if is_game(&p.game) {
-            *games.entry(p.game.clone()).or_default() += p.seconds;
-        }
+    let (from, to) = (then - Days::new(MEMORY_DAYS), then + Days::new(MEMORY_DAYS));
+    let mut games_map: BTreeMap<GameId, u64> = BTreeMap::new();
+    for p in history
+        .between(from, to + Days::new(1))
+        .iter()
+        .filter(|p| is_game(&p.game))
+    {
+        *games_map.entry(p.game.clone()).or_default() += p.seconds;
     }
-    let mut games: Vec<(GameId, u64)> = games.into_iter().collect();
+    let mut games: Vec<(GameId, u64)> = games_map.into_iter().collect();
     irori_core::util::sort_by(&mut games, |a, b| {
         b.1.cmp(&a.1).then_with(|| a.0.key().cmp(&b.0.key()))
     });
@@ -480,13 +421,14 @@ pub fn memories(
         .into_iter()
         .filter(|(_, day, _)| (from..=to).contains(day))
         .filter_map(|(key, day, note)| {
-            let id = super::model::game_id(key).filter(|id| is_game(id))?;
+            let id = game_id(key).filter(|id| is_game(id))?;
             let words = if note.title.is_empty() {
                 note.text.lines().next().unwrap_or_default()
             } else {
                 note.title.as_str()
-            };
-            (!words.trim().is_empty()).then(|| (id, day, words.trim().to_string()))
+            }
+            .trim();
+            (!words.is_empty()).then(|| (id, day, words.to_string()))
         })
         .collect();
     (!games.is_empty() || !notes.is_empty()).then_some(Memories {
@@ -497,8 +439,6 @@ pub fn memories(
     })
 }
 
-/// The findings a user keeps: pinned kinds first (in `pinned` order), the
-/// others by score, hidden kinds left out.
 #[cfg(test)]
 pub fn arranged<'a>(
     findings: &'a [Scored],

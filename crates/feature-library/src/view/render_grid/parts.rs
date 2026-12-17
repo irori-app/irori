@@ -58,6 +58,13 @@ pub(super) fn render_tile_markers(
     favourite_star: bool,
     scrim: Hsla,
 ) -> Div {
+    let icon_pill = |icon| {
+        div()
+            .p_1()
+            .rounded_full()
+            .bg(scrim)
+            .child(Icon::new(icon).xsmall())
+    };
     h_flex()
         .absolute()
         .top_2()
@@ -78,24 +85,10 @@ pub(super) fn render_tile_markers(
         })
         .when(
             state.has_update && state.installed && !state.sideload,
-            |el| {
-                el.child(
-                    div()
-                        .p_1()
-                        .rounded_full()
-                        .bg(scrim)
-                        .child(Icon::new(IconName::CircleArrowDown).xsmall()),
-                )
-            },
+            |el| el.child(icon_pill(IconName::CircleArrowDown)),
         )
         .when(state.favourite && favourite_star, |el| {
-            el.child(
-                div()
-                    .p_1()
-                    .rounded_full()
-                    .bg(scrim)
-                    .child(Icon::new(IconName::Star).xsmall()),
-            )
+            el.child(icon_pill(IconName::Star))
         })
 }
 
@@ -218,30 +211,24 @@ pub(super) fn render_tile_footer_badges(
             .right_2()
             .gap_1()
             .children(foot_tags);
+        let compat_el = compat_badge.map(|badge| {
+            crate::compat_badges::render_cover_pill_sized(badge, scrim, compact_compat, cx)
+        });
+        let playtime_el =
+            playtime_text.map(|playtime| render_playtime_pill(playtime, key.clone(), scrim, fg));
         if has_foot_row && stack_foot {
-            if let Some(badge) = compat_badge {
+            if let Some(el) = compat_el {
                 col = col.child(
                     h_flex()
                         .w_full()
                         .min_w_0()
                         .overflow_hidden()
                         .items_center()
-                        .child(crate::compat_badges::render_cover_pill_sized(
-                            badge,
-                            scrim,
-                            compact_compat,
-                            cx,
-                        )),
+                        .child(el),
                 );
             }
-            if let Some(playtime) = playtime_text {
-                col = col.child(
-                    h_flex()
-                        .w_full()
-                        .min_w_0()
-                        .justify_end()
-                        .child(render_playtime_pill(playtime, key.clone(), scrim, fg)),
-                );
+            if let Some(el) = playtime_el {
+                col = col.child(h_flex().w_full().min_w_0().justify_end().child(el));
             }
         } else if has_foot_row {
             col = col.child(
@@ -250,24 +237,17 @@ pub(super) fn render_tile_footer_badges(
                     .min_w_0()
                     .items_center()
                     .gap_1()
-                    .when_some(compat_badge, |el, badge| {
-                        el.child(div().min_w_0().overflow_hidden().child(
-                            crate::compat_badges::render_cover_pill_sized(
-                                badge,
-                                scrim,
-                                compact_compat,
-                                cx,
-                            ),
-                        ))
+                    .when_some(compat_el, |row, el| {
+                        row.child(div().min_w_0().overflow_hidden().child(el))
                     })
-                    .when_some(playtime_text, |el, playtime| {
-                        el.child(
+                    .when_some(playtime_el, |row, el| {
+                        row.child(
                             div()
                                 .ml_auto()
                                 .max_w_full()
                                 .min_w_0()
                                 .flex_shrink_0()
-                                .child(render_playtime_pill(playtime, key.clone(), scrim, fg)),
+                                .child(el),
                         )
                     }),
             );

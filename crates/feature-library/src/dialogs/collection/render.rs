@@ -5,12 +5,10 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex, v_virtual_list,
+    Icon, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex, v_virtual_list,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -21,32 +19,31 @@ use irori_services::search::tag_key;
 use irori_services::{Rule, SmartCategory};
 use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
-use irori_ui::surface::hairline_color;
+use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::theme::UiColors;
 
 use super::super::categories::NameError;
-use super::super::collection_look::{capsule_input, render_colour_picker, render_icon_picker};
-use super::super::text;
-use super::CollectionDialog;
+use super::super::collection_look::{capsule_input, icon_capsule, removable_pill, tonal_panel};
+use super::super::{
+    CapsuleBtnExt as _, centered_empty, error_xs, footer_bar, muted_xs, outline_btn, primary_btn,
+    selectable_pill, text,
+};
+use super::{CollectionDialog, match_count_label};
 
 impl CollectionDialog {
     fn render_colour_picker(&self, cx: &mut Context<Self>) -> AnyElement {
-        let picker = render_colour_picker(
-            self.colour.as_deref(),
-            self.color_popover_open,
-            self.color_wheel.clone(),
-            |this, _, cx| this.set_colour(None, cx),
-            |this, c, _, cx| this.set_colour(Some(c.to_owned()), cx),
-            |this, open, window, cx| this.on_colour_popover_toggle(open, window, cx),
-            cx,
-        );
         h_flex()
             .w_full()
             .items_center()
             .justify_between()
             .flex_wrap()
             .gap_3()
-            .child(div().flex_1().min_w_0().child(picker))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(self.look.render_colour(|this| &mut this.look, cx)),
+            )
             .child(
                 div()
                     .flex_none()
@@ -65,46 +62,24 @@ impl CollectionDialog {
             .into_any_element()
     }
 
-    fn render_icon_picker(&self, cx: &mut Context<Self>) -> AnyElement {
-        render_icon_picker(
-            self.colour.as_deref(),
-            self.icon.as_deref(),
-            self.icon_popover_open,
-            self.icon_popover.clone(),
-            |this, slug, _, cx| this.set_icon(slug, cx),
-            |this, open, window, cx| this.on_icon_popover_toggle(open, window, cx),
-            cx,
-        )
-    }
-
     fn render_games_column(
         &mut self,
         draft: &SmartCategory,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let rem_size = window.rem_size();
         let query = text(&self.game_search, cx);
         let query_lower = query.to_lowercase();
-        self.sync_games_list(draft, &query_lower, rem_size, cx);
+        self.sync_games_list(draft, &query_lower, window.rem_size(), cx);
 
-        let active_count = self
-            .preview
-            .as_ref()
-            .map_or(0, |prev| prev.unified.active_count);
+        let active_count = self.preview.as_ref().map_or(0, |p| p.unified.active_count);
         let sizes = self
             .games_cache
             .as_ref()
-            .map(|cache| cache.sizes.clone())
-            .unwrap_or_else(|| Rc::new(Vec::new()));
+            .map_or_else(|| Rc::new(Vec::new()), |c| c.sizes.clone());
         let is_empty = sizes.is_empty();
-
-        let theme = cx.theme();
-        let primary = theme.primary;
-        let active_fg = legible(primary, &[theme.background], TEXT_CONTRAST, cx);
-        let muted = theme.muted_foreground;
-        let picker_bg = theme.secondary.opacity(0.24);
-        let hairline = hairline_color(cx);
+        let c = UiColors::of(cx);
+        let active_fg = legible(c.primary, &[c.bg], TEXT_CONTRAST, cx);
 
         let body: AnyElement = if is_empty {
             if !query_lower.is_empty() {
@@ -113,43 +88,24 @@ impl CollectionDialog {
                     .w_full()
                     .py_6()
                     .px_3()
-                    .text_xs()
-                    .text_color(muted)
                     .flex()
                     .justify_center()
-                    .child(t_args(
-                        "library.collection.no_games_match",
-                        &[("query", query.as_str())],
+                    .child(muted_xs(
+                        t_args("library.collection.no_games_match", &[("query", &query)]),
+                        cx,
                     ))
                     .into_any_element()
             } else {
-                v_flex()
-                    .debug_selector(|| "collection-games-empty".into())
-                    .size_full()
-                    .items_center()
-                    .justify_center()
-                    .gap_2()
-                    .px_4()
-                    .child(
-                        div()
-                            .size_9()
-                            .rounded_full()
-                            .bg(theme.background)
-                            .border_1()
-                            .border_color(hairline)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(Icon::new(IconName::LibraryBig).small().text_color(muted)),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .text_center()
-                            .child(t("library.collection.games_empty")),
-                    )
-                    .into_any_element()
+                centered_empty(
+                    IconName::LibraryBig,
+                    t("library.collection.games_empty"),
+                    None,
+                    cx,
+                )
+                .debug_selector(|| "collection-games-empty".into())
+                .size_full()
+                .px_4()
+                .into_any_element()
             }
         } else {
             div()
@@ -180,12 +136,9 @@ impl CollectionDialog {
                     .justify_between()
                     .gap_2()
                     .child(
-                        div()
-                            .debug_selector(|| "collection-games-heading".into())
-                            .text_xs()
+                        muted_xs(t("library.collection.games_heading"), cx)
                             .font_semibold()
-                            .text_color(muted)
-                            .child(t("library.collection.games_heading")),
+                            .debug_selector(|| "collection-games-heading".into()),
                     )
                     .when(active_count > 0, |el| {
                         el.child(
@@ -202,14 +155,9 @@ impl CollectionDialog {
                 div()
                     .w_full()
                     .debug_selector(|| "collection-game-search".into())
-                    .child(capsule_input(
+                    .child(icon_capsule(
                         &self.game_search,
-                        Some(
-                            Icon::new(IconName::Search)
-                                .xsmall()
-                                .text_color(muted)
-                                .into_any_element(),
-                        ),
+                        IconName::Search,
                         true,
                         true,
                         window,
@@ -217,13 +165,8 @@ impl CollectionDialog {
                     )),
             )
             .child(
-                div()
+                tonal_panel(0.24, cx)
                     .debug_selector(|| "collection-games-viewport".into())
-                    .w_full()
-                    .rounded(rems(0.75))
-                    .bg(picker_bg)
-                    .border_1()
-                    .border_color(hairline)
                     .overflow_hidden()
                     .child(
                         div()
@@ -245,53 +188,37 @@ impl Render for CollectionDialog {
         let draft = self.draft(cx);
         let count = self.ensure_preview(&draft, cx);
         let name = self.name_result(cx);
-        let can_save = name.is_ok();
         let query = text(&self.tag_input, cx);
-        let query_key = tag_key(&query);
-        let query_lower = query.to_lowercase();
+        let (query_key, query_lower) = (tag_key(&query), query.to_lowercase());
         let picked_keys: HashSet<String> = self.picked.iter().map(|p| tag_key(p)).collect();
 
-        let theme = cx.theme();
-        let primary = theme.primary;
-        let active_fg = legible(primary, &[theme.background], TEXT_CONTRAST, cx);
-        let fg = theme.foreground;
-        let muted = theme.muted_foreground;
-        let hairline = hairline_color(cx);
-        let idle_bg = theme.secondary.opacity(0.35);
-        let hover_bg = theme.secondary.opacity(0.8);
-        let picker_bg = theme.secondary.opacity(0.24);
-        let danger = theme.danger;
-
+        let c = UiColors::of(cx);
+        let active_fg = legible(c.primary, &[c.bg], TEXT_CONTRAST, cx);
         let colour_row = self.render_colour_picker(cx);
-        let icon_picker = self.render_icon_picker(cx);
+        let icon_picker = self.look.render_icon(
+            |this| &mut this.look,
+            Some(|this: &mut Self| this.icon_customized = true),
+            cx,
+        );
         let games_column = self.render_games_column(&draft, window, cx);
-        let has_picked = !self.picked.is_empty();
+
         let picked_chips: Vec<AnyElement> = self
             .picked
             .iter()
             .enumerate()
             .map(|(ix, label)| {
                 let remove_label = label.clone();
-                h_flex()
-                    .id(SharedString::from(format!("collection-picked-{ix}")))
-                    .items_center()
-                    .gap_1()
-                    .px_2p5()
-                    .py_0p5()
-                    .rounded_full()
-                    .bg(primary.opacity(0.18))
-                    .border_1()
-                    .border_color(primary.opacity(0.65))
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(active_fg)
-                    .cursor_pointer()
-                    .child(label.clone())
-                    .child(Icon::new(IconName::X).xsmall())
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.toggle_term(remove_label.clone(), window, cx);
-                    }))
-                    .into_any_element()
+                removable_pill(
+                    format!("collection-picked-{ix}").into(),
+                    label.clone().into(),
+                    c.primary,
+                    active_fg,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, w, cx| {
+                    this.toggle_term(remove_label.clone(), w, cx);
+                }))
+                .into_any_element()
             })
             .collect();
 
@@ -305,60 +232,26 @@ impl Render for CollectionDialog {
             })
             .enumerate()
             .map(|(ix, (key, label))| {
-                let selected = picked_keys.contains(key);
-                let click_label = label.clone();
-                let slug = key.clone();
-                h_flex()
-                    .id(SharedString::from(format!("collection-tag-{ix}")))
-                    .debug_selector(move || format!("collection-tag-{slug}"))
-                    .max_w_full()
-                    .min_w_0()
-                    .items_center()
-                    .px_2p5()
-                    .py_1()
-                    .rounded_full()
-                    .border_1()
-                    .cursor_pointer()
-                    .keyboard_focusable(cx)
-                    .text_xs()
-                    .when(selected, |el| {
-                        el.bg(primary.opacity(0.18))
-                            .border_color(primary.opacity(0.65))
-                            .text_color(active_fg)
-                            .font_semibold()
-                    })
-                    .when(!selected, |el| {
-                        el.bg(idle_bg)
-                            .border_color(hairline)
-                            .text_color(muted)
-                            .hover(move |s| s.bg(hover_bg).text_color(fg))
-                    })
-                    .child(div().min_w_0().truncate().child(label.clone()))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.toggle_term(click_label.clone(), window, cx);
-                    }))
-                    .into_any_element()
+                let (click_label, slug) = (label.clone(), key.clone());
+                selectable_pill(
+                    SharedString::from(format!("collection-tag-{ix}")),
+                    label.clone().into(),
+                    picked_keys.contains(key),
+                    cx,
+                )
+                .debug_selector(move || format!("collection-tag-{slug}"))
+                .on_click(cx.listener(move |this, _, w, cx| {
+                    this.toggle_term(click_label.clone(), w, cx);
+                }))
+                .into_any_element()
             })
             .collect();
-
-        let editing_id = self.id.clone();
-        let count_label = match count {
-            0 => t("library.collection.zero_games"),
-            1 => t("library.smart.matches_one"),
-            n => t_args("library.smart.matches_other", &[("count", &n.to_string())]),
-        };
 
         let tags_column = v_flex()
             .flex_1()
             .min_w_0()
             .gap_1p5()
-            .child(
-                div()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(muted)
-                    .child(t("library.collection.tags_heading")),
-            )
+            .child(muted_xs(t("library.collection.tags_heading"), cx).font_semibold())
             .child(
                 h_flex()
                     .w_full()
@@ -372,29 +265,21 @@ impl Render for CollectionDialog {
                             .child(capsule_input(&self.tag_input, None, true, true, window, cx)),
                     )
                     .child(
-                        Button::new("collection-add-tag")
-                            .small()
-                            .outline()
-                            .rounded_full()
-                            .icon(IconName::Plus)
-                            .label(t("library.collection.add_tag"))
-                            .disabled(query.is_empty())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.add_typed_tag(window, cx);
-                            })),
+                        outline_btn(
+                            "collection-add-tag",
+                            t("library.collection.add_tag"),
+                            cx.listener(|this, _, w, cx| this.add_typed_tag(w, cx)),
+                        )
+                        .with_icon(IconName::Plus)
+                        .with_disabled(query.is_empty()),
                     ),
             )
-            .when(has_picked, |el| {
+            .when(!picked_chips.is_empty(), |el| {
                 el.child(h_flex().w_full().flex_wrap().gap_1().children(picked_chips))
             })
             .child(
-                div()
+                tonal_panel(0.24, cx)
                     .debug_selector(|| "collection-tag-viewport".into())
-                    .w_full()
-                    .rounded(rems(0.75))
-                    .bg(picker_bg)
-                    .border_1()
-                    .border_color(hairline)
                     .overflow_hidden()
                     .child(
                         v_flex()
@@ -415,16 +300,17 @@ impl Render for CollectionDialog {
                     ),
             );
 
+        let count_label = match_count_label(count);
         let count_pill = if count > 0 {
             Pill::tonal(count_label, PillTone::Primary).mono()
         } else {
             Pill::neutral(count_label).mono()
         };
-
         let preview_glyph =
-            irori_ui::categories::icon_by_name(self.icon.as_deref(), IconName::Sparkles);
+            irori_ui::categories::icon_by_name(self.look.icon.as_deref(), IconName::Sparkles);
         let preview_tint =
-            irori_ui::categories::colour(self.colour.as_deref(), cx).unwrap_or(active_fg);
+            irori_ui::categories::colour(self.look.colour.as_deref(), cx).unwrap_or(active_fg);
+        let editing_id = self.id.clone();
 
         v_flex()
             .id("collection-dialog")
@@ -448,24 +334,14 @@ impl Render for CollectionDialog {
                         cx,
                     ))
                     .when(name == Err(NameError::Exists), |el| {
-                        el.child(
-                            div()
-                                .text_xs()
-                                .text_color(danger)
-                                .child(NameError::Exists.message()),
-                        )
+                        el.child(error_xs(NameError::Exists.message(), cx))
                     }),
             )
             .child(
-                v_flex()
-                    .w_full()
+                tonal_panel(0.24, cx)
                     .gap_2p5()
                     .px_3()
                     .py_2p5()
-                    .rounded(rems(0.75))
-                    .bg(picker_bg)
-                    .border_1()
-                    .border_color(hairline)
                     .child(colour_row)
                     .child(icon_picker),
             )
@@ -478,78 +354,72 @@ impl Render for CollectionDialog {
                     .child(games_column),
             )
             .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .pt_2()
-                    .border_t_1()
-                    .border_color(hairline)
-                    .child(
-                        h_flex().items_center().gap_2().child(count_pill).child(
-                            Button::new("collection-advanced-rules")
-                                .xsmall()
-                                .outline()
-                                .rounded_full()
-                                .icon(IconName::Settings2)
-                                .label(t("library.categories.edit_rules"))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    let id = editing_id.clone();
-                                    let mut draft = this.draft(cx);
-                                    draft.manual_only = false;
-                                    // `Rule::Tags` matches both store tags and genres, so drop
-                                    // the mirrored `Rule::Genre` row created by the simple dialog.
-                                    if let [first, second] = draft.rules.as_slice()
-                                        && let (
-                                            Some(Rule::Tags { tags }),
-                                            Some(Rule::Genre { genres }),
-                                        ) = (&first.rule, &second.rule)
-                                        && tags == genres
-                                    {
-                                        draft.rules.truncate(1);
-                                    }
-                                    window.close_dialog(cx);
-                                    super::super::smart::open_smart_category_editor(
-                                        id,
-                                        Some(draft),
-                                        window,
-                                        cx,
-                                    );
-                                })),
-                        ),
-                    )
-                    .child(
+                footer_bar(
+                    Some(
                         h_flex()
-                            .justify_end()
+                            .items_center()
                             .gap_2()
+                            .child(count_pill)
                             .child(
-                                Button::new("collection-cancel")
-                                    .outline()
-                                    .rounded_full()
-                                    .label(t("library.common.cancel"))
-                                    .on_click(|_, window, cx| window.close_dialog(cx)),
+                                outline_btn(
+                                    "collection-advanced-rules",
+                                    t("library.categories.edit_rules"),
+                                    cx.listener(move |this, _, window, cx| {
+                                        let mut draft = this.draft(cx);
+                                        draft.manual_only = false;
+                                        if let [first, second] = draft.rules.as_slice()
+                                            && let (
+                                                Some(Rule::Tags { tags }),
+                                                Some(Rule::Genre { genres }),
+                                            ) = (&first.rule, &second.rule)
+                                            && tags == genres
+                                        {
+                                            draft.rules.truncate(1);
+                                        }
+                                        window.close_dialog(cx);
+                                        super::super::smart::open_smart_category_editor(
+                                            editing_id.clone(),
+                                            Some(draft),
+                                            window,
+                                            cx,
+                                        );
+                                    }),
+                                )
+                                .with_size(Size::XSmall)
+                                .with_icon(IconName::Settings2),
                             )
-                            .child(
-                                Button::new("collection-save")
-                                    .primary()
-                                    .rounded_full()
-                                    .icon(if self.id.is_some() {
-                                        IconName::Check
-                                    } else {
-                                        IconName::Plus
-                                    })
-                                    .label(if self.id.is_some() {
-                                        t("library.common.save")
-                                    } else {
-                                        t("library.collection.create")
-                                    })
-                                    .disabled(!can_save)
-                                    .on_click(
-                                        cx.listener(|this, _, window, cx| this.save(window, cx)),
-                                    ),
-                            ),
+                            .into_any_element(),
                     ),
+                    vec![
+                        outline_btn(
+                            "collection-cancel",
+                            t("library.common.cancel"),
+                            |_, w, cx| w.close_dialog(cx),
+                        )
+                        .with_size(Size::Medium)
+                        .into_any_element(),
+                        primary_btn(
+                            "collection-save",
+                            if self.id.is_some() {
+                                t("library.common.save")
+                            } else {
+                                t("library.collection.create")
+                            },
+                            cx.listener(|this, _, w, cx| this.save(w, cx)),
+                        )
+                        .with_size(Size::Medium)
+                        .with_icon(if self.id.is_some() {
+                            IconName::Check
+                        } else {
+                            IconName::Plus
+                        })
+                        .with_disabled(name.is_err())
+                        .into_any_element(),
+                    ],
+                    cx,
+                )
+                .w_full()
+                .items_center(),
             )
     }
 }

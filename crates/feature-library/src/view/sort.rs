@@ -6,17 +6,19 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Entity, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, rems, transparent_black,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
 };
 use irori_services::{LibrarySort, ScoreProvider};
+use irori_ui::UiColors;
 use irori_ui::i18n::t;
-use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, legible};
+use irori_ui::style::KeyboardFocusable as _;
 
-use super::look::{Segment, active_accent, control_label, segmented_bar, separator, surface_card};
+use super::look::{
+    Segment, control_label, primary_toggle_pill, segmented_bar, separator, surface_card,
+};
 use crate::filter::{Grouping, ViewFilter};
 use crate::filters_panel::FilterModel;
 
@@ -51,14 +53,12 @@ pub(crate) const ALL_GROUPS: [Grouping; 12] = [
     Grouping::Size,
 ];
 
-/// Primary 3 sort orders placed in the equal-thirds capsule rail.
 const RAIL_SORTS: [LibrarySort; 3] = [
     LibrarySort::LastPlayed,
     LibrarySort::Title,
     LibrarySort::Playtime,
 ];
 
-/// Direct secondary sort pills placed underneath the primary rail.
 const PILL_SORTS: [LibrarySort; 6] = [
     LibrarySort::Score,
     LibrarySort::InstallSize,
@@ -68,10 +68,8 @@ const PILL_SORTS: [LibrarySort; 6] = [
     LibrarySort::InstalledFirst,
 ];
 
-/// Primary 3 groupings placed in the equal-thirds capsule rail.
 const RAIL_GROUPS: [Grouping; 3] = [Grouping::None, Grouping::Status, Grouping::Store];
 
-/// Direct secondary grouping pills placed underneath the primary rail.
 const PILL_GROUPS: [Grouping; 5] = [
     Grouping::Category,
     Grouping::Developer,
@@ -135,8 +133,7 @@ fn group_tint(group: Grouping, cx: &App) -> Hsla {
     }
 }
 
-/// Human-readable direction readout shown in the `Sort by` header (`A → Z`,
-/// `Recent first`, `Most played`, `Highest first`, `Largest first`, etc.).
+/// Human-readable direction readout shown in the `Sort by` header.
 fn direction_readout(sort: LibrarySort, ascending: bool) -> SharedString {
     match (sort, ascending) {
         (LibrarySort::Title, true) => "A → Z".into(),
@@ -168,9 +165,7 @@ fn direction_readout(sort: LibrarySort, ascending: bool) -> SharedString {
     }
 }
 
-/// Whether `sort`'s natural order (`ViewFilter::descending == false`) runs
-/// ascending (A->Z for Title, installed before uninstalled for Installed first)
-/// rather than descending (newest/highest/most first for date and numeric sorts).
+/// Whether `sort`'s natural order (`ViewFilter::descending == false`) runs ascending.
 pub(crate) fn natural_is_ascending(sort: LibrarySort) -> bool {
     matches!(sort, LibrarySort::Title | LibrarySort::InstalledFirst)
 }
@@ -190,116 +185,36 @@ pub(crate) fn descending_for_direction(sort: LibrarySort, want_ascending: bool) 
     want_ascending != natural_is_ascending(sort)
 }
 
-fn icon_pill(
-    id: impl Into<SharedString>,
-    icon: IconName,
-    tint: Hsla,
-    label: SharedString,
-    selected: bool,
-    on_click: impl Fn(&mut App) + 'static,
-    cx: &App,
-) -> AnyElement {
-    let theme = cx.theme();
-    let primary = theme.primary;
-    let active_fg = active_accent(cx);
-    let fg = theme.foreground;
-    let muted = theme.muted_foreground;
-    let border = irori_ui::surface::hairline_color(cx);
-    let idle_bg = theme.secondary.opacity(0.42);
-    let hover_bg = irori_ui::surface::hover_wash(cx);
-    let glyph_color = if selected {
-        active_fg
-    } else {
-        legible(tint, &[theme.popover], ICON_CONTRAST, cx)
-    };
-    let id: SharedString = id.into();
-    let debug_id = id.to_string();
-
+fn section_header(label: SharedString, readout: SharedString, cx: &App) -> AnyElement {
+    let c = UiColors::of(cx);
     h_flex()
-        .id(id)
-        .debug_selector(move || debug_id.clone())
-        .max_w_full()
-        .min_w_0()
+        .w_full()
+        .justify_between()
         .items_center()
-        .gap_1p5()
-        .px_2p5()
-        .py_1()
-        .rounded_full()
-        .border_1()
-        .cursor_pointer()
-        .keyboard_focusable(cx)
-        .text_xs()
-        .when(selected, |el| {
-            el.bg(primary.opacity(0.16))
-                .border_color(primary.opacity(0.65))
-                .text_color(active_fg)
-                .font_semibold()
-        })
-        .when(!selected, |el| {
-            el.bg(idle_bg)
-                .border_color(border)
-                .text_color(muted)
-                .hover(move |s| s.bg(hover_bg).text_color(fg))
-        })
+        .gap_2()
+        .child(control_label(label, cx))
         .child(
-            Icon::new(icon)
-                .xsmall()
-                .flex_shrink_0()
-                .text_color(glyph_color),
+            div()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_xs()
+                .text_color(c.muted)
+                .child(readout),
         )
-        .child(div().min_w_0().truncate().child(label))
-        .on_click(move |_, _, cx| on_click(cx))
         .into_any_element()
 }
 
-fn rail_item(
-    id: impl Into<SharedString>,
-    icon: IconName,
-    label: SharedString,
-    selected: bool,
-    on_click: impl Fn(&mut App) + 'static,
-    cx: &App,
-) -> AnyElement {
-    let theme = cx.theme();
-    let primary = theme.primary;
-    let active_fg = active_accent(cx);
-    let fg = theme.foreground;
-    let muted = theme.muted_foreground;
-    let hover_bg = irori_ui::surface::hover_wash(cx);
-    let id: SharedString = id.into();
-    let debug_id = id.to_string();
-
-    h_flex()
-        .id(id)
-        .debug_selector(move || debug_id.clone())
-        .flex_1()
-        .w_0()
-        .min_w_0()
-        .justify_center()
-        .items_center()
-        .gap_1()
-        .px_2()
-        .py_1()
-        .rounded_full()
-        .border_1()
-        .cursor_pointer()
-        .keyboard_focusable(cx)
-        .text_xs()
-        .when(selected, |el| {
-            el.bg(primary.opacity(0.16))
-                .border_color(primary.opacity(0.65))
-                .text_color(active_fg)
-                .font_semibold()
-        })
-        .when(!selected, |el| {
-            el.border_color(transparent_black())
-                .text_color(muted)
-                .hover(move |s| s.bg(hover_bg).text_color(fg))
-        })
-        .child(Icon::new(icon).xsmall().flex_shrink_0())
-        .child(div().min_w_0().truncate().child(label))
-        .on_click(move |_, _, cx| on_click(cx))
-        .into_any_element()
+fn pick_sort(model: &Entity<FilterModel>, option: LibrarySort, cx: &mut App) {
+    model.update(cx, |m, cx| {
+        m.update(
+            |f| {
+                if f.sort != option {
+                    f.sort = option;
+                    f.descending = false;
+                }
+            },
+            cx,
+        )
+    });
 }
 
 /// Render the Sort & Group section inside the unified Filters popover.
@@ -308,19 +223,10 @@ pub(crate) fn render_organize_section(
     filter: &ViewFilter,
     cx: &App,
 ) -> AnyElement {
-    let sort = filter.sort;
-    let descending = filter.descending;
-    let group = filter.group;
-    let theme = cx.theme();
-    let fg = theme.foreground;
-    let muted = theme.muted_foreground;
-    let border = irori_ui::surface::hairline_color(cx);
-    let rail_bg = theme.secondary.opacity(0.45);
+    let (sort, descending, group) = (filter.sort, filter.descending, filter.group);
+    let c = UiColors::of(cx);
     let hover_bg = irori_ui::surface::hover_wash(cx);
-    let mono = theme.mono_font_family.clone();
-
     let is_ascending = sort_is_ascending(sort, descending);
-    let dir_text = direction_readout(sort, is_ascending);
     let dir_model = model.clone();
     let flip_tip = t("library.sort.dir.reverse");
     let dir_toggle = h_flex()
@@ -331,10 +237,10 @@ pub(crate) fn render_organize_section(
         .items_center()
         .justify_center()
         .rounded_full()
-        .bg(rail_bg)
+        .bg(c.secondary.opacity(0.45))
         .border_1()
-        .border_color(border)
-        .text_color(fg)
+        .border_color(c.hairline)
+        .text_color(c.fg)
         .cursor_pointer()
         .keyboard_focusable(cx)
         .hover(move |s| s.bg(hover_bg))
@@ -351,8 +257,8 @@ pub(crate) fn render_organize_section(
             dir_model.update(cx, |m, cx| {
                 m.update(
                     |f| {
-                        let currently_asc = sort_is_ascending(f.sort, f.descending);
-                        f.descending = descending_for_direction(f.sort, !currently_asc);
+                        let asc = sort_is_ascending(f.sort, f.descending);
+                        f.descending = descending_for_direction(f.sort, !asc);
                     },
                     cx,
                 )
@@ -363,44 +269,25 @@ pub(crate) fn render_organize_section(
         .w_full()
         .items_center()
         .gap_1p5()
-        .child(
-            h_flex()
-                .flex_1()
-                .min_w_0()
-                .p_0p5()
-                .gap_0p5()
-                .rounded_full()
-                .bg(rail_bg)
-                .border_1()
-                .border_color(border)
-                .children(RAIL_SORTS.into_iter().map(|option| {
-                    let m = model.clone();
-                    let label = match option {
-                        LibrarySort::LastPlayed => t("library.sort.last_short"),
-                        _ => crate::i18n::sort_label(option).into(),
-                    };
-                    rail_item(
-                        SharedString::from(format!("sort-opt-{option:?}")),
-                        sort_icon(option),
-                        label,
-                        option == sort,
-                        move |cx| {
-                            m.update(cx, |m, cx| {
-                                m.update(
-                                    |f| {
-                                        if f.sort != option {
-                                            f.sort = option;
-                                            f.descending = false;
-                                        }
-                                    },
-                                    cx,
-                                )
-                            });
-                        },
-                        cx,
-                    )
-                })),
-        )
+        .child(div().flex_1().min_w_0().child(segmented_bar(
+            RAIL_SORTS.into_iter().map(|option| {
+                let m = model.clone();
+                let label = match option {
+                    LibrarySort::LastPlayed => t("library.sort.last_short"),
+                    _ => crate::i18n::sort_label(option).into(),
+                };
+                let selected = option == sort;
+                Segment::new(format!("sort-opt-{option:?}"), label, selected, move |cx| {
+                    pick_sort(&m, option, cx);
+                })
+                .with_icon(
+                    sort_icon(option),
+                    if selected { c.primary } else { c.muted },
+                    cx,
+                )
+            }),
+            cx,
+        )))
         .child(dir_toggle)
         .into_any_element();
 
@@ -410,25 +297,13 @@ pub(crate) fn render_organize_section(
         .gap_1p5()
         .children(PILL_SORTS.into_iter().map(|option| {
             let m = model.clone();
-            icon_pill(
-                SharedString::from(format!("sort-opt-{option:?}")),
+            primary_toggle_pill(
+                format!("sort-opt-{option:?}"),
                 sort_icon(option),
                 sort_tint(option, cx),
                 crate::i18n::sort_label(option).into(),
                 option == sort,
-                move |cx| {
-                    m.update(cx, |m, cx| {
-                        m.update(
-                            |f| {
-                                if f.sort != option {
-                                    f.sort = option;
-                                    f.descending = false;
-                                }
-                            },
-                            cx,
-                        )
-                    });
-                },
+                move |cx| pick_sort(&m, option, cx),
                 cx,
             )
         }))
@@ -473,20 +348,11 @@ pub(crate) fn render_organize_section(
 
     let sort_card = surface_card(
         [
-            h_flex()
-                .w_full()
-                .justify_between()
-                .items_center()
-                .gap_2()
-                .child(control_label(t("library.sort.section.sort_by"), cx))
-                .child(
-                    div()
-                        .font_family(mono.clone())
-                        .text_xs()
-                        .text_color(muted)
-                        .child(dir_text),
-                )
-                .into_any_element(),
+            section_header(
+                t("library.sort.section.sort_by"),
+                direction_readout(sort, is_ascending),
+                cx,
+            ),
             sort_rail,
             sort_pills,
         ]
@@ -500,43 +366,39 @@ pub(crate) fn render_organize_section(
     } else {
         group.label().into()
     };
-
-    let group_rail = h_flex()
-        .w_full()
-        .p_0p5()
-        .gap_0p5()
-        .rounded_full()
-        .bg(rail_bg)
-        .border_1()
-        .border_color(border)
-        .children(RAIL_GROUPS.into_iter().map(|option| {
+    let group_rail = segmented_bar(
+        RAIL_GROUPS.into_iter().map(|option| {
             let m = model.clone();
             let label: SharedString = match option {
                 Grouping::None => t("library.sort.group_off"),
                 Grouping::Status => t("library.sort.group_status_short"),
                 _ => option.label().into(),
             };
-            rail_item(
-                SharedString::from(format!("group-opt-{option:?}")),
-                group_icon(option),
+            let selected = option == group;
+            Segment::new(
+                format!("group-opt-{option:?}"),
                 label,
-                option == group,
+                selected,
                 move |cx| {
                     m.update(cx, |m, cx| m.update(|f| f.group = option, cx));
                 },
+            )
+            .with_icon(
+                group_icon(option),
+                if selected { c.primary } else { c.muted },
                 cx,
             )
-        }))
-        .into_any_element();
-
+        }),
+        cx,
+    );
     let group_pills = h_flex()
         .w_full()
         .flex_wrap()
         .gap_1p5()
         .children(PILL_GROUPS.into_iter().map(|option| {
             let m = model.clone();
-            icon_pill(
-                SharedString::from(format!("group-opt-{option:?}")),
+            primary_toggle_pill(
+                format!("group-opt-{option:?}"),
                 group_icon(option),
                 group_tint(option, cx),
                 option.label().into(),
@@ -551,20 +413,7 @@ pub(crate) fn render_organize_section(
 
     let group_card = surface_card(
         [
-            h_flex()
-                .w_full()
-                .justify_between()
-                .items_center()
-                .gap_2()
-                .child(control_label(t("library.toolbar.group_by"), cx))
-                .child(
-                    div()
-                        .font_family(mono)
-                        .text_xs()
-                        .text_color(muted)
-                        .child(group_status_label),
-                )
-                .into_any_element(),
+            section_header(t("library.toolbar.group_by"), group_status_label, cx),
             group_rail,
             group_pills,
         ],

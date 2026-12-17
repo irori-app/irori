@@ -2,28 +2,104 @@
 //! for the library Filters popover.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px, rems, transparent_black,
+    AnyElement, App, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
 };
 use irori_services::EffectiveStatus;
 use irori_ui::play_status;
 use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::theme::UiColors;
 
-pub(super) fn section(title: SharedString, cx: &App) -> impl IntoElement {
-    div()
-        .text_xs()
-        .font_semibold()
-        .text_color(cx.theme().muted_foreground)
-        .child(title)
+/// Labelled wrapped chip/pill section inside the Filters popover.
+pub(super) fn chip_section(
+    debug_id: Option<&'static str>,
+    title: SharedString,
+    pills: impl IntoIterator<Item = AnyElement>,
+    cx: &App,
+) -> AnyElement {
+    v_flex()
+        .when_some(debug_id, |el, id| el.debug_selector(move || id.into()))
+        .w_full()
+        .min_w_0()
+        .py_0p5()
+        .gap_2()
+        .child(
+            div()
+                .text_xs()
+                .font_semibold()
+                .text_color(cx.theme().muted_foreground)
+                .child(title),
+        )
+        .child(
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .flex_wrap()
+                .gap_1p5()
+                .children(pills),
+        )
+        .into_any_element()
+}
+
+/// Bounded vertical scroll container shared by Filters sections, search results, and drill-downs.
+pub(super) fn scroll_box(max_h: Pixels, content: AnyElement) -> AnyElement {
+    v_flex()
+        .w_full()
+        .min_w_0()
+        .max_h(max_h)
+        .child(
+            v_flex()
+                .flex_1()
+                .overflow_hidden()
+                .child(div().flex_1().overflow_hidden().child(content)),
+        )
+        .into_any_element()
 }
 
 /// Readable primary accent colour on the Filters popover surface.
 pub(super) fn active_accent(cx: &App) -> Hsla {
     let theme = cx.theme();
     legible(theme.primary, &[theme.popover], TEXT_CONTRAST, cx)
+}
+
+fn pill_shell(
+    id: impl Into<SharedString>,
+    tone: Hsla,
+    active_fg: Hsla,
+    selected: bool,
+    cx: &App,
+) -> Stateful<Div> {
+    let c = UiColors::of(cx);
+    let id: SharedString = id.into();
+    let debug_id = id.to_string();
+    h_flex()
+        .id(id)
+        .debug_selector(move || debug_id.clone())
+        .items_center()
+        .gap_1p5()
+        .px_2p5()
+        .py_1()
+        .rounded_full()
+        .border_1()
+        .cursor_pointer()
+        .keyboard_focusable(cx)
+        .text_xs()
+        .when(selected, |el| {
+            el.bg(tone.opacity(0.16))
+                .border_color(tone.opacity(0.65))
+                .text_color(active_fg)
+                .font_semibold()
+        })
+        .when(!selected, |el| {
+            let hover_bg = irori_ui::surface::hover_wash(cx);
+            el.bg(c.secondary.opacity(0.42))
+                .border_color(c.hairline)
+                .text_color(c.muted)
+                .hover(move |s| s.bg(hover_bg).text_color(c.fg))
+        })
 }
 
 /// Accent-highlighted toggle chip with an arbitrary leading element (icon or
@@ -37,45 +113,11 @@ pub(super) fn filter_chip_with_leading(
     on_click: impl Fn(&mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let primary = theme.primary;
-    let active_fg = active_accent(cx);
-    let fg = theme.foreground;
-    let muted = theme.muted_foreground;
-    let border = irori_ui::surface::hairline_color(cx);
-    let idle_bg = theme.secondary.opacity(0.42);
-    let hover_bg = irori_ui::surface::hover_wash(cx);
-
-    let id: SharedString = id.into();
-    let debug_id = id.to_string();
-    h_flex()
-        .id(id)
-        .debug_selector(move || debug_id.clone())
+    pill_shell(id, cx.theme().primary, active_accent(cx), selected, cx)
         .when(fill_width, |el| el.flex_1().w_0().justify_center())
         .max_w_full()
         .min_w_0()
         .overflow_hidden()
-        .items_center()
-        .gap_1p5()
-        .px_2p5()
-        .py_1()
-        .rounded_full()
-        .border_1()
-        .cursor_pointer()
-        .keyboard_focusable(cx)
-        .text_xs()
-        .when(selected, |el| {
-            el.bg(primary.opacity(0.16))
-                .border_color(primary.opacity(0.65))
-                .text_color(active_fg)
-                .font_semibold()
-        })
-        .when(!selected, |el| {
-            el.bg(idle_bg)
-                .border_color(border)
-                .text_color(muted)
-                .hover(move |s| s.bg(hover_bg).text_color(fg))
-        })
         .children(leading)
         .child(div().max_w_full().min_w_0().truncate().child(label.into()))
         .on_click(move |_, window, cx| on_click(window, cx))
@@ -113,60 +155,25 @@ pub(super) fn status_filter_chip(
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
-    let fg = theme.foreground;
-    let muted = theme.muted_foreground;
-    let border = irori_ui::surface::hairline_color(cx);
-    let idle_bg = theme.secondary.opacity(0.42);
-    let hover_bg = irori_ui::surface::hover_wash(cx);
     let is_neutral = matches!(status, EffectiveStatus::Played | EffectiveStatus::NotPlayed);
+    let status_color = play_status::color(status, cx);
     let tone = if is_neutral {
         theme.primary
     } else {
-        play_status::color(status, cx)
+        status_color
     };
     let active_fg = legible(tone, &[theme.popover], TEXT_CONTRAST, cx);
     let icon_color = if selected {
         active_fg
     } else if is_neutral {
-        muted
+        theme.muted_foreground
     } else {
-        legible(
-            play_status::color(status, cx),
-            &[theme.popover],
-            ICON_CONTRAST,
-            cx,
-        )
+        legible(status_color, &[theme.popover], ICON_CONTRAST, cx)
     };
-
-    let id: SharedString = id.into();
-    let debug_id = id.to_string();
-    h_flex()
-        .id(id)
-        .debug_selector(move || debug_id.clone())
+    pill_shell(id, tone, active_fg, selected, cx)
         .max_w_full()
         .min_w_0()
         .overflow_hidden()
-        .items_center()
-        .gap_1p5()
-        .px_2p5()
-        .py_1()
-        .rounded_full()
-        .border_1()
-        .cursor_pointer()
-        .keyboard_focusable(cx)
-        .text_xs()
-        .when(selected, |el| {
-            el.bg(tone.opacity(0.16))
-                .border_color(tone.opacity(0.65))
-                .text_color(active_fg)
-                .font_semibold()
-        })
-        .when(!selected, |el| {
-            el.bg(idle_bg)
-                .border_color(border)
-                .text_color(muted)
-                .hover(move |s| s.bg(hover_bg).text_color(fg))
-        })
         .child(
             Icon::new(play_status::icon(status))
                 .xsmall()
@@ -197,12 +204,8 @@ pub(super) fn facet_pill(
 ) -> AnyElement {
     let theme = cx.theme();
     let primary = theme.primary;
-    let active_fg = active_accent(cx);
-    let fg = theme.foreground;
     let muted = theme.muted_foreground;
-    let border = irori_ui::surface::hairline_color(cx);
-    let idle_bg = theme.secondary.opacity(0.42);
-    let hover_bg = irori_ui::surface::hover_wash(cx);
+    let active_fg = active_accent(cx);
     let mono = theme.mono_font_family.clone();
     let active = active_count > 0;
     let glyph_color = if active {
@@ -211,30 +214,7 @@ pub(super) fn facet_pill(
         legible(icon_tint, &[theme.popover], ICON_CONTRAST, cx)
     };
 
-    h_flex()
-        .id(id)
-        .debug_selector(move || id.into())
-        .items_center()
-        .gap_1p5()
-        .px_2p5()
-        .py_1()
-        .rounded_full()
-        .border_1()
-        .cursor_pointer()
-        .keyboard_focusable(cx)
-        .text_xs()
-        .when(active, |el| {
-            el.bg(primary.opacity(0.16))
-                .border_color(primary.opacity(0.65))
-                .text_color(active_fg)
-                .font_semibold()
-        })
-        .when(!active, |el| {
-            el.bg(idle_bg)
-                .border_color(border)
-                .text_color(muted)
-                .hover(move |s| s.bg(hover_bg).text_color(fg))
-        })
+    pill_shell(id, primary, active_fg, active, cx)
         .child(
             Icon::new(icon)
                 .xsmall()
@@ -266,95 +246,5 @@ pub(super) fn facet_pill(
             )
         })
         .on_click(move |_, window, cx| on_click(window, cx))
-        .into_any_element()
-}
-
-type SegmentClick = Box<dyn Fn(&mut Window, &mut App)>;
-
-pub(super) struct FilterSegment {
-    id: SharedString,
-    icon: Option<IconName>,
-    label: SharedString,
-    selected: bool,
-    on_click: SegmentClick,
-}
-
-impl FilterSegment {
-    pub(super) fn new(
-        id: impl Into<SharedString>,
-        icon: Option<IconName>,
-        label: impl Into<SharedString>,
-        selected: bool,
-        on_click: impl Fn(&mut Window, &mut App) + 'static,
-    ) -> Self {
-        Self {
-            id: id.into(),
-            icon,
-            label: label.into(),
-            selected,
-            on_click: Box::new(on_click),
-        }
-    }
-}
-
-/// Equal-width single-choice segmented bar with subtle hairline rail and accent
-/// styling on the active segment (`flex_1().w_0()` guarantees exact equal slices).
-pub(super) fn segmented_filter_bar(
-    segments: impl IntoIterator<Item = FilterSegment>,
-    cx: &App,
-) -> AnyElement {
-    let theme = cx.theme();
-    let primary = theme.primary;
-    let active_fg = active_accent(cx);
-    let fg = theme.foreground;
-    let muted = theme.muted_foreground;
-    let rail_bg = theme.secondary.opacity(0.45);
-    let hover_bg = irori_ui::surface::hover_wash(cx);
-    let border = irori_ui::surface::hairline_color(cx);
-
-    h_flex()
-        .w_full()
-        .p_0p5()
-        .gap_0p5()
-        .rounded_full()
-        .bg(rail_bg)
-        .border_1()
-        .border_color(border)
-        .children(segments.into_iter().map(move |seg| {
-            let on_click = seg.on_click;
-            let debug_id = seg.id.to_string();
-            h_flex()
-                .id(seg.id)
-                .debug_selector(move || debug_id.clone())
-                .flex_1()
-                .w_0()
-                .min_w_0()
-                .justify_center()
-                .items_center()
-                .gap_1()
-                .px_2()
-                .py_1()
-                .rounded_full()
-                .border_1()
-                .cursor_pointer()
-                .keyboard_focusable(cx)
-                .text_xs()
-                .when(seg.selected, |el| {
-                    el.bg(primary.opacity(0.16))
-                        .border_color(primary.opacity(0.65))
-                        .text_color(active_fg)
-                        .font_semibold()
-                })
-                .when(!seg.selected, |el| {
-                    el.border_color(transparent_black())
-                        .text_color(muted)
-                        .hover(move |s| s.bg(hover_bg).text_color(fg))
-                })
-                .when_some(seg.icon, |el, glyph| {
-                    el.child(Icon::new(glyph).xsmall().flex_shrink_0())
-                })
-                .child(div().min_w_0().truncate().child(seg.label))
-                .on_click(move |_, window, cx| on_click(window, cx))
-        }))
         .into_any_element()
 }

@@ -52,24 +52,28 @@ impl Render for DraggedTab {
     }
 }
 
+/// Resolve a built-in [`TabKey`] to its [`PresetChip`], if any.
+pub(super) fn preset_for_tab(key: &TabKey) -> Option<PresetChip> {
+    match key {
+        TabKey::All => Some(PresetChip::All),
+        TabKey::Installed => Some(PresetChip::Installed),
+        TabKey::Favorites => Some(PresetChip::Favourites),
+        TabKey::Emulated => Some(PresetChip::Emulated),
+        TabKey::RecentlyAdded => Some(PresetChip::RecentlyAdded),
+        _ => None,
+    }
+}
+
 /// Resolve the icon and display label for any tab key (returns `None` if a
 /// collection was deleted or the key is a legacy saved view).
 fn tab_icon_and_label(
     key: &TabKey,
     user: &irori_services::UserData,
 ) -> Option<(IconName, SharedString)> {
+    if let Some(preset) = preset_for_tab(key) {
+        return Some((preset.icon(), preset.label()));
+    }
     match key {
-        TabKey::All => Some((PresetChip::All.icon(), PresetChip::All.label())),
-        TabKey::Installed => Some((PresetChip::Installed.icon(), PresetChip::Installed.label())),
-        TabKey::Favorites => Some((
-            PresetChip::Favourites.icon(),
-            PresetChip::Favourites.label(),
-        )),
-        TabKey::Emulated => Some((PresetChip::Emulated.icon(), PresetChip::Emulated.label())),
-        TabKey::RecentlyAdded => Some((
-            PresetChip::RecentlyAdded.icon(),
-            PresetChip::RecentlyAdded.label(),
-        )),
         TabKey::Collection(id) => {
             let cat = user.smart_categories.get(id)?;
             let icon = irori_ui::categories::icon_for(
@@ -87,7 +91,7 @@ fn tab_icon_and_label(
             let icon = irori_ui::categories::icon_for(&cat_ref, look.icon.as_deref());
             Some((icon, name.clone().into()))
         }
-        TabKey::View(_) => None,
+        _ => None,
     }
 }
 
@@ -185,6 +189,16 @@ pub(super) fn append_tab_management_items(
     )
 }
 
+fn hide_tab_item(key: TabKey, view: WeakEntity<LibraryView>) -> PopupMenuItem {
+    PopupMenuItem::new(t("library.tabs.hide"))
+        .icon(Icon::new(IconName::EyeOff))
+        .on_click(move |_, window, cx| {
+            let _ = view.update(cx, |this, cx| {
+                this.set_tab_hidden_and_sync(&key, true, Some(window), cx);
+            });
+        })
+}
+
 /// Context and "⋯" menu for a dynamic collection tab.
 pub(super) fn collection_tab_menu(
     mut menu: PopupMenu,
@@ -202,14 +216,11 @@ pub(super) fn collection_tab_menu(
         .smart_categories
         .get(&id)
         .is_some_and(|cat| cat.look.pinned);
-    let tab_key = TabKey::Collection(id.clone());
-    let edit_id = id.clone();
-    let rules_id = id.clone();
+    let hide_key = TabKey::Collection(id.clone());
     let pin_cat = CategoryRef::Smart(id.clone());
-    let del_id = id;
-    let hide_key = tab_key;
 
     if is_simple {
+        let edit_id = id.clone();
         menu = menu.item(
             PopupMenuItem::new(t("library.collection.edit"))
                 .icon(Icon::new(IconName::Pencil))
@@ -218,6 +229,7 @@ pub(super) fn collection_tab_menu(
                 }),
         );
     }
+    let rules_id = id.clone();
     menu = menu
         .item(
             PopupMenuItem::new(t("library.categories.edit_rules"))
@@ -232,11 +244,11 @@ pub(super) fn collection_tab_menu(
                 }),
         )
         .item(
-            PopupMenuItem::new(if pinned {
-                t("library.categories.unpin")
+            PopupMenuItem::new(t(if pinned {
+                "library.categories.unpin"
             } else {
-                t("library.categories.pin")
-            })
+                "library.categories.pin"
+            }))
             .icon(Icon::new(if pinned {
                 IconName::PinOff
             } else {
@@ -245,19 +257,10 @@ pub(super) fn collection_tab_menu(
             .on_click(move |_, _, cx| crate::set_category_pinned(&pin_cat, !pinned, cx)),
         );
     if can_hide {
-        let hide_view = view.clone();
-        menu = menu.item(
-            PopupMenuItem::new(t("library.tabs.hide"))
-                .icon(Icon::new(IconName::EyeOff))
-                .on_click(move |_, window, cx| {
-                    let _ = hide_view.update(cx, |this, cx| {
-                        this.set_tab_hidden_and_sync(&hide_key, true, Some(window), cx);
-                    });
-                }),
-        );
+        menu = menu.item(hide_tab_item(hide_key, view.clone()));
     }
     menu = append_tab_management_items(menu, true, view, window, cx);
-    let del_selector = format!("collection-tab-delete:{del_id}");
+    let del_selector = format!("collection-tab-delete:{id}");
     menu.separator().item(
         PopupMenuItem::element(move |_, cx| {
             let sel = del_selector.clone();
@@ -269,7 +272,7 @@ pub(super) fn collection_tab_menu(
                 .child(t("library.views.delete"))
         })
         .icon(Icon::new(IconName::Trash))
-        .on_click(move |_, window, cx| delete_collection_with_undo(del_id.clone(), window, cx)),
+        .on_click(move |_, window, cx| delete_collection_with_undo(id.clone(), window, cx)),
     )
 }
 
@@ -283,30 +286,20 @@ pub(super) fn simple_tab_menu(
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
     if can_hide {
-        let hide_view = view.clone();
-        menu = menu.item(
-            PopupMenuItem::new(t("library.tabs.hide"))
-                .icon(Icon::new(IconName::EyeOff))
-                .on_click(move |_, window, cx| {
-                    let _ = hide_view.update(cx, |this, cx| {
-                        this.set_tab_hidden_and_sync(&key, true, Some(window), cx);
-                    });
-                }),
-        );
+        menu = menu.item(hide_tab_item(key, view.clone()));
     }
     append_tab_management_items(menu, can_hide, view, window, cx)
 }
 
 /// Default filter criteria for a tab before per-tab sort/group overrides.
 pub(super) fn tab_default_filter(tab: &TabKey) -> crate::ViewFilter {
+    if let Some(preset) = preset_for_tab(tab) {
+        return preset.filter();
+    }
     match tab {
-        TabKey::All | TabKey::View(_) => PresetChip::All.filter(),
-        TabKey::Installed => PresetChip::Installed.filter(),
-        TabKey::Favorites => PresetChip::Favourites.filter(),
-        TabKey::Emulated => PresetChip::Emulated.filter(),
-        TabKey::RecentlyAdded => PresetChip::RecentlyAdded.filter(),
         TabKey::Collection(id) => crate::chips::collection_filter(id),
         TabKey::ManualCollection(name) => crate::chips::manual_collection_filter(name),
+        _ => PresetChip::All.filter(),
     }
 }
 

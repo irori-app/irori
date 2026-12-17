@@ -88,22 +88,16 @@ pub use views::{BuiltinView, active_view, apply_view, list as saved_view_list, s
 /// example to the game feature's install sheet).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LibraryEvent {
-    /// Open the install sheet for a game.
     RequestInstall(GameId),
-    /// Open the uninstall confirmation for a game (sideloaded apps included).
     RequestUninstall(GameId),
-    /// Open the log viewer of a game.
     RequestLogs(GameId),
-    /// Choose where an added game's program went.
     RequestLocate(GameId),
-    /// Pick a folder of GOG offline installers and install from it.
     RequestImportInstallers,
 }
 
 gpui_kit::actions!(
     library,
     [
-        /// Move keyboard focus to the search field.
         FocusSearch,
         SelectLeft,
         SelectRight,
@@ -113,8 +107,6 @@ gpui_kit::actions!(
         SelectLast,
         SelectPageUp,
         SelectPageDown,
-        /// Move like the Select actions and pick the games from where
-        /// these steps began to the focused one (Shift with the keys).
         ExtendLeft,
         ExtendRight,
         ExtendUp,
@@ -123,55 +115,32 @@ gpui_kit::actions!(
         ExtendLast,
         ExtendPageUp,
         ExtendPageDown,
-        /// Pick or unpick the focused game for bulk actions.
         PickFocused,
-        /// Open the focused game's page.
         OpenSelected,
-        /// Run the focused game's primary action (Play, Stop or Install).
         ActivateSelected,
-        /// Pick every shown game for bulk actions.
         SelectAllGames,
-        /// Remove the picked games (or the focused one) from the library,
-        /// after asking: added games and ROMs only.
         RemovePicked,
-        /// Leave selection mode.
         EndSelection,
-        /// Turn grouping the library by play status on or off.
         ToggleStatusGroups,
-        /// Turn grouping the library by game mode on or off.
         ToggleModeGroups,
-        /// Show hidden games in the library, or hide them again.
         ToggleHiddenGames,
-        /// Show the library as a cover grid.
         ShowGrid,
-        /// Show the library as a list.
         ShowList,
-        /// Show the library as a column of covers beside the selected game.
         ShowFocus,
-        /// Show the library the next way (grid, list, Focus).
         NextLibraryView,
-        /// Open the grid's drawer on the focused game, or close it.
         ToggleDrawer,
-        /// Move through the art picker's pictures (arrows, a controller's
-        /// directions).
         ArtPickerUp,
         ArtPickerDown,
         ArtPickerLeft,
         ArtPickerRight,
-        /// Use the picture the art picker's cursor is on.
         UseArt,
-        /// Move to the art picker's search field.
         SearchArt,
-        /// Show the previous or next source's pictures (a controller's
-        /// shoulders).
         PrevArtSource,
         NextArtSource,
     ]
 );
 
-/// Key context of the whole library screen.
 pub const LIBRARY_CONTEXT: &str = "Library";
-/// Key context of the focused cover grid or list.
 pub(crate) const GRID_CONTEXT: &str = "LibraryGrid";
 
 struct KeysBound;
@@ -185,16 +154,20 @@ pub fn init(cx: &mut App) {
         return;
     }
     cx.set_global(KeysBound);
-    let grid = Some(GRID_CONTEXT);
+    let (lib, grid, art) = (
+        Some(LIBRARY_CONTEXT),
+        Some(GRID_CONTEXT),
+        Some(dialogs::steamgrid::ART_PICKER_CONTEXT),
+    );
     cx.bind_keys([
-        KeyBinding::new("ctrl-f", FocusSearch, Some(LIBRARY_CONTEXT)),
-        KeyBinding::new("ctrl-g", ToggleStatusGroups, Some(LIBRARY_CONTEXT)),
-        KeyBinding::new("ctrl-alt-g", ToggleModeGroups, Some(LIBRARY_CONTEXT)),
-        KeyBinding::new("ctrl-h", ToggleHiddenGames, Some(LIBRARY_CONTEXT)),
-        KeyBinding::new("alt-1", ShowGrid, Some(LIBRARY_CONTEXT)),
-        KeyBinding::new("alt-2", ShowList, Some(LIBRARY_CONTEXT)),
-        KeyBinding::new("alt-3", ShowFocus, Some(LIBRARY_CONTEXT)),
-        KeyBinding::new("ctrl-shift-v", NextLibraryView, Some(LIBRARY_CONTEXT)),
+        KeyBinding::new("ctrl-f", FocusSearch, lib),
+        KeyBinding::new("ctrl-g", ToggleStatusGroups, lib),
+        KeyBinding::new("ctrl-alt-g", ToggleModeGroups, lib),
+        KeyBinding::new("ctrl-h", ToggleHiddenGames, lib),
+        KeyBinding::new("alt-1", ShowGrid, lib),
+        KeyBinding::new("alt-2", ShowList, lib),
+        KeyBinding::new("alt-3", ShowFocus, lib),
+        KeyBinding::new("ctrl-shift-v", NextLibraryView, lib),
         KeyBinding::new("/", FocusSearch, grid),
         KeyBinding::new("left", SelectLeft, grid),
         KeyBinding::new("right", SelectRight, grid),
@@ -212,8 +185,6 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("shift-end", ExtendLast, grid),
         KeyBinding::new("shift-pageup", ExtendPageUp, grid),
         KeyBinding::new("shift-pagedown", ExtendPageDown, grid),
-        // Shift+Space everywhere; Ctrl+Space as file managers have it,
-        // though macOS may keep it for switching input sources.
         KeyBinding::new("shift-space", PickFocused, grid),
         KeyBinding::new("ctrl-space", PickFocused, grid),
         KeyBinding::new("enter", OpenSelected, grid),
@@ -223,9 +194,6 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-a", SelectAllGames, grid),
         KeyBinding::new("delete", RemovePicked, grid),
         KeyBinding::new("escape", EndSelection, grid),
-    ]);
-    let art = Some(dialogs::steamgrid::ART_PICKER_CONTEXT);
-    cx.bind_keys([
         KeyBinding::new("up", ArtPickerUp, art),
         KeyBinding::new("down", ArtPickerDown, art),
         KeyBinding::new("left", ArtPickerLeft, art),
@@ -241,9 +209,6 @@ pub fn init(cx: &mut App) {
 struct SideloadHandle(Arc<SideloadStore>);
 impl Global for SideloadHandle {}
 
-/// Give the library access to the sideload store (the backend only exposes
-/// stores as `dyn Store`). Without it, adding and editing apps reports that
-/// the feature is unavailable.
 pub fn install_sideload_store(store: Arc<SideloadStore>, cx: &mut App) {
     cx.set_global(SideloadHandle(store));
 }
@@ -255,8 +220,6 @@ pub(crate) fn sideload_store(cx: &App) -> Option<Arc<SideloadStore>> {
 struct EmulationHandle(Arc<irori_emulation::EmulationStore>);
 impl Global for EmulationHandle {}
 
-/// Give the library access to the ROM library store, so Add game can put a
-/// ROM there.
 pub fn install_emulation_store(store: Arc<irori_emulation::EmulationStore>, cx: &mut App) {
     cx.set_global(EmulationHandle(store));
 }
@@ -265,71 +228,57 @@ pub(crate) fn emulation_store(cx: &App) -> Option<Arc<irori_emulation::Emulation
     cx.try_global::<EmulationHandle>().map(|h| h.0.clone())
 }
 
-/// Whether the library groups its games by play status; `None` until a
-/// library view exists.
+fn read_filter<T>(cx: &App, f: impl FnOnce(&ViewFilter) -> T) -> Option<T> {
+    Some(f(filters_panel::active_filters(cx)?.read(cx).filter()))
+}
+
+fn update_active_filter(cx: &mut App, f: impl FnOnce(&mut ViewFilter)) {
+    if let Some(model) = filters_panel::active_filters(cx) {
+        model.update(cx, |m, cx| m.update(f, cx));
+    }
+}
+
+fn toggle_grouping(group: Grouping, on: bool, cx: &mut App) {
+    set_grouping(if on { group } else { Grouping::None }, cx);
+}
+
 pub fn groups_by_status(cx: &App) -> Option<bool> {
-    let model = filters_panel::active_filters(cx)?;
-    Some(model.read(cx).filter().group == Grouping::Status)
+    read_filter(cx, |f| f.group == Grouping::Status)
 }
 
-/// Group the library by play status, or stop. Does nothing until a library
-/// view exists.
 pub fn set_groups_by_status(on: bool, cx: &mut App) {
-    if let Some(model) = filters_panel::active_filters(cx) {
-        let group = if on { Grouping::Status } else { Grouping::None };
-        model.update(cx, |m, cx| m.update(|f| f.group = group, cx));
-    }
+    toggle_grouping(Grouping::Status, on, cx);
 }
 
-/// Which games the library shows by install state; `None` until a library
-/// view exists.
 pub fn install_filter(cx: &App) -> Option<InstallFilter> {
-    let model = filters_panel::active_filters(cx)?;
-    Some(model.read(cx).filter().install)
+    read_filter(cx, |f| f.install)
 }
 
-/// Show all games, only installed or only not installed ones, as the
-/// header's quick controls and the Filters popover do. Does nothing until a
-/// library view exists.
 pub fn set_install_filter(install: InstallFilter, cx: &mut App) {
-    if let Some(model) = filters_panel::active_filters(cx) {
-        model.update(cx, |m, cx| m.update(|f| f.install = install, cx));
-    }
+    update_active_filter(cx, |f| f.install = install);
 }
 
-/// Whether the library shows only favourites; `None` until a library view
-/// exists.
 pub fn favourites_only(cx: &App) -> Option<bool> {
-    let model = filters_panel::active_filters(cx)?;
-    Some(model.read(cx).filter().favourites_only)
+    read_filter(cx, |f| f.favourites_only)
 }
 
-/// Show only favourites, or every game. Does nothing until a library view
-/// exists.
 pub fn set_favourites_only(on: bool, cx: &mut App) {
-    if let Some(model) = filters_panel::active_filters(cx) {
-        model.update(cx, |m, cx| m.update(|f| f.favourites_only = on, cx));
-    }
+    update_active_filter(cx, |f| f.favourites_only = on);
 }
 
-/// How the library treats hidden games; `None` until a library view exists.
-/// While hidden games are locked behind a PIN, this reports [`HiddenMode::Hide`].
 pub fn hidden_mode(cx: &App) -> Option<HiddenMode> {
     let model = filters_panel::active_filters(cx)?;
-    if irori_ui::hidden_lock::locked(cx) {
-        return Some(HiddenMode::Hide);
-    }
-    Some(model.read(cx).filter().hidden)
+    Some(if irori_ui::hidden_lock::locked(cx) {
+        HiddenMode::Hide
+    } else {
+        model.read(cx).filter().hidden
+    })
 }
 
-/// Switch how the library shows hidden games (`Hide`, `Show` or `Only`).
-/// Prompts for the PIN first when hidden games are locked and `mode` would
-/// reveal them. Does nothing until a library view exists.
 pub fn set_hidden_mode(mode: HiddenMode, window: &mut Window, cx: &mut App) {
-    let Some(model) = filters_panel::active_filters(cx) else {
-        return;
-    };
-    apply_hidden_mode(model, mode, window, cx);
+    if let Some(model) = filters_panel::active_filters(cx) {
+        apply_hidden_mode(model, mode, window, cx);
+    }
 }
 
 pub(crate) fn toggle_hidden_mode(
@@ -366,8 +315,6 @@ pub(crate) fn apply_hidden_mode(
     );
 }
 
-/// Whether the library's header shows its quick sort and filter controls
-/// (`iroriUi.libraryQuickControls`).
 pub fn quick_controls(cx: &App) -> bool {
     irori_ui::models(cx)
         .settings
@@ -377,8 +324,6 @@ pub fn quick_controls(cx: &App) -> bool {
         .library_quick_controls
 }
 
-/// Show the header's quick controls, or stop. An open library view follows
-/// the setting.
 pub fn set_quick_controls(on: bool, cx: &mut App) {
     let backend = irori_ui::backend(cx);
     irori_ui::state::run_infallible(cx, async move {
@@ -389,81 +334,43 @@ pub fn set_quick_controls(on: bool, cx: &mut App) {
     .detach();
 }
 
-/// Whether the library groups its games by game mode; `None` until a
-/// library view exists.
 pub fn groups_by_mode(cx: &App) -> Option<bool> {
-    let model = filters_panel::active_filters(cx)?;
-    Some(model.read(cx).filter().group == Grouping::Mode)
+    read_filter(cx, |f| f.group == Grouping::Mode)
 }
 
-/// Group the library by game mode, or stop. Does nothing until a library
-/// view exists.
 pub fn set_groups_by_mode(on: bool, cx: &mut App) {
-    if let Some(model) = filters_panel::active_filters(cx) {
-        let group = if on { Grouping::Mode } else { Grouping::None };
-        model.update(cx, |m, cx| m.update(|f| f.group = group, cx));
-    }
+    toggle_grouping(Grouping::Mode, on, cx);
 }
 
-/// Whether the library groups its games by genre; `None` until a library
-/// view exists.
 pub fn groups_by_genre(cx: &App) -> Option<bool> {
-    let model = filters_panel::active_filters(cx)?;
-    Some(model.read(cx).filter().group == Grouping::Genre)
+    read_filter(cx, |f| f.group == Grouping::Genre)
 }
 
-/// Group the library by genre, or stop. Does nothing until a library view
-/// exists.
 pub fn set_groups_by_genre(on: bool, cx: &mut App) {
-    if let Some(model) = filters_panel::active_filters(cx) {
-        let group = if on { Grouping::Genre } else { Grouping::None };
-        model.update(cx, |m, cx| m.update(|f| f.group = group, cx));
-    }
+    toggle_grouping(Grouping::Genre, on, cx);
 }
 
-/// Whether the library groups its games by category; `None` until a
-/// library view exists.
 pub fn groups_by_category(cx: &App) -> Option<bool> {
-    let model = filters_panel::active_filters(cx)?;
-    Some(model.read(cx).filter().group == Grouping::Category)
+    read_filter(cx, |f| f.group == Grouping::Category)
 }
 
-/// Group the library by category, or stop. Does nothing until a library
-/// view exists.
 pub fn set_groups_by_category(on: bool, cx: &mut App) {
-    if let Some(model) = filters_panel::active_filters(cx) {
-        let group = if on {
-            Grouping::Category
-        } else {
-            Grouping::None
-        };
-        model.update(cx, |m, cx| m.update(|f| f.group = group, cx));
-    }
+    toggle_grouping(Grouping::Category, on, cx);
 }
 
-/// How the library splits its games into sections; `None` until a library
-/// view exists.
 pub fn grouping(cx: &App) -> Option<Grouping> {
-    let model = filters_panel::active_filters(cx)?;
-    Some(model.read(cx).filter().group)
+    read_filter(cx, |f| f.group)
 }
 
-/// Group the library by `group` (the palette's rows for a game's facts).
-/// Does nothing until a library view exists.
 pub fn set_grouping(group: Grouping, cx: &mut App) {
-    if let Some(model) = filters_panel::active_filters(cx) {
-        model.update(cx, |m, cx| m.update(|f| f.group = group, cx));
-    }
+    update_active_filter(cx, |f| f.group = group);
 }
 
-/// Every category of both kinds with its count, pinned first (the command
-/// palette's "Show category" rows).
 pub fn category_list(cx: &App) -> Vec<irori_ui::categories::CategoryEntry> {
     let library = irori_ui::models(cx).library.read(cx);
     irori_ui::categories::entries(&library.user, &library.categories)
 }
 
-/// Pin or unpin a category (manual or dynamic collection) in the sidebar.
 pub fn set_category_pinned(category: &irori_services::CategoryRef, pinned: bool, cx: &App) {
     let mut look = irori_ui::models(cx)
         .library
@@ -474,18 +381,13 @@ pub fn set_category_pinned(category: &irori_services::CategoryRef, pinned: bool,
         return;
     }
     look.pinned = pinned;
-    let category = category.clone();
-    let b = irori_ui::backend(cx);
+    let (category, b) = (category.clone(), irori_ui::backend(cx));
     irori_ui::state::run_infallible(cx, async move {
         b.userdata.set_category_look(&category, look);
     })
     .detach();
 }
 
-/// Show the library's games in `category` alone, as a palette row or a
-/// menu does: the Filters popover's criteria give way to it, while the
-/// search, store, sort and grouping stay (for dynamic collections, restores
-/// the collection tab's saved visualization when the library is open).
 pub fn show_category(category: irori_services::CategoryRef, cx: &mut App) {
     if let irori_services::CategoryRef::Smart(id) = &category
         && let Some(view) = view::remove::active_library(cx)
@@ -499,8 +401,6 @@ pub fn show_category(category: irori_services::CategoryRef, cx: &mut App) {
     irori_ui::navigate(irori_ui::Route::Library, cx);
 }
 
-/// Whether the library shows `category` alone, as [`show_category`] leaves
-/// it (the sidebar marks the pinned category shown).
 pub fn shows_only_category(category: &irori_services::CategoryRef, cx: &App) -> bool {
     let Some(filters) = filters_panel::active_filters(cx) else {
         return false;
@@ -511,37 +411,25 @@ pub fn shows_only_category(category: &irori_services::CategoryRef, cx: &App) -> 
     only == *filter
 }
 
-/// Show the library's games played in `mode` (a game page's mode chip):
-/// the Filters popover's criteria give way to that mode alone, while the
-/// search, store, sort and grouping stay. Without a library view yet, the
-/// view the navigation creates applies it ([`filters_panel::change_filters`]).
+fn show_reset_filter(f: impl FnOnce(&mut ViewFilter) + 'static, cx: &mut App) {
+    filters_panel::change_filters(
+        move |filter| {
+            filter.reset_filters();
+            f(filter);
+        },
+        cx,
+    );
+    irori_ui::navigate(irori_ui::Route::Library, cx);
+}
+
 pub fn show_game_mode(mode: irori_core::GameMode, cx: &mut App) {
-    filters_panel::change_filters(
-        move |f| {
-            f.reset_filters();
-            f.modes = [mode].into();
-        },
-        cx,
-    );
-    irori_ui::navigate(irori_ui::Route::Library, cx);
+    show_reset_filter(move |f| f.modes = [mode].into(), cx);
 }
 
-/// Show the library's games with Steam tag `tag` (a game page's tag
-/// chip): the Filters popover's criteria give way to that tag alone, while
-/// the search, store, sort and grouping stay.
 pub fn show_tag(tag: String, cx: &mut App) {
-    filters_panel::change_filters(
-        move |f| {
-            f.reset_filters();
-            f.tags = [tag].into();
-        },
-        cx,
-    );
-    irori_ui::navigate(irori_ui::Route::Library, cx);
+    show_reset_filter(move |f| f.tags = [tag].into(), cx);
 }
 
-/// Select `id` in-place inside Focus mode (keeping the user in Focus when
-/// clicking a related game); falls back to opening the standalone game page.
 pub fn select_focus_game(id: GameId, window: &mut Window, cx: &mut App) {
     if let Some(view) = view::remove::active_library(cx) {
         view.update(cx, |lib, cx| lib.select_game_in_focus(id, window, cx));
@@ -550,8 +438,6 @@ pub fn select_focus_game(id: GameId, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// How the library shows games: grid, list or Focus (active tab's layout when
-/// open, otherwise `iroriUi.libraryLayout`).
 pub fn library_layout(cx: &App) -> irori_core::settings::LibraryLayout {
     if let Some(view) = view::remove::active_library(cx) {
         return view.read(cx).current_layout();
@@ -559,8 +445,6 @@ pub fn library_layout(cx: &App) -> irori_core::settings::LibraryLayout {
     irori_ui::models(cx).settings.read(cx).app.ui.library_layout
 }
 
-/// Show the library as `layout` from now on. Updates the active tab when a
-/// library view is open, otherwise persists the global default.
 pub fn set_library_layout(layout: irori_core::settings::LibraryLayout, cx: &mut App) {
     if let Some(view) = view::remove::active_library(cx) {
         view.update(cx, |v, cx| v.set_layout(layout, cx));
@@ -575,18 +459,14 @@ pub fn set_library_layout(layout: irori_core::settings::LibraryLayout, cx: &mut 
     .detach();
 }
 
-/// Pending request to open the Look popover as soon as the library view mounts.
 struct PendingOpenLook(bool);
 impl Global for PendingOpenLook {}
 
 pub(crate) fn take_pending_open_look(cx: &mut App) -> bool {
-    if !cx.has_global::<PendingOpenLook>() {
-        return false;
-    }
-    std::mem::replace(&mut cx.global_mut::<PendingOpenLook>().0, false)
+    cx.has_global::<PendingOpenLook>()
+        && std::mem::replace(&mut cx.global_mut::<PendingOpenLook>().0, false)
 }
 
-/// Navigate to the Library screen and open its Look popover.
 pub fn open_look(cx: &mut App) {
     if let Some(view) = view::remove::active_library(cx) {
         view.update(cx, |v, cx| v.open_look_popover(cx));
@@ -596,20 +476,15 @@ pub fn open_look(cx: &mut App) {
     irori_ui::navigate(irori_ui::Route::Library, cx);
 }
 
-/// Pending emulated-library filter when `open_emulated` runs before the
-/// library view has mounted its `FilterModel`.
 struct PendingEmulatedFilter(Option<ViewFilter>);
 impl Global for PendingEmulatedFilter {}
 
 pub(crate) fn take_pending_emulated_filter(cx: &mut App) -> Option<ViewFilter> {
-    if !cx.has_global::<PendingEmulatedFilter>() {
-        return None;
-    }
-    cx.global_mut::<PendingEmulatedFilter>().0.take()
+    cx.has_global::<PendingEmulatedFilter>()
+        .then(|| cx.global_mut::<PendingEmulatedFilter>().0.take())
+        .flatten()
 }
 
-/// Navigate to the Library screen on the `Emulated` tab, optionally narrowed
-/// to one console/system id.
 pub fn open_emulated(system_id: Option<String>, cx: &mut App) {
     let mut filter = crate::chips::PresetChip::Emulated.filter();
     if let Some(sys) = system_id {
@@ -626,7 +501,6 @@ pub fn open_emulated(system_id: Option<String>, cx: &mut App) {
     irori_ui::navigate(irori_ui::Route::Library, cx);
 }
 
-/// Show an error notification in `window`.
 pub(crate) fn notify_error(
     title: impl Into<gpui_kit::SharedString>,
     error: &anyhow::Error,

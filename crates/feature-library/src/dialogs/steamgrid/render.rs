@@ -3,24 +3,25 @@
 //! and footer bar.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::dialog::Confirm;
 use gpui_kit::component::input::MoveDown;
-use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Size, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, rems, uniform_list,
+    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, rems,
+    uniform_list,
 };
 use irori_extras::web_images;
 use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::{hairline_color, icon_halo};
+use irori_ui::theme::UiColors;
 
-use super::super::collection_look::capsule_input;
+use super::super::collection_look::icon_capsule;
+use super::super::{
+    CapsuleBtnExt as _, centered_empty, footer_bar, outline_btn, primary_btn, spinner_notice,
+};
 use super::parts::source_icon;
 use super::{
     ART_PICKER_CONTEXT, ArtPicker, ArtPickerEvent, ArtSource, Phase, Step, web_search_query,
@@ -29,34 +30,27 @@ use super::{
 
 impl Render for ArtPicker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (muted, primary, primary_ink, secondary, foreground, success, warning) = {
-            let theme = cx.theme();
-            let surface = theme.popover;
-            (
-                theme.muted_foreground,
-                theme.primary,
-                irori_ui::style::legible(theme.primary, &[surface], 4.5, cx),
-                theme.secondary,
-                theme.foreground,
-                theme.success,
-                theme.warning,
-            )
-        };
-        let border = hairline_color(cx);
-        let has_key = self.key.is_some() || !matches!(self.phase, Phase::NoKey);
+        let c = UiColors::of(cx);
+        let primary_ink = irori_ui::style::legible(c.primary, &[cx.theme().popover], 4.5, cx);
+        let has_key = self.sources.key.is_some() || !matches!(self.phase, Phase::NoKey);
         let source = self.source;
         let offered = self.offered();
         let busy = matches!(
             self.phase,
             Phase::Searching | Phase::Loading(_) | Phase::Downloading
         );
-        let can_go_back =
-            matches!(self.phase, Phase::Images(..) | Phase::Loading(_)) && self.games.len() > 1;
+        let can_go_back = matches!(self.phase, Phase::Images(..) | Phase::Loading(_))
+            && self.found.games.len() > 1;
+        let query_str = self.query.read(cx).value();
+        let web_browser_href = (source == ArtSource::Web)
+            .then(|| web_images::browser_search_url(&web_search_query(&query_str, self.kind)));
+        let web_suffix = (source == ArtSource::Web)
+            .then(|| web_search_suffix(&query_str, self.kind))
+            .flatten();
 
         let mut header = None;
         let content: AnyElement = match &self.phase {
             Phase::Images(name, found) => {
-                let name = name.clone();
                 let visible_count = self.filtered_indices.len();
                 let sub_filters = self.render_source_filter(found, cx);
                 header = Some(
@@ -71,7 +65,13 @@ impl Render for ArtPicker {
                                 .items_center()
                                 .gap_2()
                                 .min_w_0()
-                                .child(div().text_xs().font_semibold().truncate().child(name))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_semibold()
+                                        .truncate()
+                                        .child(name.clone()),
+                                )
                                 .child(Pill::neutral(visible_count.to_string().into()).mono()),
                         )
                         .children(sub_filters)
@@ -98,8 +98,7 @@ impl Render for ArtPicker {
                                 let end = (start + cols).min(visible_len);
                                 let tiles: Vec<AnyElement> = (start..end)
                                     .filter_map(|ix| {
-                                        let &found_ix = this.filtered_indices.get(ix)?;
-                                        let item = found.get(found_ix)?;
+                                        let item = found.get(*this.filtered_indices.get(ix)?)?;
                                         Some(this.render_image_tile(
                                             ix,
                                             item,
@@ -144,59 +143,30 @@ impl Render for ArtPicker {
             }
             Phase::NoKey => self.render_no_key(window, cx),
             Phase::NoLaunchBox => self.render_no_launchbox(cx),
-            Phase::Idle => v_flex()
-                .py_8()
-                .gap_2()
-                .items_center()
-                .justify_center()
-                .child(icon_halo(IconName::Search, muted, rems(2.2), cx))
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(muted)
-                        .child(t("library.art.idle")),
-                )
-                .into_any_element(),
-            Phase::Searching | Phase::Loading(_) | Phase::Downloading => h_flex()
-                .gap_2()
-                .py_8()
-                .justify_center()
-                .items_center()
-                .text_sm()
-                .text_color(muted)
-                .child(Spinner::new())
-                .child(match &self.phase {
+            Phase::Idle => {
+                centered_empty(IconName::Search, t("library.art.idle"), None, cx).into_any_element()
+            }
+            Phase::Searching | Phase::Loading(_) | Phase::Downloading => spinner_notice(
+                match &self.phase {
                     Phase::Loading(name) => t_args("library.art.loading", &[("name", name)]),
                     Phase::Downloading => t("library.art.launchbox.downloading"),
                     _ => t("library.art.searching"),
-                })
-                .into_any_element(),
+                },
+                cx,
+            )
+            .into_any_element(),
             Phase::Games => self.render_games(cx),
-            Phase::Message(text) => {
-                let text = text.clone();
-                let browser_href = (source == ArtSource::Web).then(|| {
-                    let web_q = web_search_query(&self.query.read(cx).value(), self.kind);
-                    web_images::browser_search_url(&web_q)
-                });
-                v_flex()
-                    .py_8()
-                    .gap_2p5()
-                    .items_center()
-                    .justify_center()
-                    .child(icon_halo(IconName::ImageOff, muted, rems(2.3), cx))
-                    .child(div().text_sm().text_color(muted).text_center().child(text))
-                    .when_some(browser_href, |col, href| {
-                        col.child(
-                            Button::new("web-art-open-browser")
-                                .small()
-                                .outline()
-                                .rounded_full()
-                                .icon(IconName::ExternalLink)
-                                .label(t("library.art.open_in_browser"))
-                                .on_click(move |_, _, cx| cx.open_url(&href)),
-                        )
-                    })
+            Phase::Message(msg) => {
+                let action = web_browser_href.clone().map(|href| {
+                    outline_btn(
+                        "web-art-open-browser",
+                        t("library.art.open_in_browser"),
+                        move |_, _, cx| cx.open_url(&href),
+                    )
+                    .with_icon(IconName::ExternalLink)
                     .into_any_element()
+                });
+                centered_empty(IconName::ImageOff, msg.clone(), action, cx).into_any_element()
             }
         };
         let content = match header {
@@ -209,41 +179,31 @@ impl Render for ArtPicker {
                 .into_any_element(),
         };
 
-        let web_suffix = (source == ArtSource::Web)
-            .then(|| web_search_suffix(&self.query.read(cx).value(), self.kind))
-            .flatten();
-        let footer_browser_href = (source == ArtSource::Web).then(|| {
-            let web_q = web_search_query(&self.query.read(cx).value(), self.kind);
-            web_images::browser_search_url(&web_q)
-        });
-        let sgdb_ready = self.key.is_some();
+        let sgdb_ready = self.sources.key.is_some();
 
         v_flex()
             .image_cache(self.images.clone())
             .id("art-picker")
             .key_context(ART_PICKER_CONTEXT)
             .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &crate::ArtPickerUp, window, cx| {
-                this.move_cursor(Step::Up, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &crate::ArtPickerDown, window, cx| {
-                this.move_cursor(Step::Down, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &crate::ArtPickerLeft, window, cx| {
-                this.move_cursor(Step::Left, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &crate::ArtPickerRight, window, cx| {
-                this.move_cursor(Step::Right, window, cx)
-            }))
             .on_action(
-                cx.listener(|this, _: &crate::UseArt, window, cx| this.use_cursor(window, cx)),
+                cx.listener(|this, _: &crate::ArtPickerUp, w, cx| {
+                    this.move_cursor(Step::Up, w, cx)
+                }),
             )
-            // Keep Dialog's default `Confirm` (`enter`) from closing any host
-            // dialog while the picker is open.
+            .on_action(cx.listener(|this, _: &crate::ArtPickerDown, w, cx| {
+                this.move_cursor(Step::Down, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &crate::ArtPickerLeft, w, cx| {
+                this.move_cursor(Step::Left, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &crate::ArtPickerRight, w, cx| {
+                this.move_cursor(Step::Right, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &crate::UseArt, w, cx| this.use_cursor(w, cx)))
+            // Keep Dialog's default `Confirm` (`enter`) from closing any host dialog.
             .on_action(cx.listener(|_, _: &Confirm, _, _| {}))
-            .on_action(
-                cx.listener(|this, _: &crate::SearchArt, window, cx| this.focus_search(window, cx)),
-            )
+            .on_action(cx.listener(|this, _: &crate::SearchArt, w, cx| this.focus_search(w, cx)))
             .on_action(
                 cx.listener(|this, _: &crate::PrevArtSource, _, cx| this.cycle_source(false, cx)),
             )
@@ -258,60 +218,55 @@ impl Render for ArtPicker {
             }))
             .gap_3()
             .when(offered.len() > 1, |el| {
-                let mut row = h_flex().gap_1p5().flex_wrap();
-                for option in offered {
-                    let id = match option {
-                        ArtSource::All => "art-source-all",
-                        ArtSource::Steam => "art-source-steam",
-                        ArtSource::SteamGridDb => "art-source-sgdb",
-                        ArtSource::Igdb => "art-source-igdb",
-                        ArtSource::LaunchBox => "art-source-launchbox",
-                        ArtSource::Vndb => "art-source-vndb",
-                        ArtSource::Web => "art-source-web",
-                    };
-                    let active = source == option;
-                    let text_col = if active { primary_ink } else { muted };
-                    row = row.child(
-                        div()
-                            .id(id)
-                            .debug_selector(move || id.into())
-                            .cursor_pointer()
-                            .flex()
-                            .items_center()
-                            .gap_1p5()
-                            .px_3()
-                            .py_1()
-                            .rounded_full()
-                            .border_1()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(text_col)
-                            .when(active, |pill| {
-                                pill.bg(primary.opacity(0.16))
-                                    .border_color(primary.opacity(0.55))
-                            })
-                            .when(!active, |pill| {
-                                pill.bg(secondary.opacity(0.45)).border_color(border).hover(
-                                    move |s| s.bg(secondary.opacity(0.8)).text_color(foreground),
+                el.child(
+                    h_flex()
+                        .gap_1p5()
+                        .flex_wrap()
+                        .children(offered.into_iter().map(|option| {
+                            let id = format!("art-source-{}", option.slug());
+                            let dbg = id.clone();
+                            let active = source == option;
+                            let text_col = if active { primary_ink } else { c.muted };
+                            h_flex()
+                                .id(SharedString::from(id))
+                                .debug_selector(move || dbg.clone())
+                                .cursor_pointer()
+                                .items_center()
+                                .gap_1p5()
+                                .px_3()
+                                .py_1()
+                                .rounded_full()
+                                .border_1()
+                                .text_xs()
+                                .font_semibold()
+                                .text_color(text_col)
+                                .when(active, |pill| {
+                                    pill.bg(c.primary.opacity(0.16))
+                                        .border_color(c.primary.opacity(0.55))
+                                })
+                                .when(!active, |pill| {
+                                    pill.bg(c.secondary.opacity(0.45))
+                                        .border_color(c.hairline)
+                                        .hover(move |s| {
+                                            s.bg(c.secondary.opacity(0.8)).text_color(c.fg)
+                                        })
+                                })
+                                .on_click(
+                                    cx.listener(move |this, _, _, cx| this.set_source(option, cx)),
                                 )
-                            })
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.set_source(option, cx)),
-                            )
-                            .child(source_icon(option, text_col))
-                            .child(option.name())
-                            .when(option == ArtSource::SteamGridDb, |pill| {
-                                pill.child(
-                                    div().size(rems(0.375)).rounded_full().bg(if sgdb_ready {
-                                        success
-                                    } else {
-                                        warning
-                                    }),
-                                )
-                            }),
-                    );
-                }
-                el.child(row)
+                                .child(source_icon(option, text_col))
+                                .child(option.name())
+                                .when(option == ArtSource::SteamGridDb, |pill| {
+                                    pill.child(
+                                        div().size(rems(0.375)).rounded_full().bg(if sgdb_ready {
+                                            c.success
+                                        } else {
+                                            c.warning
+                                        }),
+                                    )
+                                })
+                        })),
+                )
             })
             .when(has_key, |el| {
                 el.child(
@@ -328,77 +283,67 @@ impl Render for ArtPicker {
                                     .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
                             )
                         })
-                        .child(
-                            div().flex_1().min_w_0().child(capsule_input(
-                                &self.query,
-                                Some(
-                                    Icon::new(IconName::Search)
-                                        .xsmall()
-                                        .text_color(muted)
-                                        .into_any_element(),
-                                ),
-                                false,
-                                true,
-                                window,
-                                cx,
-                            )),
-                        )
+                        .child(div().flex_1().min_w_0().child(icon_capsule(
+                            &self.query,
+                            IconName::Search,
+                            false,
+                            true,
+                            window,
+                            cx,
+                        )))
                         .when_some(web_suffix, |row, suffix| {
                             row.child(Pill::tonal(format!("+ {suffix}").into(), PillTone::Primary))
                         })
                         .child(
-                            Button::new("sgdb-search")
-                                .primary()
-                                .rounded_full()
-                                .icon(IconName::Search)
-                                .label(t("library.art.search"))
-                                .disabled(busy)
-                                .on_click(cx.listener(|this, _, _, cx| this.search(cx))),
+                            primary_btn(
+                                "sgdb-search",
+                                t("library.art.search"),
+                                cx.listener(|this, _, _, cx| this.search(cx)),
+                            )
+                            .with_size(Size::Medium)
+                            .with_icon(IconName::Search)
+                            .with_disabled(busy),
                         ),
                 )
             })
             .children(header)
             .child(content)
             .child(
-                h_flex()
-                    .w_full()
-                    .pt_2p5()
-                    .border_t_1()
-                    .border_color(border)
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .flex_wrap()
-                    .child(
+                footer_bar(
+                    Some(
                         h_flex()
                             .gap_2()
                             .items_center()
                             .flex_wrap()
                             .min_w_0()
                             .when(has_key, |el| el.child(Pill::neutral(self.attribution())))
-                            .when_some(footer_browser_href, |el, href| {
+                            .when_some(web_browser_href, |el, href| {
                                 el.child(
-                                    Button::new("web-art-footer-browser")
-                                        .small()
-                                        .outline()
-                                        .rounded_full()
-                                        .icon(IconName::ExternalLink)
-                                        .label(t("library.art.open_in_browser_short"))
-                                        .on_click(move |_, _, cx| cx.open_url(&href)),
+                                    outline_btn(
+                                        "web-art-footer-browser",
+                                        t("library.art.open_in_browser_short"),
+                                        move |_, _, cx| cx.open_url(&href),
+                                    )
+                                    .with_icon(IconName::ExternalLink),
                                 )
-                            }),
-                    )
-                    .child(
-                        Button::new("sgdb-cancel")
-                            .small()
-                            .outline()
-                            .rounded_full()
-                            .icon(IconName::ArrowLeft)
-                            .label(t("library.art.back_to_form"))
-                            .on_click(
-                                cx.listener(|_, _, _, cx| cx.emit(ArtPickerEvent::Cancelled)),
-                            ),
+                            })
+                            .into_any_element(),
                     ),
+                    vec![
+                        outline_btn(
+                            "sgdb-cancel",
+                            t("library.art.back_to_form"),
+                            cx.listener(|_, _, _, cx| cx.emit(ArtPickerEvent::Cancelled)),
+                        )
+                        .with_icon(IconName::ArrowLeft)
+                        .into_any_element(),
+                    ],
+                    cx,
+                )
+                .w_full()
+                .pt_2p5()
+                .items_center()
+                .flex_wrap(),
             )
     }
 }

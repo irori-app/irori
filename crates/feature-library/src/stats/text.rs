@@ -1,5 +1,4 @@
-//! Words and numbers of the stats page in the interface language: play
-//! time, counts with their plural, period names and dates.
+//! Localized formatting helpers for durations, counts, periods, and dates.
 
 use chrono::{Datelike as _, NaiveDate};
 use gpui_kit::SharedString;
@@ -47,12 +46,10 @@ const WEEKDAYS_SHORT: [&str; 7] = [
     "library.stats.weekday_short.sunday",
 ];
 
-/// "45 min", "2 h", "2 h 5 min"; "0 min" for nothing.
 pub fn duration(seconds: u64) -> SharedString {
     crate::i18n::playtime(seconds / 60).into()
 }
 
-/// Whole hours, for big figures: "490 h", "1,234 h"; under an hour, minutes.
 pub fn hours(minutes: u64) -> SharedString {
     if minutes < 60 {
         return crate::i18n::playtime(minutes).into();
@@ -63,7 +60,6 @@ pub fn hours(minutes: u64) -> SharedString {
     )
 }
 
-/// A count with its noun, from the `one` or `other` form.
 pub fn count(one: &str, other: &str, n: impl Into<u64>) -> SharedString {
     let n = n.into();
     t_args(
@@ -72,28 +68,22 @@ pub fn count(one: &str, other: &str, n: impl Into<u64>) -> SharedString {
     )
 }
 
-/// The noun alone for a count shown apart from it ("games beaten" next
-/// to a big "9"), from the `one` or `other` form.
 pub fn count_word(one: &str, other: &str, n: u64) -> SharedString {
     t(if n == 1 { one } else { other })
 }
 
-/// "October" (standalone, as in a heading).
 pub fn month(date: NaiveDate) -> SharedString {
     t(MONTHS[date.month0() as usize])
 }
 
-/// "Oct".
 pub fn month_short(date: NaiveDate) -> SharedString {
     t(MONTHS_SHORT[date.month0() as usize])
 }
 
-/// "Mon".
 pub fn weekday_short(date: NaiveDate) -> SharedString {
     t(WEEKDAYS_SHORT[date.weekday().num_days_from_monday() as usize])
 }
 
-/// A day and month in the interface language's order ("10/19", "19.10.").
 pub fn short_date(date: NaiveDate) -> SharedString {
     t_args(
         "library.stats.short_date",
@@ -104,7 +94,6 @@ pub fn short_date(date: NaiveDate) -> SharedString {
     )
 }
 
-/// "Oct 19, 2026" in the interface language's order.
 pub fn long_date(day: NaiveDate) -> SharedString {
     t_args(
         "library.stats.long_date",
@@ -116,7 +105,6 @@ pub fn long_date(day: NaiveDate) -> SharedString {
     )
 }
 
-/// "October 2026".
 pub fn month_year(date: NaiveDate) -> SharedString {
     t_args(
         "library.stats.month_year",
@@ -124,7 +112,6 @@ pub fn month_year(date: NaiveDate) -> SharedString {
     )
 }
 
-/// Name of a period: "Week of 10/26", "October 2026", "2026", "All time".
 pub fn period(period: &Period) -> SharedString {
     match period.span {
         Span::Week => t_args(
@@ -137,7 +124,6 @@ pub fn period(period: &Period) -> SharedString {
     }
 }
 
-/// Name of a span's pill.
 pub fn span(span: Span) -> SharedString {
     t(match span {
         Span::Week => "library.stats.span.week",
@@ -147,7 +133,6 @@ pub fn span(span: Span) -> SharedString {
     })
 }
 
-/// The label under a chart bar.
 pub fn bar_label(unit: Unit, start: NaiveDate, span: Span) -> SharedString {
     match (unit, span) {
         (Unit::Day, Span::Week) => weekday_short(start),
@@ -157,8 +142,6 @@ pub fn bar_label(unit: Unit, start: NaiveDate, span: Span) -> SharedString {
     }
 }
 
-/// A bar's full name, for its tooltip and the busiest one: "10/18",
-/// "October 2026", "2026".
 pub fn bar_name(unit: Unit, start: NaiveDate) -> SharedString {
     match unit {
         Unit::Day => short_date(start),
@@ -167,7 +150,6 @@ pub fn bar_name(unit: Unit, start: NaiveDate) -> SharedString {
     }
 }
 
-/// Value axis ticks in hours: "2 h", "1.5 h".
 pub fn hours_tick(hours: f64) -> SharedString {
     let value = if hours.fract() == 0.0 {
         format!("{hours:.0}")
