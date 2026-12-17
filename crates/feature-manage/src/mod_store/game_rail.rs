@@ -42,15 +42,7 @@ impl ModStoreSection {
         let primary = theme.primary;
         let success = theme.success;
         let installed_count = this.mods_view.as_ref().map_or(0, |v| v.list.mods.len());
-        let show_workshop = this
-            .selected_game
-            .as_ref()
-            .is_some_and(|id| backend(cx).supports_steam_workshop(id, false));
-        let effective_view = if this.sub_view == ModStoreSubView::Workshop && !show_workshop {
-            ModStoreSubView::Catalog
-        } else {
-            this.sub_view
-        };
+        let effective_view = this.sub_view;
         let nexus_connected = this.nexus_user.is_some();
         let nexus_label = match &this.nexus_user {
             Some(u) => t_args("manage.mod_store.nexus.badge", &[("user", u.name.as_str())]),
@@ -60,10 +52,9 @@ impl ModStoreSection {
         let weak_cat = entity.downgrade();
         let weak_inst = entity.downgrade();
         let weak_cfg = entity.downgrade();
-        let weak_ws = entity.downgrade();
         let weak_nexus = entity.downgrade();
 
-        let mut track = segmented_track(cx)
+        let track = segmented_track(cx)
             .id("mod-store-sub-tabs")
             .child(
                 segmented_pill(
@@ -113,24 +104,6 @@ impl ModStoreSection {
                     });
                 }),
             );
-
-        if show_workshop {
-            track = track.child(
-                segmented_pill(
-                    "mod-store-sub-tab-workshop",
-                    effective_view == ModStoreSubView::Workshop,
-                    primary,
-                    cx,
-                )
-                .child(Icon::new(IconName::Puzzle).xsmall())
-                .child(t("manage.mod_store.tab.workshop"))
-                .on_click(move |_, w, cx| {
-                    let _ = weak_ws.update(cx, |this, cx| {
-                        this.select_sub_view(ModStoreSubView::Workshop, w, cx);
-                    });
-                }),
-            );
-        }
 
         let nexus_btn = Button::new("mod-store-connect-nexus")
             .small()
@@ -221,11 +194,6 @@ impl ModStoreSection {
         self.sub_view = target;
         match prev {
             ModStoreSubView::Config => self.clear_config_state(),
-            ModStoreSubView::Workshop => {
-                self.workshop.update(cx, |w, cx| w.clear_cache(cx));
-                self.images
-                    .update(cx, |images, cx| images.clear(Some(window), cx));
-            }
             ModStoreSubView::Catalog => {
                 self.images
                     .update(cx, |images, cx| images.clear(Some(window), cx));
@@ -247,10 +215,6 @@ impl ModStoreSection {
                 }
             }
             ModStoreSubView::Config => self.load_configs(window, cx),
-            ModStoreSubView::Workshop => {
-                self.workshop
-                    .update(cx, |ws, cx| ws.ensure_loaded(window, cx));
-            }
         }
         cx.notify();
     }

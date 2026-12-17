@@ -820,5 +820,8 @@
   "bigpicture.welcome.title": "Vítejte v Irori",
   "bigpicture.when.days_ago": "před {count} dny",
   "bigpicture.when.today": "Dnes",
-  "bigpicture.when.yesterday": "Včera"
+  "bigpicture.when.yesterday": "Včera",
+  "bigpicture.mods.workshop.aurelia_title": "Steam Workshop requires Aurelia",
+  "bigpicture.mods.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
+  "bigpicture.mods.workshop.enable_aurelia": "Enable Aurelia"
 }

@@ -1742,5 +1742,8 @@
   "manage.steam_collections.remove_title": "Удалить импортированные элементы Steam",
   "manage.steam_collections.select_all": "Все",
   "manage.steam_collections.select_none": "Ничего",
-  "manage.steam_collections.selected_count": "Выбрано: {count}"
+  "manage.steam_collections.selected_count": "Выбрано: {count}",
+  "manage.mod_store.workshop.aurelia_title": "Steam Workshop requires Aurelia",
+  "manage.mod_store.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
+  "manage.mod_store.workshop.enable_aurelia": "Enable Aurelia"
 }

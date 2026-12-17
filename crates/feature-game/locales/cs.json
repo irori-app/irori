@@ -1083,5 +1083,8 @@
   "game.windows_file.uri_failed": "„{link}“ se nepodařilo otevřít",
   "game.windows_file.uri_no_games": "Nebyly nalezeny žádné prefixy Wine. Nainstalujte hru pro Windows nebo ji přidejte pomocí Přidat hru, abyste mohli v jejím prefixu otevírat odkazy.",
   "game.windows_file.uri_started": "„{link}“ otevřen v prefixu {prefix}",
-  "game.windows_file.uri_title": "Otevřít odkaz"
+  "game.windows_file.uri_title": "Otevřít odkaz",
+  "game.mods.workshop.aurelia_title": "Steam Workshop requires Aurelia",
+  "game.mods.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
+  "game.mods.workshop.enable_aurelia": "Enable Aurelia"
 }

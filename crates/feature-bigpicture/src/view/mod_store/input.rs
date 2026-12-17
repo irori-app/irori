@@ -307,6 +307,16 @@ impl BigPictureView {
             }
             GamepadInput::Confirm => {
                 if total == 0 {
+                    if tab == ModSourceTab::Workshop
+                        && self
+                            .mod_store
+                            .as_ref()
+                            .is_some_and(|ms| ms.aurelia_unavailable)
+                    {
+                        self.emit_cue(Cue::Confirm, cx);
+                        crate::exit_big_picture(cx);
+                        irori_ui::hooks::open_steam_store(window, cx);
+                    }
                     return;
                 }
                 if tab == ModSourceTab::Installed {

@@ -1742,5 +1742,8 @@
   "manage.steam_collections.remove_title": "Geïmporteerde Steam-items verwijderen",
   "manage.steam_collections.select_all": "Alles",
   "manage.steam_collections.select_none": "Geen",
-  "manage.steam_collections.selected_count": "{count} geselecteerd"
+  "manage.steam_collections.selected_count": "{count} geselecteerd",
+  "manage.mod_store.workshop.aurelia_title": "Steam Workshop requires Aurelia",
+  "manage.mod_store.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
+  "manage.mod_store.workshop.enable_aurelia": "Enable Aurelia"
 }

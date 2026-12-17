@@ -203,7 +203,8 @@ impl Backend {
         }
     }
 
-    /// Unified paginated search across Thunderstore, GameBanana, and Nexus Mods.
+    /// Unified paginated search across Thunderstore, GameBanana, Nexus Mods,
+    /// and (for Steam games when Aurelia is enabled) Steam Workshop.
     pub async fn mod_store_search(
         &self,
         id: &GameId,
@@ -211,13 +212,45 @@ impl Backend {
         provider: ModProviderKind,
         sort: ModSort,
         page: u32,
+        workshop_cursor: Option<&str>,
     ) -> Result<StoreSearchPage> {
         let game = self
             .game(id)
             .with_context(|| format!("{id} is not in the library"))?;
+        let page = page.max(1);
+
+        if provider == ModProviderKind::SteamWorkshop {
+            let cursor = if page == 1 {
+                "*"
+            } else {
+                workshop_cursor
+                    .filter(|c| !c.is_empty() && *c != "*")
+                    .unwrap_or("")
+            };
+            if page > 1 && cursor.is_empty() {
+                return Ok(StoreSearchPage::default());
+            }
+            let ws_page = self.workshop_browse(id, query, sort, cursor).await?;
+            let fallback_app_id = id.app_name.parse::<u32>().unwrap_or(0);
+            let next_cursor = (!ws_page.next_cursor.is_empty() && ws_page.next_cursor != "*")
+                .then_some(ws_page.next_cursor);
+            let cards: Vec<StoreModCard> = ws_page
+                .items
+                .into_iter()
+                .map(|c| c.into_store_card(fallback_app_id))
+                .collect();
+            let has_more = next_cursor.is_some() && !cards.is_empty();
+            return Ok(StoreSearchPage {
+                total: ws_page.total as usize,
+                cards,
+                has_more,
+                workshop_next_cursor: next_cursor,
+                ..StoreSearchPage::default()
+            });
+        }
+
         let lib = ModLibrary::for_game(id);
         let list = lib.load().unwrap_or_default();
-        let page = page.max(1);
 
         let want_ts = matches!(
             provider,
@@ -225,6 +258,17 @@ impl Backend {
         );
         let want_gb = matches!(provider, ModProviderKind::All | ModProviderKind::GameBanana);
         let want_nx = matches!(provider, ModProviderKind::All | ModProviderKind::Nexus);
+        let ws_cursor_for_all = if provider == ModProviderKind::All
+            && self.supports_steam_workshop(id, false)
+        {
+            if page == 1 {
+                Some("*")
+            } else {
+                workshop_cursor.filter(|c| !c.is_empty() && *c != "*")
+            }
+        } else {
+            None
+        };
 
         let ts_fut = async {
             if !want_ts {
@@ -325,11 +369,18 @@ impl Backend {
             }
         };
 
+        let ws_fut = async {
+            let cursor = ws_cursor_for_all?;
+            // In `All`, skip silently when Aurelia is disabled, missing, or logged out.
+            self.workshop_browse(id, query, sort, cursor).await.ok()
+        };
+
         let (
             (ts_comm, ts_res, ts_warn),
             (gb_id, gb_res, gb_warn),
             (nx_dom, nx_user, nx_res, nx_warn),
-        ) = tokio::join!(ts_fut, gb_fut, nx_fut);
+            ws_res,
+        ) = tokio::join!(ts_fut, gb_fut, nx_fut, ws_fut);
 
         let mut warnings = Vec::new();
         warnings.extend(ts_warn);
@@ -483,6 +534,19 @@ impl Backend {
             }
         }
 
+        let mut workshop_next_cursor = None;
+        if let Some(ws_page) = ws_res {
+            let fallback_app_id = id.app_name.parse::<u32>().unwrap_or(0);
+            let next_cur = (!ws_page.next_cursor.is_empty() && ws_page.next_cursor != "*")
+                .then_some(ws_page.next_cursor);
+            total += ws_page.total as usize;
+            has_more |= next_cur.is_some() && !ws_page.items.is_empty();
+            workshop_next_cursor = next_cur;
+            for card in ws_page.items {
+                cards.push(card.into_store_card(fallback_app_id));
+            }
+        }
+
         match sort {
             ModSort::Popular | ModSort::Downloads => {
                 irori_core::util::sort_by_key(&mut cards, |c| std::cmp::Reverse(c.downloads));
@@ -502,6 +566,7 @@ impl Backend {
             thunderstore_community: ts_comm,
             gamebanana_game_id: gb_id,
             nexus_domain: nx_dom,
+            workshop_next_cursor,
             warnings,
         })
     }

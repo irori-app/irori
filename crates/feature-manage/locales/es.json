@@ -1742,5 +1742,8 @@
   "manage.steam_collections.remove_title": "Quitar elementos importados de Steam",
   "manage.steam_collections.select_all": "Todo",
   "manage.steam_collections.select_none": "Nada",
-  "manage.steam_collections.selected_count": "{count} seleccionados"
+  "manage.steam_collections.selected_count": "{count} seleccionados",
+  "manage.mod_store.workshop.aurelia_title": "Steam Workshop requiere Aurelia",
+  "manage.mod_store.workshop.aurelia_desc": "Activa e instala la integración opcional de Aurelia en Tiendas > Steam para explorar y suscribirte a artículos de Steam Workshop.",
+  "manage.mod_store.workshop.enable_aurelia": "Activar Aurelia"
 }

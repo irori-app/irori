@@ -34,11 +34,14 @@ pub enum StoreLogo {
     Faugus,
     Playnite,
     Romm,
+    Thunderstore,
+    GameBanana,
+    NexusMods,
 }
 
 impl StoreLogo {
     /// Every mark, for tests.
-    pub const ALL: [StoreLogo; 18] = [
+    pub const ALL: [StoreLogo; 21] = [
         StoreLogo::Steam,
         StoreLogo::EpicGames,
         StoreLogo::Gog,
@@ -57,6 +60,9 @@ impl StoreLogo {
         StoreLogo::Faugus,
         StoreLogo::Playnite,
         StoreLogo::Romm,
+        StoreLogo::Thunderstore,
+        StoreLogo::GameBanana,
+        StoreLogo::NexusMods,
     ];
 
     /// A store's mark. Amazon, ZOOM and Xbox have none in Simple Icons,
@@ -133,6 +139,9 @@ impl StoreLogo {
             StoreLogo::Faugus => 15,
             StoreLogo::Playnite => 16,
             StoreLogo::Romm => 17,
+            StoreLogo::Thunderstore => 18,
+            StoreLogo::GameBanana => 19,
+            StoreLogo::NexusMods => 20,
         }
     }
 

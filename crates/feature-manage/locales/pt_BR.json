@@ -1844,5 +1844,8 @@
   "manage.steam_collections.remove_title": "Remover itens importados do Steam",
   "manage.steam_collections.select_all": "Tudo",
   "manage.steam_collections.select_none": "Nenhum",
-  "manage.steam_collections.selected_count": "{count} selecionado(s)"
+  "manage.steam_collections.selected_count": "{count} selecionado(s)",
+  "manage.mod_store.workshop.aurelia_title": "Steam Workshop requer o Aurelia",
+  "manage.mod_store.workshop.aurelia_desc": "Ative e instale a integração opcional do Aurelia em Lojas > Steam para explorar e assinar itens da Oficina Steam.",
+  "manage.mod_store.workshop.enable_aurelia": "Ativar Aurelia"
 }

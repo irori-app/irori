@@ -1742,5 +1742,8 @@
   "manage.steam_collections.remove_title": "Steam からインポートした項目を削除",
   "manage.steam_collections.select_all": "すべて",
   "manage.steam_collections.select_none": "なし",
-  "manage.steam_collections.selected_count": "{count}件を選択中"
+  "manage.steam_collections.selected_count": "{count}件を選択中",
+  "manage.mod_store.workshop.aurelia_title": "Steam Workshop requires Aurelia",
+  "manage.mod_store.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
+  "manage.mod_store.workshop.enable_aurelia": "Enable Aurelia"
 }

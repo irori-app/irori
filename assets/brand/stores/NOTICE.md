@@ -28,6 +28,8 @@ theme's text colour), at the size of an icon.
 | `dolphin.svg` | Dolphin (emulator) | https://github.com/dolphin-emu/dolphin/blob/6851ed73f41f43b9a2da23e7f4cb58f58a904fe2/Data/dolphin-emu.svg | none listed |
 | `lutris.svg` | Lutris | https://github.com/lutris/lutris/blob/f62feaef063868cb39afddefbb9ba7a5928bd978/share/icons/hicolor/scalable/apps/lutris.svg | none listed |
 | `heroicgameslauncher.svg` | Heroic Games Launcher | https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher | none listed |
+| `thunderstore.svg` | Thunderstore | https://github.com/thunderstore-io/brand-guidelines/blob/7b5d4b62ca192a61b8ce5842cd8f5ad1f24ffcfd/assets/logo/thunderstore-logomark-black.svg | https://github.com/thunderstore-io/brand-guidelines |
+| `gamebanana.svg` | GameBanana | https://gamebanana.com/tools/3474 | none listed |
 
 ### Upstream project marks (not in Simple Icons)
 
@@ -39,6 +41,7 @@ The following marks come directly from their open-source launcher repositories a
 | `bottles.svg` | Bottles | https://github.com/bottlesdevs/Bottles/blob/main/data/icons/hicolor/symbolic/apps/com.usebottles.bottles-symbolic.svg |
 | `playnite.svg` | Playnite | https://github.com/JosefNemec/Playnite (normalized monochrome controller emblem) |
 | `romm.svg` | RomM | https://github.com/rommapp/romm/blob/c952d561c0f165ceb324646661db69f74f603d3b/frontend/assets/isotipo.svg (AGPL-3.0; the four colour fills merged into one silhouette: the controller and its buttons inside a ring) |
+| `nexusmods.svg` | Nexus Mods | https://github.com/Nexus-Mods/NexusMods.App/blob/main/src/NexusMods.App.UI/Assets/nexus-logo.svg (normalized monochrome four-arrow mark scaled to `viewBox="0 0 24 24"`) |
 
 Not here because the current Simple Icons release no longer carries them (removed at the
 brand owner's request) or never did: Xbox, Amazon / Prime Gaming, ZOOM Platform (Simple

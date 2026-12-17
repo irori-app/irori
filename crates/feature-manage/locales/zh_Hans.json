@@ -1742,5 +1742,8 @@
   "manage.steam_collections.remove_title": "移除已导入的 Steam 项目",
   "manage.steam_collections.select_all": "全选",
   "manage.steam_collections.select_none": "全不选",
-  "manage.steam_collections.selected_count": "已选 {count} 项"
+  "manage.steam_collections.selected_count": "已选 {count} 项",
+  "manage.mod_store.workshop.aurelia_title": "Steam Workshop requires Aurelia",
+  "manage.mod_store.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
+  "manage.mod_store.workshop.enable_aurelia": "Enable Aurelia"
 }

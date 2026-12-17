@@ -167,6 +167,12 @@ impl ModStoreSection {
         let Some(detail) = &mut self.detail_page else {
             return;
         };
+        if matches!(
+            detail.card.action,
+            ModStoreAction::SteamWorkshopSubscribe { .. }
+        ) {
+            return;
+        }
         let Some(view) = &self.mods_view else {
             detail.card.installed_mod_id = None;
             detail.card.installed_version = None;

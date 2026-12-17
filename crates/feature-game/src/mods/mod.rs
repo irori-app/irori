@@ -437,7 +437,7 @@ impl Render for ModsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let header = self.render_header(cx);
         let status = self.render_status(cx);
-        let show_workshop = backend(cx).supports_steam_workshop(&self.id, false);
+        let show_workshop = self.id.runner == irori_core::Runner::Steam;
         let tab_bar = show_workshop.then(|| workshop::render_mods_tab_bar(self.tab, cx));
         let body: AnyElement = if show_workshop && self.tab == workshop::ModsTab::Workshop {
             let ws = self.workshop.get_or_insert_with(|| {

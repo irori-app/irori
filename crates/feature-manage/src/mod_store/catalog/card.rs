@@ -40,10 +40,25 @@ impl ModStoreSection {
         let is_downloading = self.downloading_card_id.as_deref() == Some(item.id.as_str());
         let any_busy = self.downloading_card_id.is_some();
         let is_free_nexus = matches!(item.action, ModStoreAction::NexusBrowser { .. });
+        let is_workshop = matches!(item.action, ModStoreAction::SteamWorkshopSubscribe { .. });
         let card_for_dl = item.clone();
 
         if item.installed_mod_id.is_some() {
-            if item.has_update {
+            if is_workshop {
+                Button::new(ElementId::Name(format!("{id_prefix}-unsub-{ix}").into()))
+                    .outline()
+                    .xsmall()
+                    .rounded_full()
+                    .icon(IconName::Trash)
+                    .loading(is_downloading)
+                    .disabled(running || any_busy)
+                    .label(t("manage.mod_store.workshop.unsubscribe"))
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        cx.stop_propagation();
+                        this.unsubscribe_workshop_card(card_for_dl.clone(), w, cx);
+                    }))
+                    .into_any_element()
+            } else if item.has_update {
                 let label = match item.version.as_deref() {
                     Some(v) if !v.is_empty() => {
                         t_args("manage.mod_store.update_badge", &[("version", v)])

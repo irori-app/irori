@@ -7,15 +7,19 @@ pub(super) use card::is_loader_card;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems, uniform_list,
 };
+use irori_core::Runner;
 use irori_services::{
     ModStoreAction, ModStoreCard, StoreModProviderKind, StoreModSort, StoreModSource,
 };
+use irori_ui::components::StoreLogo;
 use irori_ui::i18n::t;
 use irori_ui::surface::{hairline_color, hairline_strong};
 use irori_ui::tooltip::info_tip;
@@ -25,7 +29,7 @@ use crate::common::{
 };
 
 use super::game_rail::GAME_RAIL_WIDTH_REM;
-use super::{CatalogLoad, CatalogViewMode, ModStoreSection, ui};
+use super::{CatalogLoad, CatalogViewMode, ModStoreSection, WorkshopScope, ui};
 
 const MAX_CATEGORY_CHIPS: usize = 10;
 
@@ -80,6 +84,9 @@ impl ModStoreSection {
         };
         let Some(view) = &self.mods_view else {
             for card in &mut page.cards {
+                if matches!(card.action, ModStoreAction::SteamWorkshopSubscribe { .. }) {
+                    continue;
+                }
                 card.installed_mod_id = None;
                 card.installed_version = None;
                 card.has_update = false;
@@ -88,6 +95,9 @@ impl ModStoreSection {
             return;
         };
         for card in &mut page.cards {
+            if matches!(card.action, ModStoreAction::SteamWorkshopSubscribe { .. }) {
+                continue;
+            }
             let src = store_mod_source(&card.action);
             let found = view.list.find_source(&src);
             card.installed_mod_id = found.map(|m| m.id.clone());
@@ -221,17 +231,40 @@ impl ModStoreSection {
             cx,
         ));
 
+        let is_steam_game = self
+            .selected_game
+            .as_ref()
+            .is_some_and(|id| id.runner == Runner::Steam);
+        let is_workshop = self.provider == StoreModProviderKind::SteamWorkshop;
+        let mut providers: Vec<StoreModProviderKind> = StoreModProviderKind::FILTERS.to_vec();
+        if is_steam_game {
+            providers.push(StoreModProviderKind::SteamWorkshop);
+        }
         let provider_group = segmented_track(cx).id("mod-store-providers").children(
-            StoreModProviderKind::FILTERS
-                .iter()
-                .copied()
+            providers
+                .into_iter()
                 .enumerate()
                 .map(|(ix, prov)| {
                     let active = self.provider == prov;
                     let prov_label = if prov == StoreModProviderKind::All {
                         t("manage.mod_store.category_all")
+                    } else if prov == StoreModProviderKind::SteamWorkshop {
+                        t("manage.mod_store.tab.workshop")
                     } else {
                         SharedString::from(prov.label())
+                    };
+                    let prov_icon = match prov {
+                        StoreModProviderKind::All => None,
+                        StoreModProviderKind::Thunderstore => {
+                            Some(StoreLogo::Thunderstore.icon().xsmall())
+                        }
+                        StoreModProviderKind::GameBanana => {
+                            Some(StoreLogo::GameBanana.icon().xsmall())
+                        }
+                        StoreModProviderKind::Nexus => Some(StoreLogo::NexusMods.icon().xsmall()),
+                        StoreModProviderKind::SteamWorkshop => {
+                            Some(StoreLogo::Steam.icon().xsmall())
+                        }
                     };
                     segmented_pill(
                         ElementId::Name(format!("mod-store-prov-{ix}").into()),
@@ -239,10 +272,14 @@ impl ModStoreSection {
                         primary,
                         cx,
                     )
+                    .children(prov_icon)
                     .child(prov_label)
                     .on_click(cx.listener(move |this, _, w, cx| {
                         if this.provider != prov {
                             this.provider = prov;
+                            if prov == StoreModProviderKind::SteamWorkshop {
+                                this.workshop_scope = WorkshopScope::Browse;
+                            }
                             this.selected_category = None;
                             this.load_catalog(1, false, w, cx);
                         }
@@ -311,6 +348,64 @@ impl ModStoreSection {
                     .child(view_toggle),
             );
 
+        let show_workshop_subbar = is_workshop
+            && self.aurelia_enabled
+            && !matches!(self.catalog, CatalogLoad::AureliaUnavailable);
+        let workshop_subbar = show_workshop_subbar.then(|| {
+            let scope_tabs = segmented_track(cx)
+                .id("mod-store-workshop-scope")
+                .child(
+                    segmented_pill(
+                        "mod-store-workshop-browse",
+                        self.workshop_scope == WorkshopScope::Browse,
+                        primary,
+                        cx,
+                    )
+                    .child(t("manage.mod_store.workshop.browse"))
+                    .on_click(cx.listener(|this, _, w, cx| {
+                        if this.workshop_scope != WorkshopScope::Browse {
+                            this.workshop_scope = WorkshopScope::Browse;
+                            this.selected_category = None;
+                            this.load_catalog(1, false, w, cx);
+                        }
+                    })),
+                )
+                .child(
+                    segmented_pill(
+                        "mod-store-workshop-subscribed",
+                        self.workshop_scope == WorkshopScope::Subscribed,
+                        primary,
+                        cx,
+                    )
+                    .child(t("manage.mod_store.workshop.subscribed"))
+                    .on_click(cx.listener(|this, _, w, cx| {
+                        if this.workshop_scope != WorkshopScope::Subscribed {
+                            this.workshop_scope = WorkshopScope::Subscribed;
+                            this.selected_category = None;
+                            this.load_catalog(1, false, w, cx);
+                        }
+                    })),
+                );
+            h_flex()
+                .w_full()
+                .flex_shrink_0()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(scope_tabs)
+                .child(
+                    Button::new("mod-store-workshop-refresh")
+                        .outline()
+                        .small()
+                        .rounded_full()
+                        .icon(IconName::RefreshCw)
+                        .label(t("manage.mod_store.workshop.refresh"))
+                        .on_click(cx.listener(|this, _, w, cx| {
+                            this.load_catalog(1, false, w, cx);
+                        })),
+                )
+        });
+
         let mut col = v_flex()
             .flex_1()
             .min_h_0()
@@ -318,7 +413,8 @@ impl ModStoreSection {
             .gap_2p5()
             .children(self.render_game_hero(window, cx))
             .children(self.render_missing_loader_banner(cx))
-            .child(controls_row);
+            .child(controls_row)
+            .children(workshop_subbar);
 
         let rem_px: f32 = window.rem_size().into();
         let vis_w_px: f32 = irori_ui::style::visible_size(window).width.into();
@@ -390,13 +486,95 @@ impl ModStoreSection {
                         .children(skeletons),
                 );
             }
-            CatalogLoad::Failed(err) => {
+            CatalogLoad::AureliaUnavailable => {
+                col = col.child(
+                    v_flex()
+                        .id("mod-store-workshop-enable-aurelia")
+                        .w_full()
+                        .items_start()
+                        .gap_3()
+                        .p_6()
+                        .rounded(radius_lg)
+                        .bg(secondary)
+                        .border_1()
+                        .border_color(hairline_color(cx))
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_2()
+                                .child(Icon::new(IconName::Puzzle).small().text_color(primary))
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_semibold()
+                                        .text_color(fg)
+                                        .child(t("manage.mod_store.workshop.aurelia_title")),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(muted)
+                                .child(t("manage.mod_store.workshop.aurelia_desc")),
+                        )
+                        .child(
+                            Button::new("mod-store-workshop-enable-aurelia-btn")
+                                .primary()
+                                .small()
+                                .rounded_full()
+                                .icon(IconName::Settings)
+                                .label(t("manage.mod_store.workshop.enable_aurelia"))
+                                .on_click(|_, _, cx| {
+                                    crate::request_store_runner(Runner::Steam, cx);
+                                }),
+                        ),
+                );
+            }
+            CatalogLoad::Failed {
+                message: err,
+                auth_required,
+            } => {
+                let auth_required = *auth_required;
+                let trailing: Option<AnyElement> = if is_workshop {
+                    let retry = Button::new("mod-store-workshop-retry")
+                        .small()
+                        .outline()
+                        .rounded_full()
+                        .icon(IconName::RefreshCw)
+                        .label(t("manage.mod_store.workshop.retry"))
+                        .on_click(cx.listener(|this, _, w, cx| {
+                            this.load_catalog(1, false, w, cx);
+                        }))
+                        .into_any_element();
+                    Some(if auth_required {
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                Button::new("mod-store-workshop-aurelia-login")
+                                    .small()
+                                    .primary()
+                                    .rounded_full()
+                                    .icon(IconName::LogIn)
+                                    .label(t("manage.steam.aurelia.login_button"))
+                                    .on_click(|_, w, cx| {
+                                        crate::open_aurelia_login_dialog(w, cx);
+                                    }),
+                            )
+                            .child(retry)
+                            .into_any_element()
+                    } else {
+                        retry
+                    })
+                } else {
+                    None
+                };
                 col = col.child(ui::status_banner(
                     "mod-store-err",
                     IconName::TriangleAlert,
                     warning,
                     err.clone(),
-                    None,
+                    trailing,
                     cx,
                 ));
             }
@@ -464,8 +642,18 @@ impl ModStoreSection {
                 let cards_rc = std::rc::Rc::clone(&self.cached_filtered_cards);
 
                 if cards_rc.is_empty() {
-                    let needs_nexus = self.nexus_user.is_none();
+                    let needs_nexus = !is_workshop && self.nexus_user.is_none();
                     let has_cat = self.selected_category.is_some();
+                    let empty_text = if is_workshop {
+                        match self.workshop_scope {
+                            WorkshopScope::Browse => t("manage.mod_store.workshop.empty_browse"),
+                            WorkshopScope::Subscribed => {
+                                t("manage.mod_store.workshop.empty_subscribed")
+                            }
+                        }
+                    } else {
+                        t("manage.mod_store.empty_catalog")
+                    };
                     col = col.child(
                         v_flex()
                             .w_full()
@@ -475,12 +663,7 @@ impl ModStoreSection {
                             .bg(secondary)
                             .border_1()
                             .border_color(hairline_color(cx))
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(fg)
-                                    .child(t("manage.mod_store.empty_catalog")),
-                            )
+                            .child(div().text_sm().text_color(fg).child(empty_text))
                             .when(has_query || has_cat || needs_nexus, |box_el| {
                                 box_el.child(
                                     h_flex()

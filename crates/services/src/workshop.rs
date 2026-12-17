@@ -3,9 +3,9 @@
 use std::collections::HashMap;
 
 use anyhow::{Context as _, Result};
-use irori_core::{Event, GameId, Runner};
-use irori_mods::ModSort;
+use irori_core::{AureliaUnavailable, Event, GameId, Runner};
 use irori_mods::workshop::{self, WorkshopItem, WorkshopStatusItem};
+use irori_mods::{ModProviderKind, ModSort, StoreModAction, StoreModCard};
 
 use crate::Backend;
 
@@ -36,6 +36,41 @@ pub struct WorkshopCard {
     pub subscribed: bool,
     pub installed: bool,
     pub update_available: bool,
+}
+
+impl WorkshopCard {
+    /// Convert a Workshop item into a unified [`StoreModCard`] for the Mod Store
+    /// catalog, grid/list views, and detail page.
+    pub fn into_store_card(self, fallback_app_id: u32) -> StoreModCard {
+        let app_id = if self.app_id == 0 {
+            fallback_app_id
+        } else {
+            self.app_id
+        };
+        let key = format!("workshop:{app_id}:{}", self.id);
+        StoreModCard {
+            installed_mod_id: self.subscribed.then(|| key.clone()),
+            id: key,
+            provider: ModProviderKind::SteamWorkshop,
+            name: self.title,
+            author: self.author,
+            version: None,
+            summary: self.summary,
+            icon_url: self.preview_url,
+            page_url: Some(self.page_url),
+            downloads: u64::from(self.subscriptions),
+            likes: u64::from(self.votes_up),
+            updated_at: None,
+            categories: self.tags,
+            dependencies: Vec::new(),
+            installed_version: None,
+            has_update: self.update_available,
+            action: StoreModAction::SteamWorkshopSubscribe {
+                app_id,
+                published_file_id: self.id,
+            },
+        }
+    }
 }
 
 /// One page of Steam Workshop search/browse results.
@@ -88,22 +123,20 @@ fn to_card(
     }
 }
 
+fn steam_workshop_enabled(id: &GameId, steam_use_aurelia: bool) -> bool {
+    id.runner == Runner::Steam && steam_use_aurelia
+}
+
 impl Backend {
-    /// Whether the game supports Steam Workshop browsing/subscribing through
-    /// the optional Aurelia backend right now (non-blocking, safe on UI thread).
-    pub fn supports_steam_workshop(&self, id: &GameId, extra_has_workshop: bool) -> bool {
-        if id.runner != Runner::Steam {
-            return false;
-        }
-        let app = self.settings.app();
-        if !app.steam_use_aurelia || !self.store_manages_installs(Runner::Steam) {
-            return false;
-        }
-        if extra_has_workshop {
-            return true;
-        }
-        self.game(id)
-            .is_some_and(|g| g.has_workshop || g.extra.as_ref().is_some_and(|e| e.has_workshop))
+    /// Whether the game should expose the Steam Workshop tab on Desktop
+    /// (non-blocking, safe on UI thread). Matches Big Picture parity whenever
+    /// optional Aurelia support is enabled: every Steam game exposes the tab
+    /// without gating on `GetOwnedGames.has_workshop` (often `false` for local
+    /// client scans, Steam Family games, or cached accounts) or on an active
+    /// Aurelia login (so the Workshop tab's built-in Aurelia sign-in prompt
+    /// remains reachable).
+    pub fn supports_steam_workshop(&self, id: &GameId, _extra_has_workshop: bool) -> bool {
+        steam_workshop_enabled(id, self.settings.app().steam_use_aurelia)
     }
 
     /// Whether a Steam game automatically falls back to the official Steam
@@ -148,7 +181,7 @@ impl Backend {
         let app = self.settings.app();
         let bin = workshop::locate_aurelia(&app)
             .await
-            .context("Enable Aurelia in Stores > Steam to browse Steam Workshop")?;
+            .ok_or(AureliaUnavailable)?;
         let (page_res, status_res) = tokio::join!(
             workshop::browse(&bin, app_id, query, sort, 24, cursor),
             workshop::status(&bin, app_id),
@@ -180,7 +213,7 @@ impl Backend {
         let app = self.settings.app();
         let bin = workshop::locate_aurelia(&app)
             .await
-            .context("Enable Aurelia in Stores > Steam to manage Steam Workshop items")?;
+            .ok_or(AureliaUnavailable)?;
         let (list_res, status_res) =
             tokio::join!(workshop::list(&bin, app_id), workshop::status(&bin, app_id));
         let items = list_res?;
@@ -208,7 +241,7 @@ impl Backend {
         let app = self.settings.app();
         let bin = workshop::locate_aurelia(&app)
             .await
-            .context("Enable Aurelia in Stores > Steam to install Steam Workshop items")?;
+            .ok_or(AureliaUnavailable)?;
         workshop::subscribe_and_install(&bin, published_file_id, None).await?;
         self.bus.emit(Event::ModsChanged(id.clone()));
         Ok(())
@@ -220,9 +253,59 @@ impl Backend {
         let app = self.settings.app();
         let bin = workshop::locate_aurelia(&app)
             .await
-            .context("Enable Aurelia in Stores > Steam to manage Steam Workshop items")?;
+            .ok_or(AureliaUnavailable)?;
         workshop::unsubscribe(&bin, published_file_id).await?;
         self.bus.emit(Event::ModsChanged(id.clone()));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn desktop_workshop_follows_steam_runner_and_aurelia_setting() {
+        let steam = GameId::new(Runner::Steam, "620");
+        let gog = GameId::new(Runner::Gog, "123");
+
+        assert!(!steam_workshop_enabled(&steam, false));
+        assert!(!steam_workshop_enabled(&gog, false));
+        assert!(steam_workshop_enabled(&steam, true));
+        assert!(!steam_workshop_enabled(&gog, true));
+    }
+
+    #[test]
+    fn workshop_card_converts_to_store_card() {
+        let card = WorkshopCard {
+            id: 42,
+            app_id: 0,
+            title: "HD Textures".into(),
+            author: "Modder".into(),
+            summary: "Crisp".into(),
+            preview_url: Some("https://example.com/a.png".into()),
+            page_url: "https://steamcommunity.com/sharedfiles/filedetails/?id=42".into(),
+            file_size: 1024,
+            subscriptions: 1200,
+            votes_up: 99,
+            tags: vec!["Graphics".into()],
+            subscribed: true,
+            installed: true,
+            update_available: true,
+        };
+        let store = card.into_store_card(620);
+        assert_eq!(store.id, "workshop:620:42");
+        assert_eq!(store.provider, ModProviderKind::SteamWorkshop);
+        assert_eq!(store.installed_mod_id.as_deref(), Some("workshop:620:42"));
+        assert_eq!(store.downloads, 1200);
+        assert_eq!(store.likes, 99);
+        assert!(store.has_update);
+        assert_eq!(
+            store.action,
+            StoreModAction::SteamWorkshopSubscribe {
+                app_id: 620,
+                published_file_id: 42,
+            }
+        );
     }
 }

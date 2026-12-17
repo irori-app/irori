@@ -237,7 +237,13 @@ impl BigPictureView {
             .map(|tab| TabRailItem {
                 id: SharedString::from(format!("bp-mod-tab-{tab:?}")),
                 label: tab.label(),
-                icon: None,
+                icon: match tab {
+                    ModSourceTab::Workshop => Some(StoreLogo::Steam.icon()),
+                    ModSourceTab::Thunderstore => Some(StoreLogo::Thunderstore.icon()),
+                    ModSourceTab::GameBanana => Some(StoreLogo::GameBanana.icon()),
+                    ModSourceTab::Nexus => Some(StoreLogo::NexusMods.icon()),
+                    ModSourceTab::All | ModSourceTab::Installed => None,
+                },
                 badge: (tab == ModSourceTab::Installed && installed_count > 0)
                     .then(|| SharedString::from(installed_count.to_string())),
                 active: ms.tab == tab,
@@ -408,6 +414,71 @@ impl BigPictureView {
             .w_full()
             .track_scroll(&ms.mods_scroll.0)
             .into_any_element();
+        }
+
+        if ms.aurelia_unavailable && ms.tab == ModSourceTab::Workshop {
+            return v_flex()
+                .flex_1()
+                .w_full()
+                .items_center()
+                .justify_center()
+                .gap_3()
+                .px_6()
+                .child(Icon::new(IconName::Puzzle).large().text_color(c.primary))
+                .child(
+                    div()
+                        .text_base()
+                        .font_semibold()
+                        .text_color(c.foreground)
+                        .child(t("bigpicture.mods.workshop.aurelia_title")),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(c.muted_foreground)
+                        .text_center()
+                        .max_w(rems(28.0))
+                        .child(t("bigpicture.mods.workshop.aurelia_desc")),
+                )
+                .child(
+                    h_flex()
+                        .id("bp-mods-enable-aurelia")
+                        .role(Role::Button)
+                        .mt_1()
+                        .h(rems(2.5))
+                        .px_4()
+                        .gap_2()
+                        .items_center()
+                        .rounded(rems(0.75))
+                        .bg(if mods_focused {
+                            c.primary
+                        } else {
+                            c.foreground.opacity(0.08)
+                        })
+                        .border_1()
+                        .border_color(if mods_focused {
+                            c.primary
+                        } else {
+                            c.foreground.opacity(0.14)
+                        })
+                        .text_sm()
+                        .font_semibold()
+                        .text_color(if mods_focused {
+                            c.primary_foreground
+                        } else {
+                            c.foreground
+                        })
+                        .cursor_pointer()
+                        .hover(|s| s.bg(c.primary))
+                        .child(Icon::new(IconName::Settings).xsmall())
+                        .child(t("bigpicture.mods.workshop.enable_aurelia"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.emit_cue(Cue::Confirm, cx);
+                            crate::exit_big_picture(cx);
+                            irori_ui::hooks::open_steam_store(window, cx);
+                        })),
+                )
+                .into_any_element();
         }
 
         if ms.items.is_empty() && !ms.loading {

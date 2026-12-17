@@ -560,7 +560,10 @@ impl StoresView {
                 existing.update(cx, |m, cx| m.select_game(gid, window, cx));
             }
         } else {
-            self.mod_store = Some(cx.new(|cx| ModStoreSection::new(game, window, cx)));
+            let mods = cx.new(|cx| ModStoreSection::new(game, window, cx));
+            self._subscriptions
+                .push(cx.observe(&mods, |_, _, cx| cx.notify()));
+            self.mod_store = Some(mods);
         }
     }
 

@@ -14,7 +14,6 @@ mod nexus_window;
 pub use nexus_window::open_nexus_companion;
 mod scope;
 mod ui;
-mod workshop;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -32,7 +31,7 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
     Styled as _, Subscription, Task, UniformListScrollHandle, Window, div,
 };
-use irori_core::{Event, GameId, GameInfo};
+use irori_core::{AureliaAuthRequired, AureliaUnavailable, Event, GameId, GameInfo, Runner};
 use irori_services::{
     ModConfigDocument, ModConfigFileSummary, ModProgress, ModStoreAction, ModStoreCard,
     ModStoreSearchPage, ModsView, StoreInstallOutcome, StoreModProviderKind, StoreModSort,
@@ -54,14 +53,24 @@ pub(super) enum ModStoreSubView {
     Catalog,
     Installed,
     Config,
-    Workshop,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum WorkshopScope {
+    #[default]
+    Browse,
+    Subscribed,
 }
 
 pub(super) enum CatalogLoad {
     Idle,
     Loading,
     Ready(ModStoreSearchPage),
-    Failed(SharedString),
+    AureliaUnavailable,
+    Failed {
+        message: SharedString,
+        auth_required: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -83,6 +92,9 @@ pub(crate) struct ModStoreSection {
     sub_view: ModStoreSubView,
     view_mode: CatalogViewMode,
     provider: StoreModProviderKind,
+    workshop_scope: WorkshopScope,
+    workshop_next_cursor: Option<String>,
+    aurelia_enabled: bool,
     sort: StoreModSort,
     selected_category: Option<String>,
     page: u32,
@@ -118,7 +130,6 @@ pub(crate) struct ModStoreSection {
     rail_scroll: UniformListScrollHandle,
     images: Entity<LruImageCache>,
     rail_images: Entity<LruImageCache>,
-    workshop: Entity<workshop::WorkshopTab>,
     mod_counts_gen: u64,
     catalog_gen: u64,
     detail_gen: u64,
@@ -175,8 +186,29 @@ impl ModStoreSection {
 
         let m = models(cx).clone();
         let art = art_store(cx);
+        let aurelia_enabled = m.settings.read(cx).app.steam_use_aurelia;
         let subs = vec![
             cx.observe(&art, |_, _, cx| cx.notify()),
+            cx.observe_in(&m.settings, window, |this, settings, window, cx| {
+                let enabled = settings.read(cx).app.steam_use_aurelia;
+                if enabled != this.aurelia_enabled {
+                    this.aurelia_enabled = enabled;
+                    let is_steam = this
+                        .selected_game
+                        .as_ref()
+                        .is_some_and(|id| id.runner == Runner::Steam);
+                    if is_steam
+                        && matches!(
+                            this.provider,
+                            StoreModProviderKind::All | StoreModProviderKind::SteamWorkshop
+                        )
+                    {
+                        this.load_catalog(1, false, window, cx);
+                    } else {
+                        cx.notify();
+                    }
+                }
+            }),
             cx.subscribe(&game_filter_input, |this, state, e: &InputEvent, cx| {
                 if matches!(e, InputEvent::Change) {
                     let q = state.read(cx).value().to_string();
@@ -269,8 +301,6 @@ impl ModStoreSection {
             }
         });
 
-        let workshop_game = selected_game.clone();
-        let workshop = cx.new(|cx| workshop::WorkshopTab::new(workshop_game, window, cx));
         let mut this = Self {
             scope: initial_scope,
             games,
@@ -283,6 +313,9 @@ impl ModStoreSection {
             sub_view: ModStoreSubView::Catalog,
             view_mode: CatalogViewMode::Grid,
             provider: StoreModProviderKind::All,
+            workshop_scope: WorkshopScope::Browse,
+            workshop_next_cursor: None,
+            aurelia_enabled,
             sort: StoreModSort::Popular,
             selected_category: None,
             page: 1,
@@ -317,7 +350,6 @@ impl ModStoreSection {
             rail_scroll: UniformListScrollHandle::new(),
             images: LruImageCache::with_budget(48, STORES_IMAGE_BUDGET_BYTES, cx),
             rail_images: LruImageCache::with_budget(24, 3 * 1024 * 1024, cx),
-            workshop,
             mod_counts_gen: 0,
             catalog_gen: 0,
             detail_gen: 0,
@@ -344,7 +376,6 @@ impl ModStoreSection {
             .update(cx, |images, cx| images.clear(Some(window), cx));
         self.rail_images
             .update(cx, |images, cx| images.clear(Some(window), cx));
-        self.workshop.update(cx, |w, cx| w.clear_cache(cx));
         self.clear_config_state();
     }
 
@@ -379,18 +410,11 @@ impl ModStoreSection {
         self.selected_category = None;
         self.mods_view = None;
         self._search_debounce = None;
-        let ws_open = self.sub_view == ModStoreSubView::Workshop;
-        if ws_open && !backend(cx).supports_steam_workshop(&id, false) {
-            self.sub_view = ModStoreSubView::Catalog;
+        self.workshop_next_cursor = None;
+        if self.provider == StoreModProviderKind::SteamWorkshop && id.runner != Runner::Steam {
+            self.provider = StoreModProviderKind::All;
+            self.workshop_scope = WorkshopScope::Browse;
         }
-        self.workshop.update(cx, |w, cx| {
-            w.set_game(
-                Some(id),
-                self.sub_view == ModStoreSubView::Workshop,
-                window,
-                cx,
-            )
-        });
         self.images
             .update(cx, |images, cx| images.clear(Some(window), cx));
         self.updates.clear();
@@ -473,22 +497,76 @@ impl ModStoreSection {
             cx.notify();
             return;
         };
+        let provider = self.provider;
+        let workshop_scope = self.workshop_scope;
+        if provider == StoreModProviderKind::SteamWorkshop
+            && !backend(cx).supports_steam_workshop(&id, false)
+        {
+            self.catalog_gen = self.catalog_gen.wrapping_add(1);
+            self.loading_more = false;
+            self.workshop_next_cursor = None;
+            self.catalog = CatalogLoad::AureliaUnavailable;
+            self.rebuild_catalog_cache();
+            cx.notify();
+            return;
+        }
         self.catalog_gen = self.catalog_gen.wrapping_add(1);
         let generation = self.catalog_gen;
-        if append {
+        let workshop_cursor = if append {
             self.loading_more = true;
+            self.workshop_next_cursor.clone()
         } else {
             self.catalog = CatalogLoad::Loading;
+            self.workshop_next_cursor = None;
             self.rebuild_catalog_cache();
             self.page = 1;
-        }
+            None
+        };
         cx.notify();
         let b = backend(cx).clone();
         let query = self.query.clone();
-        let provider = self.provider;
         let sort = self.sort;
         let task = run(cx, async move {
-            b.mod_store_search(&id, &query, provider, sort, page).await
+            if provider == StoreModProviderKind::SteamWorkshop
+                && workshop_scope == WorkshopScope::Subscribed
+            {
+                let items = b.workshop_subscribed(&id).await?;
+                let fallback_app_id = id.app_name.parse::<u32>().unwrap_or(0);
+                let needle = query.trim().to_ascii_lowercase();
+                let mut cards: Vec<ModStoreCard> = items
+                    .into_iter()
+                    .map(|c| c.into_store_card(fallback_app_id))
+                    .filter(|c| {
+                        needle.is_empty()
+                            || c.name.to_ascii_lowercase().contains(&needle)
+                            || c.author.to_ascii_lowercase().contains(&needle)
+                            || c.summary.to_ascii_lowercase().contains(&needle)
+                            || c.categories
+                                .iter()
+                                .any(|t| t.to_ascii_lowercase().contains(&needle))
+                    })
+                    .collect();
+                match sort {
+                    StoreModSort::Popular | StoreModSort::Downloads => {
+                        irori_core::util::sort_by_key(&mut cards, |c| {
+                            std::cmp::Reverse(c.downloads)
+                        });
+                    }
+                    StoreModSort::Endorsements => {
+                        irori_core::util::sort_by_key(&mut cards, |c| std::cmp::Reverse(c.likes));
+                    }
+                    StoreModSort::Updated => {}
+                }
+                let total = cards.len();
+                return Ok(ModStoreSearchPage {
+                    cards,
+                    total,
+                    has_more: false,
+                    ..ModStoreSearchPage::default()
+                });
+            }
+            b.mod_store_search(&id, &query, provider, sort, page, workshop_cursor.as_deref())
+                .await
         });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
@@ -500,6 +578,7 @@ impl ModStoreSection {
                 match res {
                     Ok(mut next) => {
                         this.page = page;
+                        this.workshop_next_cursor = next.workshop_next_cursor.clone();
                         if append
                             && let CatalogLoad::Ready(mut existing) =
                                 std::mem::replace(&mut this.catalog, CatalogLoad::Idle)
@@ -507,6 +586,7 @@ impl ModStoreSection {
                             existing.cards.append(&mut next.cards);
                             existing.has_more = next.has_more;
                             existing.total = next.total.max(existing.total);
+                            existing.workshop_next_cursor = next.workshop_next_cursor;
                             this.catalog = CatalogLoad::Ready(existing);
                         } else {
                             this.catalog = CatalogLoad::Ready(next);
@@ -515,8 +595,24 @@ impl ModStoreSection {
                     }
                     Err(e) => {
                         if !append {
-                            this.catalog =
-                                CatalogLoad::Failed(SharedString::from(format!("{e:#}")));
+                            if provider == StoreModProviderKind::SteamWorkshop
+                                && AureliaUnavailable::is(&e)
+                            {
+                                this.catalog = CatalogLoad::AureliaUnavailable;
+                            } else {
+                                let auth_required = provider
+                                    == StoreModProviderKind::SteamWorkshop
+                                    && AureliaAuthRequired::of(&e).is_some();
+                                if auth_required
+                                    && let Some(store) = crate::steam_library::steam_store(cx)
+                                {
+                                    store.mark_aurelia_logged_out();
+                                }
+                                this.catalog = CatalogLoad::Failed {
+                                    message: SharedString::from(format!("{e:#}")),
+                                    auth_required,
+                                };
+                            }
                             this.rebuild_catalog_cache();
                         }
                     }
@@ -605,7 +701,25 @@ impl ModStoreSection {
                             )
                         };
                         notify_success(summary, window, cx);
-                        this.load_installed(window, cx);
+                        if matches!(card.action, ModStoreAction::SteamWorkshopSubscribe { .. }) {
+                            if let CatalogLoad::Ready(page) = &mut this.catalog {
+                                if let Some(entry) = page.cards.iter_mut().find(|c| c.id == card.id)
+                                {
+                                    entry.installed_mod_id = Some(card.id.clone());
+                                    entry.has_update = false;
+                                }
+                                this.rebuild_filtered_cards();
+                            }
+                            if let Some(detail) = &mut this.detail_page
+                                && detail.card.id == card.id
+                            {
+                                detail.card.installed_mod_id = Some(card.id.clone());
+                                detail.card.has_update = false;
+                            }
+                            cx.notify();
+                        } else {
+                            this.load_installed(window, cx);
+                        }
                     }
                     Ok(StoreInstallOutcome::WaitingForNxm { url, mod_name }) => {
                         let opened_in_app =
@@ -647,6 +761,73 @@ impl ModStoreSection {
                         cx.notify();
                     }
                 }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn unsubscribe_workshop_card(
+        &mut self,
+        card: ModStoreCard,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let ModStoreAction::SteamWorkshopSubscribe {
+            published_file_id, ..
+        } = card.action
+        else {
+            return;
+        };
+        let Some(id) = self.selected_game.clone() else {
+            return;
+        };
+        if self.is_selected_running(cx) || self.downloading_card_id.is_some() {
+            return;
+        }
+        self.downloading_card_id = Some(card.id.clone());
+        cx.notify();
+        let b = backend(cx).clone();
+        let task = run(cx, async move {
+            b.workshop_unsubscribe(&id, published_file_id).await
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.downloading_card_id = None;
+                match res {
+                    Ok(()) => {
+                        if let CatalogLoad::Ready(page) = &mut this.catalog {
+                            if this.provider == StoreModProviderKind::SteamWorkshop
+                                && this.workshop_scope == WorkshopScope::Subscribed
+                            {
+                                page.cards.retain(|c| c.id != card.id);
+                                page.total = page.cards.len();
+                            } else if let Some(entry) =
+                                page.cards.iter_mut().find(|c| c.id == card.id)
+                            {
+                                entry.installed_mod_id = None;
+                                entry.has_update = false;
+                            }
+                            this.rebuild_catalog_cache();
+                        }
+                        if let Some(detail) = &mut this.detail_page
+                            && detail.card.id == card.id
+                        {
+                            detail.card.installed_mod_id = None;
+                            detail.card.has_update = false;
+                        }
+                        notify_success(
+                            t_args(
+                                "manage.mod_store.workshop.unsubscribed_notice",
+                                &[("name", card.name.as_str())],
+                            ),
+                            window,
+                            cx,
+                        );
+                    }
+                    Err(e) => ui::push_error_toast(&e, window, cx),
+                }
+                cx.notify();
             });
         })
         .detach();
@@ -744,12 +925,6 @@ impl Render for ModStoreSection {
                             .overflow_y_scrollbar()
                             .child(self.render_config_editor(window, cx)),
                     )
-                    .into_any_element(),
-                ModStoreSubView::Workshop => div()
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .child(self.workshop.clone())
                     .into_any_element(),
             }
         };

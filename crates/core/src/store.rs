@@ -75,6 +75,20 @@ impl AureliaAuthRequired {
     }
 }
 
+/// Optional Aurelia support is disabled in settings or the `aurelia` CLI binary
+/// could not be located on disk. Callers can render a clean "Enable Aurelia"
+/// prompt routing to `Stores > Steam` instead of a generic error banner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("Enable Aurelia in Stores > Steam to use Steam Workshop")]
+pub struct AureliaUnavailable;
+
+impl AureliaUnavailable {
+    /// Returns `true` when `error` carries [`AureliaUnavailable`] in its chain.
+    pub fn is(error: &anyhow::Error) -> bool {
+        error.downcast_ref::<Self>().is_some()
+    }
+}
+
 /// Microsoft wants the user to approve a sign-in on a page of its own before
 /// it hands out the account's tokens. [`Store::login`] returns it (anywhere in
 /// an `anyhow` chain) for [`LoginFlow::MicrosoftAccount`]: the login dialog
