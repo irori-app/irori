@@ -8,7 +8,13 @@ pub mod color_wheel;
 mod cover;
 mod drag;
 mod empty;
+pub mod fomod;
+pub mod match_dialog;
+pub mod modal_shell;
 mod page;
+pub mod pill;
+pub mod section_card;
+pub mod setting_row;
 mod status;
 mod store_badge;
 mod store_logo;
@@ -31,7 +37,24 @@ pub use cover::{
 };
 pub use drag::DraggedItem;
 pub use empty::EmptyState;
+pub use fomod::{
+    FomodCallbacks, FomodDoneFn, FomodErrFn, FomodLabels, FomodStepLabelFn, open_fomod_dialog,
+};
+pub use match_dialog::{
+    MatchAfterSaveFn, MatchCandidate, MatchDialogLabels, MatchDialogSpec, MatchSaveFn,
+    MatchSearchFn, open_match_dialog,
+};
+pub use modal_shell::{
+    ConfirmModalSpec, ModalActionFn, ModalShell, clamped_modal_width, modal_title_with_icon,
+    open_confirm_modal,
+};
 pub use page::{PageHeader, SectionTitle};
+pub use pill::{CAPSULE_RADIUS, Pill, PillTone, pill_div, status_banner};
+pub use section_card::{SectionCard, divided_stack};
+pub use setting_row::{
+    DisclosureRow, PairedSettingRow, RowClickFn, SettingRow, capsule_input_shell,
+    label_with_tooltip,
+};
 pub use status::{ProgressSummary, progress_text};
 pub use store_badge::{BadgeMark, BadgeRow, MAX_BADGES, StoreBadge, badge_row};
 pub use store_logo::{StoreLogo, runner_icon};
