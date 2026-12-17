@@ -1,8 +1,8 @@
 ---
 title: Move from Heroic Games Launcher
 seoTitle: 'Switch from Heroic Games Launcher to Irori in one click'
-description: 'Import your Heroic accounts, installed games, per-game settings, favourites and categories into Irori in one click. Heroic stays as it is.'
-summary: One click brings your logins, installs, settings, favourites and categories along.
+description: 'Import your Heroic accounts, installed games, per-game settings, favorites and categories into Irori in one click. Heroic stays as it is.'
+summary: One click brings your logins, installs, settings, favorites and categories along.
 platforms: [linux, macos, windows]
 order: 8
 updated: 2026-12-08
@@ -18,7 +18,7 @@ switch without signing in again or downloading a single game twice.
 - Your **installed games**, where they already are on disk, and the games you added to Heroic
   yourself.
 - **Per-game settings**: Irori uses Heroic’s setting names, so they mean the same thing.
-- Your **favourites** and **categories**.
+- Your **favorites** and **categories**.
 
 Heroic itself is left unchanged: Irori only copies from its folder, including the Flatpak’s, and
 never writes there. Where Irori already has something, Irori’s copy wins.
@@ -27,7 +27,7 @@ never writes there. Where Irori already has something, Irori’s copy wins.
 
 When Irori finds Heroic on its first start, onboarding offers **Bring over your Heroic setup**.
 Choose **Import from Heroic**; a summary shows which stores came across and how many game
-settings, favourites and categories were imported.
+settings, favorites and categories were imported.
 
 ## Or from a terminal
 

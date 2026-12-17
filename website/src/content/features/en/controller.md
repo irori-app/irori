@@ -1,20 +1,20 @@
 ---
-title: Unified Controller Hub, remaps and live tester
-seoTitle: 'Controller Hub with interactive remapping, Steam export and 60 Hz drift tester'
-description: 'Configure controls across Overview, Remaps, Test and Shortcuts, export Steam remaps, test stick drift at 60 Hz and drive desktop mode with a gamepad.'
+title: Controller Studio, remaps and live 60 Hz tester
+seoTitle: 'Controller Studio with interactive diagram, vibration test, Steam export and 60 Hz drift tester'
+description: 'Configure controls in Controller Studio across Overview, Remaps, Test and Shortcuts, test vibration, open Big Picture via Guide button and check 60 Hz drift.'
 tag: Controller
-summary: Streamlined Overview, Remaps, Test and Shortcuts tabs with Steam-exportable remaps, Select + Start switching and live 60 Hz diagnostics.
+summary: Controller Studio with interactive diagram across Overview, Remaps, Test and Shortcuts, vibration test, Guide button Big Picture launch and live 60 Hz diagnostics.
 icon: gamepad
 screen: controller
 flow: controller
 order: 12
-updated: 2026-12-12
+updated: 2026-12-16
 related: [bigpicture, playing, emulators]
 highlights:
-  - title: Streamlined Controller Hub
-    body: Switch cleanly across Overview, Remaps, Test and Shortcuts with connected pad detection, glyph style switching and Confirm layout toggles.
-  - title: Select + Start and passive shortcuts
-    body: Jump between running games and Big Picture with Select + Start while leaving the Guide button free outside Big Picture for Steam.
+  - title: Redesigned Controller Studio
+    body: Switch cleanly across Overview, Remaps, Test and Shortcuts with an interactive controller diagram, glyph style switching and Confirm layout toggles.
+  - title: Guide button Big Picture launch
+    body: Open Big Picture straight from your controller Guide button, and use Select + Start in-game to jump between running games and Big Picture.
   - title: In-game remaps and Steam export
     body: Save named per-controller profiles applied to non-Steam games and export SDL_GAMECONTROLLERCONFIG or Steam launch options.
   - title: Live 60 Hz hardware Test tab
@@ -25,11 +25,11 @@ highlights:
     body: Navigate Library, Stores, Emulators, Activity, News, Game Pages and Settings in desktop mode with a gamepad and LB/RB tabs.
 ---
 
-## One Controller Hub, four focused tabs
+## One Controller Studio, four focused tabs
 
-Open **Settings › Controller** to land on the streamlined **Overview**, **Remaps**, **Test** and **Shortcuts** tabs. A compact header displays your connected controller, switches button glyph styles (Xbox, PlayStation, DualSense, Switch Pro and Steam Deck), sets your Confirm button layout and launches interactive **Remap** calibration.
+Open **Settings › Controller** to land on the redesigned **Controller Studio** with **Overview**, **Remaps**, **Test** and **Shortcuts** tabs. An interactive controller diagram highlights bindings visually, while the header shows your connected controller, switches button glyph styles (Xbox, PlayStation, DualSense, Switch Pro and Steam Deck) and sets your Confirm layout.
 
-The **Shortcuts** tab focuses on passive in-game shortcuts and chords (including **Select + Start** to switch cleanly from a running game into Big Picture, leaving the **Guide** / **Home** button free outside Big Picture for Steam, plus volume and clip triggers) without the overhead of an interactive in-game overlay.
+Press your controller's **Guide** button to open Big Picture directly when enabled, and configure **Shortcuts** for passive in-game chords (including **Select + Start** to switch cleanly from a running game into Big Picture, plus volume and clip triggers) without the overhead of an interactive in-game overlay.
 
 ## In-game remaps, Linux evdev keymaps and Steam export
 

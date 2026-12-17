@@ -1,22 +1,22 @@
 ---
 title: Downloads and updates in one queue
-seoTitle: 'Game download manager with resume, delta updates, HTTPS links and torrents'
-description: 'Download store games in checkpointed chunks, add direct HTTP/HTTPS links or zero-seeding torrents from the top bar, auto-extract and update tools in one queue.'
+seoTitle: 'Game download manager with resume, delta updates, HTTPS links, torrents and Cloud Debrid'
+description: 'Download store games in checkpointed chunks, add HTTP/HTTPS links, zero-seeding torrents or Cloud Debrid from the top bar, and update tools in one queue.'
 tag: Downloads
-summary: Store installs, updates, direct HTTP/HTTPS links and zero-seeding torrents with checkpointed resume and auto-extract.
+summary: Store installs, updates, direct HTTP/HTTPS links, zero-seeding torrents and optional Cloud Debrid with checkpointed resume and auto-extract.
 icon: download
 screen: downloads
 flow: downloads
 order: 13
-updated: 2026-12-08
+updated: 2026-12-16
 related: [stores, wine, performance]
 highlights:
   - title: Checkpointed parallel resume
     body: Multi-chunk store installs and parallel-range transfers save verified mid-file checkpoints across pauses or crashes.
   - title: One-click Add download
     body: Click the idle top-bar Downloads pill to paste an HTTP/HTTPS link, magnet URI or .torrent file right away.
-  - title: Zero-seeding BitTorrent
-    body: Opt-in local aria2c support previews files before download and stops automatically at 100% with zero seeding.
+  - title: Zero-seeding BitTorrent and Cloud Debrid
+    body: Opt-in local aria2c stops at 100% with zero seeding, and optional Cloud Debrid supports Real-Debrid, TorBox and AllDebrid.
   - title: Auto-extract and library import
     body: Unpack .zip, .7z and .rar archives automatically, optionally trash the archive and register the game in your library.
   - title: Unified game and tool updates
@@ -33,9 +33,11 @@ When no transfers or updates are waiting, clicking the top-bar Downloads pill op
 
 Store downloads run across parallel streams with verified mid-file checkpoints across Epic Games (including v3/v4 chunk header headroom), GOG, Amazon Games (including 0-byte manifest files), ZOOM Platform, itch.io and Xbox, so pausing, losing internet (with OS-native offline auto-pause) or restarting Irori picks up right where it left off. Adjust live bandwidth limits on the fly, promote any item with **Download now** or schedule a post-download power action.
 
-## Direct HTTP/HTTPS, .torrent and magnet downloads
+## Direct HTTP/HTTPS, .torrent, magnet and Cloud Debrid
 
 Click **+ Add download** to paste any direct HTTP or HTTPS link, drop a local `.torrent` file or paste a `magnet:` URI. Opt-in BitTorrent transfers run through local `aria2c` with a file selection preview and automatic stop at 100% (`seed-time=0`, `seed-ratio=0.0`) so nothing seeds in the background.
+
+If you use a debrid service, optional **Cloud Debrid** integration supports **Real-Debrid**, **TorBox** and **AllDebrid** with encrypted API keys so supported magnets and host links resolve into direct HTTPS transfers inside the same queue.
 
 Right inside the dialog, toggle **Auto-extract archives** (`.zip`, `.7z`, `.rar`), **Trash archive after** to save disk space and **Add to library** so finished downloads register straight into your library.
 

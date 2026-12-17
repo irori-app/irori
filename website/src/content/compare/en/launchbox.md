@@ -5,7 +5,7 @@ description: 'Irori and LaunchBox compared: LaunchBox leads in retro database an
 rival: LaunchBox
 summary: LaunchBox pairs a massive retro database with a paid 2027 Linux release; Irori is free and open source today with native stores and mods.
 order: 4
-updated: 2026-12-12
+updated: 2026-12-16
 related: [openboxgl, playnite, lutris]
 rows:
   - feature: Systems
@@ -39,41 +39,41 @@ rows:
     irori: Split Studio live preview, presets, frame pacing and one-click Linux install
     rival: No
   - feature: OptiScaler, ReShade, Frame Gen and Hex Patcher
-    irori: Bento UI with upscaler swap, LSFG-VK/MAKO/AFMF/Smooth Motion, surgical ReShade.ini, 1-click RenoDX and Hex Patcher
+    irori: Dedicated OptiScaler and Frame gen tabs (LSFG-VK/MAKO/AFMF/Smooth Motion), ReShade, 1-click RenoDX and Hex Patcher
     rival: No
   - feature: PC Recompilations (Recomp)
-    irori: 1,700+ RecompLauncher ports with SHA-256 GitHub installs
+    irori: 2,200+ RecompLauncher ports with SHA-256 GitHub installs
     rival: No
   - feature: Deals, News and RSS reader
-    irori: Built in (Free to claim, 14 stores, GG.deals, patch notes, RSS and inline YouTube)
+    irori: Built in (IsThereAnyDeal official stores, Free to claim, Wishlist, Bundles, patch notes, RSS and inline YouTube)
     rival: No
   - feature: Direct HTTPS and BitTorrent downloads
-    irori: HTTP/HTTPS, .torrent and magnet (zero seeding) with auto-extract
+    irori: HTTP/HTTPS, .torrent, magnet (zero seeding) and optional Cloud Debrid with auto-extract
     rival: No
   - feature: Controller interface
-    irori: Free Big Picture console shell + Perf Studio, standalone Wayland session, Controller Hub and 60 Hz tester
-    rival: Big Box on Windows (paid Premium); Controller Mode on Linux (separate paid licence)
+    irori: Free Big Picture console shell + Perf Studio + Guide button launch, standalone Wayland session, Controller Studio and 60 Hz tester
+    rival: Big Box on Windows (paid Premium); Controller Mode on Linux (separate paid license)
   - feature: Themes and arcade hardware
     irori: Bundled themes and customizable Big Picture themes
     rival: Deep Big Box theme catalog, 3D boxes; arcade cabinets, light guns and marquees
-  - feature: Licence and cost
+  - feature: License and cost
     irori: Free and open source (GPL-3.0) across Linux, macOS and Windows
-    rival: Proprietary (free Windows desktop tier; paid Premium and separate Linux licence)
+    rival: Proprietary (free Windows desktop tier; paid Premium and separate Linux license)
 ---
 
 LaunchBox is one of the best-known retro and multi-platform frontends on Windows, backed by the community-maintained LaunchBox Games Database and its Big Box interface for TVs and arcade cabinets. Unbroken Software has also announced a native [LaunchBox for Linux](https://www.launchbox-app.com/linux) build targeting desktops and Steam Deck, with closed beta access scheduled for January 2027 and a 1.0 release planned for Q2 2027.
 
 ## Different models
 
-LaunchBox is a proprietary product with a freemium model on Windows (free desktop organizer, paid Premium for Big Box, custom fields and themes) and a separate paid licence for LaunchBox for Linux (existing Windows Premium licences do not carry over). Irori is free software under the GPL-3.0 licence across Linux, macOS and Windows, with every feature including Big Picture mode unlocked by default.
+LaunchBox is a proprietary product with a freemium model on Windows (free desktop organizer, paid Premium for Big Box, custom fields and themes) and a separate paid license for LaunchBox for Linux (existing Windows Premium licenses do not carry over). Irori is free software under the GPL-3.0 license across Linux, macOS and Windows, with every feature including Big Picture mode included by default.
 
 ## Where Irori differs
 
 - Irori ships natively on Linux, macOS and Windows today, whereas LaunchBox has no macOS version and its native Linux release is scheduled for 2027.
 - Irori implements Epic Games, GOG, Amazon Games, ZOOM Platform and itch.io downloads directly in Rust and syncs Epic and GOG cloud saves without running each store’s client. LaunchBox imports storefront libraries and relies on store clients on Windows, with Linux storefront and Proton integration planned for its upcoming Linux build.
 - Irori includes a built-in PC Mod Store (**Stores › Mods**) for Thunderstore, GameBanana and Nexus Mods with profiles, FOMOD installers and a visual Config Editor, while LaunchBox leaves PC modding to external tools.
-- Irori includes **Prepare for first launch** (PE redistributable detection and offline **Run Installer** with automatic executable detection), a Split Studio MangoHud editor, a per-game OptiScaler/ReShade/RenoDX panel, 1,700+ PC recompilations, a Deals shelf, a News and RSS reader and direct HTTPS/BitTorrent downloads.
-- Irori’s Big Picture console shell (with Performance Studio, Mod Hub and optional standalone Linux Wayland session), Controller Hub and 60 Hz hardware tester are included at no cost across every operating system.
+- Irori includes **Prepare for first launch** (PE redistributable detection and offline **Run Installer** with automatic executable detection), a Split Studio MangoHud editor, dedicated OptiScaler and Frame gen tabs, 2,200+ PC recompilations, official IsThereAnyDeal Deals, a News and RSS reader and direct HTTPS/BitTorrent/Cloud Debrid downloads.
+- Irori’s Big Picture console shell (with Performance Studio, Mod Hub, Guide button launch and optional standalone Linux Wayland session), Controller Studio and 60 Hz hardware tester are included at no cost across every operating system.
 
 ## Where LaunchBox is ahead
 
@@ -83,4 +83,4 @@ LaunchBox is a proprietary product with a freemium model on Windows (free deskto
 
 ## Which to choose
 
-If your priority is a massive retro and arcade collection, 3D box art, Big Box cabinet themes or the LaunchBox Games Database on Windows (or you are waiting for LaunchBox for Linux in 2027 and do not mind a separate proprietary licence), LaunchBox is built specifically for that job. If you want a free, open-source native launcher available right now on Linux, macOS and Windows with direct Epic, GOG, Amazon and itch.io downloads, cloud saves, a PC Mod Store, Wine/Proton management and Big Picture without paywalls, choose Irori.
+If your priority is a massive retro and arcade collection, 3D box art, Big Box cabinet themes or the LaunchBox Games Database on Windows (or you are waiting for LaunchBox for Linux in 2027 and do not mind a separate proprietary license), LaunchBox is built specifically for that job. If you want a free, open-source native launcher available right now on Linux, macOS and Windows with direct Epic, GOG, Amazon and itch.io downloads, cloud saves, a PC Mod Store, Wine/Proton management and Big Picture without paywalls, choose Irori.

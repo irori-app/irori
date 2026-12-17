@@ -7,7 +7,7 @@ summary: Responsive Wine manager with Linux Proton families, macOS Sikarugir & D
 icon: wine
 screen: wine
 order: 5
-updated: 2026-12-12
+updated: 2026-12-16
 related: [playing, tools, downloads]
 highlights:
   - title: Nine Linux runtime families
@@ -38,7 +38,7 @@ Irori separates the OS running the launcher from each game’s target platform. 
 
 ## Linux Wine Manager
 
-The revamped **Wine & Proton** manager under Settings splits cleanly into **Builds**, **Prefixes** and **Options** tabs, topped with a wider default build selector with short origin labels and a scrollable **More** sources popover. On standard and ultrawide monitors (`16:9`, `21:9` and `32:9`), installed builds sit beside a responsive downloadable catalog with a pinned rolling `-latest` channel card.
+The **Wine & Proton** manager under Settings separates **Installed** runtimes cleanly from the **Download** catalog alongside **Prefixes** and **Options** tabs, topped with a default build selector and pinned rolling `-latest` channels.
 
 Irori downloads **GE-Proton** (including RTSP builds), **Proton-CachyOS**, **Proton-Wineland**, **UMU-Proton**, **DW-Proton**, **Proton-EM**, **Proton-Sarek**, **Wine-GE** and **Kron4ek**, while also discovering system, Steam, Lutris and Bottles runtimes through origin filters and watched folder chips.
 

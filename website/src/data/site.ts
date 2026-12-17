@@ -17,7 +17,7 @@ export const SPONSORS = {
   buyMeACoffee: 'https://buymeacoffee.com/radooku',
 } as const
 
-/** Measured performance figures highlighted on the home page (1.6.5 Wayland compare.py; Heroic from 0.2.0 comparison baseline). */
+/** Measured performance figures highlighted on the home page (1.6.5 Wayland compare.py baseline; Heroic 2.22.4 empty-profile baseline). */
 export const MEASURED = {
   memoryMiB: 112,
   idleCpu: 0.0,
@@ -80,7 +80,9 @@ export const STORES = [
   { id: 'xbox', name: 'Microsoft Store', feature: 'stores' },
   { id: 'psn', name: 'PlayStation Network', feature: 'stores' },
   { id: 'romm', name: 'RomM', feature: 'stores' },
+  { id: 'gamejolt', name: 'Game Jolt', feature: 'stores' },
   { id: 'recomp', name: 'PC Recomps', feature: 'recomp' },
+  { id: 'emulators', name: '67 Consoles', feature: 'emulators' },
 ] as const
 
 /** Systems as Irori badges them in the library. */

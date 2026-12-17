@@ -1,7 +1,7 @@
 ---
 title: Move from Lutris
 seoTitle: 'Switch from Lutris to Irori: games, categories and playtime'
-description: 'Import your Lutris games, favourites, categories and playtime into Irori, read-only. Windows, Linux and emulated games come along, and Lutris scripts still work.'
+description: 'Import your Lutris games, favorites, categories and playtime into Irori, read-only. Windows, Linux and emulated games come along, and Lutris scripts still work.'
 summary: Games, categories and playtime, read without touching Lutris; install scripts still work.
 platforms: [linux]
 order: 9
@@ -18,7 +18,7 @@ Lutris as it is.
   arguments and environment variables.
 - **Emulated games** join Irori’s ROM library, with the emulator they used.
 - **Steam and store games** are matched to the same games in Irori’s stores by their ids.
-- Your **favourites**, **categories** and **playtime**.
+- Your **favorites**, **categories** and **playtime**.
 
 Lutris’s database is opened read-only, and nothing is written in Lutris’s folders. Every game that
 isn’t imported comes back with the reason, for example a Wine build Irori couldn’t match by name,
@@ -43,5 +43,5 @@ and asks you to approve them. A script with a command Irori doesn’t understand
 of half-run.
 
 Scripts that would install the Epic Games Launcher, the EA app or Ubisoft Connect in Wine are
-declined in favour of Irori’s own support, and GOG, Amazon and ZOOM scripts point you to the
+declined in favor of Irori’s own support, and GOG, Amazon and ZOOM scripts point you to the
 store in Irori.

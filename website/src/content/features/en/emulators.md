@@ -1,21 +1,22 @@
 ---
 title: 67 emulated platforms, set up once
 seoTitle: 'Emulator launcher for 67 consoles with 34 emulators, Xenia, Ymir, CHD v5 and eXo'
-description: 'Set up 67 consoles and 34 emulators from one grid with Xenia, Ymir, Lichii, CHD v5/RVZ scanning, ES-DE folders, RomM sync, BIOS and eXo packs.'
+description: 'Set up 67 consoles and 34 emulators with 1-click updates and rollback, RPCS3/shadPS4 trophies, CHD v5/RVZ scanning, ES-DE folders, RomM sync, BIOS and eXo packs.'
 tag: Emulators
-summary: Visual 67-console grid with 34 curated emulators, Xenia Xbox 360, Ymir Saturn, Lichii Switch 1 & 2, CHD v5/RVZ scanning, RomM sync and eXo packs.
+summary: Visual 67-console grid with 34 emulators, 1-click updates with rollback, RPCS3/shadPS4 trophies, CHD v5/RVZ scanning, RomM sync and eXo packs.
 icon: joystick
 screen: emulators
+flow: emulators-recomp
 order: 7
-updated: 2026-12-12
+updated: 2026-12-16
 related: [recomp, library, bigpicture]
 highlights:
   - title: Unified 67-console grid
     body: Browse all 67 consoles and retro computers with vector platform logos, manufacturer filters and recommended engine badges with rationales.
-  - title: 34 curated emulators and Flathub
-    body: Download standalone builds including Xenia Canary/Edge, Ymir, BigPEmu, ares, RMG, SameBoy, openMSX, Lichii and RPCS3, plus RetroArch cores and Flathub.
-  - title: Redump, No-Intro, ES-DE and CHD v5
-    body: Normalize Redump/No-Intro and ES-DE folders, inspect .chd (pure-Rust CHD v5 + RetroAchievements hashing), .rvz/.wia and .zip/.7z without extracting.
+  - title: 34 emulators with 1-click updates and rollback
+    body: Download and update standalone builds from GitHub, GitLab, Codeberg and Flathub with rollback, or point Irori at emulators you already installed.
+  - title: RPCS3, shadPS4 and RetroAchievements
+    body: Track native PS3 (RPCS3) and PS4 (shadPS4) trophies alongside expanded RetroAchievements hashing across more disc and ROM formats.
   - title: Retro artwork and metadata sources
     body: Fetch keyless Libretro Thumbnails box art and screenshots, local LaunchBox artwork, SteamGridDB release years and inline Web images fallback.
   - title: Scrollable per-console BIOS folders
@@ -30,9 +31,9 @@ The revamped **Emulators** screen brings 67 consoles and retro computers, 34 cur
 
 Filter by manufacturer, search across consoles and engines, group by **Your platforms** and **All platforms**, and spot missing emulators or BIOS files right from the attention strip. Click any console card to open its launcher dialog backed by a curated catalog displaying **Recommended** badges with one-line rationales and clear **Closed-source** tags where applicable (such as BigPEmu).
 
-## 34 managed engines and Linux Flathub installs
+## 34 managed engines, 1-click updates and Flathub installs
 
-Irori downloads official releases directly from each project’s servers and keeps versions side by side so pinned games never break on an update:
+Irori downloads and updates official releases directly from GitHub, GitLab, Codeberg and Flathub, keeps previous versions for one-click rollback so pinned games never break on an update, and also lets you point any console to an emulator binary you already installed on disk:
 
 - Managed standalone downloads include **RetroArch** (with a searchable core manager plus `fbneo`, `mame` and `mednafen_pce`), **DuckStation**, **PCSX2**, **PPSSPP**, **RPCS3** (Windows, macOS and Linux), **Lichii** (Nintendo Switch and Switch 2), **Xenia Canary** and **Xenia Edge** (Xbox 360), **Ymir** (Sega Saturn), **BigPEmu** (Atari Jaguar), **ares**, **RMG**, **SameBoy**, **openMSX**, **Flycast** (Dreamcast, NAOMI and Atomiswave), **DOSBox Staging**, **DOSBox-X**, **86Box**, **GSplus**, **DREAMM**, **melonDS**, **mGBA**, **Azahar**, **Gopher64**, **Vita3K**, **Gargoyle** and **UZDoom**.
 - On Linux with Flathub configured, one-click user-scope Flatpak installs and uninstalls cover supported engines such as **Dolphin**, **ScummVM** and **GZDoom**, clearly badged **Flathub** on each card.
@@ -42,7 +43,11 @@ Irori downloads official releases directly from each project’s servers and kee
 
 Irori never downloads or distributes copyrighted BIOS files or ROMs. The scrollable **BIOS folders** dialog supports per-console BIOS directories, per-engine BIOS layouts and an optional shared BIOS folder (exposed cleanly to Flatpak sandboxes), auto-detecting existing setups from **EmuDeck**, **RetroDECK**, **ES-DE**, **RetroArch**, **PCSX2**, **DuckStation** and **Flycast** across local and mounted drives.
 
-Drop individual BIOS files straight onto the dialog or a console card to import them, hash-verify only plausible BIOS images, and link them under the names and subdirectories each emulator expects before launch. If a game needs a BIOS and an emulator, missing-BIOS setup chains straight into emulator installation so you only walk through setup once.
+Drop individual BIOS files straight onto the dialog or a console card to import them, hash-verify plausible BIOS images (including PS2 `.rom0` and ROMDIR images), and link them under the names and subdirectories each emulator expects before launch. If a game needs a BIOS and an emulator, missing-BIOS setup chains straight into emulator installation so you only walk through setup once.
+
+## Trophies and RetroAchievements
+
+Irori reads local **RPCS3** (PS3) and **shadPS4** (PS4) trophy progress right into your desktop Achievements view alongside **RetroAchievements** across expanded ROM and disc image formats (including pure-Rust CHD v5 hashing).
 
 ## ROM scanning, ES-DE folders, CHD v5 / RVZ and retro metadata
 

@@ -1,24 +1,22 @@
 ---
 title: Built-in PC Mod Store and manager
 seoTitle: 'Built-in PC Mod Store for Thunderstore, GameBanana, Nexus Mods and Workshop'
-description: 'Browse and install PC mods from Thunderstore, GameBanana, Nexus Mods and Steam Workshop inside Irori with profiles, FOMOD, Config Editor and clean staging.'
+description: 'Browse and install PC mods from Thunderstore, GameBanana, Nexus Mods and Workshop with Play modded/vanilla hero, drag-and-drop load order and Config Editor.'
 tag: Mod Store
-summary: Browse Thunderstore, GameBanana, Nexus Mods and Steam Workshop with profiles, Play Vanilla, FOMOD and a Config Editor.
+summary: Per-game Mod Store hero (Play modded / Play vanilla) across Thunderstore, GameBanana, Nexus Mods and Workshop with drag-and-drop load order, FOMOD and Config Editor.
 icon: puzzle
 screen: mods
 flow: mods
 order: 4
-updated: 2026-12-12
+updated: 2026-12-16
 related: [playing, tools, bigpicture]
 highlights:
-  - title: Three PC mod catalogs
-    body: Browse Thunderstore and GameBanana with zero API key, plus Nexus Mods with your personal key and nxm:// handoff.
-  - title: Collections and Installed filters
-    body: Filter the Mod Store by any manual or smart collection or click Installed only to jump straight to games on disk.
-  - title: Mod profiles and Play Vanilla
-    body: Switch between Default, custom profiles and Play Vanilla, export or import profiles as JSON and resolve conflicts per file.
-  - title: FOMOD and visual Config Editor
-    body: Walk through interactive FOMOD installers and edit .ini, .cfg, .json and .toml files visually with .irori-default backups.
+  - title: Per-game Mod Store hero and details
+    body: Jump into any game's Mod Store hero with Play modded and Play vanilla buttons, open full mod detail pages and browse Thunderstore, GameBanana, Nexus Mods and Workshop.
+  - title: Drag-and-drop load order and profiles
+    body: Reorder installed mods by dragging, switch between Default, custom profiles and Play vanilla, export profiles as JSON and resolve conflicts per file.
+  - title: FOMOD, script extenders and Config Editor
+    body: Walk through interactive FOMOD installers, support SFSE and F4SEVR script extenders, preserve nested mod folders and edit .ini/.cfg/.json/.toml configs visually.
   - title: Instant non-destructive staging
     body: Uses fuse-overlayfs on Linux and NTFS hard links via cross-drive staging on Windows, syncing Steam user.reg proxy DLLs.
   - title: Big Picture Mod Hub
@@ -36,15 +34,15 @@ Stop bouncing between browser tabs, archive extractors and separate mod managers
 
 Use the **Collections** dropdown in the Mod Store header to filter by **All games** or any manual or smart collection (showing icons, colors and moddable game counts), or toggle the one-click **Installed only** pill to focus purely on titles already on disk.
 
-## Profiles, conflict handling and Play Vanilla
+## Profiles, drag-and-drop load order and Play vanilla
 
-Each game supports multiple mod profiles (**Default**, custom named profiles and one-click **Play Vanilla**) plus JSON profile export and import so you can keep separate setups for co-op, solo runs or testing.
+Each game opens with a dedicated Mod Store hero featuring **Play modded** and **Play vanilla** actions, profile switching (**Default**, custom named profiles and JSON export/import), full mod detail pages with descriptions and versions, and **drag-and-drop load order** for installed mods. Nested folder structures inside mod archives are preserved cleanly on extraction.
 
 When two mods provide the same file, Irori lets you exclude conflicting files per mod without deleting the underlying archives. Check for mod updates in one click, and if you remove a mod by mistake, bring it straight back from the Undo toast.
 
-## FOMOD wizard, Bethesda plugins and visual Config Editor
+## FOMOD wizard, script extenders and visual Config Editor
 
-Mods with FOMOD packaging open an interactive step-by-step wizard right inside Irori, and Bethesda titles include load-order plugin management.
+Mods with FOMOD packaging open an interactive step-by-step wizard right inside Irori, and Bethesda titles include load-order plugin management plus `SFSE` and `F4SEVR` script extender support.
 
 Instead of editing raw text files by hand, open the split-pane **Config Editor** to tweak `.ini`, `.cfg`, `.json` and `.toml` mod settings visually by section (or switch to the Raw pane whenever you prefer). Before changing a file, Irori writes a `.irori-default` backup so you can reset any individual key or restore the whole config in one click.
 

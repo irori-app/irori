@@ -5,7 +5,7 @@ description: 'Irori and Lutris compared: both run Wine games, emulators and lutr
 rival: Lutris
 summary: Both run Wine games, emulators and lutris.net scripts; Irori adds macOS, Windows, PC Mod Store and cloud saves.
 order: 3
-updated: 2026-12-12
+updated: 2026-12-16
 related: [heroic, openboxgl, launchbox]
 rows:
   - feature: Systems
@@ -17,10 +17,10 @@ rows:
   - feature: Epic Games
     irori: Built-in Rust protocol, no launcher needed
     rival: Through the Epic Games Launcher in Wine
-  - feature: GOG, Amazon, ZOOM, itch.io
-    irori: Built in (itch.io enabled by default)
+  - feature: GOG, Amazon, ZOOM, itch.io, Game Jolt
+    irori: Built in (itch.io enabled by default; Game Jolt opt-in)
     rival: Built in as services
-  - feature: Humble Bundle and Game Jolt
+  - feature: Humble Bundle
     irori: No
     rival: Yes
   - feature: Cloud saves
@@ -42,21 +42,21 @@ rows:
     irori: Split Studio live preview, presets, frame pacing and one-click Linux install
     rival: Toggle on/off; uses external config or GOverlay
   - feature: OptiScaler, ReShade, Frame Gen and Hex Patcher
-    irori: Bento UI with upscaler swap, LSFG-VK/MAKO/AFMF/Smooth Motion, surgical ReShade.ini, 1-click RenoDX and Hex Patcher
+    irori: Dedicated OptiScaler and Frame gen tabs (LSFG-VK/MAKO/AFMF/Smooth Motion), ReShade, 1-click RenoDX and Hex Patcher
     rival: No
   - feature: PC Recompilations (Recomp)
-    irori: 1,700+ RecompLauncher ports with SHA-256 GitHub installs
+    irori: 2,200+ RecompLauncher ports with SHA-256 GitHub installs
     rival: Selected community scripts
   - feature: Deals, News and RSS reader
-    irori: Built in (Free to claim, 14 stores, GG.deals, patch notes, RSS and inline YouTube)
+    irori: Built in (IsThereAnyDeal official stores, Free to claim, Wishlist, Bundles, patch notes, RSS and inline YouTube)
     rival: No
   - feature: Direct HTTPS and BitTorrent downloads
-    irori: HTTP/HTTPS, .torrent and magnet (zero seeding) with auto-extract
+    irori: HTTP/HTTPS, .torrent, magnet (zero seeding) and optional Cloud Debrid with auto-extract
     rival: No
   - feature: Controller interface
-    irori: Big Picture console shell + Perf Studio, standalone Wayland session, Controller Hub and 60 Hz tester
+    irori: Big Picture console shell + Perf Studio + Guide button launch, standalone Wayland session, Controller Studio and 60 Hz tester
     rival: No
-  - feature: Licence
+  - feature: License
     irori: GPL-3.0
     rival: GPL-3.0
 ---
@@ -74,11 +74,11 @@ Both run Windows games through Wine and Proton on Linux, launch emulated console
 - Before executing a `lutris.net` script, Irori previews every download, every write outside the game folder, every binary and every shell command verbatim for your approval, and refuses scripts containing commands it cannot inspect.
 - Irori includes a built-in PC Mod Store (**Stores › Mods**) covering Thunderstore, GameBanana and Nexus Mods with profiles, FOMOD installers and visual config editing, while Lutris relies on running external Windows mod managers inside Wine prefixes.
 - **Prepare for first launch** prefetches runtimes and detects bundled Windows redistributables via PE imports, and standalone `.exe`/`.msi` setup runs automatically identify the newly installed game executable afterward instead of requiring you to switch the executable path manually in game options.
-- Irori adds a Big Picture console shell (with Performance Studio, Mod Hub and optional standalone Linux Wayland session), a Controller Hub with live 60 Hz hardware diagnostics, MangoHud Studio (including MangoHud config mode) and Bento OptiScaler in the same window.
+- Irori adds a Big Picture console shell (with Performance Studio, Mod Hub, Guide button launch and optional standalone Linux Wayland session), Controller Studio with live 60 Hz hardware diagnostics, MangoHud Studio and dedicated OptiScaler and Frame gen tabs in the same window.
 
 ## Where Lutris is ahead
 
-- Lutris connects to additional store services such as Humble Bundle and Game Jolt.
+- Lutris connects to Humble Bundle directly as a store service.
 - Lutris ships a wider catalog of legacy runners and community install scripts for disc-era and unusual Windows titles.
 - Lutris has years of community testing and documentation behind its script ecosystem.
 
