@@ -3,16 +3,16 @@
 //! nothing is written through a link that leads outside the staging folder.
 //! Blocking: call from `spawn_blocking`.
 
-use std::fs::{self, File};
-use std::io::{self, BufReader, Read};
-use std::path::{Component, Path, PathBuf};
+use std::fs::File;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::Result;
 use irori_core::process::CancellationToken;
+use irori_depot::archive::{self, ArchiveFormat as DepotFormat, ExtractOptions, ExtractOutcome};
 use irori_runtime::Cancelled;
 use irori_runtime::download::{Compression, detect_compression};
 
-use crate::fsops::resolve;
 use crate::model::ArchiveFormat;
 
 /// The archive kind of `path`, from its name and first bytes.
@@ -60,191 +60,43 @@ pub(crate) fn detect(path: &Path) -> io::Result<ArchiveFormat> {
     }
 }
 
-/// Fail unless `target` (to be created) stays inside `root` once links are
-/// followed.
-fn ensure_inside(root: &Path, target: &Path) -> Result<()> {
-    let real = resolve(target).with_context(|| format!("checking {}", target.display()))?;
-    if !real.starts_with(root) {
-        bail!(
-            "the archive tries to write outside its folder ({})",
-            target.display()
-        );
-    }
-    Ok(())
-}
-
-/// A relative entry path with no `..`, absolute or drive parts.
-fn safe_relative(path: &Path) -> Result<PathBuf> {
-    let mut out = PathBuf::new();
-    for c in path.components() {
-        match c {
-            Component::Normal(p) => out.push(p),
-            Component::CurDir => {}
-            _ => bail!("unsafe path in archive: {}", path.display()),
-        }
-    }
-    Ok(out)
-}
-
 /// Unpack a tarball (gzip, bzip2, xz, zstd or plain) into `dest`.
 pub(crate) fn extract_tar(archive: &Path, dest: &Path, cancel: &CancellationToken) -> Result<()> {
     let mut header = [0u8; 6];
-    let n = File::open(archive)
-        .and_then(|mut f| f.read(&mut header))
-        .with_context(|| format!("opening {}", archive.display()))?;
-    let file = BufReader::with_capacity(1 << 16, File::open(archive)?);
-    let reader: Box<dyn Read> = match detect_compression(&header[..n]) {
-        Compression::Gzip => Box::new(flate2::read::MultiGzDecoder::new(file)),
-        Compression::Bzip2 => Box::new(bzip2::read::MultiBzDecoder::new(file)),
-        Compression::Xz => Box::new(xz2::read::XzDecoder::new_multi_decoder(file)),
-        Compression::Zstd => {
-            Box::new(zstd::stream::read::Decoder::new(file).context("invalid zstd archive")?)
-        }
-        Compression::None => Box::new(file),
+    let n = File::open(archive).and_then(|mut f| f.read(&mut header))?;
+    let compression = detect_compression(header.get(..n).unwrap_or_default());
+    let opts = ExtractOptions {
+        require_non_empty: true,
+        normalize_unix_modes: false,
+        ..Default::default()
     };
-    fs::create_dir_all(dest)?;
-    let mut tar = tar::Archive::new(reader);
-    tar.set_preserve_mtime(true);
-    tar.set_overwrite(true);
-    let mut wrote = false;
-    for entry in tar
-        .entries()
-        .with_context(|| format!("reading {}", archive.display()))?
-    {
-        if cancel.is_cancelled() {
-            return Err(Cancelled.into());
-        }
-        let mut entry = entry.with_context(|| format!("{} is damaged", archive.display()))?;
-        let path = entry.path()?.into_owned();
-        safe_relative(&path)?;
-        use tar::EntryType as T;
-        if !matches!(
-            entry.header().entry_type(),
-            T::Regular | T::Continuous | T::Directory | T::Symlink | T::Link | T::GNUSparse
-        ) {
-            continue;
-        }
-        // `unpack_in` only guards what is written through a link. Its target
-        // needs checking too: later steps write to paths in this tree.
-        if entry.header().entry_type() == T::Symlink {
-            let link = entry
-                .link_name()?
-                .context("symbolic link without a target")?
-                .into_owned();
-            let rel = safe_relative(&path)?;
-            if !irori_core::archive_guard::check_symlink(dest, &rel, &link)? {
-                continue;
-            }
-        }
-        // `unpack_in` resolves the parent folder and refuses entries that
-        // would land outside `dest` through a link.
-        if !entry
-            .unpack_in(dest)
-            .with_context(|| format!("extracting {}", path.display()))?
-        {
-            bail!("unsafe path in archive: {}", path.display());
-        }
-        wrote = true;
+    match archive::extract(
+        archive,
+        Some(DepotFormat::Tar(compression)),
+        dest,
+        opts,
+        cancel,
+    )? {
+        ExtractOutcome::Done => Ok(()),
+        ExtractOutcome::Cancelled => Err(Cancelled.into()),
     }
-    if !wrote {
-        bail!("{} contains no files", archive.display());
-    }
-    Ok(())
 }
 
 /// Unpack a zip archive into `dest`.
 pub(crate) fn extract_zip(archive: &Path, dest: &Path, cancel: &CancellationToken) -> Result<()> {
-    fs::create_dir_all(dest)?;
-    let root = fs::canonicalize(dest)?;
-    let file = File::open(archive).with_context(|| format!("opening {}", archive.display()))?;
-    let mut zip = zip::ZipArchive::new(BufReader::new(file))
-        .with_context(|| format!("{} is not a valid zip archive", archive.display()))?;
-    for i in 0..zip.len() {
-        if cancel.is_cancelled() {
-            return Err(Cancelled.into());
-        }
-        let mut entry = zip
-            .by_index(i)
-            .with_context(|| format!("{} is damaged", archive.display()))?;
-        let Some(rel) = entry.enclosed_name() else {
-            bail!(
-                "unsafe path in archive: {}",
-                entry.name().unwrap_or_default()
-            );
-        };
-        let rel = safe_relative(&rel)?;
-        if rel.as_os_str().is_empty() {
-            continue;
-        }
-        let target = root.join(&rel);
-        ensure_inside(&root, &target)?;
-        if entry.is_dir() {
-            fs::create_dir_all(&target)?;
-            continue;
-        }
-        if let Some(parent) = target.parent() {
-            let rel_parent = rel.parent().unwrap_or(Path::new(""));
-            irori_core::archive_guard::ensure_no_symlinks(&root, rel_parent)?;
-            fs::create_dir_all(parent)?;
-            ensure_inside(&root, parent)?;
-        }
-        if fs::symlink_metadata(&target).is_ok() {
-            fs::remove_file(&target)?;
-        }
-        if entry.is_symlink() {
-            let mut link = String::new();
-            entry.read_to_string(&mut link)?;
-            if irori_core::archive_guard::check_symlink(&root, &rel, Path::new(&link))? {
-                write_link(&root, &target, &link)?;
-            }
-            continue;
-        }
-        let mut out = File::create(&target)?;
-        io::copy(&mut entry, &mut out).with_context(|| format!("extracting {}", rel.display()))?;
-        #[cfg(unix)]
-        if let Some(mode) = entry.unix_mode() {
-            use std::os::unix::fs::PermissionsExt as _;
-            fs::set_permissions(&target, fs::Permissions::from_mode(mode & 0o777))?;
-        }
+    let opts = ExtractOptions {
+        normalize_unix_modes: false,
+        ..Default::default()
+    };
+    match archive::extract(archive, Some(DepotFormat::Zip), dest, opts, cancel)? {
+        ExtractOutcome::Done => Ok(()),
+        ExtractOutcome::Cancelled => Err(Cancelled.into()),
     }
-    Ok(())
-}
-
-/// Recreate a zip symlink whose target stays inside the archive.
-#[cfg(unix)]
-fn write_link(root: &Path, at: &Path, target: &str) -> Result<()> {
-    let target_path = Path::new(target);
-    let base = at.parent().unwrap_or(root);
-    if target_path.is_absolute()
-        || !crate::fsops::lexical(&base.join(target_path)).starts_with(root)
-    {
-        bail!("the archive has a link leading outside it ({target})");
-    }
-    std::os::unix::fs::symlink(target_path, at)?;
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn write_link(_root: &Path, _at: &Path, _target: &str) -> Result<()> {
-    // Creating symlinks needs privileges on Windows; Windows games do not
-    // rely on them.
-    Ok(())
 }
 
 /// Decompress one gzip file into `dest`, named without `.gz`.
 pub(crate) fn gunzip(archive: &Path, dest: &Path) -> Result<()> {
-    let name = archive
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let out_name = name
-        .strip_suffix(".gz")
-        .filter(|n| !n.is_empty())
-        .unwrap_or("file");
-    fs::create_dir_all(dest)?;
-    let mut input = flate2::read::MultiGzDecoder::new(BufReader::new(File::open(archive)?));
-    let mut out = File::create(dest.join(out_name))?;
-    io::copy(&mut input, &mut out).with_context(|| format!("{} is damaged", archive.display()))?;
+    let _ = archive::gunzip_file(archive, dest, &CancellationToken::new())?;
     Ok(())
 }
 
@@ -311,6 +163,7 @@ pub(crate) fn single_folder(dir: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use std::fs;
     use std::io::Write as _;
 
     pub(crate) fn make_zip(path: &Path, files: &[(&str, &[u8])]) {

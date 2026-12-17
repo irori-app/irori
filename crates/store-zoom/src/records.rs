@@ -15,8 +15,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result};
-use irori_core::{InstallPlatform, InstalledInfo, Paths, Runner, json_store, util};
+use anyhow::Result;
+use irori_core::{InstallPlatform, InstalledInfo, Paths, Runner, json_store, store_helpers, util};
 use serde::{Deserialize, Serialize};
 
 use crate::api::{FilesResponse, ZoomGame};
@@ -60,8 +60,7 @@ impl Layout {
     }
 
     pub fn files_cache(&self, app_name: &str) -> PathBuf {
-        self.files_cache_dir()
-            .join(format!("{}.json", irori_core::paths::sanitize(app_name)))
+        store_helpers::sanitized_file(&self.files_cache_dir(), app_name, "json")
     }
 }
 
@@ -132,16 +131,12 @@ pub struct InstalledRecord {
 impl InstalledRecord {
     /// Resolve a path stored relative to the install directory.
     pub fn resolve(&self, rel: &str) -> PathBuf {
-        let p = Path::new(rel);
-        if p.is_absolute() {
-            p.to_path_buf()
-        } else {
-            Path::new(&self.install_path).join(p)
-        }
+        store_helpers::resolve_in_install(&self.install_path, rel)
+            .unwrap_or_else(|| Path::new(&self.install_path).join(rel))
     }
 
     pub fn executable_path(&self) -> Option<PathBuf> {
-        (!self.executable.is_empty()).then(|| self.resolve(&self.executable))
+        store_helpers::resolve_in_install(&self.install_path, &self.executable)
     }
 
     pub fn to_installed_info(&self) -> InstalledInfo {
@@ -211,22 +206,22 @@ pub fn load_auth(layout: &Layout) -> Option<Auth> {
 }
 
 pub fn load_installed(layout: &Layout) -> BTreeMap<String, InstalledRecord> {
-    json_store::read_or_default(&layout.installed_file())
+    store_helpers::load_json(&layout.installed_file())
 }
 
 pub fn save_installed(
     layout: &Layout,
     installed: &BTreeMap<String, InstalledRecord>,
 ) -> Result<()> {
-    json_store::write(&layout.installed_file(), installed).context("saving installed ZOOM games")
+    store_helpers::save_json(&layout.installed_file(), installed, "installed ZOOM games")
 }
 
 pub fn load_pending(layout: &Layout) -> BTreeMap<String, PendingInstall> {
-    json_store::read_or_default(&layout.pending_file())
+    store_helpers::load_json(&layout.pending_file())
 }
 
 pub fn save_pending(layout: &Layout, pending: &BTreeMap<String, PendingInstall>) -> Result<()> {
-    json_store::write(&layout.pending_file(), pending).context("saving ZOOM download state")
+    store_helpers::save_json(&layout.pending_file(), pending, "ZOOM download state")
 }
 
 pub fn load_files_cache(

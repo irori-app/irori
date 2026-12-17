@@ -4,29 +4,14 @@
 //! The cached game list (`library.json`) is written atomically via `json_store`.
 
 use std::fmt;
-use std::path::PathBuf;
 
 use anyhow::Result;
-use irori_core::json_store;
+use irori_core::store_helpers::{self, StoreLayout};
 use irori_psn_api::Title;
 use serde::{Deserialize, Serialize};
 
 /// Directories holding the PlayStation Network store's credentials and cache.
-#[derive(Debug, Clone)]
-pub struct Layout {
-    pub config: PathBuf,
-    pub cache: PathBuf,
-}
-
-impl Layout {
-    pub fn auth_file(&self) -> PathBuf {
-        self.config.join("auth.json")
-    }
-
-    pub fn library_file(&self) -> PathBuf {
-        self.cache.join("library.json")
-    }
-}
+pub type Layout = StoreLayout;
 
 /// Persisted OAuth tokens and account identity. `Debug` redacts tokens.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,9 +60,9 @@ pub fn save_auth(layout: &Layout, auth: &Auth) -> Result<()> {
 }
 
 pub fn load_library(layout: &Layout) -> LibraryCache {
-    json_store::read_or_default(&layout.library_file())
+    store_helpers::load_json(&layout.library_file())
 }
 
 pub fn save_library(layout: &Layout, cache: &LibraryCache) -> Result<()> {
-    json_store::write(&layout.library_file(), cache)
+    store_helpers::save_json(&layout.library_file(), cache, "PlayStation library cache")
 }

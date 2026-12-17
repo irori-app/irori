@@ -26,16 +26,13 @@ sha2.workspace = true
 sha1.workspace = true
 md-5.workspace = true
 hex.workspace = true
-zip.workspace = true
-tar.workspace = true
-flate2.workspace = true
-bzip2.workspace = true
-xz2.workspace = true
-zstd.workspace = true
 
 [dev-dependencies]
 irori-depot = { workspace = true, features = ["test-server"] }
 tempfile = "3"
+zip.workspace = true
+tar.workspace = true
+flate2.workspace = true
 
 [lints]
 workspace = true

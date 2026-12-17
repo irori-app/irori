@@ -87,7 +87,6 @@
   "crates/store-steam/src/lib.rs": 1821,
   "crates/store-xbox/src/install/update.rs": 853,
   "crates/store-xbox/src/lib.rs": 1536,
-  "crates/store-zoom/src/extract.rs": 1062,
   "crates/store-zoom/src/install.rs": 1039,
   "crates/ui/src/art.rs": 1019,
   "crates/ui/src/categories.rs": 847,

@@ -6,8 +6,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
+use irori_core::store_helpers;
 use irori_core::util::format_bytes;
-use irori_core::{ExecutableSource, InstallPlatform, InstalledInfo, json_store};
+use irori_core::{ExecutableSource, InstallPlatform, InstalledInfo};
 use irori_itch_api::{OwnedKey, User};
 use serde::{Deserialize, Serialize};
 
@@ -93,7 +94,7 @@ pub struct InstalledRecord {
 
 impl InstalledRecord {
     pub fn executable_path(&self) -> Option<PathBuf> {
-        (!self.executable.is_empty()).then(|| self.resolve(&self.executable))
+        store_helpers::resolve_in_install(&self.install_path, &self.executable)
     }
 
     /// Butler build id encoded in `revision` (`"build:<id>"`), when known.
@@ -107,7 +108,8 @@ impl InstalledRecord {
 
     /// A path relative to the install folder (absolute paths stay as they are).
     pub fn resolve(&self, path: &str) -> PathBuf {
-        Path::new(&self.install_path).join(path)
+        store_helpers::resolve_in_install(&self.install_path, path)
+            .unwrap_or_else(|| Path::new(&self.install_path).join(path))
     }
 
     pub fn to_installed_info(&self) -> InstalledInfo {
@@ -136,23 +138,26 @@ pub fn save_auth(layout: &Layout, auth: &Auth) -> Result<()> {
 }
 
 pub fn load_installed(layout: &Layout) -> BTreeMap<String, InstalledRecord> {
-    json_store::read_or_default(&layout.installed_file())
+    store_helpers::load_json(&layout.installed_file())
 }
 
 pub fn save_installed(
     layout: &Layout,
     installed: &BTreeMap<String, InstalledRecord>,
 ) -> Result<()> {
-    json_store::write(&layout.installed_file(), installed)
-        .context("Could not save the list of installed itch.io games")
+    store_helpers::save_json(
+        &layout.installed_file(),
+        installed,
+        "the list of installed itch.io games",
+    )
 }
 
 pub fn load_library(layout: &Layout) -> LibraryCache {
-    json_store::read_or_default(&layout.library_file())
+    store_helpers::load_json(&layout.library_file())
 }
 
 pub fn save_library(layout: &Layout, library: &LibraryCache) -> Result<()> {
-    json_store::write(&layout.library_file(), library)
+    store_helpers::save_json(&layout.library_file(), library, "itch.io library cache")
 }
 
 #[cfg(test)]

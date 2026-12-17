@@ -16,24 +16,20 @@ irori-runtime.workspace = true
 irori-secrets.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
-bzip2.workspace = true
-flate2.workspace = true
 fs4.workspace = true
 futures.workspace = true
 parking_lot.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tar.workspace = true
 time.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-xz2.workspace = true
-zip.workspace = true
 
 [dev-dependencies]
 irori-depot = { workspace = true, features = ["test-server"] }
 tempfile = "3"
+zip.workspace = true
 
 [lints]
 workspace = true

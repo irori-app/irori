@@ -160,12 +160,7 @@ pub fn system_dosbox() -> Option<PathBuf> {
 
 /// Total size of the files below `root`.
 pub fn dir_size(root: &Path) -> u64 {
-    let mut all = Vec::new();
-    walk(root, 64, &mut all);
-    all.iter()
-        .filter_map(|p| std::fs::symlink_metadata(p).ok())
-        .map(|m| m.len())
-        .sum()
+    irori_core::store_helpers::dir_size(root)
 }
 
 /// DOSBox setup of a Windows install: new `.conf` files next to a bundled

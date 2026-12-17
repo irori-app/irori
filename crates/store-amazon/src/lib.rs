@@ -171,7 +171,7 @@ impl AmazonStore {
     // ---- files ---------------------------------------------------------
 
     async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-        Ok(irori_core::task::spawn_blocking(f).await?)
+        irori_core::store_helpers::blocking(f).await
     }
 
     async fn save_install_info_cache(&self) {
@@ -552,17 +552,13 @@ impl Store for AmazonStore {
         ctx: OpContext,
     ) -> Result<Outcome> {
         let game = self.require_game(app_name)?;
-        let base = if request.path.as_os_str().is_empty() {
-            PathBuf::from((self.settings)().install_folder(Runner::Nile))
-        } else {
-            request.path.clone()
-        };
-        let folder = game
-            .folder_name
-            .clone()
-            .filter(|f| !f.trim().is_empty())
-            .unwrap_or_else(|| app_name.to_string());
-        let dir = base.join(irori_core::paths::sanitize(&folder));
+        let dir = irori_core::store_helpers::resolve_install_dir(
+            request,
+            Runner::Nile,
+            game.folder_name.as_deref().unwrap_or(""),
+            app_name,
+            &(self.settings)(),
+        );
         // Only a folder this install creates may be deleted on cancel.
         if !dir.exists() {
             self.pending_dirs
@@ -613,10 +609,11 @@ impl Store for AmazonStore {
                     // A canceled install: remove the partial download.
                     let pending = self.pending_dirs.lock().remove(app_name);
                     if let Some(dir) = pending.filter(|d| d.is_dir()) {
-                        irori_core::fs_guard::ensure_deletable(&dir, &(self.settings)())?;
-                        tokio::fs::remove_dir_all(&dir)
-                            .await
-                            .with_context(|| format!("Could not delete {}", dir.display()))?;
+                        irori_core::store_helpers::remove_dir_protected_async(
+                            dir,
+                            (self.settings)(),
+                        )
+                        .await?;
                     }
                 }
             }
@@ -635,9 +632,7 @@ impl Store for AmazonStore {
 
     async fn import(&self, app_name: &str, path: &Path, _platform: InstallPlatform) -> Result<()> {
         let game = self.require_game(app_name)?;
-        if !path.is_dir() {
-            bail!("{} is not a folder", path.display());
-        }
+        irori_core::store_helpers::validate_existing_dir(path)?;
         let ent = self.require_entitlement(app_name)?;
         let (download, fetched) = self.current_build(&ent).await?;
         let entries = Manifest::entries(&fetched.manifest.files, &download.download_url)?;

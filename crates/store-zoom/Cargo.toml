@@ -24,19 +24,17 @@ once_cell.workspace = true
 parking_lot.workspace = true
 tracing.workspace = true
 url.workspace = true
-flate2.workspace = true
-tar.workspace = true
-xz2.workspace = true
-zstd.workspace = true
-bzip2.workspace = true
 irori-depot.workspace = true
-zip.workspace = true
 md-5.workspace = true
 hex.workspace = true
 which.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
+flate2.workspace = true
+tar.workspace = true
+bzip2.workspace = true
+zip.workspace = true
 
 [lints]
 workspace = true

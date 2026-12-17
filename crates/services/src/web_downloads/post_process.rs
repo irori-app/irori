@@ -1,8 +1,6 @@
 //! Post-download extraction, installer detection, and sideload game
 //! registration with Steam cover art lookup.
 
-use std::fs::File;
-use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -250,18 +248,10 @@ pub(crate) fn check_extract_space(
 
 fn estimate_unpacked_bytes(archive: &Path, format: ArchiveFormat) -> u64 {
     if format == ArchiveFormat::Zip
-        && let Ok(file) = File::open(archive)
-        && let Ok(mut zip) = zip::ZipArchive::new(BufReader::new(file))
+        && let Ok(total) = irori_depot::archive::zip_uncompressed_size(archive, None)
+        && total > 0
     {
-        let mut total: u64 = 0;
-        for i in 0..zip.len() {
-            if let Ok(entry) = zip.by_index_raw(i) {
-                total = total.saturating_add(entry.size());
-            }
-        }
-        if total > 0 {
-            return total;
-        }
+        return total;
     }
     std::fs::metadata(archive)
         .map_or(0, |m| m.len())

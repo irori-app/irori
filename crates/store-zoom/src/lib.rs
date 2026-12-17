@@ -272,23 +272,11 @@ impl ZoomStore {
 
     /// Delete a directory tree unless it is obviously not a game folder.
     pub(crate) async fn remove_dir_if_safe(&self, path: &Path) {
-        let app = (self.settings)();
-        let protected = [irori_core::paths::expand_home(&app.default_install_path)];
-        if !is_safe_to_delete(path, &protected) {
-            tracing::warn!("refusing to delete {}", path.display());
-            return;
-        }
-        // The launcher-wide guard as well: system folders, Irori's own
-        // folders and anything holding them, after resolving symlinks.
-        if let Err(e) = irori_core::fs_guard::ensure_deletable(path, &app) {
-            tracing::warn!("refusing to delete {}: {e:#}", path.display());
-            return;
-        }
-        if let Err(e) = tokio::fs::remove_dir_all(path).await
-            && e.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::warn!("deleting {}: {e}", path.display());
-        }
+        irori_core::store_helpers::discard_dir_protected_async(
+            path.to_path_buf(),
+            (self.settings)(),
+        )
+        .await;
     }
 
     pub(crate) fn notice_missing_executable(&self, app: &str, title: &str) {
@@ -353,6 +341,7 @@ impl ZoomStore {
 /// Whether `path` may be deleted as a game or staging folder: never a
 /// filesystem root, a top-level directory, the home directory or one of the
 /// `protected` folders (install base directories).
+#[cfg(all(test, unix))]
 pub(crate) fn is_safe_to_delete(path: &Path, protected: &[PathBuf]) -> bool {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     path.is_absolute()
@@ -678,9 +667,7 @@ impl Store for ZoomStore {
     }
 
     async fn import(&self, app_name: &str, path: &Path, platform: InstallPlatform) -> Result<()> {
-        if !path.is_dir() {
-            bail!("{} is not a folder", path.display());
-        }
+        irori_core::store_helpers::validate_existing_dir(path)?;
         if !matches!(platform, InstallPlatform::Windows | InstallPlatform::Linux) {
             bail!("ZOOM Platform games can be imported as Windows or Linux installs only");
         }

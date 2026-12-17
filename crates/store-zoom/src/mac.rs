@@ -41,6 +41,7 @@ fn is_app(path: &Path) -> bool {
 /// any at the top, else everything visible (a game folder). Hidden files,
 /// the volume's own folders and links (the usual one to `/Applications`)
 /// stay behind.
+#[cfg(test)]
 pub fn disk_image_items(mount: &Path) -> Vec<PathBuf> {
     let Ok(rd) = std::fs::read_dir(mount) else {
         return Vec::new();

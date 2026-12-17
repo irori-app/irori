@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use irori_core::{InstallPlatform, InstalledInfo, json_store};
+use irori_core::store_helpers;
+use irori_core::{InstallPlatform, InstalledInfo};
 use serde::{Deserialize, Serialize};
 
 use crate::library::Entry;
@@ -93,20 +94,20 @@ pub struct LibraryCache {
 }
 
 pub fn load_installed(layout: &Layout) -> BTreeMap<String, InstalledRecord> {
-    json_store::read_or_default(&layout.installed_file())
+    store_helpers::load_json(&layout.installed_file())
 }
 
 pub fn save_installed(
     layout: &Layout,
     installed: &BTreeMap<String, InstalledRecord>,
 ) -> Result<()> {
-    json_store::write(&layout.installed_file(), installed)
+    store_helpers::save_json(&layout.installed_file(), installed, "installed Xbox games")
 }
 
 pub fn load_library(layout: &Layout) -> LibraryCache {
-    json_store::read_or_default(&layout.library_file())
+    store_helpers::load_json(&layout.library_file())
 }
 
 pub fn save_library(layout: &Layout, library: &LibraryCache) -> Result<()> {
-    json_store::write(&layout.library_file(), library)
+    store_helpers::save_json(&layout.library_file(), library, "Xbox library cache")
 }

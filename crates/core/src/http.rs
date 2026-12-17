@@ -85,13 +85,218 @@ fn platform_tls_config() -> Option<rustls::ClientConfig> {
         .clone()
 }
 
-fn base_builder() -> reqwest::ClientBuilder {
-    let builder = reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .dns_resolver(net::resolver());
-    match platform_tls_config() {
-        Some(tls) => builder.use_preconfigured_tls(tls),
-        None => builder,
+/// TLS verification mode for clients built via [`builder`] or [`download_builder`].
+#[derive(Debug, Clone, Default)]
+pub enum TlsMode {
+    /// Operating system native certificate verifier via `rustls-platform-verifier`
+    /// with fallback to `reqwest`'s bundled roots.
+    #[default]
+    Platform,
+    /// Caller-provided `rustls::ClientConfig` (for example Sunshine TOFU pinning).
+    Preconfigured(Box<rustls::ClientConfig>),
+    /// Accept self-signed or invalid certificates (only for loopback services
+    /// such as a local Sunshine web UI).
+    DangerAcceptInvalidCerts,
+}
+
+struct DynCookieStore(Arc<dyn reqwest::cookie::CookieStore>);
+
+impl reqwest::cookie::CookieStore for DynCookieStore {
+    fn set_cookies(
+        &self,
+        cookie_headers: &mut dyn Iterator<Item = &reqwest::header::HeaderValue>,
+        url: &reqwest::Url,
+    ) {
+        self.0.set_cookies(cookie_headers, url);
+    }
+
+    fn cookies(&self, url: &reqwest::Url) -> Option<reqwest::header::HeaderValue> {
+        self.0.cookies(url)
+    }
+}
+
+/// Shared `reqwest::Client` builder enforcing Irori's offline-aware DNS policy,
+/// platform TLS verifier, timeouts, and connection-pool defaults.
+pub struct HttpClientBuilder {
+    user_agent: Option<String>,
+    tls: TlsMode,
+    offline_aware: bool,
+    redirect: reqwest::redirect::Policy,
+    connect_timeout: Option<Duration>,
+    timeout: Option<Duration>,
+    read_timeout: Option<Duration>,
+    raw_body: bool,
+    cookie_store: bool,
+    cookie_provider: Option<Arc<dyn reqwest::cookie::CookieStore>>,
+    default_headers: Option<reqwest::header::HeaderMap>,
+    pool_idle_timeout: Option<Duration>,
+    pool_max_idle_per_host: Option<usize>,
+}
+
+impl HttpClientBuilder {
+    pub fn user_agent(mut self, ua: Option<impl Into<String>>) -> Self {
+        self.user_agent = ua.map(Into::into);
+        self
+    }
+
+    pub fn tls(mut self, tls: TlsMode) -> Self {
+        self.tls = tls;
+        self
+    }
+
+    pub fn offline_aware(mut self, enabled: bool) -> Self {
+        self.offline_aware = enabled;
+        self
+    }
+
+    pub fn redirect(mut self, policy: reqwest::redirect::Policy) -> Self {
+        self.redirect = policy;
+        self
+    }
+
+    pub fn connect_timeout(mut self, timeout: Duration) -> Self {
+        self.connect_timeout = Some(timeout);
+        self
+    }
+
+    pub fn timeout(mut self, timeout: Option<Duration>) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    pub fn read_timeout(mut self, timeout: Option<Duration>) -> Self {
+        self.read_timeout = timeout;
+        self
+    }
+
+    pub fn raw_body(mut self, enabled: bool) -> Self {
+        self.raw_body = enabled;
+        self
+    }
+
+    pub fn cookie_store(mut self, enabled: bool) -> Self {
+        self.cookie_store = enabled;
+        self
+    }
+
+    pub fn cookie_provider(mut self, store: Arc<dyn reqwest::cookie::CookieStore>) -> Self {
+        self.cookie_provider = Some(store);
+        self
+    }
+
+    pub fn default_headers(mut self, headers: reqwest::header::HeaderMap) -> Self {
+        self.default_headers = Some(headers);
+        self
+    }
+
+    pub fn pool_idle_timeout(mut self, timeout: Option<Duration>) -> Self {
+        self.pool_idle_timeout = timeout;
+        self
+    }
+
+    pub fn pool_max_idle_per_host(mut self, max: usize) -> Self {
+        self.pool_max_idle_per_host = Some(max);
+        self
+    }
+
+    pub fn build(self) -> reqwest::Result<reqwest::Client> {
+        let mut b = reqwest::Client::builder().redirect(self.redirect);
+        if let Some(ua) = self.user_agent {
+            b = b.user_agent(ua);
+        }
+        if self.offline_aware {
+            b = b.dns_resolver(net::resolver());
+        }
+        match self.tls {
+            TlsMode::Platform => {
+                if let Some(tls) = platform_tls_config() {
+                    b = b.use_preconfigured_tls(tls);
+                }
+            }
+            TlsMode::Preconfigured(tls) => {
+                b = b.use_preconfigured_tls(*tls);
+            }
+            TlsMode::DangerAcceptInvalidCerts => {
+                b = b.danger_accept_invalid_certs(true);
+            }
+        }
+        if self.raw_body {
+            b = b.no_gzip().no_brotli().no_deflate().no_zstd();
+        }
+        if let Some(t) = self.connect_timeout {
+            b = b.connect_timeout(t);
+        }
+        if let Some(t) = self.timeout {
+            b = b.timeout(t);
+        }
+        if let Some(t) = self.read_timeout {
+            b = b.read_timeout(t);
+        }
+        if self.cookie_store {
+            b = b.cookie_store(true);
+        }
+        if let Some(provider) = self.cookie_provider {
+            b = b.cookie_provider(Arc::new(DynCookieStore(provider)));
+        }
+        if let Some(headers) = self.default_headers {
+            b = b.default_headers(headers);
+        }
+        if let Some(idle) = self.pool_idle_timeout {
+            b = b.pool_idle_timeout(idle);
+        }
+        if let Some(max_idle) = self.pool_max_idle_per_host {
+            b = b.pool_max_idle_per_host(max_idle);
+        }
+        b.build()
+    }
+}
+
+/// Builder initialized with Irori's standard API client defaults.
+pub fn builder() -> HttpClientBuilder {
+    HttpClientBuilder {
+        user_agent: Some(USER_AGENT.to_string()),
+        tls: TlsMode::Platform,
+        offline_aware: true,
+        redirect: reqwest::redirect::Policy::default(),
+        connect_timeout: Some(net::connect_timeout()),
+        timeout: Some(net::request_timeout()),
+        read_timeout: None,
+        raw_body: false,
+        cookie_store: false,
+        cookie_provider: None,
+        default_headers: None,
+        pool_idle_timeout: Some(Duration::from_secs(30)),
+        pool_max_idle_per_host: Some(12),
+    }
+}
+
+/// Builder initialized with Irori's large-transfer defaults: raw undecoded body,
+/// no overall timeout, connect timeout >= 15 s, and per-read idle timeout.
+pub fn download_builder() -> HttpClientBuilder {
+    HttpClientBuilder {
+        user_agent: Some(USER_AGENT.to_string()),
+        tls: TlsMode::Platform,
+        offline_aware: true,
+        redirect: reqwest::redirect::Policy::default(),
+        connect_timeout: Some(net::connect_timeout().max(Duration::from_secs(15))),
+        timeout: None,
+        read_timeout: Some(net::timeout_or(Duration::from_secs(60))),
+        raw_body: true,
+        cookie_store: false,
+        cookie_provider: None,
+        default_headers: None,
+        pool_idle_timeout: Some(Duration::from_secs(30)),
+        pool_max_idle_per_host: Some(32),
+    }
+}
+
+fn build_or_fallback(label: &str, built: reqwest::Result<reqwest::Client>) -> reqwest::Client {
+    match built {
+        Ok(client) => client,
+        Err(err) => {
+            tracing::warn!("building {label} failed ({err}); falling back to default client");
+            reqwest::Client::new()
+        }
     }
 }
 
@@ -103,14 +308,46 @@ pub fn client() -> reqwest::Client {
         offline: net::working_offline(),
     };
     built(&CLIENTS, timeouts, |t| {
-        base_builder()
-            .connect_timeout(t.connect)
-            .timeout(t.total)
-            .pool_idle_timeout(Duration::from_secs(30))
-            .pool_max_idle_per_host(12)
-            .build()
-            .expect("http client")
+        build_or_fallback(
+            "http client",
+            builder()
+                .connect_timeout(t.connect)
+                .timeout(Some(t.total))
+                .build(),
+        )
     })
+}
+
+/// Cached API client whose default total timeout is `default_timeout` when
+/// `iroriNetworkTimeout` is unset, invalidating automatically whenever network
+/// policy changes.
+pub fn client_with_timeout(default_timeout: Duration) -> reqwest::Client {
+    type CustomCache = Mutex<Vec<(Duration, Timeouts, reqwest::Client)>>;
+    static CUSTOM_CLIENTS: Lazy<CustomCache> = Lazy::new(Default::default);
+    let timeouts = Timeouts {
+        connect: net::connect_timeout(),
+        total: net::timeout_or(default_timeout),
+        offline: net::working_offline(),
+    };
+    let mut cache = CUSTOM_CLIENTS.lock();
+    if let Some((_, _, client)) = cache
+        .iter()
+        .find(|(d, t, _)| *d == default_timeout && *t == timeouts)
+    {
+        return client.clone();
+    }
+    let client = build_or_fallback(
+        "custom-timeout http client",
+        builder()
+            .connect_timeout(timeouts.connect)
+            .timeout(Some(timeouts.total))
+            .build(),
+    );
+    if cache.len() >= 8 {
+        cache.clear();
+    }
+    cache.push((default_timeout, timeouts, client.clone()));
+    client
 }
 
 /// Shared client that does not follow HTTP redirects, for inspecting
@@ -122,14 +359,15 @@ pub fn no_redirect_client() -> reqwest::Client {
         offline: net::working_offline(),
     };
     built(&NO_REDIRECT_CLIENTS, timeouts, |t| {
-        base_builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(t.connect)
-            .timeout(t.total)
-            .pool_idle_timeout(Duration::from_secs(30))
-            .pool_max_idle_per_host(2)
-            .build()
-            .expect("no-redirect http client")
+        build_or_fallback(
+            "no-redirect http client",
+            builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(t.connect)
+                .timeout(Some(t.total))
+                .pool_max_idle_per_host(2)
+                .build(),
+        )
     })
 }
 
@@ -157,17 +395,13 @@ pub fn download_client() -> reqwest::Client {
         offline: net::working_offline(),
     };
     built(&DOWNLOAD_CLIENTS, timeouts, |t| {
-        base_builder()
-            .no_gzip()
-            .no_brotli()
-            .no_deflate()
-            .no_zstd()
-            .connect_timeout(t.connect)
-            .read_timeout(t.total)
-            .pool_idle_timeout(Duration::from_secs(30))
-            .pool_max_idle_per_host(32)
-            .build()
-            .expect("download client")
+        build_or_fallback(
+            "download client",
+            download_builder()
+                .connect_timeout(t.connect)
+                .read_timeout(Some(t.total))
+                .build(),
+        )
     })
 }
 
@@ -255,5 +489,32 @@ mod tests {
             "downloaded bytes must stay exactly as served"
         );
         server.await.unwrap();
+    }
+
+    #[test]
+    fn custom_builder_supports_tls_modes_headers_cookies_and_timeouts() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            reqwest::header::REFERER,
+            reqwest::header::HeaderValue::from_static("https://example.invalid/"),
+        );
+        let client = builder()
+            .user_agent(Some("CustomAgent/1.0"))
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(3))
+            .timeout(Some(Duration::from_secs(15)))
+            .cookie_store(true)
+            .default_headers(headers)
+            .offline_aware(false)
+            .tls(TlsMode::DangerAcceptInvalidCerts)
+            .build();
+        assert!(client.is_ok());
+
+        let dl = download_builder()
+            .read_timeout(Some(Duration::from_secs(30)))
+            .build();
+        assert!(dl.is_ok());
+
+        let _ = client_with_timeout(Duration::from_secs(90));
     }
 }

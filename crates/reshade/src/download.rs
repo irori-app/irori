@@ -20,11 +20,9 @@
 //! Lists are refreshed once a day and a stale copy stands in when the
 //! network fails.
 
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::archive_guard::relative_entry_path;
 use irori_core::install::ProgressSink;
 use irori_core::json_store;
 use irori_core::process::CancellationToken;
@@ -91,17 +89,9 @@ pub fn addon_setup_url(version: &str) -> String {
 /// `ReShade32.dll` and `ReShade64.dll` from a setup program's appended zip,
 /// each checked to be a Windows DLL for its architecture.
 pub fn extract_dlls(setup: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(setup))
-        .context("The ReShade setup program holds no ReShade files")?;
-    let mut take = |name: &str, machine: Machine| -> Result<Vec<u8>> {
-        let mut entry = zip
-            .by_name(name)
+    let take = |name: &str, machine: Machine| -> Result<Vec<u8>> {
+        let bytes = irori_depot::archive::read_zip_entry_in_memory(setup, name, 64 << 20)
             .with_context(|| format!("The ReShade setup program has no {name}"))?;
-        let mut bytes = Vec::new();
-        (&mut entry)
-            .take(64 << 20)
-            .read_to_end(&mut bytes)
-            .with_context(|| format!("Could not unpack {name}"))?;
         let info = pe::read_bytes(&bytes).with_context(|| format!("{name} is damaged"))?;
         if info.machine != machine {
             bail!("{name} is not built for {machine:?}");
@@ -117,44 +107,28 @@ pub fn extract_dlls(setup: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
 /// The files of the shaders' archive, as `reshade-shaders/Shaders/…` and
 /// `reshade-shaders/Textures/…` paths relative to the install folder.
 pub fn shader_files(archive: &[u8]) -> Result<Vec<(PathBuf, Vec<u8>)>> {
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive))
-        .context("The ReShade shaders download is damaged")?;
-    let mut out = Vec::new();
-    let mut total = 0u64;
-    for i in 0..zip.len() {
-        let mut entry = zip.by_index(i)?;
-        if entry.is_dir() || entry.is_symlink() {
-            continue;
-        }
-        let Some(rel) = entry.enclosed_name().and_then(|p| relative_entry_path(&p)) else {
-            continue;
-        };
-        let mut parts = rel.components();
-        if parts.next().map(|c| c.as_os_str()) != Some(SHADERS_ROOT.as_ref()) {
-            continue;
-        }
-        let rest: PathBuf = parts.collect();
-        let top = rest.components().next().map(|c| c.as_os_str().to_owned());
-        if !matches!(
-            top.as_deref().and_then(|t| t.to_str()),
-            Some("Shaders" | "Textures")
-        ) || rest.components().count() < 2
-        {
-            continue;
-        }
-        if out.len() >= MAX_SHADER_FILES {
-            bail!("The ReShade shaders download has too many files");
-        }
-        total += entry.size();
-        if total > MAX_SHADER_BYTES {
-            bail!("The ReShade shaders download is too large");
-        }
-        let mut bytes = Vec::with_capacity(entry.size() as usize);
-        (&mut entry)
-            .take(MAX_SHADER_BYTES)
-            .read_to_end(&mut bytes)?;
-        out.push((Path::new("reshade-shaders").join(rest), bytes));
-    }
+    let out = irori_depot::archive::read_zip_entries_in_memory(
+        archive,
+        MAX_SHADER_FILES,
+        MAX_SHADER_BYTES,
+        |rel| {
+            let mut parts = rel.components();
+            if parts.next().map(|c| c.as_os_str()) != Some(SHADERS_ROOT.as_ref()) {
+                return None;
+            }
+            let rest: PathBuf = parts.collect();
+            let top = rest.components().next().map(|c| c.as_os_str().to_owned());
+            if !matches!(
+                top.as_deref().and_then(|t| t.to_str()),
+                Some("Shaders" | "Textures")
+            ) || rest.components().count() < 2
+            {
+                return None;
+            }
+            Some(Path::new("reshade-shaders").join(rest))
+        },
+    )
+    .context("The ReShade shaders download is damaged")?;
     if out.is_empty() {
         bail!("The ReShade shaders download has no shaders");
     }

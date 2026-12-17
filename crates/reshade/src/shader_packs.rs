@@ -3,7 +3,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -163,55 +162,35 @@ pub fn list_fx_effects(reshade_shaders_dir: &Path) -> Vec<(String, PathBuf)> {
 /// Extract `Shaders/...` and `Textures/...` entries from a GitHub zip archive,
 /// stripping the top-level repository directory prefix.
 fn extract_pack_files(archive: &[u8]) -> Result<Vec<(PathBuf, Vec<u8>)>> {
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive))
-        .context("Shader pack archive is not a valid zip")?;
-    let mut out = Vec::new();
-    let mut total = 0u64;
-    for i in 0..zip.len() {
-        let mut entry = zip.by_index(i)?;
-        if entry.is_dir() || entry.is_symlink() {
-            continue;
-        }
-        let Some(rel) = entry.enclosed_name().and_then(|p| relative_entry_path(&p)) else {
-            continue;
-        };
-        // Strip top-level archive folder (e.g. `SweetFX-master/`).
-        let mut comps = rel.components();
-        let _root = comps.next();
-        let rest: PathBuf = comps.collect();
-        let Some(top) = rest
-            .components()
-            .next()
-            .and_then(|c| c.as_os_str().to_str())
-        else {
-            continue;
-        };
-        if !top.eq_ignore_ascii_case("Shaders") && !top.eq_ignore_ascii_case("Textures") {
-            continue;
-        }
-        if rest.components().count() < 2 {
-            continue;
-        }
-        if out.len() >= MAX_PACK_FILES {
-            bail!("Shader pack exceeds maximum file count");
-        }
-        total = total.saturating_add(entry.size());
-        if total > MAX_PACK_BYTES {
-            bail!("Shader pack exceeds maximum extracted size");
-        }
-        let mut bytes = Vec::with_capacity(entry.size().min(16 << 20) as usize);
-        (&mut entry).take(MAX_PACK_BYTES).read_to_end(&mut bytes)?;
-        // Normalize `Shaders` / `Textures` casing on case-sensitive Linux filesystems.
-        let mut normalized = PathBuf::from(if top.eq_ignore_ascii_case("Shaders") {
-            "Shaders"
-        } else {
-            "Textures"
-        });
-        for c in rest.components().skip(1) {
-            normalized.push(c.as_os_str());
-        }
-        out.push((normalized, bytes));
-    }
+    let out = irori_depot::archive::read_zip_entries_in_memory(
+        archive,
+        MAX_PACK_FILES,
+        MAX_PACK_BYTES,
+        |rel| {
+            // Strip top-level archive folder (e.g. `SweetFX-master/`).
+            let mut comps = rel.components();
+            let _root = comps.next();
+            let rest: PathBuf = comps.collect();
+            let top = rest.components().next()?.as_os_str().to_str()?;
+            if !top.eq_ignore_ascii_case("Shaders") && !top.eq_ignore_ascii_case("Textures") {
+                return None;
+            }
+            if rest.components().count() < 2 {
+                return None;
+            }
+            // Normalize `Shaders` / `Textures` casing on case-sensitive Linux filesystems.
+            let mut normalized = PathBuf::from(if top.eq_ignore_ascii_case("Shaders") {
+                "Shaders"
+            } else {
+                "Textures"
+            });
+            for c in rest.components().skip(1) {
+                normalized.push(c.as_os_str());
+            }
+            Some(normalized)
+        },
+    )
+    .context("Shader pack archive is not a valid zip")?;
     if out.is_empty() {
         bail!("Shader pack archive contains no Shaders or Textures");
     }

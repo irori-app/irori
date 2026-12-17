@@ -59,17 +59,7 @@ fn progress_sink(ctx: &OpContext) -> irori_depot::ProgressFn {
 }
 
 pub(crate) fn folder_size(dir: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return 0;
-    };
-    entries
-        .flatten()
-        .map(|e| match e.file_type() {
-            Ok(t) if t.is_dir() => folder_size(&e.path()),
-            Ok(t) if t.is_file() => e.metadata().map(|m| m.len()).unwrap_or(0),
-            _ => 0,
-        })
-        .sum()
+    irori_core::store_helpers::dir_size(dir)
 }
 
 pub(crate) fn log_line(ctx: &OpContext, line: &str) {
@@ -124,11 +114,7 @@ async fn probe_size(url: &str) -> Result<u64> {
 }
 
 fn sibling(dir: &Path, suffix: &str) -> PathBuf {
-    let name = dir
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "game".into());
-    dir.with_file_name(format!(".{name}.{suffix}"))
+    irori_core::store_helpers::sibling_dir(dir, suffix)
 }
 
 async fn prune_empty_staging(staging: &Path) {
@@ -572,32 +558,13 @@ impl GameJoltStore {
     }
 
     async fn swap_in(&self, new: &Path, install_dir: &Path) -> Result<()> {
-        let old = sibling(install_dir, "gamejolt-old");
         let (new, dir, app) = (
             new.to_path_buf(),
             install_dir.to_path_buf(),
             (self.settings)(),
         );
-        Self::blocking(move || -> Result<()> {
-            if old.exists() {
-                irori_core::fs_guard::ensure_deletable(&old, &app)?;
-                std::fs::remove_dir_all(&old)?;
-            }
-            if dir.exists() {
-                std::fs::rename(&dir, &old)
-                    .with_context(|| format!("moving {} aside", dir.display()))?;
-            }
-            if let Err(e) = std::fs::rename(&new, &dir) {
-                let _ = std::fs::rename(&old, &dir);
-                return Err(e).with_context(|| format!("replacing {}", dir.display()));
-            }
-            if old.exists() {
-                irori_core::fs_guard::ensure_deletable(&old, &app)?;
-                if let Err(e) = std::fs::remove_dir_all(&old) {
-                    tracing::warn!("removing previous files at {}: {e}", old.display());
-                }
-            }
-            Ok(())
+        Self::blocking(move || {
+            irori_core::store_helpers::swap_install_dir(&new, &dir, "gamejolt-old", &app)
         })
         .await?
     }
@@ -696,12 +663,10 @@ impl GameJoltStore {
     }
 
     async fn discard(&self, dir: &Path) {
-        let (dir, app) = (dir.to_path_buf(), (self.settings)());
-        let _ = Self::blocking(move || {
-            if dir.exists() && irori_core::fs_guard::ensure_deletable(&dir, &app).is_ok() {
-                let _ = std::fs::remove_dir_all(&dir);
-            }
-        })
+        irori_core::store_helpers::discard_dir_protected_async(
+            dir.to_path_buf(),
+            (self.settings)(),
+        )
         .await;
     }
 }
@@ -723,17 +688,22 @@ fn resolve_executable(
     detected: &irori_core::DetectResult,
     ctx: &OpContext,
 ) -> (String, ExecutableSource, bool, bool) {
-    // Preserve an explicit user-chosen executable across updates if it still exists.
-    if let Some(prev) = previous
-        && prev.executable_user_chosen
-        && !prev.executable.is_empty()
-        && install_dir.join(&prev.executable).exists()
-    {
+    let prev = previous.map(|p| {
+        (
+            p.executable.as_str(),
+            p.executable_source,
+            p.executable_ambiguous,
+            p.executable_user_chosen,
+        )
+    });
+    let chosen =
+        irori_core::store_helpers::pick_updated_executable(install_dir, prev, detected, false);
+    if chosen.user_chosen && chosen.source == ExecutableSource::UserChosen {
         return (
-            prev.executable.clone(),
-            ExecutableSource::UserChosen,
-            false,
-            true,
+            chosen.path,
+            chosen.source,
+            chosen.ambiguous,
+            chosen.user_chosen,
         );
     }
     // Prefer Game Jolt's official `launchOptions.executable_path` when validated.
@@ -749,14 +719,10 @@ fn resolve_executable(
             false,
         );
     }
-    if let Some(best) = &detected.best {
-        (
-            best.rel_string(),
-            best.source,
-            detected.is_ambiguous(),
-            false,
-        )
-    } else {
-        (String::new(), ExecutableSource::Unknown, false, false)
-    }
+    (
+        chosen.path,
+        chosen.source,
+        chosen.ambiguous,
+        chosen.user_chosen,
+    )
 }

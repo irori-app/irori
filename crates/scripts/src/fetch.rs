@@ -4,7 +4,6 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use futures::StreamExt as _;
@@ -120,27 +119,26 @@ fn client_for(referer: Option<&str>) -> Result<reqwest::Client> {
     let value = reqwest::header::HeaderValue::from_str(referer)
         .context("the script's referer is not valid")?;
     static REFERER_CLIENTS: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<String, reqwest::Client>>,
+        std::sync::Mutex<std::collections::HashMap<(String, bool), reqwest::Client>>,
     > = std::sync::OnceLock::new();
+    let offline = irori_core::net::working_offline();
+    let key = (referer.to_string(), offline);
     let cache = REFERER_CLIENTS.get_or_init(Default::default);
     let mut guard = cache
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(existing) = guard.get(referer) {
+    if let Some(existing) = guard.get(&key) {
         return Ok(existing.clone());
     }
     let mut headers = reqwest::header::HeaderMap::new();
     headers.insert(reqwest::header::REFERER, value);
-    let client = reqwest::Client::builder()
-        .user_agent(irori_core::http::USER_AGENT)
+    let client = irori_core::http::download_builder()
         .default_headers(headers)
-        .connect_timeout(Duration::from_secs(15))
-        .read_timeout(Duration::from_secs(60))
         .build()?;
     if guard.len() >= 8 {
         guard.clear();
     }
-    guard.insert(referer.to_string(), client.clone());
+    guard.insert(key, client.clone());
     Ok(client)
 }
 

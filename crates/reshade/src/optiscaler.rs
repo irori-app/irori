@@ -10,8 +10,6 @@
 //! unpacked streaming to disk without holding the archive in RAM, and written
 //! into the game folder through [`GraphicsMod::Optiscaler`]'s journal.
 
-use std::fs::File;
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -1110,159 +1108,49 @@ pub async fn download_verified_asset(
     Ok(cached_path)
 }
 
-/// Check for Windows drive prefixes like `C:` even when running on Unix.
-fn has_windows_drive_prefix(normalized: &str) -> bool {
-    let bytes = normalized.as_bytes();
-    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
-}
-
-fn validated_archive_rel(raw_name: &str) -> Result<Option<PathBuf>> {
-    let normalized = raw_name.replace('\\', "/");
-    let trimmed = normalized.trim_matches('/');
-    if trimmed.is_empty() || trimmed == "." {
-        return Ok(None);
-    }
-    if normalized.starts_with('/') || has_windows_drive_prefix(&normalized) {
-        bail!("unsafe path in archive: {raw_name}");
-    }
-    let rel = relative_entry_path(Path::new(&normalized))
-        .with_context(|| format!("unsafe path in archive: {raw_name}"))?;
-    Ok(Some(rel))
-}
-
-/// Stream-extract a `.7z` archive into `dest` using
-/// `sevenz_rust2::decompress_file_with_extract_fn`, validating every entry with
-/// `irori_core::archive_guard::relative_entry_path` and `ensure_no_symlinks`.
+/// Stream-extract a `.7z` archive into `dest` via [`irori_depot::archive`].
 /// Blocking.
 pub fn extract_7z(archive: &Path, dest: &Path, cancel: &CancellationToken) -> Result<()> {
-    std::fs::create_dir_all(dest)
-        .with_context(|| format!("Could not create {}", dest.display()))?;
-    let mut file_count = 0usize;
-    let mut total_bytes = 0u64;
-    let mut failure: Option<anyhow::Error> = None;
-
-    let res = sevenz_rust2::decompress_file_with_extract_fn(archive, dest, |entry, reader, _| {
-        if cancel.is_cancelled() {
-            failure = Some(anyhow::Error::new(irori_runtime::Cancelled));
-            return Err(sevenz_rust2::Error::Other("cancelled".into()));
-        }
-        let rel = match validated_archive_rel(entry.name()) {
-            Ok(Some(r)) => r,
-            Ok(None) => return Ok(true),
-            Err(e) => {
-                let msg = format!("{e:#}");
-                failure = Some(e);
-                return Err(sevenz_rust2::Error::Other(msg.into()));
-            }
-        };
-        if let Err(e) = ensure_no_symlinks(dest, &rel) {
-            let msg = format!("{e:#}");
-            failure = Some(e);
-            return Err(sevenz_rust2::Error::Other(msg.into()));
-        }
-        let target = dest.join(&rel);
-        let io_err =
-            |e: std::io::Error| sevenz_rust2::Error::Io(e, target.display().to_string().into());
-        if entry.is_directory() {
-            std::fs::create_dir_all(&target).map_err(io_err)?;
-            return Ok(true);
-        }
-        file_count += 1;
-        if file_count > MAX_ARCHIVE_FILES {
-            let e = anyhow::anyhow!("The 7-Zip archive contains too many files");
-            failure = Some(e);
-            return Err(sevenz_rust2::Error::Other("too many files".into()));
-        }
-        if let Some(parent) = rel.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            if let Err(e) = ensure_no_symlinks(dest, parent) {
-                let msg = format!("{e:#}");
-                failure = Some(e);
-                return Err(sevenz_rust2::Error::Other(msg.into()));
-            }
-            std::fs::create_dir_all(dest.join(parent)).map_err(io_err)?;
-        }
-        let remaining = MAX_ARCHIVE_BYTES.saturating_sub(total_bytes);
-        let mut out = File::create(&target).map_err(io_err)?;
-        let mut limited = reader.take(remaining.saturating_add(1));
-        let written = std::io::copy(&mut limited, &mut out).map_err(io_err)?;
-        total_bytes = total_bytes.saturating_add(written);
-        if total_bytes > MAX_ARCHIVE_BYTES {
-            let e = anyhow::anyhow!("The 7-Zip archive exceeds the extraction size limit");
-            failure = Some(e);
-            return Err(sevenz_rust2::Error::Other("archive too large".into()));
-        }
-        Ok(true)
-    });
-
-    if let Some(e) = failure {
-        return Err(e);
-    }
-    res.map_err(|e| {
-        if cancel.is_cancelled() {
-            anyhow::Error::new(irori_runtime::Cancelled)
-        } else {
-            anyhow::anyhow!("Could not unpack 7-Zip archive: {e}")
-        }
-    })
+    extract_bounded(
+        archive,
+        irori_depot::archive::ArchiveFormat::SevenZip,
+        dest,
+        cancel,
+    )
 }
 
-/// Stream-extract a `.zip` archive from disk into `dest`, validating every
-/// entry with `irori_core::archive_guard::relative_entry_path` and
-/// `ensure_no_symlinks`. Blocking.
+/// Stream-extract a `.zip` archive from disk into `dest` via [`irori_depot::archive`].
+/// Blocking.
 pub fn extract_zip(archive: &Path, dest: &Path, cancel: &CancellationToken) -> Result<()> {
-    std::fs::create_dir_all(dest)
-        .with_context(|| format!("Could not create {}", dest.display()))?;
-    let file =
-        File::open(archive).with_context(|| format!("Could not open {}", archive.display()))?;
-    let mut zip = zip::ZipArchive::new(file).context("The downloaded zip archive is damaged")?;
-    let mut file_count = 0usize;
-    let mut total_bytes = 0u64;
+    extract_bounded(
+        archive,
+        irori_depot::archive::ArchiveFormat::Zip,
+        dest,
+        cancel,
+    )
+}
 
-    for i in 0..zip.len() {
-        if cancel.is_cancelled() {
-            bail!(irori_runtime::Cancelled);
-        }
-        let mut entry = zip.by_index(i)?;
-        let raw_name = entry
-            .name()
-            .context("The zip archive contains an unreadable entry name")?
-            .into_owned();
-        if entry.is_symlink() {
-            bail!("unsafe link in zip archive: {raw_name}");
-        }
-        let Some(rel) = validated_archive_rel(&raw_name)? else {
-            continue;
-        };
-        ensure_no_symlinks(dest, &rel)?;
-        let target = dest.join(&rel);
-        if entry.is_dir() {
-            std::fs::create_dir_all(&target)?;
-            continue;
-        }
-        file_count += 1;
-        if file_count > MAX_ARCHIVE_FILES {
-            bail!("The zip archive contains too many files");
-        }
-        if let Some(parent) = rel.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            ensure_no_symlinks(dest, parent)?;
-            std::fs::create_dir_all(dest.join(parent))?;
-        }
-        let remaining = MAX_ARCHIVE_BYTES.saturating_sub(total_bytes);
-        let mut out = File::create(&target)
-            .with_context(|| format!("Could not write {}", target.display()))?;
-        let mut limited = (&mut entry).take(remaining.saturating_add(1));
-        let written = std::io::copy(&mut limited, &mut out)
-            .with_context(|| format!("Could not unpack {}", rel.display()))?;
-        total_bytes = total_bytes.saturating_add(written);
-        if total_bytes > MAX_ARCHIVE_BYTES {
-            bail!("The zip archive exceeds the extraction size limit");
-        }
+fn extract_bounded(
+    archive: &Path,
+    format: irori_depot::archive::ArchiveFormat,
+    dest: &Path,
+    cancel: &CancellationToken,
+) -> Result<()> {
+    let opts = irori_depot::archive::ExtractOptions {
+        normalize_backslashes: true,
+        symlinks: irori_depot::archive::SymlinkPolicy::Reject,
+        normalize_unix_modes: false,
+        limits: irori_depot::archive::ExtractLimits {
+            max_entries: Some(MAX_ARCHIVE_FILES),
+            max_bytes: Some(MAX_ARCHIVE_BYTES),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    match irori_depot::archive::extract(archive, Some(format), dest, opts, cancel)? {
+        irori_depot::archive::ExtractOutcome::Done => Ok(()),
+        irori_depot::archive::ExtractOutcome::Cancelled => bail!(irori_runtime::Cancelled),
     }
-    Ok(())
 }
 
 fn extract_archive(archive: &Path, dest: &Path, cancel: &CancellationToken) -> Result<()> {
