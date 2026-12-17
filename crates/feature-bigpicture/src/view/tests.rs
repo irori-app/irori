@@ -4180,6 +4180,25 @@ fn play_covers_the_screen_until_the_launch_ends(cx: &mut TestAppContext) {
     })
     .unwrap();
     assert!(!splash_open(&view, cx), "no splash over the log");
+
+    // Turned off, Play leaves Big Picture as it is.
+    cx.update(|cx| {
+        let settings = models(cx).settings.clone();
+        settings.update(cx, |s, _| {
+            let mut app = (*s.app).clone();
+            app.big_picture.launch_splash = irori_core::big_picture_prefs::LaunchSplashLayout::Off;
+            s.app = std::sync::Arc::new(app);
+        });
+    });
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.show_log = false;
+            let game = v.find_game(&alpha).unwrap().clone();
+            v.run_game_action(GameAction::Play, game, None, false, window, cx);
+        });
+    })
+    .unwrap();
+    assert!(!splash_open(&view, cx), "the splash is off");
 }
 
 #[gpui_kit::test]
