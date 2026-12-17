@@ -32,7 +32,7 @@ use std::time::Duration;
 
 use futures::StreamExt as _;
 use futures::channel::mpsc;
-use gpui_kit::component::{Theme, ThemeConfig, ThemeMode, ThemeRegistry};
+use gpui_kit::component::{ActiveTheme as _, Theme, ThemeConfig, ThemeMode, ThemeRegistry};
 use gpui_kit::{App, Global, Hsla, Pixels, Rgba, SharedString, Task, Window, WindowAppearance, px};
 use irori_core::ThemeHudColors;
 use irori_core::settings::{ThemePreference, UiPrefs};
@@ -41,11 +41,56 @@ use tokio::runtime::Runtime;
 use crate::desktop_accent::{Accent, ContrastColors, SystemColors};
 pub use crate::desktop_theme::Desktop;
 use crate::desktop_theme::{DesktopThemes, Frost, accented, high_contrast, system_accented};
-use crate::style::{ICON_CONTRAST, TEXT_CONTRAST, contrast, legible_towards};
+use crate::style::{ICON_CONTRAST, TEXT_CONTRAST, contrast, legible, legible_towards};
 use crate::{appearance, cosmic, desktop_accent, kde, omarchy, wallpaper};
 
 pub const DEFAULT_DARK: &str = "Irori Night";
 pub const DEFAULT_LIGHT: &str = "Irori Day";
+
+/// Snapshot of the most-used theme colors plus WCAG-checked semantic text inks.
+/// Replaces repeated 10-16 line `let theme = cx.theme(); ...` blocks in `render*`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UiColors {
+    pub fg: Hsla,
+    pub muted: Hsla,
+    pub bg: Hsla,
+    pub secondary: Hsla,
+    pub muted_bg: Hsla,
+    pub border: Hsla,
+    pub hairline: Hsla,
+    pub primary: Hsla,
+    pub info: Hsla,
+    pub success: Hsla,
+    pub warning: Hsla,
+    pub danger: Hsla,
+    pub warn_fg: Hsla,
+    pub success_fg: Hsla,
+    pub danger_fg: Hsla,
+}
+
+impl UiColors {
+    pub fn of(cx: &App) -> Self {
+        let t = cx.theme();
+        let surfaces = [t.background, t.secondary];
+        Self {
+            fg: t.foreground,
+            muted: t.muted_foreground,
+            bg: t.background,
+            secondary: t.secondary,
+            muted_bg: t.muted,
+            border: t.border,
+            hairline: crate::surface::hairline_color(cx),
+            primary: t.primary,
+            info: t.info,
+            success: t.success,
+            warning: t.warning,
+            danger: t.danger,
+            warn_fg: legible(t.warning, &surfaces, TEXT_CONTRAST, cx),
+            success_fg: legible(t.success, &surfaces, TEXT_CONTRAST, cx),
+            danger_fg: legible(t.danger, &surfaces, TEXT_CONTRAST, cx),
+        }
+    }
+}
 
 const BUNDLE_MAGIC: &[u8; 4] = b"IRB1";
 
