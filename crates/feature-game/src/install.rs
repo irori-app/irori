@@ -7,6 +7,7 @@ mod controls;
 mod fetch;
 mod offline;
 mod offline_detect;
+mod options;
 mod proton;
 mod sections;
 mod submit;

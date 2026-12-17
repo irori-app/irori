@@ -14,8 +14,99 @@ use crate::tray_recent::{MAX_TRAY_RECENT, TrayGameEntry};
 const ICON_SVG_ZST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/irori.svg.zst"));
 const SYMBOLIC_ICON_SVG: &[u8] = include_bytes!("../../../packaging/irori-symbolic.svg");
 const TRAY_ICON_SIZES: [u32; 3] = [32, 48, 64];
+const BASE_TRAY_ICON_SIZE: u32 = 64;
 
-fn render_icon(tree: &resvg::usvg::Tree, size: u32) -> Option<ksni::Icon> {
+/// Convert a premultiplied `tiny_skia::Pixmap` into a `ksni::Icon` (ARGB32)
+/// in-place without allocating a second pixel buffer.
+fn icon_from_pixmap_in_place(pixmap: resvg::tiny_skia::Pixmap) -> Option<ksni::Icon> {
+    let side = i32::try_from(pixmap.width()).ok()?;
+    let mut data = pixmap.take();
+    for px in data.chunks_exact_mut(4) {
+        if let Some(prem) =
+            resvg::tiny_skia::PremultipliedColorU8::from_rgba(px[0], px[1], px[2], px[3])
+        {
+            let c = prem.demultiply();
+            px[0] = c.alpha();
+            px[1] = c.red();
+            px[2] = c.green();
+            px[3] = c.blue();
+        }
+    }
+    Some(ksni::Icon {
+        width: side,
+        height: side,
+        data,
+    })
+}
+
+/// Area-downsample a square premultiplied RGBA `Pixmap` to `dst_size` and
+/// write unpremultiplied ARGB32 directly into a single `ksni::Icon` buffer.
+fn downsample_pixmap_to_icon(src: &resvg::tiny_skia::Pixmap, dst_size: u32) -> Option<ksni::Icon> {
+    let src_size = src.width();
+    if src_size == 0 || dst_size == 0 || src.height() != src_size {
+        return None;
+    }
+    let side = i32::try_from(dst_size).ok()?;
+    let src_data = src.data();
+    let mut data = Vec::with_capacity((dst_size * dst_size * 4) as usize);
+    let scale = src_size as f32 / dst_size as f32;
+    for dy in 0..dst_size {
+        let sy0 = dy as f32 * scale;
+        let sy1 = (dy + 1) as f32 * scale;
+        let iy0 = sy0.floor() as u32;
+        let iy1 = (sy1.ceil() as u32).min(src_size);
+        for dx in 0..dst_size {
+            let sx0 = dx as f32 * scale;
+            let sx1 = (dx + 1) as f32 * scale;
+            let ix0 = sx0.floor() as u32;
+            let ix1 = (sx1.ceil() as u32).min(src_size);
+            let mut acc = [0.0f32; 4];
+            let mut weight_sum = 0.0f32;
+            for sy in iy0..iy1 {
+                let wy = (sy1.min((sy + 1) as f32) - sy0.max(sy as f32)).max(0.0);
+                let row_off = (sy * src_size) as usize;
+                for sx in ix0..ix1 {
+                    let wx = (sx1.min((sx + 1) as f32) - sx0.max(sx as f32)).max(0.0);
+                    let w = wx * wy;
+                    let off = (row_off + sx as usize) * 4;
+                    if let Some(p) = src_data.get(off..off + 4) {
+                        acc[0] += p[0] as f32 * w;
+                        acc[1] += p[1] as f32 * w;
+                        acc[2] += p[2] as f32 * w;
+                        acc[3] += p[3] as f32 * w;
+                        weight_sum += w;
+                    }
+                }
+            }
+            let inv = if weight_sum > 0.0 {
+                1.0 / weight_sum
+            } else {
+                0.0
+            };
+            let a = (acc[3] * inv).round().clamp(0.0, 255.0) as u8;
+            if a == 0 {
+                data.extend_from_slice(&[0, 0, 0, 0]);
+            } else {
+                let r = (acc[0] * inv).round().clamp(0.0, a as f32) as u8;
+                let g = (acc[1] * inv).round().clamp(0.0, a as f32) as u8;
+                let b = (acc[2] * inv).round().clamp(0.0, a as f32) as u8;
+                let c = resvg::tiny_skia::PremultipliedColorU8::from_rgba(r, g, b, a)
+                    .map(|p| p.demultiply());
+                match c {
+                    Some(c) => data.extend_from_slice(&[c.alpha(), c.red(), c.green(), c.blue()]),
+                    None => data.extend_from_slice(&[a, r, g, b]),
+                }
+            }
+        }
+    }
+    Some(ksni::Icon {
+        width: side,
+        height: side,
+        data,
+    })
+}
+
+fn render_pixmap(tree: &resvg::usvg::Tree, size: u32) -> Option<resvg::tiny_skia::Pixmap> {
     let mut pixmap = resvg::tiny_skia::Pixmap::new(size, size)?;
     // The brand SVG already carries a subtle optical bleed around the mark, so
     // render edge-to-edge to avoid double padding against neighboring panel icons.
@@ -24,19 +115,12 @@ fn render_icon(tree: &resvg::usvg::Tree, size: u32) -> Option<ksni::Icon> {
         size as f32 / tree.size().height(),
     );
     resvg::render(tree, transform, &mut pixmap.as_mut());
+    Some(pixmap)
+}
 
-    let mut data = Vec::with_capacity((size * size * 4) as usize);
-    for pixel in pixmap.pixels() {
-        let c = pixel.demultiply();
-        data.extend_from_slice(&[c.alpha(), c.red(), c.green(), c.blue()]);
-    }
-
-    let side = i32::try_from(size).ok()?;
-    Some(ksni::Icon {
-        width: side,
-        height: side,
-        data,
-    })
+#[cfg(test)]
+fn render_icon(tree: &resvg::usvg::Tree, size: u32) -> Option<ksni::Icon> {
+    icon_from_pixmap_in_place(render_pixmap(tree, size)?)
 }
 
 fn render_tray_icons(monochrome: bool) -> Vec<ksni::Icon> {
@@ -62,10 +146,24 @@ fn render_tray_icons(monochrome: bool) -> Vec<ksni::Icon> {
             return Vec::new();
         }
     };
-    TRAY_ICON_SIZES
-        .into_iter()
-        .filter_map(|size| render_icon(&tree, size))
-        .collect()
+    // Rasterize the SVG once at the highest exported size (64x64) and area-downsample
+    // the smaller sizes from that pixmap, cutting startup resvg path allocations by 2/3.
+    let Some(base) = render_pixmap(&tree, BASE_TRAY_ICON_SIZE) else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(TRAY_ICON_SIZES.len());
+    for size in TRAY_ICON_SIZES {
+        if size == BASE_TRAY_ICON_SIZE {
+            continue;
+        }
+        if let Some(icon) = downsample_pixmap_to_icon(&base, size) {
+            out.push(icon);
+        }
+    }
+    if let Some(icon) = icon_from_pixmap_in_place(base) {
+        out.push(icon);
+    }
+    out
 }
 
 struct TrayIcon {

@@ -158,20 +158,56 @@ pub(crate) fn recent_games(cx: &App) -> Vec<Arc<GameInfo>> {
         .collect()
 }
 
+/// Cached per-row identifiers for [`RecentGames`] so route and art refreshes
+/// avoid recomputing keys and `format!` strings every frame.
+struct CachedRecentRow {
+    game: Arc<GameInfo>,
+    id: Arc<GameId>,
+    row_id: SharedString,
+    group_name: SharedString,
+    play_btn_id: SharedString,
+}
+
+fn build_recent_cache(cx: &App) -> Vec<CachedRecentRow> {
+    recent_games(cx)
+        .into_iter()
+        .map(|game| {
+            let id = Arc::new(game.id());
+            let key = id.key();
+            CachedRecentRow {
+                game,
+                id,
+                row_id: SharedString::from(format!("recent:{key}")),
+                group_name: SharedString::from(format!("recent-row-{key}")),
+                play_btn_id: SharedString::from(format!("recent-play:{key}")),
+            }
+        })
+        .collect()
+}
+
 /// The "Recent" list, a view of its own so cover art arriving redraws only it.
 pub(crate) struct RecentGames {
     images: Entity<LruImageCache>,
+    cached: Vec<CachedRecentRow>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl RecentGames {
     pub(crate) fn new(cx: &mut Context<Self>) -> Self {
         let m = models(cx).clone();
+        let cached = build_recent_cache(cx);
         Self {
             images: LruImageCache::new(RECENT_GAMES * 2, cx),
+            cached,
             _subscriptions: vec![
-                cx.observe(&m.library, |_, _, cx| cx.notify()),
-                cx.observe(&m.settings, |_, _, cx| cx.notify()),
+                cx.observe(&m.library, |this, _, cx| {
+                    this.cached = build_recent_cache(cx);
+                    cx.notify();
+                }),
+                cx.observe(&m.settings, |this, _, cx| {
+                    this.cached = build_recent_cache(cx);
+                    cx.notify();
+                }),
                 cx.observe(&irori_ui::art::art_store(cx), |_, _, cx| cx.notify()),
                 cx.observe(&navigator(cx), |_, _, cx| cx.notify()),
             ],
@@ -194,7 +230,6 @@ impl Render for RecentGames {
         if !models(cx).settings.read(cx).app.ui.sidebar_recent_games {
             return v_flex();
         }
-        let games = recent_games(cx);
         let current = navigator(cx).read(cx).current().clone();
         let thumb_width = irori_ui::components::physical_width(rems(2.), window);
         let theme = cx.theme();
@@ -206,22 +241,23 @@ impl Render for RecentGames {
         let primary_fg = theme.primary_foreground;
         let (active_fg, fg) = (palette.selected_text, palette.text);
         let viewer_mode = irori_ui::models::viewer_mode(cx);
-        let rows: Vec<AnyElement> = games
+        let rows: Vec<AnyElement> = self
+            .cached
             .iter()
-            .map(|game| {
-                let id = game.id();
-                let menu_id = id.clone();
+            .map(|entry| {
+                let game = &entry.game;
+                let id = Arc::clone(&entry.id);
+                let menu_id = Arc::clone(&entry.id);
                 let menu_images = self.images.clone();
-                let play_id = id.clone();
+                let play_id = Arc::clone(&entry.id);
                 let can_play = game.is_installed && !viewer_mode;
-                let group_name = SharedString::from(format!("recent-row-{}", id.key()));
-                let active = current == Route::Game(id.clone());
+                let active = matches!(&current, Route::Game(g) if g == id.as_ref());
                 let thumb = game
                     .cover_art()
-                    .map(str::to_owned)
-                    .and_then(|url| art_img(&url, thumb_width, false, cx));
+                    .and_then(|url| art_img(url, thumb_width, false, cx));
+                let group_name = entry.group_name.clone();
                 h_flex()
-                    .id(ElementId::Name(format!("recent:{}", id.key()).into()))
+                    .id(ElementId::Name(entry.row_id.clone()))
                     .group(group_name.clone())
                     .keyboard_focusable(cx)
                     .h(rems(2.65))
@@ -261,10 +297,9 @@ impl Render for RecentGames {
                             .child(game.title.clone()),
                     )
                     .when(can_play, |d| {
-                        let btn_id = ElementId::Name(format!("recent-play:{}", id.key()).into());
                         d.child(
                             div()
-                                .id(btn_id)
+                                .id(ElementId::Name(entry.play_btn_id.clone()))
                                 .flex()
                                 .flex_none()
                                 .items_center()
@@ -278,12 +313,12 @@ impl Render for RecentGames {
                                 .hover(move |s| s.bg(primary).text_color(primary_fg))
                                 .on_click(move |_, window, cx| {
                                     cx.stop_propagation();
-                                    irori_ui::hooks::play_game(play_id.clone(), window, cx);
+                                    irori_ui::hooks::play_game((*play_id).clone(), window, cx);
                                 })
                                 .child(Icon::new(IconName::Play).xsmall()),
                         )
                     })
-                    .on_click(move |_, _, cx| nav::navigate(Route::Game(id.clone()), cx))
+                    .on_click(move |_, _, cx| nav::navigate(Route::Game((*id).clone()), cx))
                     // Concise Steam-style context menu for Recent sidebar rows.
                     .context_menu(move |menu, window, cx| {
                         irori_game::recent_game_menu(
@@ -340,6 +375,37 @@ impl Render for RecentGames {
     }
 }
 
+/// Cached pinned category row metadata so route switches avoid rescanning
+/// `category_list` and reformatting element IDs on every render.
+struct CachedPinnedCategory {
+    category: CategoryRef,
+    id: SharedString,
+    name: SharedString,
+    glyph: IconName,
+    colour: Option<String>,
+}
+
+fn build_pinned_cache(cx: &App) -> Vec<CachedPinnedCategory> {
+    irori_library::category_list(cx)
+        .into_iter()
+        .filter(|entry| entry.pinned)
+        .map(|entry| {
+            let id: SharedString = match &entry.category {
+                CategoryRef::Manual(name) => format!("pinned-category:{name}").into(),
+                CategoryRef::Smart(id) => format!("pinned-smart-category:{id}").into(),
+            };
+            let glyph = irori_ui::categories::icon_for(&entry.category, entry.icon.as_deref());
+            CachedPinnedCategory {
+                category: entry.category,
+                id,
+                name: SharedString::from(entry.name),
+                glyph,
+                colour: entry.colour,
+            }
+        })
+        .collect()
+}
+
 /// The pinned categories, one click from anywhere. Hides itself when no
 /// category is pinned. A view of its own so pinning, renaming or recolouring
 /// categories redraws only it.
@@ -347,17 +413,23 @@ pub(crate) struct SavedViewsNav {
     /// Following the library's criteria, once a library view exists, to
     /// mark the category it shows.
     filters: Option<Subscription>,
+    cached: Vec<CachedPinnedCategory>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl SavedViewsNav {
     pub(crate) fn new(cx: &mut Context<Self>) -> Self {
         let library = models(cx).library.clone();
+        let cached = build_pinned_cache(cx);
         Self {
             filters: None,
+            cached,
             _subscriptions: vec![
                 // Categories pinned, renamed or recoloured.
-                cx.observe(&library, |_, _, cx| cx.notify()),
+                cx.observe(&library, |this, _, cx| {
+                    this.cached = build_pinned_cache(cx);
+                    cx.notify();
+                }),
                 cx.observe(&navigator(cx), |_, _, cx| cx.notify()),
             ],
         }
@@ -372,22 +444,6 @@ impl Render for SavedViewsNav {
             self.filters = Some(cx.observe(&filters, |_, _, cx| cx.notify()));
         }
         let on_library = *navigator(cx).read(cx).current() == Route::Library;
-        let pinned = irori_library::category_list(cx)
-            .into_iter()
-            .filter(|entry| entry.pinned)
-            .map(|entry| {
-                let selected =
-                    on_library && irori_library::shows_only_category(&entry.category, cx);
-                let colour = irori_ui::categories::colour(entry.colour.as_deref(), cx);
-                let icon = irori_ui::categories::icon_for(&entry.category, entry.icon.as_deref());
-                (
-                    entry.category,
-                    SharedString::from(entry.name),
-                    icon,
-                    colour,
-                    selected,
-                )
-            });
         let theme = cx.theme();
         let palette = SidebarPalette::new(cx);
         let hover_bg = irori_ui::surface::hover_wash(cx);
@@ -395,14 +451,16 @@ impl Render for SavedViewsNav {
         let primary = theme.primary;
         let sidebar_surfaces =
             irori_ui::glass::chrome_surfaces(&[theme.sidebar, theme.sidebar_accent], cx);
-        let rows: Vec<AnyElement> = pinned
-            .map(|(category, name, glyph, colour, selected)| {
-                let id = match &category {
-                    CategoryRef::Manual(name) => format!("pinned-category:{name}"),
-                    CategoryRef::Smart(id) => format!("pinned-smart-category:{id}"),
-                };
-                let selector = id.clone();
-                let menu_category = category.clone();
+        let rows: Vec<AnyElement> = self
+            .cached
+            .iter()
+            .map(|entry| {
+                let selected =
+                    on_library && irori_library::shows_only_category(&entry.category, cx);
+                let colour = irori_ui::categories::colour(entry.colour.as_deref(), cx);
+                let selector = entry.id.clone();
+                let click_category = entry.category.clone();
+                let menu_category = entry.category.clone();
                 let tone = colour.unwrap_or(primary);
                 let row_text_colour = if selected {
                     colour.map_or(active_fg, |c| {
@@ -417,8 +475,8 @@ impl Render for SavedViewsNav {
                     fg
                 };
                 h_flex()
-                    .id(ElementId::Name(id.into()))
-                    .debug_selector(move || selector.clone())
+                    .id(ElementId::Name(entry.id.clone()))
+                    .debug_selector(move || selector.to_string())
                     .keyboard_focusable(cx)
                     .h(rems(2.2))
                     .px_2()
@@ -437,9 +495,22 @@ impl Render for SavedViewsNav {
                         d.border_color(gpui_kit::transparent_black())
                             .hover(move |s| s.bg(hover_bg).text_color(active_fg))
                     })
-                    .child(irori_ui::surface::icon_halo(glyph, tone, rems(1.45), cx))
-                    .child(div().flex_1().min_w_0().truncate().child(name))
-                    .on_click(move |_, _, cx| irori_library::show_category(category.clone(), cx))
+                    .child(irori_ui::surface::icon_halo(
+                        entry.glyph,
+                        tone,
+                        rems(1.45),
+                        cx,
+                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(entry.name.clone()),
+                    )
+                    .on_click(move |_, _, cx| {
+                        irori_library::show_category(click_category.clone(), cx)
+                    })
                     .context_menu(move |menu, _, cx| {
                         irori_library::pinned_category_menu(menu, &menu_category, cx)
                     })
