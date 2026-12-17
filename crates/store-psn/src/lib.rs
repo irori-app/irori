@@ -17,7 +17,6 @@ mod tests;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
@@ -201,24 +200,14 @@ impl PsnStore {
     }
 
     fn client(&self) -> Result<Client> {
-        let timeout = irori_core::net::request_timeout();
-        let http = reqwest::Client::builder()
-            .dns_resolver(irori_core::net::resolver())
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(timeout)
-            .build()
-            .context("Could not set up the PlayStation Network HTTP client")?;
         Ok(Client::with_http_and_endpoints(
-            http,
+            irori_core::http::no_redirect_client(),
             self.endpoints.clone(),
         ))
     }
 
     async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-        tokio::task::spawn_blocking(f)
-            .await
-            .context("a background task failed")
+        irori_core::store_helpers::blocking(f).await
     }
 
     async fn save_auth_and_update(&self, auth: Auth) -> Result<()> {

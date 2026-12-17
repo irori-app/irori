@@ -52,9 +52,7 @@ impl Layout {
     }
 
     pub fn manifest(&self, product_id: &str) -> PathBuf {
-        self.dir
-            .join("manifests")
-            .join(format!("{}.proto", irori_core::paths::sanitize(product_id)))
+        irori_core::store_helpers::sanitized_file(&self.dir.join("manifests"), product_id, "proto")
     }
 
     pub fn read_credentials(&self) -> Option<Credentials> {
@@ -106,11 +104,7 @@ impl Layout {
 
 /// Delete a file, ignoring a missing one.
 pub fn remove_quietly(path: &Path) {
-    if let Err(e) = std::fs::remove_file(path)
-        && e.kind() != std::io::ErrorKind::NotFound
-    {
-        tracing::warn!("removing {}: {e}", path.display());
-    }
+    irori_core::store_helpers::remove_file_quietly(path);
 }
 
 #[cfg(test)]

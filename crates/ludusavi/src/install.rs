@@ -5,7 +5,6 @@
 //! this platform, verifies its SHA-256 digest when provided by GitHub, and
 //! extracts only the `ludusavi` binary into `<data>/tools/ludusavi/`.
 
-use std::io::{BufReader, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -236,11 +235,30 @@ async fn install_from_api(
                 let target_path = program.clone();
                 let bin_owned = target.bin_name.to_string();
                 let is_zip = target.suffix.ends_with(".zip");
+                let cancel_bg = cancel.clone();
                 irori_core::task::spawn_blocking(move || -> Result<()> {
-                    if is_zip {
-                        extract_zip(&archive_path, &target_path, &bin_owned)
+                    let format = if is_zip {
+                        irori_depot::archive::ArchiveFormat::Zip
                     } else {
-                        extract_tar_gz(&archive_path, &target_path, &bin_owned)
+                        irori_depot::archive::ArchiveFormat::Tar(
+                            irori_depot::archive::Compression::Gzip,
+                        )
+                    };
+                    match irori_depot::archive::extract_single_entry(
+                        &archive_path,
+                        format,
+                        &target_path,
+                        MAX_BINARY_BYTES,
+                        true,
+                        &cancel_bg,
+                        |name| entry_matches(name, &bin_owned),
+                    )
+                    .with_context(|| format!("Couldn’t unpack {bin_owned}"))?
+                    {
+                        irori_depot::archive::ExtractOutcome::Done => Ok(()),
+                        irori_depot::archive::ExtractOutcome::Cancelled => {
+                            Err(download::Cancelled.into())
+                        }
                     }
                 })
                 .await
@@ -266,106 +284,12 @@ fn entry_matches(raw_path: &str, bin_name: &str) -> bool {
         .is_some_and(|base| base.eq_ignore_ascii_case(bin_name))
 }
 
-fn write_extracted_binary(mut reader: impl std::io::Read, program: &Path) -> Result<()> {
-    if let Some(dir) = program.parent() {
-        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    }
-    let partial = part_path(program);
-    let copied = (|| -> Result<()> {
-        let mut out = std::fs::File::create(&partial)
-            .with_context(|| format!("creating {}", partial.display()))?;
-        let mut limited = (&mut reader).take(MAX_BINARY_BYTES + 1);
-        let mut buf = vec![0u8; 64 * 1024];
-        let mut written = 0u64;
-        loop {
-            let n = limited.read(&mut buf)?;
-            if n == 0 {
-                break;
-            }
-            written += n as u64;
-            if written > MAX_BINARY_BYTES {
-                bail!("Ludusavi binary exceeds the maximum expected size");
-            }
-            out.write_all(&buf[..n])?;
-        }
-        if written == 0 {
-            bail!("Ludusavi binary in the archive is empty");
-        }
-        out.sync_all()?;
-        Ok(())
-    })();
-
-    if let Err(err) = copied {
-        let _ = std::fs::remove_file(&partial);
-        return Err(err).context("Couldn’t unpack Ludusavi");
-    }
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        if let Err(err) = std::fs::set_permissions(&partial, std::fs::Permissions::from_mode(0o755))
-        {
-            let _ = std::fs::remove_file(&partial);
-            return Err(err).context("Couldn’t make Ludusavi executable");
-        }
-    }
-
-    if let Err(err) = irori_core::fs_part::finalize_part(&partial, program) {
-        let _ = std::fs::remove_file(&partial);
-        return Err(err).context("Couldn’t save Ludusavi");
-    }
-    Ok(())
-}
-
-fn part_path(program: &Path) -> PathBuf {
-    let mut name = program.as_os_str().to_os_string();
-    name.push(".part");
-    PathBuf::from(name)
-}
-
-/// Extract only `bin_name` from a `.tar.gz` archive into `program`.
-/// Archive entry paths never control the output location.
-fn extract_tar_gz(archive: &Path, program: &Path, bin_name: &str) -> Result<()> {
-    let file =
-        std::fs::File::open(archive).with_context(|| format!("opening {}", archive.display()))?;
-    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(BufReader::new(file)));
-    for entry in tar.entries().context("The Ludusavi download is damaged")? {
-        let entry = entry.context("The Ludusavi download is damaged")?;
-        if !entry.header().entry_type().is_file() {
-            continue;
-        }
-        let path = entry.path().context("The Ludusavi download is damaged")?;
-        if entry_matches(&path.to_string_lossy(), bin_name) {
-            return write_extracted_binary(entry, program);
-        }
-    }
-    bail!("The Ludusavi download doesn’t contain {bin_name}")
-}
-
-/// Extract only `bin_name` from a `.zip` archive into `program`.
-/// Archive entry paths never control the output location.
-fn extract_zip(archive: &Path, program: &Path, bin_name: &str) -> Result<()> {
-    let file =
-        std::fs::File::open(archive).with_context(|| format!("opening {}", archive.display()))?;
-    let mut zip =
-        zip::ZipArchive::new(BufReader::new(file)).context("The Ludusavi download is damaged")?;
-    let index = (0..zip.len())
-        .find(|&i| {
-            zip.by_index(i)
-                .is_ok_and(|e| e.is_file() && e.name().is_ok_and(|n| entry_matches(&n, bin_name)))
-        })
-        .with_context(|| format!("The Ludusavi download doesn’t contain {bin_name}"))?;
-    let entry = zip
-        .by_index(index)
-        .context("The Ludusavi download is damaged")?;
-    write_extracted_binary(entry, program)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use irori_depot::test_server::{Resp, TestServer};
     use sha2::{Digest as _, Sha256};
+    use std::io::Write as _;
 
     fn tar_gz_bytes(entries: &[(&str, &[u8])]) -> Vec<u8> {
         let mut out = Vec::new();

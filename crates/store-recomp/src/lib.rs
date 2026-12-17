@@ -134,9 +134,7 @@ impl RecompStore {
     pub(crate) async fn blocking<T: Send + 'static>(
         f: impl FnOnce() -> T + Send + 'static,
     ) -> Result<T> {
-        tokio::task::spawn_blocking(f)
-            .await
-            .context("background Recomp task failed")
+        irori_core::store_helpers::blocking(f).await
     }
 
     pub fn record(&self, app: &str) -> Option<InstalledRecord> {
@@ -550,11 +548,11 @@ impl Store for RecompStore {
                 .map(irori_core::paths::sanitize)
                 .unwrap_or_else(|| irori_core::paths::sanitize(app_name))
         };
-        let base = if request.path.as_os_str().is_empty() {
-            irori_core::paths::expand_home(&(self.settings)().install_folder(Runner::Recomp))
-        } else {
-            irori_core::paths::expand_home(&request.path.to_string_lossy())
-        };
+        let base = irori_core::store_helpers::resolve_install_base(
+            request,
+            Runner::Recomp,
+            &(self.settings)(),
+        );
         let install_dir = base.join(folder);
         if let Some(installer) = request.installer.as_deref() {
             return Box::pin(self.run_offline_install(
@@ -623,7 +621,7 @@ impl Store for RecompStore {
             })
             .await??;
         }
-        let _ = std::fs::remove_file(self.layout.manifest_file(app_name));
+        irori_core::store_helpers::remove_file_quietly(&self.layout.manifest_file(app_name));
         self.update_installed(|m| {
             m.remove(app_name);
         })

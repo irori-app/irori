@@ -25,11 +25,11 @@ impl ZoomStore {
         let game = self
             .game(app_name)
             .with_context(|| format!("{app_name} is not in your ZOOM Platform library"))?;
-        let base = if request.path.as_os_str().is_empty() {
-            irori_core::paths::expand_home(&(self.settings)().install_folder(Runner::Zoom))
-        } else {
-            irori_core::paths::expand_home(&request.path.to_string_lossy())
-        };
+        let base = irori_core::store_helpers::resolve_install_base(
+            request,
+            Runner::Zoom,
+            &(self.settings)(),
+        );
         let folder = game
             .folder_name
             .clone()

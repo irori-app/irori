@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 mod adapt;
+pub mod archive;
 mod download;
 pub mod hash;
 pub mod path;

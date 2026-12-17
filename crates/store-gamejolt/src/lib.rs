@@ -156,9 +156,7 @@ impl GameJoltStore {
     }
 
     async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-        tokio::task::spawn_blocking(f)
-            .await
-            .context("a background task failed")
+        irori_core::store_helpers::blocking(f).await
     }
 
     async fn update_installed(
@@ -181,11 +179,11 @@ impl GameJoltStore {
     }
 
     fn base_dir(&self, request: &InstallRequest) -> PathBuf {
-        if request.path.as_os_str().is_empty() {
-            irori_core::paths::expand_home(&(self.settings)().install_folder(Runner::GameJolt))
-        } else {
-            irori_core::paths::expand_home(&request.path.to_string_lossy())
-        }
+        irori_core::store_helpers::resolve_install_base(
+            request,
+            Runner::GameJolt,
+            &(self.settings)(),
+        )
     }
 }
 
@@ -493,12 +491,10 @@ impl Store for GameJoltStore {
         Self::blocking(move || -> Result<()> {
             launch::remove_credentials(&rec_clone);
             if delete_files {
-                let path = Path::new(&rec_clone.install_path);
-                if path.exists() {
-                    irori_core::fs_guard::ensure_deletable(path, &app_settings)?;
-                    std::fs::remove_dir_all(path)
-                        .with_context(|| format!("removing {}", path.display()))?;
-                }
+                irori_core::store_helpers::remove_dir_protected(
+                    Path::new(&rec_clone.install_path),
+                    &app_settings,
+                )?;
             }
             Ok(())
         })
@@ -510,9 +506,7 @@ impl Store for GameJoltStore {
     }
 
     async fn import(&self, app_name: &str, path: &Path, platform: InstallPlatform) -> Result<()> {
-        if !path.is_dir() {
-            bail!("{} is not a folder", path.display());
-        }
+        irori_core::store_helpers::validate_existing_dir(path)?;
         let title = self
             .game(app_name)
             .map(|g| g.title.clone())

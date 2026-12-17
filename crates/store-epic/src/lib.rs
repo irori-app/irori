@@ -236,7 +236,7 @@ impl EpicStore {
     }
 
     async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-        Ok(irori_core::task::spawn_blocking(f).await?)
+        irori_core::store_helpers::blocking(f).await
     }
 
     // ---- clients and sessions -----------------------------------------
@@ -850,21 +850,14 @@ impl EpicStore {
                 tracing::warn!("no manifest for {}; leaving its files", installed.app_name);
                 return Ok(());
             }
-            irori_core::fs_guard::ensure_deletable(&dir, &settings)?;
-            return tokio::fs::remove_dir_all(&dir)
-                .await
-                .with_context(|| format!("Could not delete {}", dir.display()));
+            return irori_core::store_helpers::remove_dir_protected_async(dir, settings).await;
         };
         let tags = installed.install_tags.clone();
         let keep_root = installed.is_dlc;
         Self::blocking(move || {
             if !keep_root {
                 let egstore = irori_epic_api::egl::egstore_dir(&dir);
-                if egstore.exists() {
-                    irori_core::fs_guard::ensure_deletable(&egstore, &settings)?;
-                    std::fs::remove_dir_all(&egstore)
-                        .with_context(|| format!("Could not delete {}", egstore.display()))?;
-                }
+                irori_core::store_helpers::remove_dir_protected(&egstore, &settings)?;
             }
             deploy::delete_listed(&dir, &manifest, &tags, keep_root)
         })
@@ -1127,11 +1120,11 @@ impl Store for EpicStore {
         if game.third_party_managed_app.is_some() {
             return self.install_third_party(&game, platform, &ctx).await;
         }
-        let base = if request.path.as_os_str().is_empty() {
-            PathBuf::from((self.settings)().install_folder(Runner::Legendary))
-        } else {
-            request.path.clone()
-        };
+        let base = irori_core::store_helpers::resolve_install_base(
+            request,
+            Runner::Legendary,
+            &(self.settings)(),
+        );
         let tags: Vec<String> = request
             .sdl
             .iter()

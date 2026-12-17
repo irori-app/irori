@@ -5,31 +5,14 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
+use irori_core::store_helpers::{self, StoreLayout};
 use irori_core::util::format_bytes;
-use irori_core::{ExecutableSource, InstallPlatform, InstalledInfo, json_store};
+use irori_core::{ExecutableSource, InstallPlatform, InstalledInfo};
 use irori_gamejolt_api::{Game, User};
 use serde::{Deserialize, Serialize};
 
 /// Where one Game Jolt account slot stores its files.
-#[derive(Debug, Clone)]
-pub struct Layout {
-    pub config: PathBuf,
-    pub cache: PathBuf,
-}
-
-impl Layout {
-    pub(crate) fn auth_file(&self) -> PathBuf {
-        self.config.join("auth.json")
-    }
-
-    pub(crate) fn installed_file(&self) -> PathBuf {
-        self.config.join("installed.json")
-    }
-
-    pub(crate) fn library_file(&self) -> PathBuf {
-        self.cache.join("library.json")
-    }
-}
+pub type Layout = StoreLayout;
 
 /// Saved Game Jolt session cookie and account identity. Never logged.
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -81,11 +64,12 @@ pub(crate) struct InstalledRecord {
 
 impl InstalledRecord {
     pub(crate) fn executable_path(&self) -> Option<PathBuf> {
-        (!self.executable.is_empty()).then(|| self.resolve(&self.executable))
+        store_helpers::resolve_in_install(&self.install_path, &self.executable)
     }
 
     pub(crate) fn resolve(&self, path: &str) -> PathBuf {
-        Path::new(&self.install_path).join(path)
+        store_helpers::resolve_in_install(&self.install_path, path)
+            .unwrap_or_else(|| Path::new(&self.install_path).join(path))
     }
 
     pub(crate) fn to_installed_info(&self) -> InstalledInfo {
@@ -115,21 +99,24 @@ pub(crate) fn save_auth(layout: &Layout, auth: &Auth) -> Result<()> {
 }
 
 pub(crate) fn load_installed(layout: &Layout) -> BTreeMap<String, InstalledRecord> {
-    json_store::read_or_default(&layout.installed_file())
+    store_helpers::load_json(&layout.installed_file())
 }
 
 pub(crate) fn save_installed(
     layout: &Layout,
     installed: &BTreeMap<String, InstalledRecord>,
 ) -> Result<()> {
-    json_store::write(&layout.installed_file(), installed)
-        .context("Could not save the list of installed Game Jolt games")
+    store_helpers::save_json(
+        &layout.installed_file(),
+        installed,
+        "the list of installed Game Jolt games",
+    )
 }
 
 pub(crate) fn load_library(layout: &Layout) -> LibraryCache {
-    json_store::read_or_default(&layout.library_file())
+    store_helpers::load_json(&layout.library_file())
 }
 
 pub(crate) fn save_library(layout: &Layout, library: &LibraryCache) -> Result<()> {
-    json_store::write(&layout.library_file(), library)
+    store_helpers::save_json(&layout.library_file(), library, "Game Jolt library cache")
 }

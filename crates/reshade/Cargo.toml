@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 irori-core.workspace = true
 irori-runtime.workspace = true
+irori-depot.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
@@ -21,12 +22,11 @@ regex.workspace = true
 sha2.workspace = true
 hex.workspace = true
 reqwest.workspace = true
-zip.workspace = true
-sevenz-rust2.workspace = true
 
 [dev-dependencies]
 irori-depot = { workspace = true, features = ["test-server"] }
 tempfile = "3"
+zip.workspace = true
 
 [lints]
 workspace = true

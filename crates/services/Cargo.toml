@@ -52,8 +52,6 @@ base64.workspace = true
 # The hidden-games PIN: a salted, stretched hash.
 sha2.workspace = true
 hex.workspace = true
-# The ffmpeg build downloaded on Windows comes as a zip.
-zip.workspace = true
 uuid.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 
@@ -132,6 +130,7 @@ windows-core = "0.62"
 tempfile = "3"
 irori-depot = { workspace = true, features = ["test-server"] }
 criterion.workspace = true
+zip.workspace = true
 
 [[bench]]
 name = "library_index"

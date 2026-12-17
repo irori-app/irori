@@ -781,68 +781,21 @@ impl ZoomStore {
             .into_owned();
         (ctx.step)(&format!("Opening {name}"));
         log_line(ctx, &format!("mounting {name}"));
-        tokio::fs::create_dir_all(mount)
-            .await
-            .with_context(|| format!("creating {}", mount.display()))?;
-        let attach = CommandSpec::new("/usr/bin/hdiutil")
-            .args([
-                "attach",
-                "-nobrowse",
-                "-readonly",
-                "-noautoopen",
-                "-mountpoint",
-            ])
-            .arg(mount.as_os_str())
-            .arg(image.as_os_str());
-        match self.run_tool(attach, "Opening the disk image", ctx).await? {
-            Phase::Done(()) => {}
-            Phase::Aborted => return Ok(Phase::Aborted),
-        }
-        let copied = self.copy_out_of(mount, dest, &name, ctx).await;
-        let detach = |force: bool| {
-            let mut spec = CommandSpec::new("/usr/bin/hdiutil").arg("detach");
-            if force {
-                spec = spec.arg("-force");
-            }
-            spec.arg(mount.as_os_str())
-        };
-        // Not cancellable: a mounted image must not be left behind.
-        let detached = process::run(&detach(false), RunOptions::default()).await;
-        if !detached.is_ok_and(|r| r.success()) {
-            let _ = process::run(&detach(true), RunOptions::default()).await;
-        }
-        let _ = tokio::fs::remove_dir(mount).await;
-        copied
-    }
-
-    async fn copy_out_of(
-        &self,
-        mount: &Path,
-        dest: &Path,
-        name: &str,
-        ctx: &OpContext,
-    ) -> Result<Phase<()>> {
-        let root = mount.to_path_buf();
-        let items = irori_core::task::spawn_blocking(move || crate::mac::disk_image_items(&root))
-            .await
-            .context("reading the disk image")?;
-        if items.is_empty() {
-            bail!("{name} holds nothing to install");
-        }
-        (ctx.step)(&format!("Copying from {name}"));
-        for item in items {
-            let Some(file_name) = item.file_name() else {
-                continue;
-            };
-            log_line(ctx, &format!("copying {}", file_name.to_string_lossy()));
-            let spec = CommandSpec::new("/usr/bin/ditto")
-                .arg(item.as_os_str())
-                .arg(dest.join(file_name).as_os_str());
-            if let Phase::Aborted = self.run_tool(spec, "Copying the game", ctx).await? {
-                return Ok(Phase::Aborted);
-            }
-        }
-        Ok(Phase::Done(()))
+        let outcome = irori_depot::archive::unpack_dmg(
+            image,
+            dest,
+            mount,
+            irori_depot::archive::DmgOptions {
+                copy_mode: irori_depot::archive::DmgCopyMode::AppsOrVisible,
+                accept_license: false,
+            },
+            &ctx.cancel,
+        )
+        .await?;
+        Ok(match outcome {
+            irori_depot::archive::ExtractOutcome::Done => Phase::Done(()),
+            irori_depot::archive::ExtractOutcome::Cancelled => Phase::Aborted,
+        })
     }
 }
 

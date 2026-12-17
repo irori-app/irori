@@ -70,17 +70,7 @@ fn progress_sink(ctx: &OpContext) -> irori_depot::ProgressFn {
 
 /// Bytes of every file under `dir` (blocking).
 pub(crate) fn folder_size(dir: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return 0;
-    };
-    entries
-        .flatten()
-        .map(|e| match e.file_type() {
-            Ok(t) if t.is_dir() => folder_size(&e.path()),
-            Ok(t) if t.is_file() => e.metadata().map(|m| m.len()).unwrap_or(0),
-            _ => 0,
-        })
-        .sum()
+    irori_core::store_helpers::dir_size(dir)
 }
 
 /// The game's effective settings: the caller's, else the defaults with its
@@ -545,32 +535,13 @@ impl ItchStore {
 
     /// Replace `install_dir` with the freshly unpacked `new` folder.
     async fn swap_in(&self, new: &Path, install_dir: &Path) -> Result<()> {
-        let old = sibling(install_dir, "itch-old");
         let (new, dir, app) = (
             new.to_path_buf(),
             install_dir.to_path_buf(),
             (self.settings)(),
         );
-        Self::blocking(move || -> Result<()> {
-            if old.exists() {
-                irori_core::fs_guard::ensure_deletable(&old, &app)?;
-                std::fs::remove_dir_all(&old)?;
-            }
-            if dir.exists() {
-                std::fs::rename(&dir, &old)
-                    .with_context(|| format!("moving {} aside", dir.display()))?;
-            }
-            if let Err(e) = std::fs::rename(&new, &dir) {
-                let _ = std::fs::rename(&old, &dir);
-                return Err(e).with_context(|| format!("replacing {}", dir.display()));
-            }
-            if old.exists() {
-                irori_core::fs_guard::ensure_deletable(&old, &app)?;
-                if let Err(e) = std::fs::remove_dir_all(&old) {
-                    tracing::warn!("removing the previous files at {}: {e}", old.display());
-                }
-            }
-            Ok(())
+        Self::blocking(move || {
+            irori_core::store_helpers::swap_install_dir(&new, &dir, "itch-old", &app)
         })
         .await?
     }
@@ -649,12 +620,10 @@ impl ItchStore {
     }
 
     async fn discard(&self, dir: &Path) {
-        let (dir, app) = (dir.to_path_buf(), (self.settings)());
-        let _ = Self::blocking(move || {
-            if dir.exists() && irori_core::fs_guard::ensure_deletable(&dir, &app).is_ok() {
-                let _ = std::fs::remove_dir_all(&dir);
-            }
-        })
+        irori_core::store_helpers::discard_dir_protected_async(
+            dir.to_path_buf(),
+            (self.settings)(),
+        )
         .await;
     }
 }
@@ -667,58 +636,36 @@ fn resolve_detected_executable(
     detected: &irori_core::DetectResult,
     ctx: &OpContext,
 ) -> (String, irori_core::ExecutableSource, bool, bool) {
-    if let Some(prev) = previous
-        && prev.executable_user_chosen
-        && !prev.executable.trim().is_empty()
-    {
-        let resolved = if Path::new(&prev.executable).is_absolute() {
-            PathBuf::from(&prev.executable)
-        } else {
-            install_dir.join(&prev.executable)
-        };
-        if resolved.exists() {
+    let prev = previous.map(|p| {
+        (
+            p.executable.as_str(),
+            p.executable_source,
+            p.executable_ambiguous,
+            p.executable_user_chosen,
+        )
+    });
+    let chosen =
+        irori_core::store_helpers::pick_updated_executable(install_dir, prev, detected, true);
+    if chosen.user_chosen && chosen.source == irori_core::ExecutableSource::UserChosen {
+        log_line(
+            ctx,
+            &format!("executable detection: keeping user-chosen {}", chosen.path),
+        );
+    } else {
+        log_line(ctx, &detected.log_summary());
+        if chosen.path.is_empty() {
             log_line(
                 ctx,
-                &format!(
-                    "executable detection: keeping user-chosen {}",
-                    prev.executable
-                ),
-            );
-            return (
-                prev.executable.clone(),
-                irori_core::ExecutableSource::UserChosen,
-                false,
-                true,
+                "no program to start was found; choose one in the game settings or launcher",
             );
         }
     }
-    log_line(ctx, &detected.log_summary());
-    if let Some(best) = &detected.best {
-        (
-            best.rel_string(),
-            best.source,
-            detected.is_ambiguous(),
-            false,
-        )
-    } else if let Some(prev) = previous.filter(|p| !p.executable.is_empty()) {
-        (
-            prev.executable.clone(),
-            prev.executable_source,
-            prev.executable_ambiguous,
-            prev.executable_user_chosen,
-        )
-    } else {
-        log_line(
-            ctx,
-            "no program to start was found; choose one in the game settings or launcher",
-        );
-        (
-            String::new(),
-            irori_core::ExecutableSource::Unknown,
-            false,
-            false,
-        )
-    }
+    (
+        chosen.path,
+        chosen.source,
+        chosen.ambiguous,
+        chosen.user_chosen,
+    )
 }
 
 /// Remove `staging` and its `.itch-download` parent when empty.
@@ -732,9 +679,5 @@ async fn prune_empty_staging(staging: &Path) {
 
 /// `<parent>/.<name>.<suffix>` next to `dir`.
 fn sibling(dir: &Path, suffix: &str) -> PathBuf {
-    let name = dir
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    dir.with_file_name(format!(".{name}.{suffix}"))
+    irori_core::store_helpers::sibling_dir(dir, suffix)
 }

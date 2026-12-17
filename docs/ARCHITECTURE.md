@@ -8,9 +8,9 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 
 | Directory | Package | Structural responsibility |
 | --- | --- | --- |
-| `crates/core` | `irori-core` | Domain types, settings schema (`settings.rs` + `settings/`), `Store` trait, `EventBus`, `Paths`, `process`, `http`/`net`, `json_store`, `archive_guard`, `fs_guard` |
+| `crates/core` | `irori-core` | Domain types, settings schema (`settings.rs` + `settings/`), `Store` trait, `EventBus`, `Paths`, `process`, `http`/`net`, `json_store`, `archive_guard`, `fs_guard`, `store_helpers` |
 | `crates/secrets` | `irori-secrets` | AES-256-GCM credential envelopes keyed in the OS keyring (`keyring-core`) with `0600` atomic fallback |
-| `crates/depot` | `irori-depot` | Parallel chunked HTTP transfer engine with resume checkpoints, delta patching, digest verification, and offline `test-server` |
+| `crates/depot` | `irori-depot` | Parallel chunked HTTP transfer engine with resume checkpoints, delta patching, digest verification, unified archive extraction (`archive.rs`), and offline `test-server` |
 | `crates/epic` | `irori-epic-api` | Epic Games Store protocol client (auth, catalog, chunk manifests, cloud saves, launch parameters) |
 | `crates/gog` | `irori-gog-api` | GOG protocol client (auth, content system, v1/v2 depots, Linux installers, cloud saves) |
 | `crates/amazon` | `irori-amazon-api` | Amazon Games protocol client (device registration, library sync, signed manifests) |
@@ -167,9 +167,14 @@ flowchart TD
     Depot --> AmazonApi
 
     Core --> Domain
+    Depot --> Runtime
     Depot --> Engines
     Depot --> Scripts
     Depot --> Mods
+    Depot --> Reshade
+    Depot --> AppUpdate
+    Depot --> Ludusavi
+    Depot --> WebDownloads
     Runtime --> Engines
     Runtime --> Scripts
     Runtime --> Reshade

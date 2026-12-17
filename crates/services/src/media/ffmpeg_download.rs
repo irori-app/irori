@@ -7,12 +7,12 @@
 //! download must match before anything is unpacked. Only `ffmpeg.exe` is
 //! taken out of the archive, into [`super::ffmpeg::managed_dir`].
 
-use std::io::{BufReader, Read as _};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::install::ignore_progress;
 use irori_core::process::CancellationToken;
+use irori_depot::archive::{self, ArchiveFormat};
 use irori_runtime::download::{self, DigestKind};
 
 /// The release the builds are downloaded from.
@@ -92,8 +92,9 @@ pub async fn install(
     .context("Couldn't download ffmpeg")?;
     let program = dest.join("ffmpeg.exe");
     let result = if download::checksum_matches(&expected, &got.digest) {
-        let (archive, program) = (archive.clone(), program.clone());
-        irori_core::task::spawn_blocking(move || extract_program(&archive, &program)).await?
+        let (archive, program, cancel) = (archive.clone(), program.clone(), cancel.clone());
+        irori_core::task::spawn_blocking(move || extract_program(&archive, &program, &cancel))
+            .await?
     } else {
         Err(anyhow::anyhow!(
             "The downloaded ffmpeg doesn't match its checksum, so it wasn't used"
@@ -106,45 +107,20 @@ pub async fn install(
 /// Take `bin/ffmpeg.exe` out of the zip at `archive` into `program`. The
 /// entry's own path never names where it goes, so the archive can't write
 /// anywhere else.
-fn extract_program(archive: &Path, program: &Path) -> Result<()> {
-    let file = std::fs::File::open(archive)?;
-    let mut zip =
-        zip::ZipArchive::new(BufReader::new(file)).context("The ffmpeg download is damaged")?;
-    let is_program = |name: &str| {
-        let name = name.replace('\\', "/");
-        name == "bin/ffmpeg.exe" || name.ends_with("/bin/ffmpeg.exe")
-    };
-    let index = (0..zip.len())
-        .find(|i| {
-            zip.by_index(*i)
-                .is_ok_and(|e| e.is_file() && e.name().is_ok_and(|n| is_program(&n)))
-        })
-        .context("The ffmpeg download holds no ffmpeg.exe")?;
-    let mut entry = zip
-        .by_index(index)
-        .context("The ffmpeg download is damaged")?;
-    if let Some(dir) = program.parent() {
-        std::fs::create_dir_all(dir)?;
+fn extract_program(archive: &Path, program: &Path, cancel: &CancellationToken) -> Result<()> {
+    let outcome = archive::extract_single_entry(
+        archive,
+        ArchiveFormat::Zip,
+        program,
+        512 << 20,
+        false,
+        cancel,
+        |name| name == "bin/ffmpeg.exe" || name.ends_with("/bin/ffmpeg.exe"),
+    )
+    .context("Couldn't unpack ffmpeg")?;
+    if outcome.is_cancelled() {
+        bail!("ffmpeg install was cancelled");
     }
-    let partial = program.with_extension("exe.part");
-    let copied = (|| -> Result<()> {
-        let mut out = std::fs::File::create(&partial)?;
-        let mut buf = vec![0u8; 1 << 16];
-        loop {
-            let n = entry.read(&mut buf)?;
-            if n == 0 {
-                break;
-            }
-            std::io::Write::write_all(&mut out, &buf[..n])?;
-        }
-        out.sync_all()?;
-        Ok(())
-    })();
-    if let Err(e) = copied {
-        let _ = std::fs::remove_file(&partial);
-        return Err(e).context("Couldn't unpack ffmpeg");
-    }
-    std::fs::rename(&partial, program).context("Couldn't save ffmpeg")?;
     Ok(())
 }
 

@@ -273,9 +273,7 @@ impl ItchStore {
     }
 
     async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-        tokio::task::spawn_blocking(f)
-            .await
-            .context("a background task failed")
+        irori_core::store_helpers::blocking(f).await
     }
 
     /// Change the install records, save them and publish the library.
@@ -299,11 +297,7 @@ impl ItchStore {
     }
 
     fn base_dir(&self, request: &InstallRequest) -> PathBuf {
-        if request.path.as_os_str().is_empty() {
-            irori_core::paths::expand_home(&(self.settings)().install_folder(Runner::Itch))
-        } else {
-            irori_core::paths::expand_home(&request.path.to_string_lossy())
-        }
+        irori_core::store_helpers::resolve_install_base(request, Runner::Itch, &(self.settings)())
     }
 }
 
@@ -600,17 +594,11 @@ impl Store for ItchStore {
     async fn uninstall(&self, app_name: &str, args: RemoveArgs) -> Result<()> {
         let record = self.require_record(app_name)?;
         if args.delete_files {
-            let dir = PathBuf::from(&record.install_path);
-            let app = (self.settings)();
-            Self::blocking(move || -> Result<()> {
-                if !dir.exists() {
-                    return Ok(());
-                }
-                irori_core::fs_guard::ensure_deletable(&dir, &app)?;
-                std::fs::remove_dir_all(&dir)
-                    .with_context(|| format!("Could not delete {}", dir.display()))
-            })
-            .await??;
+            irori_core::store_helpers::remove_dir_protected_async(
+                PathBuf::from(&record.install_path),
+                (self.settings)(),
+            )
+            .await?;
         }
         self.update_installed(|m| {
             m.remove(app_name);

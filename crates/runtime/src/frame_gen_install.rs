@@ -213,7 +213,8 @@ fn install_from_tar_xz(
     home: &Path,
     data_home: &Path,
 ) -> Result<()> {
-    let decoder = xz2::read::XzDecoder::new(tar_xz);
+    let decoder =
+        irori_depot::archive::decompress_reader(irori_depot::archive::Compression::Xz, tar_xz)?;
     let mut archive = tar::Archive::new(decoder);
 
     let mut lib_bytes: Option<Vec<u8>> = None;
@@ -356,7 +357,8 @@ fn rewrite_mako_manifest(prefix: &Path, manifest_rel: &Path, bytes: &[u8]) -> Re
 /// `data_home/vulkan/implicit_layer.d` when `XDG_DATA_HOME` differs from
 /// `~/.local/share`.
 fn install_mako_from_tar_xz(tar_xz: &[u8], home: &Path, data_home: &Path) -> Result<()> {
-    let decoder = xz2::read::XzDecoder::new(tar_xz);
+    let decoder =
+        irori_depot::archive::decompress_reader(irori_depot::archive::Compression::Xz, tar_xz)?;
     let mut archive = tar::Archive::new(decoder);
     let local_root = home.join(".local");
     let default_share = local_root.join("share");

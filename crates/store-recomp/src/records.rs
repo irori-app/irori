@@ -38,9 +38,7 @@ impl Layout {
     }
 
     pub fn manifest_file(&self, app: &str) -> PathBuf {
-        self.config
-            .join("manifests")
-            .join(format!("{}.json", irori_core::paths::sanitize(app)))
+        irori_core::store_helpers::sanitized_file(&self.config.join("manifests"), app, "json")
     }
 
     pub fn catalog_file(&self) -> PathBuf {
@@ -166,16 +164,12 @@ impl InstalledRecord {
     }
 
     pub fn resolve(&self, rel: &str) -> PathBuf {
-        let p = Path::new(rel);
-        if p.is_absolute() {
-            p.to_path_buf()
-        } else {
-            Path::new(&self.install_path).join(p)
-        }
+        irori_core::store_helpers::resolve_in_install(&self.install_path, rel)
+            .unwrap_or_else(|| Path::new(&self.install_path).join(rel))
     }
 
     pub fn executable_path(&self) -> Option<PathBuf> {
-        (!self.executable.trim().is_empty()).then(|| self.resolve(&self.executable))
+        irori_core::store_helpers::resolve_in_install(&self.install_path, &self.executable)
     }
 
     pub fn needs_handoff(&self) -> bool {

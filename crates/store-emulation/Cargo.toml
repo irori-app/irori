@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
+irori-depot.workspace = true
 irori-engines.workspace = true
 irori-file-achievements.workspace = true
 irori-retroachievements-api.workspace = true
@@ -29,12 +30,12 @@ sha1.workspace = true
 hex.workspace = true
 # eXo game collections store LaunchBox platform catalogs as XML; already in Cargo.lock.
 quick-xml = "0.42"
-zip.workspace = true
 
 [dev-dependencies]
 irori-engines = { workspace = true, features = ["test-support"] }
 tempfile = "3"
 irori-depot = { workspace = true, features = ["test-server"] }
+zip.workspace = true
 
 [lints]
 workspace = true

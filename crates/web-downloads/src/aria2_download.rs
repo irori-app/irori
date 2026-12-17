@@ -8,7 +8,6 @@
 //! GitHub release, verifies it against the pinned SHA-256 constant before
 //! unpacking, and extracts ONLY `aria2c.exe` into `<data>/tools/aria2/aria2c.exe`.
 
-use std::io::{BufReader, Read as _};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -98,10 +97,14 @@ pub async fn install_from(
     let version_owned = version.trim().to_string();
     let result = match download_result {
         Ok(got) if download::checksum_matches(expected_sha256, &got.digest) => {
-            let (archive_path, target_path, dest_dir) =
-                (archive.clone(), program.clone(), dest.to_path_buf());
+            let (archive_path, target_path, dest_dir, cancel_bg) = (
+                archive.clone(),
+                program.clone(),
+                dest.to_path_buf(),
+                cancel.clone(),
+            );
             irori_core::task::spawn_blocking(move || -> Result<()> {
-                extract_program(&archive_path, &target_path)?;
+                extract_program(&archive_path, &target_path, &cancel_bg)?;
                 write_version_marker(&dest_dir, &version_owned)
             })
             .await
@@ -165,55 +168,29 @@ pub fn discover_managed_aria2(
 
 /// Extract ONLY `aria2c.exe` out of `archive` into `program`.
 /// The zip entry's own path never controls the output location.
-fn extract_program(archive: &Path, program: &Path) -> Result<()> {
-    let file =
-        std::fs::File::open(archive).with_context(|| format!("opening {}", archive.display()))?;
-    let mut zip =
-        zip::ZipArchive::new(BufReader::new(file)).context("The aria2 download is damaged")?;
-    let is_program = |name: &str| {
-        let normalized = name.replace('\\', "/");
+fn extract_program(archive: &Path, program: &Path, cancel: &CancellationToken) -> Result<()> {
+    const MAX_ARIA2_BYTES: u64 = 128 << 20;
+    let is_program = |normalized: &str| {
         normalized.eq_ignore_ascii_case("aria2c.exe")
             || normalized
                 .rsplit('/')
                 .next()
                 .is_some_and(|base| base.eq_ignore_ascii_case("aria2c.exe"))
     };
-    let index = (0..zip.len())
-        .find(|&i| {
-            zip.by_index(i)
-                .is_ok_and(|e| e.is_file() && e.name().is_ok_and(|n| is_program(&n)))
-        })
-        .context("The aria2 archive does not contain aria2c.exe")?;
-    let mut entry = zip
-        .by_index(index)
-        .context("The aria2 download is damaged")?;
-    if let Some(dir) = program.parent() {
-        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    match irori_depot::archive::extract_single_entry(
+        archive,
+        irori_depot::archive::ArchiveFormat::Zip,
+        program,
+        MAX_ARIA2_BYTES,
+        false,
+        cancel,
+        is_program,
+    )
+    .context("Couldn't unpack aria2c.exe")?
+    {
+        irori_depot::archive::ExtractOutcome::Done => Ok(()),
+        irori_depot::archive::ExtractOutcome::Cancelled => Err(download::Cancelled.into()),
     }
-    let partial = program.with_extension("exe.part");
-    let copied = (|| -> Result<()> {
-        let mut out = std::fs::File::create(&partial)
-            .with_context(|| format!("creating {}", partial.display()))?;
-        let mut buf = vec![0u8; 64 * 1024];
-        loop {
-            let n = entry.read(&mut buf)?;
-            if n == 0 {
-                break;
-            }
-            std::io::Write::write_all(&mut out, &buf[..n])?;
-        }
-        out.sync_all()?;
-        Ok(())
-    })();
-    if let Err(err) = copied {
-        let _ = std::fs::remove_file(&partial);
-        return Err(err).context("Couldn't unpack aria2c.exe");
-    }
-    if let Err(err) = irori_core::fs_part::finalize_part(&partial, program) {
-        let _ = std::fs::remove_file(&partial);
-        return Err(err).context("Couldn't finalize aria2c.exe");
-    }
-    Ok(())
 }
 
 /// Locate a bundled `aria2c` sitting directly next to the `irori` executable

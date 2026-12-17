@@ -1,20 +1,13 @@
-//! Unpacking a downloaded upload into its install folder. Zip and tar
-//! archives (plain, gzip, xz, bzip2) are unpacked in-process here (blocking;
-//! run on the blocking pool), refusing entries that would land outside the
-//! folder. 7-Zip and RAR archives go through `irori_mods::archive` (7-Zip in
-//! process, RAR through a program that reads it, every name checked first),
-//! and macOS disk images are mounted read-only and copied out
-//! ([`unpack_dmg`]); the install pipeline picks those. A file that is not
-//! an archive (a portable `.exe`, an AppImage, a `.jar`) is copied in as it
-//! is, unless it is a Windows setup program (`setup.rs`). Installer
-//! packages for macOS (`.pkg`) are refused with an explanation.
+//! Unpacking a downloaded itch.io upload into its install folder via
+//! [`irori_depot::archive`].
 
-use std::fs::File;
-use std::io::{self, BufReader};
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::process::CancellationToken;
+use irori_depot::archive::{
+    self, ArchiveFormat, Compression, DmgCopyMode, DmgOptions, ExtractOptions, ExtractOutcome,
+};
 
 /// How a downloaded file is unpacked, judged by its name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,59 +29,48 @@ pub(crate) enum Kind {
 }
 
 pub(crate) fn classify(name: &str) -> Kind {
-    let name = name.to_ascii_lowercase();
-    let ends = |exts: &[&str]| exts.iter().any(|e| name.ends_with(e));
-    if ends(&[".zip"]) {
-        Kind::Zip
-    } else if ends(&[".tar.gz", ".tgz"]) {
-        Kind::TarGz
-    } else if ends(&[".tar.xz", ".txz"]) {
-        Kind::TarXz
-    } else if ends(&[".tar.bz2", ".tbz2", ".tbz"]) {
-        Kind::TarBz2
-    } else if ends(&[".tar"]) {
-        Kind::Tar
-    } else if ends(&[".7z"]) {
-        Kind::SevenZip
-    } else if ends(&[".rar"]) {
-        Kind::Rar
-    } else if ends(&[".dmg"]) {
-        Kind::Dmg
-    } else if ends(&[".pkg", ".mpkg"]) {
-        Kind::Unsupported
-    } else {
-        Kind::Plain
+    let lower = name.to_ascii_lowercase();
+    if lower.ends_with(".rar") {
+        return Kind::Rar;
+    }
+    if lower.ends_with(".pkg") || lower.ends_with(".mpkg") {
+        return Kind::Unsupported;
+    }
+    match archive::classify_name(name) {
+        Some(ArchiveFormat::Zip) => Kind::Zip,
+        Some(ArchiveFormat::Tar(Compression::None)) => Kind::Tar,
+        Some(ArchiveFormat::Tar(Compression::Gzip)) => Kind::TarGz,
+        Some(ArchiveFormat::Tar(Compression::Xz)) => Kind::TarXz,
+        Some(ArchiveFormat::Tar(Compression::Bzip2)) => Kind::TarBz2,
+        Some(ArchiveFormat::SevenZip) => Kind::SevenZip,
+        Some(ArchiveFormat::Dmg) => Kind::Dmg,
+        _ => Kind::Plain,
     }
 }
 
 /// Unpack `archive` (named `name` on itch.io) into `dest`.
 pub(crate) fn unpack(
-    archive: &Path,
+    archive_path: &Path,
     name: &str,
     dest: &Path,
     cancel: &CancellationToken,
 ) -> Result<()> {
     std::fs::create_dir_all(dest).with_context(|| format!("creating {}", dest.display()))?;
-    let open = || {
-        File::open(archive)
-            .map(BufReader::new)
-            .with_context(|| format!("opening {}", archive.display()))
-    };
-    match classify(name) {
-        Kind::Zip => unzip(archive, dest, cancel),
-        Kind::Tar => untar(open()?, dest, cancel),
-        Kind::TarGz => untar(flate2::read::GzDecoder::new(open()?), dest, cancel),
-        Kind::TarXz => untar(xz2::read::XzDecoder::new(open()?), dest, cancel),
-        Kind::TarBz2 => untar(bzip2::read::BzDecoder::new(open()?), dest, cancel),
+    let format = match classify(name) {
+        Kind::Zip => ArchiveFormat::Zip,
+        Kind::Tar => ArchiveFormat::Tar(Compression::None),
+        Kind::TarGz => ArchiveFormat::Tar(Compression::Gzip),
+        Kind::TarXz => ArchiveFormat::Tar(Compression::Xz),
+        Kind::TarBz2 => ArchiveFormat::Tar(Compression::Bzip2),
         Kind::Plain => {
             let file = Path::new(name)
                 .file_name()
                 .filter(|f| !f.is_empty())
                 .context("the download has no file name")?;
             let target = dest.join(file);
-            std::fs::copy(archive, &target)
+            std::fs::copy(archive_path, &target)
                 .with_context(|| format!("copying to {}", target.display()))?;
-            Ok(())
+            return Ok(());
         }
         Kind::SevenZip | Kind::Rar | Kind::Dmg => {
             bail!("{name} is unpacked by the install pipeline")
@@ -96,156 +78,46 @@ pub(crate) fn unpack(
         Kind::Unsupported => bail!(
             "{name} is a kind of file Irori cannot unpack yet. Download it from the game's itch.io page instead."
         ),
+    };
+    match archive::extract(
+        archive_path,
+        Some(format),
+        dest,
+        ExtractOptions::default(),
+        cancel,
+    )? {
+        ExtractOutcome::Done => Ok(()),
+        ExtractOutcome::Cancelled => bail!("cancelled"),
     }
 }
 
-/// Copy what disk image `dmg` holds (an `.app`, its files) into `dest`:
-/// mounted read-only and hidden, copied with `ditto`, which keeps bundles
-/// as they are, and unmounted again. The image's link to `/Applications`
-/// and its hidden files stay behind.
-#[cfg(target_os = "macos")]
+/// Copy what disk image `dmg` holds (an `.app`, its files) into `dest`.
 pub(crate) async fn unpack_dmg(dmg: &Path, dest: &Path, cancel: &CancellationToken) -> Result<()> {
-    use irori_core::process::{CommandSpec, RunOptions, run};
-    tokio::fs::create_dir_all(dest)
-        .await
-        .with_context(|| format!("creating {}", dest.display()))?;
     let mount = dest.with_file_name(format!(
         ".{}.dmg-mount",
         dest.file_name().unwrap_or_default().to_string_lossy()
     ));
-    let _ = tokio::fs::create_dir_all(&mount).await;
-    let attach = CommandSpec::new("hdiutil")
-        .arg("attach")
-        .args(["-nobrowse", "-readonly", "-noautoopen", "-mountpoint"])
-        .arg(&mount)
-        .arg(dmg);
-    run(&attach, RunOptions::default().cancel(cancel.clone()))
-        .await?
-        .check()
-        .context("the disk image could not be opened")?;
-    let copied = copy_mounted(&mount, dest, cancel).await;
-    let detach = CommandSpec::new("hdiutil")
-        .arg("detach")
-        .arg(&mount)
-        .arg("-force");
-    if let Err(e) = run(&detach, RunOptions::default()).await {
-        tracing::warn!("unmounting {}: {e:#}", mount.display());
-    }
-    let _ = tokio::fs::remove_dir(&mount).await;
-    copied
-}
-
-#[cfg(target_os = "macos")]
-async fn copy_mounted(mount: &Path, dest: &Path, cancel: &CancellationToken) -> Result<()> {
-    use irori_core::process::{CommandSpec, RunOptions, run};
-    let mut entries = tokio::fs::read_dir(mount)
-        .await
-        .context("the disk image could not be read")?;
-    let mut copied = 0;
-    while let Some(entry) = entries.next_entry().await? {
-        let name = entry.file_name();
-        let kind = entry.file_type().await?;
-        if name.to_string_lossy().starts_with('.') || kind.is_symlink() {
-            continue;
-        }
-        let ditto = CommandSpec::new("ditto")
-            .arg(entry.path())
-            .arg(dest.join(&name));
-        run(&ditto, RunOptions::default().cancel(cancel.clone()))
-            .await?
-            .check()
-            .with_context(|| format!("copying {}", name.to_string_lossy()))?;
-        copied += 1;
-    }
-    if copied == 0 {
-        bail!("the disk image is empty");
-    }
-    Ok(())
-}
-
-/// Disk images are macOS's own; elsewhere they can't be opened.
-#[cfg(not(target_os = "macos"))]
-pub(crate) async fn unpack_dmg(dmg: &Path, _: &Path, _: &CancellationToken) -> Result<()> {
-    bail!(
-        "{} is a macOS disk image, which only a Mac can open. Choose another download of the game.",
-        dmg.file_name().unwrap_or_default().to_string_lossy()
+    match archive::unpack_dmg(
+        dmg,
+        dest,
+        &mount,
+        DmgOptions {
+            copy_mode: DmgCopyMode::AllVisible,
+            accept_license: false,
+        },
+        cancel,
     )
-}
-
-fn unzip(archive: &Path, dest: &Path, cancel: &CancellationToken) -> Result<()> {
-    let file = File::open(archive).with_context(|| format!("opening {}", archive.display()))?;
-    let mut zip = zip::ZipArchive::new(BufReader::new(file)).context("the zip file is damaged")?;
-    for i in 0..zip.len() {
-        if cancel.is_cancelled() {
-            bail!("cancelled");
-        }
-        let mut entry = zip.by_index(i).context("the zip file is damaged")?;
-        let Some(rel) = entry.enclosed_name() else {
-            bail!(
-                "the zip file holds an unsafe path: {}",
-                entry.name().unwrap_or_default()
-            );
-        };
-        let out = dest.join(rel);
-        if entry.is_dir() {
-            std::fs::create_dir_all(&out)?;
-            continue;
-        }
-        if let Some(parent) = out.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let mut f = File::create(&out).with_context(|| format!("writing {}", out.display()))?;
-        io::copy(&mut entry, &mut f).with_context(|| format!("unpacking {}", out.display()))?;
-        #[cfg(unix)]
-        if let Some(mode) = entry.unix_mode() {
-            use std::os::unix::fs::PermissionsExt as _;
-            std::fs::set_permissions(
-                &out,
-                std::fs::Permissions::from_mode((mode & 0o777) | 0o600),
-            )?;
-        }
+    .await?
+    {
+        ExtractOutcome::Done => Ok(()),
+        ExtractOutcome::Cancelled => bail!("cancelled"),
     }
-    Ok(())
-}
-
-fn untar(reader: impl io::Read, dest: &Path, cancel: &CancellationToken) -> Result<()> {
-    let mut tar = tar::Archive::new(reader);
-    for entry in tar.entries().context("the archive is damaged")? {
-        if cancel.is_cancelled() {
-            bail!("cancelled");
-        }
-        let mut entry = entry.context("the archive is damaged")?;
-        let path = entry
-            .path()
-            .map(|p| p.display().to_string())
-            .unwrap_or_default();
-        // `unpack_in` refuses entries that would escape `dest`, but not a link
-        // pointing out of it.
-        if entry.header().entry_type().is_symlink() {
-            let rel = entry.path().context("the archive is damaged")?.into_owned();
-            let link = entry
-                .link_name()
-                .context("the archive is damaged")?
-                .context("the archive holds a link without a target")?
-                .into_owned();
-            if !irori_core::archive_guard::check_symlink(dest, &rel, &link)? {
-                continue;
-            }
-        }
-        // `unpack_in` refuses entries that would escape `dest`.
-        if !entry
-            .unpack_in(dest)
-            .with_context(|| format!("unpacking {path}"))?
-        {
-            bail!("the archive holds an unsafe path: {path}");
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use std::io::Write as _;
+    use std::fs::File;
+    use std::io::{self, Write as _};
 
     use super::*;
 

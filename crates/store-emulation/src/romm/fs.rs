@@ -2,13 +2,14 @@
 //! guarded local deletion for RomM downloads.
 
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::{Read as _, Write as _};
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::{
     AppSettings, InstallProgress, OpContext, Outcome, archive_guard, fs_guard, json_store,
+};
+use irori_depot::archive::{
+    self, ArchiveFormat, ExtractLimits, ExtractOptions, ExtractOutcome, SymlinkPolicy,
 };
 use irori_engines::systems;
 use irori_romm_api::RomFile;
@@ -75,77 +76,31 @@ pub(crate) fn extract_zip_into_staging(
         .with_context(|| format!("creating staging {}", staging.display()))?;
 
     (ctx.step)("Extracting ROM archive");
-    let file = File::open(zip_path)
-        .with_context(|| format!("opening downloaded archive {}", zip_path.display()))?;
-    let mut archive = zip::ZipArchive::new(file)
-        .with_context(|| format!("{} is not a valid zip archive", zip_path.display()))?;
-    if archive.len() > MAX_ZIP_ENTRIES {
-        bail!(
-            "{} holds more than {} entries",
-            zip_path.display(),
-            MAX_ZIP_ENTRIES
-        );
-    }
-
-    let mut total_bytes = 0u64;
-    for i in 0..archive.len() {
-        if let Ok(raw) = archive.by_index_raw(i) {
-            total_bytes = total_bytes.saturating_add(raw.size());
-        }
-    }
-
-    let mut done_bytes = 0u64;
-    let mut buf = [0u8; 64 * 1024];
-    for i in 0..archive.len() {
-        if ctx.cancel.is_cancelled() {
-            return Ok(Outcome::Abort);
-        }
-        let mut entry = archive.by_index(i)?;
-        let entry_name = entry.name()?.into_owned();
-        if entry.is_symlink() {
-            bail!("unsafe symbolic link in RomM archive: {entry_name}");
-        }
-        let normalized = entry_name.replace('\\', "/");
-        let Some(rel) = archive_guard::relative_entry_path(Path::new(&normalized)) else {
-            bail!("unsafe path in RomM archive: {entry_name}");
-        };
-        archive_guard::ensure_no_symlinks(staging, &rel)?;
-        let dest = staging.join(&rel);
-
-        if entry.is_dir() {
-            std::fs::create_dir_all(&dest)
-                .with_context(|| format!("creating {}", dest.display()))?;
-            continue;
-        }
-        if let Some(parent) = dest.parent() {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("creating {}", parent.display()))?;
-        }
-        let mut out =
-            File::create(&dest).with_context(|| format!("creating {}", dest.display()))?;
-        loop {
-            if ctx.cancel.is_cancelled() {
-                return Ok(Outcome::Abort);
-            }
-            let n = entry
-                .read(&mut buf)
-                .with_context(|| format!("reading {entry_name} from RomM archive"))?;
-            if n == 0 {
-                break;
-            }
-            let Some(chunk) = buf.get(..n) else { break };
-            out.write_all(chunk)
-                .with_context(|| format!("writing {}", dest.display()))?;
-            done_bytes = done_bytes.saturating_add(n as u64);
-        }
-        emit_progress(
-            &ctx.progress,
-            done_bytes,
-            (total_bytes > 0).then_some(total_bytes),
-        );
-    }
-
-    Ok(Outcome::Done)
+    let mut on_progress = |done: u64, total: u64| {
+        emit_progress(&ctx.progress, done, (total > 0).then_some(total));
+    };
+    let outcome = archive::extract(
+        zip_path,
+        Some(ArchiveFormat::Zip),
+        staging,
+        ExtractOptions {
+            normalize_backslashes: true,
+            symlinks: SymlinkPolicy::Reject,
+            normalize_unix_modes: false,
+            zip_progress_uncompressed: true,
+            limits: ExtractLimits {
+                max_entries: Some(MAX_ZIP_ENTRIES),
+                ..Default::default()
+            },
+            progress: Some(&mut on_progress),
+            ..Default::default()
+        },
+        &ctx.cancel,
+    )?;
+    Ok(match outcome {
+        ExtractOutcome::Done => Outcome::Done,
+        ExtractOutcome::Cancelled => Outcome::Abort,
+    })
 }
 
 pub(crate) fn detect_multi_file_layout(

@@ -14,7 +14,6 @@ irori-core.workspace = true
 irori-psn-api.workspace = true
 irori-secrets.workspace = true
 parking_lot.workspace = true
-reqwest.workspace = true
 serde.workspace = true
 time.workspace = true
 tokio.workspace = true

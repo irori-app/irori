@@ -610,64 +610,41 @@ fn make_executable(_: &Path) -> Result<()> {
 /// are matched by their exact path and written under fixed names, so the
 /// archive can't put anything anywhere else.
 fn extract_tar_programs(archive: &Path, out: &Path, names: &[&str]) -> Result<()> {
-    std::fs::create_dir_all(out)?;
-    let file = std::fs::File::open(archive)?;
-    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(file));
-    for entry in tar.entries().context("The update is damaged")? {
-        let mut entry = entry.context("The update is damaged")?;
-        if !entry.header().entry_type().is_file() {
-            continue;
-        }
-        let path = entry.path().context("The update is damaged")?.into_owned();
-        let mut parts = path.components();
-        let (Some(root), Some(name), None) = (parts.next(), parts.next(), parts.next()) else {
-            continue;
-        };
-        let name = name.as_os_str().to_string_lossy();
-        if root.as_os_str() != "Irori" || !names.contains(&name.as_ref()) {
-            continue;
-        }
-        let dest = out.join(name.as_ref());
-        let mut file = std::fs::File::create(&dest)?;
-        std::io::copy(&mut entry, &mut file).context("Couldn't unpack the update")?;
-        make_executable(&dest)?;
-    }
+    let _ = irori_depot::archive::extract_tar_entries_filtered(
+        archive,
+        irori_depot::archive::Compression::Gzip,
+        out,
+        true,
+        |path| {
+            let mut parts = path.components();
+            let (Some(root), Some(name), None) = (parts.next(), parts.next(), parts.next()) else {
+                return None;
+            };
+            let name = name.as_os_str().to_string_lossy();
+            (root.as_os_str() == "Irori" && names.contains(&name.as_ref()))
+                .then(|| name.into_owned())
+        },
+    )
+    .context("The update is damaged")?;
     Ok(())
 }
 
 /// The programs and libraries at the top of the Windows zip's folder
 /// (`Irori/` or `Irori-portable/`) into `out`; returns their names.
 fn extract_zip_programs(archive: &Path, out: &Path) -> Result<Vec<String>> {
-    std::fs::create_dir_all(out)?;
-    let file = std::fs::File::open(archive)?;
-    let mut zip =
-        zip::ZipArchive::new(std::io::BufReader::new(file)).context("The update is damaged")?;
-    let mut names = Vec::new();
-    for i in 0..zip.len() {
-        let mut entry = zip.by_index(i).context("The update is damaged")?;
-        if !entry.is_file() {
-            continue;
-        }
-        let Ok(path) = entry.name() else { continue };
-        let path = path.replace('\\', "/");
+    irori_depot::archive::extract_zip_entries_filtered(archive, out, |path| {
         let mut parts = path.split('/');
         let (Some(root), Some(name), None) = (parts.next(), parts.next(), parts.next()) else {
-            continue;
+            return None;
         };
         let lower = name.to_ascii_lowercase();
         let wanted = (root == "Irori" || root == "Irori-portable")
             && !name.is_empty()
             && !name.starts_with('.')
             && (lower.ends_with(".exe") || lower.ends_with(".dll"));
-        if !wanted {
-            continue;
-        }
-        let name = name.to_string();
-        let mut file = std::fs::File::create(out.join(&name))?;
-        std::io::copy(&mut entry, &mut file).context("Couldn't unpack the update")?;
-        names.push(name);
-    }
-    Ok(names)
+        wanted.then(|| name.to_string())
+    })
+    .context("The update is damaged")
 }
 
 /// `Irori.app` out of the macOS zip into `out`, through `ditto`, which keeps

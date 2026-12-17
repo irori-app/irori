@@ -25,16 +25,14 @@ serde_json.workspace = true
 parking_lot.workspace = true
 tracing.workspace = true
 flate2.workspace = true
-tar.workspace = true
-xz2.workspace = true
-bzip2.workspace = true
-zip.workspace = true
 fs4.workspace = true
 reqwest.workspace = true
 
 [dev-dependencies]
 irori-depot = { workspace = true, features = ["test-server"] }
 tempfile = "3"
+tar.workspace = true
+zip.workspace = true
 
 [lints]
 workspace = true

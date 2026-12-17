@@ -90,13 +90,13 @@ impl Client {
                 > = std::sync::OnceLock::new();
                 LOCAL_HTTP
                     .get_or_init(|| {
-                        reqwest::Client::builder()
-                            .user_agent(irori_core::http::USER_AGENT)
+                        irori_core::http::builder()
                             // A browser without a login is sent to the welcome page.
                             .redirect(redirect::Policy::none())
                             .connect_timeout(Duration::from_secs(3))
-                            .timeout(Duration::from_secs(20))
-                            .danger_accept_invalid_certs(true)
+                            .timeout(Some(Duration::from_secs(20)))
+                            .offline_aware(false)
+                            .tls(irori_core::http::TlsMode::DangerAcceptInvalidCerts)
                             .build()
                             .map_err(|e| e.to_string())
                     })
@@ -105,13 +105,15 @@ impl Client {
                     .map_err(|e| anyhow!("{e}"))
                     .context("Could not prepare a connection to Sunshine")?
             }
-            Tls::Pinned(verifier) => reqwest::Client::builder()
-                .user_agent(irori_core::http::USER_AGENT)
+            Tls::Pinned(verifier) => irori_core::http::builder()
                 // A browser without a login is sent to the welcome page.
                 .redirect(redirect::Policy::none())
                 .connect_timeout(Duration::from_secs(3))
-                .timeout(Duration::from_secs(20))
-                .use_preconfigured_tls(verifier.tls_config()?)
+                .timeout(Some(Duration::from_secs(20)))
+                .offline_aware(false)
+                .tls(irori_core::http::TlsMode::Preconfigured(Box::new(
+                    verifier.tls_config()?,
+                )))
                 .build()
                 .context("Could not prepare a connection to Sunshine")?,
         };

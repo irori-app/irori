@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
+irori-depot.workspace = true
 sysinfo.workspace = true
 anyhow.workspace = true
 tokio.workspace = true
@@ -22,11 +23,7 @@ parking_lot.workspace = true
 tracing.workspace = true
 dirs.workspace = true
 which.workspace = true
-flate2.workspace = true
-bzip2.workspace = true
 tar.workspace = true
-xz2.workspace = true
-zstd.workspace = true
 sha2.workspace = true
 hex.workspace = true
 async-trait.workspace = true
@@ -36,6 +33,9 @@ plist.workspace = true
 [dev-dependencies]
 url.workspace = true
 tempfile = "3"
+flate2.workspace = true
+xz2.workspace = true
+zstd.workspace = true
 
 [lints]
 workspace = true

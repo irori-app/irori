@@ -89,11 +89,7 @@ fn game_settings(id: &GameId, app: &AppSettings, ctx: &OpContext) -> GameSetting
 }
 
 fn sibling(dir: &Path, suffix: &str) -> PathBuf {
-    let name = dir
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    dir.with_file_name(format!(".{name}.{suffix}"))
+    irori_core::store_helpers::sibling_dir(dir, suffix)
 }
 
 impl RecompStore {
@@ -693,10 +689,7 @@ impl RecompStore {
             prev_byod.clone(),
         );
         Self::blocking(move || -> Result<()> {
-            if old.exists() {
-                irori_core::fs_guard::ensure_deletable(&old, &app_s)?;
-                std::fs::remove_dir_all(&old)?;
-            }
+            irori_core::store_helpers::remove_dir_protected(&old, &app_s)?;
             if dir_c.exists() {
                 // Preserve any player-created files from the previous install folder.
                 byod::safe_uninstall(&dir_c, &data_dir, &manifest, &byod, &app_s, false)?;
@@ -710,12 +703,10 @@ impl RecompStore {
     }
 
     pub(crate) async fn discard(&self, dir: &Path) {
-        let (dir, app) = (dir.to_path_buf(), (self.settings)());
-        let _ = Self::blocking(move || {
-            if dir.exists() && irori_core::fs_guard::ensure_deletable(&dir, &app).is_ok() {
-                let _ = std::fs::remove_dir_all(&dir);
-            }
-        })
+        irori_core::store_helpers::discard_dir_protected_async(
+            dir.to_path_buf(),
+            (self.settings)(),
+        )
         .await;
     }
 }

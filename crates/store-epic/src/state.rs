@@ -45,8 +45,7 @@ impl Layout {
         self.config.join("builds")
     }
     pub fn build_manifest(&self, app: &str) -> PathBuf {
-        self.builds_dir()
-            .join(format!("{}.manifest", irori_core::paths::sanitize(app)))
+        irori_core::store_helpers::sanitized_file(&self.builds_dir(), app, "manifest")
     }
     pub fn third_party_json(&self) -> PathBuf {
         self.config.join("third-party-installed.json")
@@ -56,9 +55,7 @@ impl Layout {
     }
     /// Resume journal of an interrupted download.
     pub fn resume_file(&self, app: &str) -> PathBuf {
-        self.cache
-            .join("resume")
-            .join(format!("{}.jsonl", irori_core::paths::sanitize(app)))
+        irori_core::store_helpers::sanitized_file(&self.cache.join("resume"), app, "jsonl")
     }
     /// Ownership tokens handed to DRM-protected games.
     /// Play sessions waiting for upload to Epic.
@@ -295,11 +292,7 @@ pub(crate) struct OverlayInstall {
 
 /// Delete a file, ignoring a missing one.
 pub(crate) fn remove_quietly(path: &Path) {
-    if let Err(e) = std::fs::remove_file(path)
-        && e.kind() != std::io::ErrorKind::NotFound
-    {
-        tracing::warn!("removing {}: {e}", path.display());
-    }
+    irori_core::store_helpers::remove_file_quietly(path);
 }
 
 /// Real Wine prefix directory (the one holding `user.reg`): `prefix/pfx` for

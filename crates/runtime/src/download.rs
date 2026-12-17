@@ -3,16 +3,16 @@
 //! in Rust.
 
 use std::fmt;
-use std::io::{BufReader, Read};
-use std::path::{Component, Path, PathBuf};
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::InstallProgress;
-use irori_core::archive_guard;
 use irori_core::github_releases;
 use irori_core::install::ProgressSink;
 use irori_core::process::CancellationToken;
+use irori_depot::archive::{self, ArchiveFormat, ExtractOptions, ExtractOutcome};
 use sha2::{Digest, Sha256, Sha512};
 use tokio::io::AsyncWriteExt;
 
@@ -339,54 +339,9 @@ pub fn checksum_matches(expected: &str, actual: &str) -> bool {
     expected.trim().eq_ignore_ascii_case(actual.trim())
 }
 
-/// Compression of an archive, detected from its magic bytes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Compression {
-    Gzip,
-    Bzip2,
-    Xz,
-    Zstd,
-    None,
-}
-
-pub fn detect_compression(header: &[u8]) -> Compression {
-    if header.starts_with(b"BZh") {
-        return Compression::Bzip2;
-    }
-    if header.starts_with(&[0x1f, 0x8b]) {
-        Compression::Gzip
-    } else if header.starts_with(&[0xfd, b'7', b'z', b'X', b'Z', 0x00]) {
-        Compression::Xz
-    } else if header.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]) {
-        Compression::Zstd
-    } else {
-        Compression::None
-    }
-}
-
-/// Reader that counts consumed (compressed) bytes for progress reporting.
-struct Counting<R> {
-    inner: R,
-    count: u64,
-    total: u64,
-    progress: ProgressSink,
-    last: Instant,
-    started: Instant,
-}
-
-impl<R: Read> Read for Counting<R> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let n = self.inner.read(buf)?;
-        self.count += n as u64;
-        if self.last.elapsed() >= Duration::from_millis(500) {
-            self.last = Instant::now();
-            let mut p = transfer_progress(self.count, Some(self.total), self.started.elapsed());
-            p.disk_speed = p.download_speed.take();
-            (self.progress)(p);
-        }
-        Ok(n)
-    }
-}
+#[cfg(test)]
+use irori_depot::archive::strip_components;
+pub use irori_depot::archive::{Compression, detect_compression};
 
 /// Extract a (compressed) tarball into `dest`, dropping the first `strip`
 /// path components of every entry (like `tar --strip-components`). Blocking:
@@ -403,113 +358,42 @@ pub fn extract_tar(
     progress: ProgressSink,
     cancel: &CancellationToken,
 ) -> Result<()> {
-    let mut file =
-        std::fs::File::open(archive).with_context(|| format!("opening {}", archive.display()))?;
-    let total = file.metadata().map(|m| m.len()).unwrap_or(0);
     let mut header = [0u8; 6];
-    let n = file.read(&mut header)?;
-    let compression = detect_compression(&header[..n]);
-    drop(file);
-    let file = std::fs::File::open(archive)?;
-    let counting = Counting {
-        inner: BufReader::with_capacity(1 << 16, file),
-        count: 0,
-        total,
-        progress,
-        last: Instant::now(),
-        started: Instant::now(),
+    let n = {
+        use std::io::Read as _;
+        let mut f = std::fs::File::open(archive)
+            .with_context(|| format!("opening {}", archive.display()))?;
+        f.read(&mut header)?
     };
-    let reader: Box<dyn Read> = match compression {
-        Compression::Bzip2 => Box::new(bzip2::read::BzDecoder::new(counting)),
-        Compression::Gzip => Box::new(flate2::read::GzDecoder::new(counting)),
-        Compression::Xz => Box::new(xz2::read::XzDecoder::new_multi_decoder(counting)),
-        Compression::Zstd => {
-            Box::new(zstd::stream::read::Decoder::new(counting).context("invalid zstd archive")?)
+    let compression = detect_compression(header.get(..n).unwrap_or_default());
+    let started = Instant::now();
+    let mut last = Instant::now();
+    let mut on_progress = |done: u64, total: u64| {
+        if last.elapsed() >= Duration::from_millis(500) {
+            last = Instant::now();
+            let mut p = transfer_progress(done, Some(total), started.elapsed());
+            p.disk_speed = p.download_speed.take();
+            (progress)(p);
         }
-        Compression::None => Box::new(counting),
     };
-    std::fs::create_dir_all(dest).with_context(|| format!("creating {}", dest.display()))?;
-    let mut tar = tar::Archive::new(reader);
-    tar.set_preserve_mtime(true);
-    tar.set_overwrite(true);
-    let mut wrote_any = false;
-    for entry in tar
-        .entries()
-        .with_context(|| format!("reading {}", archive.display()))?
-    {
-        if cancel.is_cancelled() {
-            return Err(Cancelled.into());
-        }
-        let mut entry = entry.with_context(|| format!("corrupt archive {}", archive.display()))?;
-        let path = entry.path()?.into_owned();
-        let Some(rel) = strip_components(&path, strip)? else {
-            continue;
-        };
-        let target = dest.join(&rel);
-        let kind = entry.header().entry_type();
-        if kind.is_dir() {
-            archive_guard::ensure_no_symlinks(dest, &rel)?;
-            std::fs::create_dir_all(&target)
-                .with_context(|| format!("creating {}", target.display()))?;
-            continue;
-        }
-        let parent = rel.parent().unwrap_or(Path::new(""));
-        archive_guard::ensure_no_symlinks(dest, parent)?;
-        std::fs::create_dir_all(dest.join(parent))
-            .with_context(|| format!("creating {}", dest.join(parent).display()))?;
-        if kind.is_hard_link() {
-            let link = entry
-                .link_name()?
-                .context("hard link without a target")?
-                .into_owned();
-            let Some(link_rel) = strip_components(&link, strip)? else {
-                continue;
-            };
-            archive_guard::ensure_no_symlinks(dest, link_rel.parent().unwrap_or(Path::new("")))?;
-            let source = dest.join(&link_rel);
-            // Only regular files: some systems follow a symbolic link when
-            // hard linking it, and the copy fallback always does.
-            if !std::fs::symlink_metadata(&source).is_ok_and(|m| m.is_file()) {
-                bail!(
-                    "unsafe link in archive: {} -> {}",
-                    rel.display(),
-                    link.display()
-                );
-            }
-            let _ = std::fs::remove_file(&target);
-            if std::fs::hard_link(&source, &target).is_err() {
-                std::fs::copy(&source, &target)
-                    .with_context(|| format!("linking {}", target.display()))?;
-            }
-            wrote_any = true;
-            continue;
-        }
-        if kind.is_symlink() {
-            let link = entry
-                .link_name()?
-                .context("symbolic link without a target")?
-                .into_owned();
-            if is_skippable_system_config_symlink(&rel, &link) {
-                tracing::warn!(
-                    "skipping external system config symlink in archive: {} -> {}",
-                    rel.display(),
-                    link.display()
-                );
-                continue;
-            }
-            if !archive_guard::check_symlink(dest, &rel, &link)? {
-                continue;
-            }
-        }
-        entry
-            .unpack(&target)
-            .with_context(|| format!("extracting {}", rel.display()))?;
-        wrote_any = true;
+    let opts = ExtractOptions {
+        strip_components: strip,
+        skip_symlink: Some(is_skippable_system_config_symlink),
+        require_non_empty: true,
+        normalize_unix_modes: false,
+        progress: Some(&mut on_progress),
+        ..Default::default()
+    };
+    match archive::extract(
+        archive,
+        Some(ArchiveFormat::Tar(compression)),
+        dest,
+        opts,
+        cancel,
+    )? {
+        ExtractOutcome::Done => Ok(()),
+        ExtractOutcome::Cancelled => Err(Cancelled.into()),
     }
-    if !wrote_any {
-        bail!("{} contained no files", archive.display());
-    }
-    Ok(())
 }
 
 /// Proton builds that bundle Mesa's `drirc.d` directory (such as
@@ -523,30 +407,9 @@ fn is_skippable_system_config_symlink(rel: &Path, link: &Path) -> bool {
         && rel.file_name().is_some()
 }
 
-/// Drop `strip` leading components; `None` when nothing remains. Fails on
-/// absolute paths or `..` so entries cannot escape the destination.
-fn strip_components(path: &Path, strip: usize) -> Result<Option<PathBuf>> {
-    if path.components().all(|c| c == Component::CurDir) {
-        return Ok(None);
-    }
-    let rel = archive_guard::relative_entry_path(path)
-        .with_context(|| format!("unsafe path in archive: {}", path.display()))?;
-    let out: PathBuf = rel.components().skip(strip).collect();
-    Ok((!out.as_os_str().is_empty()).then_some(out))
-}
-
 /// Total size in bytes of a directory tree (blocking).
 pub fn dir_size(path: &Path) -> u64 {
-    let Ok(rd) = std::fs::read_dir(path) else {
-        return 0;
-    };
-    rd.flatten()
-        .map(|e| match e.file_type() {
-            Ok(t) if t.is_dir() => dir_size(&e.path()),
-            Ok(t) if t.is_file() => e.metadata().map(|m| m.len()).unwrap_or(0),
-            _ => 0,
-        })
-        .sum()
+    irori_core::store_helpers::dir_size(path)
 }
 
 #[cfg(test)]

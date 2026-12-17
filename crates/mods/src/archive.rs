@@ -1,23 +1,16 @@
-//! Unpacking mod archives: zip and 7-Zip in-process, rar through a program
-//! that can read it (`unrar`, `7z` or `bsdtar`; on Windows also the
-//! `tar.exe` Windows ships, which is bsdtar). Blocking; run on the blocking
-//! pool.
-//!
-//! An archive is untrusted. Every entry goes through
-//! [`archive_guard`]: nothing is written outside the destination, and links
-//! are never created, since a mod is plain files. A rar archive is listed
-//! first and refused if any name is unsafe or is a link, before the program
-//! unpacks it.
+//! Unpacking mod archives: zip and 7-Zip via [`irori_depot::archive`], and rar
+//! through a program that can read it (`unrar`, `7z` or `bsdtar`; on Windows
+//! also the `tar.exe` Windows ships, which is bsdtar).
 
 mod rar;
 
 use std::fs::File;
-use std::io::{self, BufReader};
+use std::io;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::archive_guard;
 use irori_core::process::CancellationToken;
+use irori_depot::archive::{self, ArchiveFormat, ExtractOptions, ExtractOutcome, SymlinkPolicy};
 
 #[cfg(test)]
 pub(crate) use rar::rar_names_for_test;
@@ -40,7 +33,7 @@ pub fn kind(path: &Path) -> Option<Kind> {
     let read = File::open(path)
         .and_then(|mut f| io::Read::read(&mut f, &mut magic))
         .unwrap_or(0);
-    let magic = &magic[..read];
+    let magic = magic.get(..read).unwrap_or_default();
     if magic.starts_with(b"PK\x03\x04") || magic.starts_with(b"PK\x05\x06") {
         return Some(Kind::Zip);
     }
@@ -85,7 +78,7 @@ pub async fn extract(archive: &Path, dest: &Path, cancel: &CancellationToken) ->
 }
 
 pub(super) async fn blocking(f: impl FnOnce() -> Result<()> + Send + 'static) -> Result<()> {
-    tokio::task::spawn_blocking(f)
+    irori_core::task::spawn_blocking(f)
         .await
         .context("unpacking stopped")?
 }
@@ -95,79 +88,27 @@ pub(super) fn cancelled() -> anyhow::Error {
 }
 
 pub(crate) fn unzip(archive: &Path, dest: &Path, cancel: &CancellationToken) -> Result<()> {
-    let file = File::open(archive).with_context(|| format!("opening {}", archive.display()))?;
-    let mut zip = zip::ZipArchive::new(BufReader::new(file)).context("the zip file is damaged")?;
-    for i in 0..zip.len() {
-        if cancel.is_cancelled() {
-            return Err(cancelled());
-        }
-        let mut entry = zip.by_index(i).context("the zip file is damaged")?;
-        // Mod archives made on Windows use `\`; `enclosed_name` refuses
-        // absolute and climbing names.
-        let name = entry.name().unwrap_or_default().replace('\\', "/");
-        let Some(rel) = archive_guard::relative_entry_path(Path::new(&name)) else {
-            if name.trim_matches('/').is_empty() {
-                continue;
-            }
-            bail!("the archive holds an unsafe path: {name}");
-        };
-        if entry.is_symlink() {
-            continue;
-        }
-        let out = dest.join(&rel);
-        if entry.is_dir() || name.ends_with('/') {
-            archive_guard::ensure_no_symlinks(dest, &rel)?;
-            std::fs::create_dir_all(&out)?;
-            continue;
-        }
-        write_entry(dest, &rel, &mut entry)?;
+    let opts = ExtractOptions {
+        normalize_backslashes: true,
+        symlinks: SymlinkPolicy::Skip,
+        normalize_unix_modes: false,
+        ..Default::default()
+    };
+    match archive::extract(archive, Some(ArchiveFormat::Zip), dest, opts, cancel)? {
+        ExtractOutcome::Done => Ok(()),
+        ExtractOutcome::Cancelled => Err(cancelled()),
     }
-    Ok(())
-}
-
-fn write_entry(dest: &Path, rel: &Path, reader: &mut dyn io::Read) -> Result<()> {
-    let parent = rel.parent().unwrap_or(Path::new(""));
-    archive_guard::ensure_no_symlinks(dest, rel)?;
-    std::fs::create_dir_all(dest.join(parent))?;
-    let out = dest.join(rel);
-    let mut f = File::create(&out).with_context(|| format!("writing {}", out.display()))?;
-    io::copy(reader, &mut f).with_context(|| format!("unpacking {}", out.display()))?;
-    Ok(())
 }
 
 fn un7z(archive: &Path, dest: &Path, cancel: &CancellationToken) -> Result<()> {
-    let mut reader = sevenz_rust2::ArchiveReader::open(archive, sevenz_rust2::Password::empty())
-        .map_err(|e| anyhow::anyhow!("the 7-Zip archive could not be opened: {e}"))?;
-    let mut failure: Option<anyhow::Error> = None;
-    let result = reader.for_each_entries(|entry, data| {
-        if cancel.is_cancelled() {
-            failure = Some(cancelled());
-            return Ok(false);
-        }
-        let name = entry.name().replace('\\', "/");
-        let Some(rel) = archive_guard::relative_entry_path(Path::new(&name)) else {
-            if name.trim_matches('/').is_empty() {
-                return Ok(true);
-            }
-            failure = Some(anyhow::anyhow!("the archive holds an unsafe path: {name}"));
-            return Ok(false);
-        };
-        let outcome = if entry.is_directory() {
-            archive_guard::ensure_no_symlinks(dest, &rel)
-                .and_then(|()| Ok(std::fs::create_dir_all(dest.join(&rel))?))
-        } else {
-            write_entry(dest, &rel, data)
-        };
-        match outcome {
-            Ok(()) => Ok(true),
-            Err(e) => {
-                failure = Some(e);
-                Ok(false)
-            }
-        }
-    });
-    if let Some(e) = failure {
-        return Err(e);
+    let opts = ExtractOptions {
+        normalize_backslashes: true,
+        symlinks: SymlinkPolicy::Skip,
+        normalize_unix_modes: false,
+        ..Default::default()
+    };
+    match archive::extract(archive, Some(ArchiveFormat::SevenZip), dest, opts, cancel)? {
+        ExtractOutcome::Done => Ok(()),
+        ExtractOutcome::Cancelled => Err(cancelled()),
     }
-    result.map_err(|e| anyhow::anyhow!("the 7-Zip archive could not be unpacked: {e}"))
 }
