@@ -30,6 +30,7 @@ use super::preview::{card_box, col, trunc};
 use crate::layout::Metrics;
 use crate::model::GameState;
 use crate::text;
+use crate::view::tab_rail::{bp_neutral_pill, bp_pill};
 use crate::view::{BigPictureView, Colors, HeroZone, NewsFilter, NewsFocus, PageView};
 
 /// Maximum screenshots shown inline in the Hero strip (lightbox browses up to 8).
@@ -102,6 +103,23 @@ pub(crate) fn format_news_timestamp(ts: u64) -> SharedString {
 }
 
 use cards::hltb_card;
+
+fn focusable_hero_card(
+    id: &'static str,
+    focused: bool,
+    c: Colors,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    card_box(c)
+        .id(id)
+        .p_4()
+        .border_2()
+        .border_color(if focused {
+            c.primary
+        } else {
+            c.foreground.opacity(0.10)
+        })
+        .when(focused, |d| d.shadow_lg())
+}
 
 impl BigPictureView {
     pub(super) fn render_hero_lower(
@@ -217,18 +235,9 @@ impl BigPictureView {
         let about_focused = active_hero && zone == HeroZone::About;
         let has_long_desc = desc.as_ref().is_some_and(|d| d.chars().count() > 210);
         let about_card = (desc.is_some() || !tags.is_empty()).then(|| {
-            card_box(c)
-                .id("bp-hero-about")
-                .p_4()
+            focusable_hero_card("bp-hero-about", about_focused, c)
                 .gap_3()
                 .cursor_pointer()
-                .border_2()
-                .border_color(if about_focused {
-                    c.primary
-                } else {
-                    c.foreground.opacity(0.10)
-                })
-                .when(about_focused, |d| d.shadow_lg())
                 .child(
                     h_flex()
                         .w_full()
@@ -285,19 +294,7 @@ impl BigPictureView {
                         h_flex()
                             .flex_wrap()
                             .gap_1p5()
-                            .children(tags.into_iter().map(|tag| {
-                                div()
-                                    .px_2p5()
-                                    .py_0p5()
-                                    .rounded_full()
-                                    .bg(c.foreground.opacity(0.08))
-                                    .border_1()
-                                    .border_color(c.foreground.opacity(0.10))
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(c.foreground.opacity(0.80))
-                                    .child(tag)
-                            })),
+                            .children(tags.into_iter().map(|tag| bp_neutral_pill(tag, c))),
                     )
                 })
                 .on_click(cx.listener(|this, _, window, cx| {
@@ -336,18 +333,9 @@ impl BigPictureView {
                     t("bigpicture.news.read_full")
                 };
                 Some(
-                    card_box(c)
-                        .id("bp-hero-news")
-                        .p_4()
+                    focusable_hero_card("bp-hero-news", focused, c)
                         .gap_2p5()
                         .cursor_pointer()
-                        .border_2()
-                        .border_color(if focused {
-                            c.primary
-                        } else {
-                            c.foreground.opacity(0.10)
-                        })
-                        .when(focused, |d| d.shadow_lg())
                         .child(
                             h_flex()
                                 .w_full()
@@ -374,17 +362,7 @@ impl BigPictureView {
                                     h_flex()
                                         .items_center()
                                         .gap_1p5()
-                                        .child(
-                                            div()
-                                                .px_2()
-                                                .py_0p5()
-                                                .rounded_full()
-                                                .bg(kind_color.opacity(0.16))
-                                                .text_xs()
-                                                .font_bold()
-                                                .text_color(kind_color)
-                                                .child(kind_label),
-                                        )
+                                        .child(bp_pill(kind_label, kind_color))
                                         .when(!date.is_empty(), |d| {
                                             d.child(
                                                 div()
@@ -541,16 +519,7 @@ impl BigPictureView {
             .and_then(|p| p.extras.hltb)
             .and_then(|h| hltb_card(h, minutes, c));
         let details_focused = active_hero && zone == HeroZone::Details;
-        let details_card = card_box(c)
-            .id("bp-hero-details")
-            .p_4()
-            .border_2()
-            .border_color(if details_focused {
-                c.primary
-            } else {
-                c.foreground.opacity(0.10)
-            })
-            .when(details_focused, |d| d.shadow_lg())
+        let details_card = focusable_hero_card("bp-hero-details", details_focused, c)
             .child(self.render_details_compat_section(game, c, cx));
 
         let left_col = col()

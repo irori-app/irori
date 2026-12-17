@@ -19,6 +19,7 @@ use super::{PerfRow, PerfScope, PerfTab};
 use crate::gamepad::GamepadInput;
 use crate::layout::Metrics;
 use crate::view::glyphs::{active_kind, glyph};
+use crate::view::tab_rail::{TabRailItem, render_tab_rail};
 use crate::view::{BigPictureView, Colors};
 
 impl BigPictureView {
@@ -170,77 +171,36 @@ impl BigPictureView {
                     ),
             );
 
-        let tab_rail = h_flex()
-            .id("bp-perf-tabs")
-            .role(Role::TabList)
-            .w_full()
-            .p_1()
-            .gap_1()
-            .items_center()
-            .rounded(rems(0.85))
-            .bg(c.background.opacity(if is_dark { 0.55 } else { 0.65 }))
-            .border_1()
-            .border_color(c.foreground.opacity(0.09))
-            .child(
-                div()
-                    .px_1p5()
-                    .flex_shrink_0()
-                    .child(glyph(GamepadInput::PrevPage, kind, c, cx)),
-            )
-            .children(PerfTab::visible(has_running).iter().copied().map(|tab| {
-                let active = st.tab == tab;
-                h_flex()
-                    .id(SharedString::from(format!("bp-perf-tab-{tab:?}")))
-                    .role(Role::Tab)
-                    .aria_selected(active)
-                    .flex_1()
-                    .h(rems(2.35))
-                    .px_3()
-                    .gap_2()
-                    .justify_center()
-                    .items_center()
-                    .rounded(rems(0.65))
-                    .border_1()
-                    .cursor_pointer()
-                    .text_sm()
-                    .map(|d| {
-                        if active {
-                            d.bg(c.primary.opacity(if is_dark { 0.22 } else { 0.16 }))
-                                .border_color(c.primary.opacity(0.72))
-                                .font_bold()
-                                .text_color(c.foreground)
-                        } else {
-                            d.border_color(gpui_kit::transparent_black())
-                                .font_semibold()
-                                .text_color(c.muted_foreground)
-                                .hover(|s| {
-                                    s.bg(c.foreground.opacity(0.08)).text_color(c.foreground)
-                                })
-                        }
-                    })
-                    .child(Icon::new(tab.icon()).xsmall().text_color(if active {
-                        c.primary
-                    } else {
-                        c.muted_foreground
-                    }))
-                    .child(div().truncate().child(tab.label()))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if let Some(st) = this.perf_studio.as_mut() {
-                            st.tab = tab;
-                            st.ix = 0;
-                            st.scroll.scroll_to_item(0);
-                            st.status_msg = None;
-                        }
-                        this.focus.focus(window, cx);
-                        cx.notify();
-                    }))
-            }))
-            .child(div().px_1p5().flex_shrink_0().child(glyph(
-                GamepadInput::NextPage,
-                kind,
-                c,
-                cx,
-            )));
+        let tab_items: Vec<TabRailItem> = PerfTab::visible(has_running)
+            .iter()
+            .copied()
+            .map(|tab| TabRailItem {
+                id: SharedString::from(format!("bp-perf-tab-{tab:?}")),
+                label: tab.label(),
+                icon: Some(tab.icon()),
+                badge: None,
+                active: st.tab == tab,
+                on_click: Box::new(cx.listener(move |this, _, window, cx| {
+                    if let Some(st) = this.perf_studio.as_mut() {
+                        st.tab = tab;
+                        st.ix = 0;
+                        st.scroll.scroll_to_item(0);
+                        st.status_msg = None;
+                    }
+                    this.focus.focus(window, cx);
+                    cx.notify();
+                })),
+            })
+            .collect();
+        let tab_rail = render_tab_rail(
+            "bp-perf-tabs",
+            tab_items,
+            2.35,
+            c.background.opacity(if is_dark { 0.55 } else { 0.65 }),
+            kind,
+            c,
+            cx,
+        );
 
         // Keep one direct child per `PerfRow` so `st.scroll.scroll_to_item(st.ix)`
         // maps 1:1 to every navigable row even when section headings appear above it.

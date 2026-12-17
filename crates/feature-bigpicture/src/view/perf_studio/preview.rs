@@ -209,6 +209,7 @@ fn render_framegen_preview(
             }
         }
         FrameGenMethod::Afmf => SharedString::from("AFMF"),
+        FrameGenMethod::SmoothMotion => SharedString::from("Smooth Motion"),
     };
 
     let scaling_badge = (method == FrameGenMethod::Mako

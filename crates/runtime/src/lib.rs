@@ -23,6 +23,8 @@ pub mod mako_env;
 pub mod manager;
 pub mod mangohud;
 pub mod metalfx;
+pub mod perf_domain;
+pub mod perf_probes;
 pub mod prefix;
 mod prefix_paths;
 mod prefix_run;

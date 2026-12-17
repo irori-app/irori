@@ -14,7 +14,7 @@
   "crates/feature-bigpicture/src/gamepad/input.rs": 1330,
   "crates/feature-bigpicture/src/gamepad/mod.rs": 1176,
   "crates/feature-bigpicture/src/model.rs": 1828,
-  "crates/feature-bigpicture/src/view/mod.rs": 1878,
+  "crates/feature-bigpicture/src/view/mod.rs": 1676,
   "crates/feature-game/src/install/sections.rs": 1109,
   "crates/feature-game/src/page/hero.rs": 1177,
   "crates/feature-game/src/page/mod.rs": 1120,

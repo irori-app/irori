@@ -1,94 +1,25 @@
 //! Steam `localconfig.vdf` Launch Options inspection, live sync-state diffing,
-//! sidecar flushing, and 1-click controller apply (close Steam, write config,
-//! relaunch Steam silently in the background) for `Overlay::PerfStudio`.
+//! sidecar flushing, and 1-click controller apply for `Overlay::PerfStudio`.
 
 use gpui_kit::{App, Context, SharedString};
 use irori_core::{GameId, Runner};
 use irori_services::steam_launch_compose::{
-    SteamLaunchComposition, SteamLaunchScope, cached_mako_bin,
+    SteamGameLaunchExtras, SteamLaunchComposition, SteamLaunchScope,
 };
 use irori_ui::i18n::t;
 use irori_ui::models;
+pub(crate) use irori_ui::perf::steam::{SteamProbeCache, SteamSyncStatus};
 
 use super::{PerfScope, has_mangohud_bin};
 use crate::view::BigPictureView;
 
-/// Effective Steam Launch Options sync status for the Studio's active scope.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) enum SteamSyncStatus {
-    /// Global scope or non-Steam game (no Steam Launch Options sync needed).
-    #[default]
-    NotSteam,
-    /// Steam game configured for Aurelia direct launch (Irori injects env/wrappers directly).
-    AureliaDirect,
-    /// Reading `localconfig.vdf` and Steam running state off the UI thread.
-    Loading,
-    /// `localconfig.vdf` matches Irori's composed Launch Options for this game.
-    Synced,
-    /// `localconfig.vdf` differs from the active Performance Studio settings.
-    OutOfSync {
-        steam_running: bool,
-        can_close_steam: bool,
-    },
-    /// Steam store hook unavailable or `localconfig.vdf` could not be read.
-    Unavailable(SharedString),
-}
-
-impl SteamSyncStatus {
-    pub(crate) fn is_out_of_sync(&self) -> bool {
-        matches!(self, Self::OutOfSync { .. })
-    }
-}
-
-/// Cached result of the last async `steam_launch_state` probe for a Steam game.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct SteamProbeCache {
-    pub(crate) current_line: Option<String>,
-    pub(crate) steam_running: bool,
-    pub(crate) can_close_steam: bool,
-    pub(crate) error: Option<SharedString>,
-}
-
-fn normalized_line(line: Option<&str>) -> Option<&str> {
-    line.map(str::trim).filter(|s| !s.is_empty())
-}
-
 pub(crate) fn compose_steam_for_game(
     id: &GameId,
     game_override: Option<&irori_core::GameSettings>,
-    extras: Option<&irori_services::steam_launch_compose::SteamGameLaunchExtras>,
+    extras: Option<&SteamGameLaunchExtras>,
     cx: &App,
 ) -> SteamLaunchComposition {
-    let app = models(cx).settings.read(cx).app.clone();
-    let backend = irori_ui::backend(cx);
-    let game = game_override
-        .cloned()
-        .unwrap_or_else(|| backend.settings.game(id));
-    let fallback_extras;
-    let effective_extras = match extras {
-        Some(e) => e,
-        None => {
-            let is_proton_build = backend
-                .game(id)
-                .map(|g| g.default_platform() == irori_core::InstallPlatform::Windows)
-                .unwrap_or(true);
-            fallback_extras = irori_services::steam_launch_compose::SteamGameLaunchExtras {
-                is_proton_build,
-                has_gamemode_bin: irori_services::steam_launch_compose::cached_has_gamemode_bin(),
-                ..Default::default()
-            };
-            &fallback_extras
-        }
-    };
-    irori_services::steam_launch_compose::compose_steam_launch_for_settings_with_extras(
-        &app,
-        &game,
-        &SteamLaunchScope::PerGame(id.clone()),
-        irori_core::HudBackend::current(),
-        has_mangohud_bin(),
-        cached_mako_bin(),
-        effective_extras,
-    )
+    irori_ui::perf::compose_steam_for_game(id, game_override, extras, has_mangohud_bin(), cx)
 }
 
 impl BigPictureView {
@@ -197,13 +128,13 @@ impl BigPictureView {
             return;
         }
         let app_id = id.app_name.to_string();
-        let Some(probe_task) = irori_ui::hooks::steam_launch_state(app_id.clone(), cx) else {
+        let Some(probe_task) = irori_ui::hooks::steam_launch_state(app_id, cx) else {
             st.steam_probe = None;
             st.steam_sync = SteamSyncStatus::Unavailable(t("bigpicture.perf.steam_unavailable"));
             return;
         };
         st.steam_sync = SteamSyncStatus::Loading;
-        let expected_id = id.clone();
+        let expected_id = id;
         st._steam_probe_task = Some(cx.spawn(async move |this, cx| {
             let res = probe_task.await;
             let _ = this.update(cx, |this, cx| {
@@ -213,24 +144,20 @@ impl BigPictureView {
                 if st.scope.game_id() != Some(&expected_id) {
                     return;
                 }
-                match res {
-                    Ok(state) => {
-                        st.steam_probe = Some(SteamProbeCache {
-                            current_line: state.line,
-                            steam_running: state.steam_running,
-                            can_close_steam: state.can_close_steam,
-                            error: None,
-                        });
-                    }
-                    Err(err) => {
-                        st.steam_probe = Some(SteamProbeCache {
-                            current_line: None,
-                            steam_running: false,
-                            can_close_steam: false,
-                            error: Some(SharedString::from(format!("{err:#}"))),
-                        });
-                    }
-                }
+                st.steam_probe = Some(match res {
+                    Ok(state) => SteamProbeCache {
+                        current_line: state.line,
+                        steam_running: state.steam_running,
+                        can_close_steam: state.can_close_steam,
+                        error: None,
+                    },
+                    Err(err) => SteamProbeCache {
+                        current_line: None,
+                        steam_running: false,
+                        can_close_steam: false,
+                        error: Some(SharedString::from(format!("{err:#}"))),
+                    },
+                });
                 this.recompute_steam_sync_status(cx);
                 cx.notify();
             });
@@ -243,38 +170,16 @@ impl BigPictureView {
         let Some(st) = self.perf_studio.as_mut() else {
             return;
         };
-        let PerfScope::Game(ref id, _) = st.scope else {
-            st.steam_sync = SteamSyncStatus::NotSteam;
-            return;
-        };
-        if id.runner != Runner::Steam {
-            st.steam_sync = SteamSyncStatus::NotSteam;
-            return;
+        if let Some(next) = irori_ui::perf::recompute_steam_sync(
+            &st.scope,
+            st.game_settings.as_ref(),
+            &st.steam_extras,
+            st.steam_probe.as_ref(),
+            has_mangohud_bin(),
+            cx,
+        ) {
+            st.steam_sync = next;
         }
-        let app = models(cx).settings.read(cx).app.clone();
-        if app.steam_use_aurelia && app.steam_aurelia_launch {
-            st.steam_sync = SteamSyncStatus::AureliaDirect;
-            return;
-        }
-        let Some(probe) = st.steam_probe.as_ref() else {
-            return;
-        };
-        if let Some(err) = probe.error.as_ref() {
-            st.steam_sync = SteamSyncStatus::Unavailable(err.clone());
-            return;
-        }
-        let composed =
-            compose_steam_for_game(id, st.game_settings.as_ref(), Some(&st.steam_extras), cx);
-        let desired = normalized_line(composed.command.as_deref());
-        let current = normalized_line(probe.current_line.as_deref());
-        st.steam_sync = if desired == current {
-            SteamSyncStatus::Synced
-        } else {
-            SteamSyncStatus::OutOfSync {
-                steam_running: probe.steam_running,
-                can_close_steam: probe.can_close_steam,
-            }
-        };
     }
 
     /// Copy composed Steam Launch Options to clipboard (used on Steam Deck Game
@@ -342,39 +247,12 @@ impl BigPictureView {
         let next_line = comp.command.clone();
         let app_id = id.app_name.to_string();
 
-        // Flush sidecar config files referenced by the Steam command so Steam
-        // launches with valid files on disk immediately.
-        let b = irori_ui::backend(cx);
-        if let Some((profile_id, path)) = comp.controller_file.clone() {
-            let ctrl = models(cx).settings.read(cx).app.controller.clone();
-            b.spawn_blocking(move || {
-                let _ = ctrl.write_profile_file(&profile_id, &path);
-            });
-        }
-        if comp.vkbasalt_file.is_some() {
-            let vk = st
-                .game_settings
-                .as_ref()
-                .map(|g| g.vkbasalt.clone())
-                .unwrap_or_else(|| b.settings.game(&id).vkbasalt);
-            let b_vk = b.clone();
-            let id_vk = id.clone();
-            b.spawn(async move {
-                let _ = b_vk.sync_vkbasalt_config(Some(&id_vk), vk).await;
-            });
-        }
-        let b_hud = b.clone();
-        let id_hud = id.clone();
-        let sidecar_profile = comp.mangohud_sidecar.map(|s| *s.profile);
-        b.spawn(async move {
-            if let Some(profile) = sidecar_profile {
-                let _ = b_hud
-                    .sync_game_mangohud_live(&id_hud, &profile, None, None)
-                    .await;
-            } else {
-                let _ = b_hud.sync_global_mangohud_live(None, None).await;
-            }
-        });
+        irori_ui::perf::flush_steam_sidecars(
+            &comp,
+            &SteamLaunchScope::PerGame(id.clone()),
+            st.game_settings.as_ref(),
+            cx,
+        );
 
         let Some(apply_task) = irori_ui::hooks::apply_steam_launch(
             app_id,
@@ -395,7 +273,7 @@ impl BigPictureView {
         if let Some(st) = self.perf_studio.as_mut() {
             st.busy_label = Some(t("bigpicture.perf.steam_applying"));
             st.status_msg = None;
-            let expected_id = id.clone();
+            let expected_id = id;
             st._install_task = Some(cx.spawn(async move |this, cx| {
                 let res = apply_task.await;
                 let _ = this.update(cx, |this, cx| {

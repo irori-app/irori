@@ -42,6 +42,7 @@ pub mod models;
 pub mod motion;
 pub mod nav;
 mod omarchy;
+pub mod perf;
 pub mod play_status;
 pub mod rich_text;
 mod rosetta_problem;
