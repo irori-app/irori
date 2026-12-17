@@ -32,6 +32,7 @@ mod idle;
 mod input;
 mod install_sheet;
 mod intro;
+mod launch_splash;
 mod library;
 mod log;
 mod look;
@@ -596,6 +597,8 @@ pub struct BigPictureView {
     idle: idle::Idle,
     /// Startup splash animation and boot jingle, shown on fresh Big Picture entry.
     pub(crate) intro: Option<intro::IntroState>,
+    /// Full-screen splash while a game launches from Play.
+    pub(crate) launch_splash: Option<launch_splash::LaunchSplash>,
     /// First-run controller welcome flow, shown until completed or skipped.
     welcome: Option<welcome::WelcomeState>,
     /// Focused action on the controller-navigable empty state.
@@ -969,6 +972,7 @@ impl BigPictureView {
             _clock_task: clock_task,
             idle: idle::Idle::new(),
             intro: None,
+            launch_splash: None,
             welcome: welcome::should_show_welcome().then(welcome::WelcomeState::default),
             empty_ix: 0,
             found_roms: Vec::new(),
@@ -1562,16 +1566,7 @@ impl Render for BigPictureView {
                     .aria_label(t("bigpicture.title"))
                     .key_context(crate::CONTEXT)
                     .track_focus(&self.focus)
-                    .on_key_down(cx.listener(|this, event, _, cx| {
-                        if this.intro.is_some() {
-                            if intro::is_skip_key(event) {
-                                this.try_skip_intro(cx);
-                            }
-                            if !gamepad::is_synthesizing() {
-                                cx.stop_propagation();
-                            }
-                        }
-                    }))
+                    .on_key_down(cx.listener(Self::on_key_down_during_intro))
                     .absolute()
                     .inset_0()
                     .size_full()
@@ -1671,6 +1666,7 @@ impl Render for BigPictureView {
                 d.child(self.render_log_filter(c, metrics, cx))
             })
             .when_some(self.render_idle(c, cx), |d, idle| d.child(idle))
+            .when_some(self.render_launch_splash(c, window, cx), |d, s| d.child(s))
             .when_some(self.render_intro(window, cx), |d, intro| d.child(intro))
     }
 }

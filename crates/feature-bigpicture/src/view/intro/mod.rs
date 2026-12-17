@@ -368,6 +368,26 @@ impl BigPictureView {
         }
     }
 
+    /// Keyboard input while the startup splash shows: deliberate keys skip
+    /// it, and nothing reaches the views beneath (keys the gamepad layer
+    /// synthesizes still pass, to be handled as controller input).
+    pub(super) fn on_key_down_during_intro(
+        &mut self,
+        event: &KeyDownEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.intro.is_none() {
+            return;
+        }
+        if is_skip_key(event) {
+            self.try_skip_intro(cx);
+        }
+        if !crate::gamepad::is_synthesizing() {
+            cx.stop_propagation();
+        }
+    }
+
     pub(super) fn render_intro(
         &self,
         window: &Window,

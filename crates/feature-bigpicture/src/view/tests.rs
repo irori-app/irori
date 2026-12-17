@@ -4145,3 +4145,156 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
     });
     draw(cx);
 }
+
+fn splash_open(view: &Entity<BigPictureView>, cx: &TestAppContext) -> bool {
+    cx.read(|cx| view.read(cx).launch_splash.is_some())
+}
+
+#[gpui_kit::test]
+fn play_covers_the_screen_until_the_launch_ends(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx);
+    let alpha = GameId::new(Runner::Gog, "a");
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            let game = v.find_game(&alpha).unwrap().clone();
+            v.run_game_action(GameAction::Play, game, None, false, window, cx);
+        });
+    })
+    .unwrap();
+    assert!(splash_open(&view, cx), "Play opens the launch splash");
+    cx.update_window(handle, |_, window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+    // The fake store refuses to launch: the failed launch takes the splash away.
+    wait_for(cx, |cx| view.read(cx).launch_splash.is_none());
+
+    // With the log in view, the log stays visible instead.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.show_log = true;
+            let game = v.find_game(&alpha).unwrap().clone();
+            v.run_game_action(GameAction::Play, game, None, false, window, cx);
+        });
+    })
+    .unwrap();
+    assert!(!splash_open(&view, cx), "no splash over the log");
+}
+
+#[gpui_kit::test]
+fn the_splash_follows_the_launch_status(cx: &mut TestAppContext) {
+    let (_handle, view) = open(cx);
+    let backend = cx.read(irori_ui::backend);
+    let alpha = GameId::new(Runner::Gog, "a");
+    let status_is = |kind: Option<irori_core::StatusKind>| {
+        let alpha = alpha.clone();
+        move |cx: &gpui_kit::App| models(cx).statuses.read(cx).get(&alpha).map(|s| s.kind) == kind
+    };
+    let open_splash = |cx: &mut TestAppContext| {
+        view.update(cx, |v, cx| {
+            let game = v.find_game(&alpha).unwrap().clone();
+            v.open_launch_splash(game, cx);
+        });
+    };
+
+    // A launch that ends without the game running closes it at once.
+    open_splash(cx);
+    backend
+        .statuses
+        .set(&alpha, irori_core::StatusKind::Launching);
+    wait_for(cx, status_is(Some(irori_core::StatusKind::Launching)));
+    assert!(splash_open(&view, cx), "Launching keeps the splash");
+    backend.statuses.clear(&alpha);
+    wait_for(cx, status_is(None));
+    assert!(!splash_open(&view, cx), "a failed launch closes the splash");
+
+    // Playing closes it once the grace period is over.
+    open_splash(cx);
+    backend
+        .statuses
+        .set(&alpha, irori_core::StatusKind::Playing);
+    wait_for(cx, status_is(Some(irori_core::StatusKind::Playing)));
+    assert!(
+        splash_open(&view, cx),
+        "the splash waits for the game's window"
+    );
+    cx.executor()
+        .advance_clock(super::launch_splash::PLAYING_GRACE + Duration::from_millis(50));
+    cx.run_until_parked();
+    assert!(
+        !splash_open(&view, cx),
+        "the splash steps aside after the grace"
+    );
+    backend.statuses.clear(&alpha);
+    wait_for(cx, status_is(None));
+
+    // The launch task returns once the game is spawned: that alone doesn't
+    // close the splash while the game is Playing, but does when no status
+    // follows the launch.
+    open_splash(cx);
+    backend
+        .statuses
+        .set(&alpha, irori_core::StatusKind::Playing);
+    wait_for(cx, status_is(Some(irori_core::StatusKind::Playing)));
+    view.update(cx, |v, cx| v.launch_task_finished(&alpha, true, cx));
+    assert!(
+        splash_open(&view, cx),
+        "a spawned game keeps the grace period"
+    );
+    backend.statuses.clear(&alpha);
+    wait_for(cx, status_is(None));
+    assert!(!splash_open(&view, cx));
+    open_splash(cx);
+    view.update(cx, |v, cx| v.launch_task_finished(&alpha, true, cx));
+    assert!(
+        !splash_open(&view, cx),
+        "a launch nothing follows ends with its task"
+    );
+
+    // A native game reaches Playing before its launch task returns, while
+    // the status events may still be on their way to the UI's models.
+    open_splash(cx);
+    backend
+        .statuses
+        .set(&alpha, irori_core::StatusKind::Playing);
+    view.update(cx, |v, cx| v.launch_task_finished(&alpha, true, cx));
+    assert!(
+        splash_open(&view, cx),
+        "a status the models haven't caught up with yet still counts"
+    );
+    backend.statuses.clear(&alpha);
+    wait_for(cx, status_is(None));
+}
+
+#[gpui_kit::test]
+fn b_on_the_splash_cancels_the_launch_and_nothing_else_acts(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx);
+    let backend = cx.read(irori_ui::backend);
+    let alpha = GameId::new(Runner::Gog, "a");
+    let (guard, token) = backend.statuses.launch_guard(&alpha);
+    wait_for(cx, |cx| models(cx).statuses.read(cx).get(&alpha).is_some());
+    view.update(cx, |v, cx| {
+        let game = v.find_game(&alpha).unwrap().clone();
+        v.open_launch_splash(game, cx);
+    });
+    let tab = cx.read(|cx| view.read(cx).tab);
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.on_input(gamepad::GamepadInput::NextPage, window, cx);
+            v.on_input(gamepad::GamepadInput::Confirm, window, cx);
+        });
+    })
+    .unwrap();
+    assert_eq!(cx.read(|cx| view.read(cx).tab), tab, "inputs don't leak");
+    assert!(!token.is_cancelled());
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.on_input(gamepad::GamepadInput::Back, window, cx)
+        });
+    })
+    .unwrap();
+    assert!(token.is_cancelled(), "B cancels the launch");
+    drop(guard);
+    wait_for(cx, |cx| view.read(cx).launch_splash.is_none());
+}

@@ -161,6 +161,10 @@ impl BigPictureView {
                     return;
                 }
                 self.emit_cue(crate::nav_sound::Cue::Launch, cx);
+                // The log the user chose to watch stays in view instead.
+                if !self.show_log {
+                    self.open_launch_splash(game.clone(), cx);
+                }
                 let id = id.clone();
                 (
                     irori_ui::run(cx, async move {
@@ -454,6 +458,7 @@ impl BigPictureView {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.pending.remove(&id);
+                this.launch_task_finished(&id, result.is_ok(), cx);
                 match result {
                     Ok(()) => {}
                     Err(e) if irori_core::ExecutableChoiceRequired::of(&e).is_some() => {
