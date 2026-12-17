@@ -202,13 +202,13 @@ pub(super) fn render_tile_footer_badges(
         playtime_text,
         width_rem,
     } = badges;
-    let has_foot_row = compat_badge.is_some() || playtime_text.is_some();
+    let cover_compat = compat_badge.filter(|b| b.tier.is_some());
+    let has_foot_row = cover_compat.is_some() || playtime_text.is_some();
     if top_tags.is_none() && foot_tags.is_none() && !has_foot_row {
         return None;
     }
-    let stack_foot = compat_badge.is_some() && playtime_text.is_some() && width_rem < 14.0;
     let fg = cx.theme().foreground;
-    let compact_compat = width_rem < 10.0;
+    let compact_compat = cover_compat.is_some() && playtime_text.is_some() && width_rem < 10.5;
 
     let foot_block = (foot_tags.is_some() || has_foot_row).then(|| {
         let mut col = v_flex()
@@ -218,40 +218,15 @@ pub(super) fn render_tile_footer_badges(
             .right_2()
             .gap_1()
             .children(foot_tags);
-        if has_foot_row && stack_foot {
-            if let Some(badge) = compat_badge {
-                col = col.child(
-                    h_flex()
-                        .w_full()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .items_center()
-                        .child(crate::compat_badges::render_cover_pill_sized(
-                            badge,
-                            scrim,
-                            compact_compat,
-                            cx,
-                        )),
-                );
-            }
-            if let Some(playtime) = playtime_text {
-                col = col.child(
-                    h_flex()
-                        .w_full()
-                        .min_w_0()
-                        .justify_end()
-                        .child(render_playtime_pill(playtime, key.clone(), scrim, fg)),
-                );
-            }
-        } else if has_foot_row {
+        if has_foot_row {
             col = col.child(
                 h_flex()
                     .w_full()
                     .min_w_0()
                     .items_center()
                     .gap_1()
-                    .when_some(compat_badge, |el, badge| {
-                        el.child(div().min_w_0().overflow_hidden().child(
+                    .when_some(cover_compat, |el, badge| {
+                        el.child(div().min_w_0().flex_shrink_0().child(
                             crate::compat_badges::render_cover_pill_sized(
                                 badge,
                                 scrim,
@@ -266,7 +241,6 @@ pub(super) fn render_tile_footer_badges(
                                 .ml_auto()
                                 .max_w_full()
                                 .min_w_0()
-                                .flex_shrink_0()
                                 .child(render_playtime_pill(playtime, key.clone(), scrim, fg)),
                         )
                     }),

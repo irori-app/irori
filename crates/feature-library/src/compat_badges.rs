@@ -70,19 +70,16 @@ pub fn render_cover_pill(badge: CompatBadge, scrim: Hsla, cx: &App) -> AnyElemen
     render_cover_pill_sized(badge, scrim, false, cx)
 }
 
-/// Render the bottom-left compatibility pill(s) on a cover tile, compacting the
-/// Steam Deck Verified pill to an icon when `compact_deck` is set alongside a
-/// ProtonDB tier so narrow covers never clip `"Deck"`.
+/// Render the bottom-left ProtonDB compatibility pill on a cover tile.
+/// When `compact` is `true`, renders only the coloured ProtonDB icon so narrow
+/// covers keep it on the same bottom row as playtime without clipping.
 pub fn render_cover_pill_sized(
     badge: CompatBadge,
     scrim: Hsla,
-    compact_deck: bool,
+    compact: bool,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let fg = theme.foreground;
-    let success = theme.success;
-    let icon_only_deck = compact_deck && badge.tier.is_some();
+    let fg = cx.theme().foreground;
     h_flex()
         .gap_1()
         .items_center()
@@ -90,7 +87,7 @@ pub fn render_cover_pill_sized(
             el.child(
                 h_flex()
                     .gap_1()
-                    .px_1p5()
+                    .when_else(compact, |el| el.px_1(), |el| el.px_1p5())
                     .py_0p5()
                     .rounded_full()
                     .bg(scrim)
@@ -104,23 +101,7 @@ pub fn render_cover_pill_sized(
                             .flex_shrink_0()
                             .text_color(tier_color(tier, cx)),
                     )
-                    .child(tier.label()),
-            )
-        })
-        .when(badge.deck_verified, |el| {
-            el.child(
-                h_flex()
-                    .gap_0p5()
-                    .when_else(icon_only_deck, |el| el.px_1(), |el| el.px_1p5())
-                    .py_0p5()
-                    .rounded_full()
-                    .bg(scrim)
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(success)
-                    .items_center()
-                    .child(Icon::new(IconName::Check).xsmall())
-                    .when(!icon_only_deck, |el| el.child("Deck")),
+                    .when(!compact, |el| el.child(tier.label())),
             )
         })
         .into_any_element()
