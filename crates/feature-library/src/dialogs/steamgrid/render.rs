@@ -13,23 +13,23 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px, rems,
-    uniform_list,
+    Render, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, rems, uniform_list,
 };
 use irori_extras::web_images;
+use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::hairline_color;
+use irori_ui::surface::{hairline_color, icon_halo};
 
 use super::super::collection_look::capsule_input;
-use super::parts::{halo, source_icon};
+use super::parts::source_icon;
 use super::{
-    ART_PICKER_CONTEXT, ArtPicker, ArtPickerEvent, ArtSource, Found, Phase, Step, shown,
-    web_search_query, web_search_suffix,
+    ART_PICKER_CONTEXT, ArtPicker, ArtPickerEvent, ArtSource, Phase, Step, web_search_query,
+    web_search_suffix,
 };
 
 impl Render for ArtPicker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (muted, primary, primary_ink, secondary, foreground, success, warning, mono_font) = {
+        let (muted, primary, primary_ink, secondary, foreground, success, warning) = {
             let theme = cx.theme();
             let surface = theme.popover;
             (
@@ -40,7 +40,6 @@ impl Render for ArtPicker {
                 theme.foreground,
                 theme.success,
                 theme.warning,
-                theme.mono_font_family.clone(),
             )
         };
         let border = hairline_color(cx);
@@ -58,9 +57,8 @@ impl Render for ArtPicker {
         let content: AnyElement = match &self.phase {
             Phase::Images(name, found) => {
                 let name = name.clone();
-                let found = found.clone();
-                let visible_count = shown(&found, self.filter).count();
-                let sub_filters = self.render_source_filter(&found, cx);
+                let visible_count = self.filtered_indices.len();
+                let sub_filters = self.render_source_filter(found, cx);
                 header = Some(
                     h_flex()
                         .w_full()
@@ -74,19 +72,7 @@ impl Render for ArtPicker {
                                 .gap_2()
                                 .min_w_0()
                                 .child(div().text_xs().font_semibold().truncate().child(name))
-                                .child(
-                                    div()
-                                        .px_2()
-                                        .py(px(1.))
-                                        .rounded_full()
-                                        .bg(secondary.opacity(0.55))
-                                        .border_1()
-                                        .border_color(border)
-                                        .font_family(mono_font.clone())
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(visible_count.to_string()),
-                                ),
+                                .child(Pill::neutral(visible_count.to_string().into()).mono()),
                         )
                         .children(sub_filters)
                         .into_any_element(),
@@ -105,20 +91,22 @@ impl Render for ArtPicker {
                         let Phase::Images(_, found) = &this.phase else {
                             return Vec::new();
                         };
-                        let visible: Vec<Found> = shown(found, this.filter).cloned().collect();
+                        let visible_len = this.filtered_indices.len();
                         range
                             .map(|row_ix| {
                                 let start = row_ix * cols;
-                                let end = (start + cols).min(visible.len());
+                                let end = (start + cols).min(visible_len);
                                 let tiles: Vec<AnyElement> = (start..end)
-                                    .map(|ix| {
-                                        this.render_image_tile(
+                                    .filter_map(|ix| {
+                                        let &found_ix = this.filtered_indices.get(ix)?;
+                                        let item = found.get(found_ix)?;
+                                        Some(this.render_image_tile(
                                             ix,
-                                            &visible[ix],
+                                            item,
                                             any_caption,
                                             window,
                                             cx,
-                                        )
+                                        ))
                                     })
                                     .collect();
                                 h_flex()
@@ -161,7 +149,7 @@ impl Render for ArtPicker {
                 .gap_2()
                 .items_center()
                 .justify_center()
-                .child(halo(IconName::Search, muted, 2.2, true, cx))
+                .child(icon_halo(IconName::Search, muted, rems(2.2), cx))
                 .child(
                     div()
                         .text_sm()
@@ -195,7 +183,7 @@ impl Render for ArtPicker {
                     .gap_2p5()
                     .items_center()
                     .justify_center()
-                    .child(halo(IconName::ImageOff, muted, 2.3, true, cx))
+                    .child(icon_halo(IconName::ImageOff, muted, rems(2.3), cx))
                     .child(div().text_sm().text_color(muted).text_center().child(text))
                     .when_some(browser_href, |col, href| {
                         col.child(
@@ -313,11 +301,13 @@ impl Render for ArtPicker {
                             .child(source_icon(option, text_col))
                             .child(option.name())
                             .when(option == ArtSource::SteamGridDb, |pill| {
-                                pill.child(div().size(px(6.)).rounded_full().bg(if sgdb_ready {
-                                    success
-                                } else {
-                                    warning
-                                }))
+                                pill.child(
+                                    div().size(rems(0.375)).rounded_full().bg(if sgdb_ready {
+                                        success
+                                    } else {
+                                        warning
+                                    }),
+                                )
                             }),
                     );
                 }
@@ -354,20 +344,7 @@ impl Render for ArtPicker {
                             )),
                         )
                         .when_some(web_suffix, |row, suffix| {
-                            row.child(
-                                div()
-                                    .flex_shrink_0()
-                                    .px_2p5()
-                                    .py_1()
-                                    .rounded_full()
-                                    .bg(primary.opacity(0.14))
-                                    .border_1()
-                                    .border_color(primary.opacity(0.4))
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(primary_ink)
-                                    .child(format!("+ {suffix}")),
-                            )
+                            row.child(Pill::tonal(format!("+ {suffix}").into(), PillTone::Primary))
                         })
                         .child(
                             Button::new("sgdb-search")
@@ -398,20 +375,7 @@ impl Render for ArtPicker {
                             .items_center()
                             .flex_wrap()
                             .min_w_0()
-                            .when(has_key, |el| {
-                                el.child(
-                                    div()
-                                        .px_2p5()
-                                        .py_1()
-                                        .rounded_full()
-                                        .bg(secondary.opacity(0.4))
-                                        .border_1()
-                                        .border_color(border)
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(self.attribution()),
-                                )
-                            })
+                            .when(has_key, |el| el.child(Pill::neutral(self.attribution())))
                             .when_some(footer_browser_href, |el, href| {
                                 el.child(
                                     Button::new("web-art-footer-browser")

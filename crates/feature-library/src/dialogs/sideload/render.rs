@@ -2,6 +2,77 @@
 
 use super::*;
 
+use gpui_kit::{AnyElement, Hsla};
+
+struct PlatformPillSpec {
+    id: SharedString,
+    debug_id: Option<&'static str>,
+    icon: IconName,
+    tint: Hsla,
+    label: SharedString,
+    selected: bool,
+}
+
+type SideloadClickFn = Box<dyn Fn(&mut SideloadDialog, &mut Window, &mut Context<SideloadDialog>)>;
+
+fn render_platform_pill(
+    spec: PlatformPillSpec,
+    on_click: SideloadClickFn,
+    cx: &mut Context<SideloadDialog>,
+) -> AnyElement {
+    let active_fg = active_accent(cx);
+    let theme = cx.theme();
+    let primary = theme.primary;
+    let fg = theme.foreground;
+    let muted = theme.muted_foreground;
+    let hover_bg = theme.secondary.opacity(0.85);
+    let icon_color = irori_ui::style::legible(
+        spec.tint,
+        &[theme.background, theme.secondary],
+        irori_ui::style::ICON_CONTRAST,
+        cx,
+    );
+
+    h_flex()
+        .id(spec.id)
+        .when_some(spec.debug_id, |el, dbg| {
+            el.debug_selector(move || dbg.into())
+        })
+        .flex_1()
+        .w_0()
+        .min_w_0()
+        .justify_center()
+        .items_center()
+        .gap_1p5()
+        .px_2p5()
+        .py_1()
+        .rounded_full()
+        .border_1()
+        .cursor_pointer()
+        .keyboard_focusable(cx)
+        .text_xs()
+        .when(spec.selected, |el| {
+            el.bg(primary.opacity(0.18))
+                .border_color(primary.opacity(0.62))
+                .text_color(active_fg)
+                .font_semibold()
+        })
+        .when(!spec.selected, |el| {
+            el.border_color(transparent_black())
+                .text_color(muted)
+                .hover(move |s| s.bg(hover_bg).text_color(fg))
+        })
+        .child(
+            Icon::new(spec.icon)
+                .xsmall()
+                .flex_shrink_0()
+                .text_color(icon_color),
+        )
+        .child(div().min_w_0().truncate().child(spec.label))
+        .on_click(cx.listener(move |this, _, window, cx| on_click(this, window, cx)))
+        .into_any_element()
+}
+
 impl Render for SideloadDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(picker) = &self.picker {
@@ -31,68 +102,38 @@ impl Render for SideloadDialog {
 
         let hairline = irori_ui::surface::hairline_color(cx);
         let active_fg = active_accent(cx);
-        let theme = cx.theme();
-        let primary = theme.primary;
-        let fg = theme.foreground;
-        let muted = theme.muted_foreground;
-        let rail_bg = theme.secondary.opacity(0.42);
-        let hover_bg = theme.secondary.opacity(0.85);
+        let (fg, muted, rail_bg, info, warning, success, chart_5) = {
+            let theme = cx.theme();
+            (
+                theme.foreground,
+                theme.muted_foreground,
+                theme.secondary.opacity(0.42),
+                theme.info,
+                theme.warning,
+                theme.success,
+                theme.chart_5,
+            )
+        };
 
-        let platform_selector = h_flex()
-            .id("sideload-platform")
-            .p_0p5()
-            .gap_0p5()
-            .rounded_full()
-            .bg(rail_bg)
-            .border_1()
-            .border_color(hairline)
-            .children(PLATFORMS.iter().enumerate().map(|(ix, &p)| {
-                let selected = !emulated && platform == p;
+        let platform_pills: Vec<AnyElement> = PLATFORMS
+            .iter()
+            .enumerate()
+            .map(|(ix, &p)| {
                 let plat_tint = match p {
-                    SideloadPlatform::Windows => theme.info,
-                    SideloadPlatform::Linux | SideloadPlatform::Mac => theme.warning,
-                    SideloadPlatform::Browser => theme.success,
+                    SideloadPlatform::Windows => info,
+                    SideloadPlatform::Linux | SideloadPlatform::Mac => warning,
+                    SideloadPlatform::Browser => success,
                 };
-                let icon_color = irori_ui::style::legible(
-                    plat_tint,
-                    &[theme.background, theme.secondary],
-                    irori_ui::style::ICON_CONTRAST,
-                    cx,
-                );
-                h_flex()
-                    .id(SharedString::from(format!("platform-{ix}")))
-                    .flex_1()
-                    .w_0()
-                    .min_w_0()
-                    .justify_center()
-                    .items_center()
-                    .gap_1p5()
-                    .px_2p5()
-                    .py_1()
-                    .rounded_full()
-                    .border_1()
-                    .cursor_pointer()
-                    .keyboard_focusable(cx)
-                    .text_xs()
-                    .when(selected, |el| {
-                        el.bg(primary.opacity(0.18))
-                            .border_color(primary.opacity(0.62))
-                            .text_color(active_fg)
-                            .font_semibold()
-                    })
-                    .when(!selected, |el| {
-                        el.border_color(transparent_black())
-                            .text_color(muted)
-                            .hover(move |s| s.bg(hover_bg).text_color(fg))
-                    })
-                    .child(
-                        Icon::new(platform_icon(p))
-                            .xsmall()
-                            .flex_shrink_0()
-                            .text_color(icon_color),
-                    )
-                    .child(div().min_w_0().truncate().child(platform_label(p)))
-                    .on_click(cx.listener(move |this, _, window, cx| {
+                render_platform_pill(
+                    PlatformPillSpec {
+                        id: SharedString::from(format!("platform-{ix}")),
+                        debug_id: None,
+                        icon: platform_icon(p),
+                        tint: plat_tint,
+                        label: platform_label(p),
+                        selected: !emulated && platform == p,
+                    },
+                    Box::new(move |this, window, cx| {
                         if this.emulated || this.platform != p {
                             this.emulated = false;
                             this.rom_auto_switched = None;
@@ -103,66 +144,43 @@ impl Render for SideloadDialog {
                                 .update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
                             cx.notify();
                         }
-                    }))
-            }))
-            .when(can_emulate, |row| {
-                let emu_icon_color = irori_ui::style::legible(
-                    theme.chart_5,
-                    &[theme.background, theme.secondary],
-                    irori_ui::style::ICON_CONTRAST,
+                    }),
                     cx,
-                );
-                row.child(
-                    h_flex()
-                        .id("platform-emulator")
-                        .debug_selector(|| "platform-emulator".into())
-                        .flex_1()
-                        .w_0()
-                        .min_w_0()
-                        .justify_center()
-                        .items_center()
-                        .gap_1p5()
-                        .px_2p5()
-                        .py_1()
-                        .rounded_full()
-                        .border_1()
-                        .cursor_pointer()
-                        .keyboard_focusable(cx)
-                        .text_xs()
-                        .when(emulated, |el| {
-                            el.bg(primary.opacity(0.18))
-                                .border_color(primary.opacity(0.62))
-                                .text_color(active_fg)
-                                .font_semibold()
-                        })
-                        .when(!emulated, |el| {
-                            el.border_color(transparent_black())
-                                .text_color(muted)
-                                .hover(move |s| s.bg(hover_bg).text_color(fg))
-                        })
-                        .child(
-                            Icon::new(IconName::Gamepad2)
-                                .xsmall()
-                                .flex_shrink_0()
-                                .text_color(emu_icon_color),
-                        )
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .child(t("library.sideload.platform.emulator")),
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            if !this.emulated {
-                                this.emulated = true;
-                                this.rom_auto_switched = None;
-                                this.error = None;
-                                this.schedule_rom_detection(window, cx);
-                                cx.notify();
-                            }
-                        })),
                 )
-            });
+            })
+            .collect();
+        let emulator_pill = can_emulate.then(|| {
+            render_platform_pill(
+                PlatformPillSpec {
+                    id: SharedString::new_static("platform-emulator"),
+                    debug_id: Some("platform-emulator"),
+                    icon: IconName::Gamepad2,
+                    tint: chart_5,
+                    label: t("library.sideload.platform.emulator"),
+                    selected: emulated,
+                },
+                Box::new(|this, window, cx| {
+                    if !this.emulated {
+                        this.emulated = true;
+                        this.rom_auto_switched = None;
+                        this.error = None;
+                        this.schedule_rom_detection(window, cx);
+                        cx.notify();
+                    }
+                }),
+                cx,
+            )
+        });
+        let platform_selector = h_flex()
+            .id("sideload-platform")
+            .p_0p5()
+            .gap_0p5()
+            .rounded_full()
+            .bg(rail_bg)
+            .border_1()
+            .border_color(hairline)
+            .children(platform_pills)
+            .children(emulator_pill);
 
         let selected_sys = emulated
             .then(|| {

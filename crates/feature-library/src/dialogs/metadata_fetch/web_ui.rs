@@ -1,7 +1,24 @@
 //! Inline Web images fallback grid rendered inside [`super::MetadataFetcher`]
 //! when structured catalog sources return no matches.
 
-use super::*;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::Button;
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, Context, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div,
+    rems,
+};
+use irori_extras::web_images::WebImage;
+use irori_ui::components::{art_img, physical_width};
+use irori_ui::i18n::t;
+use irori_ui::style::{KeyboardFocusable as _, max_h_scroll};
+use irori_ui::surface::hairline_color;
+
+use super::ui::{segmented_pill_item, segmented_pill_rail, slot_short_label};
+use super::web_fallback::WebSlot;
+use super::{MetadataFetchEvent, MetadataFetcher};
 
 impl MetadataFetcher {
     fn render_web_tile(
@@ -12,7 +29,11 @@ impl MetadataFetcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let selected = self.web_selected[slot.index()].as_deref() == Some(img.image_url.as_str());
+        let selected = self
+            .web_selected
+            .get(slot.index())
+            .and_then(Option::as_deref)
+            == Some(img.image_url.as_str());
         let tile_h = match slot {
             WebSlot::Cover => rems(7.2),
             WebSlot::Banner => rems(4.5),
@@ -121,56 +142,22 @@ impl MetadataFetcher {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let fg = theme.foreground;
         let muted = theme.muted_foreground;
-        let active_bg = theme.primary.opacity(0.16);
-        let active_border = theme.primary.opacity(0.55);
-        let hover = theme.secondary_hover;
         let primary = theme.primary;
         let danger = theme.danger;
         let slot = self.web_slot;
 
-        let slot_rail = h_flex()
-            .flex_shrink_0()
-            .p(rems(0.16))
-            .gap(rems(0.15))
-            .rounded_full()
-            .bg(theme.secondary.opacity(0.55))
-            .border_1()
-            .border_color(hairline_color(cx))
-            .children(WebSlot::ALL.into_iter().map(|item| {
+        let slot_items: Vec<AnyElement> = WebSlot::ALL
+            .into_iter()
+            .map(|item| {
                 let active = slot == item;
-                let has_pick = self.web_selected[item.index()].is_some();
-                h_flex()
-                    .id(SharedString::from(format!("meta-web-slot-{item:?}")))
-                    .items_center()
-                    .gap_1()
-                    .px_2p5()
-                    .py(rems(0.18))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(if active {
-                        active_border
-                    } else {
-                        transparent_black()
-                    })
-                    .bg(if active {
-                        active_bg
-                    } else {
-                        transparent_black()
-                    })
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(if active { fg } else { muted })
-                    .cursor_pointer()
-                    .hover(move |s| {
-                        if active {
-                            s
-                        } else {
-                            s.bg(hover).text_color(fg)
-                        }
-                    })
-                    .keyboard_focusable(cx)
+                let has_pick = self
+                    .web_selected
+                    .get(item.index())
+                    .and_then(Option::as_ref)
+                    .is_some();
+                let id = SharedString::from(format!("meta-web-slot-{item:?}"));
+                segmented_pill_item(id, active, cx)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.set_web_slot(item, window, cx);
                     }))
@@ -178,7 +165,10 @@ impl MetadataFetcher {
                     .when(has_pick, |pill| {
                         pill.child(Icon::new(IconName::Check).xsmall().text_color(primary))
                     })
-            }));
+                    .into_any_element()
+            })
+            .collect();
+        let slot_rail = segmented_pill_rail(slot_items, cx);
 
         let header = h_flex()
             .w_full()
@@ -222,7 +212,7 @@ impl MetadataFetcher {
                         })),
                 )
                 .into_any_element()
-        } else if let Some(images) = self.web_results[slot.index()].as_ref()
+        } else if let Some(images) = self.web_results.get(slot.index()).and_then(Option::as_ref)
             && !images.is_empty()
         {
             let cols = match slot {
@@ -274,7 +264,12 @@ impl MetadataFetcher {
                         .icon(IconName::Globe)
                         .label(t("library.meta_fetch.search_web"))
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            if this.web_results[slot.index()].is_none() {
+                            if this
+                                .web_results
+                                .get(slot.index())
+                                .and_then(Option::as_ref)
+                                .is_none()
+                            {
                                 this.load_web_slot(slot, window, cx);
                             } else {
                                 let q = this.query_text(cx);

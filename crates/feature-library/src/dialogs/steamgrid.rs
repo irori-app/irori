@@ -22,6 +22,11 @@
 //! list yet, it offers to download it, which turns `iroriLaunchBox` on (its
 //! text says so).
 
+mod parts;
+mod render;
+mod search;
+mod sources;
+
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -34,16 +39,27 @@ use gpui_kit::{
     UniformListScrollHandle, Window,
 };
 use irori_core::{GameId, Runner};
-use irori_emulation::LaunchBoxStatus;
 use irori_emulation::launchbox::LaunchBoxGame;
-use irori_extras::igdb::{IgdbGame, ImageSize, image_url};
-use irori_extras::steamgrid::{self, ApiKey, ImageFilter, SgdbGame, SgdbImage};
+use irori_extras::igdb::IgdbGame;
+use irori_extras::steamgrid::{ApiKey, SgdbGame};
+#[cfg(test)]
+use irori_extras::steamgrid::{ImageFilter, SgdbImage};
 use irori_extras::vndb::VndbNovel;
-use irori_extras::web_images::{self, WebShape};
-use irori_extras::wiki::{self, SteamArtMatch};
+use irori_extras::wiki::SteamArtMatch;
 use irori_ui::art_picker::{ArtSlot, OnPicked};
-use irori_ui::i18n::{t, t_args};
+use irori_ui::i18n::t;
 use irori_ui::{backend, models};
+
+#[cfg(test)]
+use parts::ellipsize_caption;
+#[cfg(test)]
+pub use sources::shown;
+use sources::web_search_suffix;
+pub use sources::{
+    ART_PICKER_CONTEXT, ArtKind, ArtSource, Found, SearchOutcome, Step, cycle, igdb_images,
+    launchbox_images, pick_game, search_outcome, source_counts, steam_images, step_cursor,
+    vndb_images, web_search_query,
+};
 
 /// Where SteamGridDB users create an API key.
 const API_KEY_PAGE: &str = "https://www.steamgriddb.com/profile/preferences/api";
@@ -51,372 +67,6 @@ const API_KEY_PAGE: &str = "https://www.steamgriddb.com/profile/preferences/api"
 const MAX_IMAGES: usize = 60;
 /// Pictures whose size is read at once.
 const SIZE_READS: usize = 4;
-
-/// Which artwork to pick.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ArtKind {
-    /// Vertical 2:3 library cover (SteamGridDB "grids").
-    Cover,
-    /// Square artwork (square "grids").
-    Square,
-    /// Wide/landscape cover (SteamGridDB horizontal "grids", Steam header).
-    Wide,
-    /// Wide background (SteamGridDB "heroes").
-    Background,
-    /// The game's name as artwork, usually transparent (SteamGridDB "logos").
-    Logo,
-    /// Square icon used for Desktop and Start Menu shortcuts (SteamGridDB "icons").
-    Icon,
-}
-
-impl ArtKind {
-    /// Listing filter for this kind.
-    pub fn filter(self) -> ImageFilter {
-        let dimensions: &[&str] = match self {
-            ArtKind::Cover => &["600x900", "342x482", "660x930"],
-            ArtKind::Square => &["512x512", "1024x1024"],
-            ArtKind::Wide => &["460x215", "920x430"],
-            ArtKind::Background | ArtKind::Logo | ArtKind::Icon => &[],
-        };
-        ImageFilter {
-            dimensions: dimensions.iter().map(|d| d.to_string()).collect(),
-            styles: Vec::new(),
-        }
-    }
-
-    /// "No covers found for “Hades”."
-    pub fn none_found(self, game: &str) -> SharedString {
-        let key = match self {
-            ArtKind::Cover => "library.art.none_found.cover",
-            ArtKind::Square => "library.art.none_found.square",
-            ArtKind::Wide => "library.art.none_found.wide",
-            ArtKind::Background => "library.art.none_found.background",
-            ArtKind::Logo => "library.art.none_found.logo",
-            ArtKind::Icon => "library.art.none_found.icon",
-        };
-        t_args(key, &[("name", game)])
-    }
-
-    /// Dialog title while picking.
-    pub fn title(self) -> SharedString {
-        t(match self {
-            ArtKind::Cover => "library.art.title.cover",
-            ArtKind::Square => "library.art.title.square",
-            ArtKind::Wide => "library.art.title.wide",
-            ArtKind::Background => "library.art.title.background",
-            ArtKind::Logo => "library.art.title.logo",
-            ArtKind::Icon => "library.art.title.icon",
-        })
-    }
-
-    /// Thumbnail width and height, in rem.
-    fn thumb_rem(self) -> (f32, f32) {
-        match self {
-            ArtKind::Cover => (6.0, 9.0),
-            ArtKind::Square => (6.0, 6.0),
-            ArtKind::Wide => (10.0, 4.67),
-            ArtKind::Background => (12.5, 4.0),
-            ArtKind::Logo => (9.0, 4.0),
-            ArtKind::Icon => (6.0, 6.0),
-        }
-    }
-}
-
-/// Where the picker searches.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ArtSource {
-    /// Every source that can be searched, each taking its best match.
-    All,
-    /// Public Steam Store search + official CDN (free, no API key needed).
-    Steam,
-    SteamGridDb,
-    Igdb,
-    /// LaunchBox's box art, for a ROM's cover.
-    LaunchBox,
-    /// VNDB's visual novels, searched on their own.
-    Vndb,
-    /// Explicit on-demand web image search (DuckDuckGo -> Bing -> Google).
-    Web,
-}
-
-impl ArtSource {
-    /// The source's name, which is never translated.
-    fn name(self) -> SharedString {
-        match self {
-            ArtSource::All => t("library.art.source_all"),
-            ArtSource::Steam => "Steam".into(),
-            ArtSource::SteamGridDb => "SteamGridDB".into(),
-            ArtSource::Igdb => "IGDB".into(),
-            ArtSource::LaunchBox => irori_extras::launchbox::SOURCE_NAME.into(),
-            ArtSource::Vndb => "VNDB".into(),
-            ArtSource::Web => t("library.art.source_web"),
-        }
-    }
-}
-
-/// Auto-appended Web image style hint when `query` doesn't already name one.
-pub(super) fn web_search_suffix(query: &str, kind: ArtKind) -> Option<&'static str> {
-    let q = query.trim();
-    if q.is_empty() {
-        return None;
-    }
-    let lower = q.to_ascii_lowercase();
-    let has_hint = [
-        "cover",
-        "box art",
-        "boxart",
-        "banner",
-        "header",
-        "wallpaper",
-        "hero",
-        "logo",
-        "icon",
-    ]
-    .iter()
-    .any(|word| lower.contains(word));
-    if has_hint {
-        return None;
-    }
-    Some(match kind {
-        ArtKind::Cover | ArtKind::Square => "game cover",
-        ArtKind::Wide => "game header banner",
-        ArtKind::Background => "wallpaper",
-        ArtKind::Logo => "logo",
-        ArtKind::Icon => "game icon",
-    })
-}
-
-/// Build the search query used by the on-demand Web tab, appending a slot
-/// keyword unless the user already typed one.
-pub fn web_search_query(query: &str, kind: ArtKind) -> String {
-    let q = query.trim();
-    if q.is_empty() {
-        return String::new();
-    }
-    match web_search_suffix(q, kind) {
-        Some(suffix) => format!("\"{q}\" {suffix}"),
-        None => q.to_string(),
-    }
-}
-
-/// Steam's public CDN images of `m` for `kind`: cover (600×900), wide header
-/// (460×215), or hero + header backgrounds. Steam doesn't supply square grids or logos here.
-pub fn steam_images(kind: ArtKind, m: &SteamArtMatch) -> Vec<SgdbImage> {
-    match kind {
-        ArtKind::Cover => vec![SgdbImage {
-            id: m.app_id,
-            url: m.cover_url.clone(),
-            thumb: m.cover_url.clone(),
-            width: Some(600),
-            height: Some(900),
-        }],
-        ArtKind::Wide => vec![SgdbImage {
-            id: m.app_id,
-            url: m.header_url.clone(),
-            thumb: m.header_url.clone(),
-            width: Some(460),
-            height: Some(215),
-        }],
-        ArtKind::Background => vec![
-            SgdbImage {
-                id: m.app_id,
-                url: m.hero_url.clone(),
-                thumb: m.hero_url.clone(),
-                width: Some(1920),
-                height: Some(620),
-            },
-            SgdbImage {
-                id: m.app_id,
-                url: m.header_url.clone(),
-                thumb: m.header_url.clone(),
-                width: Some(460),
-                height: Some(215),
-            },
-        ],
-        ArtKind::Square | ArtKind::Logo | ArtKind::Icon => Vec::new(),
-    }
-}
-
-/// A LaunchBox game's boxes as pictures, with each one's caption (its
-/// region, as LaunchBox names it).
-pub fn launchbox_images(game: &LaunchBoxGame) -> Vec<(Found, SharedString)> {
-    game.boxes
-        .iter()
-        .map(|art| {
-            let url = art.url();
-            let found = Found {
-                source: ArtSource::LaunchBox,
-                image: SgdbImage {
-                    id: u64::from(game.id),
-                    thumb: url.clone(),
-                    url,
-                    width: None,
-                    height: None,
-                },
-            };
-            let caption = match (&art.region, art.reconstructed) {
-                (Some(region), false) => region.clone().into(),
-                (Some(region), true) => {
-                    t_args("library.art.launchbox.reconstructed", &[("region", region)])
-                }
-                (None, false) => t("library.art.launchbox.no_region"),
-                (None, true) => t("library.art.launchbox.reconstructed_no_region"),
-            };
-            (found, caption)
-        })
-        .collect()
-}
-
-/// VNDB's images of `novel` for `kind`: its cover, or its screenshots as
-/// backgrounds (both already only those flagged safe). VNDB has no square
-/// art or logos.
-pub fn vndb_images(kind: ArtKind, novel: &VndbNovel) -> Vec<SgdbImage> {
-    let id = novel.number().unwrap_or_default();
-    let image = |i: &irori_extras::vndb::VndbImage| SgdbImage {
-        id,
-        url: i.url.clone(),
-        thumb: i.thumbnail.clone(),
-        width: None,
-        height: None,
-    };
-    match kind {
-        ArtKind::Cover => novel.cover.iter().map(image).collect(),
-        ArtKind::Background => novel.screenshots.iter().map(image).collect(),
-        ArtKind::Square | ArtKind::Wide | ArtKind::Logo | ArtKind::Icon => Vec::new(),
-    }
-}
-
-/// A picture found, with where it came from.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Found {
-    pub source: ArtSource,
-    pub image: SgdbImage,
-}
-
-/// The game a search result means without asking: the one named like the
-/// search once folded, else the first.
-pub fn pick_game<'a>(games: &'a [SgdbGame], query: &str) -> Option<&'a SgdbGame> {
-    let wanted = irori_services::search::fold(query);
-    games
-        .iter()
-        .find(|g| irori_services::search::fold(&g.name) == wanted)
-        .or(games.first())
-}
-
-/// How many of `found` each source holds, in the order they first appear;
-/// empty when they all come from one, where filtering would show nothing new.
-pub fn source_counts(found: &[Found]) -> Vec<(ArtSource, usize)> {
-    let mut counts: Vec<(ArtSource, usize)> = Vec::new();
-    for f in found {
-        match counts.iter_mut().find(|(s, _)| *s == f.source) {
-            Some((_, n)) => *n += 1,
-            None => counts.push((f.source, 1)),
-        }
-    }
-    if counts.len() < 2 {
-        counts.clear();
-    }
-    counts
-}
-
-/// The pictures of `found` the source filter shows (`None` for all).
-pub fn shown(found: &[Found], filter: Option<ArtSource>) -> impl Iterator<Item = &Found> {
-    found
-        .iter()
-        .filter(move |f| filter.is_none_or(|s| s == f.source))
-}
-
-/// IGDB's images of `game` for `kind`: its cover, or its artworks then
-/// screenshots as backgrounds. IGDB has no square art or logos.
-pub fn igdb_images(kind: ArtKind, game: &IgdbGame) -> Vec<SgdbImage> {
-    let image = |id: &str, thumb: ImageSize, full: ImageSize| {
-        Some(SgdbImage {
-            id: game.id,
-            url: image_url(id, full)?,
-            thumb: image_url(id, thumb)?,
-            width: None,
-            height: None,
-        })
-    };
-    match kind {
-        ArtKind::Cover => game
-            .cover
-            .iter()
-            .filter_map(|id| image(id, ImageSize::CoverBig, ImageSize::Original))
-            .collect(),
-        ArtKind::Background => game
-            .artworks
-            .iter()
-            .chain(&game.screenshots)
-            .filter_map(|id| image(id, ImageSize::ScreenshotMed, ImageSize::FullHD))
-            .collect(),
-        ArtKind::Square | ArtKind::Wide | ArtKind::Logo | ArtKind::Icon => Vec::new(),
-    }
-}
-
-/// Key context of the picker, where the arrows move between pictures.
-pub const ART_PICKER_CONTEXT: &str = "ArtPicker";
-
-/// A direction the picker's cursor moves in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Step {
-    Up,
-    Down,
-    Left,
-    Right,
-}
-
-/// Where the cursor goes from `cursor` in `len` pictures laid out `columns`
-/// to a row: `Some` picture, or `None` to leave the pictures for the search
-/// field above (up from the first row). With no cursor yet, any step but up
-/// lands on the first picture.
-pub fn step_cursor(cursor: Option<usize>, len: usize, columns: usize, step: Step) -> Option<usize> {
-    if len == 0 {
-        return None;
-    }
-    let columns = columns.max(1);
-    let Some(at) = cursor.map(|c| c.min(len - 1)) else {
-        return (step != Step::Up).then_some(0);
-    };
-    match step {
-        Step::Left => Some(at.saturating_sub(1)),
-        Step::Right => Some((at + 1).min(len - 1)),
-        Step::Up => at.checked_sub(columns),
-        // The last row may be short: land on its last picture.
-        Step::Down if at / columns == (len - 1) / columns => Some(at),
-        Step::Down => Some((at + columns).min(len - 1)),
-    }
-}
-
-/// The item after (or before) `current` in `items`, wrapping around; the
-/// first when `current` isn't one of them.
-pub fn cycle<T: PartialEq + Copy>(items: &[T], current: &T, forward: bool) -> T {
-    let at = items.iter().position(|i| i == current);
-    let n = items.len();
-    match (at, n) {
-        (_, 0) => *current,
-        (None, _) => items[0],
-        (Some(i), _) if forward => items[(i + 1) % n],
-        (Some(i), _) => items[(i + n - 1) % n],
-    }
-}
-
-/// What to do after a search returned `games`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SearchOutcome {
-    NoMatch,
-    /// Exactly one match: show its images right away.
-    Single(SgdbGame),
-    Choose(Vec<SgdbGame>),
-}
-
-pub fn search_outcome(mut games: Vec<SgdbGame>) -> SearchOutcome {
-    match games.len() {
-        0 => SearchOutcome::NoMatch,
-        1 => SearchOutcome::Single(games.remove(0)),
-        _ => SearchOutcome::Choose(games),
-    }
-}
 
 /// Picker results.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -459,6 +109,10 @@ pub struct ArtPicker {
     saving_key: bool,
     key_error: Option<SharedString>,
     phase: Phase,
+    /// Indices into `Phase::Images(_, found)` matching `self.filter`, kept in
+    /// sync whenever `phase` or `filter` changes to avoid per-frame clones in
+    /// `uniform_list`.
+    filtered_indices: Vec<usize>,
     games: Vec<SgdbGame>,
     /// Steam's matches of `games`, holding CDN artwork URLs.
     steam_found: Vec<SteamArtMatch>,
@@ -669,14 +323,14 @@ impl ArtPicker {
                     let was_no_key = matches!(this.phase, Phase::NoKey);
                     this.key = next;
                     if this.key.is_some() && was_no_key {
-                        this.phase = Phase::Idle;
+                        this.set_phase(Phase::Idle);
                         if !this.query.read(cx).value().trim().is_empty() {
                             this.search(cx);
                             return;
                         }
                     } else if this.key.is_none() && this.source == ArtSource::SteamGridDb {
                         this._task = None;
-                        this.phase = Phase::NoKey;
+                        this.set_phase(Phase::NoKey);
                     }
                     cx.notify();
                 }
@@ -705,6 +359,7 @@ impl ArtPicker {
             } else {
                 Phase::NoKey
             },
+            filtered_indices: Vec::new(),
             kind,
             key,
             steam_on,
@@ -740,6 +395,28 @@ impl ArtPicker {
             this.search(cx);
         }
         this
+    }
+
+    fn set_phase(&mut self, phase: Phase) {
+        self.phase = phase;
+        self.sync_filtered_indices();
+    }
+
+    fn set_filter(&mut self, filter: Option<ArtSource>) {
+        self.filter = filter;
+        self.cursor = None;
+        self.sync_filtered_indices();
+    }
+
+    fn sync_filtered_indices(&mut self) {
+        self.filtered_indices.clear();
+        if let Phase::Images(_, found) = &self.phase {
+            for (ix, item) in found.iter().enumerate() {
+                if self.filter.is_none_or(|s| s == item.source) {
+                    self.filtered_indices.push(ix);
+                }
+            }
+        }
     }
 
     /// The sources that can be searched now: LaunchBox for a ROM's cover,
@@ -805,7 +482,7 @@ impl ArtPicker {
     /// Show `found` as if a search had found them (tests).
     #[cfg(test)]
     pub(crate) fn show_for_test(&mut self, found: Vec<Found>, cx: &mut Context<Self>) {
-        self.phase = Phase::Images("Test".into(), found);
+        self.set_phase(Phase::Images("Test".into(), found));
         self.cursor = None;
         cx.notify();
     }
@@ -879,734 +556,17 @@ impl ArtPicker {
         let needs_key = source == ArtSource::SteamGridDb
             || (source == ArtSource::All && self.searchable().len() < 2);
         if needs_key && self.key.is_none() {
-            self.phase = Phase::NoKey;
+            self.set_phase(Phase::NoKey);
             cx.notify();
         } else {
-            self.phase = Phase::Idle;
+            self.set_phase(Phase::Idle);
             self.search(cx);
         }
     }
 
-    fn search(&mut self, cx: &mut Context<Self>) {
-        let key = match self.source {
-            ArtSource::All => return self.search_all(cx),
-            ArtSource::Steam => return self.search_steam(cx),
-            ArtSource::SteamGridDb => match self.key.clone() {
-                Some(key) => Some(key),
-                None => return,
-            },
-            ArtSource::Igdb => None,
-            ArtSource::LaunchBox => return self.search_launchbox(cx),
-            ArtSource::Vndb => return self.search_vndb(cx),
-            ArtSource::Web => return self.search_web(cx),
-        };
-        let query = self.query.read(cx).value().trim().to_string();
-        if query.is_empty() {
-            return;
-        }
-        self.filter = None;
-        self.cursor = None;
-        self.phase = Phase::Searching;
-        cx.notify();
-        let b = backend(cx);
-        let task = irori_ui::run(cx, async move {
-            match key {
-                Some(key) => Ok((steamgrid::search_games(&key, &query).await?, Vec::new())),
-                None => {
-                    let found = b.search_igdb(&query).await?;
-                    let games = found
-                        .iter()
-                        .map(|g| SgdbGame {
-                            id: g.id,
-                            name: g.name.clone(),
-                            release_date: None,
-                        })
-                        .collect();
-                    Ok((games, found))
-                }
-            }
-        });
-        self._task = Some(cx.spawn(async move |this, cx| {
-            let result = task.await;
-            this.update(cx, |this, cx| {
-                let result = result.map(|(games, found)| {
-                    this.igdb_found = found;
-                    games
-                });
-                match result.map(search_outcome) {
-                    Ok(SearchOutcome::NoMatch) => {
-                        this.games.clear();
-                        this.phase = Phase::Message(t("library.art.no_games"));
-                    }
-                    Ok(SearchOutcome::Single(game)) => {
-                        this.games = vec![game.clone()];
-                        this.load_images(game, cx);
-                    }
-                    Ok(SearchOutcome::Choose(games)) => {
-                        this.games = games;
-                        this.phase = Phase::Games;
-                    }
-                    Err(e) => this.phase = Phase::Message(format!("{e:#}").into()),
-                }
-                cx.notify();
-            })
-            .ok();
-        }));
-    }
-
-    /// Search Steam's public store search (zero API key).
-    fn search_steam(&mut self, cx: &mut Context<Self>) {
-        let query = self.query.read(cx).value().trim().to_string();
-        if query.is_empty() {
-            return;
-        }
-        self.filter = None;
-        self.cursor = None;
-        self.phase = Phase::Searching;
-        cx.notify();
-        let language = irori_ui::i18n::language();
-        let linked = self.linked_steam_app.filter(|_| query == self.first_title);
-        let task = irori_ui::run(cx, async move {
-            if let Some(app_id) = linked {
-                let art = wiki::resolve_steam_artwork_in(app_id, &language).await;
-                let mut record = SteamArtMatch::from_app(app_id, art.name.unwrap_or(query));
-                record.cover_url = art.cover_url;
-                record.hero_url = art.hero_url;
-                record.header_url = art.header_url;
-                return Ok(vec![record]);
-            }
-            wiki::search_steam_artwork_in(&query, &language).await
-        });
-        self._task = Some(cx.spawn(async move |this, cx| {
-            let result = task.await;
-            this.update(cx, |this, cx| {
-                let result = result.map(|found| {
-                    let games = found
-                        .iter()
-                        .map(|m| SgdbGame {
-                            id: m.app_id,
-                            name: m.name.clone(),
-                            release_date: None,
-                        })
-                        .collect::<Vec<_>>();
-                    this.steam_found = found;
-                    games
-                });
-                match result.map(search_outcome) {
-                    Ok(SearchOutcome::NoMatch) => {
-                        this.games.clear();
-                        this.phase = Phase::Message(t("library.art.no_games"));
-                    }
-                    Ok(SearchOutcome::Single(game)) => {
-                        this.games = vec![game.clone()];
-                        this.load_images(game, cx);
-                    }
-                    Ok(SearchOutcome::Choose(games)) => {
-                        this.games = games;
-                        this.phase = Phase::Games;
-                    }
-                    Err(e) => this.phase = Phase::Message(format!("{e:#}").into()),
-                }
-                cx.notify();
-            })
-            .ok();
-        }));
-    }
-
-    /// Search web images directly (DuckDuckGo -> Bing -> Google), only when
-    /// explicitly opened on or switched to the "Web" tab.
-    fn search_web(&mut self, cx: &mut Context<Self>) {
-        let raw_query = self.query.read(cx).value().trim().to_string();
-        if raw_query.is_empty() {
-            return;
-        }
-        let kind = self.kind;
-        let query = web_search_query(&raw_query, kind);
-        let (transparent, shape) = match kind {
-            ArtKind::Cover => (false, None),
-            ArtKind::Square => (false, Some(WebShape::Square)),
-            ArtKind::Wide | ArtKind::Background => (false, Some(WebShape::Wide)),
-            ArtKind::Logo => (true, None),
-            ArtKind::Icon => (true, Some(WebShape::Square)),
-        };
-        self.filter = None;
-        self.cursor = None;
-        self.phase = Phase::Searching;
-        cx.notify();
-        let label: SharedString = raw_query.into();
-        let task = irori_ui::run(cx, async move {
-            web_images::search(&query, transparent, shape).await
-        });
-        self._task = Some(cx.spawn(async move |this, cx| {
-            let result = task.await;
-            this.update(cx, |this, cx| {
-                this.phase = match result {
-                    Ok(images) if images.is_empty() => Phase::Message(kind.none_found(&label)),
-                    Ok(images) => {
-                        let found: Vec<Found> = images
-                            .into_iter()
-                            .take(MAX_IMAGES)
-                            .enumerate()
-                            .map(|(ix, img)| Found {
-                                source: ArtSource::Web,
-                                image: SgdbImage {
-                                    id: ix as u64,
-                                    url: img.image_url,
-                                    thumb: img.thumb_url,
-                                    width: (img.width > 0).then_some(img.width),
-                                    height: (img.height > 0).then_some(img.height),
-                                },
-                            })
-                            .collect();
-                        Phase::Images(label, found)
-                    }
-                    Err(_) => Phase::Message(t("library.art.web_failed")),
-                };
-                this.read_sizes(cx);
-                cx.notify();
-            })
-            .ok();
-        }));
-    }
-
-    /// Search VNDB alone; its novels already hold their images.
-    fn search_vndb(&mut self, cx: &mut Context<Self>) {
-        let query = self.query.read(cx).value().trim().to_string();
-        if query.is_empty() {
-            return;
-        }
-        self.filter = None;
-        self.cursor = None;
-        self.phase = Phase::Searching;
-        cx.notify();
-        let b = backend(cx);
-        let task = irori_ui::run(cx, async move { b.search_vndb(&query).await });
-        self._task = Some(cx.spawn(async move |this, cx| {
-            let result = task.await;
-            this.update(cx, |this, cx| {
-                let result = result.map(|found| {
-                    let games = found
-                        .iter()
-                        .filter_map(|n| {
-                            Some(SgdbGame {
-                                id: n.number()?,
-                                name: n.title.clone(),
-                                release_date: None,
-                            })
-                        })
-                        .collect::<Vec<_>>();
-                    this.vndb_found = found;
-                    games
-                });
-                match result.map(search_outcome) {
-                    Ok(SearchOutcome::NoMatch) => {
-                        this.games.clear();
-                        this.phase = Phase::Message(t("library.art.no_games"));
-                    }
-                    Ok(SearchOutcome::Single(game)) => {
-                        this.games = vec![game.clone()];
-                        this.load_images(game, cx);
-                    }
-                    Ok(SearchOutcome::Choose(games)) => {
-                        this.games = games;
-                        this.phase = Phase::Games;
-                    }
-                    Err(e) => this.phase = Phase::Message(format!("{e:#}").into()),
-                }
-                cx.notify();
-            })
-            .ok();
-        }));
-    }
-
-    /// Search every source at once: each takes the game its search means
-    /// ([`pick_game`]; a ROM's own LaunchBox match for its title), and their
-    /// pictures show together, LaunchBox's boxes first. A source that fails
-    /// leaves the others' pictures; only all failing says why.
-    fn search_all(&mut self, cx: &mut Context<Self>) {
-        let searchable = self.searchable();
-        if searchable.len() < 2 {
-            return;
-        }
-        let query = self.query.read(cx).value().trim().to_string();
-        if query.is_empty() {
-            return;
-        }
-        self.filter = None;
-        self.cursor = None;
-        self.games.clear();
-        self.steam_found.clear();
-        self.igdb_found.clear();
-        self.launchbox_found.clear();
-        self.phase = Phase::Searching;
-        cx.notify();
-        let (b, kind) = (backend(cx), self.kind);
-        let (key, steam_on, igdb_on) = (self.key.clone(), self.steam_on, self.igdb_on);
-        // LaunchBox takes part once its game list is here; its pill offers
-        // the download otherwise.
-        let launchbox = self
-            .rom
-            .clone()
-            .zip(crate::emulation_store(cx))
-            .filter(|(_, store)| store.launchbox_status() == LaunchBoxStatus::Ready);
-        let own = launchbox
-            .as_ref()
-            .filter(|_| query == self.first_title)
-            .and_then(|(app, store)| store.launchbox_game(app));
-        let attempted = searchable
-            .iter()
-            .filter(|s| **s != ArtSource::LaunchBox || launchbox.is_some())
-            .count();
-        let language = irori_ui::i18n::language();
-        let linked = self.linked_steam_app.filter(|_| query == self.first_title);
-        let task = irori_ui::run(cx, async move {
-            let steam = async {
-                if !steam_on {
-                    return anyhow::Ok(None);
-                }
-                let mut record = if let Some(app_id) = linked {
-                    SteamArtMatch::from_app(app_id, query.clone())
-                } else {
-                    let matches = wiki::search_steam_artwork_in(&query, &language).await?;
-                    let games: Vec<SgdbGame> = matches
-                        .iter()
-                        .map(|m| SgdbGame {
-                            id: m.app_id,
-                            name: m.name.clone(),
-                            release_date: None,
-                        })
-                        .collect();
-                    let Some(picked) = pick_game(&games, &query) else {
-                        return anyhow::Ok(None);
-                    };
-                    let Some(record) = matches.into_iter().find(|m| m.app_id == picked.id) else {
-                        return anyhow::Ok(None);
-                    };
-                    record
-                };
-                let art = wiki::resolve_steam_artwork_in(record.app_id, &language).await;
-                if let Some(name) = art.name {
-                    record.name = name;
-                }
-                record.cover_url = art.cover_url;
-                record.hero_url = art.hero_url;
-                record.header_url = art.header_url;
-                let found = steam_images(kind, &record)
-                    .into_iter()
-                    .map(|image| Found {
-                        source: ArtSource::Steam,
-                        image,
-                    })
-                    .collect::<Vec<_>>();
-                Ok(Some((record.name, found, Vec::new())))
-            };
-            let sgdb = async {
-                let Some(key) = key else {
-                    return anyhow::Ok(None);
-                };
-                let games = steamgrid::search_games(&key, &query).await?;
-                let Some(game) = pick_game(&games, &query).cloned() else {
-                    return anyhow::Ok(None);
-                };
-                let filter = kind.filter();
-                let images = match kind {
-                    ArtKind::Background => steamgrid::heroes(&key, game.id, &filter).await?,
-                    ArtKind::Logo => steamgrid::logos(&key, game.id, &filter).await?,
-                    ArtKind::Icon => steamgrid::icons(&key, game.id, &filter).await?,
-                    ArtKind::Cover | ArtKind::Square | ArtKind::Wide => {
-                        steamgrid::grids(&key, game.id, &filter).await?
-                    }
-                };
-                let found = images
-                    .into_iter()
-                    .take(MAX_IMAGES)
-                    .map(|image| Found {
-                        source: ArtSource::SteamGridDb,
-                        image,
-                    })
-                    .collect::<Vec<_>>();
-                Ok(Some((game.name, found, Vec::new())))
-            };
-            let igdb = async {
-                if !igdb_on {
-                    return anyhow::Ok(None);
-                }
-                let found = b.search_igdb(&query).await?;
-                let games: Vec<SgdbGame> = found
-                    .iter()
-                    .map(|g| SgdbGame {
-                        id: g.id,
-                        name: g.name.clone(),
-                        release_date: None,
-                    })
-                    .collect();
-                let Some(game) = pick_game(&games, &query) else {
-                    return anyhow::Ok(None);
-                };
-                let record = found.iter().find(|g| g.id == game.id);
-                Ok(record.map(|g| {
-                    let found = igdb_images(kind, g)
-                        .into_iter()
-                        .take(MAX_IMAGES)
-                        .map(|image| Found {
-                            source: ArtSource::Igdb,
-                            image,
-                        })
-                        .collect::<Vec<_>>();
-                    (g.name.clone(), found, Vec::new())
-                }))
-            };
-            let boxes = async {
-                let game = match (own, launchbox) {
-                    (Some(own), _) => Some(own),
-                    (None, Some((app, store))) => {
-                        let games = store.search_launchbox(&app, &query).await?;
-                        let named: Vec<SgdbGame> = games
-                            .iter()
-                            .map(|g| SgdbGame {
-                                id: u64::from(g.id),
-                                name: g.name.clone(),
-                                release_date: None,
-                            })
-                            .collect();
-                        pick_game(&named, &query)
-                            .and_then(|p| games.iter().find(|g| u64::from(g.id) == p.id))
-                            .cloned()
-                    }
-                    _ => None,
-                };
-                Ok(game.map(|g| {
-                    let (found, captions): (Vec<_>, Vec<_>) =
-                        launchbox_images(&g).into_iter().unzip();
-                    (g.name, found, captions)
-                }))
-            };
-            let (boxes, sgdb, steam, igdb) = futures::join!(boxes, sgdb, steam, igdb);
-            Ok([boxes, sgdb, steam, igdb].map(|answer| answer.map_err(|e| format!("{e:#}"))))
-        });
-        let query: SharedString = self.query.read(cx).value().trim().to_string().into();
-        self._task = Some(cx.spawn(async move |this, cx| {
-            let result = task.await;
-            this.update(cx, |this, cx| {
-                this.phase = match result {
-                    Ok(answers) => {
-                        let mut found = Vec::new();
-                        let mut name = None;
-                        let mut errors = Vec::new();
-                        for answer in answers {
-                            match answer {
-                                Ok(Some((game, images, captions))) => {
-                                    name.get_or_insert(game);
-                                    for (f, c) in images.iter().zip(captions) {
-                                        this.captions.insert(f.image.url.clone(), c);
-                                    }
-                                    found.extend(images);
-                                }
-                                Ok(None) => {}
-                                Err(e) => errors.push(e),
-                            }
-                        }
-                        if !found.is_empty() {
-                            Phase::Images(name.map(Into::into).unwrap_or(query), found)
-                        } else if errors.len() == attempted {
-                            Phase::Message(errors.join("\n").into())
-                        } else {
-                            Phase::Message(kind.none_found(&query))
-                        }
-                    }
-                    Err(e) => Phase::Message(format!("{e:#}").into()),
-                };
-                this.read_sizes(cx);
-                cx.notify();
-            })
-            .ok();
-        }));
-    }
-
-    /// Show the boxes of the game the ROM library matched, or search the
-    /// system's LaunchBox games for what the user typed.
-    fn search_launchbox(&mut self, cx: &mut Context<Self>) {
-        let (Some(store), Some(app)) = (crate::emulation_store(cx), self.rom.clone()) else {
-            return;
-        };
-        match store.launchbox_status() {
-            LaunchBoxStatus::Missing => {
-                self.phase = Phase::NoLaunchBox;
-                cx.notify();
-                return;
-            }
-            // A download already runs: wait for it, then search.
-            LaunchBoxStatus::Downloading => return self.download_launchbox(cx),
-            LaunchBoxStatus::Ready => {}
-        }
-        let query = self.query.read(cx).value().trim().to_string();
-        let own = (query.is_empty() || query == self.first_title)
-            .then(|| store.launchbox_game(&app))
-            .flatten();
-        if query.is_empty() && own.is_none() {
-            self.phase = Phase::Idle;
-            cx.notify();
-            return;
-        }
-        self.filter = None;
-        self.cursor = None;
-        self.phase = Phase::Searching;
-        cx.notify();
-        // The ROM's own match goes straight to its boxes; anything else the
-        // user typed searches the system's games.
-        let task = irori_ui::run(cx, async move {
-            match own {
-                Some(own) => Ok(vec![own]),
-                None => store.search_launchbox(&app, &query).await,
-            }
-        });
-        self._task = Some(cx.spawn(async move |this, cx| {
-            let result = task.await;
-            this.update(cx, |this, cx| {
-                match result {
-                    Ok(found) => {
-                        let games: Vec<SgdbGame> = found
-                            .iter()
-                            .map(|g| SgdbGame {
-                                id: u64::from(g.id),
-                                name: g.name.clone(),
-                                release_date: None,
-                            })
-                            .collect();
-                        this.launchbox_found = found;
-                        match search_outcome(games) {
-                            SearchOutcome::NoMatch => {
-                                this.games.clear();
-                                this.phase = Phase::Message(t("library.art.no_games"));
-                            }
-                            SearchOutcome::Single(game) => {
-                                this.games = vec![game.clone()];
-                                this.load_images(game, cx);
-                            }
-                            SearchOutcome::Choose(games) => {
-                                this.games = games;
-                                this.phase = Phase::Games;
-                            }
-                        }
-                    }
-                    Err(e) => this.phase = Phase::Message(format!("{e:#}").into()),
-                }
-                cx.notify();
-            })
-            .ok();
-        }));
-    }
-
-    /// Download LaunchBox's game list (the user asked, which turns
-    /// `iroriLaunchBox` on, as the text above the button says), then show
-    /// the boxes.
-    pub(crate) fn download_launchbox(&mut self, cx: &mut Context<Self>) {
-        let Some(task) = crate::launchbox::turn_on_and_download(cx) else {
-            return;
-        };
-        self.phase = Phase::Downloading;
-        cx.notify();
-        self._task = Some(cx.spawn(async move |this, cx| {
-            let result = task.await;
-            this.update(cx, |this, cx| {
-                match result {
-                    Ok(()) => {
-                        this.phase = Phase::Idle;
-                        this.search(cx);
-                    }
-                    Err(e) => this.phase = Phase::Message(format!("{e:#}").into()),
-                }
-                cx.notify();
-            })
-            .ok();
-        }));
-    }
-
-    /// Note the sizes the shown pictures' sources gave, and read the others'
-    /// from their first bytes, a few at a time, off the UI thread.
-    fn read_sizes(&mut self, cx: &mut Context<Self>) {
-        let Phase::Images(_, found) = &self.phase else {
-            return;
-        };
-        let mut unknown = Vec::new();
-        for f in found {
-            match f.image.size() {
-                Some(size) => {
-                    self.sizes.insert(f.image.url.clone(), size);
-                }
-                None if !self.sizes.contains_key(&f.image.url) => unknown.push(f.image.url.clone()),
-                None => {}
-            }
-        }
-        if unknown.is_empty() {
-            return;
-        }
-        let task = irori_ui::run(cx, async move {
-            use futures::StreamExt as _;
-            let sizes: Vec<(String, (u32, u32))> = futures::stream::iter(unknown)
-                .map(|url| async move {
-                    let size = irori_extras::image_size::fetch(&url).await;
-                    size.ok().flatten().map(|s| (url, s))
-                })
-                .buffer_unordered(SIZE_READS)
-                .filter_map(|s| async move { s })
-                .collect()
-                .await;
-            Ok(sizes)
-        });
-        self._sizes_task = Some(cx.spawn(async move |this, cx| {
-            let Ok(sizes) = task.await else {
-                return;
-            };
-            this.update(cx, |this, cx| {
-                this.sizes.extend(sizes);
-                cx.notify();
-            })
-            .ok();
-        }));
-    }
-
-    fn load_images(&mut self, game: SgdbGame, cx: &mut Context<Self>) {
-        self.cursor = None;
-        let name: SharedString = game.name.clone().into();
-        if self.source == ArtSource::LaunchBox {
-            let boxes = self
-                .launchbox_found
-                .iter()
-                .find(|g| u64::from(g.id) == game.id)
-                .map(launchbox_images)
-                .unwrap_or_default();
-            let mut found = Vec::with_capacity(boxes.len());
-            for (f, caption) in boxes {
-                self.captions.insert(f.image.url.clone(), caption);
-                found.push(f);
-            }
-            self.phase = if found.is_empty() {
-                Phase::Message(self.kind.none_found(&name))
-            } else {
-                Phase::Images(name, found)
-            };
-            self.read_sizes(cx);
-            cx.notify();
-            return;
-        }
-        if self.source == ArtSource::Steam {
-            let mut record = self
-                .steam_found
-                .iter()
-                .find(|m| m.app_id == game.id)
-                .cloned()
-                .unwrap_or_else(|| SteamArtMatch::from_app(game.id, game.name.clone()));
-            let kind = self.kind;
-            let language = irori_ui::i18n::language();
-            self.phase = Phase::Loading(name.clone());
-            cx.notify();
-            let task = irori_ui::run(cx, async move {
-                let art = wiki::resolve_steam_artwork_in(record.app_id, &language).await;
-                record.cover_url = art.cover_url;
-                record.hero_url = art.hero_url;
-                record.header_url = art.header_url;
-                Ok(steam_images(kind, &record))
-            });
-            self._task = Some(cx.spawn(async move |this, cx| {
-                let result = task.await;
-                this.update(cx, |this, cx| {
-                    this.phase = match result {
-                        Ok(images) if images.is_empty() => Phase::Message(kind.none_found(&name)),
-                        Ok(images) => {
-                            let found = images
-                                .into_iter()
-                                .map(|image| Found {
-                                    source: ArtSource::Steam,
-                                    image,
-                                })
-                                .collect();
-                            Phase::Images(name, found)
-                        }
-                        Err(e) => Phase::Message(format!("{e:#}").into()),
-                    };
-                    this.read_sizes(cx);
-                    cx.notify();
-                })
-                .ok();
-            }));
-            return;
-        }
-        if matches!(self.source, ArtSource::Igdb | ArtSource::Vndb) {
-            let source = self.source;
-            let images = if source == ArtSource::Igdb {
-                self.igdb_found
-                    .iter()
-                    .find(|g| g.id == game.id)
-                    .map(|g| igdb_images(self.kind, g))
-            } else {
-                self.vndb_found
-                    .iter()
-                    .find(|n| n.number() == Some(game.id))
-                    .map(|n| vndb_images(self.kind, n))
-            };
-            let images: Vec<Found> = images
-                .unwrap_or_default()
-                .into_iter()
-                .map(|image| Found { source, image })
-                .collect();
-            self.phase = if images.is_empty() {
-                Phase::Message(self.kind.none_found(&name))
-            } else {
-                Phase::Images(name, images)
-            };
-            self.read_sizes(cx);
-            cx.notify();
-            return;
-        }
-        let Some(key) = self.key.clone() else {
-            return;
-        };
-        self.phase = Phase::Loading(name.clone());
-        cx.notify();
-        let kind = self.kind;
-        let task = irori_ui::run(cx, async move {
-            let filter = kind.filter();
-            match kind {
-                ArtKind::Background => steamgrid::heroes(&key, game.id, &filter).await,
-                ArtKind::Logo => steamgrid::logos(&key, game.id, &filter).await,
-                ArtKind::Icon => steamgrid::icons(&key, game.id, &filter).await,
-                ArtKind::Cover | ArtKind::Square | ArtKind::Wide => {
-                    steamgrid::grids(&key, game.id, &filter).await
-                }
-            }
-        });
-        self._task = Some(cx.spawn(async move |this, cx| {
-            let result = task.await;
-            this.update(cx, |this, cx| {
-                this.phase = match result {
-                    Ok(images) if images.is_empty() => Phase::Message(kind.none_found(&name)),
-                    Ok(mut images) => {
-                        images.truncate(MAX_IMAGES);
-                        let found = images
-                            .into_iter()
-                            .map(|image| Found {
-                                source: ArtSource::SteamGridDb,
-                                image,
-                            })
-                            .collect();
-                        Phase::Images(name, found)
-                    }
-                    Err(e) => Phase::Message(format!("{e:#}").into()),
-                };
-                this.read_sizes(cx);
-                cx.notify();
-            })
-            .ok();
-        }));
-    }
-
     /// The pictures shown, the source filter applied.
     fn shown_count(&self) -> usize {
-        match &self.phase {
-            Phase::Images(_, found) => shown(found, self.filter).count(),
-            _ => 0,
-        }
+        self.filtered_indices.len()
     }
 
     /// Pictures to a row in the area as last drawn.
@@ -1657,11 +617,11 @@ impl ArtPicker {
             return;
         }
         let url = match (&self.phase, self.cursor) {
-            (Phase::Images(_, found), Some(ix)) if self.focus.is_focused(window) => {
-                shown(found, self.filter)
-                    .nth(ix)
-                    .map(|f| f.image.url.clone())
-            }
+            (Phase::Images(_, found), Some(ix)) if self.focus.is_focused(window) => self
+                .filtered_indices
+                .get(ix)
+                .and_then(|&found_ix| found.get(found_ix))
+                .map(|f| f.image.url.clone()),
             _ => None,
         };
         match url {
@@ -1686,8 +646,8 @@ impl ArtPicker {
             if !counts.is_empty() {
                 let mut filters: Vec<Option<ArtSource>> = vec![None];
                 filters.extend(counts.iter().map(|(s, _)| Some(*s)));
-                self.filter = cycle(&filters, &self.filter, forward);
-                self.cursor = None;
+                let next = cycle(&filters, &self.filter, forward);
+                self.set_filter(next);
                 cx.notify();
                 return;
             }
@@ -1704,11 +664,12 @@ impl ArtPicker {
 
     fn back(&mut self, cx: &mut Context<Self>) {
         self._task = None;
-        self.phase = if self.games.len() > 1 {
+        let next_phase = if self.games.len() > 1 {
             Phase::Games
         } else {
             Phase::Idle
         };
+        self.set_phase(next_phase);
         cx.notify();
     }
 
@@ -1737,7 +698,7 @@ impl ArtPicker {
                         });
                         this.key = backend(cx).cached_steamgrid_api_key();
                         if this.key.is_some() {
-                            this.phase = Phase::Idle;
+                            this.set_phase(Phase::Idle);
                             if !this.query.read(cx).value().trim().is_empty() {
                                 this.search(cx);
                                 return;
@@ -1753,11 +714,6 @@ impl ArtPicker {
         }));
     }
 }
-
-mod parts;
-mod render;
-#[cfg(test)]
-use parts::ellipsize_caption;
 
 /// Open the picker in a dialog of its own (a game's settings, through
 /// `irori_ui::art_picker`); `on_picked` gets the chosen image.

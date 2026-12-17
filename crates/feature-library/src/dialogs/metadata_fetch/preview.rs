@@ -1,10 +1,36 @@
 //! Step 2 preview & selective apply UI for [`super::MetadataFetcher`].
 
-use super::*;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement, ObjectFit,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, Window, div, rems,
+};
+use irori_ui::components::{art_img, physical_width};
+use irori_ui::i18n::{t, t_args};
+use irori_ui::style::KeyboardFocusable as _;
+use irori_ui::surface::hairline_color;
+
+use super::super::steamgrid::{ArtKind, ArtPicker, ArtPickerEvent, ArtSource};
+use super::ui::{slot_short_label, tag_pill};
+use super::{
+    ART_SLOTS, FetchedArt, FetcherMode, FetcherStep, MetadataFetchEvent, MetadataFetcher,
+    ResolvedBundle,
+};
+
+type FieldToggleFn = fn(&mut MetadataFetcher, bool);
 
 impl MetadataFetcher {
     pub(super) fn pick_slot_art(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let kind = ART_SLOTS[ix];
+        let Some(&kind) = ART_SLOTS.get(ix) else {
+            return;
+        };
         let base_query = match &self.step {
             FetcherStep::Preview(b) if !b.title.is_empty() => b.title.clone(),
             _ => self.query_text(cx),
@@ -37,12 +63,15 @@ impl MetadataFetcher {
             move |this, _, event: &ArtPickerEvent, _, cx| {
                 if let ArtPickerEvent::Picked(url) = event
                     && let FetcherStep::Preview(bundle) = &mut this.step
+                    && let Some(slot) = bundle.art.get_mut(ix)
                 {
-                    bundle.art[ix] = Some(FetchedArt {
+                    *slot = Some(FetchedArt {
                         url: url.clone(),
                         source: "Picked",
                     });
-                    this.art_checks[ix] = true;
+                    if let Some(chk) = this.art_checks.get_mut(ix) {
+                        *chk = true;
+                    }
                 }
                 this.slot_picker = None;
                 this.slot_picker_sub = None;
@@ -59,7 +88,7 @@ impl MetadataFetcher {
         label: SharedString,
         value: String,
         checked: bool,
-        on_toggle: impl Fn(&mut Self, bool) + 'static,
+        on_toggle: FieldToggleFn,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
@@ -121,9 +150,11 @@ impl MetadataFetcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let kind = ART_SLOTS[ix];
-        let asset = bundle.art[ix].as_ref();
-        let checked = self.art_checks[ix] && asset.is_some();
+        let Some(&kind) = ART_SLOTS.get(ix) else {
+            return div().into_any_element();
+        };
+        let asset = bundle.art.get(ix).and_then(Option::as_ref);
+        let checked = self.art_checks.get(ix).copied().unwrap_or(false) && asset.is_some();
         let preview_h = rems(3.8);
         let px_w = physical_width(rems(6.5), window);
         let loaded_art = asset.and_then(|a| {
@@ -255,7 +286,9 @@ impl MetadataFetcher {
         let has_asset = asset.is_some();
         tile.on_click(cx.listener(move |this, _, window, cx| {
             if has_asset {
-                this.art_checks[ix] = !this.art_checks[ix];
+                if let Some(chk) = this.art_checks.get_mut(ix) {
+                    *chk = !*chk;
+                }
                 cx.notify();
             } else {
                 this.pick_slot_art(ix, window, cx);
@@ -305,7 +338,7 @@ impl MetadataFetcher {
                                     .text_color(fg)
                                     .child(bundle.title.clone()),
                             )
-                            .when_some(bundle.year, |r, y| r.child(tag_pill(y.to_string(), cx))),
+                            .when_some(bundle.year, |r, y| r.child(tag_pill(y.to_string()))),
                     )
                     .child(
                         div()
@@ -315,81 +348,75 @@ impl MetadataFetcher {
                     ),
             );
 
-        let mut meta_rows: Vec<AnyElement> = Vec::new();
-        if !bundle.title.is_empty() {
-            meta_rows.push(self.render_field_check(
+        let rows_spec: [(
+            &'static str,
+            SharedString,
+            Option<String>,
+            bool,
+            FieldToggleFn,
+        ); 7] = [
+            (
                 "meta-chk-title",
                 t("library.edit.field.title"),
-                bundle.title.clone(),
+                (!bundle.title.is_empty()).then(|| bundle.title.clone()),
                 f.title,
                 |this, on| this.field_checks.title = on,
-                cx,
-            ));
-        }
-        if let Some(dev) = &bundle.developer {
-            meta_rows.push(self.render_field_check(
+            ),
+            (
                 "meta-chk-dev",
                 t("library.metadata.developer"),
-                dev.clone(),
+                bundle.developer.clone(),
                 f.developer,
                 |this, on| this.field_checks.developer = on,
-                cx,
-            ));
-        }
-        if self.mode == FetcherMode::EditGame
-            && let Some(pub_name) = &bundle.publisher
-        {
-            meta_rows.push(self.render_field_check(
+            ),
+            (
                 "meta-chk-pub",
                 t("library.metadata.publisher"),
-                pub_name.clone(),
+                (self.mode == FetcherMode::EditGame)
+                    .then(|| bundle.publisher.clone())
+                    .flatten(),
                 f.publisher,
                 |this, on| this.field_checks.publisher = on,
-                cx,
-            ));
-        }
-        if self.mode == FetcherMode::Sideload
-            && let Some(date) = &bundle.release_date
-        {
-            meta_rows.push(self.render_field_check(
+            ),
+            (
                 "meta-chk-date",
                 t("library.sideload.field.release_date"),
-                date.clone(),
+                (self.mode == FetcherMode::Sideload)
+                    .then(|| bundle.release_date.clone())
+                    .flatten(),
                 f.release_date,
                 |this, on| this.field_checks.release_date = on,
-                cx,
-            ));
-        }
-        if !bundle.genres.is_empty() {
-            meta_rows.push(self.render_field_check(
+            ),
+            (
                 "meta-chk-genres",
                 t("library.sideload.field.genres"),
-                bundle.genres.join(", "),
+                (!bundle.genres.is_empty()).then(|| bundle.genres.join(", ")),
                 f.genres,
                 |this, on| this.field_checks.genres = on,
-                cx,
-            ));
-        }
-        if let Some(app_id) = bundle.steam_app_id {
-            meta_rows.push(self.render_field_check(
+            ),
+            (
                 "meta-chk-steam-link",
                 t("library.meta_fetch.link_steam"),
-                format!("#{app_id}"),
+                bundle.steam_app_id.map(|app_id| format!("#{app_id}")),
                 f.link_steam,
                 |this, on| this.field_checks.link_steam = on,
-                cx,
-            ));
-        }
-        if let Some(igdb_id) = bundle.igdb_id {
-            meta_rows.push(self.render_field_check(
+            ),
+            (
                 "meta-chk-igdb-link",
                 t("library.meta_fetch.link_igdb"),
-                format!("#{igdb_id}"),
+                bundle.igdb_id.map(|igdb_id| format!("#{igdb_id}")),
                 f.link_igdb,
                 |this, on| this.field_checks.link_igdb = on,
-                cx,
-            ));
-        }
+            ),
+        ];
+
+        let meta_rows: Vec<AnyElement> = rows_spec
+            .into_iter()
+            .filter_map(|(id, label, value, checked, setter)| {
+                let value = value?;
+                Some(self.render_field_check(id, label, value, checked, setter, cx))
+            })
+            .collect();
 
         let mut meta_grid = v_flex().w_full().gap_1p5();
         let mut iter = meta_rows.into_iter();
@@ -409,20 +436,13 @@ impl MetadataFetcher {
             v_flex()
                 .w_full()
                 .gap_2()
-                .child(
+                .children(slots.chunks(3).map(|chunk| {
                     h_flex().w_full().gap_2().children(
-                        slots[0..3]
+                        chunk
                             .iter()
                             .map(|&ix| self.render_art_tile(ix, bundle, window, cx)),
-                    ),
-                )
-                .child(
-                    h_flex().w_full().gap_2().children(
-                        slots[3..6]
-                            .iter()
-                            .map(|&ix| self.render_art_tile(ix, bundle, window, cx)),
-                    ),
-                )
+                    )
+                }))
                 .into_any_element()
         } else {
             h_flex()

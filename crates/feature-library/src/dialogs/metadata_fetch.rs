@@ -7,10 +7,13 @@
 //! an inline Web images fallback lets the user pick Cover, Banner, and Shortcut
 //! icon directly inside the dialog.
 
+mod preview;
 mod search;
 #[cfg(test)]
 mod tests;
+mod ui;
 pub(crate) mod web_fallback;
+mod web_ui;
 
 use std::path::PathBuf;
 
