@@ -3,14 +3,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui_kit::component::alert::Alert;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::assets::IconName;
 use gpui_kit::component::list::ListItem;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{StyledExt as _, v_flex};
 use gpui_kit::{
-    Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div,
+    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use irori_core::process::CancellationToken;
 use irori_core::{GameId, Runner, Store as _};
@@ -20,16 +18,18 @@ use irori_sideload::scan::{
     DetectionOutcome, InstalledCandidate, PrefixSnapshot, detect_installed_executables,
 };
 use irori_ui::backend;
+use irori_ui::components::PillTone;
 use irori_ui::i18n::{t, t_args};
 
-use crate::dialogs::{pick_path, text};
+use crate::dialogs::{CapsuleBtnExt as _, ghost_btn, muted_xs, outline_btn, pick_path, text};
 
 use super::SideloadDialog;
-use super::helpers::{InstallerRun, InstallerState, title_from_executable};
+use super::helpers::{
+    InstallerRun, InstallerState, hero_card, path_str, set_input, title_from_executable,
+};
 use super::openers::installer_error;
 
 impl SideloadDialog {
-    /// Pick a Windows installer and run it in the app's prefix.
     pub(super) fn run_installer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.installer.is_busy() {
             return;
@@ -39,10 +39,7 @@ impl SideloadDialog {
             let Some(installer) = picked.await else {
                 return;
             };
-            this.update_in(cx, |this, window, cx| {
-                this.start_installer(installer, window, cx)
-            })
-            .ok();
+            let _ = this.update_in(cx, |this, w, cx| this.start_installer(installer, w, cx));
         })
         .detach();
     }
@@ -53,41 +50,32 @@ impl SideloadDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let current_title = text(&self.title, cx);
-        if (current_title.is_empty()
+        let cur = text(&self.title, cx);
+        if (cur.is_empty()
             || matches!(
-                current_title.to_ascii_lowercase().as_str(),
+                cur.to_ascii_lowercase().as_str(),
                 "setup" | "install" | "installer"
             ))
             && let Some(suggested) = title_from_executable(&installer)
         {
-            self.title
-                .update(cx, |s, cx| s.set_value(suggested, window, cx));
+            set_input(&self.title, suggested, window, cx);
         }
         if text(&self.title, cx).is_empty() {
-            self.error = Some(t("library.sideload.error.title_first"));
-            cx.notify();
-            return;
+            return self.set_error(t("library.sideload.error.title_first"), cx);
         }
         let Some(store) = crate::sideload_store(cx) else {
-            self.error = Some(t("library.sideload.error.unavailable"));
-            cx.notify();
-            return;
+            return self.set_error(t("library.sideload.error.unavailable"), cx);
         };
-        let existing = self.editing.clone().or_else(|| self.provisional.clone());
+        let existing = self.editing.clone().or_else(|| self.s.provisional.clone());
         let mut app = self.collect(cx);
         let extra_dir = app.install_folder.clone();
         app.platform = SideloadPlatform::Windows;
-        if app.executable.is_none() {
-            app.executable = Some(installer.clone());
-        }
+        app.executable.get_or_insert_with(|| installer.clone());
         let setup = self.wine.as_ref().map(|w| w.read(cx).setup(cx));
-        self.installer = InstallerState::Starting;
-        self.error = None;
+        (self.installer, self.error) = (InstallerState::Starting, None);
         cx.notify();
 
-        let b = backend(cx);
-        let extra_for_snap = extra_dir.clone();
+        let (b, extra_snap) = (backend(cx), extra_dir.clone());
         let prep = irori_ui::run(cx, async move {
             let (id, created) = match existing {
                 Some(name) => (GameId::new(Runner::Sideload, name.as_str()), None),
@@ -99,19 +87,17 @@ impl SideloadDialog {
             let game = store.game(&id.app_name).ok_or_else(|| {
                 anyhow::anyhow!(t("library.sideload.error.not_found").to_string())
             })?;
-            // The installer runs with the build and in the prefix chosen.
             if let Some(setup) = &setup {
                 setup.apply(&b, &id, &game);
             }
-            let app_settings = b.settings.app();
-            let game_settings = b.settings.game(&id);
-            let prefix = irori_runtime::prefix_path(&app_settings, &game_settings, &game);
-            let log_file = (!app_settings.disable_logs)
-                .then(|| irori_core::Paths::get().operation_log_file(&id));
+            let (app_s, game_s) = (b.settings.app(), b.settings.game(&id));
+            let prefix = irori_runtime::prefix_path(&app_s, &game_s, &game);
+            let log_file =
+                (!app_s.disable_logs).then(|| irori_core::Paths::get().operation_log_file(&id));
             let snap_prefix = prefix.clone();
             let snapshot = b
                 .spawn_blocking(move || {
-                    PrefixSnapshot::capture(&snap_prefix, extra_for_snap.as_deref())
+                    PrefixSnapshot::capture(&snap_prefix, extra_snap.as_deref())
                 })
                 .await?;
             Ok((id, created, prefix, log_file, Arc::new(snapshot)))
@@ -119,14 +105,13 @@ impl SideloadDialog {
         cx.spawn_in(window, async move |this, cx| {
             let prepared = prep.await;
             let Some((run_info, cancel, run_task)) = this
-                .update_in(cx, |this, window, cx| match prepared {
+                .update_in(cx, |this, w, cx| match prepared {
                     Ok((id, created, prefix, log_file, snapshot)) => {
                         if created.is_some() {
-                            this.provisional = created;
+                            this.s.provisional = created;
                         }
-                        // Keep the prefix placeholder showing the prefix the installer uses.
                         if let Some(wine) = &this.wine {
-                            wine.update(cx, |w, cx| w.set_default_prefix(&prefix, window, cx));
+                            wine.update(cx, |wn, cx| wn.set_default_prefix(&prefix, w, cx));
                         }
                         let cancel = CancellationToken::new();
                         let run_info = InstallerRun {
@@ -140,20 +125,16 @@ impl SideloadDialog {
                             run: run_info.clone(),
                             cancel: cancel.clone(),
                         };
-                        let b = backend(cx);
-                        let installer_for_run = installer.clone();
-                        let cancel_for_run = cancel.clone();
+                        let (b, inst, c_run) = (backend(cx), installer.clone(), cancel.clone());
                         let run_task = irori_ui::run(cx, async move {
-                            b.run_installer_in_prefix(&id, &installer_for_run, cancel_for_run)
-                                .await
+                            b.run_installer_in_prefix(&id, &inst, c_run).await
                         });
                         cx.notify();
                         Some((run_info, cancel, run_task))
                     }
                     Err(e) => {
                         this.installer = InstallerState::Idle;
-                        this.error = Some(installer_error(&e));
-                        cx.notify();
+                        this.set_error(installer_error(&e), cx);
                         None
                     }
                 })
@@ -162,35 +143,30 @@ impl SideloadDialog {
             else {
                 return;
             };
-
             let run = run_task.await;
-
-            this.update_in(cx, |this, window, cx| {
+            let _ = this.update_in(cx, |this, w, cx| {
                 if cancel.is_cancelled() {
                     return;
                 }
                 match run {
                     Ok(res) => {
-                        let exit_error = irori_services::analyze_installer_failure(
+                        let exit_err = irori_services::analyze_installer_failure(
                             &res,
                             &run_info.installer,
                             cfg!(target_os = "macos"),
                         );
-                        this.scan_prefix_after_installer(run_info, exit_error, window, cx);
+                        this.scan_prefix_after_installer(run_info, exit_err, w, cx);
                     }
                     Err(e) => {
                         this.installer = InstallerState::Idle;
-                        this.error = Some(installer_error(&e));
-                        cx.notify();
+                        this.set_error(installer_error(&e), cx);
                     }
                 }
-            })
-            .ok();
+            });
         })
         .detach();
     }
 
-    /// Scan the prefix now for executables installed since `snapshot`.
     pub(super) fn scan_prefix_after_installer(
         &mut self,
         mut run_info: InstallerRun,
@@ -198,18 +174,16 @@ impl SideloadDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let title = text(&self.title, cx);
-        let scan_info = run_info.clone();
+        let (title, info) = (text(&self.title, cx), run_info.clone());
         let scan = backend(cx).spawn_blocking(move || {
             let outcome = detect_installed_executables(
-                &scan_info.prefix,
+                &info.prefix,
                 &title,
-                &scan_info.installer,
-                scan_info.extra_dir.as_deref(),
-                &scan_info.snapshot,
+                &info.installer,
+                info.extra_dir.as_deref(),
+                &info.snapshot,
             );
-            let log_exists = scan_info.log_file.as_deref().is_some_and(Path::is_file);
-            (outcome, log_exists)
+            (outcome, info.log_file.as_deref().is_some_and(Path::is_file))
         });
         let task = irori_ui::run(cx, async move { Ok(scan.await?) });
         cx.spawn_in(window, async move |this, cx| {
@@ -217,15 +191,13 @@ impl SideloadDialog {
             if !log_exists {
                 run_info.log_file = None;
             }
-            this.update_in(cx, |this, window, cx| {
-                this.apply_detection_with_exit(run_info, outcome, exit_error, window, cx);
-            })
-            .ok();
+            let _ = this.update_in(cx, |this, w, cx| {
+                this.apply_detection_with_exit(run_info, outcome, exit_error, w, cx)
+            });
         })
         .detach();
     }
 
-    /// Apply the outcome of a post-installer scan to the form.
     #[cfg(test)]
     pub(crate) fn apply_detection(
         &mut self,
@@ -237,11 +209,6 @@ impl SideloadDialog {
         self.apply_detection_with_exit(run, outcome, None, window, cx);
     }
 
-    /// Apply the outcome of a post-installer scan along with any non-zero
-    /// installer exit summary. A detected executable wins over benign non-zero
-    /// setup codes (such as `3010` reboot-required); if nothing was installed
-    /// and setup exited non-zero, surface the failure reason instead of failing
-    /// silently.
     pub(crate) fn apply_detection_with_exit(
         &mut self,
         run: InstallerRun,
@@ -250,53 +217,45 @@ impl SideloadDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match outcome {
+        self.error = None;
+        self.installer = match outcome {
             DetectionOutcome::Picked(picked) => {
                 self.apply_candidate(&picked, window, cx);
-                self.installer = InstallerState::Picked {
+                InstallerState::Picked {
                     run,
                     picked,
                     alternatives: Vec::new(),
-                };
+                }
             }
-            DetectionOutcome::Ambiguous(candidates) => {
-                self.error = None;
-                self.installer = InstallerState::Choose { run, candidates };
-            }
-            DetectionOutcome::None => {
-                self.error = None;
-                self.installer = InstallerState::Manual { run, exit_error };
-            }
-        }
+            DetectionOutcome::Ambiguous(candidates) => InstallerState::Choose { run, candidates },
+            DetectionOutcome::None => InstallerState::Manual { run, exit_error },
+        };
         cx.notify();
     }
 
-    /// Fill the form from a detected or user-chosen installed executable.
     pub(super) fn apply_candidate(
         &mut self,
         candidate: &InstalledCandidate,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let exe = candidate.executable.to_string_lossy().into_owned();
-        self.executable
-            .update(cx, |s, cx| s.set_value(exe, window, cx));
+        set_input(
+            &self.executable,
+            path_str(&candidate.executable),
+            window,
+            cx,
+        );
         if text(&self.arguments, cx).is_empty() && !candidate.args.is_empty() {
-            let args = candidate.args.clone();
-            self.arguments
-                .update(cx, |s, cx| s.set_value(args, window, cx));
+            set_input(&self.arguments, candidate.args.clone(), window, cx);
         }
         if text(&self.install_folder, cx).is_empty()
             && let Some(folder) = &candidate.install_folder
         {
-            let folder = folder.to_string_lossy().into_owned();
-            self.install_folder
-                .update(cx, |s, cx| s.set_value(folder, window, cx));
+            set_input(&self.install_folder, path_str(folder), window, cx);
         }
         self.error = None;
     }
 
-    /// Choose candidate `ix` from [`InstallerState::Choose`].
     pub(crate) fn choose_installer_candidate(
         &mut self,
         ix: usize,
@@ -319,7 +278,6 @@ impl SideloadDialog {
         cx.notify();
     }
 
-    /// Re-open the candidate list when more than one executable was found.
     pub(super) fn reopen_candidate_chooser(&mut self, cx: &mut Context<Self>) {
         if let InstallerState::Picked {
             run, alternatives, ..
@@ -334,7 +292,6 @@ impl SideloadDialog {
         }
     }
 
-    /// Stop waiting for the installer process and scan immediately.
     pub(super) fn scan_installer_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let run = match &self.installer {
             InstallerState::Running { run, cancel } => {
@@ -351,7 +308,6 @@ impl SideloadDialog {
         }
     }
 
-    /// Stop waiting for the installer process and fall back to manual Browse….
     pub(super) fn stop_waiting_installer(&mut self, cx: &mut Context<Self>) {
         if let InstallerState::Running { run, cancel } = &self.installer {
             cancel.cancel();
@@ -363,85 +319,60 @@ impl SideloadDialog {
         }
     }
 
-    /// Status banner or executable selector shown below the Executable row
-    /// while or after running a Windows installer.
-    pub(super) fn render_installer_state(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui_kit::AnyElement> {
-        let muted = cx.theme().muted_foreground;
-        match &self.installer {
-            InstallerState::Idle | InstallerState::Starting => None,
-            InstallerState::Running { .. } => Some(
-                v_flex()
-                    .gap_2()
-                    .child(
-                        Alert::info(
-                            "sideload-installer-running",
-                            t("library.sideload.installer_running.body"),
-                        )
-                        .title(t("library.sideload.installer_running.title")),
-                    )
-                    .child(
-                        h_flex()
-                            .justify_end()
-                            .gap_2()
-                            .child(
-                                Button::new("sideload-installer-stop")
-                                    .small()
-                                    .ghost()
-                                    .label(t("library.sideload.installer_running.stop"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.stop_waiting_installer(cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("sideload-installer-scan-now")
-                                    .small()
-                                    .outline()
-                                    .label(t("library.sideload.installer_running.scan_now"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.scan_installer_now(window, cx);
-                                    })),
-                            ),
+    pub(super) fn render_installer_state(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let card = match &self.installer {
+            InstallerState::Idle | InstallerState::Starting => return None,
+            InstallerState::Running { .. } => {
+                let mut c = hero_card(
+                    "sideload-installer-running",
+                    IconName::Info,
+                    PillTone::Info,
+                    t("library.sideload.installer_running.title"),
+                    t("library.sideload.installer_running.body"),
+                );
+                c.actions = vec![
+                    ghost_btn(
+                        "sideload-installer-stop",
+                        t("library.sideload.installer_running.stop"),
+                        cx.listener(|t, _, _, cx| t.stop_waiting_installer(cx)),
                     )
                     .into_any_element(),
-            ),
+                    outline_btn(
+                        "sideload-installer-scan-now",
+                        t("library.sideload.installer_running.scan_now"),
+                        cx.listener(|t, _, w, cx| t.scan_installer_now(w, cx)),
+                    )
+                    .into_any_element(),
+                ];
+                c
+            }
             InstallerState::Picked {
                 run,
                 picked,
                 alternatives,
             } => {
                 let program = candidate_display(&picked.executable, &run.prefix);
-                let has_more = alternatives.len() > 1;
-                Some(
-                    v_flex()
-                        .gap_2()
-                        .child(
-                            Alert::info(
-                                "sideload-installer-picked",
-                                t_args(
-                                    "library.sideload.installer_picked.body",
-                                    &[("program", &program)],
-                                ),
-                            )
-                            .title(t("library.sideload.installer_picked.title")),
+                let mut c = hero_card(
+                    "sideload-installer-picked",
+                    IconName::Check,
+                    PillTone::Success,
+                    t("library.sideload.installer_picked.title"),
+                    t_args(
+                        "library.sideload.installer_picked.body",
+                        &[("program", &program)],
+                    ),
+                );
+                if alternatives.len() > 1 {
+                    c.actions.push(
+                        ghost_btn(
+                            "sideload-installer-change",
+                            t("library.sideload.installer_picked.change"),
+                            cx.listener(|t, _, _, cx| t.reopen_candidate_chooser(cx)),
                         )
-                        .when(has_more, |d| {
-                            d.child(
-                                h_flex().justify_end().child(
-                                    Button::new("sideload-installer-change")
-                                        .small()
-                                        .ghost()
-                                        .label(t("library.sideload.installer_picked.change"))
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.reopen_candidate_chooser(cx);
-                                        })),
-                                ),
-                            )
-                        })
                         .into_any_element(),
-                )
+                    );
+                }
+                c
             }
             InstallerState::Choose { run, candidates } => {
                 let rows = candidates.iter().enumerate().map(|(ix, c)| {
@@ -456,118 +387,83 @@ impl SideloadDialog {
                     ))
                     .py_2()
                     .accessibility_label(name.clone())
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.choose_installer_candidate(ix, window, cx);
-                    }))
+                    .on_click(
+                        cx.listener(move |t, _, w, cx| t.choose_installer_candidate(ix, w, cx)),
+                    )
                     .child(
                         v_flex()
                             .w_full()
                             .min_w_0()
                             .child(div().text_sm().font_medium().truncate().child(name))
-                            .child(div().text_xs().text_color(muted).truncate().child(detail)),
+                            .child(muted_xs(detail.into(), cx).truncate()),
                     )
                 });
-                Some(
+                let mut c = hero_card(
+                    "sideload-installer-choose",
+                    IconName::Info,
+                    PillTone::Info,
+                    t("library.sideload.installer_choose.title"),
+                    t("library.sideload.installer_choose.body"),
+                );
+                c.footer = Some(
                     v_flex()
-                        .id("sideload-installer-choose")
-                        .gap_2()
-                        .child(
-                            Alert::info(
-                                "sideload-installer-choose-alert",
-                                t("library.sideload.installer_choose.body"),
-                            )
-                            .title(t("library.sideload.installer_choose.title")),
-                        )
-                        .child(
-                            v_flex()
-                                .id("sideload-installer-candidates")
-                                .max_h_48()
-                                .overflow_y_scroll()
-                                .gap_1()
-                                .children(rows),
-                        )
+                        .id("sideload-installer-candidates")
+                        .max_h_48()
+                        .overflow_y_scroll()
+                        .p_2()
+                        .gap_1()
+                        .children(rows)
                         .into_any_element(),
-                )
+                );
+                c
             }
             InstallerState::Manual { run, exit_error } => {
-                let log_file = run.log_file.clone();
-                let alert = match exit_error {
-                    Some(failure) => div()
-                        .id("sideload-installer-failed-exit")
-                        .debug_selector(|| "sideload-installer-failed-exit".into())
-                        .child(
-                            Alert::error(
-                                "sideload-installer-failed-exit-alert",
-                                format_sideload_installer_failure(failure),
-                            )
-                            .title(t("library.sideload.installer_failed.title")),
-                        )
-                        .into_any_element(),
-                    None => {
-                        let prefix_str = run.prefix.to_string_lossy().into_owned();
-                        div()
-                            .id("sideload-installer-started-box")
-                            .debug_selector(|| "sideload-installer-started".into())
-                            .child(
-                                Alert::info(
-                                    "sideload-installer-started",
-                                    t_args(
-                                        "library.sideload.installer_started.body",
-                                        &[("prefix", &prefix_str)],
-                                    ),
-                                )
-                                .title(t("library.sideload.installer_started.title")),
-                            )
-                            .into_any_element()
-                    }
+                let mut c = match exit_error {
+                    Some(f) => hero_card(
+                        "sideload-installer-failed-exit",
+                        IconName::CircleAlert,
+                        PillTone::Danger,
+                        t("library.sideload.installer_failed.title"),
+                        format_sideload_installer_failure(f),
+                    ),
+                    None => hero_card(
+                        "sideload-installer-started",
+                        IconName::Info,
+                        PillTone::Info,
+                        t("library.sideload.installer_started.title"),
+                        t_args(
+                            "library.sideload.installer_started.body",
+                            &[("prefix", &run.prefix.to_string_lossy())],
+                        ),
+                    ),
                 };
-                Some(
-                    v_flex()
-                        .gap_2()
-                        .child(alert)
-                        .child(
-                            h_flex()
-                                .justify_end()
-                                .flex_wrap()
-                                .gap_2()
-                                .when_some(log_file, |row, log_path| {
-                                    row.child(
-                                        Button::new("sideload-installer-open-log")
-                                            .debug_selector(|| "sideload-installer-open-log".into())
-                                            .small()
-                                            .ghost()
-                                            .rounded_full()
-                                            .label(t("library.sideload.installer_open_log"))
-                                            .on_click(move |_, _, cx| {
-                                                cx.reveal_path(&log_path);
-                                            }),
-                                    )
-                                })
-                                .child(
-                                    Button::new("sideload-installer-scan-again")
-                                        .small()
-                                        .outline()
-                                        .rounded_full()
-                                        .label(t("library.sideload.installer_scan_again"))
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.scan_installer_now(window, cx);
-                                        })),
-                                ),
+                if let Some(log_path) = run.log_file.clone() {
+                    c.actions.push(
+                        ghost_btn(
+                            "sideload-installer-open-log",
+                            t("library.sideload.installer_open_log"),
+                            move |_, _, cx| cx.reveal_path(&log_path),
                         )
+                        .with_debug("sideload-installer-open-log")
                         .into_any_element(),
-                )
+                    );
+                }
+                c.actions.push(
+                    outline_btn(
+                        "sideload-installer-scan-again",
+                        t("library.sideload.installer_scan_again"),
+                        cx.listener(|t, _, w, cx| t.scan_installer_now(w, cx)),
+                    )
+                    .into_any_element(),
+                );
+                c
             }
-        }
+        };
+        Some(card.into_any_element())
     }
 }
 
-/// Format an [`InstallerFailure`] into a clean multi-line body for the
-/// inline error alert, keeping the exit summary, raw Wine error line, and
-/// optional macOS TCC hint visually separated.
-pub(super) fn format_sideload_installer_failure(
-    failure: &InstallerFailure,
-) -> gpui_kit::SharedString {
-    let mut parts: Vec<String> = Vec::with_capacity(3);
+pub(super) fn format_sideload_installer_failure(failure: &InstallerFailure) -> SharedString {
     let summary = match failure.code {
         Some(code) => t_args(
             "library.sideload.installer_failed.code",
@@ -575,18 +471,14 @@ pub(super) fn format_sideload_installer_failure(
         ),
         None => t("library.sideload.installer_failed.unexpected"),
     };
-    parts.push(summary.to_string());
-    if let Some(detail) = &failure.detail {
-        parts.push(detail.clone());
-    }
+    let mut parts = vec![summary.to_string()];
+    parts.extend(failure.detail.clone());
     if failure.macos_tcc_hint {
         parts.push(t("library.sideload.installer_failed.macos_hint").to_string());
     }
     parts.join("\n").into()
 }
 
-/// Human-friendly path of an installed executable, relative to the prefix's
-/// `drive_c` when inside it.
 fn candidate_display(executable: &Path, prefix: &Path) -> String {
     for base in [
         prefix.join("pfx/drive_c"),

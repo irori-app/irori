@@ -3,9 +3,8 @@
 //! rows, source sub-filter pills, and virtualized image tiles.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -15,9 +14,14 @@ use gpui_kit::{
 };
 use irori_ui::components::{Pill, PillTone, SectionCard, StoreLogo, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::{hairline_color, icon_halo};
+use irori_ui::surface::icon_halo;
+use irori_ui::theme::UiColors;
+use irori_ui::tooltip::info_tip;
 
-use super::super::collection_look::capsule_input;
+use super::super::collection_look::icon_capsule;
+use super::super::{
+    CapsuleBtnExt as _, error_xs, muted_xs, outline_btn, primary_btn, selectable_pill,
+};
 use super::{API_KEY_PAGE, ArtKind, ArtPicker, ArtPickerEvent, ArtSource, Found, source_counts};
 
 /// Cap a tile caption in characters so it fits under a thumbnail without
@@ -43,10 +47,9 @@ pub(super) fn source_icon(source: ArtSource, color: gpui_kit::Hsla) -> AnyElemen
     }
     let icon = match source {
         ArtSource::All => IconName::Layers,
-        ArtSource::Steam => IconName::Gamepad2,
+        ArtSource::Steam | ArtSource::LaunchBox => IconName::Gamepad2,
         ArtSource::SteamGridDb => IconName::LayoutGrid,
         ArtSource::Igdb => IconName::DatabaseBackup,
-        ArtSource::LaunchBox => IconName::Gamepad2,
         ArtSource::Vndb => IconName::BookOpen,
         ArtSource::Web => IconName::Globe,
     };
@@ -69,12 +72,8 @@ fn is_hd_art(kind: ArtKind, w: u32, h: u32) -> bool {
 
 impl ArtPicker {
     pub(super) fn render_no_key(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let primary = theme.primary;
-        let muted = theme.muted_foreground;
-        let danger = theme.danger;
-        let key_value = self.sgdb_key_input.read(cx).value();
-        let can_save = !key_value.trim().is_empty() && !self.saving_key;
+        let c = UiColors::of(cx);
+        let can_save = !self.sgdb_key_input.read(cx).value().trim().is_empty() && !self.saving_key;
 
         let header = h_flex()
             .w_full()
@@ -87,7 +86,7 @@ impl ArtPicker {
                     .items_center()
                     .gap_3()
                     .min_w_0()
-                    .child(icon_halo(IconName::KeyRound, primary, rems(2.2), cx))
+                    .child(icon_halo(IconName::KeyRound, c.primary, rems(2.2), cx))
                     .child(
                         v_flex()
                             .min_w_0()
@@ -102,31 +101,22 @@ impl ArtPicker {
                                             .font_semibold()
                                             .child(t("library.art.no_key.card_title")),
                                     )
-                                    .child(
-                                        Button::new("sgdb-key-info")
-                                            .xsmall()
-                                            .ghost()
-                                            .rounded_full()
-                                            .icon(IconName::Info)
-                                            .tooltip(t("library.art.no_key.tooltip")),
-                                    ),
+                                    .child(info_tip(
+                                        "sgdb-key-info",
+                                        t("library.art.no_key.tooltip"),
+                                        cx,
+                                    )),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(t("library.art.no_key.card_hint")),
-                            ),
+                            .child(muted_xs(t("library.art.no_key.card_hint"), cx)),
                     ),
             )
             .child(
-                Button::new("sgdb-api-page")
-                    .small()
-                    .outline()
-                    .rounded_full()
-                    .icon(IconName::ExternalLink)
-                    .label(t("library.art.no_key.open_page"))
-                    .on_click(|_, _, cx| cx.open_url(API_KEY_PAGE)),
+                outline_btn(
+                    "sgdb-api-page",
+                    t("library.art.no_key.open_page"),
+                    |_, _, cx| cx.open_url(API_KEY_PAGE),
+                )
+                .with_icon(IconName::ExternalLink),
             )
             .into_any_element();
 
@@ -137,35 +127,27 @@ impl ArtPicker {
                     .w_full()
                     .gap_2()
                     .items_center()
+                    .child(div().flex_1().min_w_0().child(icon_capsule(
+                        &self.sgdb_key_input,
+                        IconName::Lock,
+                        false,
+                        false,
+                        window,
+                        cx,
+                    )))
                     .child(
-                        div().flex_1().min_w_0().child(capsule_input(
-                            &self.sgdb_key_input,
-                            Some(
-                                Icon::new(IconName::Lock)
-                                    .xsmall()
-                                    .text_color(muted)
-                                    .into_any_element(),
-                            ),
-                            false,
-                            false,
-                            window,
-                            cx,
-                        )),
-                    )
-                    .child(
-                        Button::new("sgdb-save-key")
-                            .primary()
-                            .rounded_full()
-                            .icon(IconName::Check)
-                            .label(t("library.art.no_key.save_and_search"))
-                            .disabled(!can_save)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.save_sgdb_key(window, cx)),
-                            ),
+                        primary_btn(
+                            "sgdb-save-key",
+                            t("library.art.no_key.save_and_search"),
+                            cx.listener(|this, _, w, cx| this.save_sgdb_key(w, cx)),
+                        )
+                        .with_size(Size::Medium)
+                        .with_icon(IconName::Check)
+                        .with_disabled(!can_save),
                     ),
             )
             .when_some(self.key_error.clone(), |col, err| {
-                col.child(div().text_xs().text_color(danger).child(err))
+                col.child(error_xs(err, cx))
             })
             .into_any_element();
 
@@ -177,34 +159,31 @@ impl ArtPicker {
     }
 
     pub(super) fn render_no_launchbox(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
+        let c = UiColors::of(cx);
         let intro = h_flex()
             .items_center()
             .gap_3()
-            .child(icon_halo(IconName::Gamepad2, theme.info, rems(2.2), cx))
+            .child(icon_halo(IconName::Gamepad2, c.info, rems(2.2), cx))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .text_sm()
-                    .text_color(theme.muted_foreground)
+                    .text_color(c.muted)
                     .child(t("library.art.launchbox.intro")),
             )
             .into_any_element();
-
         let action = h_flex()
             .justify_end()
             .child(
-                Button::new("launchbox-download")
-                    .primary()
-                    .small()
-                    .rounded_full()
-                    .icon(IconName::ArrowDown)
-                    .label(t("library.art.launchbox.download"))
-                    .on_click(cx.listener(|this, _, _, cx| this.download_launchbox(cx))),
+                primary_btn(
+                    "launchbox-download",
+                    t("library.art.launchbox.download"),
+                    cx.listener(|this, _, _, cx| this.download_launchbox(cx)),
+                )
+                .with_icon(IconName::ArrowDown),
             )
             .into_any_element();
-
         SectionCard::new()
             .padded(true)
             .row(intro)
@@ -213,14 +192,9 @@ impl ArtPicker {
     }
 
     pub(super) fn render_games(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let border = hairline_color(cx);
-        let muted = theme.muted_foreground;
-        let info = theme.info;
-        let secondary = theme.secondary;
-        let hover_bg = theme.primary.opacity(0.14);
-        let hover_bd = theme.primary.opacity(0.5);
-        let rows = self.games.iter().enumerate().map(|(ix, game)| {
+        let c = UiColors::of(cx);
+        let (hover_bg, hover_bd) = (c.primary.opacity(0.14), c.primary.opacity(0.5));
+        let rows = self.found.games.iter().enumerate().map(|(ix, game)| {
             let chosen = game.clone();
             div()
                 .id(ElementId::Name(format!("sgdb-game-{ix}").into()))
@@ -229,9 +203,9 @@ impl ArtPicker {
                 .px_3()
                 .py_2()
                 .rounded_full()
-                .bg(secondary.opacity(0.4))
+                .bg(c.secondary.opacity(0.4))
                 .border_1()
-                .border_color(border)
+                .border_color(c.hairline)
                 .hover(move |s| s.bg(hover_bg).border_color(hover_bd))
                 .on_click(cx.listener(move |this, _, _, cx| this.load_images(chosen.clone(), cx)))
                 .child(
@@ -246,7 +220,7 @@ impl ArtPicker {
                                 .min_w_0()
                                 .items_center()
                                 .gap_2p5()
-                                .child(icon_halo(IconName::Gamepad2, info, rems(1.55), cx))
+                                .child(icon_halo(IconName::Gamepad2, c.info, rems(1.55), cx))
                                 .child(
                                     div()
                                         .flex_1()
@@ -260,7 +234,7 @@ impl ArtPicker {
                         .child(
                             Icon::new(IconName::ChevronRight)
                                 .xsmall()
-                                .text_color(muted)
+                                .text_color(c.muted)
                                 .flex_shrink_0(),
                         ),
                 )
@@ -272,14 +246,8 @@ impl ArtPicker {
                     .items_center()
                     .gap_2()
                     .pb_1()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(muted)
-                            .child(t("library.art.choose_game")),
-                    )
-                    .child(Pill::neutral(self.games.len().to_string().into()).mono()),
+                    .child(muted_xs(t("library.art.choose_game"), cx).font_semibold())
+                    .child(Pill::neutral(self.found.games.len().to_string().into()).mono()),
             )
             .children(rows)
             .into_any_element()
@@ -295,64 +263,31 @@ impl ArtPicker {
         if counts.is_empty() {
             return None;
         }
-        let theme = cx.theme();
-        let surface = theme.popover;
-        let border = hairline_color(cx);
-        let primary = theme.primary;
-        let primary_ink = irori_ui::style::legible(primary, &[surface], 4.5, cx);
-        let secondary = theme.secondary;
-        let foreground = theme.foreground;
-        let muted = theme.muted_foreground;
-
-        let pill = |id: &'static str, filter: Option<ArtSource>, label: SharedString| {
-            let active = self.filter == filter;
-            div()
-                .id(id)
-                .cursor_pointer()
-                .px_2p5()
-                .py_0p5()
-                .rounded_full()
-                .border_1()
-                .text_xs()
-                .font_medium()
-                .when(active, |el| {
-                    el.bg(primary.opacity(0.16))
-                        .border_color(primary.opacity(0.55))
-                        .text_color(primary_ink)
-                })
-                .when(!active, |el| {
-                    el.bg(secondary.opacity(0.4))
-                        .border_color(border)
-                        .text_color(muted)
-                        .hover(move |s| s.bg(secondary.opacity(0.75)).text_color(foreground))
-                })
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.set_filter(filter);
-                    cx.notify();
-                }))
-                .child(label)
-        };
-        let count = |name: SharedString, n: usize| {
+        let count_label = |name: SharedString, n: usize| {
             t_args(
                 "library.art.source_count",
                 &[("source", &name), ("count", &n.to_string())],
             )
         };
+        let pill = |id: SharedString, filter: Option<ArtSource>, label: SharedString| {
+            selectable_pill(id, label, self.filter == filter, cx).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.set_filter(filter);
+                    cx.notify();
+                },
+            ))
+        };
         let mut row = h_flex().gap_1p5().flex_wrap().child(pill(
-            "art-filter-all",
+            "art-filter-all".into(),
             None,
-            count(ArtSource::All.name(), found.len()),
+            count_label(ArtSource::All.name(), found.len()),
         ));
         for (source, n) in counts {
-            let id = match source {
-                ArtSource::Steam => "art-filter-steam",
-                ArtSource::Igdb => "art-filter-igdb",
-                ArtSource::LaunchBox => "art-filter-launchbox",
-                ArtSource::Vndb => "art-filter-vndb",
-                ArtSource::Web => "art-filter-web",
-                _ => "art-filter-sgdb",
-            };
-            row = row.child(pill(id, Some(source), count(source.name(), n)));
+            row = row.child(pill(
+                format!("art-filter-{}", source.slug()).into(),
+                Some(source),
+                count_label(source.name(), n),
+            ));
         }
         Some(row.into_any_element())
     }
@@ -371,20 +306,16 @@ impl ArtPicker {
         let max_caption_chars = ((w * 2.4).round() as usize).max(12);
         let pixels = physical_width(width, window);
         let cursor = self.cursor.filter(|_| self.focus.is_focused(window));
-        let (radius, muted_bg, muted, ring, hover_bg, hover_bd, active_bg, mono_font) = {
+        let c = UiColors::of(cx);
+        let (radius, ring, mono_font) = {
             let theme = cx.theme();
-            (
-                theme.radius,
-                theme.muted,
-                theme.muted_foreground,
-                theme.ring,
-                theme.primary.opacity(0.14),
-                theme.primary.opacity(0.55),
-                theme.primary.opacity(0.24),
-                theme.mono_font_family.clone(),
-            )
+            (theme.radius, theme.ring, theme.mono_font_family.clone())
         };
-        let border = hairline_color(cx);
+        let (hover_bg, hover_bd, active_bg) = (
+            c.primary.opacity(0.14),
+            c.primary.opacity(0.55),
+            c.primary.opacity(0.24),
+        );
 
         let image = &f.image;
         let dims = self.sizes.get(&image.url).copied();
@@ -397,9 +328,9 @@ impl ArtPicker {
         let hd = dims.is_some_and(|(w, h)| is_hd_art(self.kind, w, h));
         let caption = self.captions.get(&image.url).cloned();
         let label = match &caption {
-            Some(c) => t_args(
+            Some(cap) => t_args(
                 "library.art.image_label_captioned",
-                &[("number", &(ix + 1).to_string()), ("caption", c)],
+                &[("number", &(ix + 1).to_string()), ("caption", cap)],
             ),
             None => t_args(
                 "library.art.image_label",
@@ -409,18 +340,15 @@ impl ArtPicker {
         let keep_alpha = matches!(self.kind, ArtKind::Logo | ArtKind::Icon);
         let thumb = art_img(&image.thumb, pixels, keep_alpha, cx);
         let url = image.url.clone();
-        // Avoid nested `overflow_hidden()` inside the scrolled grid: GPUI's
-        // `cover_bounds` expands an empty intersected content mask at a
-        // fractional y coordinate to a 1px strip, leaking off-screen rows
-        // below the dialog. `Img` already clips `ObjectFit::Cover` and
-        // applies `rounded(radius)` directly.
+        // Avoid nested `overflow_hidden()` inside the scrolled grid so GPUI's
+        // `cover_bounds` doesn't leak off-screen rows below the dialog.
         let frame = div()
             .w(width)
             .h(rems(h))
             .rounded(radius)
             .border_1()
-            .border_color(border)
-            .bg(muted_bg)
+            .border_color(c.hairline)
+            .bg(c.muted_bg)
             .map(|el| match thumb {
                 Some(img) => el.child(img.size_full().rounded(radius).object_fit(if keep_alpha {
                     ObjectFit::Contain
@@ -432,7 +360,7 @@ impl ArtPicker {
                         .size_full()
                         .items_center()
                         .justify_center()
-                        .text_color(muted)
+                        .text_color(c.muted)
                         .child(Icon::new(IconName::Image)),
                 ),
             });
@@ -456,9 +384,11 @@ impl ArtPicker {
                                 .h(rems(1.))
                                 .min_w_0()
                                 .text_xs()
-                                .text_color(muted)
+                                .text_color(c.muted)
                                 .whitespace_nowrap()
-                                .children(caption.map(|c| ellipsize_caption(c, max_caption_chars))),
+                                .children(
+                                    caption.map(|cap| ellipsize_caption(cap, max_caption_chars)),
+                                ),
                         )
                     })
                     .child(
@@ -471,7 +401,7 @@ impl ArtPicker {
                                 div()
                                     .font_family(mono_font)
                                     .text_xs()
-                                    .text_color(muted)
+                                    .text_color(c.muted)
                                     .whitespace_nowrap()
                                     .children(size),
                             )

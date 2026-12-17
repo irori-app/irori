@@ -1,9 +1,7 @@
-//! Colour and icon pickers for collections and category look editors.
-//!
-//! Keeps [`super::collection`] focused on tag/manual game logic while sharing
-//! the 14 curated colour swatches and Hue [`ColorWheel`] setup with
-//! [`super::categories`].
+//! Colour and icon pickers shared by [`super::collection`], [`super::smart`],
+//! and [`super::categories`].
 
+use std::ops::Range;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
@@ -16,23 +14,37 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, App, AppContext as _, Context, Entity, Focusable as _, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, RenderOnce, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, rems,
-    transparent_black,
+    Anchor, AnyElement, App, AppContext as _, Context, Div, Entity, Focusable as _, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Rems, Render, RenderOnce,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    div, rems, transparent_black,
 };
-use irori_services::smart_categories::COLOURS;
+use irori_services::smart_categories::{COLOURS, format_hex_colour};
 use irori_ui::categories::{QUICK_ICONS, filter_icons, is_custom_hex_colour, raw_colour_hex};
 use irori_ui::components::color_wheel::hsla_to_hex6;
-use irori_ui::components::{ColorWheel, ColorWheelSwatch};
+use irori_ui::components::{
+    ColorWheel, ColorWheelLabels, ColorWheelPick, ColorWheelReset, ColorWheelSwatch,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::theme::UiColors;
 
-use super::text;
+use super::{labeled_input, muted_xs, selectable_pill, text};
+
+/// Shared rounded tonal container card for collection and smart editors.
+pub(crate) fn tonal_panel(bg_opacity: f32, cx: &App) -> Div {
+    let c = UiColors::of(cx);
+    v_flex()
+        .w_full()
+        .rounded(rems(0.75))
+        .bg(c.secondary.opacity(bg_opacity))
+        .border_1()
+        .border_color(c.hairline)
+}
 
 /// Build the 14 theme-aware curated swatches displayed inside the Hue wheel popover.
 pub(crate) fn collection_quick_swatches(cx: &App) -> Vec<ColorWheelSwatch> {
-    let muted = cx.theme().muted_foreground;
+    let muted = UiColors::of(cx).muted;
     COLOURS
         .into_iter()
         .map(|c| {
@@ -52,25 +64,47 @@ pub(crate) fn initial_wheel_hex(colour: Option<&str>, cx: &App) -> String {
     raw_colour_hex(colour, cx).unwrap_or_else(|| hsla_to_hex6(cx.theme().primary))
 }
 
-/// Circular trigger button at the end of the colour row that opens the Hue wheel popover.
+/// Removable tonal pill with trailing `×` icon shared by collection tags and smart rule chips.
+pub(crate) fn removable_pill(
+    id: SharedString,
+    label: SharedString,
+    accent: Hsla,
+    active_fg: Hsla,
+    cx: &App,
+) -> Stateful<Div> {
+    h_flex()
+        .id(id)
+        .items_center()
+        .gap_1()
+        .px_2p5()
+        .py_0p5()
+        .rounded_full()
+        .bg(accent.opacity(0.18))
+        .border_1()
+        .border_color(accent.opacity(0.6))
+        .text_xs()
+        .font_semibold()
+        .text_color(active_fg)
+        .cursor_pointer()
+        .keyboard_focusable(cx)
+        .child(div().max_w(rems(10.)).truncate().child(label))
+        .child(Icon::new(IconName::X).xsmall().flex_shrink_0())
+}
+
+#[derive(Clone, Copy)]
+enum TriggerKind {
+    CustomColour(Option<Hsla>),
+    MoreIcons,
+}
+
 #[derive(IntoElement)]
-struct CustomColourTrigger {
-    custom_colour: Option<Hsla>,
+struct PickerTrigger {
+    kind: TriggerKind,
     tooltip: SharedString,
     selected: bool,
 }
 
-impl CustomColourTrigger {
-    fn new(custom_colour: Option<Hsla>, tooltip: SharedString) -> Self {
-        Self {
-            custom_colour,
-            tooltip,
-            selected: false,
-        }
-    }
-}
-
-impl Selectable for CustomColourTrigger {
+impl Selectable for PickerTrigger {
     fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
         self
@@ -81,184 +115,166 @@ impl Selectable for CustomColourTrigger {
     }
 }
 
-impl RenderOnce for CustomColourTrigger {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
-        let border = if self.selected || self.custom_colour.is_some() {
-            theme.primary
-        } else {
-            irori_ui::surface::hairline_color(cx)
-        };
-        let muted = theme.muted_foreground;
-        let tip = self.tooltip;
-
-        div()
-            .id("collection-colour-custom")
-            .debug_selector(|| "collection-colour-custom".into())
-            .size(rems(1.25))
-            .rounded_full()
-            .border_2()
-            .border_color(border)
-            .when_some(self.custom_colour, |d, fill| d.bg(fill))
-            .when(self.custom_colour.is_none(), |d| {
-                d.bg(theme.secondary.opacity(0.45))
-                    .child(Icon::new(IconName::Palette).xsmall().text_color(muted))
-            })
-            .cursor_pointer()
-            .keyboard_focusable(cx)
-            .flex()
-            .items_center()
-            .justify_center()
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-    }
+fn tip_tile(id: SharedString, tip: SharedString, cx: &App) -> Stateful<Div> {
+    let dbg = id.clone();
+    div()
+        .id(id)
+        .debug_selector(move || dbg.to_string())
+        .cursor_pointer()
+        .keyboard_focusable(cx)
+        .flex()
+        .items_center()
+        .justify_center()
+        .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
 }
 
-/// Square tile trigger at the end of the quick icon row that opens the searchable icon popover.
-#[derive(IntoElement)]
-struct MoreIconsTrigger {
-    tooltip: SharedString,
-    selected: bool,
-}
-
-impl MoreIconsTrigger {
-    fn new(tooltip: SharedString) -> Self {
-        Self {
-            tooltip,
-            selected: false,
+impl RenderOnce for PickerTrigger {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let c = UiColors::of(cx);
+        match self.kind {
+            TriggerKind::CustomColour(custom) => {
+                tip_tile("collection-colour-custom".into(), self.tooltip, cx)
+                    .size(rems(1.25))
+                    .rounded_full()
+                    .border_2()
+                    .border_color(if self.selected || custom.is_some() {
+                        c.primary
+                    } else {
+                        c.hairline
+                    })
+                    .when_some(custom, |d, fill| d.bg(fill))
+                    .when(custom.is_none(), |d| {
+                        d.bg(c.secondary.opacity(0.45))
+                            .child(Icon::new(IconName::Palette).xsmall().text_color(c.muted))
+                    })
+            }
+            TriggerKind::MoreIcons => {
+                let (idle_bg, hover_bg) = (c.secondary.opacity(0.32), c.secondary.opacity(0.75));
+                tip_tile("collection-icon-more".into(), self.tooltip, cx)
+                    .size(rems(1.8))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(if self.selected { c.primary } else { c.hairline })
+                    .bg(if self.selected { hover_bg } else { idle_bg })
+                    .text_color(if self.selected { c.fg } else { c.muted })
+                    .hover(move |s| s.bg(hover_bg).text_color(c.fg))
+                    .child(Icon::new(IconName::Plus).small())
+            }
         }
-    }
-}
-
-impl Selectable for MoreIconsTrigger {
-    fn selected(mut self, selected: bool) -> Self {
-        self.selected = selected;
-        self
-    }
-
-    fn is_selected(&self) -> bool {
-        self.selected
-    }
-}
-
-impl RenderOnce for MoreIconsTrigger {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
-        let fg = theme.foreground;
-        let muted = theme.muted_foreground;
-        let border = if self.selected {
-            theme.primary
-        } else {
-            irori_ui::surface::hairline_color(cx)
-        };
-        let idle_bg = theme.secondary.opacity(0.32);
-        let hover_bg = theme.secondary.opacity(0.75);
-        let tip = self.tooltip;
-
-        div()
-            .id("collection-icon-more")
-            .debug_selector(|| "collection-icon-more".into())
-            .size(rems(1.8))
-            .rounded_full()
-            .border_1()
-            .border_color(border)
-            .bg(if self.selected { hover_bg } else { idle_bg })
-            .text_color(if self.selected { fg } else { muted })
-            .hover(move |s| s.bg(hover_bg).text_color(fg))
-            .cursor_pointer()
-            .keyboard_focusable(cx)
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(Icon::new(IconName::Plus).small())
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
     }
 }
 
 type IconPickCallback = Rc<dyn Fn(&'static str, &mut Window, &mut App)>;
 
-/// Category filter tabs inside [`IconPickerPopover`] matching the 6 sections of
-/// `irori_ui::categories::ICON_CATALOG`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum IconGroup {
-    All,
-    Action,
-    Fantasy,
-    Strategy,
-    Media,
-    Cozy,
-    Awards,
-}
+const ICON_GROUPS: [(&str, &str, Range<usize>); 7] = [
+    ("all", "library.collection.icon_group.all", 0..usize::MAX),
+    ("action", "library.collection.icon_group.action", 0..9),
+    ("fantasy", "library.collection.icon_group.fantasy", 9..19),
+    ("strategy", "library.collection.icon_group.strategy", 19..29),
+    ("media", "library.collection.icon_group.media", 29..41),
+    ("cozy", "library.collection.icon_group.cozy", 41..52),
+    ("awards", "library.collection.icon_group.awards", 52..64),
+];
 
-impl IconGroup {
-    const ALL: [Self; 7] = [
-        Self::All,
-        Self::Action,
-        Self::Fantasy,
-        Self::Strategy,
-        Self::Media,
-        Self::Cozy,
-        Self::Awards,
-    ];
-
-    fn id(self) -> &'static str {
-        match self {
-            Self::All => "all",
-            Self::Action => "action",
-            Self::Fantasy => "fantasy",
-            Self::Strategy => "strategy",
-            Self::Media => "media",
-            Self::Cozy => "cozy",
-            Self::Awards => "awards",
-        }
-    }
-
-    fn label(self) -> SharedString {
-        match self {
-            Self::All => t("library.collection.icon_group.all"),
-            Self::Action => t("library.collection.icon_group.action"),
-            Self::Fantasy => t("library.collection.icon_group.fantasy"),
-            Self::Strategy => t("library.collection.icon_group.strategy"),
-            Self::Media => t("library.collection.icon_group.media"),
-            Self::Cozy => t("library.collection.icon_group.cozy"),
-            Self::Awards => t("library.collection.icon_group.awards"),
-        }
-    }
-
-    /// Inclusive index range in `ICON_CATALOG` (64 entries grouped by theme).
-    fn matches_index(self, ix: usize) -> bool {
-        match self {
-            Self::All => true,
-            Self::Action => ix < 9,
-            Self::Fantasy => (9..19).contains(&ix),
-            Self::Strategy => (19..29).contains(&ix),
-            Self::Media => (29..41).contains(&ix),
-            Self::Cozy => (41..52).contains(&ix),
-            Self::Awards => ix >= 52,
-        }
-    }
-}
-
-/// Turn an icon slug like `"wand-sparkles"` into `"Wand sparkles"` for tooltips.
 fn icon_tooltip(slug: &str) -> SharedString {
-    let mut out = String::with_capacity(slug.len());
-    for (ix, ch) in slug.chars().enumerate() {
-        if ch == '-' {
-            out.push(' ');
-        } else if ix == 0 {
-            for upper in ch.to_uppercase() {
-                out.push(upper);
-            }
-        } else {
-            out.push(ch);
-        }
+    slug.chars()
+        .enumerate()
+        .flat_map(|(ix, ch)| match (ix, ch) {
+            (_, '-') => vec![' '],
+            (0, c) => c.to_uppercase().collect(),
+            (_, c) => vec![c],
+        })
+        .collect::<String>()
+        .into()
+}
+
+fn icon_tile(
+    id_prefix: &'static str,
+    slug: &str,
+    glyph: IconName,
+    selected_tint: Option<Hsla>,
+    size: Rems,
+    round_full: bool,
+    cx: &App,
+) -> Stateful<Div> {
+    let c = UiColors::of(cx);
+    let (idle_bg, hover_bg) = (c.secondary.opacity(0.32), c.secondary.opacity(0.75));
+    let tile = tip_tile(format!("{id_prefix}-{slug}").into(), icon_tooltip(slug), cx)
+        .size(size)
+        .border_1()
+        .when_some(selected_tint, |el, tint| {
+            let fg = legible(tint, &[c.bg], TEXT_CONTRAST, cx);
+            el.bg(tint.opacity(0.2)).border_color(tint).text_color(fg)
+        })
+        .when(selected_tint.is_none(), |el| {
+            el.bg(idle_bg)
+                .border_color(c.hairline)
+                .text_color(c.muted)
+                .hover(move |s| s.bg(hover_bg).text_color(c.fg))
+        })
+        .child(Icon::new(glyph).small());
+    if round_full {
+        tile.rounded_full()
+    } else {
+        tile.rounded(cx.theme().radius)
     }
-    out.into()
+}
+
+fn swatch_dot(
+    id: SharedString,
+    bg: Option<Hsla>,
+    border: Hsla,
+    tip: SharedString,
+    cx: &App,
+) -> Stateful<Div> {
+    tip_tile(id, tip, cx)
+        .size(rems(1.25))
+        .rounded_full()
+        .when_some(bg, |d, fill| d.bg(fill))
+        .border_2()
+        .border_color(border)
+}
+
+fn look_popover<V: 'static, E: Render + 'static>(
+    id: &'static str,
+    anchor: Anchor,
+    open: bool,
+    trigger: PickerTrigger,
+    content: Entity<E>,
+    on_open: impl Fn(&mut V, bool, &mut Window, &mut Context<V>) + 'static,
+    cx: &mut Context<V>,
+) -> AnyElement {
+    Popover::new(id)
+        .appearance(false)
+        .anchor(anchor)
+        .open(open)
+        .trigger(trigger)
+        .on_open_change(cx.listener(move |this, open: &bool, w, cx| {
+            on_open(this, *open, w, cx);
+            cx.notify();
+        }))
+        .content(move |_, _, cx| irori_ui::surface::popover_frame(content.clone(), cx))
+        .into_any_element()
+}
+
+fn wheel_seed(
+    colour: Option<&str>,
+    cx: &App,
+) -> (String, String, Vec<ColorWheelSwatch>, ColorWheelReset) {
+    (
+        initial_wheel_hex(colour, cx),
+        initial_wheel_hex(None, cx),
+        collection_quick_swatches(cx),
+        ColorWheelReset::Clear {
+            has_value: colour.is_some(),
+        },
+    )
 }
 
 /// Searchable popover displaying all 64 curated collection icons with category filters.
 pub(crate) struct IconPickerPopover {
     search: Entity<InputState>,
-    group: IconGroup,
+    group: usize,
     selected_slug: String,
     tint_colour: Option<String>,
     on_pick: IconPickCallback,
@@ -273,9 +289,12 @@ impl IconPickerPopover {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let search = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(t("library.collection.icon_search_placeholder"))
-        });
+        let search = labeled_input(
+            t("library.collection.icon_search_placeholder"),
+            None,
+            window,
+            cx,
+        );
         let sub = cx.subscribe_in(&search, window, |_, _, event, _, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
@@ -283,7 +302,7 @@ impl IconPickerPopover {
         });
         Self {
             search,
-            group: IconGroup::All,
+            group: 0,
             selected_slug: selected_slug.unwrap_or("sparkles").to_owned(),
             tint_colour,
             on_pick: Rc::new(on_pick),
@@ -303,7 +322,7 @@ impl IconPickerPopover {
     }
 
     pub(crate) fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.group = IconGroup::All;
+        self.group = 0;
         if !self.search.read(cx).value().is_empty() {
             self.search
                 .update(cx, |s, cx| s.set_value(String::new(), window, cx));
@@ -312,65 +331,33 @@ impl IconPickerPopover {
 }
 
 impl Render for IconPickerPopover {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let query = text(&self.search, cx);
         let searching = !query.trim().is_empty();
+        let range = ICON_GROUPS
+            .get(self.group)
+            .map_or(0..usize::MAX, |g| g.2.clone());
         let matches: Vec<&'static irori_ui::categories::IconEntry> = if searching {
             filter_icons(&query)
         } else {
-            irori_ui::categories::ICON_CATALOG
+            let cat = &irori_ui::categories::ICON_CATALOG;
+            cat[range.start.min(cat.len())..range.end.min(cat.len())]
                 .iter()
-                .enumerate()
-                .filter(|(ix, _)| self.group.matches_index(*ix))
-                .map(|(_, entry)| entry)
                 .collect()
         };
-        let theme = cx.theme();
-        let primary = theme.primary;
-        let tint = irori_ui::categories::colour(self.tint_colour.as_deref(), cx).unwrap_or(primary);
-        let active_fg = legible(tint, &[theme.background], TEXT_CONTRAST, cx);
-        let muted = theme.muted_foreground;
-        let fg = theme.foreground;
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let idle_bg = theme.secondary.opacity(0.32);
-        let hover_bg = theme.secondary.opacity(0.75);
-        let radius = theme.radius;
-        let active_group = self.group;
+        let c = UiColors::of(cx);
+        let tint =
+            irori_ui::categories::colour(self.tint_colour.as_deref(), cx).unwrap_or(c.primary);
 
         let group_chips = (!searching).then(|| {
             h_flex()
                 .w_full()
                 .flex_wrap()
                 .gap_1()
-                .children(IconGroup::ALL.into_iter().map(|group| {
-                    let active = group == active_group;
-                    h_flex()
-                        .id(SharedString::from(format!("icon-group-{}", group.id())))
-                        .px_2()
-                        .py_0p5()
-                        .rounded_full()
-                        .border_1()
-                        .text_xs()
-                        .cursor_pointer()
-                        .when_else(
-                            active,
-                            |el| {
-                                el.bg(tint.opacity(0.18))
-                                    .border_color(tint.opacity(0.45))
-                                    .font_semibold()
-                                    .text_color(active_fg)
-                            },
-                            |el| {
-                                el.bg(idle_bg)
-                                    .border_color(hairline)
-                                    .font_medium()
-                                    .text_color(muted)
-                                    .hover(move |s| s.bg(hover_bg).text_color(fg))
-                            },
-                        )
-                        .child(group.label())
+                .children(ICON_GROUPS.iter().enumerate().map(|(ix, (id, key, _))| {
+                    selectable_pill(format!("icon-group-{id}"), t(key), ix == self.group, cx)
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.group = group;
+                            this.group = ix;
                             cx.notify();
                         }))
                 }))
@@ -392,284 +379,312 @@ impl Render for IconPickerPopover {
                 div()
                     .w_full()
                     .py_4()
-                    .text_xs()
-                    .text_color(muted)
                     .flex()
                     .justify_center()
-                    .child(t_args(
-                        "library.collection.no_icons_match",
-                        &[("query", query.as_str())],
+                    .child(muted_xs(
+                        t_args("library.collection.no_icons_match", &[("query", &query)]),
+                        cx,
                     ))
                     .into_any_element()
             } else {
-                // Keep `max_h` outside `overflow_y_scrollbar()`: `Scrollable`
-                // retains `max_size` on its inner content element, which caps
-                // content height to the viewport and disables vertical scroll.
+                let grid = v_flex()
+                    .id("collection-icon-popover-grid")
+                    .debug_selector(|| "collection-icon-popover-grid".into())
+                    .size_full()
+                    .overflow_y_scrollbar()
+                    .pr_3()
+                    .child(h_flex().w_full().flex_wrap().gap_1p5().children(
+                        matches.into_iter().map(|entry| {
+                            let (slug, on_pick) = (entry.slug, self.on_pick.clone());
+                            let sel = (self.selected_slug == slug).then_some(tint);
+                            icon_tile(
+                                "collection-more-icon",
+                                slug,
+                                entry.icon,
+                                sel,
+                                rems(1.9),
+                                false,
+                                cx,
+                            )
+                            .on_click(move |_, w, cx| on_pick(slug, w, cx))
+                        }),
+                    ));
                 v_flex()
                     .debug_selector(|| "collection-icon-popover-viewport".into())
                     .w_full()
                     .max_h(rems(13.5))
                     .child(
-                        v_flex().flex_1().w_full().overflow_hidden().child(
-                            div().flex_1().w_full().overflow_hidden().child(
-                                v_flex()
-                                    .id("collection-icon-popover-grid")
-                                    .debug_selector(|| "collection-icon-popover-grid".into())
-                                    .size_full()
-                                    .overflow_y_scrollbar()
-                                    .pr_3()
-                                    .child(h_flex().w_full().flex_wrap().gap_1p5().children(
-                                        matches.into_iter().map(|entry| {
-                                            let slug = entry.slug;
-                                            let selected = self.selected_slug == slug;
-                                            let on_pick = self.on_pick.clone();
-                                            let tip = icon_tooltip(slug);
-                                            div()
-                                                .id(SharedString::from(format!(
-                                                    "collection-more-icon-{slug}"
-                                                )))
-                                                .debug_selector(move || {
-                                                    format!("collection-more-icon-{slug}")
-                                                })
-                                                .size(rems(1.9))
-                                                .rounded(radius)
-                                                .border_1()
-                                                .cursor_pointer()
-                                                .keyboard_focusable(cx)
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .tooltip(move |window, cx| {
-                                                    Tooltip::new(tip.clone()).build(window, cx)
-                                                })
-                                                .when(selected, |el| {
-                                                    el.bg(tint.opacity(0.2))
-                                                        .border_color(tint)
-                                                        .text_color(active_fg)
-                                                })
-                                                .when(!selected, |el| {
-                                                    el.bg(idle_bg)
-                                                        .border_color(hairline)
-                                                        .text_color(muted)
-                                                        .hover(move |s| {
-                                                            s.bg(hover_bg).text_color(fg)
-                                                        })
-                                                })
-                                                .child(Icon::new(entry.icon).small())
-                                                .on_click(move |_, window, cx| {
-                                                    on_pick(slug, window, cx);
-                                                })
-                                        }),
-                                    )),
-                            ),
-                        ),
+                        v_flex()
+                            .flex_1()
+                            .w_full()
+                            .overflow_hidden()
+                            .child(div().flex_1().w_full().overflow_hidden().child(grid)),
                     )
                     .into_any_element()
             })
     }
 }
 
-/// Render the collection colour picker row: "No colour", 14 curated swatches,
-/// and the Hue wheel popover trigger for custom `#rrggbb` colours.
-#[allow(clippy::too_many_arguments)] // Renders a stateless view fragment from caller-owned state.
-pub(crate) fn render_colour_picker<V: 'static>(
-    colour: Option<&str>,
-    popover_open: bool,
-    color_wheel: Entity<ColorWheel>,
-    on_clear: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
-    on_named: impl Fn(&mut V, &'static str, &mut Window, &mut Context<V>) + Copy + 'static,
-    on_popover_toggle: impl Fn(&mut V, bool, &mut Window, &mut Context<V>) + 'static,
-    cx: &mut Context<V>,
-) -> AnyElement {
-    let theme = cx.theme();
-    let border = theme.border;
-    let primary = theme.primary;
-    let muted = theme.muted_foreground;
-    let none_selected = colour.is_none();
-    let custom_colour = is_custom_hex_colour(colour)
-        .then(|| irori_ui::categories::colour(colour, cx))
-        .flatten();
-    let custom_tip = if let Some(raw) = colour.filter(|c| is_custom_hex_colour(Some(c))) {
-        irori_ui::categories::colour_label(raw)
-    } else {
-        t("library.collection.custom_colour")
-    };
-    let none_tip = t("ui.category.colour.none");
-
-    h_flex()
-        .w_full()
-        .items_center()
-        .gap_2()
-        .child(
-            div()
-                .text_xs()
-                .font_medium()
-                .text_color(muted)
-                .child(t("library.categories.colour")),
-        )
-        .child(
-            h_flex()
-                .flex_1()
-                .min_w_0()
-                .flex_wrap()
-                .items_center()
-                .gap_1p5()
-                .child(
-                    div()
-                        .id("collection-colour-none")
-                        .debug_selector(|| "collection-colour-none".into())
-                        .size(rems(1.25))
-                        .rounded_full()
-                        .border_2()
-                        .border_color(if none_selected { primary } else { border })
-                        .cursor_pointer()
-                        .keyboard_focusable(cx)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .tooltip(move |window, cx| Tooltip::new(none_tip.clone()).build(window, cx))
-                        .child(Icon::new(IconName::X).xsmall().text_color(muted))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            on_clear(this, window, cx);
-                        })),
-                )
-                .children(COLOURS.into_iter().map(|c| {
-                    let selected = colour == Some(c);
-                    let swatch = irori_ui::categories::colour(Some(c), cx).unwrap_or(muted);
-                    let tip = irori_ui::categories::colour_label(c);
-                    div()
-                        .id(SharedString::from(format!("collection-colour-{c}")))
-                        .debug_selector(move || format!("collection-colour-{c}"))
-                        .size(rems(1.25))
-                        .rounded_full()
-                        .bg(swatch)
-                        .border_2()
-                        .border_color(if selected {
-                            primary
-                        } else {
-                            transparent_black()
-                        })
-                        .cursor_pointer()
-                        .keyboard_focusable(cx)
-                        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            on_named(this, c, window, cx);
-                        }))
-                }))
-                .child(
-                    Popover::new("collection-colour-wheel-popover")
-                        .appearance(false)
-                        .anchor(Anchor::TopLeft)
-                        .open(popover_open)
-                        .trigger(CustomColourTrigger::new(custom_colour, custom_tip))
-                        .on_open_change(cx.listener(move |this, open: &bool, window, cx| {
-                            on_popover_toggle(this, *open, window, cx);
-                        }))
-                        .content(move |_, _, cx| {
-                            irori_ui::surface::popover_frame(color_wheel.clone(), cx)
-                        }),
-                ),
-        )
-        .into_any_element()
+/// Shared colour-wheel + icon-popover state owned by collection and smart editors.
+pub(crate) struct LookPickerState {
+    pub(crate) colour: Option<String>,
+    pub(crate) color_wheel: Entity<ColorWheel>,
+    pub(crate) color_popover_open: bool,
+    pub(crate) icon: Option<String>,
+    pub(crate) icon_popover: Entity<IconPickerPopover>,
+    pub(crate) icon_popover_open: bool,
 }
 
-/// Render the quick icon row (18 curated icons, plus the active extended icon
-/// if chosen outside the quick set) and the searchable "More icons…" popover.
-#[allow(clippy::too_many_arguments)] // Renders a stateless view fragment from caller-owned state.
-pub(crate) fn render_icon_picker<V: 'static>(
-    colour: Option<&str>,
-    icon: Option<&str>,
-    popover_open: bool,
-    icon_popover: Entity<IconPickerPopover>,
-    on_pick: impl Fn(&mut V, &str, &mut Window, &mut Context<V>) + Copy + 'static,
-    on_popover_toggle: impl Fn(&mut V, bool, &mut Window, &mut Context<V>) + 'static,
-    cx: &mut Context<V>,
-) -> AnyElement {
-    let theme = cx.theme();
-    let primary = theme.primary;
-    let tint = irori_ui::categories::colour(colour, cx).unwrap_or(primary);
-    let active_fg = legible(tint, &[theme.background], TEXT_CONTRAST, cx);
-    let muted = theme.muted_foreground;
-    let fg = theme.foreground;
-    let border = irori_ui::surface::hairline_color(cx);
-    let idle_bg = theme.secondary.opacity(0.32);
-    let hover_bg = theme.secondary.opacity(0.75);
-    let active_slug = icon.unwrap_or("sparkles");
-
-    // Keep the quick bar on a single tidy row; if the active icon came from the
-    // extended catalog, surface it right after `sparkles` so selection stays visible.
-    let mut visible_slugs: Vec<String> = QUICK_ICONS.into_iter().map(str::to_owned).collect();
-    if !QUICK_ICONS.contains(&active_slug) {
-        visible_slugs.insert(1, active_slug.to_owned());
+impl LookPickerState {
+    pub(crate) fn new<V: 'static>(
+        colour: Option<String>,
+        icon: Option<String>,
+        get: fn(&mut V) -> &mut Self,
+        on_user_icon: Option<fn(&mut V)>,
+        window: &mut Window,
+        cx: &mut Context<V>,
+    ) -> Self {
+        let (init_hex, fallback_hex, swatches, reset) = wheel_seed(colour.as_deref(), cx);
+        let (weak_wheel, weak_icon) = (cx.entity().downgrade(), cx.entity().downgrade());
+        let color_wheel = cx.new(|cx| {
+            ColorWheel::new(
+                &init_hex,
+                &fallback_hex,
+                reset,
+                None,
+                ColorWheelLabels::standard(
+                    t("library.categories.colour"),
+                    t("ui.category.colour.none"),
+                ),
+                swatches,
+                move |pick, _, _, cx| {
+                    let _ = weak_wheel.update(cx, |this, cx| {
+                        let look = get(this);
+                        match pick {
+                            ColorWheelPick::Hex(hex) => {
+                                look.colour = format_hex_colour(&hex);
+                                look.sync_icon_popover(cx);
+                            }
+                            ColorWheelPick::Named(name) => look.set_colour(Some(name), cx),
+                            ColorWheelPick::Cleared => look.set_colour(None, cx),
+                        }
+                        cx.notify();
+                    });
+                },
+                window,
+                cx,
+            )
+        });
+        let icon_popover = cx.new(|cx| {
+            IconPickerPopover::new(
+                icon.as_deref(),
+                colour.clone(),
+                move |slug, _, cx| {
+                    let _ = weak_icon.update(cx, |this, cx| {
+                        let look = get(this);
+                        look.set_icon(slug, cx);
+                        look.icon_popover_open = false;
+                        if let Some(cb) = on_user_icon {
+                            cb(this);
+                        }
+                        cx.notify();
+                    });
+                },
+                window,
+                cx,
+            )
+        });
+        Self {
+            colour,
+            color_wheel,
+            color_popover_open: false,
+            icon,
+            icon_popover,
+            icon_popover_open: false,
+        }
     }
 
-    v_flex()
-        .w_full()
-        .gap_1()
-        .child(
-            div()
-                .text_xs()
-                .font_medium()
-                .text_color(muted)
-                .child(t("library.collection.icon")),
-        )
-        .child(
-            h_flex()
-                .id("collection-icon-picker")
-                .debug_selector(|| "collection-icon-picker".into())
-                .w_full()
-                .flex_wrap()
-                .gap_1()
-                .children(visible_slugs.into_iter().map(|slug| {
-                    let selected = active_slug == slug;
-                    let glyph =
-                        irori_ui::categories::icon_by_name(Some(slug.as_str()), IconName::Sparkles);
-                    let id_slug = slug.clone();
-                    let dbg_slug = slug.clone();
-                    let tip = icon_tooltip(&slug);
-                    div()
-                        .id(SharedString::from(format!("collection-icon-{id_slug}")))
-                        .debug_selector(move || format!("collection-icon-{dbg_slug}"))
-                        .size(rems(1.8))
-                        .rounded_full()
-                        .border_1()
-                        .cursor_pointer()
-                        .keyboard_focusable(cx)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                        .when(selected, |el| {
-                            el.bg(tint.opacity(0.2))
-                                .border_color(tint)
-                                .text_color(active_fg)
-                        })
-                        .when(!selected, |el| {
-                            el.bg(idle_bg)
-                                .border_color(border)
-                                .text_color(muted)
-                                .hover(move |s| s.bg(hover_bg).text_color(fg))
-                        })
-                        .child(Icon::new(glyph).small())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            on_pick(this, &slug, window, cx);
+    pub(crate) fn sync_icon_popover(&self, cx: &mut App) {
+        let (icon, colour) = (self.icon.clone(), self.colour.clone());
+        self.icon_popover
+            .update(cx, |p, cx| p.sync(icon.as_deref(), colour, cx));
+    }
+
+    pub(crate) fn set_icon(&mut self, slug: &str, cx: &mut App) {
+        self.icon = (slug != "sparkles").then(|| slug.to_owned());
+        self.sync_icon_popover(cx);
+    }
+
+    pub(crate) fn set_colour(&mut self, colour: Option<String>, cx: &mut App) {
+        self.colour = colour;
+        self.color_popover_open = false;
+        self.sync_icon_popover(cx);
+    }
+
+    pub(crate) fn toggle_colour_popover(&mut self, open: bool, window: &mut Window, cx: &mut App) {
+        self.color_popover_open = open;
+        if open {
+            let (hex, fallback, swatches, reset) = wheel_seed(self.colour.as_deref(), cx);
+            self.color_wheel.update(cx, |w, cx| {
+                w.set_quick_swatches(swatches, cx);
+                w.rebind(
+                    t("library.categories.colour"),
+                    &hex,
+                    &fallback,
+                    reset,
+                    None,
+                    window,
+                    cx,
+                );
+            });
+        }
+    }
+
+    pub(crate) fn toggle_icon_popover(&mut self, open: bool, window: &mut Window, cx: &mut App) {
+        self.icon_popover_open = open;
+        if open {
+            self.icon_popover
+                .update(cx, |p, cx| p.clear_search(window, cx));
+            self.sync_icon_popover(cx);
+        }
+    }
+
+    pub(crate) fn render_colour<V: 'static>(
+        &self,
+        get: fn(&mut V) -> &mut Self,
+        cx: &mut Context<V>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let colour = self.colour.as_deref();
+        let custom_colour = is_custom_hex_colour(colour)
+            .then(|| irori_ui::categories::colour(colour, cx))
+            .flatten();
+        let custom_tip = colour
+            .filter(|col| is_custom_hex_colour(Some(col)))
+            .map_or_else(
+                || t("library.collection.custom_colour"),
+                irori_ui::categories::colour_label,
+            );
+        h_flex()
+            .w_full()
+            .items_center()
+            .gap_2()
+            .child(muted_xs(t("library.categories.colour"), cx).font_medium())
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1p5()
+                    .child(
+                        swatch_dot(
+                            "collection-colour-none".into(),
+                            None,
+                            if colour.is_none() {
+                                c.primary
+                            } else {
+                                c.border
+                            },
+                            t("ui.category.colour.none"),
+                            cx,
+                        )
+                        .child(Icon::new(IconName::X).xsmall().text_color(c.muted))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            get(this).set_colour(None, cx);
+                            cx.notify();
+                        })),
+                    )
+                    .children(COLOURS.into_iter().map(|col| {
+                        let swatch = irori_ui::categories::colour(Some(col), cx).unwrap_or(c.muted);
+                        swatch_dot(
+                            format!("collection-colour-{col}").into(),
+                            Some(swatch),
+                            if colour == Some(col) {
+                                c.primary
+                            } else {
+                                transparent_black()
+                            },
+                            irori_ui::categories::colour_label(col),
+                            cx,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            get(this).set_colour(Some(col.to_owned()), cx);
+                            cx.notify();
                         }))
-                }))
-                .child(
-                    Popover::new("collection-icon-popover")
-                        .appearance(false)
-                        .anchor(Anchor::TopRight)
-                        .open(popover_open)
-                        .trigger(MoreIconsTrigger::new(t("library.collection.more_icons")))
-                        .on_open_change(cx.listener(move |this, open: &bool, window, cx| {
-                            on_popover_toggle(this, *open, window, cx);
-                        }))
-                        .content(move |_, _, cx| {
-                            irori_ui::surface::popover_frame(icon_popover.clone(), cx)
-                        }),
-                ),
-        )
-        .into_any_element()
+                    }))
+                    .child(look_popover(
+                        "collection-colour-wheel-popover",
+                        Anchor::TopLeft,
+                        self.color_popover_open,
+                        PickerTrigger {
+                            kind: TriggerKind::CustomColour(custom_colour),
+                            tooltip: custom_tip,
+                            selected: false,
+                        },
+                        self.color_wheel.clone(),
+                        move |this, open, w, cx| get(this).toggle_colour_popover(open, w, cx),
+                        cx,
+                    )),
+            )
+            .into_any_element()
+    }
+
+    pub(crate) fn render_icon<V: 'static>(
+        &self,
+        get: fn(&mut V) -> &mut Self,
+        on_user_icon: Option<fn(&mut V)>,
+        cx: &mut Context<V>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let tint = irori_ui::categories::colour(self.colour.as_deref(), cx).unwrap_or(c.primary);
+        let active_slug = self.icon.as_deref().unwrap_or("sparkles");
+        let mut visible_slugs: Vec<String> = QUICK_ICONS.into_iter().map(str::to_owned).collect();
+        if !QUICK_ICONS.contains(&active_slug) {
+            visible_slugs.insert(1, active_slug.to_owned());
+        }
+        v_flex()
+            .w_full()
+            .gap_1()
+            .child(muted_xs(t("library.collection.icon"), cx).font_medium())
+            .child(
+                h_flex()
+                    .id("collection-icon-picker")
+                    .debug_selector(|| "collection-icon-picker".into())
+                    .w_full()
+                    .flex_wrap()
+                    .gap_1()
+                    .children(visible_slugs.into_iter().map(|slug| {
+                        let glyph = irori_ui::categories::icon_by_name(
+                            Some(slug.as_str()),
+                            IconName::Sparkles,
+                        );
+                        let sel = (active_slug == slug).then_some(tint);
+                        icon_tile("collection-icon", &slug, glyph, sel, rems(1.8), true, cx)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                get(this).set_icon(&slug, cx);
+                                if let Some(cb) = on_user_icon {
+                                    cb(this);
+                                }
+                                cx.notify();
+                            }))
+                    }))
+                    .child(look_popover(
+                        "collection-icon-popover",
+                        Anchor::TopRight,
+                        self.icon_popover_open,
+                        PickerTrigger {
+                            kind: TriggerKind::MoreIcons,
+                            tooltip: t("library.collection.more_icons"),
+                            selected: false,
+                        },
+                        self.icon_popover.clone(),
+                        move |this, open, w, cx| get(this).toggle_icon_popover(open, w, cx),
+                        cx,
+                    )),
+            )
+            .into_any_element()
+    }
 }
 
 /// Clean tonal capsule input (`appearance(false)`) with hairline border that
@@ -682,17 +697,16 @@ pub(crate) fn capsule_input(
     window: &Window,
     cx: &App,
 ) -> AnyElement {
-    let focused = state.focus_handle(cx).is_focused(window);
-    let theme = cx.theme();
-    let border = if focused {
-        theme.primary.opacity(0.65)
+    let c = UiColors::of(cx);
+    let border = if state.focus_handle(cx).is_focused(window) {
+        c.primary.opacity(0.65)
     } else {
-        irori_ui::surface::hairline_color(cx)
+        c.hairline
     };
-    let mut input = Input::new(state).appearance(false).cleanable(cleanable);
-    if small {
-        input = input.small();
-    }
+    let input = Input::new(state)
+        .appearance(false)
+        .cleanable(cleanable)
+        .when(small, |i| i.small());
     h_flex()
         .w_full()
         .h(if small { rems(1.9) } else { rems(2.35) })
@@ -700,10 +714,26 @@ pub(crate) fn capsule_input(
         .gap_2()
         .items_center()
         .rounded_full()
-        .bg(theme.secondary.opacity(0.5))
+        .bg(c.secondary.opacity(0.5))
         .border_1()
         .border_color(border)
         .children(prefix)
         .child(div().flex_1().min_w_0().child(input))
         .into_any_element()
+}
+
+/// [`capsule_input`] with a leading muted xsmall icon.
+pub(crate) fn icon_capsule(
+    state: &Entity<InputState>,
+    icon: IconName,
+    small: bool,
+    cleanable: bool,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    let prefix = Icon::new(icon)
+        .xsmall()
+        .text_color(UiColors::of(cx).muted)
+        .into_any_element();
+    capsule_input(state, Some(prefix), small, cleanable, window, cx)
 }

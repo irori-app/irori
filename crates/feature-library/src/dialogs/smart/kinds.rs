@@ -112,42 +112,14 @@ impl Kind {
     ];
 
     pub fn group(self) -> Group {
-        match self {
-            Kind::Store
-            | Kind::Installed
-            | Kind::Update
-            | Kind::Size
-            | Kind::Offline
-            | Kind::DateAdded
-            | Kind::Copies
-            | Kind::System
-            | Kind::ExoCollection
-            | Kind::RetroAchievementsSupported
-            | Kind::Query => Group::Library,
-            Kind::Playtime
-            | Kind::TimesPlayed
-            | Kind::AverageSession
-            | Kind::LastPlayed
-            | Kind::FirstPlayed
-            | Kind::Hltb
-            | Kind::HltbProgress
-            | Kind::HasAchievements
-            | Kind::AchievementStatus => Group::Play,
-            Kind::ReleaseYear
-            | Kind::Score
-            | Kind::Genre
-            | Kind::Tags
-            | Kind::Mode
-            | Kind::AgeRating
-            | Kind::Developer
-            | Kind::Publisher
-            | Kind::Controller => Group::Details,
-            Kind::Status
-            | Kind::Favourite
-            | Kind::Rating
-            | Kind::Category
-            | Kind::Hidden
-            | Kind::Notes => Group::Yours,
+        if (self as usize) <= Self::Query as usize {
+            Group::Library
+        } else if (self as usize) <= Self::AchievementStatus as usize {
+            Group::Play
+        } else if (self as usize) <= Self::Controller as usize {
+            Group::Details
+        } else {
+            Group::Yours
         }
     }
 
@@ -329,21 +301,7 @@ impl Kind {
 
     /// Whether the row's values are a range of numbers (two fields).
     pub(crate) fn ranged(self) -> bool {
-        matches!(
-            self,
-            Kind::Playtime
-                | Kind::LastPlayed
-                | Kind::Hltb
-                | Kind::DateAdded
-                | Kind::ReleaseYear
-                | Kind::Rating
-                | Kind::Score
-                | Kind::Size
-                | Kind::TimesPlayed
-                | Kind::AverageSession
-                | Kind::FirstPlayed
-                | Kind::HltbProgress
-        )
+        self.unit_key().is_some() || self == Kind::ReleaseYear
     }
 
     /// Whether the row's values are entered in text inputs (ranges, search, or company lists).
@@ -359,9 +317,8 @@ impl Kind {
         )
     }
 
-    /// What a range counts in, after its fields.
-    pub(crate) fn unit(self) -> Option<SharedString> {
-        Some(t(match self {
+    fn unit_key(self) -> Option<&'static str> {
+        Some(match self {
             Kind::LastPlayed | Kind::DateAdded | Kind::FirstPlayed => "library.smart.unit.days_ago",
             Kind::Playtime | Kind::Hltb => "library.smart.unit.hours",
             Kind::Rating => "library.smart.unit.stars",
@@ -371,10 +328,13 @@ impl Kind {
             Kind::AverageSession => "library.smart.unit.minutes",
             Kind::HltbProgress => "library.smart.unit.percent",
             _ => return None,
-        }))
+        })
     }
 
-    /// The hint shown in place of values for a rule that has none.
+    pub(crate) fn unit(self) -> Option<SharedString> {
+        self.unit_key().map(t)
+    }
+
     pub(crate) fn hint(self) -> Option<SharedString> {
         Some(t(match self {
             Kind::Favourite => "library.smart.favourite_hint",
@@ -458,50 +418,59 @@ pub(super) fn kind_select(
 /// The text fields of a typed rule: its text, or its range's low and high
 /// end (playtime in hours).
 pub fn texts_of(rule: &Rule) -> (String, String) {
-    let n = |v: Option<u64>| v.map(|v| v.to_string()).unwrap_or_default();
+    fn fmt<T: ToString>(a: Option<T>, b: Option<T>) -> (String, String) {
+        (
+            a.map(|v| v.to_string()).unwrap_or_default(),
+            b.map(|v| v.to_string()).unwrap_or_default(),
+        )
+    }
     match rule {
         Rule::Playtime {
             min_minutes,
             max_minutes,
-        } => (
-            n(min_minutes.map(|m| m / 60)),
-            n(max_minutes.map(|m| m / 60)),
-        ),
-        Rule::LastPlayed { min_days, max_days } => {
-            (n(min_days.map(u64::from)), n(max_days.map(u64::from)))
+        } => fmt(min_minutes.map(|m| m / 60), max_minutes.map(|m| m / 60)),
+        Rule::LastPlayed {
+            min_days: a,
+            max_days: b,
         }
-        Rule::Hltb {
-            min_hours,
-            max_hours,
-        } => (n(min_hours.map(u64::from)), n(max_hours.map(u64::from))),
-        Rule::DateAdded { min_days, max_days } | Rule::FirstPlayed { min_days, max_days } => {
-            (n(min_days.map(u64::from)), n(max_days.map(u64::from)))
+        | Rule::Hltb {
+            min_hours: a,
+            max_hours: b,
         }
-        Rule::ReleaseYear { min_year, max_year } => {
-            let y = |v: Option<i32>| v.map(|v| v.to_string()).unwrap_or_default();
-            (y(*min_year), y(*max_year))
+        | Rule::DateAdded {
+            min_days: a,
+            max_days: b,
         }
+        | Rule::FirstPlayed {
+            min_days: a,
+            max_days: b,
+        }
+        | Rule::Size {
+            min_gib: a,
+            max_gib: b,
+        }
+        | Rule::TimesPlayed { min: a, max: b }
+        | Rule::HltbProgress {
+            min_percent: a,
+            max_percent: b,
+        } => fmt(*a, *b),
+        Rule::ReleaseYear { min_year, max_year } => fmt(*min_year, *max_year),
         Rule::Rating {
-            min_stars,
-            max_stars,
-        } => (n(min_stars.map(u64::from)), n(max_stars.map(u64::from))),
-        Rule::Score {
-            min_score,
-            max_score,
-        } => (n(min_score.map(u64::from)), n(max_score.map(u64::from))),
-        Rule::Size { min_gib, max_gib } => (n(min_gib.map(u64::from)), n(max_gib.map(u64::from))),
-        Rule::TimesPlayed { min, max } => (n(min.map(u64::from)), n(max.map(u64::from))),
+            min_stars: a,
+            max_stars: b,
+        }
+        | Rule::Score {
+            min_score: a,
+            max_score: b,
+        } => fmt(*a, *b),
         Rule::AverageSession {
             min_minutes,
             max_minutes,
-        } => (n(*min_minutes), n(*max_minutes)),
-        Rule::HltbProgress {
-            min_percent,
-            max_percent,
-        } => (n(min_percent.map(u64::from)), n(max_percent.map(u64::from))),
-        Rule::Tags { tags } => (tags.join(", "), String::new()),
-        Rule::Genre { genres } => (genres.join(", "), String::new()),
-        Rule::Developer { names } | Rule::Publisher { names } => (names.join(", "), String::new()),
+        } => fmt(*min_minutes, *max_minutes),
+        Rule::Tags { tags: list }
+        | Rule::Genre { genres: list }
+        | Rule::Developer { names: list }
+        | Rule::Publisher { names: list } => (list.join(", "), String::new()),
         Rule::Query { query } => (query.clone(), String::new()),
         _ => (String::new(), String::new()),
     }
@@ -510,8 +479,8 @@ pub fn texts_of(rule: &Rule) -> (String, String) {
 /// `rule` with the typed fields' values; other kinds keep their values.
 /// A number that doesn't read leaves its end of the range open.
 pub fn with_texts(rule: &Rule, a: &str, b: &str) -> Rule {
-    let number = |s: &str| s.trim().parse::<u32>().ok();
-    let small = |s: &str, top: u8| number(s).map(|n| n.min(u32::from(top)) as u8);
+    let u = |s: &str| s.trim().parse::<u32>().ok();
+    let cap = |s: &str, top: u8| u(s).map(|n| n.min(u32::from(top)) as u8);
     let list = |s: &str| -> Vec<String> {
         s.split(',')
             .map(str::trim)
@@ -519,57 +488,52 @@ pub fn with_texts(rule: &Rule, a: &str, b: &str) -> Rule {
             .map(str::to_owned)
             .collect()
     };
+    let (ua, ub) = (u(a), u(b));
     match rule {
         Rule::Playtime { .. } => Rule::Playtime {
-            min_minutes: number(a).map(|h| u64::from(h) * 60),
-            max_minutes: number(b).map(|h| u64::from(h) * 60 + 59),
+            min_minutes: ua.map(|h| u64::from(h) * 60),
+            max_minutes: ub.map(|h| u64::from(h) * 60 + 59),
         },
         Rule::LastPlayed { .. } => Rule::LastPlayed {
-            min_days: number(a),
-            max_days: number(b),
+            min_days: ua,
+            max_days: ub,
         },
         Rule::Hltb { .. } => Rule::Hltb {
-            min_hours: number(a),
-            max_hours: number(b),
+            min_hours: ua,
+            max_hours: ub,
         },
         Rule::DateAdded { .. } => Rule::DateAdded {
-            min_days: number(a),
-            max_days: number(b),
+            min_days: ua,
+            max_days: ub,
         },
         Rule::FirstPlayed { .. } => Rule::FirstPlayed {
-            min_days: number(a),
-            max_days: number(b),
+            min_days: ua,
+            max_days: ub,
         },
-        Rule::ReleaseYear { .. } => {
-            let year = |s: &str| s.trim().parse::<i32>().ok();
-            Rule::ReleaseYear {
-                min_year: year(a),
-                max_year: year(b),
-            }
-        }
+        Rule::ReleaseYear { .. } => Rule::ReleaseYear {
+            min_year: a.trim().parse::<i32>().ok(),
+            max_year: b.trim().parse::<i32>().ok(),
+        },
         Rule::Rating { .. } => Rule::Rating {
-            min_stars: small(a, irori_services::userdata::MAX_RATING),
-            max_stars: small(b, irori_services::userdata::MAX_RATING),
+            min_stars: cap(a, irori_services::userdata::MAX_RATING),
+            max_stars: cap(b, irori_services::userdata::MAX_RATING),
         },
         Rule::Score { .. } => Rule::Score {
-            min_score: small(a, 100),
-            max_score: small(b, 100),
+            min_score: cap(a, 100),
+            max_score: cap(b, 100),
         },
         Rule::Size { .. } => Rule::Size {
-            min_gib: number(a),
-            max_gib: number(b),
+            min_gib: ua,
+            max_gib: ub,
         },
-        Rule::TimesPlayed { .. } => Rule::TimesPlayed {
-            min: number(a),
-            max: number(b),
-        },
+        Rule::TimesPlayed { .. } => Rule::TimesPlayed { min: ua, max: ub },
         Rule::AverageSession { .. } => Rule::AverageSession {
-            min_minutes: number(a).map(u64::from),
-            max_minutes: number(b).map(u64::from),
+            min_minutes: ua.map(u64::from),
+            max_minutes: ub.map(u64::from),
         },
         Rule::HltbProgress { .. } => Rule::HltbProgress {
-            min_percent: number(a),
-            max_percent: number(b),
+            min_percent: ua,
+            max_percent: ub,
         },
         Rule::Developer { .. } => Rule::Developer { names: list(a) },
         Rule::Publisher { .. } => Rule::Publisher { names: list(a) },

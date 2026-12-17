@@ -1,39 +1,27 @@
-//! What the Journeys tab shows for one period: a lane per game played in
-//! it, with the days it was played and how long, where it started (in the
-//! period, or from before) and the days it was beaten or abandoned; how
-//! many games were played on each day; and per game its time, sessions,
-//! days to beat and pace. A week is too short for journeys, so a week's tab
-//! shows its month. Pure functions over the history and user data.
+//! Journeys tab data: per-game play lanes, daily concurrency, days to beat, and pace.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use chrono::{Datelike as _, NaiveDate};
+use chrono::{Datelike as _, Days, NaiveDate};
+use gpui_kit::SharedString;
 use irori_core::GameId;
 use irori_services::{PlayStatus, UserData};
 
-use super::model::{History, rfc3339_day};
+use super::model::{History, status_days};
 use super::period::{Period, Span};
+use super::text;
 
-/// One game's journey through the period.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Lane {
     pub id: GameId,
-    /// Each day it was played in the period, with the seconds played.
     pub days: Vec<(NaiveDate, u64)>,
     pub seconds: u64,
     pub sessions: usize,
-    /// Its first play ever falls in the period; otherwise it came from
-    /// before.
     pub started_here: bool,
-    /// The last day in the period it was beaten or abandoned.
     pub beaten: Option<NaiveDate>,
     pub abandoned: Option<NaiveDate>,
-    /// Days from its first play ever to the day it was beaten.
     pub days_to_beat: Option<u32>,
-    /// Hours a week while it was played: its time over the weeks between
-    /// its first and last day in the period (one week at least).
     pub hours_per_week: f32,
-    /// It is neither beaten nor abandoned now.
     pub ongoing: bool,
 }
 
@@ -47,7 +35,6 @@ impl Lane {
     }
 }
 
-/// Which lanes show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LaneFilter {
     #[default]
@@ -60,56 +47,48 @@ pub enum LaneFilter {
 
 impl LaneFilter {
     pub const ALL: [LaneFilter; 5] = [
-        LaneFilter::All,
-        LaneFilter::Beaten,
-        LaneFilter::Ongoing,
-        LaneFilter::Abandoned,
-        LaneFilter::StartedHere,
+        Self::All,
+        Self::Beaten,
+        Self::Ongoing,
+        Self::Abandoned,
+        Self::StartedHere,
     ];
 
     fn keeps(self, lane: &Lane) -> bool {
         match self {
-            LaneFilter::All => true,
-            LaneFilter::Beaten => lane.beaten.is_some(),
-            LaneFilter::Ongoing => lane.ongoing,
-            LaneFilter::Abandoned => lane.abandoned.is_some(),
-            LaneFilter::StartedHere => lane.started_here,
+            Self::All => true,
+            Self::Beaten => lane.beaten.is_some(),
+            Self::Ongoing => lane.ongoing,
+            Self::Abandoned => lane.abandoned.is_some(),
+            Self::StartedHere => lane.started_here,
         }
     }
 }
 
-/// The order of the lanes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LaneSort {
-    /// By the first day played in the period.
     #[default]
     Started,
-    /// Most played first.
     Time,
-    /// Played most recently first.
     Recent,
 }
 
 impl LaneSort {
-    pub const ALL: [LaneSort; 3] = [LaneSort::Started, LaneSort::Time, LaneSort::Recent];
+    pub const ALL: [LaneSort; 3] = [Self::Started, Self::Time, Self::Recent];
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Journeys {
-    /// The period shown (a week's month).
     pub period: Period,
     pub lanes: Vec<Lane>,
-    /// Games played on each day of the period that had play.
     pub at_once: Vec<(NaiveDate, usize)>,
-    /// The most games played on one day.
     pub most_at_once: usize,
 }
 
 impl Journeys {
-    /// The lanes `filter` keeps, in `sort` order, as indices into `lanes`.
     pub fn shown(&self, filter: LaneFilter, sort: LaneSort) -> Vec<usize> {
         let mut list: Vec<usize> = (0..self.lanes.len())
-            .filter(|ix| filter.keeps(&self.lanes[*ix]))
+            .filter(|&i| filter.keeps(&self.lanes[i]))
             .collect();
         let key = |ix: &usize| self.lanes[*ix].id.key();
         match sort {
@@ -125,7 +104,6 @@ impl Journeys {
     }
 }
 
-/// The period Journeys can show for `period`: a week becomes its month.
 pub fn shown_period(period: Period) -> Period {
     match period.span {
         Span::Week => Period::containing(Span::Month, period.start, None),
@@ -133,7 +111,6 @@ pub fn shown_period(period: Period) -> Period {
     }
 }
 
-/// The journeys of `period` for games still in the library.
 pub fn compute(
     history: &History,
     period: Period,
@@ -145,31 +122,29 @@ pub fn compute(
     let end = period.end(today);
     let mut by_game: HashMap<GameId, (BTreeMap<NaiveDate, u64>, usize)> = HashMap::new();
     let mut games_by_day: BTreeMap<NaiveDate, BTreeSet<&GameId>> = BTreeMap::new();
-    let sessions = history.between(period.start, end);
-    for p in sessions {
-        if !is_game(&p.game) {
-            continue;
-        }
+    for p in history
+        .between(period.start, end)
+        .iter()
+        .filter(|p| is_game(&p.game))
+    {
         let (days, count) = by_game.entry(p.game.clone()).or_default();
         *days.entry(p.day).or_default() += p.seconds;
         *count += usize::from(p.is_start);
         games_by_day.entry(p.day).or_default().insert(&p.game);
     }
-    let in_period = |time: &str| rfc3339_day(time).filter(|d| period.contains(*d, today));
     let mut lanes: Vec<Lane> = by_game
         .into_iter()
         .map(|(id, (days, sessions))| {
             let key = id.key();
-            let changes = user.status_history.get(&key).map_or(&[][..], Vec::as_slice);
-            let current = user.play_status.get(&key);
-            let last_set = |status| {
-                irori_services::play_status::times_set(changes, current, status)
-                    .into_iter()
-                    .filter_map(in_period)
+            let last_set = |st| {
+                status_days(user, &key, st)
+                    .filter(|d| period.contains(*d, today))
                     .max()
             };
-            let beaten = last_set(PlayStatus::Beaten);
-            let abandoned = last_set(PlayStatus::Abandoned);
+            let (beaten, abandoned) = (
+                last_set(PlayStatus::Beaten),
+                last_set(PlayStatus::Abandoned),
+            );
             let first_ever = history.first_played(&id, &user.playtime);
             let first = days.keys().next().copied().unwrap_or(period.start);
             let last = days.keys().next_back().copied().unwrap_or(first);
@@ -182,7 +157,7 @@ pub fn compute(
                     .map(|(b, f)| (b - f).num_days().max(0) as u32),
                 hours_per_week: seconds as f32 / 3600. / weeks,
                 ongoing: !matches!(
-                    current.map(|r| r.status),
+                    user.play_status.get(&key).map(|r| r.status),
                     Some(PlayStatus::Beaten | PlayStatus::Abandoned)
                 ),
                 beaten,
@@ -197,7 +172,7 @@ pub fn compute(
     irori_core::util::sort_by_key(&mut lanes, |l| (l.first(), l.id.key()));
     let at_once: Vec<(NaiveDate, usize)> = games_by_day
         .into_iter()
-        .map(|(d, games)| (d, games.len()))
+        .map(|(d, g)| (d, g.len()))
         .collect();
     Journeys {
         period,
@@ -207,19 +182,15 @@ pub fn compute(
     }
 }
 
-/// Where `day` falls between the period's start (0) and end (1).
 pub fn position(period: &Period, day: NaiveDate, today: NaiveDate) -> f32 {
-    let end = period.end(today);
-    let length = (end - period.start).num_days().max(1) as f32;
+    let length = (period.end(today) - period.start).num_days().max(1) as f32;
     ((day - period.start).num_days() as f32 / length).clamp(0., 1.)
 }
 
-/// The first day of each month (or year, for long spans) the axis marks.
 pub fn ticks(period: &Period, today: NaiveDate) -> Vec<NaiveDate> {
     let end = period.end(today);
     let years = end.year() - period.start.year();
-    let mut out = Vec::new();
-    let mut at = period.start.with_day(1).unwrap_or(period.start);
+    let (mut out, mut at) = (Vec::new(), period.start.with_day(1).unwrap_or(period.start));
     while at < end {
         if at >= period.start && (years <= 2 || at.month() == 1) {
             out.push(at);
@@ -227,6 +198,58 @@ pub fn ticks(period: &Period, today: NaiveDate) -> Vec<NaiveDate> {
         at = at + chrono::Months::new(1);
     }
     out
+}
+
+/// Positioned axis tick labels `(0.0..=1.0, label)` for the Journeys header.
+pub(super) fn axis_ticks(period: &Period, today: NaiveDate) -> Vec<(f32, SharedString)> {
+    let end = period.end(today);
+    if (end - period.start).num_days().max(1) <= 45 {
+        let last_day = (end - Days::new(1)).max(period.start);
+        let span = (last_day - period.start).num_days().max(0);
+        let fracs: &[f32] = match span {
+            0 => &[0.0],
+            1..=3 => &[0.0, 1.0],
+            4..=10 => &[0.0, 0.5, 1.0],
+            _ => &[0.0, 0.25, 0.5, 0.75, 1.0],
+        };
+        let (mut out, mut prev_day) = (Vec::with_capacity(fracs.len()), None);
+        for &frac in fracs {
+            let day = (period.start + Days::new((span as f32 * frac).round().max(0.) as u64))
+                .min(last_day);
+            if prev_day == Some(day) {
+                continue;
+            }
+            prev_day = Some(day);
+            out.push((
+                if frac >= 1.0 {
+                    1.0
+                } else {
+                    position(period, day, today)
+                },
+                text::short_date(day),
+            ));
+        }
+        return out;
+    }
+    let raw = ticks(period, today);
+    let years = end.year() - period.start.year();
+    let step = if raw.len() > 12 {
+        raw.len().div_ceil(10)
+    } else {
+        1
+    };
+    raw.into_iter()
+        .enumerate()
+        .filter(|(ix, _)| ix % step == 0)
+        .map(|(_, d)| {
+            let label = if years > 2 {
+                d.year().to_string().into()
+            } else {
+                text::month_short(d)
+            };
+            (position(period, d, today), label)
+        })
+        .collect()
 }
 
 #[cfg(test)]

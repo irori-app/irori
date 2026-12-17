@@ -58,6 +58,13 @@ pub(super) fn render_tile_markers(
     favourite_star: bool,
     scrim: Hsla,
 ) -> Div {
+    let icon_pill = |icon| {
+        div()
+            .p_1()
+            .rounded_full()
+            .bg(scrim)
+            .child(Icon::new(icon).xsmall())
+    };
     h_flex()
         .absolute()
         .top_2()
@@ -78,24 +85,10 @@ pub(super) fn render_tile_markers(
         })
         .when(
             state.has_update && state.installed && !state.sideload,
-            |el| {
-                el.child(
-                    div()
-                        .p_1()
-                        .rounded_full()
-                        .bg(scrim)
-                        .child(Icon::new(IconName::CircleArrowDown).xsmall()),
-                )
-            },
+            |el| el.child(icon_pill(IconName::CircleArrowDown)),
         )
         .when(state.favourite && favourite_star, |el| {
-            el.child(
-                div()
-                    .p_1()
-                    .rounded_full()
-                    .bg(scrim)
-                    .child(Icon::new(IconName::Star).xsmall()),
-            )
+            el.child(icon_pill(IconName::Star))
         })
 }
 
@@ -219,30 +212,22 @@ pub(super) fn render_tile_footer_badges(
             .gap_1()
             .children(foot_tags);
         if has_foot_row {
+            let compat_el = cover_compat.map(|badge| {
+                crate::compat_badges::render_cover_pill_sized(badge, scrim, compact_compat, cx)
+            });
+            let playtime_el = playtime_text
+                .map(|playtime| render_playtime_pill(playtime, key.clone(), scrim, fg));
             col = col.child(
                 h_flex()
                     .w_full()
                     .min_w_0()
                     .items_center()
                     .gap_1()
-                    .when_some(cover_compat, |el, badge| {
-                        el.child(div().min_w_0().flex_shrink_0().child(
-                            crate::compat_badges::render_cover_pill_sized(
-                                badge,
-                                scrim,
-                                compact_compat,
-                                cx,
-                            ),
-                        ))
+                    .when_some(compat_el, |row, el| {
+                        row.child(div().min_w_0().flex_shrink_0().child(el))
                     })
-                    .when_some(playtime_text, |el, playtime| {
-                        el.child(
-                            div()
-                                .ml_auto()
-                                .max_w_full()
-                                .min_w_0()
-                                .child(render_playtime_pill(playtime, key.clone(), scrim, fg)),
-                        )
+                    .when_some(playtime_el, |row, el| {
+                        row.child(div().ml_auto().max_w_full().min_w_0().child(el))
                     }),
             );
         }

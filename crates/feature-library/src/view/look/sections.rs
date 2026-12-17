@@ -5,21 +5,23 @@ use gpui_kit::component::slider::{Slider, SliderState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, Entity, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, WeakEntity, div, px, rems,
+    AnyElement, App, Div, Entity, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, WeakEntity, div, rems,
 };
 use irori_core::LibraryTopSection;
 use irori_core::settings::{
-    CoverCaption, CoverCorners, CoverHover, CoverShape, Density, LibraryLayout, ListRowSize,
-    UiPrefs,
+    CoverCaption, CoverCorners, CoverHover, CoverShape, Density, LibraryLayout, ListColumns,
+    ListRowSize, UiPrefs,
 };
+use irori_ui::UiColors;
+use irori_ui::components::Pill;
 use irori_ui::i18n::t;
 
 use super::card_preview::{density_glyph, live_cover_preview, row_size_glyph};
+use super::controls::{labeled_bar, labeled_tiles};
 use super::previews::{caption_glyph, corners_glyph, hover_glyph, shape_glyph, visual_tile};
 use super::{
-    Segment, TabLookState, control_label, persist_top_section, segmented_bar, semantic_icon_color,
-    semantic_toggle_pill, surface_card,
+    Segment, TabLookState, control_label, persist_top_section, semantic_toggle_pill, surface_card,
 };
 use crate::view::{LibraryView, persist_ui};
 
@@ -33,13 +35,12 @@ pub(super) fn switch_row(
     on_toggle: impl Fn(bool, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let border = irori_ui::surface::hairline_color(cx);
-    let row_bg = theme
-        .secondary
-        .opacity(if theme.mode.is_dark() { 0.36 } else { 0.52 });
-    let icon_color = semantic_icon_color(tint, cx);
-
+    let c = UiColors::of(cx);
+    let row_bg = c.secondary.opacity(if cx.theme().mode.is_dark() {
+        0.36
+    } else {
+        0.52
+    });
     h_flex()
         .w_full()
         .items_center()
@@ -50,30 +51,19 @@ pub(super) fn switch_row(
         .rounded(rems(0.65))
         .bg(row_bg)
         .border_1()
-        .border_color(border)
+        .border_color(c.hairline)
         .child(
             h_flex()
                 .flex_1()
                 .min_w_0()
                 .items_center()
                 .gap_2()
-                .child(
-                    div()
-                        .w(px(22.))
-                        .h(px(22.))
-                        .rounded_full()
-                        .bg(tint.opacity(0.16))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .flex_shrink_0()
-                        .child(Icon::new(icon).xsmall().text_color(icon_color)),
-                )
+                .child(irori_ui::surface::icon_halo(icon, tint, rems(1.375), cx))
                 .child(
                     div()
                         .text_xs()
                         .font_medium()
-                        .text_color(theme.foreground)
+                        .text_color(c.fg)
                         .min_w_0()
                         .truncate()
                         .child(label),
@@ -88,316 +78,363 @@ pub(super) fn switch_row(
         .into_any_element()
 }
 
+fn group_copies_switch(ui: &UiPrefs, cx: &App) -> AnyElement {
+    switch_row(
+        "look-group-copies",
+        IconName::Layers,
+        cx.theme().chart_5,
+        t("library.look.group_copies"),
+        ui.group_copies,
+        |next, cx| persist_ui(cx, move |u| u.group_copies = next),
+        cx,
+    )
+}
+
 fn top_section_control(current: LibraryTopSection, cx: &App) -> AnyElement {
-    let theme = cx.theme();
+    let c = UiColors::of(cx);
     let selected = match current {
         LibraryTopSection::RecentlyPlayedInstalled => LibraryTopSection::RecentlyPlayed,
         other => other,
     };
-    let items: [(
-        LibraryTopSection,
-        &'static str,
-        &'static str,
-        IconName,
-        Hsla,
-    ); 3] = [
+    let items = [
         (
             LibraryTopSection::RecentlyPlayed,
             "look-top-recent",
             "library.look.top_recent",
             IconName::Clock,
-            theme.info,
+            c.info,
         ),
         (
             LibraryTopSection::Favourites,
             "look-top-favourites",
             "library.look.top_favourites",
             IconName::Star,
-            theme.warning,
+            c.warning,
         ),
         (
             LibraryTopSection::Disabled,
             "look-top-none",
             "library.look.top_none",
             IconName::Ban,
-            theme.muted_foreground,
+            c.muted,
         ),
     ];
-    v_flex()
-        .gap_1()
-        .child(control_label(t("library.look.top_of_page"), cx))
-        .child(segmented_bar(
-            items.into_iter().map(|(value, id, key, icon, tint)| {
-                Segment::new(id, t(key), selected == value, move |cx| {
-                    persist_top_section(cx, value);
-                })
-                .with_icon(icon, tint, cx)
-            }),
-            cx,
-        ))
-        .into_any_element()
+    labeled_bar(
+        None,
+        control_label(t("library.look.top_of_page"), cx),
+        items.into_iter().map(|(value, id, key, icon, tint)| {
+            Segment::new(id, t(key), selected == value, move |cx| {
+                persist_top_section(cx, value);
+            })
+            .with_icon(icon, tint, cx)
+        }),
+        cx,
+    )
+}
+
+pub(super) fn glyph_bar<T: Copy + PartialEq + 'static>(
+    debug_id: Option<&'static str>,
+    label_key: &'static str,
+    current: T,
+    items: &[(T, &'static str, &'static str)],
+    glyph: impl Fn(T, bool, &App) -> AnyElement,
+    on_pick: impl Fn(T, &mut App) + Clone + 'static,
+    cx: &App,
+) -> AnyElement {
+    labeled_bar(
+        debug_id,
+        control_label(t(label_key), cx),
+        items.iter().map(|&(value, id, key)| {
+            let selected = current == value;
+            let on_pick = on_pick.clone();
+            Segment::new(id, t(key), selected, move |cx| on_pick(value, cx))
+                .with_leading(glyph(value, selected, cx))
+        }),
+        cx,
+    )
 }
 
 pub(super) fn density_control(ui: &UiPrefs, cx: &App) -> AnyElement {
-    let items: [(Density, &'static str, &'static str); 3] = [
-        (
-            Density::Compact,
-            "look-density-compact",
-            "library.look.density_compact",
-        ),
-        (
-            Density::Comfortable,
-            "look-density-comfortable",
-            "library.look.density_comfortable",
-        ),
-        (
-            Density::Spacious,
-            "look-density-spacious",
-            "library.look.density_spacious",
-        ),
-    ];
-    v_flex()
-        .gap_1()
-        .child(control_label(t("library.look.density"), cx))
-        .child(segmented_bar(
-            items.into_iter().map(|(value, id, key)| {
-                let selected = ui.density == value;
-                Segment::new(id, t(key), selected, move |cx| {
-                    persist_ui(cx, move |u| u.density = value);
-                })
-                .with_leading(density_glyph(value, selected, cx))
-            }),
-            cx,
-        ))
-        .into_any_element()
+    glyph_bar(
+        None,
+        "library.look.density",
+        ui.density,
+        &[
+            (
+                Density::Compact,
+                "look-density-compact",
+                "library.look.density_compact",
+            ),
+            (
+                Density::Comfortable,
+                "look-density-comfortable",
+                "library.look.density_comfortable",
+            ),
+            (
+                Density::Spacious,
+                "look-density-spacious",
+                "library.look.density_spacious",
+            ),
+        ],
+        density_glyph,
+        |value, cx| persist_ui(cx, move |u| u.density = value),
+        cx,
+    )
+}
+
+fn tile_picker<T: Copy + PartialEq + 'static>(
+    label_key: &'static str,
+    current: T,
+    items: impl IntoIterator<Item = (T, &'static str, &'static str)>,
+    glyph: impl Fn(T, bool, &App) -> AnyElement,
+    on_pick: impl Fn(T, &mut App) + Clone + 'static,
+    cx: &App,
+) -> AnyElement {
+    labeled_tiles(
+        None,
+        t(label_key),
+        items.into_iter().map(|(value, id, key)| {
+            let selected = current == value;
+            let on_pick = on_pick.clone();
+            visual_tile(
+                id,
+                t(key),
+                selected,
+                glyph(value, selected, cx),
+                move |_, cx| on_pick(value, cx),
+                cx,
+            )
+        }),
+        cx,
+    )
 }
 
 pub(super) fn caption_control(current: CoverCaption, for_focus: bool, cx: &App) -> AnyElement {
-    let items: [(CoverCaption, &'static str, &'static str); 4] = [
+    let items = [
         (
             CoverCaption::Full,
-            if for_focus {
-                "look-fcap-full"
-            } else {
-                "look-cap-full"
-            },
+            "look-cap-full",
+            "look-fcap-full",
             "library.look.caption_full",
         ),
         (
             CoverCaption::Title,
-            if for_focus {
-                "look-fcap-title"
-            } else {
-                "look-cap-title"
-            },
+            "look-cap-title",
+            "look-fcap-title",
             "library.look.caption_title",
         ),
         (
             CoverCaption::Hover,
-            if for_focus {
-                "look-fcap-hover"
-            } else {
-                "look-cap-hover"
-            },
+            "look-cap-hover",
+            "look-fcap-hover",
             "library.look.caption_hover",
         ),
         (
             CoverCaption::None,
-            if for_focus {
-                "look-fcap-none"
-            } else {
-                "look-cap-none"
-            },
+            "look-cap-none",
+            "look-fcap-none",
             "library.look.caption_none",
         ),
-    ];
-    v_flex()
-        .gap_1p5()
-        .child(control_label(t("library.look.under_covers"), cx))
-        .child(
-            h_flex()
-                .w_full()
-                .gap_1p5()
-                .children(items.into_iter().map(|(value, id, key)| {
-                    let selected = current == value;
-                    visual_tile(
-                        id,
-                        t(key),
-                        selected,
-                        caption_glyph(value, selected, cx),
-                        move |_, cx| {
-                            persist_ui(cx, move |u| {
-                                if for_focus {
-                                    u.library_focus_cover_caption = Some(value);
-                                } else {
-                                    u.cover_caption = value;
-                                }
-                            });
-                        },
-                        cx,
-                    )
-                })),
-        )
-        .into_any_element()
+    ]
+    .map(|(v, gid, fid, k)| (v, if for_focus { fid } else { gid }, k));
+    tile_picker(
+        "library.look.under_covers",
+        current,
+        items,
+        caption_glyph,
+        move |value, cx| {
+            persist_ui(cx, move |u| {
+                if for_focus {
+                    u.library_focus_cover_caption = Some(value);
+                } else {
+                    u.cover_caption = value;
+                }
+            });
+        },
+        cx,
+    )
 }
 
 fn corners_control(ui: &UiPrefs, cx: &App) -> AnyElement {
-    let corners = ui.cover_corners;
-    let items: [(CoverCorners, &'static str, &'static str); 3] = [
-        (
-            CoverCorners::Square,
-            "look-corners-square",
-            "library.look.corners_square",
-        ),
-        (
-            CoverCorners::Rounded,
-            "look-corners-rounded",
-            "library.look.corners_rounded",
-        ),
-        (
-            CoverCorners::Round,
-            "look-corners-round",
-            "library.look.corners_round",
-        ),
-    ];
-    v_flex()
+    tile_picker(
+        "library.look.corners",
+        ui.cover_corners,
+        [
+            (
+                CoverCorners::Square,
+                "look-corners-square",
+                "library.look.corners_square",
+            ),
+            (
+                CoverCorners::Rounded,
+                "look-corners-rounded",
+                "library.look.corners_rounded",
+            ),
+            (
+                CoverCorners::Round,
+                "look-corners-round",
+                "library.look.corners_round",
+            ),
+        ],
+        corners_glyph,
+        |value, cx| persist_ui(cx, move |u| u.cover_corners = value),
+        cx,
+    )
+}
+
+type UiToggle = fn(&mut UiPrefs);
+
+fn toggle_pill_wrap<T: Copy + 'static>(
+    items: impl IntoIterator<Item = (&'static str, IconName, Hsla, &'static str, bool, T)>,
+    on_toggle: impl Fn(T, &mut App) + Copy + 'static,
+    cx: &App,
+) -> Div {
+    h_flex()
+        .w_full()
+        .flex_wrap()
         .gap_1p5()
-        .child(control_label(t("library.look.corners"), cx))
-        .child(
-            h_flex()
-                .w_full()
-                .gap_1p5()
-                .children(items.into_iter().map(|(value, id, key)| {
-                    let selected = corners == value;
-                    visual_tile(
+        .children(
+            items
+                .into_iter()
+                .map(|(id, icon, tint, key, checked, arg)| {
+                    semantic_toggle_pill(
                         id,
+                        Some(icon),
+                        tint,
                         t(key),
-                        selected,
-                        corners_glyph(value, selected, cx),
-                        move |_, cx| persist_ui(cx, move |u| u.cover_corners = value),
+                        checked,
+                        move |cx| on_toggle(arg, cx),
                         cx,
                     )
-                })),
+                }),
         )
-        .into_any_element()
 }
 
 fn on_covers_pills(ui: &UiPrefs, include_grid_only: bool, cx: &App) -> AnyElement {
     let theme = cx.theme();
-    let mut pills = vec![
-        semantic_toggle_pill(
+    let specs: &[(
+        &'static str,
+        IconName,
+        Hsla,
+        &'static str,
+        bool,
+        bool,
+        UiToggle,
+    )] = &[
+        (
             "look-playtime",
-            Some(IconName::Timer),
+            IconName::Timer,
             theme.chart_5,
-            t("library.look.playtime"),
+            "library.look.playtime",
             ui.cover_playtime,
-            |cx| persist_ui(cx, |u| u.cover_playtime = !u.cover_playtime),
-            cx,
+            false,
+            |u| u.cover_playtime = !u.cover_playtime,
         ),
-        semantic_toggle_pill(
+        (
             "look-star",
-            Some(IconName::Star),
+            IconName::Star,
             theme.warning,
-            t("library.look.star"),
+            "library.look.star",
             ui.cover_favourite,
-            |cx| persist_ui(cx, |u| u.cover_favourite = !u.cover_favourite),
-            cx,
+            false,
+            |u| u.cover_favourite = !u.cover_favourite,
         ),
-        semantic_toggle_pill(
+        (
             "look-badges",
-            Some(IconName::Store),
+            IconName::Store,
             theme.info,
-            t("library.look.badges"),
+            "library.look.badges",
             ui.show_store_badges,
-            |cx| persist_ui(cx, |u| u.show_store_badges = !u.show_store_badges),
-            cx,
+            false,
+            |u| u.show_store_badges = !u.show_store_badges,
+        ),
+        (
+            "look-compat-badges",
+            IconName::ShieldCheck,
+            theme.success,
+            "library.look.compat_badges",
+            ui.cover_compat_badges,
+            true,
+            |u| u.cover_compat_badges = !u.cover_compat_badges,
+        ),
+        (
+            "look-categories",
+            IconName::Tag,
+            theme.chart_5,
+            "library.look.categories",
+            ui.cover_categories,
+            true,
+            |u| u.cover_categories = !u.cover_categories,
         ),
     ];
-    if include_grid_only {
-        pills.push(semantic_toggle_pill(
-            "look-compat-badges",
-            Some(IconName::ShieldCheck),
-            theme.success,
-            t("library.look.compat_badges"),
-            ui.cover_compat_badges,
-            |cx| persist_ui(cx, |u| u.cover_compat_badges = !u.cover_compat_badges),
-            cx,
-        ));
-        pills.push(semantic_toggle_pill(
-            "look-categories",
-            Some(IconName::Tag),
-            theme.chart_5,
-            t("library.look.categories"),
-            ui.cover_categories,
-            |cx| persist_ui(cx, |u| u.cover_categories = !u.cover_categories),
-            cx,
-        ));
-    }
+    let pills = toggle_pill_wrap(
+        specs.iter().filter(|s| !s.5 || include_grid_only).map(
+            |&(id, icon, tint, key, checked, _, toggle)| (id, icon, tint, key, checked, toggle),
+        ),
+        |toggle, cx| persist_ui(cx, toggle),
+        cx,
+    );
     let store_visibility = ui.show_store_badges.then(|| {
-        let on_hover = !ui.store_badges_always;
-        let always = ui.store_badges_always;
-        v_flex()
-            .w_full()
-            .gap_1()
-            .pt_1()
-            .child(control_label(t("library.look.store_badge_visibility"), cx))
-            .child(segmented_bar(
-                [
-                    Segment::new(
-                        "look-badges-hover",
-                        t("library.look.badges_hover_short"),
-                        on_hover,
-                        |cx| {
-                            persist_ui(cx, |u| {
-                                u.store_badges_always = false;
-                                u.store_badges_one_store = false;
-                            })
-                        },
-                    ),
-                    Segment::new(
-                        "look-badges-always",
-                        t("library.look.badges_always_short"),
-                        always,
-                        |cx| {
-                            persist_ui(cx, |u| {
-                                u.store_badges_always = true;
-                                u.store_badges_one_store = true;
-                            })
-                        },
-                    ),
-                ],
-                cx,
-            ))
+        div().w_full().pt_1().child(labeled_bar(
+            None,
+            control_label(t("library.look.store_badge_visibility"), cx),
+            [
+                Segment::new(
+                    "look-badges-hover",
+                    t("library.look.badges_hover_short"),
+                    !ui.store_badges_always,
+                    |cx| {
+                        persist_ui(cx, |u| {
+                            u.store_badges_always = false;
+                            u.store_badges_one_store = false;
+                        })
+                    },
+                ),
+                Segment::new(
+                    "look-badges-always",
+                    t("library.look.badges_always_short"),
+                    ui.store_badges_always,
+                    |cx| {
+                        persist_ui(cx, |u| {
+                            u.store_badges_always = true;
+                            u.store_badges_one_store = true;
+                        })
+                    },
+                ),
+            ],
+            cx,
+        ))
     });
     v_flex()
         .w_full()
         .gap_1p5()
-        .child(h_flex().w_full().flex_wrap().gap_1p5().children(pills))
+        .child(pills)
         .children(store_visibility)
         .into_any_element()
 }
 
+type ColToggle = fn(&mut ListColumns);
+
 /// Tab 1 (`Layout`): sizing, spacing, top section, and behavior toggles for the active layout.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn build_layout_tab(
     layout: LibraryLayout,
     tab_state: &TabLookState,
     ui: &UiPrefs,
     top_section: LibraryTopSection,
     tile_slider: &Entity<SliderState>,
-    rem_px: f32,
     view: &WeakEntity<LibraryView>,
     cx: &App,
 ) -> Vec<AnyElement> {
+    let c = UiColors::of(cx);
     let theme = cx.theme();
-    let muted = theme.muted_foreground;
-    let mono = theme.mono_font_family.clone();
-    let border = irori_ui::surface::hairline_color(cx);
     match layout {
         LibraryLayout::Grid => {
             let effective_tile_rem =
                 tab_state.tile_rem * ui.density.cover_scale() * tab_state.cover_shape.width_scale();
-            let px_readout = format!("{} px", (effective_tile_rem * rem_px).round() as u32);
+            let px_readout = format!(
+                "{} px",
+                (effective_tile_rem * tab_state.rem_px).round() as u32
+            );
             vec![
                 surface_card(
                     [
@@ -410,26 +447,16 @@ pub(super) fn build_layout_tab(
                                     .items_center()
                                     .justify_between()
                                     .child(control_label(t("library.toolbar.tile_size"), cx))
-                                    .child(
-                                        div()
-                                            .px_2()
-                                            .py_0p5()
-                                            .rounded_full()
-                                            .bg(theme.secondary.opacity(0.65))
-                                            .border_1()
-                                            .border_color(border)
-                                            .text_xs()
-                                            .font_family(mono)
-                                            .text_color(theme.foreground)
-                                            .child(px_readout),
-                                    ),
+                                    .child(Pill::neutral(px_readout.into()).mono()),
                             )
                             .child(
                                 h_flex()
                                     .w_full()
                                     .items_center()
                                     .gap_1()
-                                    .child(Icon::new(IconName::Grid3x3).xsmall().text_color(muted))
+                                    .child(
+                                        Icon::new(IconName::Grid3x3).xsmall().text_color(c.muted),
+                                    )
                                     .child(
                                         div()
                                             .debug_selector(|| "look-tile-slider-wrap".into())
@@ -445,7 +472,9 @@ pub(super) fn build_layout_tab(
                                                     .w_full(),
                                             ),
                                     )
-                                    .child(Icon::new(IconName::Grid2x2).xsmall().text_color(muted)),
+                                    .child(
+                                        Icon::new(IconName::Grid2x2).xsmall().text_color(c.muted),
+                                    ),
                             )
                             .into_any_element(),
                         caption_control(ui.cover_caption, false, cx),
@@ -465,195 +494,131 @@ pub(super) fn build_layout_tab(
                     .child(switch_row(
                         "look-open-details",
                         IconName::PanelRightOpen,
-                        theme.info,
+                        c.info,
                         t("library.look.open_details"),
                         ui.library_open_details_on_select,
                         |next, cx| persist_ui(cx, move |u| u.library_open_details_on_select = next),
                         cx,
                     ))
-                    .child(switch_row(
-                        "look-group-copies",
-                        IconName::Layers,
-                        theme.chart_5,
-                        t("library.look.group_copies"),
-                        ui.group_copies,
-                        |next, cx| persist_ui(cx, move |u| u.group_copies = next),
-                        cx,
-                    ))
+                    .child(group_copies_switch(ui, cx))
                     .into_any_element(),
             ]
         }
         LibraryLayout::Focus => {
             let mut focus = super::focus::build_focus_layout_controls(tab_state, ui, view, cx);
-            focus.push(switch_row(
-                "look-group-copies",
-                IconName::Layers,
-                theme.chart_5,
-                t("library.look.group_copies"),
-                ui.group_copies,
-                |next, cx| persist_ui(cx, move |u| u.group_copies = next),
-                cx,
-            ));
+            focus.push(group_copies_switch(ui, cx));
             focus
         }
         LibraryLayout::List => {
             let row_size = tab_state.list_row_size;
             let cols = ui.library_list_columns;
+            let col_specs: &[(&'static str, IconName, Hsla, &'static str, bool, ColToggle)] = &[
+                (
+                    "look-col-store",
+                    IconName::Store,
+                    c.info,
+                    "library.list.store",
+                    cols.store,
+                    |lc| lc.store = !lc.store,
+                ),
+                (
+                    "look-col-size",
+                    IconName::HardDrive,
+                    c.warning,
+                    "library.list.size",
+                    cols.size,
+                    |lc| lc.size = !lc.size,
+                ),
+                (
+                    "look-col-playtime",
+                    IconName::Timer,
+                    theme.chart_5,
+                    "library.list.playtime",
+                    cols.playtime,
+                    |lc| lc.playtime = !lc.playtime,
+                ),
+                (
+                    "look-col-last-played",
+                    IconName::Clock,
+                    c.info,
+                    "library.list.last_played",
+                    cols.last_played,
+                    |lc| lc.last_played = !lc.last_played,
+                ),
+                (
+                    "look-col-status",
+                    IconName::Flag,
+                    c.success,
+                    "library.list.status",
+                    cols.status,
+                    |lc| lc.status = !lc.status,
+                ),
+                (
+                    "look-col-compat",
+                    IconName::ShieldCheck,
+                    c.success,
+                    "library.list.compat",
+                    cols.compat,
+                    |lc| lc.compat = !lc.compat,
+                ),
+                (
+                    "look-col-score",
+                    IconName::Trophy,
+                    c.warning,
+                    "library.list.score",
+                    cols.score,
+                    |lc| lc.score = !lc.score,
+                ),
+            ];
+            let row_view = view.clone();
             vec![
-                v_flex()
-                    .debug_selector(|| "look-section-row-size".into())
-                    .w_full()
-                    .gap_1()
-                    .child(control_label(t("library.look.row_size"), cx))
-                    .child(segmented_bar(
-                        [
-                            (
-                                ListRowSize::Compact,
-                                "look-row-compact",
-                                "library.look.row_size_compact",
-                            ),
-                            (
-                                ListRowSize::Medium,
-                                "look-row-medium",
-                                "library.look.row_size_medium",
-                            ),
-                            (
-                                ListRowSize::Large,
-                                "look-row-large",
-                                "library.look.row_size_large",
-                            ),
-                        ]
-                        .into_iter()
-                        .map(|(value, id, key)| {
-                            let view = view.clone();
-                            let selected = row_size == value;
-                            Segment::new(id, t(key), selected, move |cx| {
-                                view.update(cx, |this, cx| this.set_list_row_size(value, cx))
-                                    .ok();
-                            })
-                            .with_leading(row_size_glyph(value, selected, cx))
-                        }),
-                        cx,
-                    ))
-                    .into_any_element(),
+                glyph_bar(
+                    Some("look-section-row-size"),
+                    "library.look.row_size",
+                    row_size,
+                    &[
+                        (
+                            ListRowSize::Compact,
+                            "look-row-compact",
+                            "library.look.row_size_compact",
+                        ),
+                        (
+                            ListRowSize::Medium,
+                            "look-row-medium",
+                            "library.look.row_size_medium",
+                        ),
+                        (
+                            ListRowSize::Large,
+                            "look-row-large",
+                            "library.look.row_size_large",
+                        ),
+                    ],
+                    row_size_glyph,
+                    move |value, cx| {
+                        row_view
+                            .update(cx, |this, cx| this.set_list_row_size(value, cx))
+                            .ok();
+                    },
+                    cx,
+                ),
                 v_flex()
                     .gap_1p5()
                     .child(control_label(t("library.look.columns"), cx))
                     .child(
-                        h_flex()
-                            .debug_selector(|| "look-section-columns".into())
-                            .w_full()
-                            .flex_wrap()
-                            .gap_1p5()
-                            .child(semantic_toggle_pill(
-                                "look-col-store",
-                                Some(IconName::Store),
-                                theme.info,
-                                t("library.list.store"),
-                                cols.store,
-                                |cx| {
-                                    persist_ui(cx, |u| {
-                                        u.library_list_columns.store = !u.library_list_columns.store
-                                    })
-                                },
-                                cx,
-                            ))
-                            .child(semantic_toggle_pill(
-                                "look-col-size",
-                                Some(IconName::HardDrive),
-                                theme.warning,
-                                t("library.list.size"),
-                                cols.size,
-                                |cx| {
-                                    persist_ui(cx, |u| {
-                                        u.library_list_columns.size = !u.library_list_columns.size
-                                    })
-                                },
-                                cx,
-                            ))
-                            .child(semantic_toggle_pill(
-                                "look-col-playtime",
-                                Some(IconName::Timer),
-                                theme.chart_5,
-                                t("library.list.playtime"),
-                                cols.playtime,
-                                |cx| {
-                                    persist_ui(cx, |u| {
-                                        u.library_list_columns.playtime =
-                                            !u.library_list_columns.playtime
-                                    })
-                                },
-                                cx,
-                            ))
-                            .child(semantic_toggle_pill(
-                                "look-col-last-played",
-                                Some(IconName::Clock),
-                                theme.info,
-                                t("library.list.last_played"),
-                                cols.last_played,
-                                |cx| {
-                                    persist_ui(cx, |u| {
-                                        u.library_list_columns.last_played =
-                                            !u.library_list_columns.last_played
-                                    })
-                                },
-                                cx,
-                            ))
-                            .child(semantic_toggle_pill(
-                                "look-col-status",
-                                Some(IconName::Flag),
-                                theme.success,
-                                t("library.list.status"),
-                                cols.status,
-                                |cx| {
-                                    persist_ui(cx, |u| {
-                                        u.library_list_columns.status =
-                                            !u.library_list_columns.status
-                                    })
-                                },
-                                cx,
-                            ))
-                            .child(semantic_toggle_pill(
-                                "look-col-compat",
-                                Some(IconName::ShieldCheck),
-                                theme.success,
-                                t("library.list.compat"),
-                                cols.compat,
-                                |cx| {
-                                    persist_ui(cx, |u| {
-                                        u.library_list_columns.compat =
-                                            !u.library_list_columns.compat
-                                    })
-                                },
-                                cx,
-                            ))
-                            .child(semantic_toggle_pill(
-                                "look-col-score",
-                                Some(IconName::Trophy),
-                                theme.warning,
-                                t("library.list.score"),
-                                cols.score,
-                                |cx| {
-                                    persist_ui(cx, |u| {
-                                        u.library_list_columns.score = !u.library_list_columns.score
-                                    })
-                                },
-                                cx,
-                            )),
+                        toggle_pill_wrap(
+                            col_specs.iter().copied(),
+                            |toggle, cx| {
+                                persist_ui(cx, move |u| toggle(&mut u.library_list_columns))
+                            },
+                            cx,
+                        )
+                        .debug_selector(|| "look-section-columns".into()),
                     )
                     .into_any_element(),
                 surface_card(
                     [
                         top_section_control(top_section, cx),
-                        switch_row(
-                            "look-group-copies",
-                            IconName::Layers,
-                            theme.chart_5,
-                            t("library.look.group_copies"),
-                            ui.group_copies,
-                            |next, cx| persist_ui(cx, move |u| u.group_copies = next),
-                            cx,
-                        ),
+                        group_copies_switch(ui, cx),
                     ],
                     cx,
                 ),
@@ -673,92 +638,63 @@ pub(super) fn build_cards_tab(
 ) -> Vec<AnyElement> {
     let mut style_card = vec![live_cover_preview(layout, tab_state, ui, cx)];
     if layout == LibraryLayout::Grid {
-        style_card.push(
-            v_flex()
-                .gap_1p5()
-                .child(control_label(t("library.look.shape"), cx))
-                .child(
-                    h_flex().w_full().gap_1p5().children(
-                        [
-                            (
-                                CoverShape::Portrait,
-                                "look-shape-portrait",
-                                "library.look.shape_ratio_portrait",
-                            ),
-                            (
-                                CoverShape::Square,
-                                "look-shape-square",
-                                "library.look.shape_ratio_square",
-                            ),
-                            (
-                                CoverShape::Banner,
-                                "look-shape-banner",
-                                "library.look.shape_ratio_banner",
-                            ),
-                        ]
-                        .into_iter()
-                        .map(|(value, id, key)| {
-                            let view = view.clone();
-                            let selected = tab_state.cover_shape == value;
-                            visual_tile(
-                                id,
-                                t(key),
-                                selected,
-                                shape_glyph(value, selected, cx),
-                                move |_, cx| {
-                                    view.update(cx, |this, cx| this.set_cover_shape(value, cx))
-                                        .ok();
-                                },
-                                cx,
-                            )
-                        }),
-                    ),
-                )
-                .into_any_element(),
-        );
-    }
-    let corners_and_hover = h_flex()
-        .w_full()
-        .items_start()
-        .gap_2()
-        .child(div().flex_1().min_w_0().child(corners_control(ui, cx)))
-        .child(
-            v_flex()
-                .w(rems(8.2))
-                .flex_shrink_0()
-                .gap_1p5()
-                .child(control_label(t("library.look.hover"), cx))
-                .child(
-                    h_flex().w_full().gap_1p5().children(
-                        [
-                            (
-                                CoverHover::Lift,
-                                "look-hover-lift",
-                                "library.look.hover_lift",
-                            ),
-                            (
-                                CoverHover::Outline,
-                                "look-hover-outline",
-                                "library.look.hover_outline",
-                            ),
-                        ]
-                        .into_iter()
-                        .map(|(value, id, key)| {
-                            let selected = ui.cover_hover == value;
-                            visual_tile(
-                                id,
-                                t(key),
-                                selected,
-                                hover_glyph(value, selected, cx),
-                                move |_, cx| persist_ui(cx, move |u| u.cover_hover = value),
-                                cx,
-                            )
-                        }),
-                    ),
+        let view = view.clone();
+        style_card.push(tile_picker(
+            "library.look.shape",
+            tab_state.cover_shape,
+            [
+                (
+                    CoverShape::Portrait,
+                    "look-shape-portrait",
+                    "library.look.shape_ratio_portrait",
                 ),
-        )
-        .into_any_element();
-    style_card.push(corners_and_hover);
+                (
+                    CoverShape::Square,
+                    "look-shape-square",
+                    "library.look.shape_ratio_square",
+                ),
+                (
+                    CoverShape::Banner,
+                    "look-shape-banner",
+                    "library.look.shape_ratio_banner",
+                ),
+            ],
+            shape_glyph,
+            move |value, cx| {
+                view.update(cx, |this, cx| this.set_cover_shape(value, cx))
+                    .ok();
+            },
+            cx,
+        ));
+    }
+    let hover_picker = div().w(rems(8.2)).flex_shrink_0().child(tile_picker(
+        "library.look.hover",
+        ui.cover_hover,
+        [
+            (
+                CoverHover::Lift,
+                "look-hover-lift",
+                "library.look.hover_lift",
+            ),
+            (
+                CoverHover::Outline,
+                "look-hover-outline",
+                "library.look.hover_outline",
+            ),
+        ],
+        hover_glyph,
+        |value, cx| persist_ui(cx, move |u| u.cover_hover = value),
+        cx,
+    ));
+    style_card.push(
+        h_flex()
+            .w_full()
+            .items_start()
+            .gap_2()
+            .child(div().flex_1().min_w_0().child(corners_control(ui, cx)))
+            .child(hover_picker)
+            .into_any_element(),
+    );
     vec![
         surface_card(style_card, cx),
         v_flex()

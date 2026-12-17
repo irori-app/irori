@@ -6,9 +6,8 @@ use std::sync::Arc;
 
 use futures::StreamExt as _;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, Size, h_flex};
 use gpui_kit::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Task, div, rems,
@@ -17,7 +16,9 @@ use irori_core::process::CancellationToken;
 use irori_core::settings::LibraryLayout;
 use irori_core::{GameId, GameInfo};
 use irori_services::{LibrarySort, ScoreProvider};
+use irori_ui::UiColors;
 use irori_ui::backend;
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::motion::gliding_progress;
 
@@ -292,28 +293,22 @@ impl LibraryView {
         filter: &ViewFilter,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if !self.shows_scores(filter) {
+        if !self.shows_scores(filter) || backend(cx).working_offline() {
             return None;
         }
         let provider = filter.score_provider;
-        if backend(cx).working_offline() {
-            return None;
-        }
+        let c = UiColors::of(cx);
+        let bg = c.secondary.opacity(if cx.theme().mode.is_dark() {
+            0.34
+        } else {
+            0.55
+        });
 
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let bg = theme
-            .secondary
-            .opacity(if theme.mode.is_dark() { 0.34 } else { 0.55 });
-        let border = irori_ui::surface::hairline_color(cx);
-        let provider_name = provider.brand_name();
-
-        if let Some(active) = self.score_fetch.as_ref().filter(|a| a.provider == provider) {
-            let pct = if active.total > 0 {
-                Some((active.fetched as f32 / active.total as f32) * 100.0)
-            } else {
-                None
-            };
+        let (left, action): (AnyElement, CapsuleBtn) = if let Some(active) =
+            self.score_fetch.as_ref().filter(|a| a.provider == provider)
+        {
+            let pct =
+                (active.total > 0).then(|| (active.fetched as f32 / active.total as f32) * 100.0);
             let label = if provider.is_default() {
                 t_args(
                     "library.scores.loading_any_progress",
@@ -326,59 +321,64 @@ impl LibraryView {
                 t_args(
                     "library.scores.loading_progress",
                     &[
-                        ("provider", provider_name),
+                        ("provider", provider.brand_name()),
                         ("fetched", &active.fetched.to_string()),
                         ("total", &active.total.to_string()),
                     ],
                 )
             };
-            return Some(
-                h_flex()
-                    .id("library-score-fetch-banner")
-                    .debug_selector(|| "library-score-fetch-banner".into())
-                    .w_full()
-                    .px_3()
-                    .py_1p5()
-                    .gap_2p5()
-                    .items_center()
-                    .justify_between()
-                    .flex_wrap()
-                    .rounded(rems(0.7))
-                    .bg(bg)
-                    .border_1()
-                    .border_color(border)
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .items_center()
-                            .gap_2()
-                            .child(Spinner::new().xsmall())
-                            .child(div().text_xs().text_color(muted).truncate().child(label))
-                            .child(div().w(rems(7.5)).flex_shrink_0().child(gliding_progress(
-                                ElementId::Name("library-scores-progress".into()),
-                                pct,
-                            ))),
-                    )
-                    .child(
-                        Button::new("library-scores-cancel")
-                            .debug_selector(|| "library-scores-cancel".into())
-                            .xsmall()
-                            .ghost()
-                            .rounded_full()
-                            .icon(IconName::X)
-                            .label(t("library.common.cancel"))
-                            .on_click(cx.listener(|this, _, _, cx| this.cancel_score_fetch(cx))),
-                    )
-                    .into_any_element(),
-            );
-        }
+            let left = h_flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap_2()
+                .child(Spinner::new().xsmall())
+                .child(div().text_xs().text_color(c.muted).truncate().child(label))
+                .child(div().w(rems(7.5)).flex_shrink_0().child(gliding_progress(
+                    ElementId::Name("library-scores-progress".into()),
+                    pct,
+                )))
+                .into_any_element();
+            let mut btn = CapsuleBtn::new("library-scores-cancel".into(), CapsuleBtnVariant::Ghost);
+            btn.debug_id = Some("library-scores-cancel".into());
+            btn.size = Size::XSmall;
+            btn.icon = Some(IconName::X);
+            btn.label = Some(t("library.common.cancel"));
+            btn.on_click = Some(Box::new(
+                cx.listener(|this, _, _, cx| this.cancel_score_fetch(cx)),
+            ));
+            (left, btn)
+        } else {
+            let missing = self.missing_score_count(provider, cx);
+            if missing == 0 {
+                return None;
+            }
+            let left = h_flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap_2()
+                .child(Icon::new(IconName::Star).xsmall().text_color(c.muted))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(c.muted)
+                        .truncate()
+                        .child(score_fetch_banner_text_for(provider, missing)),
+                )
+                .into_any_element();
+            let mut btn = CapsuleBtn::new("library-scores-load".into(), CapsuleBtnVariant::Outline);
+            btn.debug_id = Some("library-scores-load".into());
+            btn.size = Size::XSmall;
+            btn.icon = Some(IconName::Download);
+            btn.label = Some(t("library.scores.load_button"));
+            btn.on_click =
+                Some(Box::new(cx.listener(move |this, _, _, cx| {
+                    this.start_score_fetch(provider, cx)
+                })));
+            (left, btn)
+        };
 
-        let missing = self.missing_score_count(provider, cx);
-        if missing == 0 {
-            return None;
-        }
-        let text = score_fetch_banner_text_for(provider, missing);
         Some(
             h_flex()
                 .id("library-score-fetch-banner")
@@ -393,28 +393,9 @@ impl LibraryView {
                 .rounded(rems(0.7))
                 .bg(bg)
                 .border_1()
-                .border_color(border)
-                .child(
-                    h_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .items_center()
-                        .gap_2()
-                        .child(Icon::new(IconName::Star).xsmall().text_color(muted))
-                        .child(div().text_xs().text_color(muted).truncate().child(text)),
-                )
-                .child(
-                    Button::new("library-scores-load")
-                        .debug_selector(|| "library-scores-load".into())
-                        .xsmall()
-                        .outline()
-                        .rounded_full()
-                        .icon(IconName::Download)
-                        .label(t("library.scores.load_button"))
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| this.start_score_fetch(provider, cx)),
-                        ),
-                )
+                .border_color(c.hairline)
+                .child(left)
+                .child(action)
                 .into_any_element(),
         )
     }

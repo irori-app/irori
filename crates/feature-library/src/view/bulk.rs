@@ -13,8 +13,7 @@ use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -400,11 +399,7 @@ impl LibraryView {
                     );
                 }
                 for (title, error) in failed {
-                    window.push_notification(
-                        Notification::error(error)
-                            .title(t_args("library.bulk.install_failed", &[("title", &title)])),
-                        cx,
-                    );
+                    notify_failed_one(&title, error, "library.bulk.install_failed", window, cx);
                 }
                 this.selection.end();
                 cx.notify();
@@ -422,30 +417,17 @@ impl LibraryView {
     ) {
         let app = backend(cx).settings.app();
         let task = irori_ui::run(cx, async move {
-            irori_extras::shortcuts::add_to_steam(&games, &app).await
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                match result {
-                    Ok(report) => {
-                        let (key, count) = if report.queued > 0 {
-                            ("library.bulk.steam_queued", report.queued)
-                        } else {
-                            ("library.bulk.steam_added", report.added)
-                        };
-                        window.push_notification(
-                            Notification::success(t_args(key, &[("count", &count.to_string())])),
-                            cx,
-                        )
+            irori_extras::shortcuts::add_to_steam(&games, &app)
+                .await
+                .map(|r| {
+                    if r.queued > 0 {
+                        ("library.bulk.steam_queued", r.queued)
+                    } else {
+                        ("library.bulk.steam_added", r.added)
                     }
-                    Err(e) => crate::notify_error(t("library.bulk.steam_failed"), &e, window, cx),
-                }
-                this.selection.end();
-                cx.notify();
-            });
-        })
-        .detach();
+                })
+        });
+        self.finish_steam_bulk(task, "library.bulk.steam_failed", window, cx);
     }
 
     /// Ask, then remove Irori's Steam shortcuts of every picked game in one
@@ -456,18 +438,11 @@ impl LibraryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let count = games.len();
-        let heading = if count == 1 {
-            t_args(
-                "library.bulk.steam_remove_title_one",
-                &[("title", &games[0].title)],
-            )
-        } else {
-            t_args(
-                "library.bulk.steam_remove_title_other",
-                &[("count", &count.to_string())],
-            )
-        };
+        let heading = count_title(
+            "library.bulk.steam_remove_title_one",
+            "library.bulk.steam_remove_title_other",
+            &games,
+        );
         let view = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
             let (games, view) = (games.clone(), view.clone());
@@ -479,9 +454,8 @@ impl LibraryView {
                 .ok_text(t("library.bulk.steam_remove_confirm"))
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
-                    let games = games.clone();
+                    let (games, view) = (games.clone(), view.clone());
                     // The dialog is still open here; act once it has closed.
-                    let view = view.clone();
                     window.defer(cx, move |window, cx| {
                         let _ = view.update(cx, |this, cx| {
                             this.remove_picked_from_steam(games, window, cx)
@@ -501,26 +475,35 @@ impl LibraryView {
         let app = backend(cx).settings.app();
         let ids: std::collections::HashSet<_> = games.iter().map(|g| g.id()).collect();
         let task = irori_ui::run(cx, async move {
-            irori_extras::shortcuts::remove_from_steam(Some(&ids), &app).await
+            irori_extras::shortcuts::remove_from_steam(Some(&ids), &app)
+                .await
+                .map(|r| {
+                    if r.queued > 0 {
+                        ("library.bulk.steam_remove_queued", r.queued)
+                    } else {
+                        ("library.bulk.steam_removed", r.removed)
+                    }
+                })
         });
+        self.finish_steam_bulk(task, "library.bulk.steam_remove_failed", window, cx);
+    }
+
+    fn finish_steam_bulk(
+        &mut self,
+        task: irori_ui::BackendTask<anyhow::Result<(&'static str, usize)>>,
+        failed_key: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 match result {
-                    Ok(report) => {
-                        let (key, count) = if report.queued > 0 {
-                            ("library.bulk.steam_remove_queued", report.queued)
-                        } else {
-                            ("library.bulk.steam_removed", report.removed)
-                        };
-                        window.push_notification(
-                            Notification::success(t_args(key, &[("count", &count.to_string())])),
-                            cx,
-                        )
-                    }
-                    Err(e) => {
-                        crate::notify_error(t("library.bulk.steam_remove_failed"), &e, window, cx)
-                    }
+                    Ok((key, count)) => window.push_notification(
+                        Notification::success(t_args(key, &[("count", &count.to_string())])),
+                        cx,
+                    ),
+                    Err(e) => crate::notify_error(t(failed_key), &e, window, cx),
                 }
                 this.selection.end();
                 cx.notify();
@@ -536,31 +519,13 @@ impl LibraryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let count = games.len();
-        let heading = if count == 1 {
-            t_args(
-                "library.bulk.uninstall_title_one",
-                &[("title", &games[0].title)],
-            )
-        } else {
-            t_args(
-                "library.bulk.uninstall_title_other",
-                &[("count", &count.to_string())],
-            )
-        };
-        let mut lines: Vec<String> = games.iter().take(LISTED).map(|g| g.title.clone()).collect();
-        if count > LISTED {
-            lines.push(
-                t_args(
-                    "library.bulk.and_more",
-                    &[("count", &(count - LISTED).to_string())],
-                )
-                .to_string(),
-            );
-        }
+        let heading = count_title(
+            "library.bulk.uninstall_title_one",
+            "library.bulk.uninstall_title_other",
+            &games,
+        );
         let view = cx.entity().downgrade();
         window.open_dialog(cx, move |dialog, _, cx| {
-            let muted = cx.theme().muted_foreground;
             let (games, view) = (games.clone(), view.clone());
             dialog.title(heading.clone()).child(
                 v_flex()
@@ -570,13 +535,7 @@ impl LibraryView {
                             .text_sm()
                             .child(t("library.bulk.uninstall_description")),
                     )
-                    .child(
-                        v_flex()
-                            .gap_1()
-                            .text_sm()
-                            .text_color(muted)
-                            .children(lines.iter().map(|l| div().truncate().child(l.clone()))),
-                    )
+                    .child(listed_games_block(&games, cx))
                     .child(
                         DialogFooter::new()
                             .child(
@@ -607,6 +566,52 @@ impl LibraryView {
 
 mod bar;
 
+/// Truncated list of up to [`LISTED`] game titles, followed by "and N more".
+pub(super) fn listed_games_block(games: &[Arc<GameInfo>], cx: &App) -> AnyElement {
+    let more = (games.len() > LISTED).then(|| {
+        t_args(
+            "library.bulk.and_more",
+            &[("count", &(games.len() - LISTED).to_string())],
+        )
+        .to_string()
+    });
+    v_flex()
+        .gap_1()
+        .text_sm()
+        .text_color(cx.theme().muted_foreground)
+        .children(
+            games
+                .iter()
+                .take(LISTED)
+                .map(|g| g.title.clone())
+                .chain(more)
+                .map(|l| div().truncate().child(l)),
+        )
+        .into_any_element()
+}
+
+pub(super) fn notify_failed_one(
+    title: &str,
+    error: String,
+    key: &str,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    window.push_notification(
+        Notification::error(error).title(t_args(key, &[("title", title)])),
+        cx,
+    );
+}
+
+/// Heading for a bulk confirmation: singular with `{title}`, else plural with `{count}`.
+pub(super) fn count_title(one: &str, other: &str, games: &[Arc<GameInfo>]) -> SharedString {
+    if games.len() == 1 {
+        t_args(one, &[("title", &games[0].title)])
+    } else {
+        t_args(other, &[("count", &games.len().to_string())])
+    }
+}
+
 /// The `_one` or `_other` key of `keys` for `count`, with `count` and
 /// `args` filled in.
 pub(super) fn counted(keys: (&str, &str), count: usize, args: &[(&str, &str)]) -> SharedString {
@@ -614,6 +619,35 @@ pub(super) fn counted(keys: (&str, &str), count: usize, args: &[(&str, &str)]) -
     let mut all: Vec<(&str, &str)> = vec![("count", &count_text)];
     all.extend_from_slice(args);
     t_args(if count == 1 { keys.0 } else { keys.1 }, &all)
+}
+
+/// Push a notification with an Undo action that restores `before`.
+pub(super) fn push_undo_notification(
+    button_id: &'static str,
+    note: Notification,
+    before: irori_services::BulkSnapshot,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    window.push_notification(
+        note.action(move |_, _, cx| {
+            let note = cx.entity().downgrade();
+            let before = before.clone();
+            Button::new(button_id)
+                .label(t("library.bulk.undo"))
+                .small()
+                .on_click(move |_, window, cx| {
+                    let (b, before) = (backend(cx), before.clone());
+                    irori_ui::state::run_infallible(cx, async move {
+                        b.userdata.restore(&before);
+                    })
+                    .detach();
+                    let _ = note.update(cx, |n, cx| n.dismiss(window, cx));
+                })
+        })
+        .autohide(true),
+        cx,
+    );
 }
 
 /// Set (or clear) the play status of the picked games, with an undo.
@@ -663,25 +697,11 @@ fn edit_with_undo(
     let b = backend(cx);
     let before = b.userdata.capture(&ids);
     irori_ui::state::run_infallible(cx, async move { edit(&b.userdata, &ids) }).detach();
-    window.push_notification(
-        Notification::success(message)
-            .action(move |_, _, cx| {
-                let note = cx.entity().downgrade();
-                let before = before.clone();
-                Button::new("bulk-undo")
-                    .label(t("library.bulk.undo"))
-                    .small()
-                    .on_click(move |_, window, cx| {
-                        let (b, before) = (backend(cx), before.clone());
-                        irori_ui::state::run_infallible(
-                            cx,
-                            async move { b.userdata.restore(&before) },
-                        )
-                        .detach();
-                        let _ = note.update(cx, |n, cx| n.dismiss(window, cx));
-                    })
-            })
-            .autohide(true),
+    push_undo_notification(
+        "bulk-undo",
+        Notification::success(message),
+        before,
+        window,
         cx,
     );
 }
@@ -709,13 +729,7 @@ fn uninstall_all(games: Vec<Arc<GameInfo>>, window: &mut Window, cx: &mut gpui_k
             let Ok(failed) = task.await else { return };
             let _ = cx.update(|window, cx| {
                 for (title, error) in failed {
-                    window.push_notification(
-                        Notification::error(error).title(t_args(
-                            "library.bulk.uninstall_failed",
-                            &[("title", &title)],
-                        )),
-                        cx,
-                    );
+                    notify_failed_one(&title, error, "library.bulk.uninstall_failed", window, cx);
                 }
             });
         })

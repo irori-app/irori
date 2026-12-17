@@ -1,12 +1,5 @@
-//! What the overview tab shows for one period: the headline total against
-//! the period before, days played, streak and sessions; play time per day
-//! (or month, or year) stacked by game; the most played games; and a few
-//! insights (games played side by side, a game picked up again after a long
-//! break, games played for the first time).
-//!
-//! Times come from the session history, except all time's total and top
-//! games, which come from the playtime records: they reach back before the
-//! history began (imports from Heroic, time played in a store's launcher).
+//! Overview tab data for one period: headline totals, streaks, stacked chart,
+//! ranked games, parallel-play count, and comebacks.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -14,31 +7,24 @@ use chrono::{Days, NaiveDate};
 use irori_core::GameId;
 use irori_core::game::PlaytimeRecord;
 
-use super::model::{History, current_streak, game_id, longest_streak};
+use super::model::{History, change_percent, current_streak, game_id, longest_streak};
 use super::period::{Period, Span, Unit};
 
-/// Games with a colour of their own in the chart; the rest share one.
 pub const CHART_GAMES: usize = 5;
-/// A game counts as picked up again after this many days without it.
 const COMEBACK_DAYS: i64 = 60;
-/// Games count as played side by side within this many days.
 const PARALLEL_DAYS: usize = 7;
 
-/// A game's play time in the period.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeriodGame {
     pub id: GameId,
     pub seconds: u64,
     pub sessions: usize,
-    /// First played in this period.
     pub new: bool,
 }
 
-/// One bar of the chart.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bar {
     pub start: NaiveDate,
-    /// Seconds per [`Chart::series`] entry.
     pub parts: Vec<u64>,
 }
 
@@ -51,30 +37,22 @@ impl Bar {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chart {
     pub unit: Unit,
-    /// Games with their own colour, most played first, then `None` for all
-    /// other games when there are any.
     pub series: Vec<Option<GameId>>,
     pub bars: Vec<Bar>,
 }
 
-/// The streak shown for a period.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Streak {
-    /// The run going on now (current periods).
     Current(u32),
-    /// The longest run inside a past period.
     Longest(u32),
 }
 
-/// The most games played within [`PARALLEL_DAYS`] days of each other.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parallel {
     pub count: usize,
-    /// Those games, most played in the period first.
     pub games: Vec<GameId>,
 }
 
-/// A game played again after a long break.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Comeback {
     pub id: GameId,
@@ -86,16 +64,12 @@ pub struct Comeback {
 pub struct Overview {
     pub period: Period,
     pub seconds: u64,
-    /// The period before's total, when the history reaches into it: up to
-    /// the same day of it while this period is still going on.
     pub previous_seconds: Option<u64>,
-    /// `previous_seconds` covers only the first days of the period before.
     pub previous_so_far: bool,
     pub days_played: u32,
     pub days: u32,
     pub streak: Streak,
     pub sessions: usize,
-    /// Every game played in the period, most played first.
     pub games: Vec<PeriodGame>,
     pub chart: Chart,
     pub parallel: Option<Parallel>,
@@ -103,14 +77,10 @@ pub struct Overview {
 }
 
 impl Overview {
-    /// Change against the period before, in percent, when it had any play.
     pub fn change_percent(&self) -> Option<i64> {
-        let previous = self.previous_seconds.filter(|s| *s > 0)?;
-        let change = (self.seconds as f64 - previous as f64) / previous as f64 * 100.0;
-        Some(change.round() as i64)
+        change_percent(self.seconds, self.previous_seconds)
     }
 
-    /// The bar with the most play, and its total.
     pub fn busiest(&self) -> Option<(NaiveDate, u64)> {
         self.chart
             .bars
@@ -120,15 +90,11 @@ impl Overview {
             .max_by_key(|(start, s)| (*s, std::cmp::Reverse(*start)))
     }
 
-    /// Games first played in this period, most played first.
     pub fn new_games(&self) -> impl Iterator<Item = &PeriodGame> {
         self.games.iter().filter(|g| g.new)
     }
 }
 
-/// Compute the overview of `period`. `playtime` holds the all-time totals by
-/// game key; `is_game` says which games are still in the library (records
-/// can name DLC or removed games, see the stats page's notes).
 pub fn compute(
     history: &History,
     period: Period,
@@ -137,35 +103,33 @@ pub fn compute(
     today: NaiveDate,
 ) -> Overview {
     let end = period.end(today);
-    let sessions: Vec<&super::model::Played> = history
+    let sessions: Vec<_> = history
         .between(period.start, end)
         .iter()
         .filter(|p| is_game(&p.game))
         .collect();
-
     let mut per_game: HashMap<&GameId, (u64, usize)> = HashMap::new();
     for p in &sessions {
-        let entry = per_game.entry(&p.game).or_default();
-        entry.0 += p.seconds;
-        entry.1 += usize::from(p.is_start);
+        let e = per_game.entry(&p.game).or_default();
+        e.0 += p.seconds;
+        e.1 += usize::from(p.is_start);
     }
     let is_new = |id: &GameId| {
         history
             .first_played(id, playtime)
-            .is_some_and(|first| first >= period.start)
+            .is_some_and(|f| f >= period.start)
             && history.first_session.get(id).is_some_and(|d| *d < end)
     };
     let mut games: Vec<PeriodGame> = if period.span == Span::All {
-        // The records reach further back than the history.
         playtime
             .iter()
             .filter(|(_, r)| r.total_minutes > 0)
-            .filter_map(|(key, r)| {
-                let id = game_id(key).filter(|id| is_game(id))?;
-                let recorded = per_game.get(&id).copied().unwrap_or_default();
+            .filter_map(|(k, r)| {
+                let id = game_id(k).filter(|id| is_game(id))?;
+                let rec = per_game.get(&id).copied().unwrap_or_default();
                 Some(PeriodGame {
-                    seconds: (r.total_minutes * 60).max(recorded.0),
-                    sessions: recorded.1,
+                    seconds: (r.total_minutes * 60).max(rec.0),
+                    sessions: rec.1,
                     new: false,
                     id,
                 })
@@ -174,10 +138,10 @@ pub fn compute(
     } else {
         per_game
             .iter()
-            .map(|(id, (seconds, count))| PeriodGame {
-                id: (*id).clone(),
-                seconds: *seconds,
-                sessions: *count,
+            .map(|(&id, &(seconds, sessions))| PeriodGame {
+                id: id.clone(),
+                seconds,
+                sessions,
                 new: is_new(id),
             })
             .collect()
@@ -188,14 +152,12 @@ pub fn compute(
             .then_with(|| a.id.key().cmp(&b.id.key()))
     });
 
+    let recorded: u64 = sessions.iter().map(|p| p.seconds).sum();
     let seconds = if period.span == Span::All {
-        let recorded: u64 = sessions.iter().map(|p| p.seconds).sum();
         games.iter().map(|g| g.seconds).sum::<u64>().max(recorded)
     } else {
-        sessions.iter().map(|p| p.seconds).sum()
+        recorded
     };
-    // A period still going on is compared with as many days of the one
-    // before, not with all of it.
     let so_far = period.is_current(today);
     let previous_seconds = period.previous().and_then(|before| {
         let first = history.first_day()?;
@@ -213,20 +175,17 @@ pub fn compute(
                 .sum()
         })
     });
-
-    let days_played = history.played_days.range(period.start..end).count() as u32;
-    let streak = if period.is_current(today) {
+    let streak = if so_far {
         Streak::Current(current_streak(&history.played_days, today))
     } else {
         Streak::Longest(longest_streak(&history.played_days, period.start, end))
     };
-
     Overview {
         period,
         seconds,
         previous_seconds,
         previous_so_far: so_far,
-        days_played,
+        days_played: history.played_days.range(period.start..end).count() as u32,
         days: period.days_elapsed(today),
         streak,
         sessions: sessions.iter().filter(|p| p.is_start).count(),
@@ -244,20 +203,16 @@ fn chart(
     today: NaiveDate,
 ) -> Chart {
     let unit = period.unit(today);
-    // Rank by time in the history, so all time's colours follow its bars.
-    let mut ranked: Vec<(&GameId, u64)> = Vec::new();
-    {
-        let mut seconds: HashMap<&GameId, u64> = HashMap::new();
-        for p in sessions {
-            *seconds.entry(&p.game).or_default() += p.seconds;
-        }
-        ranked.extend(seconds);
-        let order: HashMap<&GameId, usize> =
-            games.iter().enumerate().map(|(i, g)| (&g.id, i)).collect();
-        irori_core::util::sort_by_key(&mut ranked, |(id, s)| {
-            (std::cmp::Reverse(*s), order.get(id).copied())
-        });
+    let mut seconds: HashMap<&GameId, u64> = HashMap::new();
+    for p in sessions {
+        *seconds.entry(&p.game).or_default() += p.seconds;
     }
+    let order: HashMap<&GameId, usize> =
+        games.iter().enumerate().map(|(i, g)| (&g.id, i)).collect();
+    let mut ranked: Vec<(&GameId, u64)> = seconds.into_iter().collect();
+    irori_core::util::sort_by_key(&mut ranked, |(id, s)| {
+        (std::cmp::Reverse(*s), order.get(id).copied())
+    });
     let mut series: Vec<Option<GameId>> = ranked
         .iter()
         .take(CHART_GAMES)
@@ -274,15 +229,15 @@ fn chart(
     let starts = period.bars(today);
     let mut bars: Vec<Bar> = starts
         .iter()
-        .map(|start| Bar {
-            start: *start,
+        .map(|&start| Bar {
+            start,
             parts: vec![0; series.len()],
         })
         .collect();
     for p in sessions {
         let bar = starts.partition_point(|s| *s <= p.day).saturating_sub(1);
-        if let (Some(bar), Some(slot)) = (bars.get_mut(bar), slot.get(&p.game)) {
-            bar.parts[*slot] += p.seconds;
+        if let (Some(bar), Some(&s)) = (bars.get_mut(bar), slot.get(&p.game)) {
+            bar.parts[s] += p.seconds;
         }
     }
     Chart { unit, series, bars }
@@ -300,10 +255,9 @@ fn parallel(
         by_day.entry(p.day).or_default().insert(&p.game);
     }
     let mut best: Option<BTreeSet<&GameId>> = None;
-    for day in by_day.keys() {
-        let window_end = *day + Days::new(PARALLEL_DAYS as u64);
+    for &day in by_day.keys() {
         let in_window: BTreeSet<&GameId> = by_day
-            .range(*day..window_end.min(end))
+            .range(day..(day + Days::new(PARALLEL_DAYS as u64)).min(end))
             .flat_map(|(_, g)| g.iter().copied())
             .collect();
         if best.as_ref().is_none_or(|b| in_window.len() > b.len()) {
@@ -328,8 +282,8 @@ fn comeback(
     today: NaiveDate,
 ) -> Option<Comeback> {
     let end = period.end(today);
-    let mut last: HashMap<&GameId, NaiveDate> = HashMap::new();
-    let mut best: Option<Comeback> = None;
+    let (mut last, mut best): (HashMap<&GameId, NaiveDate>, Option<Comeback>) =
+        (HashMap::new(), None);
     for p in &history.sessions {
         if p.day >= end {
             break;

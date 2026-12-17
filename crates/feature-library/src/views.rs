@@ -460,18 +460,15 @@ impl SavedViews {
         self.hidden_tabs.contains(key)
     }
 
+    fn smart_tabs(smart_ids: &[String]) -> Vec<TabKey> {
+        smart_ids.iter().cloned().map(TabKey::Collection).collect()
+    }
+
     /// Show or hide `key` in the top tab bar. Refuses to hide the last
     /// remaining visible tab (keeping at least one tab visible). Returns
     /// `false` if already in that state or blocked by the minimum-one guard.
     pub fn set_tab_hidden(&mut self, key: &TabKey, hidden: bool, smart_ids: &[String]) -> bool {
-        if hidden {
-            if !self.hidden_tabs.contains(key) && self.visible_tabs(smart_ids).len() <= 1 {
-                return false;
-            }
-            self.hidden_tabs.insert(key.clone())
-        } else {
-            self.hidden_tabs.remove(key)
-        }
+        self.set_tab_hidden_all(key, hidden, &Self::smart_tabs(smart_ids))
     }
 
     /// Resolve every tab in the top strip (presets and dynamic collections)
@@ -479,50 +476,7 @@ impl SavedViews {
     /// collections right after `Favorites`, and dropping stale or legacy
     /// saved-view entries.
     pub fn resolved_tabs(&self, smart_ids: &[String]) -> Vec<TabKey> {
-        let mut valid: BTreeSet<TabKey> = [
-            TabKey::All,
-            TabKey::Installed,
-            TabKey::Favorites,
-            TabKey::RecentlyAdded,
-        ]
-        .into_iter()
-        .collect();
-        for id in smart_ids {
-            valid.insert(TabKey::Collection(id.clone()));
-        }
-
-        let mut out = Vec::with_capacity(valid.len());
-        let mut seen = BTreeSet::new();
-        for key in &self.tab_order {
-            if valid.contains(key) && seen.insert(key.clone()) {
-                out.push(key.clone());
-            }
-        }
-        for preset in [
-            TabKey::All,
-            TabKey::Installed,
-            TabKey::Favorites,
-            TabKey::RecentlyAdded,
-        ] {
-            if seen.insert(preset.clone()) {
-                out.push(preset);
-            }
-        }
-        for id in smart_ids {
-            let key = TabKey::Collection(id.clone());
-            if seen.insert(key.clone()) {
-                if let Some(fav_ix) = out.iter().position(|t| *t == TabKey::Favorites) {
-                    let mut insert_at = fav_ix + 1;
-                    while matches!(out.get(insert_at), Some(TabKey::Collection(_))) {
-                        insert_at += 1;
-                    }
-                    out.insert(insert_at, key);
-                } else {
-                    out.push(key);
-                }
-            }
-        }
-        out
+        self.resolved_tabs_all(&Self::smart_tabs(smart_ids))
     }
 
     /// Saved visualization preferences for `key`, if any were customized.
@@ -563,50 +517,17 @@ impl SavedViews {
     /// Tabs currently visible in the top strip, in resolved order. Always
     /// yields at least one tab even if a persisted file hid every entry.
     pub fn visible_tabs(&self, smart_ids: &[String]) -> Vec<TabKey> {
-        let vis: Vec<TabKey> = self
-            .resolved_tabs(smart_ids)
-            .into_iter()
-            .filter(|k| !self.is_tab_hidden(k))
-            .collect();
-        if vis.is_empty() {
-            vec![TabKey::All]
-        } else {
-            vis
-        }
+        self.visible_tabs_all(&Self::smart_tabs(smart_ids))
     }
 
     /// Move `from` to `to`'s slot in the unified tab order.
     pub fn move_tab(&mut self, from: &TabKey, to: &TabKey, smart_ids: &[String]) -> bool {
-        if from == to {
-            return false;
-        }
-        let mut order = self.resolved_tabs(smart_ids);
-        let Some(from_ix) = order.iter().position(|k| k == from) else {
-            return false;
-        };
-        let Some(to_ix) = order.iter().position(|k| k == to) else {
-            return false;
-        };
-        let moved = order.remove(from_ix);
-        order.insert(to_ix, moved);
-        self.tab_order = order;
-        true
+        self.move_tab_all(from, to, &Self::smart_tabs(smart_ids))
     }
 
     /// Shift `key` by `by` (`-1` earlier, `+1` later) in the unified tab order.
     pub fn shift_tab(&mut self, key: &TabKey, by: isize, smart_ids: &[String]) -> bool {
-        let mut order = self.resolved_tabs(smart_ids);
-        let Some(from) = order.iter().position(|k| k == key) else {
-            return false;
-        };
-        let to = from as isize + by;
-        if to < 0 || to as usize >= order.len() {
-            return false;
-        }
-        let moved = order.remove(from);
-        order.insert(to as usize, moved);
-        self.tab_order = order;
-        true
+        self.shift_tab_all(key, by, &Self::smart_tabs(smart_ids))
     }
 
     /// Shift `key` across currently visible tabs (`-1` left, `+1` right) so

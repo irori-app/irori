@@ -1,20 +1,15 @@
-//! One game's numbers for the stats page's game sheet: its time in the
-//! period and in all, a bar per day (week and month), week (year) or month
-//! (all time), its sessions with their average and longest, the hour its
-//! play usually starts, how much of it falls on weekends, its first and last
-//! play and the days its status changed. Pure functions over the history.
+//! Per-game breakdown sheet data over a chosen period.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Datelike as _, Days, Months, NaiveDate, Weekday};
 use irori_core::GameId;
 use irori_core::game::PlaytimeRecord;
 use irori_services::{PlayStatus, StatusChange};
 
-use super::model::{History, rfc3339_day};
+use super::model::{History, record_seconds, rfc3339_day};
 use super::period::{Period, Span};
 
-/// What one bar of a game's sheet covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SheetUnit {
     Day,
@@ -23,63 +18,50 @@ pub enum SheetUnit {
 }
 
 impl SheetUnit {
-    /// The bars a period's sheet is drawn in.
     pub fn of(span: Span) -> Self {
         match span {
-            Span::Week | Span::Month => SheetUnit::Day,
-            Span::Year => SheetUnit::Week,
-            Span::All => SheetUnit::Month,
+            Span::Week | Span::Month => Self::Day,
+            Span::Year => Self::Week,
+            Span::All => Self::Month,
         }
     }
 
-    /// Start of the bar holding `day`.
     pub fn start_of(self, day: NaiveDate) -> NaiveDate {
         match self {
-            SheetUnit::Day => day,
-            SheetUnit::Week => day - Days::new(u64::from(day.weekday().num_days_from_monday())),
-            SheetUnit::Month => day.with_day(1).unwrap_or(day),
+            Self::Day => day,
+            Self::Week => day - Days::new(u64::from(day.weekday().num_days_from_monday())),
+            Self::Month => day.with_day(1).unwrap_or(day),
         }
     }
 
     fn next(self, start: NaiveDate) -> NaiveDate {
         match self {
-            SheetUnit::Day => start + Days::new(1),
-            SheetUnit::Week => start + Days::new(7),
-            SheetUnit::Month => start + Months::new(1),
+            Self::Day => start + Days::new(1),
+            Self::Week => start + Days::new(7),
+            Self::Month => start + Months::new(1),
         }
     }
 }
 
-/// A game's numbers over one period.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GameSheet {
     pub id: GameId,
     pub period: Period,
     pub unit: SheetUnit,
-    /// Seconds played in the period.
     pub seconds: u64,
-    /// Seconds played in all: the larger of its playtime record and its
-    /// sessions.
     pub total_seconds: u64,
-    /// Each bar's start and seconds, in order.
     pub bars: Vec<(NaiveDate, u64)>,
-    /// Sessions in the period.
     pub sessions: usize,
     pub average_seconds: u64,
     pub longest_seconds: u64,
-    /// Days of the period it was played on.
     pub days: usize,
-    /// The local hour most of its play in the period started in.
     pub usual_hour: Option<u8>,
-    /// Share of its play in the period on Saturdays and Sundays.
     pub weekend_share: Option<f32>,
     pub first_played: Option<NaiveDate>,
     pub last_played: Option<NaiveDate>,
-    /// Days its status changed, oldest first (`None` is cleared).
     pub changes: Vec<(NaiveDate, Option<PlayStatus>)>,
 }
 
-/// The sheet of `id` over `period`.
 pub fn compute(
     history: &History,
     id: &GameId,
@@ -88,24 +70,19 @@ pub fn compute(
     changes: &[StatusChange],
     today: NaiveDate,
 ) -> GameSheet {
-    let end = period.end(today);
-    let unit = SheetUnit::of(period.span);
-    let mut bars = Vec::new();
-    let mut at = unit.start_of(period.start);
+    let (end, unit) = (period.end(today), SheetUnit::of(period.span));
+    let (mut bars, mut at) = (Vec::new(), unit.start_of(period.start));
     while at < end {
         bars.push((at, 0u64));
         at = unit.next(at);
     }
-    let mut seconds = 0;
-    let mut sessions = 0;
-    let mut longest = 0;
-    let mut by_hour = [0u64; 24];
-    let mut weekend = 0;
-    let mut days = std::collections::BTreeSet::new();
-    for p in history.between(period.start, end) {
-        if p.game != *id {
-            continue;
-        }
+    let (mut seconds, mut sessions, mut longest, mut weekend) = (0u64, 0usize, 0u64, 0u64);
+    let (mut by_hour, mut days) = ([0u64; 24], BTreeSet::new());
+    for p in history
+        .between(period.start, end)
+        .iter()
+        .filter(|p| p.game == *id)
+    {
         seconds += p.seconds;
         if p.is_start {
             sessions += 1;
@@ -127,11 +104,7 @@ pub fn compute(
         .filter(|p| p.game == *id)
         .map(|p| p.seconds)
         .sum();
-    let recorded = playtime.get(&id.key());
-    let record_total = recorded.map_or(0, |r| r.total_minutes * 60 + r.extra_seconds);
-    let last_recorded = recorded
-        .and_then(|r| r.last_played.as_deref())
-        .and_then(rfc3339_day);
+    let record_total = playtime.get(&id.key()).map_or(0, record_seconds);
     let usual_hour = (seconds > 0).then(|| {
         by_hour
             .iter()
@@ -157,7 +130,7 @@ pub fn compute(
         usual_hour,
         weekend_share: (seconds > 0).then(|| weekend as f32 / seconds as f32),
         first_played: history.first_played(id, playtime),
-        last_played: history.last_session.get(id).copied().max(last_recorded),
+        last_played: history.last_played(id, playtime),
         changes: changes
             .iter()
             .filter_map(|c| Some((rfc3339_day(&c.at)?, c.status)))

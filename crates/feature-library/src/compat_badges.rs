@@ -65,9 +65,50 @@ pub fn tier_color(tier: ProtonDbTier, cx: &App) -> Hsla {
     }
 }
 
-/// Render the bottom-left compatibility pill(s) on a cover tile.
-pub fn render_cover_pill(badge: CompatBadge, scrim: Hsla, cx: &App) -> AnyElement {
-    render_cover_pill_sized(badge, scrim, false, cx)
+/// Render the bottom-left ProtonDB compatibility pill on a cover tile,
+/// returning `None` when the badge carries no ProtonDB tier.
+pub fn render_cover_pill(badge: CompatBadge, scrim: Hsla, cx: &App) -> Option<AnyElement> {
+    badge
+        .tier
+        .is_some()
+        .then(|| render_cover_pill_sized(badge, scrim, false, cx))
+}
+
+fn tier_pill(tier: ProtonDbTier, bg: Hsla, compact: bool, cx: &App) -> AnyElement {
+    h_flex()
+        .gap_1()
+        .when_else(compact, |el| el.px_1(), |el| el.px_1p5())
+        .py_0p5()
+        .rounded_full()
+        .bg(bg)
+        .text_xs()
+        .font_semibold()
+        .text_color(cx.theme().foreground)
+        .items_center()
+        .child(
+            irori_ui::components::protondb_icon()
+                .size(rems(0.75))
+                .flex_shrink_0()
+                .text_color(tier_color(tier, cx)),
+        )
+        .when(!compact, |el| el.child(tier.label()))
+        .into_any_element()
+}
+
+fn deck_pill(bg: Hsla, icon_only: bool, cx: &App) -> AnyElement {
+    h_flex()
+        .gap_0p5()
+        .when_else(icon_only, |el| el.px_1(), |el| el.px_1p5())
+        .py_0p5()
+        .rounded_full()
+        .bg(bg)
+        .text_xs()
+        .font_semibold()
+        .text_color(cx.theme().success)
+        .items_center()
+        .child(Icon::new(IconName::Check).xsmall())
+        .when(!icon_only, |el| el.child("Deck"))
+        .into_any_element()
 }
 
 /// Render the bottom-left ProtonDB compatibility pill on a cover tile.
@@ -79,30 +120,11 @@ pub fn render_cover_pill_sized(
     compact: bool,
     cx: &App,
 ) -> AnyElement {
-    let fg = cx.theme().foreground;
     h_flex()
         .gap_1()
         .items_center()
         .when_some(badge.tier, |el, tier| {
-            el.child(
-                h_flex()
-                    .gap_1()
-                    .when_else(compact, |el| el.px_1(), |el| el.px_1p5())
-                    .py_0p5()
-                    .rounded_full()
-                    .bg(scrim)
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(fg)
-                    .items_center()
-                    .child(
-                        irori_ui::components::protondb_icon()
-                            .size(rems(0.75))
-                            .flex_shrink_0()
-                            .text_color(tier_color(tier, cx)),
-                    )
-                    .when(!compact, |el| el.child(tier.label())),
-            )
+            el.child(tier_pill(tier, scrim, compact, cx))
         })
         .into_any_element()
 }
@@ -117,50 +139,17 @@ pub fn render_list_cell(badge: Option<CompatBadge>, cx: &App) -> AnyElement {
             .child("—")
             .into_any_element();
     };
-    let fg = theme.foreground;
-    let chip_bg = theme.secondary;
-    let success = theme.success;
+    let (chip_bg, success) = (theme.secondary, theme.success);
     h_flex()
         .gap_1()
         .items_center()
         .min_w_0()
         .overflow_hidden()
         .when_some(badge.tier, |el, tier| {
-            el.child(
-                h_flex()
-                    .gap_1()
-                    .px_1p5()
-                    .py_0p5()
-                    .rounded_full()
-                    .bg(chip_bg)
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(fg)
-                    .items_center()
-                    .child(
-                        irori_ui::components::protondb_icon()
-                            .size(rems(0.75))
-                            .flex_shrink_0()
-                            .text_color(tier_color(tier, cx)),
-                    )
-                    .child(tier.label()),
-            )
+            el.child(tier_pill(tier, chip_bg, false, cx))
         })
         .when(badge.deck_verified && badge.tier.is_none(), |el| {
-            el.child(
-                h_flex()
-                    .gap_0p5()
-                    .px_1p5()
-                    .py_0p5()
-                    .rounded_full()
-                    .bg(chip_bg)
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(success)
-                    .items_center()
-                    .child(Icon::new(IconName::Check).xsmall())
-                    .child("Deck"),
-            )
+            el.child(deck_pill(chip_bg, false, cx))
         })
         .when(badge.deck_verified && badge.tier.is_some(), |el| {
             el.child(Icon::new(IconName::Check).xsmall().text_color(success))

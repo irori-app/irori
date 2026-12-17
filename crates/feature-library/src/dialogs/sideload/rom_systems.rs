@@ -8,7 +8,6 @@ use gpui_kit::component::select::{SearchableVec, SelectItem, SelectState};
 use irori_engines::EngineManifest;
 use irori_engines::manifest::Source;
 
-/// One emulated console or computer in the searchable system dropdown.
 #[derive(Debug, Clone)]
 pub(crate) struct RomSystemItem {
     pub(crate) id: String,
@@ -17,11 +16,9 @@ pub(crate) struct RomSystemItem {
 
 impl SelectItem for RomSystemItem {
     type Value = String;
-
     fn title(&self) -> SharedString {
         self.title.clone()
     }
-
     fn value(&self) -> &String {
         &self.id
     }
@@ -45,54 +42,33 @@ pub(crate) fn rom_system_items() -> SearchableVec<RomSystemItem> {
     SearchableVec::new(items)
 }
 
-/// Detect which emulated system a picked file or folder belongs to across every
-/// system in the Emulators catalog (single/compound extensions, ISO9660 disc
-/// markers, binary headers, and game folders such as PS3/PS4/PS5/DOS).
-/// Blocking; call off the UI thread.
+/// Detect which emulated system a picked file or folder belongs to. Blocking; call off UI thread.
 pub(super) fn detect_emulated_path(path: &Path) -> Option<&'static irori_engines::System> {
-    let meta = std::fs::metadata(path).ok()?;
-    if meta.is_dir() {
+    if std::fs::metadata(path).ok()?.is_dir() {
         for sys in irori_engines::systems::all() {
-            if !sys.folder_main.is_empty()
-                && sys.folder_main.iter().any(|rel| path.join(rel).is_file())
-            {
-                return Some(sys);
-            }
-            if !sys.folder_title.is_empty()
-                && sys.folder_title.iter().any(|rel| path.join(rel).is_file())
+            if sys
+                .folder_main
+                .iter()
+                .chain(&sys.folder_title)
+                .any(|rel| path.join(rel).is_file())
             {
                 return Some(sys);
             }
         }
-        if irori_emulation::dos_program(path).is_some() {
-            return irori_engines::systems::get("dos");
-        }
-        return None;
+        return irori_emulation::dos_program(path).and_then(|_| irori_engines::systems::get("dos"));
     }
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    if matches!(
-        ext.as_str(),
-        "exe"
-            | "com"
-            | "bat"
-            | "cmd"
-            | "ps1"
-            | "vbs"
-            | "sh"
-            | "appimage"
-            | "msi"
-            | "lnk"
-            | "desktop"
-            | "app"
-    ) {
+    const NON_ROM: &[&str] = &[
+        "exe", "com", "bat", "cmd", "ps1", "vbs", "sh", "appimage", "msi", "lnk", "desktop", "app",
+    ];
+    if NON_ROM.contains(&ext.as_str()) {
         return None;
     }
     irori_engines::systems::detect(path, None)
 }
 
 fn wildcard_matches_ci(pattern: &str, name: &str) -> bool {
-    let p = pattern.to_ascii_lowercase();
-    let n = name.to_ascii_lowercase();
+    let (p, n) = (pattern.to_ascii_lowercase(), name.to_ascii_lowercase());
     match p.split_once('*') {
         Some((pre, post)) => {
             n.len() >= pre.len() + post.len() && n.starts_with(pre) && n.ends_with(post)
@@ -120,41 +96,26 @@ fn manifest_matches_executable(
     {
         return true;
     }
-    for source in &manifest.sources {
-        match source {
-            Source::Windows { paths }
-                if paths.iter().any(|p| {
-                    p.rsplit(['\\', '/'])
-                        .next()
-                        .is_some_and(|n| n.eq_ignore_ascii_case(file_name))
-                }) =>
-            {
-                return true;
-            }
-            Source::MacApp { bundle } if bundle.eq_ignore_ascii_case(file_name) => {
-                return true;
-            }
-            Source::Path { names } => {
-                let candidate = match ext {
-                    Some("exe") => Some(stem),
-                    None => Some(file_name),
-                    _ => None,
-                };
-                if let Some(cand) = candidate
-                    && names.iter().any(|n| n.eq_ignore_ascii_case(cand))
-                {
-                    return true;
-                }
-            }
-            _ => {}
+    manifest.sources.iter().any(|source| match source {
+        Source::Windows { paths } => paths.iter().any(|p| {
+            p.rsplit(['\\', '/'])
+                .next()
+                .is_some_and(|n| n.eq_ignore_ascii_case(file_name))
+        }),
+        Source::MacApp { bundle } => bundle.eq_ignore_ascii_case(file_name),
+        Source::Path { names } => {
+            let cand = match ext {
+                Some("exe") => Some(stem),
+                None => Some(file_name),
+                _ => None,
+            };
+            cand.is_some_and(|c| names.iter().any(|n| n.eq_ignore_ascii_case(c)))
         }
-    }
-    false
+        _ => false,
+    })
 }
 
-/// Detect whether `path` looks like a known emulator executable (`.exe`,
-/// `.AppImage`, `.app`, or extensionless binary) rather than a ROM file.
-/// Pure in-memory filename matching (safe to call during UI render).
+/// Detect whether `path` looks like a known emulator executable (pure in-memory filename match).
 pub(super) fn detect_emulator_executable(
     path: &Path,
     preferred_system: Option<&str>,
@@ -181,18 +142,15 @@ pub(super) fn detect_emulator_executable(
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or(file_name);
-    let engines = irori_engines::engines();
     let mut fallback: Option<Arc<EngineManifest>> = None;
-    for manifest in engines.iter() {
+    for manifest in irori_engines::engines().iter() {
         if !manifest_matches_executable(manifest, file_name, stem, ext.as_deref()) {
             continue;
         }
         if preferred_system.is_some_and(|sys| manifest.systems.iter().any(|s| s == sys)) {
             return Some(manifest.clone());
         }
-        if fallback.is_none() {
-            fallback = Some(manifest.clone());
-        }
+        fallback.get_or_insert_with(|| manifest.clone());
     }
     fallback
 }

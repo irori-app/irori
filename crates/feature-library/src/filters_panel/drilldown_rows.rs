@@ -8,7 +8,7 @@ use irori_services::LibrarySnapshot;
 use irori_services::search::tag_key;
 
 use super::FilterModel;
-use super::drilldown::{DrillRow, matches_query, toggle_in};
+use super::drilldown::{DrillRow, keyed_rows, matches_query, toggle_in};
 use crate::filter::{self, Company, ReleaseWindow, ViewFilter};
 
 pub(super) fn developer_rows(
@@ -24,56 +24,35 @@ pub(super) fn developer_rows(
         .filter_map(|g| Company::Developer.of(g))
     {
         let key = filter::company_key(dev);
-        if key.is_empty() {
-            continue;
+        if !key.is_empty() {
+            counts.entry(key).or_insert_with(|| (0, dev.to_owned())).0 += 1;
         }
-        counts.entry(key).or_insert_with(|| (0, dev.to_owned())).0 += 1;
     }
     for picked in &f.developers {
-        let key = filter::company_key(picked);
-        counts.entry(key).or_insert_with(|| (0, picked.clone()));
+        counts
+            .entry(filter::company_key(picked))
+            .or_insert_with(|| (0, picked.clone()));
     }
     let picked_keys: HashSet<String> = f
         .developers
         .iter()
         .map(|d| filter::company_key(d))
         .collect();
-    let mut items: Vec<(String, usize, String)> = counts
-        .into_iter()
-        .map(|(k, (n, name))| (k, n, name))
-        .filter(|(_, _, name)| matches_query(name, query_lower))
-        .collect();
-    irori_core::util::sort_by(&mut items, |a, b| {
-        let sa = picked_keys.contains(&a.0);
-        let sb = picked_keys.contains(&b.0);
-        sb.cmp(&sa)
-            .then_with(|| b.1.cmp(&a.1))
-            .then_with(|| a.2.to_lowercase().cmp(&b.2.to_lowercase()))
-    });
-
-    items
-        .into_iter()
-        .map(|(key, count, name)| {
-            let selected = picked_keys.contains(&key);
-            let m = model.clone();
-            let id = SharedString::from(format!("drill-dev-{key}"));
-            let name_for_click = name.clone();
-            DrillRow {
-                id,
-                label: name.into(),
-                count,
-                selected,
-                leading: None,
-                on_click: toggle_in(m, move |f| {
-                    let before = f.developers.len();
-                    f.developers.retain(|d| filter::company_key(d) != key);
-                    if f.developers.len() == before {
-                        f.developers.insert(name_for_click.clone());
-                    }
-                }),
+    keyed_rows(
+        counts.into_iter().map(|(k, (n, name))| (k, n, name)),
+        &picked_keys,
+        "drill-dev-",
+        query_lower,
+        true,
+        model,
+        |f, key, name| {
+            let before = f.developers.len();
+            f.developers.retain(|d| filter::company_key(d) != key);
+            if f.developers.len() == before {
+                f.developers.insert(name.to_owned());
             }
-        })
-        .collect()
+        },
+    )
 }
 
 pub(super) fn release_year_rows(
@@ -97,22 +76,18 @@ pub(super) fn release_year_rows(
         .into_iter()
         .rev()
         .filter(|(year, _)| matches_query(&year.to_string(), query_lower))
-        .map(|(year, count)| {
-            let selected = f.release_years.contains(&year);
-            let m = model.clone();
-            DrillRow {
-                id: SharedString::from(format!("drill-year-{year}")),
-                label: year.to_string().into(),
-                count,
-                selected,
-                leading: None,
-                on_click: toggle_in(m, move |f| {
-                    if !f.release_years.remove(&year) {
-                        f.released = ReleaseWindow::Any;
-                        f.release_years.insert(year);
-                    }
-                }),
-            }
+        .map(|(year, count)| DrillRow {
+            id: SharedString::from(format!("drill-year-{year}")),
+            label: year.to_string().into(),
+            count,
+            selected: f.release_years.contains(&year),
+            leading: None,
+            on_click: toggle_in(model.clone(), move |f| {
+                if !f.release_years.remove(&year) {
+                    f.released = ReleaseWindow::Any;
+                    f.release_years.insert(year);
+                }
+            }),
         })
         .collect()
 }
@@ -130,38 +105,23 @@ pub(super) fn system_rows(
     for picked in &f.systems {
         counts.entry(picked.clone()).or_insert(0);
     }
-    let mut items: Vec<(String, String, usize)> = counts
-        .into_iter()
-        .map(|(id, n)| {
+    let picked_keys: HashSet<String> = f.systems.iter().cloned().collect();
+    keyed_rows(
+        counts.into_iter().map(|(id, n)| {
             let label = irori_engines::systems::get(&id).map_or(id.clone(), |s| s.short.clone());
-            (id, label, n)
-        })
-        .filter(|(_, label, _)| matches_query(label, query_lower))
-        .collect();
-    irori_core::util::sort_by(&mut items, |a, b| {
-        b.2.cmp(&a.2)
-            .then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))
-    });
-    items
-        .into_iter()
-        .map(|(id, label, count)| {
-            let selected = f.systems.contains(&id);
-            let m = model.clone();
-            let id_for_click = id.clone();
-            DrillRow {
-                id: SharedString::from(format!("drill-system-{id}")),
-                label: label.into(),
-                count,
-                selected,
-                leading: None,
-                on_click: toggle_in(m, move |f| {
-                    if !f.systems.remove(&id_for_click) {
-                        f.systems.insert(id_for_click.clone());
-                    }
-                }),
+            (id, n, label)
+        }),
+        &picked_keys,
+        "drill-system-",
+        query_lower,
+        false,
+        model,
+        |f, id, _| {
+            if !f.systems.remove(id) {
+                f.systems.insert(id.to_owned());
             }
-        })
-        .collect()
+        },
+    )
 }
 
 pub(super) fn exo_collection_rows(
@@ -176,39 +136,22 @@ pub(super) fn exo_collection_rows(
     for picked in &f.exo_collections {
         counts.entry(picked.clone()).or_insert(0);
     }
-    let mut items: Vec<(String, usize)> = counts
-        .into_iter()
-        .filter(|(label, _)| matches_query(label, query_lower))
-        .collect();
-    irori_core::util::sort_by(&mut items, |a, b| {
-        b.1.cmp(&a.1)
-            .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
-    });
-    items
-        .into_iter()
-        .map(|(name, count)| {
-            let selected = f
-                .exo_collections
-                .iter()
-                .any(|c| c.eq_ignore_ascii_case(&name));
-            let m = model.clone();
-            let slug = tag_key(&name);
-            let name_for_click = name.clone();
-            DrillRow {
-                id: SharedString::from(format!("drill-exo-{slug}")),
-                label: name.into(),
-                count,
-                selected,
-                leading: None,
-                on_click: toggle_in(m, move |f| {
-                    let before = f.exo_collections.len();
-                    f.exo_collections
-                        .retain(|c| !c.eq_ignore_ascii_case(&name_for_click));
-                    if f.exo_collections.len() == before {
-                        f.exo_collections.insert(name_for_click.clone());
-                    }
-                }),
+    let picked_keys: HashSet<String> = f.exo_collections.iter().map(|c| tag_key(c)).collect();
+    keyed_rows(
+        counts
+            .into_iter()
+            .map(|(name, n)| (tag_key(&name), n, name)),
+        &picked_keys,
+        "drill-exo-",
+        query_lower,
+        false,
+        model,
+        |f, _, name| {
+            let before = f.exo_collections.len();
+            f.exo_collections.retain(|c| !c.eq_ignore_ascii_case(name));
+            if f.exo_collections.len() == before {
+                f.exo_collections.insert(name.to_owned());
             }
-        })
-        .collect()
+        },
+    )
 }

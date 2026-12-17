@@ -16,29 +16,33 @@ mod rows;
 pub(crate) use kinds::Group;
 pub use kinds::{Kind, texts_of, with_texts};
 
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::SelectEvent;
-use gpui_kit::{
-    App, AppContext as _, Context, Entity, Focusable as _, ParentElement as _, SharedString,
-    Subscription, Window,
-};
-use irori_services::smart_categories::{IndexKey, count_matches, format_hex_colour, rule_matches};
+use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Subscription, Window};
+use irori_services::smart_categories::{IndexKey, count_matches, rule_matches};
 use irori_services::{Condition, Match, Rule, SmartCategory};
-use irori_ui::components::{ColorWheel, ColorWheelLabels, ColorWheelPick, ColorWheelReset};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
 use kinds::{KindItems, KindSelect, kind_select};
 
-use super::categories::{NameError, validate_name};
-use super::collection_look::{IconPickerPopover, collection_quick_swatches, initial_wheel_hex};
-use super::{dialog_width, text};
-use crate::views::{self, TabKey};
+use super::categories::NameError;
+use super::collection::{save_category_and_notify, validate_category_name};
+use super::collection_look::LookPickerState;
+use super::{labeled_input, open_modal_focused, subscribe_enter, text};
 
 /// Maximum matched titles listed in the expandable footer preview drawer.
 const MAX_PREVIEW_GAMES: usize = 40;
+
+fn library_has_exo(cx: &App) -> bool {
+    models(cx)
+        .library
+        .read(cx)
+        .snapshot
+        .games
+        .iter()
+        .any(|g| g.exo_collection.is_some())
+}
 
 /// One row being edited.
 pub(super) struct Row {
@@ -57,17 +61,11 @@ impl Row {
     pub(super) fn condition(&self, cx: &App) -> Condition {
         match &self.rule {
             None => self.original.clone(),
-            Some(rule) => {
-                if Kind::of(rule).typed() {
-                    self.original.with_rule(with_texts(
-                        rule,
-                        &text(&self.a, cx),
-                        &text(&self.b, cx),
-                    ))
-                } else {
-                    self.original.with_rule(rule.clone())
-                }
+            Some(rule) if Kind::of(rule).typed() => {
+                self.original
+                    .with_rule(with_texts(rule, &text(&self.a, cx), &text(&self.b, cx)))
             }
+            Some(rule) => self.original.with_rule(rule.clone()),
         }
     }
 }
@@ -95,17 +93,12 @@ pub struct SmartEditor {
     pub(super) base: SmartCategory,
     pub(super) name: Entity<InputState>,
     pub(super) matching: Match,
-    pub(super) colour: Option<String>,
-    pub(super) color_wheel: Entity<ColorWheel>,
-    pub(super) color_popover_open: bool,
-    pub(super) icon: Option<String>,
-    pub(super) icon_popover: Entity<IconPickerPopover>,
-    pub(super) icon_popover_open: bool,
+    pub(super) look: LookPickerState,
     pub(super) look_open: bool,
     pub(super) rules: Vec<Row>,
     pub(super) leave_out: Vec<Row>,
     next_row: usize,
-    /// The searchable "More rules" pickers for Incluir and Deixar de fora.
+    /// The searchable "More rules" pickers for Include and Leave out.
     pub(super) add_rule: Entity<KindSelect>,
     pub(super) add_leave_out: Entity<KindSelect>,
     /// Currently open multi-select popover `(list, row_id)` and its shared search field.
@@ -124,88 +117,29 @@ impl SmartEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let name = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t("library.smart.name_placeholder"))
-                .default_value(base.name.clone())
-        });
-        let picker_search =
-            cx.new(|cx| InputState::new(window, cx).placeholder(t("library.smart.picker_search")));
+        let name = labeled_input(
+            t("library.smart.name_placeholder"),
+            Some(base.name.clone()),
+            window,
+            cx,
+        );
+        let picker_search = labeled_input(t("library.smart.picker_search"), None, window, cx);
         let library = models(cx).library.clone();
-        let has_exo = library
-            .read(cx)
-            .snapshot
-            .games
-            .iter()
-            .any(|g| g.exo_collection.is_some());
+        let has_exo = library_has_exo(cx);
         let add_rule = kind_select(None, has_exo, window, cx);
         let add_leave_out = kind_select(None, has_exo, window, cx);
-
-        let colour = base.look.colour.clone();
-        let icon = base.look.icon.clone();
-        let initial_hex = initial_wheel_hex(colour.as_deref(), cx);
-        let fallback_hex = initial_wheel_hex(None, cx);
-        let quick_swatches = collection_quick_swatches(cx);
-        let weak_for_wheel = cx.entity().downgrade();
-        let color_wheel = cx.new(|cx| {
-            ColorWheel::new(
-                &initial_hex,
-                &fallback_hex,
-                ColorWheelReset::Clear {
-                    has_value: colour.is_some(),
-                },
-                None,
-                ColorWheelLabels::standard(
-                    t("library.categories.colour"),
-                    t("ui.category.colour.none"),
-                ),
-                quick_swatches,
-                move |pick, _released, _window, cx| {
-                    let _ = weak_for_wheel.update(cx, |this, cx| {
-                        match pick {
-                            ColorWheelPick::Hex(hex) => {
-                                this.colour = format_hex_colour(&hex);
-                            }
-                            ColorWheelPick::Named(name) => {
-                                this.colour = Some(name);
-                                this.color_popover_open = false;
-                            }
-                            ColorWheelPick::Cleared => {
-                                this.colour = None;
-                                this.color_popover_open = false;
-                            }
-                        }
-                        this.sync_icon_popover(cx);
-                        cx.notify();
-                    });
-                },
-                window,
-                cx,
-            )
-        });
-        let weak_for_icon = cx.entity().downgrade();
-        let icon_popover = cx.new(|cx| {
-            IconPickerPopover::new(
-                icon.as_deref(),
-                colour.clone(),
-                move |slug, _window, cx| {
-                    let _ = weak_for_icon.update(cx, |this, cx| {
-                        this.set_icon(slug, cx);
-                        this.icon_popover_open = false;
-                    });
-                },
-                window,
-                cx,
-            )
-        });
+        let look = LookPickerState::new(
+            base.look.colour.clone(),
+            base.look.icon.clone(),
+            |this: &mut Self| &mut this.look,
+            None,
+            window,
+            cx,
+        );
 
         let mut subscriptions = vec![
             cx.observe(&library, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&name, window, |this, _, event, window, cx| match event {
-                InputEvent::Change => cx.notify(),
-                InputEvent::PressEnter { .. } => this.save(window, cx),
-                _ => {}
-            }),
+            subscribe_enter(&name, window, cx, Self::save),
             cx.subscribe(&picker_search, |_, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();
@@ -228,12 +162,7 @@ impl SmartEditor {
         let mut this = Self {
             id,
             matching: base.matching.clone(),
-            colour,
-            color_wheel,
-            color_popover_open: false,
-            icon,
-            icon_popover,
-            icon_popover_open: false,
+            look,
             look_open: false,
             rules: Vec::new(),
             leave_out: Vec::new(),
@@ -255,69 +184,6 @@ impl SmartEditor {
             this.push_row(List::LeaveOut, c.clone(), has_exo, window, cx);
         }
         this
-    }
-
-    pub(super) fn sync_icon_popover(&self, cx: &mut Context<Self>) {
-        let icon = self.icon.clone();
-        let colour = self.colour.clone();
-        self.icon_popover
-            .update(cx, |p, cx| p.sync(icon.as_deref(), colour, cx));
-    }
-
-    pub(super) fn set_icon(&mut self, slug: &str, cx: &mut Context<Self>) {
-        self.icon = (slug != "sparkles").then(|| slug.to_owned());
-        self.sync_icon_popover(cx);
-        cx.notify();
-    }
-
-    pub(super) fn set_colour(&mut self, colour: Option<String>, cx: &mut Context<Self>) {
-        self.colour = colour;
-        self.color_popover_open = false;
-        self.sync_icon_popover(cx);
-        cx.notify();
-    }
-
-    pub(super) fn on_colour_popover_toggle(
-        &mut self,
-        open: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.color_popover_open = open;
-        if open {
-            let hex = initial_wheel_hex(self.colour.as_deref(), cx);
-            let fallback = initial_wheel_hex(None, cx);
-            let swatches = collection_quick_swatches(cx);
-            let has_value = self.colour.is_some();
-            self.color_wheel.update(cx, |w, cx| {
-                w.set_quick_swatches(swatches, cx);
-                w.rebind(
-                    t("library.categories.colour"),
-                    &hex,
-                    &fallback,
-                    ColorWheelReset::Clear { has_value },
-                    None,
-                    window,
-                    cx,
-                );
-            });
-        }
-        cx.notify();
-    }
-
-    pub(super) fn on_icon_popover_toggle(
-        &mut self,
-        open: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.icon_popover_open = open;
-        if open {
-            self.sync_icon_popover(cx);
-            self.icon_popover
-                .update(cx, |p, cx| p.clear_search(window, cx));
-        }
-        cx.notify();
     }
 
     pub(super) fn set_picker_open(
@@ -348,7 +214,7 @@ impl SmartEditor {
     ) -> usize {
         let (a_text, b_text) = original.rule.as_ref().map(texts_of).unwrap_or_default();
         let kind = original.rule.as_ref().map(Kind::of);
-        let placeholders = match kind {
+        let (ph_a, ph_b) = match kind {
             Some(Kind::Developer | Kind::Publisher) => (
                 t("library.smart.company_placeholder"),
                 SharedString::default(),
@@ -359,16 +225,8 @@ impl SmartEditor {
             ),
             _ => (t("library.smart.at_least"), t("library.smart.at_most")),
         };
-        let a = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(placeholders.0)
-                .default_value(a_text)
-        });
-        let b = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(placeholders.1)
-                .default_value(b_text)
-        });
+        let a = labeled_input(ph_a, Some(a_text), window, cx);
+        let b = labeled_input(ph_b, Some(b_text), window, cx);
         for input in [&a, &b] {
             self._subscriptions
                 .push(cx.subscribe(input, |_, _, event: &InputEvent, cx| {
@@ -397,10 +255,7 @@ impl SmartEditor {
             a,
             b,
         };
-        match list {
-            List::Rules => self.rules.push(row),
-            List::LeaveOut => self.leave_out.push(row),
-        }
+        self.rows_mut(list).push(row);
         id
     }
 
@@ -411,6 +266,22 @@ impl SmartEditor {
         }
     }
 
+    fn finish_kind_change(
+        &mut self,
+        list: List,
+        row_id: usize,
+        kind: Kind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if kind.opens_multi_picker() {
+            self.set_picker_open(list, row_id, true, window, cx);
+        } else {
+            self.open_picker = None;
+            cx.notify();
+        }
+    }
+
     pub(super) fn add(
         &mut self,
         list: List,
@@ -418,20 +289,9 @@ impl SmartEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let has_exo = models(cx)
-            .library
-            .read(cx)
-            .snapshot
-            .games
-            .iter()
-            .any(|g| g.exo_collection.is_some());
+        let has_exo = library_has_exo(cx);
         let row_id = self.push_row(list, Condition::new(kind.new_rule()), has_exo, window, cx);
-        if kind.opens_multi_picker() {
-            self.set_picker_open(list, row_id, true, window, cx);
-        } else {
-            self.open_picker = None;
-            cx.notify();
-        }
+        self.finish_kind_change(list, row_id, kind, window, cx);
     }
 
     /// Change a row's kind regardless of which list it currently sits in
@@ -443,13 +303,12 @@ impl SmartEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let found = [List::Rules, List::LeaveOut].into_iter().find_map(|list| {
+        let Some((list, ix)) = [List::Rules, List::LeaveOut].into_iter().find_map(|list| {
             self.rows_mut(list)
                 .iter()
                 .position(|r| r.id == id)
                 .map(|ix| (list, ix))
-        });
-        let Some((list, ix)) = found else {
+        }) else {
             return;
         };
         let Some(existing) = self.rows_mut(list).get(ix) else {
@@ -459,25 +318,14 @@ impl SmartEditor {
             return;
         }
         let original = existing.original.with_rule(kind.new_rule());
-        let has_exo = models(cx)
-            .library
-            .read(cx)
-            .snapshot
-            .games
-            .iter()
-            .any(|g| g.exo_collection.is_some());
+        let has_exo = library_has_exo(cx);
         self.rows_mut(list).remove(ix);
         let len = self.rows_mut(list).len();
         let new_id = self.push_row(list, original, has_exo, window, cx);
         let rows = self.rows_mut(list);
         let row = rows.remove(len);
         rows.insert(ix, row);
-        if kind.opens_multi_picker() {
-            self.set_picker_open(list, new_id, true, window, cx);
-        } else {
-            self.open_picker = None;
-            cx.notify();
-        }
+        self.finish_kind_change(list, new_id, kind, window, cx);
     }
 
     pub(super) fn edit_rule_by_id(
@@ -537,8 +385,8 @@ impl SmartEditor {
         let mut draft = self.base.clone();
         draft.name = text(&self.name, cx);
         draft.matching = self.matching.clone();
-        draft.look.colour = self.colour.clone();
-        draft.look.icon = self.icon.clone().filter(|slug| slug != "sparkles");
+        draft.look.colour = self.look.colour.clone();
+        draft.look.icon = self.look.icon.clone().filter(|slug| slug != "sparkles");
         draft.rules = self.rules.iter().map(|r| r.condition(cx)).collect();
         draft.leave_out = self.leave_out.iter().map(|r| r.condition(cx)).collect();
         if !draft.rules.is_empty() || !draft.leave_out.is_empty() {
@@ -548,17 +396,12 @@ impl SmartEditor {
     }
 
     pub(super) fn name_result(&self, cx: &App) -> Result<String, NameError> {
-        let user = &models(cx).library.read(cx).user;
-        let existing: Vec<String> = user
-            .categories_in_order()
-            .into_iter()
-            .map(|(_, n)| n)
-            .collect();
-        let renaming = self.id.as_ref().map(|_| self.base.name.as_str());
-        match validate_name(&text(&self.name, cx), &existing, renaming) {
-            Err(NameError::Unchanged) => Ok(self.base.name.clone()),
-            other => other,
-        }
+        validate_category_name(
+            self.id.as_deref(),
+            &self.base.name,
+            &text(&self.name, cx),
+            cx,
+        )
     }
 
     /// Live match count and sample matched titles, recomputed only when the
@@ -619,28 +462,8 @@ impl SmartEditor {
         let Ok(name) = self.name_result(cx) else {
             return;
         };
-        let mut category = self.draft(cx);
-        category.name = name.clone();
-        let is_new = self.id.is_none();
-        let target_id = self
-            .id
-            .clone()
-            .unwrap_or_else(irori_services::smart_categories::new_id);
-        let save_id = target_id.clone();
-        let b = backend(cx);
-        irori_ui::state::run_infallible(cx, async move {
-            b.userdata.save_smart_category(Some(&save_id), category);
-        })
-        .detach();
-        if is_new {
-            let tab = TabKey::Collection(target_id);
-            views::saved_views(cx).update(cx, |m, cx| m.update(|v| v.ensure_tab_visible(&tab), cx));
-        }
-        window.close_dialog(cx);
-        window.push_notification(
-            Notification::success(t_args("library.smart.saved", &[("name", &name)])),
-            cx,
-        );
+        let category = self.draft(cx);
+        save_category_and_notify(self.id.as_deref(), name, category, window, cx);
     }
 }
 
@@ -673,15 +496,8 @@ pub fn open_smart_category_editor(
         None => t("library.smart.new_title"),
     };
     let view = cx.new(|cx| SmartEditor::new(id, base, window, cx));
-    let width = dialog_width(window, 42.);
-    let focus = std::cell::Cell::new(true);
-    window.open_dialog(cx, move |dialog, window, cx| {
-        if focus.replace(false) {
-            let input = view.read(cx).name.clone();
-            input.focus_handle(cx).focus(window, cx);
-        }
-        dialog.title(title.clone()).w(width).child(view.clone())
-    });
+    let focus = view.read(cx).name.clone();
+    open_modal_focused(title, 42.0, view, focus, window, cx);
 }
 
 #[cfg(test)]

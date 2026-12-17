@@ -7,8 +7,7 @@ impl Render for AddFolderDialog {
         if let Some(picker) = &self.picker {
             return v_flex().id("folder-art-picker").child(picker.clone());
         }
-        let muted = cx.theme().muted_foreground;
-        let count = self.rows.len();
+        let (c, count) = (UiColors::of(cx), self.rows.len());
         let row_h = window.rem_size() * ROW_REMS;
         if self.sized_for != (count, row_h) {
             self.sizes = Rc::new(vec![size(px(0.), row_h); count]);
@@ -33,15 +32,42 @@ impl Render for AddFolderDialog {
         )
         .h(rems((count.min(7) as f32) * ROW_REMS))
         .w_full();
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let hint_bg = cx.theme().secondary.opacity(0.4);
-        let unrecognized_roms = self.unrecognized_roms;
+        let primary_action = if count == 0 {
+            primary_btn(
+                "folder-add-single",
+                t("library.folder.add_single"),
+                |_, w, cx| {
+                    w.close_dialog(cx);
+                    crate::dialogs::sideload::open_add_game_dialog(w, cx);
+                },
+            )
+            .with_icon(IconName::Plus)
+            .into_any_element()
+        } else {
+            let label = if picked == 1 {
+                t("library.folder.add_one")
+            } else {
+                t_args(
+                    "library.folder.add_other",
+                    &[("count", &picked.to_string())],
+                )
+            };
+            primary_btn(
+                "folder-add",
+                label,
+                cx.listener(|this, _, w, cx| this.add(w, cx)),
+            )
+            .with_icon(IconName::Plus)
+            .with_disabled(picked == 0 || self.adding)
+            .with_loading(self.adding)
+            .into_any_element()
+        };
         v_flex()
             .image_cache(self.images.clone())
             .id("folder-dialog-body")
             .gap_3()
-            .child(div().text_sm().text_color(muted).child(summary))
-            .when(count == 0 && unrecognized_roms > 0, |d| {
+            .child(muted_sm(summary, cx))
+            .when(count == 0 && self.unrecognized_roms > 0, |d| {
                 d.child(
                     h_flex()
                         .items_start()
@@ -49,11 +75,11 @@ impl Render for AddFolderDialog {
                         .px_3()
                         .py_2()
                         .rounded(rems(0.75))
-                        .bg(hint_bg)
+                        .bg(c.secondary.opacity(0.4))
                         .border_1()
-                        .border_color(hairline)
+                        .border_color(c.hairline)
                         .text_xs()
-                        .text_color(muted)
+                        .text_color(c.muted)
                         .child(Icon::new(IconName::Info).xsmall().mt_0p5().flex_shrink_0())
                         .child(
                             div()
@@ -68,20 +94,20 @@ impl Render for AddFolderDialog {
                     h_flex()
                         .gap_2()
                         .child(
-                            Button::new("folder-all")
-                                .small()
-                                .ghost()
-                                .label(t("library.folder.select_all"))
-                                .disabled(addable == 0 || self.adding)
-                                .on_click(cx.listener(|this, _, _, cx| this.set_all(true, cx))),
+                            ghost_btn(
+                                "folder-all",
+                                t("library.folder.select_all"),
+                                cx.listener(|this, _, _, cx| this.set_all(true, cx)),
+                            )
+                            .with_disabled(addable == 0 || self.adding),
                         )
                         .child(
-                            Button::new("folder-none")
-                                .small()
-                                .ghost()
-                                .label(t("library.folder.select_none"))
-                                .disabled(picked == 0 || self.adding)
-                                .on_click(cx.listener(|this, _, _, cx| this.set_all(false, cx))),
+                            ghost_btn(
+                                "folder-none",
+                                t("library.folder.select_none"),
+                                cx.listener(|this, _, _, cx| this.set_all(false, cx)),
+                            )
+                            .with_disabled(picked == 0 || self.adding),
                         ),
                 )
                 .child(list)
@@ -113,7 +139,7 @@ impl Render for AddFolderDialog {
                     h_flex()
                         .gap_2()
                         .text_xs()
-                        .text_color(muted)
+                        .text_color(c.muted)
                         .child(Icon::new(IconName::Info).xsmall())
                         .child(
                             div()
@@ -123,46 +149,13 @@ impl Render for AddFolderDialog {
                         ),
                 )
             })
-            .child(
-                DialogFooter::new()
-                    .child(
-                        Button::new("folder-cancel")
-                            .ghost()
-                            .rounded_full()
-                            .label(t("library.common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .when(count == 0, |footer| {
-                        footer.child(
-                            Button::new("folder-add-single")
-                                .primary()
-                                .rounded_full()
-                                .icon(IconName::Plus)
-                                .label(t("library.folder.add_single"))
-                                .on_click(|_, window, cx| {
-                                    window.close_dialog(cx);
-                                    crate::dialogs::sideload::open_add_game_dialog(window, cx);
-                                }),
-                        )
-                    })
-                    .when(count > 0, |footer| {
-                        footer.child(
-                            Button::new("folder-add")
-                                .primary()
-                                .rounded_full()
-                                .icon(IconName::Plus)
-                                .label(match picked {
-                                    1 => t("library.folder.add_one"),
-                                    n => t_args(
-                                        "library.folder.add_other",
-                                        &[("count", &n.to_string())],
-                                    ),
-                                })
-                                .loading(self.adding)
-                                .disabled(picked == 0 || self.adding)
-                                .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
-                        )
-                    }),
-            )
+            .child(modal_footer(
+                None,
+                vec![
+                    close_modal_button("folder-cancel", t("library.common.cancel")),
+                    primary_action,
+                ],
+                cx,
+            ))
     }
 }

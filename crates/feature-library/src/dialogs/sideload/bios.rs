@@ -1,23 +1,86 @@
 //! Inline BIOS management actions and status rows for the Add game dialog.
 
+use gpui_kit::ClickEvent;
+use gpui_kit::component::Size;
+use irori_ui::components::{CapsuleBtn, PillTone};
+use irori_ui::theme::UiColors;
+
+use crate::dialogs::{CapsuleBtnExt as _, icon_btn, muted_xs, outline_btn, primary_btn};
+
+use super::helpers::{hero_card, set_input};
 use super::*;
+
+fn xs_btn(
+    id: &'static str,
+    lbl: SharedString,
+    ic: IconName,
+    cb: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> CapsuleBtn {
+    outline_btn(id, lbl, cb)
+        .with_size(Size::XSmall)
+        .with_icon(ic)
+}
+
+fn xs_icon(
+    id: &'static str,
+    ic: IconName,
+    tip: SharedString,
+    cb: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> CapsuleBtn {
+    icon_btn(id, ic, tip, cb)
+        .with_size(Size::XSmall)
+        .with_compact()
+}
+
+fn format_bios_files(status: &SystemBios, state: FileState) -> String {
+    status
+        .files
+        .iter()
+        .filter(|f| f.state == state)
+        .take(3)
+        .map(|f| match &f.region {
+            Some(r) => format!("{} ({r})", f.name),
+            None => f.name.clone(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 
 impl SideloadDialog {
     pub(super) fn load_bios(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
-            let (bios, engines) = futures::join!(b.bios_statuses(), b.engine_statuses());
-            Ok((bios, engines))
+            Ok(futures::join!(b.bios_statuses(), b.engine_statuses()))
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok((bios, engines)) = task.await else {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
-                this.bios = bios.into_iter().map(|s| (s.system.clone(), s)).collect();
-                this.engine_statuses = engines;
+                this.s.bios = bios.into_iter().map(|s| (s.system.clone(), s)).collect();
+                this.s.engine_statuses = engines;
                 cx.notify();
             });
+        })
+        .detach();
+    }
+
+    fn run_bios_update<T: Send + 'static>(
+        &mut self,
+        task: irori_ui::state::BackendTask<anyhow::Result<T>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| match task.await {
+            Ok(_) => {
+                let _ = this.update_in(cx, |this, w, cx| {
+                    this.load_bios(w, cx);
+                    cx.notify();
+                });
+            }
+            Err(e) => {
+                let _ = this.update(cx, |this, cx| this.set_error(format!("{e:#}").into(), cx));
+            }
         })
         .detach();
     }
@@ -36,26 +99,12 @@ impl SideloadDialog {
             if paths.is_empty() {
                 return;
             }
-            let _ = this.update_in(cx, |_, window, cx| {
+            let _ = this.update_in(cx, |this, w, cx| {
                 let b = backend(cx);
                 let task = irori_ui::run(cx, async move {
                     b.import_system_bios_files(system_id, paths).await
                 });
-                cx.spawn_in(window, async move |this, cx| match task.await {
-                    Ok(_) => {
-                        let _ = this.update_in(cx, |this, window, cx| {
-                            this.load_bios(window, cx);
-                            cx.notify();
-                        });
-                    }
-                    Err(e) => {
-                        let _ = this.update_in(cx, |this, _, cx| {
-                            this.error = Some(format!("{e:#}").into());
-                            cx.notify();
-                        });
-                    }
-                })
-                .detach();
+                this.run_bios_update(task, w, cx);
             });
         })
         .detach();
@@ -68,40 +117,23 @@ impl SideloadDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if dropped.is_empty() {
-            return;
-        }
         let b = backend(cx);
-        let task = if dropped.len() == 1 && dropped[0].is_dir() {
+        if dropped.len() == 1 && dropped[0].is_dir() {
             let dir = dropped[0].clone();
-            irori_ui::run(
+            let task = irori_ui::run(
                 cx,
                 async move { b.set_system_bios_folder(system_id, dir).await },
-            )
+            );
+            self.run_bios_update(task, window, cx);
         } else {
             let files: Vec<PathBuf> = dropped.iter().filter(|p| p.is_file()).cloned().collect();
-            if files.is_empty() {
-                return;
-            }
-            irori_ui::run(cx, async move {
-                b.import_system_bios_files(system_id, files).await
-            })
-        };
-        cx.spawn_in(window, async move |this, cx| match task.await {
-            Ok(_) => {
-                let _ = this.update_in(cx, |this, window, cx| {
-                    this.load_bios(window, cx);
-                    cx.notify();
+            if !files.is_empty() {
+                let task = irori_ui::run(cx, async move {
+                    b.import_system_bios_files(system_id, files).await
                 });
+                self.run_bios_update(task, window, cx);
             }
-            Err(e) => {
-                let _ = this.update_in(cx, |this, _, cx| {
-                    this.error = Some(format!("{e:#}").into());
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
+        }
     }
 
     fn clear_bios_folder(
@@ -115,47 +147,19 @@ impl SideloadDialog {
             cx,
             async move { b.clear_system_bios_folder(&system_id).await },
         );
-        cx.spawn_in(window, async move |this, cx| match task.await {
-            Ok(_) => {
-                let _ = this.update_in(cx, |this, window, cx| {
-                    this.load_bios(window, cx);
-                    cx.notify();
-                });
-            }
-            Err(e) => {
-                let _ = this.update_in(cx, |this, _, cx| {
-                    this.error = Some(format!("{e:#}").into());
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
+        self.run_bios_update(task, window, cx);
     }
 
     fn pick_bios_folder(&mut self, system_id: String, window: &mut Window, cx: &mut Context<Self>) {
         let prompt = crate::dialogs::pick_path(true, t("library.sideload.bios.choose"), cx);
         cx.spawn_in(window, async move |this, cx| {
             let Some(path) = prompt.await else { return };
-            let _ = this.update_in(cx, |_, window, cx| {
+            let _ = this.update_in(cx, |this, w, cx| {
                 let b = backend(cx);
                 let task = irori_ui::run(cx, async move {
                     b.set_system_bios_folder(system_id, path).await
                 });
-                cx.spawn_in(window, async move |this, cx| match task.await {
-                    Ok(_) => {
-                        let _ = this.update_in(cx, |this, window, cx| {
-                            this.load_bios(window, cx);
-                            cx.notify();
-                        });
-                    }
-                    Err(e) => {
-                        let _ = this.update_in(cx, |this, _, cx| {
-                            this.error = Some(format!("{e:#}").into());
-                            cx.notify();
-                        });
-                    }
-                })
-                .detach();
+                this.run_bios_update(task, w, cx);
             });
         })
         .detach();
@@ -166,79 +170,52 @@ impl SideloadDialog {
         sys: &'static irori_engines::System,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let theme = cx.theme();
-        let fg = theme.foreground;
-        let muted = theme.muted_foreground;
-        let success = theme.success;
-        let warning = theme.warning;
-        let card_bg = theme.secondary.opacity(0.35);
-
-        let primary = theme.primary;
-        let drop_bg = theme.drop_target;
+        let (c, drop_bg) = (UiColors::of(cx), cx.theme().drop_target);
         let app = backend(cx).settings.app();
-        let own_folder = app
+        let own = app
             .system_bios_folders
             .get(&sys.id)
             .filter(|s| !s.trim().is_empty())
             .cloned();
-        let has_own_folder = own_folder.is_some();
-        let bios_folder = own_folder.unwrap_or_else(|| app.bios_folder.clone());
-        let has_folder = !bios_folder.trim().is_empty();
-        let bios_path = PathBuf::from(&bios_folder);
-        let sys_id_for_pick = sys.id.clone();
-        let sys_id_for_files = sys.id.clone();
-        let sys_id_for_drop = sys.id.clone();
-        let sys_id_for_clear = sys.id.clone();
+        let has_own = own.is_some();
+        let folder = own.unwrap_or_else(|| app.bios_folder.clone());
+        let has_folder = !folder.trim().is_empty();
+        let bios_path = PathBuf::from(&folder);
 
-        let format_files = |status: &SystemBios, state: FileState| -> String {
-            status
-                .files
-                .iter()
-                .filter(|f| f.state == state)
-                .take(3)
-                .map(|f| match &f.region {
-                    Some(r) => format!("{} ({r})", f.name),
-                    None => f.name.clone(),
-                })
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
-
-        let (icon, status_color, status_text) = match self.bios.get(&sys.id) {
-            Some(status) => match status.state {
+        let (icon, color, status_text) = match self.s.bios.get(&sys.id) {
+            Some(st) => match st.state {
                 SystemState::Ready => (
                     IconName::CircleCheck,
-                    success,
+                    c.success,
                     t("library.sideload.bios.ready"),
                 ),
                 SystemState::Missing => (
                     IconName::TriangleAlert,
-                    warning,
+                    c.warning,
                     t_args(
                         "library.sideload.bios.missing",
-                        &[("files", &format_files(status, FileState::Missing))],
+                        &[("files", &format_bios_files(st, FileState::Missing))],
                     ),
                 ),
                 SystemState::Unrecognized => (
                     IconName::TriangleAlert,
-                    warning,
+                    c.warning,
                     t_args(
                         "library.sideload.bios.unrecognized",
-                        &[("files", &format_files(status, FileState::Unrecognized))],
+                        &[("files", &format_bios_files(st, FileState::Unrecognized))],
                     ),
                 ),
                 SystemState::Optional => (
                     IconName::Info,
-                    muted,
+                    c.muted,
                     t_args(
                         "library.sideload.bios.optional",
-                        &[("files", &format_files(status, FileState::Missing))],
+                        &[("files", &format_bios_files(st, FileState::Missing))],
                     ),
                 ),
             },
             None => {
-                let names: String = sys
+                let names = sys
                     .bios
                     .files
                     .iter()
@@ -248,17 +225,77 @@ impl SideloadDialog {
                     .join(", ");
                 (
                     IconName::Cpu,
-                    muted,
+                    c.muted,
                     t_args("library.sideload.bios.checking", &[("files", &names)]),
                 )
             }
         };
-
         let folder_line: SharedString = if has_folder {
-            bios_folder.into()
+            folder.into()
         } else {
             t("library.sideload.bios.not_chosen")
         };
+        let (id_drop, id_clear, id_files, id_pick) = (
+            sys.id.clone(),
+            sys.id.clone(),
+            sys.id.clone(),
+            sys.id.clone(),
+        );
+
+        let left = v_flex()
+            .flex_1()
+            .min_w_0()
+            .gap_0p5()
+            .child(
+                h_flex()
+                    .gap_1p5()
+                    .items_center()
+                    .min_w_0()
+                    .child(Icon::new(icon).xsmall().text_color(color).flex_shrink_0())
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .font_medium()
+                            .text_color(if color == c.muted { c.fg } else { color })
+                            .truncate()
+                            .child(status_text),
+                    ),
+            )
+            .child(muted_xs(folder_line, cx).truncate());
+        let actions = h_flex()
+            .flex_shrink_0()
+            .gap_1p5()
+            .items_center()
+            .when(has_folder, |r| {
+                r.child(xs_icon(
+                    "sideload-open-bios-folder",
+                    IconName::ExternalLink,
+                    t("library.sideload.bios.open_folder"),
+                    move |_, _, cx| cx.reveal_path(&bios_path),
+                ))
+            })
+            .when(has_own, |r| {
+                r.child(xs_icon(
+                    "sideload-clear-bios-folder",
+                    IconName::X,
+                    t("library.sideload.bios.clear_folder"),
+                    cx.listener(move |t, _, w, cx| t.clear_bios_folder(id_clear.clone(), w, cx)),
+                ))
+            })
+            .child(xs_btn(
+                "sideload-add-bios-file",
+                t("library.sideload.bios.add_file"),
+                IconName::File,
+                cx.listener(move |t, _, w, cx| t.pick_bios_files(id_files.clone(), w, cx)),
+            ))
+            .child(xs_btn(
+                "sideload-choose-bios",
+                t("library.sideload.bios.choose"),
+                IconName::FolderOpen,
+                cx.listener(move |t, _, w, cx| t.pick_bios_folder(id_pick.clone(), w, cx)),
+            ));
 
         h_flex()
             .id("sideload-bios-card")
@@ -269,108 +306,19 @@ impl SideloadDialog {
             .items_center()
             .justify_between()
             .rounded(rems(0.75))
-            .bg(card_bg)
+            .bg(c.secondary.opacity(0.35))
             .border_1()
-            .border_color(if status_color == warning {
-                warning.opacity(0.45)
+            .border_color(if color == c.warning {
+                c.warning.opacity(0.45)
             } else {
-                hairline
+                c.hairline
             })
-            .drag_over::<ExternalPaths>(move |style, _, _, _| {
-                style.border_color(primary).bg(drop_bg)
-            })
-            .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
-                this.handle_bios_drop(sys_id_for_drop.clone(), paths.paths(), window, cx)
+            .drag_over::<ExternalPaths>(move |s, _, _, _| s.border_color(c.primary).bg(drop_bg))
+            .on_drop(cx.listener(move |t, paths: &ExternalPaths, w, cx| {
+                t.handle_bios_drop(id_drop.clone(), paths.paths(), w, cx)
             }))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_0p5()
-                    .child(
-                        h_flex()
-                            .gap_1p5()
-                            .items_center()
-                            .min_w_0()
-                            .child(
-                                Icon::new(icon)
-                                    .xsmall()
-                                    .text_color(status_color)
-                                    .flex_shrink_0(),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_xs()
-                                    .font_medium()
-                                    .text_color(if status_color == muted {
-                                        fg
-                                    } else {
-                                        status_color
-                                    })
-                                    .truncate()
-                                    .child(status_text),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .truncate()
-                            .child(folder_line),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .flex_shrink_0()
-                    .gap_1p5()
-                    .items_center()
-                    .when(has_folder, |row| {
-                        row.child(
-                            Button::new("sideload-open-bios-folder")
-                                .ghost()
-                                .xsmall()
-                                .compact()
-                                .icon(IconName::ExternalLink)
-                                .tooltip(t("library.sideload.bios.open_folder"))
-                                .on_click(move |_, _, cx| cx.reveal_path(&bios_path)),
-                        )
-                    })
-                    .when(has_own_folder, |row| {
-                        row.child(
-                            Button::new("sideload-clear-bios-folder")
-                                .ghost()
-                                .xsmall()
-                                .compact()
-                                .icon(IconName::X)
-                                .tooltip(t("library.sideload.bios.clear_folder"))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.clear_bios_folder(sys_id_for_clear.clone(), window, cx)
-                                })),
-                        )
-                    })
-                    .child(
-                        Button::new("sideload-add-bios-file")
-                            .outline()
-                            .xsmall()
-                            .icon(IconName::File)
-                            .label(t("library.sideload.bios.add_file"))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.pick_bios_files(sys_id_for_files.clone(), window, cx)
-                            })),
-                    )
-                    .child(
-                        Button::new("sideload-choose-bios")
-                            .outline()
-                            .xsmall()
-                            .icon(IconName::FolderOpen)
-                            .label(t("library.sideload.bios.choose"))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.pick_bios_folder(sys_id_for_pick.clone(), window, cx)
-                            })),
-                    ),
-            )
+            .child(left)
+            .child(actions)
             .into_any_element()
     }
 
@@ -381,18 +329,17 @@ impl SideloadDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let b = backend(cx);
-        let engine_id = manifest.id.clone();
-        let engine_name = manifest.name.clone();
+        let (b, engine_id, engine_name) = (backend(cx), manifest.id.clone(), manifest.name.clone());
         let selected_sys = self.selected_rom_system(cx);
         let had_ready = selected_sys.as_deref().is_some_and(|sys| {
             irori_engines::choices_for(sys).iter().any(|c| {
-                self.engine_statuses
+                self.s
+                    .engine_statuses
                     .iter()
                     .any(|st| st.manifest.id == c.engine && st.plays(c))
             })
         });
-        let suggested_title = super::helpers::title_from_executable(&path);
+        let suggested = super::helpers::title_from_executable(&path);
         let task = irori_ui::run(cx, async move {
             b.set_engine_program(&engine_id, Some(path)).await?;
             b.set_engine_default(&engine_id, "custom").await?;
@@ -400,47 +347,45 @@ impl SideloadDialog {
                 && let Some(sys_id) = selected_sys
                 && manifest.systems.iter().any(|s| s == &sys_id)
             {
-                let choice = irori_engines::EngineRef {
-                    engine: engine_id,
-                    core: None,
-                };
-                b.set_system_engine(&sys_id, Some(&choice));
+                b.set_system_engine(
+                    &sys_id,
+                    Some(&irori_engines::EngineRef {
+                        engine: engine_id,
+                        core: None,
+                    }),
+                );
             }
             Ok(())
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| match result {
+            let _ = this.update_in(cx, |this, w, cx| match result {
                 Ok(()) => {
-                    this.executable
-                        .update(cx, |s, cx| s.set_value(String::new(), window, cx));
-                    if suggested_title
+                    set_input(&this.executable, String::new(), w, cx);
+                    if suggested
                         .as_deref()
                         .is_some_and(|s| text(&this.title, cx).eq_ignore_ascii_case(s))
                     {
-                        this.title
-                            .update(cx, |s, cx| s.set_value(String::new(), window, cx));
+                        set_input(&this.title, String::new(), w, cx);
                     }
                     this.error = None;
-                    this.load_bios(window, cx);
+                    this.load_bios(w, cx);
                     irori_ui::toast::Toast::success(t_args(
                         "library.sideload.emulator_exe_registered",
                         &[("engine", &engine_name)],
                     ))
-                    .push(window, cx);
+                    .push(w, cx);
                     cx.notify();
                 }
-                Err(e) => {
-                    crate::notify_error(
-                        t_args(
-                            "library.sideload.emulator_exe_register_failed",
-                            &[("engine", &engine_name)],
-                        ),
-                        &e,
-                        window,
-                        cx,
-                    );
-                }
+                Err(e) => crate::notify_error(
+                    t_args(
+                        "library.sideload.emulator_exe_register_failed",
+                        &[("engine", &engine_name)],
+                    ),
+                    &e,
+                    w,
+                    cx,
+                ),
             });
         })
         .detach();
@@ -452,74 +397,31 @@ impl SideloadDialog {
         path: PathBuf,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
-        let theme = cx.theme();
-        let warning = theme.warning;
-        let muted = theme.muted_foreground;
-        let warn_fg = irori_ui::style::legible(
-            warning,
-            &[theme.secondary, theme.background],
-            irori_ui::style::TEXT_CONTRAST,
-            cx,
+        let name = manifest.name.clone();
+        let reg = primary_btn(
+            "sideload-register-emulator",
+            t_args(
+                "library.sideload.emulator_exe_register",
+                &[("engine", &name)],
+            ),
+            cx.listener(move |t, _, w, cx| {
+                t.register_detected_emulator(manifest.clone(), path.clone(), w, cx)
+            }),
+        )
+        .with_debug("sideload-register-emulator")
+        .with_size(Size::XSmall)
+        .with_icon(IconName::FolderOpen);
+        let mut card = hero_card(
+            "sideload-emulator-exe-warning",
+            IconName::TriangleAlert,
+            PillTone::Warning,
+            t("library.sideload.emulator_exe_warning_title"),
+            t_args(
+                "library.sideload.emulator_exe_warning_body",
+                &[("engine", &name)],
+            ),
         );
-        let engine_name = manifest.name.clone();
-        h_flex()
-            .id("sideload-emulator-exe-warning")
-            .debug_selector(|| "sideload-emulator-exe-warning".into())
-            .w_full()
-            .px_3()
-            .py_2()
-            .gap_3()
-            .items_center()
-            .justify_between()
-            .rounded(rems(0.75))
-            .bg(warning.opacity(0.10))
-            .border_1()
-            .border_color(warning.opacity(0.45))
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_2()
-                    .items_center()
-                    .child(
-                        Icon::new(IconName::TriangleAlert)
-                            .small()
-                            .flex_shrink_0()
-                            .text_color(warn_fg),
-                    )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_0p5()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(warn_fg)
-                                    .child(t("library.sideload.emulator_exe_warning_title")),
-                            )
-                            .child(div().text_xs().text_color(muted).child(t_args(
-                                "library.sideload.emulator_exe_warning_body",
-                                &[("engine", &engine_name)],
-                            ))),
-                    ),
-            )
-            .child(
-                Button::new("sideload-register-emulator")
-                    .debug_selector(|| "sideload-register-emulator".into())
-                    .primary()
-                    .xsmall()
-                    .rounded_full()
-                    .icon(IconName::FolderOpen)
-                    .label(t_args(
-                        "library.sideload.emulator_exe_register",
-                        &[("engine", &engine_name)],
-                    ))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.register_detected_emulator(manifest.clone(), path.clone(), window, cx);
-                    })),
-            )
-            .into_any_element()
+        card.actions.push(reg.into_any_element());
+        card.into_any_element()
     }
 }

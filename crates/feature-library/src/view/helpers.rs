@@ -24,20 +24,16 @@ pub(super) fn search_placeholder_for(
     if compact {
         return t("library.search.placeholder_compact");
     }
-    use crate::chips::PresetChip;
     use crate::views::TabKey;
-    let tab_name: Option<SharedString> = match active_tab {
-        Some(TabKey::Installed) => Some(PresetChip::Installed.label()),
-        Some(TabKey::Favorites) => Some(PresetChip::Favourites.label()),
-        Some(TabKey::Emulated) => Some(PresetChip::Emulated.label()),
-        Some(TabKey::RecentlyAdded) => Some(PresetChip::RecentlyAdded.label()),
-        Some(TabKey::Collection(id)) => user
+    let tab_name: Option<SharedString> = active_tab.and_then(|tab| match tab {
+        TabKey::All | TabKey::View(_) => None,
+        TabKey::Collection(id) => user
             .smart_categories
             .get(id)
             .map(|c| SharedString::from(c.name.clone())),
-        Some(TabKey::ManualCollection(name)) => Some(SharedString::from(name.clone())),
-        Some(TabKey::All) | Some(TabKey::View(_)) | None => None,
-    };
+        TabKey::ManualCollection(name) => Some(SharedString::from(name.clone())),
+        other => super::tabs_manager::preset_for_tab(other).map(|p| p.label()),
+    });
     match tab_name {
         Some(name) if !name.trim().is_empty() => {
             t_args("library.search.placeholder_in", &[("name", name.as_ref())])

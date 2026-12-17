@@ -1,34 +1,29 @@
-//! What each story of the Year in review shows: a caption, a headline in
-//! display type and the figures or games behind it, laid out over the
-//! backdrop in the colours [`BackdropInk`] holds legible there.
+//! Stories of the Year in review, laid out over the backdrop in [`BackdropInk`].
 
 use chrono::NaiveDate;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, Context, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, div, relative, rems,
 };
 use irori_core::GameId;
 use irori_services::LibrarySnapshot;
-use irori_ui::components::BackdropInk;
+use irori_ui::UiColors;
+use irori_ui::components::{BackdropInk, CapsuleBtn, CapsuleBtnVariant, RowClickFn};
 use irori_ui::i18n::{t, t_args};
 
+use super::hero::{col_grow, flex_center, game_title, pct_delta, row_mid, sm, trunc, wrap_row};
 use super::text;
 use super::year::{Daypart, Story, YearReview};
 use super::year_primitives::{
-    ChartHeader, ColumnColors, accent, bar, columns, cover, delta_pill, display, eyebrow,
-    glass_card, glass_pill, lede, percent, rank_badge, record, summary_poster, tile, title,
+    accent, bar_row, columns, cover, cover_strip, delta_pill, display, eyebrow, glass_card,
+    glass_pill, lede, percent, rank_badge, record, story_col, summary_poster, tile, year_facts,
 };
 use super::year_view::YearReviewView;
 
-/// Most covers a row of covers shows.
 const COVER_ROW: usize = 6;
-/// Most games the ranking shows.
 const TOP_GAMES: usize = 5;
 
 const WEEKDAYS: [&str; 7] = [
@@ -41,6 +36,36 @@ const WEEKDAYS: [&str; 7] = [
     "library.year.weekday.sunday",
 ];
 
+#[derive(Clone, Copy)]
+struct StoryCtx<'a> {
+    r: &'a YearReview,
+    snapshot: &'a LibrarySnapshot,
+    primary: Hsla,
+    ink: BackdropInk,
+}
+
+impl<'a> StoryCtx<'a> {
+    fn col(&self, eyebrow_key: &str, headline: Option<(SharedString, f32)>) -> Div {
+        story_col(t(eyebrow_key), headline, self.primary, self.ink)
+    }
+
+    fn titled(&self, eyebrow_key: &str, title_key: &str) -> Div {
+        self.col(eyebrow_key, Some((t(title_key), 3.5)))
+    }
+
+    fn title(&self, id: &GameId) -> SharedString {
+        game_title(id, self.snapshot)
+    }
+
+    fn cover(&self, id: &GameId, width: f32) -> Option<AnyElement> {
+        cover(self.snapshot.get(id), width)
+    }
+}
+
+fn hours(seconds: u64) -> SharedString {
+    text::hours(seconds / 60)
+}
+
 impl YearReviewView {
     pub(super) fn render_story(
         &mut self,
@@ -50,140 +75,92 @@ impl YearReviewView {
         ink: BackdropInk,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let primary = accent(ink, cx);
-        let content = match story {
-            Story::Intro => self.story_intro(review, snapshot, primary, ink),
-            Story::Numbers => self.story_numbers(review, primary, ink, cx),
-            Story::TopGame => self.story_top_game(review, snapshot, primary, ink),
-            Story::TopGames => self.story_top_games(review, snapshot, primary, ink),
-            Story::Months => self.story_months(review, primary, ink),
-            Story::Records => self.story_records(review, snapshot, primary, ink),
-            Story::Rhythm => self.story_rhythm(review, primary, ink),
-            Story::Comebacks => self.story_comebacks(review, snapshot, primary, ink),
-            Story::NewAndBeaten => self.story_new_and_beaten(review, snapshot, primary, ink),
-            Story::Stores => self.story_stores(review, primary, ink),
-            Story::Summary => self.story_summary(review, snapshot, primary, ink, cx),
+        let c = StoryCtx {
+            r: review,
+            snapshot,
+            primary: accent(ink, cx),
+            ink,
         };
-        v_flex()
+        let content = match story {
+            Story::Intro => self.story_intro(c),
+            Story::Numbers => self.story_numbers(c, cx),
+            Story::TopGame => self.story_top_game(c),
+            Story::TopGames => self.story_top_games(c),
+            Story::Months => self.story_months(c),
+            Story::Records => self.story_records(c),
+            Story::Rhythm => self.story_rhythm(c),
+            Story::Comebacks => self.story_comebacks(c),
+            Story::NewAndBeaten => self.story_new_and_beaten(c),
+            Story::Stores => self.story_stores(c),
+            Story::Summary => self.story_summary(c, cx),
+        };
+        flex_center()
             .size_full()
-            .items_center()
-            .justify_center()
             .child(div().w_full().max_w(rems(60.)).child(content))
             .into_any_element()
     }
 
-    fn story_intro(
-        &self,
-        r: &YearReview,
-        snapshot: &LibrarySnapshot,
-        primary: Hsla,
-        ink: BackdropInk,
-    ) -> AnyElement {
-        let covers = r
-            .games
-            .iter()
-            .filter_map(|g| cover(snapshot.get(&g.id), 7.))
-            .take(COVER_ROW);
-        v_flex()
-            .gap_5()
-            .child(eyebrow(t("library.year.intro.eyebrow"), primary, ink))
-            .child(display(r.year.to_string(), 10.))
-            .child(lede(t("library.year.intro.title"), ink))
-            .child(h_flex().pt_4().gap_3().items_end().children(covers))
-            .child(
-                div()
-                    .pt_2()
-                    .text_sm()
-                    .text_color(ink.muted)
-                    .child(t("library.year.intro.hint")),
-            )
-            .into_any_element()
+    fn story_intro(&self, c: StoryCtx<'_>) -> AnyElement {
+        let covers = cover_strip(c.r.games.iter().map(|g| &g.id), 7., COVER_ROW, c.snapshot);
+        c.col(
+            "library.year.intro.eyebrow",
+            Some((c.r.year.to_string().into(), 10.)),
+        )
+        .child(lede(t("library.year.intro.title"), c.ink))
+        .child(h_flex().pt_4().gap_3().items_end().children(covers))
+        .child(sm(t("library.year.intro.hint"), c.ink.muted).pt_2())
+        .into_any_element()
     }
 
-    fn story_numbers(
-        &self,
-        r: &YearReview,
-        primary: Hsla,
-        ink: BackdropInk,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let theme = cx.theme();
-        let change = r.change_percent().map(|pct| {
-            let (color, icon, sign) = match pct.signum() {
-                1 => (theme.success, IconName::TrendingUp, "+"),
-                -1 => (theme.danger, IconName::TrendingDown, "−"),
-                _ => (ink.muted, IconName::Minus, ""),
-            };
-            let color =
-                irori_ui::style::legible(color, &ink.surfaces, irori_ui::style::TEXT_CONTRAST, cx);
+    fn story_numbers(&self, c: StoryCtx<'_>, cx: &Context<Self>) -> AnyElement {
+        let change = c.r.change_percent().map(|pct| {
+            let (raw, icon, change_str) = pct_delta(pct, UiColors::of(cx));
+            let color = irori_ui::style::legible(
+                if pct == 0 { c.ink.muted } else { raw },
+                &c.ink.surfaces,
+                irori_ui::style::TEXT_CONTRAST,
+                cx,
+            );
             delta_pill(
                 icon,
                 t_args(
                     "library.year.numbers.versus",
                     &[
-                        ("change", &format!("{sign}{}%", pct.unsigned_abs())),
-                        ("year", &(r.year - 1).to_string()),
+                        ("change", &change_str),
+                        ("year", &(c.r.year - 1).to_string()),
                     ],
                 ),
                 color,
             )
         });
-        let average = r.seconds / u64::from(r.sessions.max(1));
-        v_flex()
-            .gap_5()
-            .child(eyebrow(t("library.year.numbers.eyebrow"), primary, ink))
-            .child(display(text::hours(r.seconds / 60), 8.))
-            .child(lede(t("library.year.numbers.played"), ink))
-            .children(change)
-            .child(
-                h_flex()
-                    .pt_4()
-                    .gap_3()
-                    .flex_wrap()
-                    .child(tile(
-                        r.days_played.to_string(),
-                        text::count_word(
-                            "library.year.word.days_played_one",
-                            "library.year.word.days_played_other",
-                            r.days_played.into(),
-                        ),
-                        ink,
-                    ))
-                    .child(tile(
-                        r.games.len().to_string(),
-                        text::count_word(
-                            "library.year.word.games_one",
-                            "library.year.word.games_other",
-                            r.games.len() as u64,
-                        ),
-                        ink,
-                    ))
-                    .child(tile(
-                        r.sessions.to_string(),
-                        text::count_word(
-                            "library.year.word.sessions_one",
-                            "library.year.word.sessions_other",
-                            r.sessions.into(),
-                        ),
-                        ink,
-                    ))
-                    .child(tile(
-                        text::duration(average),
-                        t("library.year.word.average_session"),
-                        ink,
-                    )),
-            )
-            .into_any_element()
+        let average = c.r.seconds / u64::from(c.r.sessions.max(1));
+        c.col(
+            "library.year.numbers.eyebrow",
+            Some((hours(c.r.seconds), 8.)),
+        )
+        .child(lede(t("library.year.numbers.played"), c.ink))
+        .children(change)
+        .child(
+            h_flex()
+                .pt_4()
+                .gap_3()
+                .flex_wrap()
+                .children(
+                    year_facts(c.r)
+                        .into_iter()
+                        .map(|(v, cap)| tile(v, cap, c.ink)),
+                )
+                .child(tile(
+                    text::duration(average),
+                    t("library.year.word.average_session"),
+                    c.ink,
+                )),
+        )
+        .into_any_element()
     }
 
-    fn story_top_game(
-        &self,
-        r: &YearReview,
-        snapshot: &LibrarySnapshot,
-        primary: Hsla,
-        ink: BackdropInk,
-    ) -> AnyElement {
-        let Some(top) = r.games.first() else {
+    fn story_top_game(&self, c: StoryCtx<'_>) -> AnyElement {
+        let Some(top) = c.r.games.first() else {
             return div().into_any_element();
         };
         let facts = [
@@ -191,7 +168,7 @@ impl YearReviewView {
                 IconName::Trophy,
                 t_args(
                     "library.year.top.share",
-                    &[("percent", &percent(r.share(top)))],
+                    &[("percent", &percent(c.r.share(top)))],
                 ),
             ),
             (
@@ -211,170 +188,113 @@ impl YearReviewView {
                 ),
             ),
         ];
-        h_flex()
+        row_mid(2.5)
             .w_full()
-            .gap_10()
-            .items_center()
             .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_5()
-                    .child(eyebrow(t("library.year.top.eyebrow"), primary, ink))
-                    .child(
-                        div()
-                            .line_clamp(2)
-                            .child(display(title(&top.id, snapshot), 4.5)),
-                    )
-                    .child(display(text::hours(top.seconds / 60), 3.))
-                    .child(
-                        h_flex()
-                            .pt_1()
-                            .gap_2()
-                            .flex_wrap()
-                            .children(facts.into_iter().map(|(icon, label)| {
-                                glass_pill(ink)
-                                    .text_sm()
-                                    .font_medium()
-                                    .text_color(ink.text)
-                                    .child(Icon::new(icon).xsmall().text_color(primary))
-                                    .child(label)
-                            })),
-                    ),
+                col_grow(1.25)
+                    .child(eyebrow(t("library.year.top.eyebrow"), c.primary, c.ink))
+                    .child(div().line_clamp(2).child(display(c.title(&top.id), 4.5)))
+                    .child(display(hours(top.seconds), 3.))
+                    .child(wrap_row(0.5).pt_1().children(facts.into_iter().map(
+                        |(icon, label)| {
+                            glass_pill(c.ink)
+                                .text_sm()
+                                .font_medium()
+                                .text_color(c.ink.text)
+                                .child(Icon::new(icon).xsmall().text_color(c.primary))
+                                .child(label)
+                        },
+                    ))),
             )
-            .children(cover(snapshot.get(&top.id), 15.))
+            .children(c.cover(&top.id, 15.))
             .into_any_element()
     }
 
-    fn story_top_games(
-        &self,
-        r: &YearReview,
-        snapshot: &LibrarySnapshot,
-        primary: Hsla,
-        ink: BackdropInk,
-    ) -> AnyElement {
-        let track = ink.text.opacity(0.14);
-        let top = r.games.first().map_or(0., |g| r.share(g)).max(f32::EPSILON);
-        let rows = r.games.iter().take(TOP_GAMES).enumerate().map(|(ix, g)| {
-            let game = snapshot.get(&g.id);
-            glass_card(ink).w_full().px_3p5().py_2p5().child(
-                h_flex()
+    fn story_top_games(&self, c: StoryCtx<'_>) -> AnyElement {
+        let top =
+            c.r.games
+                .first()
+                .map_or(0., |g| c.r.share(g))
+                .max(f32::EPSILON);
+        let rows = c.r.games.iter().take(TOP_GAMES).enumerate().map(|(ix, g)| {
+            let meta = format!("{} · {}", hours(g.seconds), percent(c.r.share(g))).into();
+            glass_card(c.ink).w_full().px_3p5().py_2p5().child(
+                row_mid(0.875)
                     .w_full()
-                    .gap_3p5()
-                    .items_center()
-                    .child(rank_badge(ix + 1, primary, ink))
-                    .children(cover(game, 3.25))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_1p5()
-                            .child(
-                                h_flex()
-                                    .w_full()
-                                    .gap_3()
-                                    .items_center()
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .truncate()
-                                            .text_base()
-                                            .font_semibold()
-                                            .child(title(&g.id, snapshot)),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex_shrink_0()
-                                            .text_sm()
-                                            .text_color(ink.panel_muted)
-                                            .child(format!(
-                                                "{} · {}",
-                                                text::hours(g.seconds / 60),
-                                                percent(r.share(g))
-                                            )),
-                                    ),
-                            )
-                            .child(bar(r.share(g) / top, primary, track)),
-                    ),
+                    .child(rank_badge(ix + 1, c.primary, c.ink))
+                    .children(c.cover(&g.id, 3.25))
+                    .child(bar_row(
+                        c.title(&g.id),
+                        meta,
+                        c.r.share(g) / top,
+                        c.primary,
+                        c.ink,
+                    )),
             )
         });
-        v_flex()
-            .gap_5()
-            .child(eyebrow(t("library.year.top_games.eyebrow"), primary, ink))
-            .child(display(t("library.year.top_games.title"), 3.5))
-            .child(v_flex().pt_2().gap_2p5().children(rows))
-            .into_any_element()
+        c.titled(
+            "library.year.top_games.eyebrow",
+            "library.year.top_games.title",
+        )
+        .child(v_flex().pt_2().gap_2p5().children(rows))
+        .into_any_element()
     }
 
-    fn story_months(&self, r: &YearReview, primary: Hsla, ink: BackdropInk) -> AnyElement {
-        let busiest = r.busiest_month();
+    fn story_months(&self, c: StoryCtx<'_>) -> AnyElement {
+        let busiest = c.r.busiest_month();
+        let month_day = |m: usize| NaiveDate::from_ymd_opt(c.r.year, m as u32 + 1, 1);
         let headline = busiest.map(|m| {
-            let day = NaiveDate::from_ymd_opt(r.year, m as u32 + 1, 1).unwrap_or_default();
-            t_args(
-                "library.year.months.busiest",
-                &[
-                    ("month", &text::month(day)),
-                    ("hours", &text::hours(r.months[m] / 60)),
-                ],
+            let day = month_day(m).unwrap_or_default();
+            (
+                t_args(
+                    "library.year.months.busiest",
+                    &[
+                        ("month", &text::month(day)),
+                        ("hours", &hours(c.r.months[m])),
+                    ],
+                ),
+                3.5,
             )
         });
-        let peak_label = busiest.map(|m| text::hours(r.months[m] / 60));
-        let year = r.year;
-        v_flex()
-            .gap_5()
-            .child(eyebrow(t("library.year.months.eyebrow"), primary, ink))
-            .children(headline.map(|h| display(h, 3.5)))
+        c.col("library.year.months.eyebrow", headline)
             .child(div().pt_3().child(columns(
                 "year-month",
-                &r.months,
+                &c.r.months,
                 None,
-                peak_label,
-                |m| NaiveDate::from_ymd_opt(year, m as u32 + 1, 1).map(text::month_short),
-                |m, seconds| {
-                    let day = NaiveDate::from_ymd_opt(year, m as u32 + 1, 1).unwrap_or_default();
-                    SharedString::from(format!(
+                busiest.map(|m| hours(c.r.months[m])),
+                |m| month_day(m).map(text::month_short),
+                |m, s| {
+                    format!(
                         "{} · {}",
-                        text::month(day),
-                        text::hours(seconds / 60)
-                    ))
+                        text::month(month_day(m).unwrap_or_default()),
+                        hours(s)
+                    )
+                    .into()
                 },
-                ColumnColors {
-                    strong: primary,
-                    quiet: ink.text.opacity(0.28),
-                    ink,
-                },
+                (c.primary, c.ink),
             )))
             .into_any_element()
     }
 
-    fn story_records(
-        &self,
-        r: &YearReview,
-        snapshot: &LibrarySnapshot,
-        primary: Hsla,
-        ink: BackdropInk,
-    ) -> AnyElement {
-        let mut cards: Vec<AnyElement> = Vec::new();
-        if let Some(s) = &r.longest_session {
-            cards.push(record(
+    fn story_records(&self, c: StoryCtx<'_>) -> AnyElement {
+        let mut specs = Vec::new();
+        if let Some(s) = &c.r.longest_session {
+            specs.push((
                 IconName::Timer,
                 t("library.year.records.session"),
                 text::duration(s.seconds),
                 t_args(
                     "library.year.records.session_detail",
                     &[
-                        ("title", &title(&s.game, snapshot)),
+                        ("title", &c.title(&s.game)),
                         ("date", &text::long_date(s.start.date())),
                     ],
                 ),
-                primary,
-                ink,
             ));
         }
-        if let Some(run) = r.longest_streak.filter(|run| run.days > 1) {
+        if let Some(run) = c.r.longest_streak.filter(|run| run.days > 1) {
             let end = run.start + chrono::Days::new(u64::from(run.days - 1));
-            cards.push(record(
+            specs.push((
                 IconName::Flame,
                 t("library.year.records.streak"),
                 text::count(
@@ -389,56 +309,52 @@ impl YearReviewView {
                         ("to", &text::long_date(end)),
                     ],
                 ),
-                primary,
-                ink,
             ));
         }
-        if let Some((day, seconds)) = r.busiest_day {
-            cards.push(record(
+        if let Some((day, seconds)) = c.r.busiest_day {
+            specs.push((
                 IconName::CalendarDays,
                 t("library.year.records.day"),
                 text::duration(seconds),
                 text::long_date(day),
-                primary,
-                ink,
             ));
         }
-        v_flex()
-            .gap_5()
-            .child(eyebrow(t("library.year.records.eyebrow"), primary, ink))
-            .child(display(t("library.year.records.title"), 3.5))
+        let cards = specs
+            .into_iter()
+            .map(|(icon, cap, val, detail)| record(icon, cap, val, detail, c.primary, c.ink));
+        c.titled("library.year.records.eyebrow", "library.year.records.title")
             .child(h_flex().pt_2().gap_4().flex_wrap().children(cards))
             .into_any_element()
     }
 
-    fn story_rhythm(&self, r: &YearReview, primary: Hsla, ink: BackdropInk) -> AnyElement {
-        let headline = r.daypart().map(|part| {
-            t(match part {
+    fn story_rhythm(&self, c: StoryCtx<'_>) -> AnyElement {
+        let headline = c.r.daypart().map(|part| {
+            let key = match part {
                 Daypart::Morning => "library.year.rhythm.morning",
                 Daypart::Afternoon => "library.year.rhythm.afternoon",
                 Daypart::Evening => "library.year.rhythm.evening",
                 Daypart::Night => "library.year.rhythm.night",
-            })
+            };
+            (t(key), 3.5)
         });
-        let busiest_day = r.busiest_weekday();
+        let busiest_day = c.r.busiest_weekday();
         let weekday = busiest_day.map(|d| {
             t_args(
                 "library.year.rhythm.weekday",
                 &[("weekday", &t(WEEKDAYS[d]))],
             )
         });
-        let peak_hour = r
-            .hours
-            .iter()
-            .enumerate()
-            .max_by_key(|(_, s)| **s)
-            .filter(|(_, s)| **s > 0)
-            .map(|(h, s)| SharedString::from(format!("{h:02}:00 · {}", text::hours(s / 60))));
+        let peak_hour =
+            c.r.hours
+                .iter()
+                .enumerate()
+                .max_by_key(|(_, s)| **s)
+                .filter(|(_, s)| **s > 0)
+                .map(|(h, &s)| SharedString::from(format!("{h:02}:00 · {}", hours(s))));
+        // 5 January 2026 is a Monday.
         let weekday_labels: Vec<SharedString> = (0..7)
             .map(|d| {
-                // 5 January 2026 is a Monday.
-                let day = NaiveDate::from_ymd_opt(2026, 1, 5 + d as u32).unwrap_or_default();
-                text::weekday_short(day)
+                text::weekday_short(NaiveDate::from_ymd_opt(2026, 1, 5 + d).unwrap_or_default())
             })
             .collect();
         let peak_weekday = busiest_day.map(|d| {
@@ -446,245 +362,164 @@ impl YearReviewView {
                 .get(d)
                 .cloned()
                 .unwrap_or_else(|| t(WEEKDAYS[d]));
-            SharedString::from(format!("{short} · {}", text::hours(r.weekdays[d] / 60)))
+            SharedString::from(format!("{short} · {}", hours(c.r.weekdays[d])))
         });
-        let colors = ColumnColors {
-            strong: primary,
-            quiet: ink.text.opacity(0.28),
-            ink,
+        let slot = |grow, el| {
+            div()
+                .flex_grow(grow)
+                .flex_basis(relative(0.))
+                .min_w_0()
+                .child(el)
         };
-        v_flex()
-            .gap_5()
-            .child(eyebrow(t("library.year.rhythm.eyebrow"), primary, ink))
-            .children(headline.map(|h| display(h, 3.5)))
-            .children(weekday.map(|w| lede(w, ink)))
+        c.col("library.year.rhythm.eyebrow", headline)
+            .children(weekday.map(|w| lede(w, c.ink)))
             .child(
                 h_flex()
                     .pt_3()
                     .gap_4()
                     .items_stretch()
-                    .child(
-                        div()
-                            .flex_grow(3.)
-                            .flex_basis(relative(0.))
-                            .min_w_0()
-                            .child(columns(
-                                "year-hour",
-                                &r.hours,
-                                Some(ChartHeader {
-                                    title: t("library.year.rhythm.hours"),
-                                    badge: peak_hour,
-                                }),
-                                None,
-                                |h| (h % 6 == 0).then(|| SharedString::from(format!("{h:02}"))),
-                                |h, seconds| {
-                                    SharedString::from(format!(
-                                        "{h:02}:00 · {}",
-                                        text::hours(seconds / 60)
-                                    ))
-                                },
-                                colors,
-                            )),
-                    )
-                    .child(
-                        div()
-                            .flex_grow(1.)
-                            .flex_basis(relative(0.))
-                            .min_w_0()
-                            .child(columns(
-                                "year-weekday",
-                                &r.weekdays,
-                                Some(ChartHeader {
-                                    title: t("library.year.rhythm.days"),
-                                    badge: peak_weekday,
-                                }),
-                                None,
-                                |d| weekday_labels.get(d).cloned(),
-                                |d, seconds| {
-                                    SharedString::from(format!(
-                                        "{} · {}",
-                                        t(WEEKDAYS[d]),
-                                        text::hours(seconds / 60)
-                                    ))
-                                },
-                                colors,
-                            )),
-                    ),
+                    .child(slot(
+                        3.,
+                        columns(
+                            "year-hour",
+                            &c.r.hours,
+                            Some((t("library.year.rhythm.hours"), peak_hour)),
+                            None,
+                            |h| (h % 6 == 0).then(|| SharedString::from(format!("{h:02}"))),
+                            |h, s| format!("{h:02}:00 · {}", hours(s)).into(),
+                            (c.primary, c.ink),
+                        ),
+                    ))
+                    .child(slot(
+                        1.,
+                        columns(
+                            "year-weekday",
+                            &c.r.weekdays,
+                            Some((t("library.year.rhythm.days"), peak_weekday)),
+                            None,
+                            |d| weekday_labels.get(d).cloned(),
+                            |d, s| format!("{} · {}", t(WEEKDAYS[d]), hours(s)).into(),
+                            (c.primary, c.ink),
+                        ),
+                    )),
             )
             .into_any_element()
     }
 
-    fn story_comebacks(
-        &self,
-        r: &YearReview,
-        snapshot: &LibrarySnapshot,
-        primary: Hsla,
-        ink: BackdropInk,
-    ) -> AnyElement {
-        let rows = r.comebacks.iter().map(|c| {
-            glass_card(ink).w_full().px_3p5().py_2p5().child(
-                h_flex()
-                    .w_full()
-                    .gap_4()
-                    .items_center()
-                    .children(cover(snapshot.get(&c.id), 3.75))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_lg()
-                                    .font_semibold()
-                                    .child(title(&c.id, snapshot)),
-                            )
-                            .child(div().text_sm().text_color(ink.panel_muted).child(t_args(
-                                if c.rested == 1 {
-                                    "library.year.comebacks.after_one"
-                                } else {
-                                    "library.year.comebacks.after_other"
-                                },
-                                &[
-                                    ("count", &c.rested.to_string()),
-                                    ("date", &text::long_date(c.back)),
-                                ],
-                            ))),
-                    ),
+    fn story_comebacks(&self, c: StoryCtx<'_>) -> AnyElement {
+        let rows = c.r.comebacks.iter().map(|cb| {
+            let key = if cb.rested == 1 {
+                "library.year.comebacks.after_one"
+            } else {
+                "library.year.comebacks.after_other"
+            };
+            let detail = t_args(
+                key,
+                &[
+                    ("count", &cb.rested.to_string()),
+                    ("date", &text::long_date(cb.back)),
+                ],
+            );
+            glass_card(c.ink).w_full().px_3p5().py_2p5().child(
+                row_mid(1.).w_full().children(c.cover(&cb.id, 3.75)).child(
+                    col_grow(0.25)
+                        .child(trunc(c.title(&cb.id)).text_lg().font_semibold())
+                        .child(sm(detail, c.ink.panel_muted)),
+                ),
             )
         });
-        v_flex()
-            .gap_5()
-            .child(eyebrow(t("library.year.comebacks.eyebrow"), primary, ink))
-            .child(display(t("library.year.comebacks.title"), 3.5))
-            .child(v_flex().pt_2().gap_2p5().children(rows))
-            .into_any_element()
+        c.titled(
+            "library.year.comebacks.eyebrow",
+            "library.year.comebacks.title",
+        )
+        .child(v_flex().pt_2().gap_2p5().children(rows))
+        .into_any_element()
     }
 
-    fn story_new_and_beaten(
-        &self,
-        r: &YearReview,
-        snapshot: &LibrarySnapshot,
-        primary: Hsla,
-        ink: BackdropInk,
-    ) -> AnyElement {
-        let column = |count: usize, one: &str, other: &str, icon: IconName, ids: Vec<&GameId>| {
-            glass_card(ink)
-                .flex_1()
-                .min_w(rems(16.))
-                .p_5()
-                .gap_3()
-                .child(
-                    h_flex()
-                        .gap_3()
-                        .items_center()
-                        .child(Icon::new(icon).large().text_color(primary))
-                        .child(display(count.to_string(), 3.75)),
-                )
-                .child(
-                    div()
-                        .text_base()
-                        .text_color(ink.panel_muted)
-                        .child(text::count_word(one, other, count as u64)),
-                )
-                .child(
-                    h_flex().pt_2().gap_2().flex_wrap().children(
-                        ids.into_iter()
-                            .filter_map(|id| cover(snapshot.get(id), 4.25))
-                            .take(COVER_ROW),
-                    ),
-                )
-                .into_any_element()
-        };
-        let mut columns_row: Vec<AnyElement> = Vec::new();
-        if !r.new_games.is_empty() {
-            columns_row.push(column(
-                r.new_games.len(),
+    fn story_new_and_beaten(&self, c: StoryCtx<'_>) -> AnyElement {
+        let groups: [(&str, &str, IconName, Vec<&GameId>); 2] = [
+            (
                 "library.year.word.new_games_one",
                 "library.year.word.new_games_other",
                 IconName::Sparkles,
-                r.new_games.iter().collect(),
-            ));
-        }
-        if !r.beaten.is_empty() {
-            columns_row.push(column(
-                r.beaten.len(),
+                c.r.new_games.iter().collect(),
+            ),
+            (
                 "library.year.word.beaten_one",
                 "library.year.word.beaten_other",
                 IconName::Trophy,
-                r.beaten.iter().map(|(id, _)| id).collect(),
-            ));
-        }
-        v_flex()
-            .gap_5()
-            .child(eyebrow(t("library.year.new.eyebrow"), primary, ink))
-            .child(display(t("library.year.new.title"), 3.5))
+                c.r.beaten.iter().map(|(id, _)| id).collect(),
+            ),
+        ];
+        let cols = groups
+            .into_iter()
+            .filter(|g| !g.3.is_empty())
+            .map(|(one, other, icon, ids)| {
+                let count = ids.len();
+                glass_card(c.ink)
+                    .flex_1()
+                    .min_w(rems(16.))
+                    .p_5()
+                    .gap_3()
+                    .child(
+                        row_mid(0.75)
+                            .child(Icon::new(icon).large().text_color(c.primary))
+                            .child(display(count.to_string(), 3.75)),
+                    )
+                    .child(
+                        div()
+                            .text_base()
+                            .text_color(c.ink.panel_muted)
+                            .child(text::count_word(one, other, count as u64)),
+                    )
+                    .child(
+                        h_flex()
+                            .pt_2()
+                            .gap_2()
+                            .flex_wrap()
+                            .children(cover_strip(ids, 4.25, COVER_ROW, c.snapshot)),
+                    )
+            });
+        c.titled("library.year.new.eyebrow", "library.year.new.title")
             .child(
                 h_flex()
                     .pt_2()
                     .gap_4()
                     .flex_wrap()
                     .items_stretch()
-                    .children(columns_row),
+                    .children(cols),
             )
             .into_any_element()
     }
 
-    fn story_stores(&self, r: &YearReview, primary: Hsla, ink: BackdropInk) -> AnyElement {
-        let track = ink.text.opacity(0.14);
-        let top = r.stores.first().map_or(1, |(_, s)| *s).max(1);
-        let rows = r.stores.iter().map(|(runner, seconds)| {
-            v_flex()
-                .w_full()
-                .gap_1p5()
-                .child(
-                    h_flex()
-                        .w_full()
-                        .gap_3()
-                        .items_center()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_base()
-                                .font_semibold()
-                                .child(runner.store_name()),
-                        )
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(ink.panel_muted)
-                                .child(text::hours(seconds / 60)),
-                        ),
-                )
-                .child(bar(*seconds as f32 / top as f32, primary, track))
+    fn story_stores(&self, c: StoryCtx<'_>) -> AnyElement {
+        let top = c.r.stores.first().map_or(1, |(_, s)| *s).max(1);
+        let rows = c.r.stores.iter().map(|&(runner, s)| {
+            bar_row(
+                runner.store_name().into(),
+                hours(s),
+                s as f32 / top as f32,
+                c.primary,
+                c.ink,
+            )
         });
-        let systems = r.systems.iter().map(|(id, seconds)| {
-            let name = irori_engines::systems::get(id).map_or(id.clone(), |s| s.name.clone());
-            glass_pill(ink)
+        let systems = c.r.systems.iter().map(|(id, s)| {
+            let name = irori_engines::systems::get(id).map_or(id.clone(), |sys| sys.name.clone());
+            glass_pill(c.ink)
                 .text_sm()
                 .child(div().font_semibold().child(name))
-                .child(
-                    div()
-                        .text_color(ink.panel_muted)
-                        .child(text::hours(seconds / 60)),
-                )
+                .child(div().text_color(c.ink.panel_muted).child(hours(*s)))
         });
-        v_flex()
-            .gap_5()
-            .child(eyebrow(t("library.year.stores.eyebrow"), primary, ink))
-            .child(display(t("library.year.stores.title"), 3.5))
+        c.titled("library.year.stores.eyebrow", "library.year.stores.title")
             .child(
-                glass_card(ink)
+                glass_card(c.ink)
                     .w_full()
                     .max_w(rems(44.))
                     .p_5()
                     .gap_4()
                     .children(rows),
             )
-            .when(!r.systems.is_empty(), |d| {
+            .when(!c.r.systems.is_empty(), |d| {
                 d.child(
                     v_flex()
                         .gap_2()
@@ -700,66 +535,55 @@ impl YearReviewView {
             .into_any_element()
     }
 
-    fn story_summary(
-        &self,
-        r: &YearReview,
-        snapshot: &LibrarySnapshot,
-        primary: Hsla,
-        ink: BackdropInk,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let poster = summary_poster(r, snapshot, primary, ink);
-        let saving = self.saving;
-        h_flex()
+    fn story_summary(&self, c: StoryCtx<'_>, cx: &mut Context<Self>) -> AnyElement {
+        let med_btn = |id: &'static str, variant, icon, key, busy, on_click: RowClickFn| {
+            let mut btn = CapsuleBtn::new(id.into(), variant);
+            btn.icon = Some(icon);
+            btn.label = Some(t(key));
+            btn.size = gpui_kit::component::Size::Medium;
+            btn.loading = busy;
+            btn.disabled = busy;
+            btn.on_click = Some(on_click);
+            btn
+        };
+        let save_btn = med_btn(
+            "year-save-card",
+            CapsuleBtnVariant::Primary,
+            IconName::ImageDown,
+            "library.year.card.save",
+            self.saving,
+            Box::new(cx.listener(|this, _, window, cx| this.save_card(window, cx))),
+        );
+        let again_btn = med_btn(
+            "year-again",
+            CapsuleBtnVariant::Outline,
+            IconName::RotateCcw,
+            "library.year.summary.again",
+            false,
+            Box::new(cx.listener(|this, _, _, cx| this.go_to(0, cx))),
+        );
+        let title = t_args(
+            "library.year.summary.title",
+            &[("year", &c.r.year.to_string())],
+        );
+        wrap_row(2.5)
             .w_full()
-            .gap_10()
-            .items_center()
-            .flex_wrap()
             .child(
-                v_flex()
+                c.col("library.year.summary.eyebrow", Some((title, 4.)))
                     .flex_1()
                     .min_w(rems(18.))
-                    .gap_5()
-                    .child(eyebrow(t("library.year.summary.eyebrow"), primary, ink))
-                    .child(display(
-                        t_args(
-                            "library.year.summary.title",
-                            &[("year", &r.year.to_string())],
-                        ),
-                        4.,
-                    ))
-                    .child(lede(t("library.year.summary.description"), ink))
+                    .child(lede(t("library.year.summary.description"), c.ink))
                     .child(
                         // Clicks on the buttons stay off the zones behind.
-                        h_flex()
+                        wrap_row(0.625)
                             .id("year-summary-actions")
                             .occlude()
                             .pt_2()
-                            .gap_2p5()
-                            .flex_wrap()
-                            .child(
-                                Button::new("year-save-card")
-                                    .primary()
-                                    .rounded_full()
-                                    .icon(IconName::ImageDown)
-                                    .label(t("library.year.card.save"))
-                                    .loading(saving)
-                                    .disabled(saving)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.save_card(window, cx)
-                                    })),
-                            )
-                            .child(
-                                Button::new("year-again")
-                                    .outline()
-                                    .rounded_full()
-                                    .icon(IconName::RotateCcw)
-                                    .label(t("library.year.summary.again"))
-                                    .on_click(cx.listener(|this, _, _, cx| this.go_to(0, cx))),
-                            ),
+                            .child(save_btn)
+                            .child(again_btn),
                     ),
             )
-            .child(poster)
+            .child(summary_poster(c.r, c.snapshot, c.primary, c.ink))
             .into_any_element()
     }
 }
