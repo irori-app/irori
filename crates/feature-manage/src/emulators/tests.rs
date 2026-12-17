@@ -862,6 +862,12 @@ fn platform_dialog_offers_choose_program_on_retroarch_core_rows_only_while_retro
             .is_some(),
         "core row offers installing the missing core"
     );
+    assert!(
+        ["platform-more-0", "platform-more-1", "platform-more-2"]
+            .into_iter()
+            .any(|id| vcx.debug_bounds(id).is_some()),
+        "core row keeps overflow menu to change or clear RetroArch while the core is missing"
+    );
 }
 
 #[gpui_kit::test]
@@ -941,5 +947,29 @@ fn platform_dialog_marks_a_core_from_the_users_retroarch_ready_without_offering_
             .into_iter()
             .any(|id| vcx.debug_bounds(id).is_some()),
         "the row is ready to play"
+    );
+
+    // CoresDialog shows a non-destructive external badge instead of a Remove button.
+    let cores_dlg = vcx.update(|w, cx| {
+        w.close_dialog(cx);
+        let dlg = cx.new(|cx| cores::CoresDialog::new(w, cx));
+        let d_clone = dlg.clone();
+        w.open_dialog(cx, move |d, _, _| d.child(d_clone.clone()));
+        dlg
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        cores_dlg.update(cx, |d, cx| {
+            d.status = Some(status);
+            d.filter = cores::CoreFilter::Installed;
+            cx.notify();
+        });
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("external-core-swanstation").is_some(),
+        "external core shows the From RetroArch badge in CoresDialog"
     );
 }

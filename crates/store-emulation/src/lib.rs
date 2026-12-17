@@ -1260,24 +1260,31 @@ impl Store for EmulationStore {
 
         // RetroArch cores are small: fetch a missing one on the way, unless
         // the RetroArch in use already has it in its own cores folder.
-        if let Some(core) = &choice.core
-            && irori_engines::retroarch::core_for(core, &installation).is_none()
-        {
-            (ctx.step)("Installing the emulator core");
-            let installed = irori_engines::retroarch::install_core(core, &ctx).await;
-            if !matches!(installed, Ok(Some(_))) {
-                let missing = EngineMissing {
-                    engine: manifest.id.clone(),
-                    name: manifest.name.clone(),
-                    core: Some(core.clone()),
-                    pinned: None,
-                };
-                return Err(match installed {
-                    Err(e) => anyhow::Error::new(missing).context(format!("{e:#}")),
-                    _ => missing.into(),
-                });
+        if let Some(core) = &choice.core {
+            let core_name = core.clone();
+            let inst_check = installation.clone();
+            let core_missing = irori_core::task::spawn_blocking(move || {
+                irori_engines::retroarch::core_for(&core_name, &inst_check).is_none()
+            })
+            .await
+            .context("checking emulator core stopped")?;
+            if core_missing {
+                (ctx.step)("Installing the emulator core");
+                let installed = irori_engines::retroarch::install_core(core, &ctx).await;
+                if !matches!(installed, Ok(Some(_))) {
+                    let missing = EngineMissing {
+                        engine: manifest.id.clone(),
+                        name: manifest.name.clone(),
+                        core: Some(core.clone()),
+                        pinned: None,
+                    };
+                    return Err(match installed {
+                        Err(e) => anyhow::Error::new(missing).context(format!("{e:#}")),
+                        _ => missing.into(),
+                    });
+                }
+                self.bus.emit(Event::EnginesChanged);
             }
-            self.bus.emit(Event::EnginesChanged);
         }
 
         if manifest.kind == EngineKind::Relinker {

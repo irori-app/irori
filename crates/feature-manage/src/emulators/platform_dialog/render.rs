@@ -284,8 +284,9 @@ impl PlatformDialog {
                     }
                     this.ensure_ticker(w, cx);
                 }));
-            // A RetroArch core row offers the program only while RetroArch itself
-            // is missing: once it is there, Install only fetches the core.
+            // A RetroArch core row offers Choose program… inline while RetroArch
+            // itself is missing; once RetroArch exists, keep the overflow menu
+            // beside Install so the user can still change or clear the program.
             if choice.core.is_none() || !st.is_installed() {
                 h_flex()
                     .gap_1p5()
@@ -295,7 +296,28 @@ impl PlatformDialog {
                     .child(install)
                     .into_any_element()
             } else {
-                install.into_any_element()
+                let view = cx.entity().downgrade();
+                let st_clone = st.clone();
+                let core_ref = choice.core.clone();
+                h_flex()
+                    .gap_1p5()
+                    .flex_shrink_0()
+                    .items_center()
+                    .child(install)
+                    .child(
+                        Button::new(eid("platform-more", ix))
+                            .debug_selector(move || format!("platform-more-{ix}"))
+                            .ghost()
+                            .xsmall()
+                            .compact()
+                            .rounded(PILL)
+                            .icon(IconName::Ellipsis)
+                            .accessibility_label(t("manage.emulators.more"))
+                            .dropdown_menu(move |menu, _, _| {
+                                build_more_menu(menu, &st_clone, core_ref.as_deref(), &view)
+                            }),
+                    )
+                    .into_any_element()
             }
         } else {
             let url = m.homepage.clone();

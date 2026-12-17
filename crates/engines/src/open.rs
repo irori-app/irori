@@ -62,20 +62,13 @@ pub fn command(
     let mut args: Vec<OsString> = Vec::new();
     let mut shared: Vec<PathBuf> = Vec::new();
     if manifest.kind == EngineKind::Retroarch {
-        let settings = crate::retroarch::managed_settings(values);
-        if own_settings {
-            let essentials: Vec<_> = settings
-                .into_iter()
-                .filter(|(k, _)| matches!(*k, "system_directory" | "libretro_directory"))
-                .collect();
-            let append = home.join("irori-append.cfg");
-            crate::retroarch::write_config(&append, &essentials)?;
-            args.extend(["--appendconfig".into(), append.into_os_string()]);
-        } else {
-            let config = home.join("retroarch.cfg");
-            crate::retroarch::write_config(&config, &settings)?;
-            args.extend(["--config".into(), config.into_os_string()]);
-        }
+        args.extend(crate::retroarch::config_args(
+            installation,
+            values,
+            own_settings,
+            &home,
+            true,
+        )?);
         shared.extend([
             home.clone(),
             crate::dirs::system(),
@@ -178,6 +171,29 @@ mod tests {
 
         let own = command(&m, &inst, &values, true).unwrap();
         assert!(own.args.iter().any(|a| a == "--appendconfig"));
+    }
+
+    #[test]
+    fn a_chosen_retroarch_opens_with_its_own_settings() {
+        let root = crate::test_root("open-retroarch-custom");
+        let portable = root.join("RetroArch");
+        std::fs::create_dir_all(portable.join("system")).unwrap();
+        let program = portable.join("retroarch.exe");
+        std::fs::write(&program, b"").unwrap();
+        let m = crate::engine("retroarch").unwrap();
+        let inst = installation("retroarch", Origin::Custom, &program);
+        let values = m.option_values(&BTreeMap::new());
+
+        let own = command(&m, &inst, &values, true).unwrap();
+        assert!(args(&own).is_empty(), "{:?}", args(&own));
+
+        let managed = command(&m, &inst, &values, false).unwrap();
+        assert!(args(&managed).contains(&"--config".to_string()));
+        let cfg = std::fs::read_to_string(crate::retroarch::home().join("retroarch.cfg")).unwrap();
+        assert!(cfg.contains(&format!(
+            "system_directory = \"{}\"",
+            portable.join("system").display()
+        )));
     }
 
     #[test]

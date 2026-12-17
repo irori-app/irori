@@ -3,10 +3,12 @@
 //! Irori hands RetroArch so BIOS files, saves and cores are found without the
 //! user opening RetroArch's menus.
 //!
-//! Cores live in Irori's folder, whichever RetroArch install runs them, so a
-//! Flatpak or system RetroArch plays with the same cores as a managed one.
+//! Managed, Flatpak and system RetroArch installs use cores in Irori's
+//! folder; a RetroArch the user set up themselves (`Origin::Custom` or
+//! `Origin::Windows`) prefers cores in its own cores folder.
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -40,6 +42,11 @@ pub fn cores_dir() -> PathBuf {
     crate::dirs::engine("retroarch").join("cores")
 }
 
+/// Whether `path` lives inside Irori's managed cores folder.
+pub fn is_managed_core_path(path: &Path) -> bool {
+    path.starts_with(cores_dir())
+}
+
 /// Where Irori keeps RetroArch's settings, saves and states.
 pub fn home() -> PathBuf {
     crate::dirs::home("retroarch")
@@ -64,28 +71,46 @@ pub fn installed_core(core: &str) -> Option<PathBuf> {
         })
 }
 
-/// The cores folder of a RetroArch Irori didn't install (one the user chose
-/// or one in a known Windows location): the `libretro_directory` its
-/// `retroarch.cfg` names, else `cores` beside the program. In that file a
-/// leading `:` stands for the program's folder, and `default` means `cores`.
-/// Managed, Flatpak and system installs use Irori's cores only.
-pub fn own_cores_dir(installation: &Installation) -> Option<PathBuf> {
+fn own_config_dir(installation: &Installation, key: &str, default_sub: &str) -> Option<PathBuf> {
     if !is_users_own(installation) {
         return None;
     }
     let program_dir = installation.program.parent()?;
     let configured = std::fs::read_to_string(program_dir.join("retroarch.cfg"))
         .ok()
-        .and_then(|text| config_value(&text, "libretro_directory"))
+        .and_then(|text| config_value(&text, key))
         .filter(|value| !value.is_empty() && value != "default");
     let dir = match configured {
         Some(value) => match value.strip_prefix(':') {
             Some(relative) => program_dir.join(relative.trim_start_matches(['/', '\\'])),
-            None => PathBuf::from(value),
+            None => {
+                let expanded = irori_core::paths::expand_home(&value);
+                if expanded.is_absolute() {
+                    expanded
+                } else {
+                    program_dir.join(expanded)
+                }
+            }
         },
-        None => program_dir.join("cores"),
+        None => program_dir.join(default_sub),
     };
     dir.is_dir().then_some(dir)
+}
+
+/// The cores folder of a RetroArch Irori didn't install (one the user chose
+/// or one in a known Windows location): the `libretro_directory` its
+/// `retroarch.cfg` names, else `cores` beside the program. In that file a
+/// leading `:` stands for the program's folder, and `default` means `cores`.
+/// Managed, Flatpak and system installs use Irori's cores only.
+pub fn own_cores_dir(installation: &Installation) -> Option<PathBuf> {
+    own_config_dir(installation, "libretro_directory", "cores")
+}
+
+/// The BIOS (`system`) folder of a RetroArch the user set up themselves: the
+/// `system_directory` its `retroarch.cfg` names, else `system` beside the
+/// program.
+pub fn own_system_dir(installation: &Installation) -> Option<PathBuf> {
+    own_config_dir(installation, "system_directory", "system")
 }
 
 /// Whether `installation` is a RetroArch the user set up themselves (one
@@ -117,9 +142,19 @@ pub fn own_cores(installation: &Installation) -> Vec<(String, PathBuf)> {
     let mut cores: Vec<(String, PathBuf)> = entries
         .flatten()
         .filter_map(|e| {
+            let path = e.path();
+            if !path.is_file() {
+                return None;
+            }
             let name = e.file_name().to_string_lossy().into_owned();
-            let id = name.strip_suffix(&suffix)?.to_string();
-            Some((id, e.path()))
+            let id = if cfg!(windows) {
+                let lower = name.to_ascii_lowercase();
+                let stem_len = lower.strip_suffix(&suffix)?.len();
+                lower.get(..stem_len)?.to_string()
+            } else {
+                name.strip_suffix(&suffix)?.to_string()
+            };
+            (!id.is_empty()).then_some((id, path))
         })
         .collect();
     cores.sort();
@@ -212,21 +247,25 @@ fn outdated_cores(
     })
 }
 
-/// Look for newer builds of the `installed` cores.
+/// Look for newer builds of the Irori-managed cores in `installed`. Cores
+/// from the user's own RetroArch folder are skipped so Irori never offers to
+/// overwrite or duplicate them.
 pub async fn check_core_updates(
     installed: &[(String, CoreInstall)],
 ) -> Result<Option<CoreUpdates>> {
     let Some((dir, ext)) = platform_dir(Host::current()) else {
         return Ok(None);
     };
-    if installed.is_empty() {
+    let managed_root = cores_dir();
+    let dates: Vec<(String, String)> = installed
+        .iter()
+        .filter(|(_, i)| i.path.starts_with(&managed_root))
+        .map(|(core, i)| (core.clone(), i.date.clone()))
+        .collect();
+    if dates.is_empty() {
         return Ok(None);
     }
     let index = fetch_index(&format!("{BUILDBOT}/{dir}")).await?;
-    let dates: Vec<(String, String)> = installed
-        .iter()
-        .map(|(core, i)| (core.clone(), i.date.clone()))
-        .collect();
     Ok(outdated_cores(&index, &dates, ext))
 }
 
@@ -351,7 +390,7 @@ pub(crate) async fn install_core_from(
 /// Delete an installed core.
 pub async fn remove_core(core: &str) -> Result<()> {
     if let Some(path) = installed_core(core)
-        && path.starts_with(cores_dir())
+        && is_managed_core_path(&path)
     {
         tokio::fs::remove_file(&path)
             .await
@@ -407,6 +446,57 @@ pub fn managed_settings(values: &BTreeMap<String, Value>) -> Vec<(&'static str, 
         out.push(("video_driver", driver.to_string()));
     }
     out
+}
+
+/// Build RetroArch config arguments (`--config` or `--appendconfig`) and
+/// write the corresponding managed file when needed. Shared by `launch` and
+/// `open` so both start RetroArch with identical configuration rules.
+///
+/// When `prefer_own_system` is true and `installation` is the user's own
+/// RetroArch, an existing `system_directory` (or `system/`) beside it is kept
+/// even under Irori's settings so portable BIOS files still work.
+pub fn config_args(
+    installation: &Installation,
+    values: &BTreeMap<String, Value>,
+    own_settings: bool,
+    home: &Path,
+    prefer_own_system: bool,
+) -> Result<Vec<OsString>> {
+    if own_settings && is_users_own(installation) {
+        // The user's own RetroArch keeps its whole configuration,
+        // BIOS folder included; Irori only names the core.
+        return Ok(Vec::new());
+    }
+    let mut settings = managed_settings(values);
+    if own_settings {
+        // Only what Irori must decide: where BIOS files and cores are.
+        let essentials: Vec<_> = settings
+            .into_iter()
+            .filter(|(k, _)| matches!(*k, "system_directory" | "libretro_directory"))
+            .collect();
+        let append = home.join("irori-append.cfg");
+        write_config(&append, &essentials)?;
+        Ok(vec!["--appendconfig".into(), append.into_os_string()])
+    } else {
+        if is_users_own(installation) {
+            if let Some(dir) = own_cores_dir(installation)
+                && let Some((_, val)) = settings
+                    .iter_mut()
+                    .find(|(k, _)| *k == "libretro_directory")
+            {
+                *val = dir.display().to_string();
+            }
+            if prefer_own_system
+                && let Some(dir) = own_system_dir(installation)
+                && let Some((_, val)) = settings.iter_mut().find(|(k, _)| *k == "system_directory")
+            {
+                *val = dir.display().to_string();
+            }
+        }
+        let config = home.join("retroarch.cfg");
+        write_config(&config, &settings)?;
+        Ok(vec!["--config".into(), config.into_os_string()])
+    }
 }
 
 /// Set `settings` in the RetroArch config at `path`, keeping every other
@@ -518,6 +608,35 @@ mod tests {
         )
         .unwrap();
         assert_eq!(own_cores_dir(&chosen).unwrap(), dir.path().join("cores"));
+
+        // Relative paths without `:` resolve against the program's folder.
+        std::fs::write(
+            dir.path().join("retroarch.cfg"),
+            "libretro_directory = \"my-cores\"\n",
+        )
+        .unwrap();
+        assert_eq!(own_cores_dir(&chosen).unwrap(), elsewhere);
+
+        // `system_directory` follows the same rules.
+        let bios = dir.path().join("system");
+        std::fs::create_dir(&bios).unwrap();
+        assert_eq!(own_system_dir(&chosen).unwrap(), bios);
+    }
+
+    #[tokio::test]
+    async fn check_core_updates_ignores_cores_outside_iroris_folder() {
+        let _root = crate::test_root("cores-updates-external");
+        let dir = tempfile::tempdir().unwrap();
+        let own = vec![(
+            "swanstation".to_string(),
+            CoreInstall {
+                path: dir.path().join("cores/swanstation_libretro.so"),
+                date: String::new(),
+                size: 0,
+            },
+        )];
+        // Returns Ok(None) immediately without hitting the buildbot.
+        assert_eq!(check_core_updates(&own).await.unwrap(), None);
     }
 
     #[test]

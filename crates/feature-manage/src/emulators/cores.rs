@@ -28,12 +28,15 @@ use super::ops::{
     EngineOps, InstallTarget, cancel_install, core_key, core_name, engine_ops, start_install,
 };
 use super::ui::{
-    dialog_scroll_height, dialog_title, dialog_width, render_op, scrollable_viewport, semantic_pill,
+    dialog_scroll_height, dialog_title, dialog_width, neutral_pill, render_op, scrollable_viewport,
+    semantic_pill,
 };
-use crate::common::{PILL, capsule_input, notify_error, segmented_pill, segmented_track};
+use crate::common::{
+    PILL, capsule_input, notify_error, plain_tooltip, segmented_pill, segmented_track,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CoreFilter {
+pub(super) enum CoreFilter {
     All,
     Installed,
     Available,
@@ -56,10 +59,10 @@ pub(crate) fn open_cores_dialog(window: &mut Window, cx: &mut App) {
     });
 }
 
-struct CoresDialog {
-    status: Option<EngineStatus>,
+pub(super) struct CoresDialog {
+    pub(super) status: Option<EngineStatus>,
     search: Entity<InputState>,
-    filter: CoreFilter,
+    pub(super) filter: CoreFilter,
     ops: Entity<EngineOps>,
     seen_revision: u64,
     ticking: bool,
@@ -69,7 +72,7 @@ struct CoresDialog {
 }
 
 impl CoresDialog {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx
             .new(|cx| InputState::new(window, cx).placeholder(t("manage.emulators.cores.search")));
         let ops = engine_ops(cx);
@@ -273,7 +276,19 @@ impl Render for CoresDialog {
                                 .into_any_element()
                             }
                             (None, true) if !status.core_removable(&core.id) => {
-                                div().into_any_element()
+                                let tip = t("manage.emulators.core.external_hint");
+                                let sel = format!("external-core-{}", core.id);
+                                div()
+                                    .id(ElementId::Name(
+                                        format!("external-core-{}", core.id).into(),
+                                    ))
+                                    .debug_selector(move || sel.clone())
+                                    .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+                                    .child(neutral_pill(
+                                        t("manage.emulators.core.external_tag"),
+                                        cx,
+                                    ))
+                                    .into_any_element()
                             }
                             (None, true) => {
                                 let id = core.id.clone();

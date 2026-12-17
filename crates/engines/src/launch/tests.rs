@@ -192,6 +192,7 @@ fn a_chosen_retroarch_launches_with_its_own_core_and_settings() {
     };
     let portable = root.join("RetroArch");
     std::fs::create_dir_all(portable.join("cores")).unwrap();
+    std::fs::create_dir_all(portable.join("system")).unwrap();
     std::fs::write(portable.join("cores").join(&file), b"core").unwrap();
     let m = crate::engine("retroarch").unwrap();
     let inst = installation("retroarch", Origin::Custom, &portable.join("retroarch.exe"));
@@ -217,9 +218,18 @@ fn a_chosen_retroarch_launches_with_its_own_core_and_settings() {
             .collect()
     };
 
-    // Irori's settings: its config, with the core from the user's folder.
+    // Irori's settings: its config, with the core and BIOS folder from the user's folder.
     let args = args_with(&inst, false);
     assert!(args.contains(&"--config".to_string()));
+    let cfg = std::fs::read_to_string(crate::retroarch::home().join("retroarch.cfg")).unwrap();
+    assert!(cfg.contains(&format!(
+        "system_directory = \"{}\"",
+        portable.join("system").display()
+    )));
+    assert!(cfg.contains(&format!(
+        "libretro_directory = \"{}\"",
+        portable.join("cores").display()
+    )));
     let core = args.iter().position(|a| a == "-L").unwrap() + 1;
     assert_eq!(
         PathBuf::from(&args[core]),

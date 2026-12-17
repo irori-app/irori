@@ -493,7 +493,11 @@ impl PlatformDialog {
                 .map(|c| {
                     let mut p = Vec::new();
                     if inst {
-                        p.push(t("manage.emulators.tag.installed").to_string());
+                        if let Some(meta) = single_install_meta(st) {
+                            p.push(meta);
+                        } else {
+                            p.push(t("manage.emulators.tag.installed").to_string());
+                        }
                     } else if !st.is_installed() {
                         p.push(t("manage.emulators.platform.core_auto_retroarch").to_string());
                         if let Some(s) = size {
