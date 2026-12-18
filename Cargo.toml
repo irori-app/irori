@@ -56,6 +56,7 @@ irori-gamejolt = { path = "crates/store-gamejolt" }
 irori-launchers-data = { path = "crates/launchers" }
 irori-services = { path = "crates/services" }
 irori-extras = { path = "crates/extras" }
+irori-ui-kit = { path = "crates/ui-kit" }
 irori-ui = { path = "crates/ui" }
 irori-library = { path = "crates/feature-library" }
 irori-game = { path = "crates/feature-game" }

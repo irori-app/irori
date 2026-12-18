@@ -108,7 +108,7 @@ Key handling and boundaries:
 
 ## Memory Safety Guarantees
 
-Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 54 active workspace crates, only the six audited OS FFI crates (`core`, `feature-bigpicture`, `irori`, `services`, `sign-in`, and `ui`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`).
+Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 55 active workspace crates, only the six audited OS FFI crates (`core`, `feature-bigpicture`, `irori`, `services`, `sign-in`, and `ui`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`).
 
 | Scope | Compile-time guarantees |
 | --- | --- |
@@ -166,6 +166,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/sunshine` (`crates/sunshine/src/lib.rs`)
 - `crates/sync` (`crates/sync/src/lib.rs`)
 - `crates/troubleshoot` (`crates/troubleshoot/src/lib.rs`)
+- `crates/ui-kit` (`crates/ui-kit/src/lib.rs`)
 - `crates/web-downloads` (`crates/web-downloads/src/lib.rs`)
 - `crates/xbox` (`crates/xbox/src/lib.rs`)
 

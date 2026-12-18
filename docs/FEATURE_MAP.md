@@ -37,7 +37,8 @@ All routes are declared in `crates/ui/src/nav.rs`, instantiated in `crates/irori
 | App update prompt | `crates/irori/src/app_update.rs` | Surfaces updates and routes users to `Route::Downloads`; backed by `crates/app-update`. |
 | Deals alerts | `crates/irori/src/deals_alerts.rs` | Notification dispatch for deal feed matches. |
 | Shared UI bridge | `crates/ui/src/state.rs`, `crates/ui/src/models.rs` | Exposes `backend(cx)`, `run`, `run_infallible`, `models(cx)`, and observable `Event::LibraryUpdated`. |
-| Shared UI components | `crates/ui/src/components/mod.rs` | Reusable non-generic primitives, dialogs, logos, and themed controls (`UiColors` in `crates/ui/src/theme.rs`). |
+| Pure UI primitives | `crates/ui-kit/src/lib.rs` | Backend-free GPUI controls, `focus_zones`, `middle_scroll`, `motion`, `style`, `surface`, and `tooltip` (`gpui-kit` only; re-exported by `irori-ui`). |
+| Shared UI components | `crates/ui/src/components/mod.rs` | Domain-aware components (logos, covers, backdrops, dialogs) plus re-exports of `irori-ui-kit` (`UiColors` in `crates/ui/src/theme.rs`). |
 | Sign-in helper | `crates/sign-in/src/main.rs` | Standalone Wry/Tao OAuth helper (separate process on Linux to keep WebKitGTK out of `irori`). |
 | Linux gaming session | `crates/session/src/main.rs` | Standalone Wayland session launcher (`kwin_wayland`, `sway`, `gamescope`). |
 
@@ -58,7 +59,7 @@ Defined in `crates/irori/src/actions.rs` (on macOS `Ctrl` maps to `Cmd` via `pri
 | Zoom in / out / reset | `ctrl-=`, `ctrl--`, `ctrl-0` | `cmd-=`, `cmd--`, `cmd-0` |
 | Quit | `ctrl-q` | `cmd-q` |
 
-Gamepad and keyboard focus zones are coordinated through `crates/ui/src/focus_zones.rs` (`ZoneSlot::{Sidebar,SubNav,Content}`, `PrevTab`/`NextTab` on `LB`/`RB`). Never bind `F24` (`crates/feature-bigpicture/src/gamepad/pointer.rs`).
+Gamepad and keyboard focus zones are coordinated through `crates/ui-kit/src/focus_zones.rs` (re-exported as `irori_ui::focus_zones`; `ZoneSlot::{Sidebar,SubNav,Content}`, `PrevTab`/`NextTab` on `LB`/`RB`). Never bind `F24` (`crates/feature-bigpicture/src/gamepad/pointer.rs`).
 
 ## Localization Catalogs
 

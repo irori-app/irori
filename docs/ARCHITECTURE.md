@@ -53,7 +53,8 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/store-psn` | `irori-psn` | PlayStation Network read-only `Store` adapter (`Runner::Psn`: NPSSO sign-in, played games, playtime, play counts) |
 | `crates/store-sideload` | `irori-sideload` | Manually added native, Windows/Proton, installer, and web apps `Store` adapter (`Runner::Sideload`) |
 | `crates/services` | `irori-services` | `Backend` facade (`irori-io` Tokio runtime): `LibrarySnapshot`, search/categories, download queue, `games::launch`, playtime, saves/backups/sync, OS network/display/power/replay bridges |
-| `crates/ui` | `irori-ui` | GPUI bridge (`state.rs`: `irori_ui::run`), reactive `models`, `nav`, `hooks`, `focus_zones` (`ZoneSlot`), `surface`, `style`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache`), `i18n` |
+| `crates/ui-kit` | `irori-ui-kit` | Pure, backend-free GPUI primitives (`gpui-kit` only): `components/` (12 controls/shells), `focus_zones`, `middle_scroll`, `motion`, `style`, `surface`, `tooltip` |
+| `crates/ui` | `irori-ui` | GPUI bridge (`state.rs`: `irori_ui::run`), reactive `models`, `nav`, `hooks`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache`), `i18n`, and domain components (re-exports `irori-ui-kit`) |
 | `crates/feature-library` | `irori-library` | Library Grid/List/Focus views (`layouts.rs`), filters, hybrid collections, stats, Year in Review, sideload and Lutris dialogs |
 | `crates/feature-game` | `irori-game` | Game page (`page/`), Cinema media rail, install/uninstall/import/modify sheets, cloud-save conflict UI, per-game mods and troubleshoot |
 | `crates/feature-manage` | `irori-manage` | Unified Downloads (`downloads/`), Wine Manager (`wine/`), Emulators (`emulators/`), Stores Hub (Accounts, Deals, News, Recomp, PC Mod Store), Onboarding, Friends |
@@ -149,6 +150,7 @@ flowchart TD
     end
 
     subgraph UiAndBinaries["5. Shared UI, feature crates, and binaries"]
+        UiKit["irori-ui-kit (crates/ui-kit)"]
         Ui["irori-ui (crates/ui)"]
         FeatLib["irori-library (crates/feature-library)"]
         FeatGame["irori-game (crates/feature-game)"]
@@ -198,6 +200,7 @@ flowchart TD
     Domain --> BackendFacade
     StoreAdapters -. "DynStore / MultiAccountStore via stores.rs" .-> BackendFacade
 
+    UiKit --> Ui
     Services --> Ui
     Core --> Ui
     Runtime --> Ui

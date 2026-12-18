@@ -14,8 +14,8 @@ use gpui_kit::{
     rems,
 };
 
+use crate::reduce_transparency;
 use crate::surface::hairline_strong;
-use crate::theme::reduce_transparency;
 
 /// Apply Irori's compact hairline styling to a [`Tooltip`].
 fn styled_tooltip(tooltip: Tooltip, cx: &App) -> Tooltip {

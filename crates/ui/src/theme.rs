@@ -519,6 +519,7 @@ pub(crate) fn install(cx: &mut App) {
         families.0.push(family_members(&json));
     }
     cx.set_global(families);
+    irori_ui_kit::set_reduce_transparency_provider(reduce_transparency, cx);
 }
 
 /// Use the desktop's theme as the default on a desktop Irori follows, and keep
