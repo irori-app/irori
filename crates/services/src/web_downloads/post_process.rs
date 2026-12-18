@@ -373,11 +373,11 @@ pub(crate) async fn run_post_process(
         check_extract_space(&output_path, format, &stage_parent)?;
 
         let staging = stage_parent.join(format!(".irori-extract-{}", item.id.as_str()));
-        let _ = tokio::fs::remove_dir_all(&staging).await;
+        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
 
         let extracted = extract_to_dir(&output_path, format, &staging, cancel).await;
         if let Err(err) = extracted {
-            let _ = tokio::fs::remove_dir_all(&staging).await;
+            let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
             if is_password_error(&err) {
                 return Ok(PostProcessOutcome {
                     output_path,
@@ -513,7 +513,7 @@ async fn extract_to_dir(
             let scratch =
                 dest.with_file_name(format!(".dmg-scratch-{}", uuid::Uuid::new_v4().simple()));
             let res = engine_archive::unpack_dmg(archive, dest, &scratch).await;
-            let _ = tokio::fs::remove_dir_all(&scratch).await;
+            let _ = irori_core::fs_guard::remove_dir_all_async(&scratch).await;
             res
         }
         ArchiveFormat::Zip | ArchiveFormat::SevenZip | ArchiveFormat::Tar => {

@@ -692,7 +692,7 @@ fn sideload_modal_artwork_bios_prefix_controls_and_clamping(cx: &mut TestAppCont
     struct TempDir(std::path::PathBuf);
     impl Drop for TempDir {
         fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
+            let _ = irori_core::fs_guard::remove_dir_all(&self.0);
         }
     }
 
@@ -702,7 +702,7 @@ fn sideload_modal_artwork_bios_prefix_controls_and_clamping(cx: &mut TestAppCont
         std::process::id(),
         Instant::now().elapsed().as_nanos()
     )));
-    let _ = std::fs::remove_dir_all(&tmp.0);
+    let _ = irori_core::fs_guard::remove_dir_all(&tmp.0);
     let settings = backend.settings.clone();
     let sideload_store = SideloadStore::with_config_dir(
         backend.bus.clone(),

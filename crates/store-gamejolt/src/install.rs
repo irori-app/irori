@@ -286,7 +286,7 @@ impl GameJoltStore {
                 ctx,
             )
             .await;
-        let _ = tokio::fs::remove_dir_all(&staging).await;
+        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
         if let Err(e) = unpacked {
             self.discard(install_dir).await;
             if ctx.cancel.is_cancelled() {
@@ -546,7 +546,7 @@ impl GameJoltStore {
             m.insert(app.to_string(), record);
         })
         .await?;
-        let _ = tokio::fs::remove_dir_all(&staging).await;
+        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
         if let Some(parent) = staging.parent() {
             let _ = tokio::fs::remove_dir(parent).await;
         }

@@ -93,7 +93,7 @@ impl Backend {
             let removed = self
                 .spawn_blocking(move || {
                     irori_core::fs_guard::ensure_deletable(&old, &app)?;
-                    std::fs::remove_dir_all(&old)
+                    irori_core::fs_guard::remove_dir_all(&old)
                         .with_context(|| format!("Could not delete {}", old.display()))
                 })
                 .await?;
@@ -184,7 +184,7 @@ pub(super) fn copy_dir(src: &Path, dst: &Path, progress: &dyn Fn(InstallProgress
     });
     if let Err(e) = copied {
         // `dst` did not exist before the copy, so everything in it is ours.
-        if let Err(cleanup) = std::fs::remove_dir_all(dst) {
+        if let Err(cleanup) = irori_core::fs_guard::remove_dir_all(dst) {
             tracing::warn!("removing the partial copy {}: {cleanup}", dst.display());
         }
         return Err(e);

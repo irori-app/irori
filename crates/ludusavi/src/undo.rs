@@ -81,7 +81,7 @@ pub fn save(
     }
     irori_core::json_store::write(&dir.join(LIST), &list)?;
     for old in copies(game_dir).into_iter().skip(KEEP) {
-        if let Err(e) = std::fs::remove_dir_all(&old) {
+        if let Err(e) = irori_core::fs_guard::remove_dir_all(&old) {
             tracing::warn!("removing {}: {e}", old.display());
         }
     }
@@ -125,7 +125,8 @@ pub fn undo(game_dir: &Path) -> Result<usize> {
             },
         }
     }
-    std::fs::remove_dir_all(&dir).with_context(|| format!("Cannot remove {}", dir.display()))?;
+    irori_core::fs_guard::remove_dir_all(&dir)
+        .with_context(|| format!("Cannot remove {}", dir.display()))?;
     Ok(changed)
 }
 

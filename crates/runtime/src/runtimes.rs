@@ -235,7 +235,7 @@ pub async fn download(name: RuntimeName, ctx: &OpContext) -> Result<()> {
     let downloaded = download::download(url, &archive, &ctx.progress, &ctx.cancel).await?;
     let dir = runtime_dir(name);
     let staging = base.join(format!(".{}.extracting", name.id()));
-    let _ = tokio::fs::remove_dir_all(&staging).await;
+    let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
     let (a, s, cancel) = (downloaded.path.clone(), staging.clone(), ctx.cancel.clone());
     let progress = ctx.progress.clone();
     let extracted = irori_core::task::spawn_blocking(move || {
@@ -245,11 +245,11 @@ pub async fn download(name: RuntimeName, ctx: &OpContext) -> Result<()> {
     .context("extraction task failed")?;
     let _ = tokio::fs::remove_file(&downloaded.path).await;
     if let Err(e) = extracted {
-        let _ = tokio::fs::remove_dir_all(&staging).await;
+        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
         return Err(e).with_context(|| format!("unpacking the {}", name.label()));
     }
     tokio::fs::write(staging.join("current_version"), &runtime.created_at).await?;
-    let _ = tokio::fs::remove_dir_all(&dir).await;
+    let _ = irori_core::fs_guard::remove_dir_all_async(&dir).await;
     tokio::fs::rename(&staging, &dir)
         .await
         .with_context(|| format!("installing {}", dir.display()))?;

@@ -73,7 +73,7 @@ impl StagedInstaller {
 #[cfg(any(target_os = "macos", test))]
 impl Drop for StagedInstaller {
     fn drop(&mut self) {
-        if let Err(err) = std::fs::remove_dir_all(&self.dir)
+        if let Err(err) = irori_core::fs_guard::remove_dir_all(&self.dir)
             && err.kind() != std::io::ErrorKind::NotFound
         {
             tracing::warn!("cleaning up staged installer {}: {err}", self.dir.display());
@@ -176,7 +176,7 @@ pub(crate) fn stage_installer_in_dir(
         .with_context(|| format!("creating staging folder {}", dir.display()))?;
     let file = dir.join(file_name);
     if let Err(err) = std::fs::copy(installer, &file) {
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = irori_core::fs_guard::remove_dir_all(&dir);
         return Err(err).with_context(|| format!("staging installer {}", installer.display()));
     }
     Ok(StagedInstaller { dir, file })

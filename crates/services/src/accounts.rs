@@ -435,11 +435,13 @@ impl MultiAccountInner {
         let dirs = self.dirs(id);
         for dir in [dirs.config, dirs.cache] {
             let removed =
-                irori_core::task::spawn_blocking(move || match std::fs::remove_dir_all(&dir) {
-                    Ok(()) => Ok(()),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                    Err(e) => Err(e).with_context(|| format!("removing {}", dir.display())),
-                })
+                irori_core::task::spawn_blocking(
+                    move || match irori_core::fs_guard::remove_dir_all(&dir) {
+                        Ok(()) => Ok(()),
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                        Err(e) => Err(e).with_context(|| format!("removing {}", dir.display())),
+                    },
+                )
                 .await;
             if let Ok(Err(e)) = removed {
                 tracing::warn!("{e:#}");

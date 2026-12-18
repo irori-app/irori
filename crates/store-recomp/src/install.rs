@@ -364,7 +364,7 @@ impl RecompStore {
             ctx,
         )
         .await?;
-        let _ = tokio::fs::remove_dir_all(&staging).await;
+        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
         if let Some(parent) = staging.parent() {
             let _ = tokio::fs::remove_dir(parent).await;
         }

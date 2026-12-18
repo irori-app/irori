@@ -1406,11 +1406,13 @@ impl Backend {
         self.forget_expired_login(runner);
         let profile = irori_core::Paths::get().store_window_dir(runner);
         let _ = self
-            .spawn_blocking(move || match std::fs::remove_dir_all(&profile) {
-                Ok(()) => Ok(()),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(e) => Err(e),
-            })
+            .spawn_blocking(
+                move || match irori_core::fs_guard::remove_dir_all(&profile) {
+                    Ok(()) => Ok(()),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                    Err(e) => Err(e),
+                },
+            )
             .await;
         Ok(())
     }

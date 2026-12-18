@@ -69,7 +69,7 @@ pub(crate) fn extract_zip_into_staging(
     ctx: &OpContext,
 ) -> Result<Outcome> {
     if staging.exists() {
-        std::fs::remove_dir_all(staging)
+        irori_core::fs_guard::remove_dir_all(staging)
             .with_context(|| format!("cleaning staging {}", staging.display()))?;
     }
     std::fs::create_dir_all(staging)
@@ -264,7 +264,7 @@ pub(crate) fn uninstall_local(entry: &RomEntry, app: &AppSettings) -> Result<()>
                 bail!("Refusing to delete non-directory {}", owned_dir.display());
             }
             fs_guard::ensure_deletable(owned_dir, app)?;
-            std::fs::remove_dir_all(owned_dir)
+            irori_core::fs_guard::remove_dir_all(owned_dir)
                 .with_context(|| format!("removing {}", owned_dir.display()))?;
         }
         for file in &romm.installed_files {

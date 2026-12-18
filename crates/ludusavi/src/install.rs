@@ -268,7 +268,7 @@ async fn install_from_api(
         Err(err) => Err(err),
     };
 
-    if let Err(e) = tokio::fs::remove_dir_all(&staging).await
+    if let Err(e) = irori_core::fs_guard::remove_dir_all_async(&staging).await
         && e.kind() != std::io::ErrorKind::NotFound
     {
         tracing::warn!("cleaning Ludusavi staging dir {}: {e}", staging.display());

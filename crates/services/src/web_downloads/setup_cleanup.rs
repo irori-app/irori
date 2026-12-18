@@ -52,7 +52,7 @@ pub(crate) async fn move_dir_across_fs(src: &Path, dst: &Path) -> Result<()> {
             let (s, d) = (src.to_path_buf(), dst.to_path_buf());
             irori_core::task::spawn_blocking(move || -> Result<()> {
                 copy_dir_recursive(&s, &d)?;
-                std::fs::remove_dir_all(&s)?;
+                irori_core::fs_guard::remove_dir_all(&s)?;
                 Ok(())
             })
             .await
@@ -328,7 +328,7 @@ pub(crate) fn delete_download_files(item: &WebDownload, app: &AppSettings) -> Re
         let permanent = is_partial || !crate::trash::trash(&path)?;
         if permanent {
             if path.is_dir() {
-                std::fs::remove_dir_all(&path)?;
+                irori_core::fs_guard::remove_dir_all(&path)?;
             } else {
                 std::fs::remove_file(&path)?;
             }

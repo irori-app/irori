@@ -144,7 +144,7 @@ pub async fn install(release: &Release, app: &AppSettings, ctx: &OpContext) -> R
 
     (ctx.step)(&format!("Extracting {}", release.version));
     let staging = base.join(format!(".{}.extracting", release.version));
-    let _ = tokio::fs::remove_dir_all(&staging).await;
+    let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
     let (a, s, cancel, progress) = (
         archive.clone(),
         staging.clone(),
@@ -158,7 +158,7 @@ pub async fn install(release: &Release, app: &AppSettings, ctx: &OpContext) -> R
     .context("extraction task failed");
     let _ = tokio::fs::remove_file(&archive).await;
     if let Err(e) = extracted.and_then(|r| r) {
-        let _ = tokio::fs::remove_dir_all(&staging).await;
+        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
         return Err(e).with_context(|| format!("extracting {}", release.version));
     }
 
@@ -169,7 +169,7 @@ pub async fn install(release: &Release, app: &AppSettings, ctx: &OpContext) -> R
         && cfg!(target_os = "macos")
         && let Err(e) = crate::sikarugir::ensure_template_frameworks(ctx).await
     {
-        let _ = tokio::fs::remove_dir_all(&staging).await;
+        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
         return Err(e);
     }
     crate::sikarugir::prepare_macos_runtime_dir(&staging).await;
@@ -180,7 +180,7 @@ pub async fn install(release: &Release, app: &AppSettings, ctx: &OpContext) -> R
         .installation()
         .is_some_and(|w| discovery::is_usable(&w))
     {
-        let _ = tokio::fs::remove_dir_all(&staging).await;
+        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
         bail!(
             "The downloaded archive does not contain a usable {} runtime",
             release.kind
@@ -188,7 +188,7 @@ pub async fn install(release: &Release, app: &AppSettings, ctx: &OpContext) -> R
     }
     let backup = PathBuf::from(format!("{}_backup", target.display()));
     if target.exists() {
-        let _ = tokio::fs::remove_dir_all(&backup).await;
+        let _ = irori_core::fs_guard::remove_dir_all_async(&backup).await;
         tokio::fs::rename(&target, &backup)
             .await
             .with_context(|| format!("replacing {}", target.display()))?;
@@ -197,13 +197,13 @@ pub async fn install(release: &Release, app: &AppSettings, ctx: &OpContext) -> R
         if backup.exists() {
             let _ = tokio::fs::rename(&backup, &target).await;
         }
-        let _ = tokio::fs::remove_dir_all(&staging).await;
+        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
         return Err(e).with_context(|| format!("installing {}", target.display()));
     }
     let previous = if overwrite && backup.exists() {
         keep_previous(&base, &release.version, &backup).await
     } else {
-        let _ = tokio::fs::remove_dir_all(&backup).await;
+        let _ = irori_core::fs_guard::remove_dir_all_async(&backup).await;
         None
     };
     let size = dir_size(&target).await;
@@ -221,7 +221,7 @@ pub(super) async fn keep_previous(base: &Path, version: &str, backup: &Path) -> 
     let moved = async {
         tokio::fs::create_dir_all(&dir).await?;
         if kept.exists() {
-            tokio::fs::remove_dir_all(&kept).await?;
+            irori_core::fs_guard::remove_dir_all_async(&kept).await?;
         }
         tokio::fs::rename(backup, &kept).await
     }
@@ -230,7 +230,7 @@ pub(super) async fn keep_previous(base: &Path, version: &str, backup: &Path) -> 
         Ok(()) => Some(kept.to_string_lossy().into_owned()),
         Err(e) => {
             tracing::warn!("keeping the previous {version}: {e:#}");
-            let _ = tokio::fs::remove_dir_all(backup).await;
+            let _ = irori_core::fs_guard::remove_dir_all_async(backup).await;
             None
         }
     }
@@ -253,7 +253,7 @@ pub fn rollbacks() -> Vec<Release> {
 /// half way puts `target` back.
 pub(super) async fn swap_in_previous(target: &Path, previous: &Path) -> Result<()> {
     let replaced = previous.with_extension("replaced");
-    let _ = tokio::fs::remove_dir_all(&replaced).await;
+    let _ = irori_core::fs_guard::remove_dir_all_async(&replaced).await;
     tokio::fs::rename(target, &replaced)
         .await
         .with_context(|| format!("moving {} aside", target.display()))?;
@@ -261,7 +261,7 @@ pub(super) async fn swap_in_previous(target: &Path, previous: &Path) -> Result<(
         let _ = tokio::fs::rename(&replaced, target).await;
         return Err(e).with_context(|| format!("restoring {}", target.display()));
     }
-    tokio::fs::remove_dir_all(&replaced)
+    irori_core::fs_guard::remove_dir_all_async(&replaced)
         .await
         .with_context(|| format!("deleting {}", replaced.display()))
 }
@@ -343,7 +343,7 @@ pub async fn remove(release: &Release) -> Result<()> {
         }
         irori_core::fs_guard::check_deletable(&dir, Some(&home), &[])?;
         if dir.exists() {
-            tokio::fs::remove_dir_all(&dir)
+            irori_core::fs_guard::remove_dir_all_async(&dir)
                 .await
                 .with_context(|| format!("deleting {}", dir.display()))?;
         }
@@ -351,7 +351,7 @@ pub async fn remove(release: &Release) -> Result<()> {
             && previous.exists()
         {
             irori_core::fs_guard::check_deletable(previous, Some(&home), &[])?;
-            tokio::fs::remove_dir_all(previous)
+            irori_core::fs_guard::remove_dir_all_async(previous)
                 .await
                 .with_context(|| format!("deleting {}", previous.display()))?;
         }

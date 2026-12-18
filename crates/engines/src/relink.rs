@@ -251,7 +251,7 @@ fn start_over(installation: &Installation, game: &GameFile, out: &Output) -> Res
         bail!("{} is not a folder Irori manages", out.dir.display());
     }
     if out.dir.exists() {
-        std::fs::remove_dir_all(&out.dir)
+        irori_core::fs_guard::remove_dir_all(&out.dir)
             .with_context(|| format!("Could not clear {}", out.dir.display()))?;
     }
     std::fs::create_dir_all(&out.dir)
@@ -489,7 +489,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&calls).unwrap().lines().count(), 2);
 
         // A game without modules gets an empty module folder outside it.
-        std::fs::remove_dir_all(folder.join("sce_module")).unwrap();
+        irori_core::fs_guard::remove_dir_all(folder.join("sce_module")).unwrap();
         prepare(&m, &installation, &game, &OpContext::detached())
             .await
             .unwrap()

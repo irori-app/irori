@@ -915,7 +915,7 @@ fn write_restore_config(own: &Path, dir: &Path, title: &str, plan: &restore::Pla
 /// Remove a restore's copy of Ludusavi's settings.
 fn remove_quietly(dir: Option<&Path>) {
     if let Some(dir) = dir
-        && let Err(e) = std::fs::remove_dir_all(dir)
+        && let Err(e) = irori_core::fs_guard::remove_dir_all(dir)
     {
         tracing::debug!("removing {}: {e}", dir.display());
     }

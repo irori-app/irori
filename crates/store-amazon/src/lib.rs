@@ -307,7 +307,7 @@ impl AmazonStore {
             import::import_nile_dir(&old, &layout)?;
             let backup = layout.dir.join("nile-backup");
             if backup.exists() {
-                std::fs::remove_dir_all(&backup)?;
+                irori_core::fs_guard::remove_dir_all(&backup)?;
             }
             std::fs::rename(&old, &backup)?;
             import::remove_nile_login(&backup);

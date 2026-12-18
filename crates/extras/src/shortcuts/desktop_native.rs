@@ -270,7 +270,7 @@ pub async fn remove(game: &GameInfo) -> Result<Vec<PathBuf>> {
         #[cfg(windows)]
         let result = tokio::fs::remove_file(&path).await;
         #[cfg(target_os = "macos")]
-        let result = tokio::fs::remove_dir_all(&path).await;
+        let result = irori_core::fs_guard::remove_dir_all_async(&path).await;
         if result.is_ok() {
             removed.push(path);
         } else {

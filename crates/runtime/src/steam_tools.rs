@@ -101,7 +101,7 @@ pub fn apply(tools_dir: &Path, wanted: &[Registration], app: &AppSettings) -> Re
             if is_ours(&path) && !wanted.iter().any(|w| w.folder == name) {
                 irori_core::fs_guard::ensure_deletable(&path, app)
                     .with_context(|| format!("removing {}", path.display()))?;
-                std::fs::remove_dir_all(&path)
+                irori_core::fs_guard::remove_dir_all(&path)
                     .with_context(|| format!("removing {}", path.display()))?;
                 changes.removed.push(name);
             }

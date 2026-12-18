@@ -297,7 +297,7 @@ impl GogStore {
             );
         }
         let scratch = request.path.join(format!(".irori-unpack-{app_name}"));
-        let _ = tokio::fs::remove_dir_all(&scratch).await;
+        let _ = irori_core::fs_guard::remove_dir_all_async(&scratch).await;
         tokio::fs::create_dir_all(&scratch).await?;
 
         (ctx.step)("Unpacking");
@@ -311,7 +311,7 @@ impl GogStore {
                         Ok(()) => Ok(Outcome::Done),
                         Err(e) => {
                             // Not this game after all: leave nothing behind.
-                            let _ = tokio::fs::remove_dir_all(&dest).await;
+                            let _ = irori_core::fs_guard::remove_dir_all_async(&dest).await;
                             Err(e)
                         }
                     }
@@ -320,7 +320,7 @@ impl GogStore {
             },
             Err(e) => Err(e),
         };
-        let _ = tokio::fs::remove_dir_all(&scratch).await;
+        let _ = irori_core::fs_guard::remove_dir_all_async(&scratch).await;
         result
     }
 }

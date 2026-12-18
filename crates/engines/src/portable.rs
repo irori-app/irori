@@ -269,7 +269,7 @@ fn ensure_dir_link(link_path: &Path, target: &Path) -> Result<()> {
         if link_path.is_dir() {
             let mut report = MigrationReport::default();
             merge_dir_contents(link_path, target, &mut report)?;
-            std::fs::remove_dir_all(link_path)
+            irori_core::fs_guard::remove_dir_all(link_path)
                 .with_context(|| format!("replacing {} with link", link_path.display()))?;
         } else {
             bail!(
@@ -485,7 +485,7 @@ mod tests {
         );
 
         // Removing the version directory must not delete persistent engine_home data.
-        std::fs::remove_dir_all(&engine_dir).unwrap();
+        irori_core::fs_guard::remove_dir_all(&engine_dir).unwrap();
         assert_eq!(
             std::fs::read(engine_home.join("memcards/slot1.ps2")).unwrap(),
             b"save-data"

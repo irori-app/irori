@@ -283,7 +283,7 @@ impl ItchStore {
             )
             .await;
         if created_staging && !installer.starts_with(&staging) {
-            let _ = tokio::fs::remove_dir_all(&staging).await;
+            let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
             if let Some(parent) = staging.parent() {
                 let _ = tokio::fs::remove_dir(parent).await;
             }
@@ -522,7 +522,7 @@ impl ItchStore {
             m.insert(app.to_string(), record);
         })
         .await?;
-        let _ = tokio::fs::remove_dir_all(&staging).await;
+        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
         if let Some(parent) = staging.parent() {
             let _ = tokio::fs::remove_dir(parent).await;
         }

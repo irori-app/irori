@@ -168,6 +168,10 @@ fn expand_dollar(
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "unit test cleanup in zero-dependency crate without irori-core"
+)]
 mod tests {
     use super::*;
 

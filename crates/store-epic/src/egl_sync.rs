@@ -87,7 +87,7 @@ pub(crate) fn forget_export(
         if egstore.exists() {
             if let Err(e) = irori_core::fs_guard::ensure_deletable(&egstore, settings) {
                 tracing::warn!("refusing to delete {}: {e:#}", egstore.display());
-            } else if let Err(e) = std::fs::remove_dir_all(&egstore) {
+            } else if let Err(e) = irori_core::fs_guard::remove_dir_all(&egstore) {
                 tracing::warn!("removing {}: {e}", egstore.display());
             }
         }

@@ -477,7 +477,7 @@ impl LoginDialog {
         if matches!(self.flow, FlowState::Microsoft { .. }) {
             let profile = microsoft_profile();
             std::thread::spawn(move || {
-                if let Err(e) = std::fs::remove_dir_all(&profile)
+                if let Err(e) = irori_core::fs_guard::remove_dir_all(&profile)
                     && e.kind() != std::io::ErrorKind::NotFound
                 {
                     tracing::warn!("Could not remove {}: {e}", profile.display());
@@ -629,7 +629,7 @@ impl LoginDialog {
 
 /// Empty the Microsoft sign-in's session folder.
 async fn remove_profile(profile: &std::path::Path) {
-    if let Err(e) = tokio::fs::remove_dir_all(profile).await
+    if let Err(e) = irori_core::fs_guard::remove_dir_all_async(profile).await
         && e.kind() != std::io::ErrorKind::NotFound
     {
         tracing::warn!("Could not remove {}: {e}", profile.display());

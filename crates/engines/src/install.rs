@@ -235,7 +235,7 @@ fn sanitize(s: &str) -> String {
 /// caller removes `backup` once post-swap finalization succeeds).
 async fn swap_in(staging: &Path, dir: &Path, backup: &Path) -> Result<bool> {
     if tokio::fs::metadata(backup).await.is_ok() {
-        tokio::fs::remove_dir_all(backup)
+        irori_core::fs_guard::remove_dir_all_async(backup)
             .await
             .with_context(|| format!("cleaning stale backup {}", backup.display()))?;
     }
@@ -259,7 +259,7 @@ async fn swap_in(staging: &Path, dir: &Path, backup: &Path) -> Result<bool> {
 }
 
 async fn rollback_swap(dir: &Path, backup: &Path, had_existing: bool) {
-    if let Err(e) = tokio::fs::remove_dir_all(dir).await {
+    if let Err(e) = irori_core::fs_guard::remove_dir_all_async(dir).await {
         tracing::warn!("cleaning failed install {}: {e}", dir.display());
     }
     if had_existing && let Err(e) = tokio::fs::rename(backup, dir).await {
@@ -330,7 +330,7 @@ pub async fn install(
         other => other,
     };
     if let Err(e) = unpacked {
-        let _ = tokio::fs::remove_dir_all(&staging).await;
+        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
         if ctx.cancel.is_cancelled() {
             return Ok(None);
         }
@@ -341,7 +341,7 @@ pub async fn install(
     }
     let names = manifest.binaries.get(Os::current()).clone();
     let Some(program) = locate_program(&staging, &names) else {
-        let _ = tokio::fs::remove_dir_all(&staging).await;
+        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
         bail!(
             "The {} download does not contain the program Irori expected ({}). The project may have changed how it packages releases.",
             manifest.name,
@@ -356,7 +356,7 @@ pub async fn install(
     let had_existing = match swap_in(&staging, &dir, &backup).await {
         Ok(had) => had,
         Err(e) => {
-            let _ = tokio::fs::remove_dir_all(&staging).await;
+            let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
             return Err(e);
         }
     };
@@ -418,7 +418,7 @@ pub async fn install(
         rollback_swap(&dir, &backup, had_existing).await;
         return Err(e);
     }
-    if had_existing && let Err(e) = tokio::fs::remove_dir_all(&backup).await {
+    if had_existing && let Err(e) = irori_core::fs_guard::remove_dir_all_async(&backup).await {
         tracing::warn!("removing backup {}: {e}", backup.display());
     }
     let _ = tokio::fs::remove_file(&file).await;
@@ -474,7 +474,7 @@ pub async fn remove(engine: &str, version: &str, app: &AppSettings) -> Result<()
     }
     if m.dir.exists() {
         irori_core::fs_guard::ensure_deletable(&m.dir, app)?;
-        tokio::fs::remove_dir_all(&m.dir)
+        irori_core::fs_guard::remove_dir_all_async(&m.dir)
             .await
             .with_context(|| format!("Could not delete {}", m.dir.display()))?;
     }
