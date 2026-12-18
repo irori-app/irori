@@ -5059,6 +5059,7 @@ dependencies = [
  "base64 0.22.1",
  "hex",
  "irori-depot",
+ "lazy-regex",
  "lzma-rs",
  "once_cell",
  "prost",
@@ -5137,6 +5138,7 @@ dependencies = [
  "async-trait",
  "dirs 6.0.0",
  "hex",
+ "lazy-regex",
  "nix 0.32.0",
  "notify",
  "once_cell",
@@ -5206,6 +5208,7 @@ dependencies = [
  "irori-retroachievements-api",
  "irori-romm-api",
  "irori-secrets",
+ "lazy-regex",
  "once_cell",
  "parking_lot",
  "quick-xml 0.42.0",
@@ -5266,6 +5269,7 @@ dependencies = [
  "irori-epic-api",
  "irori-launchers-data",
  "irori-secrets",
+ "lazy-regex",
  "once_cell",
  "parking_lot",
  "regex",
@@ -5291,6 +5295,7 @@ dependencies = [
  "futures",
  "hex",
  "irori-depot",
+ "lazy-regex",
  "once_cell",
  "parking_lot",
  "regex",
@@ -5317,6 +5322,7 @@ dependencies = [
  "image",
  "irori-core",
  "irori-depot",
+ "lazy-regex",
  "md-5",
  "once_cell",
  "parking_lot",
@@ -5416,6 +5422,7 @@ dependencies = [
  "anyhow",
  "futures",
  "irori-depot",
+ "lazy-regex",
  "once_cell",
  "regex",
  "reqwest",
@@ -5440,6 +5447,7 @@ dependencies = [
  "irori-gog-api",
  "irori-gog-galaxy",
  "irori-secrets",
+ "lazy-regex",
  "md-5",
  "once_cell",
  "parking_lot",
@@ -5465,6 +5473,7 @@ dependencies = [
  "futures",
  "irori-depot",
  "irori-secrets",
+ "lazy-regex",
  "md-5",
  "once_cell",
  "parking_lot",
@@ -5523,6 +5532,7 @@ version = "1.6.7"
 dependencies = [
  "anyhow",
  "irori-depot",
+ "lazy-regex",
  "once_cell",
  "regex",
  "reqwest",
@@ -5823,6 +5833,7 @@ dependencies = [
  "irori-core",
  "irori-depot",
  "irori-runtime",
+ "lazy-regex",
  "once_cell",
  "regex",
  "reqwest",
@@ -5888,6 +5899,7 @@ dependencies = [
  "hex",
  "irori-core",
  "irori-depot",
+ "lazy-regex",
  "once_cell",
  "open",
  "parking_lot",
@@ -6187,6 +6199,7 @@ dependencies = [
  "irori-runtime",
  "irori-services",
  "irori-ui-kit",
+ "lazy-regex",
  "notify",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
@@ -6311,6 +6324,7 @@ dependencies = [
  "irori-depot",
  "irori-runtime",
  "irori-secrets",
+ "lazy-regex",
  "md-5",
  "once_cell",
  "parking_lot",
@@ -6716,6 +6730,29 @@ dependencies = [
  "euclid",
  "polycool",
  "smallvec",
+]
+
+[[package]]
+name = "lazy-regex"
+version = "3.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0a2cce8a22920a29fdcc8c9170aa5d29edd9fbcf8bea856e24c2cb1c2419f67"
+dependencies = [
+ "lazy-regex-proc_macros",
+ "once_cell",
+ "regex",
+]
+
+[[package]]
+name = "lazy-regex-proc_macros"
+version = "3.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6f1e4b1f1d8c71edb4ff2b2150ec4606445fd2ddf67ddc097655daf59286baa6"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "regex",
+ "syn 3.0.9",
 ]
 
 [[package]]

@@ -290,21 +290,17 @@ fn sanitize_markdown_raw_html(text: &str) -> Cow<'_, str> {
 /// `text` with every link that is not a web address emptied. Store text comes
 /// from publishers, and the text view opens links with the system, which runs
 /// whatever handles `file:`, a network share or a custom scheme.
-#[expect(clippy::expect_used, reason = "compile-time invariant")]
 pub(super) fn web_links_only(text: &str) -> String {
-    static LINK: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(
-            r#"(?ix)
+    static LINK: Lazy<Regex> = lazy_regex::lazy_regex!(
+        r#"(?ix)
             (?P<before>
                 \]\(\s*<?              # [text](address)
               | href\s*=\s*["']?       # <a href="address">
               | (?m:^\s*\[[^\]]+\]:\s*) # [reference]: address
               | <                     # <scheme:address>
             )
-            (?P<url>[a-z\\/][^\s"'<>)]*)"#,
-        )
-        .expect("valid regex")
-    });
+            (?P<url>[a-z\\/][^\s"'<>)]*)"#
+    );
     LINK.replace_all(text, |c: &regex::Captures| {
         let url = &c["url"];
         let before = &c["before"];

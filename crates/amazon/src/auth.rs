@@ -24,9 +24,7 @@ pub const CODE_CAPTURE: &str = r"openid\.oa2\.authorization_code=([^&#\s]+)";
 
 #[expect(clippy::expect_used, reason = "valid regex")]
 static CODE_IN_TEXT: Lazy<Regex> = Lazy::new(|| Regex::new(CODE_CAPTURE).expect("valid regex"));
-#[expect(clippy::expect_used, reason = "valid regex")]
-static BARE_CODE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^[A-Za-z0-9._~\-]{8,}$").expect("valid regex"));
+static BARE_CODE: Lazy<Regex> = lazy_regex::lazy_regex!(r"^[A-Za-z0-9._~\-]{8,}$");
 
 /// A pending sign-in: the page to open and the secrets needed to register
 /// the device with the code it returns. Kept in memory only.

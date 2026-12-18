@@ -56,14 +56,10 @@ const D3DCOMPILER_32: (&str, &str) = (
 const MAX_SHADER_FILES: usize = 10_000;
 const MAX_SHADER_BYTES: u64 = 256 << 20;
 
-#[expect(clippy::expect_used, reason = "valid regex")]
-static SETUP_LINK: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"/downloads/ReShade_Setup_(\d+(?:\.\d+){1,3})\.exe").expect("valid regex")
-});
+static SETUP_LINK: Lazy<Regex> =
+    lazy_regex::lazy_regex!(r"/downloads/ReShade_Setup_(\d+(?:\.\d+){1,3})\.exe");
 
-#[expect(clippy::expect_used, reason = "valid regex")]
-static VERSION: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^\d+(?:\.\d+){1,3}$").expect("valid regex"));
+static VERSION: Lazy<Regex> = lazy_regex::lazy_regex!(r"^\d+(?:\.\d+){1,3}$");
 
 /// The newest ReShade version a reshade.me page links, add-on builds left out.
 pub fn latest_version(html: &str) -> Option<String> {

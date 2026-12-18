@@ -60,7 +60,8 @@ Always-on rules:
   `unimplemented = "deny"`). Restrict `unsafe` (with `// SAFETY:` and explicit `#[expect(unsafe_code, reason = "...")]`)
   to the 6 OS FFI crates (`crates/{core,feature-bigpicture,irori,services,sign-in,ui}`).
 - Outside `#[cfg(test)]`, forbid `.unwrap()`, `.expect()`, unchecked `[i]`, and raw UTF-8 byte slicing
-  (`&s[a..b]`, `split_at`; use `.get(a..b)` or `.char_indices()`).
+  (`&s[a..b]`, `split_at`; use `.get(a..b)` or `.char_indices()`). Build static regexes with
+  `lazy_regex::lazy_regex!`, which rejects invalid patterns at compile time.
 - Use `anyhow::Context` (`{e:#}`), `tracing::warn!` instead of silent `let _ = ...`, and inline
   justifications on any `#[allow(...)]`.
 - Never run blocking FS, SQLite, keyring, network, or subprocess work on the GPUI UI thread; dispatch

@@ -57,10 +57,8 @@ pub(crate) fn age_ratings(gatings: &[AgeGating]) -> Vec<AgeRating> {
 /// (`assassins-creed-unity`): an apostrophe, straight or curly, is only
 /// removed.
 pub(crate) fn store_url(title: &str) -> String {
-    #[expect(clippy::expect_used, reason = "regex")]
-    static CLEAN: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r#"(\\[A-Za-z0-9_]{5})|(\\"(\\.|[^"])*")|[^0-9a-zA-Z\s]"#).expect("regex")
-    });
+    static CLEAN: Lazy<Regex> =
+        lazy_regex::lazy_regex!(r#"(\\[A-Za-z0-9_]{5})|(\\"(\\.|[^"])*")|[^0-9a-zA-Z\s]"#);
     let cleaned = CLEAN
         .replace_all(title, "")
         .replace(' ', "-")

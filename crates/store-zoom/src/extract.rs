@@ -106,13 +106,9 @@ const MAKESELF_HEADER_MAX: u64 = 8 << 20;
 /// "$1" | wc -c`` (makeself 2.x) or `skip="<lines>"` (older), and
 /// `filesizes="<n> …"`.
 pub fn makeself_layout(head: &[u8]) -> Option<MakeselfLayout> {
-    #[expect(clippy::expect_used, reason = "valid regex")]
-    static LINES: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r#"head -n\s*"?(\d+)"?\s+"?\$[01]"?|\bskip="?(\d+)"?"#).expect("valid regex")
-    });
-    #[expect(clippy::expect_used, reason = "valid regex")]
-    static SIZES: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r#"\bfilesizes="([0-9 ]*)""#).expect("valid regex"));
+    static LINES: Lazy<Regex> =
+        lazy_regex::bytes_lazy_regex!(r#"head -n\s*"?(\d+)"?\s+"?\$[01]"?|\bskip="?(\d+)"?"#);
+    static SIZES: Lazy<Regex> = lazy_regex::bytes_lazy_regex!(r#"\bfilesizes="([0-9 ]*)""#);
     if !head.starts_with(b"#!") {
         return None;
     }

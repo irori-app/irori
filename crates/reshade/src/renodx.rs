@@ -55,13 +55,10 @@ pub const MODS_PAGE: &str = "https://github.com/clshortfuse/renodx/wiki/Mods";
 const MAX_ADDON_BYTES: u64 = 64 << 20;
 
 /// An official add-on's file name.
-#[expect(clippy::expect_used, reason = "valid regex")]
-static ADDON_NAME: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"^renodx-[A-Za-z0-9][A-Za-z0-9._-]*\.addon(32|64)$").expect("valid regex")
-});
+static ADDON_NAME: Lazy<Regex> =
+    lazy_regex::lazy_regex!(r"^renodx-[A-Za-z0-9][A-Za-z0-9._-]*\.addon(32|64)$");
 
-#[expect(clippy::expect_used, reason = "valid regex")]
-static SHA256: Lazy<Regex> = Lazy::new(|| Regex::new(r"^[0-9a-f]{64}$").expect("valid regex"));
+static SHA256: Lazy<Regex> = lazy_regex::lazy_regex!(r"^[0-9a-f]{64}$");
 
 /// Where the catalog and the builds come from; [`Endpoints::official`]
 /// outside tests.

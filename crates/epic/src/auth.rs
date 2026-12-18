@@ -22,11 +22,8 @@ pub const CAPTURE: &str = r#"(?i)(?:"authorizationCode"\s*:\s*"|[?&]code=)([0-9a
 
 #[expect(clippy::expect_used, reason = "regex")]
 static CAPTURE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(CAPTURE).expect("regex"));
-#[expect(clippy::expect_used, reason = "regex")]
-static URL_CODE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"[?&]code=([^&#\s"']+)"#).expect("regex"));
-#[expect(clippy::expect_used, reason = "regex")]
-static BARE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^[A-Za-z0-9]{16,128}$").expect("regex"));
+static URL_CODE_RE: Lazy<Regex> = lazy_regex::lazy_regex!(r#"[?&]code=([^&#\s"']+)"#);
+static BARE_RE: Lazy<Regex> = lazy_regex::lazy_regex!(r"^[A-Za-z0-9]{16,128}$");
 
 /// The authorization code in a pasted JSON blob, redirect URL or bare code.
 pub fn extract_code(input: &str) -> Result<String> {

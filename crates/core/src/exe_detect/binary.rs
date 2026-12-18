@@ -140,9 +140,8 @@ const IGNORED_DIRS: &[&str] = &[
     "screenshots",
 ];
 
-#[expect(clippy::expect_used, reason = "valid regex")]
 static ITCH_MANIFEST_PATH: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(?m)^\s*path\s*=\s*["']([^"']+)["']"#).expect("valid regex"));
+    lazy_regex::lazy_regex!(r#"(?m)^\s*path\s*=\s*["']([^"']+)["']"#);
 
 /// Classification result from inspecting a candidate file on disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -340,31 +340,28 @@ pub fn aggregate(located: &[Located], drives: &[Drive]) -> Vec<DiskUsage> {
         else {
             continue;
         };
-        let ix = match disks.iter().position(|d| d.drive.same_volume(drive)) {
-            Some(ix) => {
-                // A volume is shown at its topmost mount.
-                if drive.mount.components().count() < disks[ix].drive.mount.components().count() {
-                    disks[ix].drive = drive.clone();
-                }
-                ix
-            }
-            None => {
-                disks.push(DiskUsage {
-                    drive: drive.clone(),
-                    games: Vec::new(),
-                    support: BTreeMap::new(),
-                });
-                disks.len() - 1
-            }
+        if !disks.iter().any(|d| d.drive.same_volume(drive)) {
+            disks.push(DiskUsage {
+                drive: drive.clone(),
+                games: Vec::new(),
+                support: BTreeMap::new(),
+            });
+        }
+        let Some(disk) = disks.iter_mut().find(|d| d.drive.same_volume(drive)) else {
+            continue;
         };
+        // A volume is shown at its topmost mount.
+        if drive.mount.components().count() < disk.drive.mount.components().count() {
+            disk.drive = drive.clone();
+        }
         match (&item.holding, &item.game) {
-            (Holding::Game, Some((id, title))) => disks[ix].games.push(GameSize {
+            (Holding::Game, Some((id, title))) => disk.games.push(GameSize {
                 id: id.clone(),
                 title: title.clone(),
                 bytes,
                 last_played: None,
             }),
-            (holding, _) => *disks[ix].support.entry(*holding).or_default() += bytes,
+            (holding, _) => *disk.support.entry(*holding).or_default() += bytes,
         }
     }
     for disk in &mut disks {
