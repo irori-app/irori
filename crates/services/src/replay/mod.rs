@@ -348,6 +348,7 @@ pub fn clip_name(title: &str, at: NaiveDateTime, ext: &str) -> String {
 }
 
 /// `name` in `dir`, numbered when a file of that name is already there.
+#[expect(clippy::expect_used, reason = "some number is free")]
 pub(crate) fn free_path(dir: &Path, name: &str) -> PathBuf {
     let first = dir.join(name);
     if !first.exists() {

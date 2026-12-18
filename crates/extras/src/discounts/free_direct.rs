@@ -17,6 +17,7 @@ const GOG_FREE_CATALOG_URL: &str = "https://catalog.gog.com/v1/catalog";
 const CACHE_TTL: Duration = Duration::from_secs(3600);
 const TIMEOUT: Duration = Duration::from_secs(12);
 
+#[expect(clippy::expect_used, reason = "valid regex")]
 static STEAM_APP_URL_RE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"store\.steampowered\.com/app/(\d+)").expect("valid regex"));
 

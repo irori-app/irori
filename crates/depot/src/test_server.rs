@@ -1,5 +1,7 @@
 //! Minimal in-process HTTP/1.1 server for tests (no network access).
 
+#![expect(clippy::expect_used, reason = "offline HTTP test server helper")]
+
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;

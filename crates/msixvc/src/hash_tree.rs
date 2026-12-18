@@ -68,6 +68,10 @@ impl PageVerifier {
         assert!(page_index < self.hashes.len());
 
         let expected_hash = self.hashes[page_index];
+        #[expect(
+            clippy::expect_used,
+            reason = "obtaining the first 24 bytes from a 32-byt"
+        )]
         let hash: HashEntry = *Sha256::digest(page)
             .first_chunk::<HASH_ENTRY_LENGTH>()
             .expect("obtaining the first 24 bytes from a 32-byte array is infallible");
@@ -225,6 +229,10 @@ where
 {
     type Item = Result<HashEntry, HashTreeStreamError>;
 
+    #[expect(
+        clippy::expect_used,
+        reason = "obtaining the first 24 bytes from a 4096-b"
+    )]
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let this = self.project();
 

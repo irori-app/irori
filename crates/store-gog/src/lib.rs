@@ -169,6 +169,7 @@ impl GogStore {
         paths: GogPaths,
         endpoints: irori_gog_api::content::Endpoints,
     ) -> Arc<Self> {
+        #[expect(clippy::expect_used, reason = "the HTTP client can be built")]
         let content =
             irori_gog_api::content::Client::new(endpoints).expect("the HTTP client can be built");
         Arc::new_cyclic(|me| Self {

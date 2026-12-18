@@ -18,11 +18,14 @@ pub struct RomName {
     pub group: String,
 }
 
+#[expect(clippy::expect_used, reason = "valid regex")]
 static BRACKETS: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"\s*[\(\[]([^\)\]]*)[\)\]]").expect("valid regex"));
+#[expect(clippy::expect_used, reason = "valid regex")]
 static DISC: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"(?i)^(?:disc|disk|cd)\s*([0-9]+|[a-d])(?:\s+of\s+[0-9]+)?$").expect("valid regex")
 });
+#[expect(clippy::expect_used, reason = "valid regex")]
 static REVISION: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"(?i)^(?:rev\s*[0-9a-z.]+|v[0-9]+(?:\.[0-9a-z]+)*)$").expect("valid regex")
 });
@@ -63,7 +66,9 @@ pub fn parse(stem: &str) -> RomName {
     let mut group = String::with_capacity(stem.len());
     let mut last = 0;
     for m in BRACKETS.captures_iter(stem) {
-        let whole = m.get(0).expect("match");
+        let Some(whole) = m.get(0) else {
+            continue;
+        };
         let inner = m[1].trim();
         if let Some(d) = DISC.captures(inner) {
             let n = &d[1];

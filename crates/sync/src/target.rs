@@ -79,6 +79,7 @@ impl Target {
                 Ok(names)
             }
             Target::WebDav { url, login } => {
+                #[expect(clippy::expect_used, reason = "a valid method")]
                 let response = dav(
                     reqwest::Method::from_bytes(b"PROPFIND").expect("a valid method"),
                     &dir_url(url),
@@ -163,6 +164,7 @@ impl Target {
             }
             Target::WebDav { url, login } => {
                 // Make the folder; servers answer 405 when it exists.
+                #[expect(clippy::expect_used, reason = "a valid method")]
                 let mkcol = reqwest::Method::from_bytes(b"MKCOL").expect("a valid method");
                 let made = dav(mkcol, &dir_url(url), login)
                     .send()
@@ -234,6 +236,7 @@ impl Target {
             }
             Target::WebDav { url, login } => {
                 let dir = format!("{}{}/", dir_url(url), encode_path(rel));
+                #[expect(clippy::expect_used, reason = "a valid method")]
                 let response = dav(
                     reqwest::Method::from_bytes(b"PROPFIND").expect("a valid method"),
                     &dir,
@@ -375,6 +378,7 @@ impl Target {
 
 /// Make a WebDAV folder; servers answer 405 when it exists.
 async fn mkcol(url: &str, login: &WebDavLogin) -> Result<()> {
+    #[expect(clippy::expect_used, reason = "a valid method")]
     let mkcol = reqwest::Method::from_bytes(b"MKCOL").expect("a valid method");
     let made = dav(mkcol, url, login)
         .send()

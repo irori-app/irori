@@ -389,6 +389,7 @@ fn is_secret_flag(arg: &str) -> bool {
 
 /// Epic's launch parameters, as arguments or inside a `link2ea://` address:
 /// a live exchange code and the account's identity.
+#[expect(clippy::expect_used, reason = "valid regex")]
 static SECRET_PARAM: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"(?i)\b(AUTH_PASSWORD|epicusername|epicuserid)=[^&\s]*").expect("valid regex")
 });

@@ -27,6 +27,7 @@ pub(super) fn parse_step(
     let (raw_name, params) = match item {
         Value::String(name) => (name.as_str(), &Value::Null),
         Value::Object(m) if m.len() == 1 => {
+            #[expect(clippy::expect_used, reason = "one entry")]
             let (k, v) = m.iter().next().expect("one entry");
             (k.as_str(), v)
         }
@@ -323,6 +324,7 @@ fn parse_command(
                             .iter()
                             .map(|o| match o {
                                 Value::Object(m) if m.len() == 1 => {
+                                    #[expect(clippy::expect_used, reason = "one entry")]
                                     let (k, v) = m.iter().next().expect("one entry");
                                     Ok(MenuOption {
                                         value: k.clone(),

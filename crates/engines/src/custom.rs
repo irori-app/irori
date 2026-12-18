@@ -89,6 +89,7 @@ fn quote(arg: &str) -> String {
 }
 
 /// A new id for an emulator named `name`, one `taken` doesn't hold.
+#[expect(clippy::expect_used, reason = "some suffix is free")]
 pub fn new_id(name: &str, taken: impl Fn(&str) -> bool) -> String {
     let mut slug = String::new();
     for c in name.chars().flat_map(char::to_lowercase) {

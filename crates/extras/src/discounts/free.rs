@@ -26,6 +26,7 @@ const VERIFY_CONCURRENCY: usize = 6;
 const REDIRECT_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_REDIRECT_HOPS: usize = 2;
 
+#[expect(clippy::expect_used, reason = "valid regex")]
 static STEAM_APP_RE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"store\.steampowered\.com/app/(\d+)").expect("valid regex"));
 

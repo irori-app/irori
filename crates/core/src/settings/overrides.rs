@@ -50,6 +50,7 @@ impl GameSettingsOverrides {
         if self.0.is_empty() {
             return defaults.clone();
         }
+        #[expect(clippy::expect_used, reason = "settings serialize")]
         let mut base = serde_json::to_value(defaults).expect("settings serialize");
         if let Value::Object(map) = &mut base {
             for (k, v) in &self.0 {
@@ -86,6 +87,7 @@ impl GameSettingsOverrides {
     /// Overrides that turn `defaults` into `effective`: every key whose value
     /// differs, lists that merge by key as the game's own entries.
     pub fn diff(defaults: &GameSettings, effective: &GameSettings) -> Self {
+        #[expect(clippy::expect_used, reason = "settings serialize")]
         let (Value::Object(d), Value::Object(e)) = (
             serde_json::to_value(defaults).expect("settings serialize"),
             serde_json::to_value(effective).expect("settings serialize"),
@@ -106,6 +108,7 @@ impl GameSettingsOverrides {
     /// `None` when that is the default, the game's own entries for a list
     /// that merges by key, else `value` itself.
     pub fn override_value(defaults: &GameSettings, key: &str, value: Value) -> Option<Value> {
+        #[expect(clippy::expect_used, reason = "settings serialize")]
         let Value::Object(d) = serde_json::to_value(defaults).expect("settings serialize") else {
             return Some(value);
         };

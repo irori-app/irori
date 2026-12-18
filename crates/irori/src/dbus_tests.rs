@@ -9,6 +9,8 @@
 //! shared connection first. Without that feature every connection drives
 //! itself, whichever thread opened it.
 
+#![expect(clippy::expect_used, reason = "Linux-only unit test helper")]
+
 use std::os::unix::net::UnixStream;
 
 /// Two connected peers, opened inside a Tokio runtime as Irori's services

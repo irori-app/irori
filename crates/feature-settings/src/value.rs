@@ -352,8 +352,9 @@ pub fn parse_env_text(text: &str) -> Result<EnvText, String> {
         }
         if tokens.len() > 1 && tokens.iter().all(|t| assignment(t).is_some()) {
             for token in &tokens {
-                let (k, v) = assignment(token).expect("checked above");
-                set(&mut out, k, v)?;
+                if let Some((k, v)) = assignment(token) {
+                    set(&mut out, k, v)?;
+                }
             }
             continue;
         }

@@ -150,6 +150,7 @@ pub fn disk_name(f: &ZoomFile) -> String {
         .unwrap_or_else(|| format!("zoom-file-{}", irori_core::paths::sanitize(&f.id)))
 }
 
+#[expect(clippy::expect_used, reason = "version regex")]
 static VERSION_RE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"(?i)(?:^|[_\-\s(v])v?(\d+(?:\.\d+)+[a-z]?)").expect("version regex"));
 

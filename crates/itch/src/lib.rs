@@ -31,6 +31,7 @@ pub const LOGIN_URL: &str = "https://itch.io/user/settings/api-keys";
 /// letters and digits.
 pub const LOGIN_CAPTURE: &str = r"\b([A-Za-z0-9]{40})\b";
 
+#[expect(clippy::expect_used, reason = "valid regex")]
 static KEY: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"\b([A-Za-z0-9]{32,64})\b").expect("valid regex"));
 

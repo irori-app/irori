@@ -403,6 +403,7 @@ pub struct WineEnvInput<'a> {
 }
 
 /// Old GE builds that misbehave with Steam's virtual gamepad variable.
+#[expect(clippy::expect_used, reason = "valid regex")]
 static OLD_GE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"(GE|Wine|Proton)-(Proton[7-8]|[4-7].*-GE|GE-4.[0-9]*)").expect("valid regex")
 });

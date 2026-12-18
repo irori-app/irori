@@ -53,6 +53,7 @@ pub fn generate_shared_key(
     shared_key_material[offset..offset + context.len()].copy_from_slice(context);
     offset += context.len();
 
+    #[expect(clippy::expect_used, reason = "key bit length fits in u32")]
     let key_bit_length = u32::try_from(key_length * 8).expect("key bit length fits in u32");
     shared_key_material[offset..offset + 4].copy_from_slice(&key_bit_length.to_be_bytes());
 
@@ -70,6 +71,7 @@ pub fn generate_shared_key(
 
         type HmacSha256 = Hmac<Sha256>;
 
+        #[expect(clippy::expect_used, reason = "HMAC-SHA256 accepts keys of any size")]
         let mut hmac =
             HmacSha256::new_from_slice(in_key).expect("HMAC-SHA256 accepts keys of any size");
         hmac.update(&shared_key_material[..offset]);
@@ -109,6 +111,7 @@ pub fn sign_xml(
 
     kmgr.add_key(bergshamra::Key::new(key, bergshamra::KeyUsage::Sign));
     let ctx = bergshamra::DsigContext::new(kmgr).with_strict_verification(false);
+    #[expect(clippy::expect_used, reason = "canonicalized XML is valid UTF-8")]
     let signed = bergshamra::sign(
         &ctx,
         std::str::from_utf8(&min_xml).expect("canonicalized XML is valid UTF-8"),

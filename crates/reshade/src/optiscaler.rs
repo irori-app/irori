@@ -59,6 +59,7 @@ const MAX_ARCHIVE_FILES: usize = 2048;
 const MAX_ARCHIVE_BYTES: u64 = 512 << 20;
 const MAX_INI_BYTES: u64 = 2 << 20;
 
+#[expect(clippy::expect_used, reason = "valid sha256 regex")]
 static SHA256_RE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"^[0-9a-f]{64}$").expect("valid sha256 regex"));
 

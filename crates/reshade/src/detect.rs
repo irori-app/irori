@@ -112,6 +112,7 @@ const SKIP_DIRS: &[&str] = &[
 ];
 
 /// Programs that are not the game.
+#[expect(clippy::expect_used, reason = "valid regex")]
 static SKIP_EXE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(
         r"(?i)^(unins\d*|setup.*|install.*|.*redist.*|dxsetup|dxwebsetup|.*crash.*|.*report.*|cef.*|.*helper.*|.*launcher.*|.*updater.*|.*_be|.*_eac|easyanticheat.*|start_protected_game|.*prereq.*|.*benchmark.*|.*config.*|.*settings.*|.*editor.*|.*server.*)\.exe$",

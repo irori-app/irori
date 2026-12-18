@@ -2,6 +2,11 @@
 //! `OUT_DIR/irori.svg.zst` and, on Windows, embeds Irori's icon and version
 //! details in `irori.exe`.
 
+#![cfg_attr(
+    windows,
+    expect(clippy::expect_used, reason = "build.rs fails fast on icon embed")
+)]
+
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 

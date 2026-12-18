@@ -242,6 +242,7 @@ fn record_response_at(
 ///
 /// Accepts `/releases`, `/releases/latest`, and `/releases/tags/<tag>` URLs.
 pub fn feed_url(api_url: &str) -> Option<String> {
+    #[expect(clippy::expect_used, reason = "valid regex")]
     static API: Lazy<Regex> = Lazy::new(|| {
         Regex::new(
             r"^https://([^/]+)/(?:api/v1/)?repos/([^/?#]+)/([^/?#]+)/releases(?:/(?:latest|tags/[^/?#]+))?/?(?:\?.*)?$",
@@ -258,6 +259,7 @@ pub fn feed_url(api_url: &str) -> Option<String> {
 
 /// What identifies a feed's newest releases: the id and update time of its
 /// first entries. A new release, or an edited one, changes it.
+#[expect(clippy::expect_used, reason = "valid static regex")]
 pub fn feed_fingerprint(xml: &str) -> Option<String> {
     static ENTRY: Lazy<Regex> =
         Lazy::new(|| Regex::new(r"(?s)<entry\b.*?</entry>").expect("valid regex"));
