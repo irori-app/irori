@@ -133,6 +133,10 @@ def _build_minimal_valid_repo(root: Path) -> None:
         + "\n",
     )
     _write(
+        root / "docs/FEATURE_MAP.md",
+        "# Feature Map\n\nSee [Architecture](ARCHITECTURE.md) and `crates/alpha/src/lib.rs`.\n",
+    )
+    _write(
         root / "docs/RELEASING.md",
         "# Releasing\n\nSee [Architecture](ARCHITECTURE.md#architecture) and `crates/alpha/src/settings.rs`.\n",
     )
@@ -250,17 +254,63 @@ class CheckAgentDocsTests(unittest.TestCase):
                 problems,
             )
 
-    def test_rejects_reintroduced_fragmented_skill_docs(self) -> None:
+    def test_validates_structured_agent_skills(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _build_minimal_valid_repo(root)
 
-            _write(root / ".agents/skills/legacy-skill/SKILL.md", "# Legacy\n")
+            # Unindexed skill without frontmatter must fail.
+            skill = root / ".agents/skills/sample-skill/SKILL.md"
+            _write(skill, "# Sample\n")
+            problems = check_repo(root)
+            joined = "\n".join(problems)
+            self.assertIn("missing YAML frontmatter", joined)
+            self.assertIn("skill must be indexed from AGENTS.md", joined)
+
+            # Valid frontmatter + indexed in AGENTS.md passes.
+            _write(
+                skill,
+                "---\nname: sample-skill\ndescription: Sample skill.\n---\n\n# Sample\n\nUses `crates/alpha/src/lib.rs`.\n",
+            )
+            agents = root / "AGENTS.md"
+            agents.write_text(
+                agents.read_text(encoding="utf-8")
+                + "- [sample](.agents/skills/sample-skill/SKILL.md)\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(check_repo(root), [])
+
+            # Stray markdown file under .agents/skills/ must fail.
+            _write(root / ".agents/skills/sample-skill/notes.md", "# Stray\n")
             problems = check_repo(root)
             self.assertTrue(
-                any("fragmented skill docs are disallowed" in p for p in problems),
+                any("skill files must use '.agents/skills/<kebab-slug>/SKILL.md' layout" in p for p in problems),
                 problems,
             )
+
+    def test_enforces_feature_map_route_parity(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_minimal_valid_repo(root)
+            _write(
+                root / "crates/ui/src/nav.rs",
+                "pub enum Route {\n    /// Home\n    Library,\n    Game(u32),\n    Settings { id: u8 },\n}\n",
+            )
+            _write(
+                root / "docs/FEATURE_MAP.md",
+                "# Feature Map\n\n- `Route::Library`\n- `Route::Game`\n- `Route::Settings`\n",
+            )
+            self.assertEqual(check_repo(root), [])
+
+            _write(
+                root / "docs/FEATURE_MAP.md",
+                "# Feature Map\n\n- `Route::Library`\n- `Route::Ghost`\n",
+            )
+            problems = check_repo(root)
+            joined = "\n".join(problems)
+            self.assertIn("missing Route::Game", joined)
+            self.assertIn("missing Route::Settings", joined)
+            self.assertIn("documents unknown Route::Ghost", joined)
 
     def test_detects_stale_path_in_inline_fenced_and_relative_rs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

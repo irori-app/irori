@@ -31,7 +31,7 @@ Platforms and viewports verified (and any not verified directly): <!-- Linux / S
 - [ ] Low hardware footprint: zero idle polling, no blocking FS/SQLite/network/subprocess work on the GPUI UI thread (`irori_ui::run`), bounded caches (`LruImageCache::new`), virtualized long lists
 - [ ] Responsive UI: sized via `irori_ui::style::visible_size(window)`, focus zones registered (`irori_ui::focus_zones::register_zone`), verified dark and light across `16:10` (Steam Deck `1280x800`), `16:9`, `21:9`, `32:9`, and narrow windows
 - [ ] Localization: zero hardcoded UI strings in Rust (`t()`/`t_args()`), all shipped `<lang>.json` catalogs updated with matching `{placeholders}`
-- [ ] Transparency and docs: updated `SECURITY.md`, `THIRD-PARTY-NOTICES.md`, or `docs/ARCHITECTURE.md` if needed, and disclosed any AI assistance with manual verification
+- [ ] Transparency and docs: updated `SECURITY.md`, `THIRD-PARTY-NOTICES.md`, `docs/ARCHITECTURE.md`, or `docs/FEATURE_MAP.md` if needed, and disclosed any AI assistance with manual verification
 
 ## Screenshots
 

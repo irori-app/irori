@@ -1,0 +1,75 @@
+# Feature Map
+
+Live index mapping every user-facing route, shell surface, shortcut, and localization catalog to its owning crate, UI view, and backend entrypoints. Verified against `Route` in `crates/ui/src/nav.rs` by `.github/scripts/check_agent_docs.py`.
+
+## Top-Level Routes
+
+All routes are declared in `crates/ui/src/nav.rs`, instantiated in `crates/irori/src/pages.rs`, and parsed from `irori://` URIs in `crates/irori/src/cli.rs`.
+
+| Route | Deep link (`irori://`) | Shortcut (`actions.rs`) | View struct and entrypoint | Package | Lifecycle and primary collaborators |
+| --- | --- | --- | --- | --- | --- |
+| `Route::Library` | `irori://library` | `Ctrl+1` | `LibraryView` (`crates/feature-library/src/view.rs`) | `irori-library` | Stays mounted while open; clears inactive caches on leave. Routing in `crates/irori/src/routing.rs`. |
+| `Route::Game` | `irori://game/<id>`, `irori://open/<id>` | None | `GamePage` (`crates/feature-game/src/page/mod.rs`) | `irori-game` | Rebuilt per visit; clears media caches on leave. Uses `irori-services`, `irori-extras`, `irori-mods`. |
+| `Route::Downloads` | `irori://downloads`, `irori://updates` | `Ctrl+2` | `DownloadsView` (`crates/feature-manage/src/downloads/mod.rs`) | `irori-manage` | Evicted on leave when idle (keeps `DownloadsMemory`); deferred eviction while busy. |
+| `Route::Stores` | `irori://stores`, `irori://accounts` | `Ctrl+3`, `Ctrl+5` | `StoresView` (`crates/feature-manage/src/stores.rs`) | `irori-manage` | Evicted on leave (keeps `StoresMemory`); collapses outer sidebar. Also handles `settings/accounts`. |
+| `Route::Settings` | `irori://settings[/<section>]` | `Ctrl+,` | `SettingsView` (`crates/feature-settings/src/view.rs`) | `irori-settings` | Evicted on leave when idle (keeps `SettingsMemory`); collapses outer sidebar. |
+| `Route::GameSettings` | None | None | `GameSettingsView` (`crates/feature-settings/src/game_view.rs`) | `irori-settings` | Rebuilt per visit; collapses outer sidebar. Replaces in place when switching tabs for the same game. |
+| `Route::WineManager` | `irori://wine` | `Ctrl+4` | `SettingsView` (`wine-manager` section) | `irori-settings` | Opens inside `SettingsView` (`crates/feature-settings/src/view.rs`); backed by `crates/runtime`. |
+| `Route::Emulators` | `irori://emulators` | `Ctrl+7` | `SettingsView` (`emulators` section) | `irori-settings` | Opens inside `SettingsView` (`crates/feature-settings/src/view.rs`); backed by `crates/engines`. |
+| `Route::Stats` | `irori://stats` | `Ctrl+6` | `StatsView` (`crates/feature-library/src/stats/mod.rs`) | `irori-library` | Rebuilt on each visit for fresh totals. |
+| `Route::YearInReview` | `irori://stats/year[/<year>]` | None | `YearReviewView` (`crates/feature-library/src/stats/year_view.rs`) | `irori-library` | Rebuilt on each visit. `None` opens the default review year. |
+| `Route::BigPicture` | `irori://bigpicture`, `irori://console` | `Ctrl+Shift+B` | `BigPictureView` (`crates/feature-bigpicture/src/view/mod.rs`) | `irori-bigpicture` | Rebuilt on each visit; auto-entered on `gamescope` or `SteamGamepadUI=1` (`crates/core/src/platform.rs`). |
+| `Route::Onboarding` | None | None | `OnboardingView` (`crates/feature-manage/src/onboarding/mod.rs`) | `irori-manage` | First-run welcome and setup flow; rebuilt per visit. |
+
+## Shell Surfaces and Cross-Cutting Flows
+
+| Surface or flow | Entrypoint | Notes |
+| --- | --- | --- |
+| Main window shell | `crates/irori/src/shell.rs` | Root GPUI window, frame chrome, focus host, and guided tour lock (`title_bar_tests::lock_tour_test`). |
+| Sidebar navigation | `crates/irori/src/sidebar.rs` | Collapses below `NARROW_WINDOW_REM` (`68.0 rem`) and on routes with inner nav rails. |
+| Title bar | `crates/irori/src/title_bar.rs` | Window controls, back/forward history, and status indicators. |
+| Command palette | `crates/irori/src/palette/mod.rs` | Opened with `Ctrl+K` or `Ctrl+P`; searches games, routes, commands, and settings. |
+| Quick launch | `crates/irori/src/quick_launch.rs` | Triggered via `irori://quick-launch` for fast game launch without full shell. |
+| System tray and hide | `crates/irori/src/tray.rs`, `crates/irori/src/tray_hide.rs` | Releases main-window state and sweeps executor heaps when hidden to tray. |
+| Store registry | `crates/irori/src/stores.rs` | Only place that wraps store adapters in `MultiAccountStore`; `irori-services` sees `DynStore`. |
+| External launch and IPC | `crates/irori/src/external_launch.rs`, `crates/irori/src/instance.rs` | Single-instance forwarding for `irori://launch/<id>`, CLI args, and `ShellCommand`. |
+| Lutris and Playnite import | `crates/irori/src/lutris.rs`, `crates/irori/src/playnite.rs` | Importers and `irori://lutris/<slug>` handling; script consent in `crates/scripts/src/consent.rs`. |
+| App update prompt | `crates/irori/src/app_update.rs` | Surfaces updates and routes users to `Route::Downloads`; backed by `crates/app-update`. |
+| Deals alerts | `crates/irori/src/deals_alerts.rs` | Notification dispatch for deal feed matches. |
+| Shared UI bridge | `crates/ui/src/state.rs`, `crates/ui/src/models.rs` | Exposes `backend(cx)`, `run`, `run_infallible`, `models(cx)`, and observable `Event::LibraryUpdated`. |
+| Shared UI components | `crates/ui/src/components/mod.rs` | Reusable non-generic primitives, dialogs, logos, and themed controls (`UiColors` in `crates/ui/src/theme.rs`). |
+| Sign-in helper | `crates/sign-in/src/main.rs` | Standalone Wry/Tao OAuth helper (separate process on Linux to keep WebKitGTK out of `irori`). |
+| Linux gaming session | `crates/session/src/main.rs` | Standalone Wayland session launcher (`kwin_wayland`, `sway`, `gamescope`). |
+
+## Global Keyboard Shortcuts
+
+Defined in `crates/irori/src/actions.rs` (on macOS `Ctrl` maps to `Cmd` via `primary(...)`).
+
+| Action | Binding | macOS alias |
+| --- | --- | --- |
+| Go back / forward | `alt-left`, `alt-right` | `cmd-[`, `cmd-]` |
+| Open command palette | `ctrl-k`, `ctrl-p` | `cmd-k`, `cmd-p` |
+| Switch top-level routes | `ctrl-1`..`ctrl-7`, `ctrl-,` | `cmd-1`..`cmd-7`, `cmd-,` |
+| Refresh library | `ctrl-r`, `f5` | `cmd-r`, `f5` |
+| Toggle sidebar | `ctrl-b` | `cmd-b` |
+| Toggle fullscreen | `f11` | `ctrl-cmd-f` |
+| Enter Big Picture | `ctrl-shift-b` | `cmd-shift-b` |
+| Pick random game | `ctrl-shift-g` | `cmd-shift-g` |
+| Zoom in / out / reset | `ctrl-=`, `ctrl--`, `ctrl-0` | `cmd-=`, `cmd--`, `cmd-0` |
+| Quit | `ctrl-q` | `cmd-q` |
+
+Gamepad and keyboard focus zones are coordinated through `crates/ui/src/focus_zones.rs` (`ZoneSlot::{Sidebar,SubNav,Content}`, `PrevTab`/`NextTab` on `LB`/`RB`). Never bind `F24` (`crates/feature-bigpicture/src/gamepad/pointer.rs`).
+
+## Localization Catalogs
+
+All 7 UI crates ship flat UTF-8 JSON catalogs across 19 locales (`en`, `cs`, `de`, `es`, `fr`, `it`, `nl`, `pl`, `pt`, `pt_BR`, `ro`, `sv`, `tr`, `ru`, `uk`, `ja`, `ko`, `zh_Hans`, `zh_Hant`) ordered as in `irori_ui::i18n::LANGUAGES` (`crates/ui/src/i18n.rs`).
+
+| Crate directory | Package | Key prefix |
+| --- | --- | --- |
+| `crates/ui/locales/` | `irori-ui` | `ui.` |
+| `crates/irori/locales/` | `irori` | `shell.` |
+| `crates/feature-library/locales/` | `irori-library` | `library.` |
+| `crates/feature-game/locales/` | `irori-game` | `game.` |
+| `crates/feature-settings/locales/` | `irori-settings` | `settings.` |
+| `crates/feature-manage/locales/` | `irori-manage` | `manage.` |
+| `crates/feature-bigpicture/locales/` | `irori-bigpicture` | `bigpicture.` |
