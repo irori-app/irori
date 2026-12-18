@@ -98,8 +98,8 @@ pub fn translate_conf(
 
     for line in rewritten.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with('[') && trimmed.ends_with(']') {
-            section = trimmed[1..trimmed.len() - 1].trim().to_ascii_lowercase();
+        if let Some(inner) = trimmed.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            section = inner.trim().to_ascii_lowercase();
             out.push_str(line);
             out.push('\n');
             continue;
@@ -192,31 +192,32 @@ pub fn rewrite_host_paths(text: &str, resolve: &dyn Fn(&str) -> String) -> Strin
     let mut out = String::with_capacity(text.len() + 64);
     let mut rest = text;
     let mut consumed = 0usize;
-    while let Some(idx) = rest.find(".\\") {
-        out.push_str(&rest[..idx]);
+    while let Some((before, tail)) = rest.split_once(".\\") {
+        out.push_str(before);
         let quoted = out.ends_with('"');
-        let tail = &rest[idx + 2..];
         let end = tail
             .find(|c: char| if quoted { c == '"' } else { c.is_whitespace() })
             .unwrap_or(tail.len());
-        let replacement = resolve(&tail[..end]);
-        if !quoted && replacement.contains(' ') && on_mount_line(text, consumed + idx) {
+        let (path_part, next_rest) = tail.split_at_checked(end).unwrap_or((tail, ""));
+        let replacement = resolve(path_part);
+        if !quoted && replacement.contains(' ') && on_mount_line(text, consumed + before.len()) {
             out.push('"');
             out.push_str(&replacement);
             out.push('"');
         } else {
             out.push_str(&replacement);
         }
-        consumed += idx + 2 + end;
-        rest = &tail[end..];
+        consumed += before.len() + 2 + end;
+        rest = next_rest;
     }
     out.push_str(rest);
     out
 }
 
 fn on_mount_line(text: &str, pos: usize) -> bool {
-    let line_start = text[..pos].rfind('\n').map_or(0, |i| i + 1);
-    let head = text[line_start..pos].trim_start().trim_start_matches('@');
+    let prefix = text.get(..pos).unwrap_or_default();
+    let line = prefix.rsplit_once('\n').map_or(prefix, |(_, l)| l);
+    let head = line.trim_start().trim_start_matches('@');
     let cmd = head.split_whitespace().next().unwrap_or("");
     cmd.eq_ignore_ascii_case("mount") || cmd.eq_ignore_ascii_case("imgmount")
 }

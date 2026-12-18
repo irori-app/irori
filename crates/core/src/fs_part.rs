@@ -175,7 +175,9 @@ fn truncate_preserving_ext(name: String, max_bytes: usize) -> String {
         return name;
     }
     let (stem, ext) = match name.rfind('.') {
-        Some(idx) if idx > 0 && name.len() - idx <= 24 => (&name[..idx], &name[idx..]),
+        Some(idx) if idx > 0 && name.len() - idx <= 24 => {
+            name.split_at_checked(idx).unwrap_or((name.as_str(), ""))
+        }
         _ => (name.as_str(), ""),
     };
     let budget = max_bytes.saturating_sub(ext.len());
@@ -186,7 +188,7 @@ fn truncate_preserving_ext(name: String, max_bytes: usize) -> String {
         }
         end = idx + ch.len_utf8();
     }
-    let truncated_stem = stem[..end].trim_end_matches(['.', ' ']);
+    let truncated_stem = stem.get(..end).unwrap_or("").trim_end_matches(['.', ' ']);
     if truncated_stem.is_empty() {
         format!("download{ext}")
     } else {

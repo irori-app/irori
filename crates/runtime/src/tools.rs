@@ -450,9 +450,12 @@ async fn dll_names(dir: &Path) -> Vec<String> {
 }
 
 fn dll_stem(name: &str) -> &str {
-    let n = name.len();
-    if n > 4 && name[n - 4..].eq_ignore_ascii_case(".dll") {
-        &name[..n - 4]
+    if let Some(split) = name.len().checked_sub(4)
+        && split > 0
+        && let Some((stem, ext)) = name.split_at_checked(split)
+        && ext.eq_ignore_ascii_case(".dll")
+    {
+        stem
     } else {
         name
     }

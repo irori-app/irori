@@ -176,7 +176,7 @@ pub fn guess_version(files: &[ZoomFile]) -> Option<String> {
         let stem = EXTS
             .iter()
             .find(|e| lower.ends_with(*e))
-            .map(|e| &name[..name.len() - e.len()])
+            .and_then(|e| name.get(..name.len().saturating_sub(e.len())))
             .unwrap_or(&name);
         VERSION_RE.captures(stem).map(|c| c[1].to_string())
     })

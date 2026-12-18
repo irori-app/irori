@@ -52,7 +52,9 @@ pub fn is_forwarded_uri(arg: &str) -> bool {
     let Some(scheme) = scheme(arg) else {
         return false;
     };
-    let rest = &arg[scheme.len() + 1..];
+    let Some(rest) = arg.get(scheme.len() + 1..) else {
+        return false;
+    };
     !KEPT.contains(&scheme.as_str())
         && !rest.is_empty()
         && arg.len() <= MAX_LEN

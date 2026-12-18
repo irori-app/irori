@@ -189,7 +189,7 @@ fn extracts_npsso_from_raw_and_json_inputs() {
         Err(PsnError::InvalidNpsso)
     );
     assert_eq!(
-        extract_npsso(&format!("{}!", &SAMPLE_NPSSO[..63])),
+        extract_npsso(&format!("{}!", SAMPLE_NPSSO.get(..63).unwrap_or_default())),
         Err(PsnError::InvalidNpsso)
     );
 }

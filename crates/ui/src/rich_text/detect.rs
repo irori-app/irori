@@ -28,7 +28,7 @@ pub fn looks_like_html(text: &str) -> bool {
         }
 
         if bytes[i] == b'<' {
-            if text[i..].starts_with("<!--") {
+            if text.get(i..).is_some_and(|s| s.starts_with("<!--")) {
                 return true;
             }
             let mut j = i + 1;
@@ -44,7 +44,7 @@ pub fn looks_like_html(text: &str) -> bool {
                     .get(j)
                     .is_some_and(|b| matches!(b, b'>' | b'/' | b' ' | b'\t' | b'\n' | b'\r'))
             {
-                let name = &text[name_start..j];
+                let name = text.get(name_start..j).unwrap_or_default();
                 if name.eq_ignore_ascii_case("br") || name.eq_ignore_ascii_case("hr") {
                     saw_break_only = true;
                 } else if is_html_tag(name) {
@@ -168,7 +168,7 @@ fn has_markdown_block_syntax(text: &str) -> bool {
             return true;
         }
         let digits = b.iter().take_while(|c| c.is_ascii_digit()).count();
-        if digits > 0 && trimmed[digits..].starts_with(". ") {
+        if digits > 0 && trimmed.get(digits..).is_some_and(|s| s.starts_with(". ")) {
             return true;
         }
     }

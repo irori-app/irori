@@ -93,7 +93,7 @@ impl GpuAdapter {
     pub fn name(&self) -> String {
         let model = self.model.as_deref().map(|m| {
             match (m.find('['), m.rfind(']')) {
-                (Some(a), Some(b)) if b > a + 1 => &m[a + 1..b],
+                (Some(a), Some(b)) if b > a + 1 => m.get(a + 1..b).unwrap_or(m),
                 _ => m,
             }
             .trim()

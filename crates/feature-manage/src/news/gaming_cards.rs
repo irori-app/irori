@@ -65,23 +65,26 @@ pub(crate) fn contains_whole_phrase(haystack_lower: &str, needle_lower: &str) ->
         return false;
     }
     let mut start = 0;
-    while let Some(rel) = haystack_lower[start..].find(needle_lower) {
+    while let Some(rel) = haystack_lower
+        .get(start..)
+        .and_then(|s| s.find(needle_lower))
+    {
         let (abs, end) = (start + rel, start + rel + needle_lower.len());
-        let before_ok = haystack_lower[..abs]
-            .chars()
-            .next_back()
+        let before_ok = haystack_lower
+            .get(..abs)
+            .and_then(|s| s.chars().next_back())
             .is_none_or(|c| !c.is_alphanumeric());
-        let after_ok = haystack_lower[end..]
-            .chars()
-            .next()
+        let after_ok = haystack_lower
+            .get(end..)
+            .and_then(|s| s.chars().next())
             .is_none_or(|c| !c.is_alphanumeric());
         if before_ok && after_ok {
             return true;
         }
         start = abs
-            + haystack_lower[abs..]
-                .chars()
-                .next()
+            + haystack_lower
+                .get(abs..)
+                .and_then(|s| s.chars().next())
                 .map_or(1, char::len_utf8);
         if start >= haystack_lower.len() {
             break;

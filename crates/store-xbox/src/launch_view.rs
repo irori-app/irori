@@ -302,7 +302,9 @@ pub fn sweep(parent: &Path) {
     for entry in entries.flatten() {
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
-        if !name.starts_with(VIEW_PREFIX) && !name.starts_with(&VIEW_PREFIX[1..]) {
+        if !name.starts_with(VIEW_PREFIX)
+            && !VIEW_PREFIX.get(1..).is_some_and(|p| name.starts_with(p))
+        {
             continue;
         }
         let path = entry.path();

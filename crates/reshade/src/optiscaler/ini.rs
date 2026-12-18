@@ -250,16 +250,14 @@ pub fn patch_ini(input: &str, updates: &[(&str, &str, &str)]) -> String {
         }
 
         if let Some(sec) = current_section.as_deref()
-            && let Some(eq_idx) = line_no_eol.find('=')
+            && let Some((lhs, rhs)) = line_no_eol.split_once('=')
         {
-            let lhs = &line_no_eol[..eq_idx];
             let key_trimmed = lhs.trim();
             if let Some((idx, &(_, _, new_val))) =
                 updates.iter().enumerate().find(|(_, (s, k, _))| {
                     s.eq_ignore_ascii_case(sec) && k.eq_ignore_ascii_case(key_trimmed)
                 })
             {
-                let rhs = &line_no_eol[eq_idx + 1..];
                 let patched = replace_ini_value(lhs, rhs, new_val);
                 applied[idx] = true;
                 out_lines.push(format!("{patched}{line_eol}"));
@@ -313,11 +311,10 @@ pub fn patch_ini(input: &str, updates: &[(&str, &str, &str)]) -> String {
 }
 
 fn parse_section_header(trimmed_start: &str) -> Option<&str> {
-    let rest = trimmed_start.strip_prefix('[')?;
-    let end = rest.find(']')?;
-    let after = rest[end + 1..].trim();
+    let (name, after) = trimmed_start.strip_prefix('[')?.split_once(']')?;
+    let after = after.trim();
     if after.is_empty() || after.starts_with(';') || after.starts_with('#') {
-        let name = rest[..end].trim();
+        let name = name.trim();
         (!name.is_empty()).then_some(name)
     } else {
         None
@@ -327,17 +324,14 @@ fn parse_section_header(trimmed_start: &str) -> Option<&str> {
 /// Replace the value portion of `lhs=rhs` while preserving whitespace around
 /// `=` and any trailing inline comment (`;...` or `#...`).
 fn replace_ini_value(lhs: &str, rhs: &str, new_val: &str) -> String {
-    let leading_ws_len = rhs.len() - rhs.trim_start().len();
-    let leading_ws = &rhs[..leading_ws_len];
-    let after_ws = &rhs[leading_ws_len..];
+    let after_ws = rhs.trim_start();
+    let leading_ws = rhs.strip_suffix(after_ws).unwrap_or_default();
 
     let comment_start = find_inline_comment(after_ws);
-    match comment_start {
-        Some(pos) => {
-            let before_comment = &after_ws[..pos];
-            let trailing_ws_len = before_comment.len() - before_comment.trim_end().len();
-            let sep_before_comment = &before_comment[before_comment.len() - trailing_ws_len..];
-            let comment = &after_ws[pos..];
+    match comment_start.and_then(|pos| after_ws.split_at_checked(pos)) {
+        Some((before_comment, comment)) => {
+            let trimmed_val = before_comment.trim_end();
+            let sep_before_comment = before_comment.strip_prefix(trimmed_val).unwrap_or_default();
             format!("{lhs}={leading_ws}{new_val}{sep_before_comment}{comment}")
         }
         None => format!("{lhs}={leading_ws}{new_val}"),

@@ -351,17 +351,17 @@ fn strip_tag_block_ci(input: &str, tag: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut pos = 0;
     while let Some(start) = find_tag_open_ci(input, pos, tag) {
-        out.push_str(&input[pos..start]);
+        out.push_str(input.get(pos..start).unwrap_or_default());
         if let Some((_, close_end)) = find_tag_close_ci(input, start + 1, tag) {
             pos = close_end;
-        } else if let Some(gt) = input[start..].find('>') {
+        } else if let Some(gt) = input.get(start..).and_then(|s| s.find('>')) {
             pos = start + gt + 1;
         } else {
             pos = input.len();
             break;
         }
     }
-    out.push_str(&input[pos..]);
+    out.push_str(input.get(pos..).unwrap_or_default());
     out
 }
 
@@ -369,15 +369,15 @@ fn strip_single_tag_ci(input: &str, tag: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut pos = 0;
     while let Some(start) = find_tag_open_ci(input, pos, tag) {
-        out.push_str(&input[pos..start]);
-        if let Some(gt) = input[start..].find('>') {
+        out.push_str(input.get(pos..start).unwrap_or_default());
+        if let Some(gt) = input.get(start..).and_then(|s| s.find('>')) {
             pos = start + gt + 1;
         } else {
             pos = input.len();
             break;
         }
     }
-    out.push_str(&input[pos..]);
+    out.push_str(input.get(pos..).unwrap_or_default());
     out
 }
 
@@ -385,21 +385,23 @@ fn strip_empty_anchors_ci(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut pos = 0;
     while let Some(start) = find_tag_open_ci(input, pos, "a") {
-        let Some(gt_rel) = input[start..].find('>') else {
+        let Some(gt_rel) = input.get(start..).and_then(|s| s.find('>')) else {
             break;
         };
         let content_start = start + gt_rel + 1;
         if let Some((close_start, close_end)) = find_tag_close_ci(input, content_start, "a")
-            && input[content_start..close_start].trim().is_empty()
+            && input
+                .get(content_start..close_start)
+                .is_some_and(|s| s.trim().is_empty())
         {
-            out.push_str(&input[pos..start]);
+            out.push_str(input.get(pos..start).unwrap_or_default());
             pos = close_end;
             continue;
         }
-        out.push_str(&input[pos..content_start]);
+        out.push_str(input.get(pos..content_start).unwrap_or_default());
         pos = content_start;
     }
-    out.push_str(&input[pos..]);
+    out.push_str(input.get(pos..).unwrap_or_default());
     out
 }
 
@@ -410,10 +412,10 @@ fn strip_wrapper_tags_ci(input: &str, tags: &[&str]) -> String {
         let mut out = String::with_capacity(no_open.len());
         let mut pos = 0;
         while let Some((start, end)) = find_tag_close_ci(&no_open, pos, tag) {
-            out.push_str(&no_open[pos..start]);
+            out.push_str(no_open.get(pos..start).unwrap_or_default());
             pos = end;
         }
-        out.push_str(&no_open[pos..]);
+        out.push_str(no_open.get(pos..).unwrap_or_default());
         current = out;
     }
     current

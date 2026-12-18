@@ -204,7 +204,7 @@ fn sanitize_markdown_raw_html(text: &str) -> Cow<'_, str> {
     while i < len {
         if bytes[i] == b'`' {
             if let Some(after) = skip_code_span_or_fence(bytes, i) {
-                out.push_str(&text[i..after]);
+                out.push_str(text.get(i..after).unwrap_or_default());
                 i = after;
                 continue;
             }
@@ -212,12 +212,12 @@ fn sanitize_markdown_raw_html(text: &str) -> Cow<'_, str> {
             while i < len && bytes[i] == b'`' {
                 i += 1;
             }
-            out.push_str(&text[start..i]);
+            out.push_str(text.get(start..i).unwrap_or_default());
             continue;
         }
 
         if bytes[i] == b'<' {
-            let rest = &text[i..];
+            let rest = text.get(i..).unwrap_or_default();
             // Strip HTML comments.
             if rest.starts_with("<!--") {
                 i = match rest.find("-->") {
@@ -228,10 +228,10 @@ fn sanitize_markdown_raw_html(text: &str) -> Cow<'_, str> {
             }
             // Keep <http://...> / <https://...> autolinks untouched.
             if let Some(end) = rest.find('>') {
-                let inner = &rest[1..end];
+                let inner = rest.get(1..end).unwrap_or_default();
                 if !inner.contains([' ', '\t', '\n', '\r', '<']) && crate::web_url(inner).is_some()
                 {
-                    out.push_str(&rest[..=end]);
+                    out.push_str(rest.get(..=end).unwrap_or_default());
                     i += end + 1;
                     continue;
                 }
@@ -277,7 +277,7 @@ fn sanitize_markdown_raw_html(text: &str) -> Cow<'_, str> {
             continue;
         }
 
-        let Some(ch) = text[i..].chars().next() else {
+        let Some(ch) = text.get(i..).and_then(|s| s.chars().next()) else {
             break;
         };
         out.push(ch);
@@ -438,8 +438,12 @@ impl Converter {
             return;
         }
         let end = self.out.trim_end_matches('\n').len();
-        let line_start = self.out[..end].rfind('\n').map_or(0, |p| p + 1);
-        let tail = &self.out[line_start..end];
+        let line_start = self
+            .out
+            .get(..end)
+            .and_then(|s| s.rfind('\n'))
+            .map_or(0, |p| p + 1);
+        let tail = self.out.get(line_start..end).unwrap_or_default();
         let mut s = tail.trim_start_matches(' ');
         while let Some(rest) = s.strip_prefix("> ") {
             s = rest.trim_start_matches(' ');
@@ -1395,17 +1399,20 @@ fn run_converter(html: &str, conv: &mut Converter) {
     let mut pos = 0;
 
     while pos < len {
-        let Some(rel_lt) = html[pos..].find('<') else {
+        let Some(slice) = html.get(pos..) else {
+            break;
+        };
+        let Some(rel_lt) = slice.find('<') else {
             if !conv.in_pending_video() {
-                conv.push_collapsed_text(&html[pos..]);
+                conv.push_collapsed_text(slice);
             }
             break;
         };
         if rel_lt > 0 && !conv.in_pending_video() {
-            conv.push_collapsed_text(&html[pos..pos + rel_lt]);
+            conv.push_collapsed_text(slice.get(..rel_lt).unwrap_or_default());
         }
         let lt = pos + rel_lt;
-        let rest = &html[lt..];
+        let rest = slice.get(rel_lt..).unwrap_or_default();
 
         // HTML comment: <!-- ... -->
         if rest.starts_with("<!--") {
@@ -1437,12 +1444,15 @@ fn run_converter(html: &str, conv: &mut Converter) {
                     continue;
                 }
             };
-            let inner = &rest[2..end];
+            let inner = rest.get(2..end).unwrap_or_default();
             let name_end = inner
                 .bytes()
                 .position(|b| !(b.is_ascii_alphanumeric() || b == b'-' || b == b':'))
                 .unwrap_or(inner.len());
-            let name = inner[..name_end].to_ascii_lowercase();
+            let name = inner
+                .get(..name_end)
+                .unwrap_or_default()
+                .to_ascii_lowercase();
             if conv.in_pending_video() {
                 conv.handle_pending_video_close(&name);
             } else {
@@ -1464,13 +1474,16 @@ fn run_converter(html: &str, conv: &mut Converter) {
                 pos = lt + 1;
                 continue;
             };
-            let inner = &rest[1..end];
+            let inner = rest.get(1..end).unwrap_or_default();
             let name_end = inner
                 .bytes()
                 .position(|b| !(b.is_ascii_alphanumeric() || b == b'-' || b == b':'))
                 .unwrap_or(inner.len());
-            let name = inner[..name_end].to_ascii_lowercase();
-            let after_name = &inner[name_end..];
+            let name = inner
+                .get(..name_end)
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let after_name = inner.get(name_end..).unwrap_or_default();
             // A valid HTML tag has whitespace, '/', or end-of-tag right after its name.
             let valid_delim = after_name.is_empty()
                 || after_name
@@ -1577,7 +1590,7 @@ fn strip_blocked_markdown_images(text: &str) -> Cow<'_, str> {
         if bytes[i] == b'`'
             && let Some(after) = skip_code_span_or_fence(bytes, i)
         {
-            out.push_str(&text[i..after]);
+            out.push_str(text.get(i..after).unwrap_or_default());
             i = after;
             continue;
         }
@@ -1588,14 +1601,14 @@ fn strip_blocked_markdown_images(text: &str) -> Cow<'_, str> {
         {
             let allowed = crate::web_url(dest).is_some_and(|u| !is_blocked_image_ext(&u));
             if allowed {
-                out.push_str(&text[i..end]);
+                out.push_str(text.get(i..end).unwrap_or_default());
             } else {
                 changed = true;
             }
             i = end;
             continue;
         }
-        let ch = text[i..].chars().next().unwrap_or('\0');
+        let ch = text.get(i..).and_then(|s| s.chars().next()).unwrap_or('\0');
         out.push(ch);
         i += ch.len_utf8();
     }
@@ -1641,9 +1654,9 @@ fn parse_markdown_image_at(text: &str, start: usize) -> Option<(&str, usize)> {
     }
     let dest = if bytes[i] == b'<' {
         let dest_start = i + 1;
-        let close = text[dest_start..].find('>')? + dest_start;
+        let close = text.get(dest_start..)?.find('>')? + dest_start;
         i = close + 1;
-        &text[dest_start..close]
+        text.get(dest_start..close)?
     } else {
         let dest_start = i;
         let mut paren_depth = 0usize;
@@ -1665,7 +1678,7 @@ fn parse_markdown_image_at(text: &str, start: usize) -> Option<(&str, usize)> {
                 _ => i += 1,
             }
         }
-        &text[dest_start..i]
+        text.get(dest_start..i)?
     };
     // Skip optional title and whitespace until matching ')'.
     let mut paren_depth = 1usize;
@@ -1818,7 +1831,7 @@ fn skip_until_close(html: &str, start: usize, tag: &str) -> usize {
     let mut pos = start;
     let bytes = html.as_bytes();
     while pos < bytes.len() {
-        let Some(rel) = html[pos..].find("</") else {
+        let Some(rel) = html.get(pos..).and_then(|s| s.find("</")) else {
             return bytes.len();
         };
         let close_start = pos + rel;
@@ -1830,7 +1843,7 @@ fn skip_until_close(html: &str, start: usize, tag: &str) -> usize {
                 .get(tag.len())
                 .is_some_and(|b| *b == b'>' || b.is_ascii_whitespace())
         {
-            return match find_tag_end(&html[close_start..]) {
+            return match html.get(close_start..).and_then(find_tag_end) {
                 Some(end) => close_start + end + 1,
                 None => bytes.len(),
             };
@@ -1911,7 +1924,10 @@ fn parse_attrs(raw: &str) -> Vec<(String, String)> {
         while i < len && !bytes[i].is_ascii_whitespace() && bytes[i] != b'=' && bytes[i] != b'/' {
             i += 1;
         }
-        let name = raw[name_start..i].to_ascii_lowercase();
+        let name = raw
+            .get(name_start..i)
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         while i < len && bytes[i].is_ascii_whitespace() {
             i += 1;
         }
@@ -1927,7 +1943,7 @@ fn parse_attrs(raw: &str) -> Vec<(String, String)> {
                 while i < len && bytes[i] != q {
                     i += 1;
                 }
-                let val = &raw[val_start..i];
+                let val = raw.get(val_start..i).unwrap_or_default();
                 if i < len {
                     i += 1;
                 }
@@ -1937,7 +1953,7 @@ fn parse_attrs(raw: &str) -> Vec<(String, String)> {
                 while i < len && !bytes[i].is_ascii_whitespace() {
                     i += 1;
                 }
-                &raw[val_start..i]
+                raw.get(val_start..i).unwrap_or_default()
             };
             if !name.is_empty() {
                 attrs.push((name, value.to_string()));
@@ -1955,23 +1971,22 @@ fn decode_entities(s: &str) -> Cow<'_, str> {
         return Cow::Borrowed(s);
     }
     let mut out = String::with_capacity(s.len());
-    let mut pos = 0;
-    while let Some(rel) = s[pos..].find('&') {
-        out.push_str(&s[pos..pos + rel]);
-        let amp = pos + rel;
-        let rest = &s[amp + 1..];
+    let mut cursor = s;
+    while let Some((before, rest)) = cursor.split_once('&') {
+        out.push_str(before);
         let semi = rest.bytes().take(12).position(|b| b == b';');
         if let Some(semi) = semi
-            && let Some(decoded) = decode_entity(&rest[..semi])
+            && let Some(name) = rest.get(..semi)
+            && let Some(decoded) = decode_entity(name)
         {
             out.push_str(decoded.as_str());
-            pos = amp + 1 + semi + 1;
+            cursor = rest.get(semi + 1..).unwrap_or_default();
             continue;
         }
         out.push('&');
-        pos = amp + 1;
+        cursor = rest;
     }
-    out.push_str(&s[pos..]);
+    out.push_str(cursor);
     Cow::Owned(out)
 }
 
@@ -2037,9 +2052,10 @@ fn append_collapsed(out: &mut String, text: &str, escape_html_open: bool) {
             }
         } else {
             if escape_html_open {
-                if out.ends_with('<')
-                    && (ch.is_ascii_alphabetic() || matches!(ch, '/' | '!' | '?'))
-                    && !has_odd_trailing_backslashes(&out[..out.len() - 1])
+                if (ch.is_ascii_alphabetic() || matches!(ch, '/' | '!' | '?'))
+                    && out
+                        .strip_suffix('<')
+                        .is_some_and(|before_lt| !has_odd_trailing_backslashes(before_lt))
                 {
                     out.pop();
                     out.push_str("\\<");
@@ -2064,12 +2080,16 @@ fn split_edge_whitespace(s: &str) -> (&str, &str, &str) {
         .bytes()
         .position(|b| !b.is_ascii_whitespace())
         .unwrap_or(s.len());
-    let rest = &s[start..];
+    let rest = s.get(start..).unwrap_or_default();
     let end_in_rest = rest
         .bytes()
         .rposition(|b| !b.is_ascii_whitespace())
         .map_or(0, |i| i + 1);
-    (&s[..start], &rest[..end_in_rest], &rest[end_in_rest..])
+    (
+        s.get(..start).unwrap_or_default(),
+        rest.get(..end_in_rest).unwrap_or_default(),
+        rest.get(end_in_rest..).unwrap_or_default(),
+    )
 }
 
 fn collapse_single_line(s: &str) -> String {

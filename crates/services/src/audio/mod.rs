@@ -473,7 +473,7 @@ fn average(channels: &[u32]) -> Option<u32> {
 /// name is in parentheses and may hold spaces and parentheses itself, so
 /// the fields are read after the last `)`.
 pub fn parse_stat(text: &str) -> Option<(u32, u32)> {
-    let rest = &text[text.rfind(')')? + 1..];
+    let (_, rest) = text.rsplit_once(')')?;
     let mut fields = rest.split_whitespace();
     let _state = fields.next()?;
     let ppid = fields.next()?.parse().ok()?;

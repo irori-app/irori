@@ -208,7 +208,9 @@ fn creates_missing_intermediate_sections_in_registry_vdf() {
 
 #[test]
 fn refuses_corrupt_registry_vdf_and_invalid_account_names() {
-    let truncated = &SAMPLE_REGISTRY_VDF[..SAMPLE_REGISTRY_VDF.len() / 2];
+    let truncated = SAMPLE_REGISTRY_VDF
+        .get(..SAMPLE_REGISTRY_VDF.len() / 2)
+        .unwrap_or_default();
     assert!(set_registry_auto_login_user(truncated, "bob_alt").is_err());
     assert!(set_registry_auto_login_user("", "bob_alt").is_err());
     assert!(set_registry_auto_login_user("\"Other\" { }", "bob_alt").is_err());

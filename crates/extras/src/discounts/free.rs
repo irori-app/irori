@@ -384,9 +384,8 @@ fn map_gamerpower_store(platforms: &str) -> Option<FreeStore> {
 }
 
 fn strip_suffix_ci<'a>(s: &'a str, suffix: &str) -> Option<&'a str> {
-    let split = s.len().checked_sub(suffix.len())?;
-    (s.is_char_boundary(split) && s[split..].eq_ignore_ascii_case(suffix))
-        .then(|| s[..split].trim_end())
+    let (head, tail) = s.split_at_checked(s.len().checked_sub(suffix.len())?)?;
+    tail.eq_ignore_ascii_case(suffix).then(|| head.trim_end())
 }
 
 fn clean_gamerpower_title(title: &str) -> String {

@@ -174,10 +174,9 @@ pub(crate) fn is_missing_dll_line(lower: &str) -> bool {
 pub(crate) fn dll_named(line: &str) -> Option<String> {
     let lower = line.to_ascii_lowercase();
     for marker in ["library ", "unimplemented function ", "failed to load "] {
-        let Some(at) = lower.find(marker) else {
+        let Some((_, rest)) = lower.split_once(marker) else {
             continue;
         };
-        let rest = &lower[at + marker.len()..];
         let rest = rest
             .strip_prefix("l\"")
             .or_else(|| rest.strip_prefix('"'))
@@ -187,11 +186,10 @@ pub(crate) fn dll_named(line: &str) -> Option<String> {
             .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '\\'))
             .collect();
         let name = name.rsplit('\\').next().unwrap_or_default();
-        if let Some(end) = name.find(".dll") {
-            let dll = &name[..end + 4];
-            if dll.len() > 4 {
-                return Some(dll.to_string());
-            }
+        if let Some((stem, _)) = name.split_once(".dll")
+            && !stem.is_empty()
+        {
+            return Some(format!("{stem}.dll"));
         }
     }
     None

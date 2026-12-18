@@ -99,7 +99,7 @@ pub fn parse_gaming_root(bytes: &[u8]) -> anyhow::Result<Vec<String>> {
 /// climb out of the drive are refused.
 pub fn gaming_folder(drive: &Path, entry: &str) -> Option<PathBuf> {
     let relative = match entry.as_bytes() {
-        [letter, b':', ..] if letter.is_ascii_alphabetic() => &entry[2..],
+        [letter, b':', ..] if letter.is_ascii_alphabetic() => entry.get(2..).unwrap_or(""),
         _ => entry,
     };
     let mut path = drive.to_path_buf();

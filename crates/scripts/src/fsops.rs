@@ -553,7 +553,9 @@ pub(crate) fn set_ini(text: &str, section: &str, key: &str, value: &str) -> Stri
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     let header = |l: &str| {
         let t = l.trim();
-        (t.starts_with('[') && t.ends_with(']')).then(|| t[1..t.len() - 1].trim().to_string())
+        t.strip_prefix('[')
+            .and_then(|s| s.strip_suffix(']'))
+            .map(|s| s.trim().to_string())
     };
     let start = lines
         .iter()

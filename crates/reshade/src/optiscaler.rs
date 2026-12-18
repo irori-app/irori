@@ -1049,7 +1049,8 @@ pub async fn download_verified_asset(
         bail!("Release names an invalid asset file");
     }
     let assets_dir = cache.join("assets");
-    let cached_path = assets_dir.join(format!("{}-{safe_name}", &release.sha256[..16]));
+    let short_sha = release.sha256.get(..16).unwrap_or(&release.sha256);
+    let cached_path = assets_dir.join(format!("{short_sha}-{safe_name}"));
 
     // Reuse cached file when its SHA-256 still matches.
     let check_path = cached_path.clone();
@@ -2251,14 +2252,11 @@ pub fn sync_wine_user_reg_overrides(
             (raw_line, "")
         };
         let trimmed = line_no_eol.trim_start();
-        if trimmed.starts_with('[')
-            && let Some(end) = trimmed.find(']')
-        {
+        if let Some((sec, _)) = trimmed.strip_prefix('[').and_then(|s| s.split_once(']')) {
             if in_overrides {
                 flush_adds(&mut out_lines, &mut applied_add);
                 in_overrides = false;
             }
-            let sec = &trimmed[1..end];
             if sec.eq_ignore_ascii_case(r"Software\\Wine\\DllOverrides") {
                 in_overrides = true;
                 found_section = true;
@@ -2268,10 +2266,8 @@ pub fn sync_wine_user_reg_overrides(
         }
 
         if in_overrides
-            && let Some(rest) = trimmed.strip_prefix('"')
-            && let Some(end_q) = rest.find('"')
+            && let Some((key, _)) = trimmed.strip_prefix('"').and_then(|s| s.split_once('"'))
         {
-            let key = &rest[..end_q];
             if remove_clean.iter().any(|r| r.eq_ignore_ascii_case(key)) {
                 continue;
             }

@@ -55,7 +55,10 @@ fn verify_and_decrypt_envelope<'a>(
         && let Some(key_info) = &security_signature.key_info
     {
         let id = &key_info.security_token_reference.reference.uri;
-        let nonce = nonces.get(&id[1..]).ok_or(super::RSTError::MissingNonce)?;
+        let nonce = id
+            .get(1..)
+            .and_then(|key| nonces.get(key))
+            .ok_or(super::RSTError::MissingNonce)?;
         let nonce = BASE64_STANDARD.decode(nonce)?;
         let key = signature.signing_key(&nonce)?;
         let mut kmgr = bergshamra::KeysManager::new();

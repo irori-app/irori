@@ -76,7 +76,7 @@ pub(crate) fn resolve_windows_path(
         return None;
     }
     let letter = (bytes[0] as char).to_ascii_lowercase();
-    let rest = &trimmed[2..];
+    let rest = trimmed.get(2..)?;
     if letter == 'c' {
         return join_windows_relative(drive, rest);
     }

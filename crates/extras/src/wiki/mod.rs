@@ -1177,24 +1177,22 @@ pub(crate) fn strip_edition_suffix(title: &str) -> String {
             .trim_end_matches([' ', '-', ':', '–', '—', '™', '®'])
             .trim();
         let lower = trimmed.to_ascii_lowercase();
-        let matched = EDITION_SUFFIXES
-            .iter()
-            .find(|&&suf| {
-                if !lower.ends_with(suf) {
-                    return false;
-                }
-                let idx = trimmed.len() - suf.len();
-                idx == 0
-                    || !trimmed[..idx]
-                        .chars()
-                        .next_back()
-                        .is_some_and(char::is_alphanumeric)
-            })
-            .copied();
-        let Some(suf) = matched else {
+        let matched = EDITION_SUFFIXES.iter().find_map(|&suf| {
+            if !lower.ends_with(suf) {
+                return None;
+            }
+            let prefix = trimmed.get(..trimmed.len().checked_sub(suf.len())?)?;
+            let boundary_ok = prefix.is_empty()
+                || !prefix
+                    .chars()
+                    .next_back()
+                    .is_some_and(char::is_alphanumeric);
+            boundary_ok.then_some(prefix)
+        });
+        let Some(prefix) = matched else {
             return trimmed.to_string();
         };
-        let next = trimmed[..trimmed.len() - suf.len()]
+        let next = prefix
             .trim_end_matches([' ', '-', ':', '–', '—', '™', '®'])
             .trim();
         if next.is_empty() {

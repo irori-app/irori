@@ -163,18 +163,24 @@ fn ubisoft_settings(existing: Option<&str>) -> Option<String> {
     let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
     match (start + 1..block_end).find(|&i| lines[i].trim_start().starts_with("enabled:")) {
         Some(i) => {
-            let value = lines[i].trim_start()["enabled:".len()..].trim();
+            let value = lines[i]
+                .trim_start()
+                .strip_prefix("enabled:")
+                .unwrap_or_default()
+                .trim();
             if value == "false" {
                 return None;
             }
-            let indent = &lines[i][..lines[i].len() - lines[i].trim_start().len()];
+            let indent = lines[i]
+                .strip_suffix(lines[i].trim_start())
+                .unwrap_or_default();
             out[i] = format!("{indent}enabled: false");
         }
         None => {
             let indent = (start + 1..block_end)
                 .map(|i| lines[i])
                 .find(|l| !l.trim().is_empty())
-                .map_or("  ", |l| &l[..l.len() - l.trim_start().len()]);
+                .map_or("  ", |l| l.strip_suffix(l.trim_start()).unwrap_or_default());
             out.insert(start + 1, format!("{indent}enabled: false"));
         }
     }

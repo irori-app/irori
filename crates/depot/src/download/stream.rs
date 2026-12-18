@@ -586,7 +586,12 @@ mod recycle_tests {
         assert_eq!(requests.len(), 2, "{requests:?}");
         assert!(requests[0].header("range").is_none());
         let range = requests[1].header("range").unwrap();
-        let from: usize = range["bytes=".len()..range.len() - 1].parse().unwrap();
+        let from: usize = range
+            .strip_prefix("bytes=")
+            .and_then(|s| s.strip_suffix('-'))
+            .unwrap_or("")
+            .parse()
+            .unwrap();
         assert!(from >= 64 * 1024 && from < body.len(), "{range}");
         assert_eq!(ctx.recycle.to_close.load(Relaxed), 3);
     }

@@ -237,7 +237,7 @@ fn first_data_track(cue: &Path) -> Result<(PathBuf, TrackMode)> {
     for line in text.lines().map(str::trim) {
         let upper = line.to_ascii_uppercase();
         if upper.starts_with("FILE ") {
-            let rest = &line[5..];
+            let rest = line.get(5..).unwrap_or_default();
             let name = match rest.strip_prefix('"') {
                 Some(r) => r.split('"').next().unwrap_or_default(),
                 None => rest.rsplit_once(' ').map_or(rest, |(n, _)| n),

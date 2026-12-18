@@ -66,8 +66,13 @@ impl Pkce {
 pub fn code_from_input(input: &str) -> Result<String> {
     let input = input.trim().trim_matches(['"', '\'']);
     if let Some(at) = input.find("oauth20_desktop.srf") {
-        let start = input[..at].rfind("https://").unwrap_or(at);
-        let address: String = input[start..]
+        let start = input
+            .get(..at)
+            .and_then(|head| head.rfind("https://"))
+            .unwrap_or(at);
+        let address: String = input
+            .get(start..)
+            .unwrap_or_default()
             .chars()
             .take_while(|c| !c.is_whitespace() && !matches!(c, '"' | '\'' | '<' | '>'))
             .collect();

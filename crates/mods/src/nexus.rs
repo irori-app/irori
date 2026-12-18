@@ -273,8 +273,8 @@ fn fold_alnum(s: &str) -> String {
 }
 
 fn trailing_digits(s: &str) -> &str {
-    let idx = s.rfind(|c: char| !c.is_ascii_digit()).map_or(0, |i| i + 1);
-    &s[idx..]
+    let prefix = s.trim_end_matches(|c: char| c.is_ascii_digit());
+    s.strip_prefix(prefix).unwrap_or_default()
 }
 
 /// Extract the best matching Nexus `domainName` from a GraphQL `games` answer.

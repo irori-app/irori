@@ -86,8 +86,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
 
 fn host_of(url: &str) -> Option<String> {
     let rest = url.strip_prefix("https://")?;
-    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let authority = &rest[..end];
+    let authority = rest.split_once(['/', '?', '#']).map_or(rest, |(a, _)| a);
     if authority.is_empty() || authority.contains(['@', ':', '\\']) {
         return None;
     }

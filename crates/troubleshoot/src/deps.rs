@@ -142,7 +142,10 @@ pub fn missing_native_libs<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<
         let Some(pos) = lower.find(MARKER) else {
             continue;
         };
-        let rest = line[pos + MARKER.len()..].trim_start();
+        let Some(rest) = line.get(pos + MARKER.len()..) else {
+            continue;
+        };
+        let rest = rest.trim_start();
         let lib = rest.split([':', ' ', '\t']).next().unwrap_or("").trim();
         if lib.contains(".so") && !libs.iter().any(|l: &String| l.eq_ignore_ascii_case(lib)) {
             libs.push(lib.to_string());

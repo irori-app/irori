@@ -563,9 +563,10 @@ pub async fn download(
     if !ADDON_NAME.is_match(&build.name) || !SHA256.is_match(&build.sha256) {
         bail!("RenoDX's release names an invalid file");
     }
+    let short_sha = build.sha256.get(..16).unwrap_or(&build.sha256);
     let path = cache
         .join("addons")
-        .join(format!("{}-{}", &build.sha256[..16], build.name));
+        .join(format!("{short_sha}-{}", build.name));
     let matches = |b: &[u8]| hex::encode(Sha256::digest(b)) == build.sha256;
     if let Ok(bytes) = tokio::fs::read(&path).await
         && matches(&bytes)

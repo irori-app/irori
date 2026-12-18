@@ -41,15 +41,16 @@ fn section_values(text: &str, header: &str) -> HashMap<String, String> {
 /// Map a Windows path inside the prefix (`C:\users\…`) to the host path.
 pub fn windows_to_host(prefix: &Path, win: &str) -> PathBuf {
     let unified = win.replace('\\', "/");
-    let lower = unified.to_lowercase();
-    if let Some(rest) = lower.strip_prefix("z:").map(|_| &unified[2..]) {
+    if let Some(rest) = unified
+        .strip_prefix("z:")
+        .or_else(|| unified.strip_prefix("Z:"))
+    {
         return PathBuf::from(rest);
     }
-    let rest = if lower.starts_with("c:") {
-        &unified[2..]
-    } else {
-        unified.as_str()
-    };
+    let rest = unified
+        .strip_prefix("c:")
+        .or_else(|| unified.strip_prefix("C:"))
+        .unwrap_or(unified.as_str());
     let mut out = prefix.join("drive_c");
     out.extend(rest.split('/').filter(|p| !p.is_empty()));
     out

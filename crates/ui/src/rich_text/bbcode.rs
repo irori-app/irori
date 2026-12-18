@@ -531,8 +531,8 @@ pub fn prepare_steam_news(raw: &str) -> PreparedNews {
     let mut md_parts: Vec<String> = Vec::new();
     let mut rest = text.as_str();
 
-    while let Some(start) = rest.find(IMG_SENTINEL_PREFIX) {
-        let before = rest[..start].trim();
+    while let Some((before_raw, after_prefix)) = rest.split_once(IMG_SENTINEL_PREFIX) {
+        let before = before_raw.trim();
         if !before.is_empty() {
             let md = prepare_markdown(before);
             if !md.trim().is_empty() {
@@ -540,16 +540,15 @@ pub fn prepare_steam_news(raw: &str) -> PreparedNews {
                 blocks.push(NewsBlock::Markdown(md));
             }
         }
-        let after_prefix = &rest[start + IMG_SENTINEL_PREFIX.len()..];
-        let Some(end) = after_prefix.find(IMG_SENTINEL_SUFFIX) else {
+        let Some((idx_str, after_suffix)) = after_prefix.split_once(IMG_SENTINEL_SUFFIX) else {
             break;
         };
-        if let Ok(idx) = after_prefix[..end].parse::<usize>()
+        if let Ok(idx) = idx_str.parse::<usize>()
             && let Some(slot) = media_slots.get_mut(idx).and_then(Option::take)
         {
             blocks.push(slot.into_block());
         }
-        rest = &after_prefix[end + IMG_SENTINEL_SUFFIX.len()..];
+        rest = after_suffix;
     }
 
     let tail = rest.trim();

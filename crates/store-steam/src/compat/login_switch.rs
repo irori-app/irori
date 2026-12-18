@@ -424,14 +424,16 @@ fn parse_reg_query_auto_login_user(stdout: &str) -> Option<String> {
         if !name.eq_ignore_ascii_case("AutoLoginUser") {
             continue;
         }
-        let rest = trimmed[name.len()..].trim_start();
+        let Some(rest) = trimmed.strip_prefix(name).map(str::trim_start) else {
+            continue;
+        };
         let Some(ty) = rest.split_whitespace().next() else {
             continue;
         };
         if !ty.eq_ignore_ascii_case("REG_SZ") {
             continue;
         }
-        let value = rest[ty.len()..].trim();
+        let value = rest.strip_prefix(ty).unwrap_or_default().trim();
         if !value.is_empty() {
             return Some(value.to_string());
         }

@@ -152,9 +152,8 @@ fn https_host(url: &str) -> Option<String> {
     if !scheme.eq_ignore_ascii_case("https://") {
         return None;
     }
-    let rest = &url[8..];
-    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let authority = &rest[..end];
+    let rest = url.get(8..)?;
+    let authority = rest.split_once(['/', '?', '#']).map_or(rest, |(a, _)| a);
     if authority.is_empty() || authority.contains(['@', ':', '\\']) {
         return None;
     }
@@ -571,7 +570,7 @@ mod tests {
         // The argument is a string literal holding the callback message.
         let start = script.find("dispatch(\"").unwrap() + "dispatch(".len();
         let end = script.rfind("); })()").unwrap();
-        let message: String = serde_json::from_str(&script[start..end]).unwrap();
+        let message: String = serde_json::from_str(script.get(start..end).unwrap_or("")).unwrap();
         let message: Value = serde_json::from_str(&message).unwrap();
         assert_eq!(message["type"], "callback");
         assert_eq!(message["value"]["name"], "CloudExperienceHost.getContext");
