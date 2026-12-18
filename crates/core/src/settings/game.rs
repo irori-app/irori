@@ -261,6 +261,12 @@ pub struct GameSettings {
     /// Irori-only.
     #[serde(rename = "iroriFpsLimitMethod", default)]
     pub fps_limit_method: crate::hud::FpsLimitMethod,
+    /// RTSS frame limiter sync mode (`Async` / `FrontEdge` / `BackEdge` / `Reflex`). Windows only.
+    #[serde(rename = "iroriRtssFramePacing", default)]
+    pub rtss_frame_pacing: crate::hud::RtssFramePacing,
+    /// RTSS busy-wait precision (`true` -> `PassiveWait=0`). Windows only.
+    #[serde(rename = "iroriRtssMaxPrecision", default)]
+    pub rtss_max_precision: bool,
     /// VSync override (`Default` / `Off` / `Mailbox` / `Adaptive` / `On`),
     /// applied through MangoHud (`vsync` / `gl_vsync`). Linux only; Irori-only.
     #[serde(rename = "iroriVsync", default)]
@@ -700,6 +706,8 @@ impl Default for GameSettings {
             mangohud_hidden: false,
             fps_limiter: FpsLimiter::Auto,
             fps_limit_method: crate::hud::FpsLimitMethod::default(),
+            rtss_frame_pacing: crate::hud::RtssFramePacing::default(),
+            rtss_max_precision: false,
             vsync: crate::hud::HudVsync::default(),
             target_exe: String::new(),
             use_game_mode: false,

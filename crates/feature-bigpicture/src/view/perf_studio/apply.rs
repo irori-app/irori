@@ -57,6 +57,48 @@ impl BigPictureView {
         self.mutate_game_perf(true, false, f, cx);
     }
 
+    fn apply_hud_enabled_row(&mut self, cx: &mut Context<Self>) {
+        let on = self.perf_snapshot(cx).hud_enabled;
+        if cfg!(target_os = "windows")
+            && !on
+            && let Some(key) = self.perf_studio.as_ref().and_then(|s| {
+                if s.rtss_status.elevation_blocked {
+                    Some("bigpicture.perf.rtss_uac_conflict")
+                } else if !s.rtss_status.installed {
+                    Some("bigpicture.perf.rtss_missing")
+                } else {
+                    None
+                }
+            })
+        {
+            self.require_available(false, key, cx);
+        } else if self.require_available(
+            !cfg!(target_os = "linux") || has_mangohud_bin() || on,
+            "bigpicture.perf.mangohud_missing",
+            cx,
+        ) {
+            self.mutate_hud_enabled(!on, cx);
+        }
+    }
+
+    fn apply_rtss_limiter_row(&mut self, pacing_step: Option<isize>, cx: &mut Context<Self>) {
+        let snap = self.perf_snapshot(cx);
+        let opts = match pacing_step {
+            Some(step) => {
+                let has_nv = self.perf_studio.as_ref().is_some_and(|s| s.has_nvidia_gpu);
+                irori_core::RtssLimiterOptions {
+                    pacing: snap.rtss_frame_pacing.step(step, has_nv),
+                    max_precision: snap.rtss_max_precision,
+                }
+            }
+            None => irori_core::RtssLimiterOptions {
+                pacing: snap.rtss_frame_pacing,
+                max_precision: !snap.rtss_max_precision,
+            },
+        };
+        self.set_rtss_limiter(opts, cx);
+    }
+
     pub(crate) fn perf_studio_apply_row(
         &mut self,
         row: PerfRow,
@@ -101,16 +143,8 @@ impl BigPictureView {
 
         match row {
             PerfRow::SteamApply => self.trigger_perf_steam_apply(false, cx),
-            PerfRow::HudEnabled => {
-                let on = self.perf_snapshot(cx).hud_enabled;
-                if self.require_available(
-                    !cfg!(target_os = "linux") || has_mangohud_bin() || on,
-                    "bigpicture.perf.mangohud_missing",
-                    cx,
-                ) {
-                    self.mutate_hud_enabled(!on, cx);
-                }
-            }
+            PerfRow::RtssInstall => self.install_perf_rtss(cx),
+            PerfRow::HudEnabled => self.apply_hud_enabled_row(cx),
             PerfRow::HudCustomize => self.open_hud_customizer(cx),
             PerfRow::HudPreset => self.mutate_hud_profile(
                 false,
@@ -145,6 +179,8 @@ impl BigPictureView {
                 };
                 self.set_unified_fps_limit_method(next, cx);
             }
+            PerfRow::RtssFramePacing => self.apply_rtss_limiter_row(Some(step), cx),
+            PerfRow::RtssMaxPrecision => self.apply_rtss_limiter_row(None, cx),
             PerfRow::Vsync => self.mutate_hud(move |p| p.vsync = step_vsync(p.vsync, step), cx),
             PerfRow::FontScale => self.mutate_hud(
                 move |p| p.font_scale = step_font_scale(p.font_scale, step),

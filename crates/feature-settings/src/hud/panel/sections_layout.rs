@@ -183,6 +183,7 @@ impl HudPanel {
                     p.mark_custom();
                 });
             }),
+            cx,
         );
         let no_margin_chip = metric_chip(
             "hud-layout-no-margin",
@@ -192,6 +193,7 @@ impl HudPanel {
             cx.listener(|this, _, w, cx| {
                 this.edit_mangohud(w, cx, |p| p.hud_no_margin = !p.hud_no_margin);
             }),
+            cx,
         );
         let spacing_block = v_flex()
             .w_full()
@@ -365,8 +367,10 @@ impl HudPanel {
 
     pub(super) fn render_layout_tab(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.active_mangohud();
-        let layout_def =
-            (0..4).all(|ix| slider_display(p, ix).1) && !p.hud_compact && !p.hud_no_margin;
+        let is_rtss = self.backend == irori_core::HudBackend::Rtss;
+        let layout_def = (0..4).all(|ix| (is_rtss && ix == 0) || slider_display(p, ix).1)
+            && !p.hud_compact
+            && !p.hud_no_margin;
         let rst_tip = t("settings.hud.layout.reset_slider");
         let sliders_grid = v_flex()
             .w_full()
@@ -374,14 +378,13 @@ impl HudPanel {
             .py_3p5()
             .gap_4()
             .children(SLIDER_ROWS.iter().map(|pair| {
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .gap_x_8()
-                    .gap_y_3()
-                    .children(pair.iter().map(|&(key, ix, rst_id)| {
-                        self.render_slider_cell(key, ix, rst_id, rst_tip.clone(), cx)
-                    }))
+                h_flex().w_full().flex_wrap().gap_x_8().gap_y_3().children(
+                    pair.iter()
+                        .filter(|&&(_, ix, _)| !(is_rtss && ix == 0))
+                        .map(|&(key, ix, rst_id)| {
+                            self.render_slider_cell(key, ix, rst_id, rst_tip.clone(), cx)
+                        }),
+                )
             }))
             .into_any_element();
 

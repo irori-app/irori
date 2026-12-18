@@ -57,6 +57,9 @@ fn subtab_label_key(section: SettingsSection, tab_id: &str) -> Option<&'static s
         (SettingsSection::PerformanceHud, "appearance") => {
             return Some("settings.hud.tab.appearance");
         }
+        (SettingsSection::PerformanceHud, "rtss") => {
+            return Some("settings.hud.tab.rtss");
+        }
         _ => {}
     }
     let tabs: &[SubTab] = match section {
@@ -219,6 +222,8 @@ pub fn searchable_settings(_cx: &App) -> Vec<SettingSearchEntry> {
                 "hud",
                 "overlay",
                 "mangohud",
+                "rtss",
+                "rivatuner",
                 "metal",
                 "frametime",
                 "performance",
@@ -319,8 +324,16 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
         "hud/appearance",
         SettingsSection::PerformanceHud,
         "settings.hud.tab.appearance",
-        "fps overlay mangohud appearance colors palette opacity alpha font size corners hardware",
+        "fps overlay mangohud rtss appearance colors palette opacity alpha font size corners hardware",
     );
+    if irori_core::HudBackend::current() == irori_core::HudBackend::Rtss {
+        push(
+            "hud/rtss",
+            SettingsSection::PerformanceHud,
+            "settings.hud.tab.rtss",
+            "rtss rivatuner overlay fps cap limiter stealth detection install update windows",
+        );
+    }
     push(
         "storage/cleanup",
         SettingsSection::Storage,
@@ -528,7 +541,7 @@ fn synthetic_toggle_state(path: &str, cx: &App) -> Option<bool> {
             let legacy = match irori_core::HudBackend::current() {
                 irori_core::HudBackend::MangoHud => app.game.show_mangohud,
                 irori_core::HudBackend::MetalHud => app.game.show_fps,
-                irori_core::HudBackend::Unsupported => false,
+                irori_core::HudBackend::Rtss | irori_core::HudBackend::Unsupported => false,
             };
             Some(app.hud.mode != irori_core::GlobalHudMode::Off || legacy)
         }

@@ -161,6 +161,11 @@ impl Backend {
     /// doesn't run with the game, or Irori can't change it (the user's
     /// `MANGOHUD_CONFIG` keeps MangoHud from reading a file).
     pub async fn mangohud(&self, id: &GameId) -> Option<MangoState> {
+        if cfg!(target_os = "windows")
+            && let Some(state) = self.rtss.session_state(id)
+        {
+            return Some(state);
+        }
         let id_owned = id.clone();
         let steam_fallback = self.steam_managed_mangohud_path(id);
         self.spawn_blocking(move || {
@@ -178,6 +183,14 @@ impl Backend {
     /// Change MangoHud's state in the running session of `id`; returns it
     /// as the file then says.
     pub async fn set_mangohud(&self, id: &GameId, state: MangoState) -> Result<MangoState> {
+        if cfg!(target_os = "windows") && self.rtss.session_state(id).is_some() {
+            let rtss = self.rtss.clone();
+            let id_owned = id.clone();
+            return self
+                .spawn_blocking(move || rtss.set_session_state(&id_owned, state))
+                .await
+                .context("RTSS settings couldn't be changed")?;
+        }
         let id_owned = id.clone();
         let steam_fallback = self.steam_managed_mangohud_path(id);
         let updated = self
@@ -399,6 +412,19 @@ impl Backend {
         fps_limit_update: Option<Option<u32>>,
         no_display_update: Option<bool>,
     ) -> Result<()> {
+        if cfg!(target_os = "windows") {
+            let app = self.settings.app();
+            let rtss = self.rtss.clone();
+            self.spawn_blocking(move || {
+                rtss.sync_global_live(&app, fps_limit_update, no_display_update);
+            })
+            .await
+            .context("synchronizing global RTSS HUD settings")?;
+            self.ensure_rtss_started_mid_game().await;
+            if !self.isolated {
+                return Ok(());
+            }
+        }
         let profile = self.settings.app().hud.mangohud.clone();
         let ctx = irori_runtime::hud::mangohud_conf::ConfRenderContext::default();
         self.sync_live_mangohud(LiveMangoHudSync {
@@ -420,6 +446,24 @@ impl Backend {
         fps_limit_update: Option<Option<u32>>,
         no_display_update: Option<bool>,
     ) -> Result<()> {
+        if cfg!(target_os = "windows") {
+            let effective_fps = match fps_limit_update {
+                Some(new_limit) if self.defer_fps_limit_while_minimized(id, new_limit) => None,
+                other => other,
+            };
+            let rtss = self.rtss.clone();
+            let target_id = id.clone();
+            let prof = profile.clone();
+            self.spawn_blocking(move || {
+                rtss.sync_game_live(&target_id, &prof, effective_fps, no_display_update);
+            })
+            .await
+            .context("synchronizing per-game RTSS HUD settings")?;
+            self.ensure_rtss_started_mid_game().await;
+            if !self.isolated {
+                return Ok(());
+            }
+        }
         let conf_name = format!("{}_{}", id.runner.id(), id.app_name);
         let ctx = irori_runtime::hud::mangohud_conf::ConfRenderContext::default();
         let config_body = irori_runtime::hud::mangohud_conf::render_mangohud_conf(profile, &ctx);

@@ -44,8 +44,8 @@ impl SelectItem for HudOption {
 }
 
 pub(super) use chips::{
-    choice_button, info_button, locked_metric_chip, metric_chip, metric_tip, palette_dots,
-    reset_icon_btn,
+    active_accent_variant, choice_button, info_button, locked_metric_chip, metric_chip, metric_tip,
+    palette_dots, reset_icon_btn,
 };
 pub(super) use colors::COLOR_SLOTS;
 pub(crate) use colors::ColorSlot;
@@ -127,7 +127,7 @@ pub(super) fn legacy_hud_toggle(scope: &HudPanelScope, hud_backend: HudBackend, 
     match hud_backend {
         HudBackend::MangoHud => mangohud,
         HudBackend::MetalHud => fps,
-        HudBackend::Unsupported => false,
+        HudBackend::Rtss | HudBackend::Unsupported => false,
     }
 }
 
@@ -337,41 +337,47 @@ pub(super) fn build_cached_display(inputs: DisplayInputs<'_>, cx: &App) -> Cache
     let cfg_path = format_user_mangohud_config_path();
     let user_config_note = t_args("settings.hud.mode.user_config_note", &[("path", &cfg_path)]);
 
-    let steam_snippet = match scope {
-        HudPanelScope::Global | HudPanelScope::PerGame { is_steam: true, .. } => {
-            let mut app = (*backend(cx).settings.app()).clone();
-            app.hud = global.clone();
-            let (steam_scope, game_cfg) = match scope {
-                HudPanelScope::PerGame { id, .. } => {
-                    let mut g = backend(cx).settings.game(id);
-                    g.game_hud = game.clone();
-                    (SteamLaunchScope::PerGame(id.clone()), g)
-                }
-                HudPanelScope::Global => (SteamLaunchScope::Global, app.game.clone()),
-            };
-            compose_steam_launch_for_settings_with_backend(
-                &app,
-                &game_cfg,
-                &steam_scope,
-                hud_backend,
-                env.mangohud_bin_path.is_some(),
-                crate::steam_launch_bar::cached_mako_bin(),
-                extra_steam_args,
-            )
-            .command
-            .map(SharedString::from)
+    let steam_snippet = if hud_backend == HudBackend::Rtss {
+        None
+    } else {
+        match scope {
+            HudPanelScope::Global | HudPanelScope::PerGame { is_steam: true, .. } => {
+                let mut app = (*backend(cx).settings.app()).clone();
+                app.hud = global.clone();
+                let (steam_scope, game_cfg) = match scope {
+                    HudPanelScope::PerGame { id, .. } => {
+                        let mut g = backend(cx).settings.game(id);
+                        g.game_hud = game.clone();
+                        (SteamLaunchScope::PerGame(id.clone()), g)
+                    }
+                    HudPanelScope::Global => (SteamLaunchScope::Global, app.game.clone()),
+                };
+                compose_steam_launch_for_settings_with_backend(
+                    &app,
+                    &game_cfg,
+                    &steam_scope,
+                    hud_backend,
+                    env.mangohud_bin_path.is_some(),
+                    crate::steam_launch_bar::cached_mako_bin(),
+                    extra_steam_args,
+                )
+                .command
+                .map(SharedString::from)
+            }
+            HudPanelScope::PerGame { .. } => None,
         }
-        HudPanelScope::PerGame { .. } => None,
     };
 
-    let show_wine = !matches!(
-        scope,
-        HudPanelScope::PerGame {
-            is_native_linux: true,
-            ..
-        }
-    );
-    let band_counts = compute_band_counts(&p, show_wine, env.has_battery);
+    let is_rtss = hud_backend == HudBackend::Rtss;
+    let show_wine = !is_rtss
+        && !matches!(
+            scope,
+            HudPanelScope::PerGame {
+                is_native_linux: true,
+                ..
+            }
+        );
+    let band_counts = compute_band_counts(&p, show_wine, env.has_battery, is_rtss);
 
     let ctx = ConfRenderContext {
         gpu_vendor: default_gpu_vendor(&p.gpu_selection, &env.gpus),

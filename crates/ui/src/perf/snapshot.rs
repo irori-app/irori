@@ -44,6 +44,8 @@ pub struct PerfAvailability {
 pub struct PerfSnapshot {
     pub hud_enabled: bool,
     pub hud_profile: MangoHudProfile,
+    pub rtss_frame_pacing: irori_core::RtssFramePacing,
+    pub rtss_max_precision: bool,
     pub lsfg: LsfgSettings,
     pub afmf: AfmfSettings,
     pub smooth_motion: bool,
@@ -102,6 +104,8 @@ impl PerfSnapshot {
                 Self {
                     hud_enabled,
                     hud_profile,
+                    rtss_frame_pacing: gs.rtss_frame_pacing,
+                    rtss_max_precision: gs.rtss_max_precision,
                     lsfg: gs.lsfg.clone(),
                     afmf: gs.afmf.clone(),
                     smooth_motion: gs.smooth_motion,
@@ -122,9 +126,22 @@ impl PerfSnapshot {
             None => {
                 let mut hud_profile = app.hud.mangohud.clone();
                 app.hud.hydrate_profile(&mut hud_profile);
+                if app.game.enable_dxvk_fps_limit
+                    && let Some(cap) = app
+                        .game
+                        .dxvk_fps_cap
+                        .trim()
+                        .parse::<u32>()
+                        .ok()
+                        .filter(|&n| n > 0)
+                {
+                    hud_profile.fps_limit = Some(cap);
+                }
                 Self {
                     hud_enabled: app.hud.mode == GlobalHudMode::IroriProfile,
                     hud_profile,
+                    rtss_frame_pacing: app.game.rtss_frame_pacing,
+                    rtss_max_precision: app.game.rtss_max_precision,
                     lsfg: app.game.lsfg.clone(),
                     afmf: app.game.afmf.clone(),
                     smooth_motion: app.game.smooth_motion,
@@ -185,6 +202,8 @@ mod tests {
         PerfSnapshot {
             hud_enabled: false,
             hud_profile: MangoHudProfile::default(),
+            rtss_frame_pacing: irori_core::RtssFramePacing::default(),
+            rtss_max_precision: false,
             lsfg: LsfgSettings::default(),
             afmf: AfmfSettings::default(),
             smooth_motion: false,

@@ -8,6 +8,7 @@ impl HudPanel {
     fn render_notices(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         [
             self.render_missing_mangohud(cx),
+            self.render_rtss_banner(cx),
             self.render_scope_notice(cx),
             self.render_steam_empty_notice(cx),
         ]
@@ -27,6 +28,7 @@ impl HudPanel {
                 .child(self.render_hardware_section(cx))
                 .children(self.render_opengl_section(cx))
                 .into_any_element(),
+            HudTab::Rtss => self.render_rtss_tab(cx),
         }
     }
 
@@ -36,6 +38,7 @@ impl HudPanel {
             .gap_2p5()
             .child(self.preview.clone())
             .child(self.render_top_quick_card(cx))
+            .children(self.render_rtss_fps_cap_card(cx))
             .children(self.render_steam_launch_bar(cx))
     }
 
@@ -87,7 +90,7 @@ impl Render for HudPanel {
         let notices = self.render_notices(cx);
 
         match self.backend {
-            HudBackend::MangoHud if editing && split_studio => {
+            HudBackend::MangoHud | HudBackend::Rtss if editing && split_studio => {
                 let left = self.render_studio_left(cx);
                 let right = v_flex()
                     .w_full()
@@ -147,19 +150,20 @@ impl Render for HudPanel {
                         .into_any_element()
                 }
             }
-            HudBackend::MangoHud if editing => {
+            HudBackend::MangoHud | HudBackend::Rtss if editing => {
                 let body = v_flex()
                     .w_full()
                     .gap_2p5()
                     .children(notices)
                     .child(self.preview.clone())
                     .child(self.render_top_quick_card(cx))
+                    .children(self.render_rtss_fps_cap_card(cx))
                     .children(self.render_steam_launch_bar(cx))
                     .child(self.render_tab_bar(cx))
                     .child(self.render_mangohud_tab_body(false, cx));
                 self.render_single_column_scroll(body, Some(rems(84.)))
             }
-            HudBackend::MangoHud | HudBackend::MetalHud => {
+            HudBackend::MangoHud | HudBackend::Rtss | HudBackend::MetalHud => {
                 let is_metal = self.backend == HudBackend::MetalHud;
                 let extra = if is_metal {
                     Some(self.render_metal_section(cx))
@@ -176,6 +180,8 @@ impl Render for HudPanel {
                     })
                     .children(self.render_steam_launch_bar(cx))
                     .child(self.render_mode_section(cx))
+                    .children(self.render_rtss_fps_cap_card(cx))
+                    .children(self.render_rtss_collapsed_card(cx))
                     .children(extra);
                 self.render_single_column_scroll(body, None)
             }

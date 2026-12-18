@@ -145,7 +145,11 @@ pub(super) fn options_perf_section(
             {
                 Some(t("bigpicture.perf.tab.system"))
             }
-            PerfRow::HudEnabled => Some(t("bigpicture.options.section.overlay")),
+            PerfRow::RtssInstall | PerfRow::HudEnabled
+                if !matches!(prev, Some(PerfRow::RtssInstall)) =>
+            {
+                Some(t("bigpicture.options.section.overlay"))
+            }
             _ => None,
         },
         OptionsTab::DisplayScaling => match row {
@@ -191,7 +195,11 @@ pub(super) fn perf_row_icon(row: &PerfRow) -> IconName {
         PerfRow::SteamApply => IconName::RefreshCw,
         PerfRow::HudEnabled | PerfRow::MetricFps | PerfRow::MetricFps1Low => IconName::Gauge,
         PerfRow::MetricFrametimeGraph => IconName::ChartColumn,
-        PerfRow::FpsLimit | PerfRow::FpsLimitMethod | PerfRow::BgFpsCap => IconName::Timer,
+        PerfRow::FpsLimit
+        | PerfRow::FpsLimitMethod
+        | PerfRow::RtssFramePacing
+        | PerfRow::RtssMaxPrecision
+        | PerfRow::BgFpsCap => IconName::Timer,
         PerfRow::Vsync => IconName::RefreshCw,
         PerfRow::MetricGpu => IconName::Gpu,
         PerfRow::MetricCpu => IconName::Cpu,
@@ -220,7 +228,10 @@ pub(super) fn perf_row_icon(row: &PerfRow) -> IconName {
         | PerfRow::OptiFgInput
         | PerfRow::OptiFgOutput
         | PerfRow::OptiMlfgRdna3 => IconName::Layers,
-        PerfRow::FgInstall(_) | PerfRow::ShaderPack(_) | PerfRow::OptiInstall => IconName::Download,
+        PerfRow::RtssInstall
+        | PerfRow::FgInstall(_)
+        | PerfRow::ShaderPack(_)
+        | PerfRow::OptiInstall => IconName::Download,
         PerfRow::VkBasaltEnabled
         | PerfRow::VkCas
         | PerfRow::VkFxaa

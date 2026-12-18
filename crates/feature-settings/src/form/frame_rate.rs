@@ -78,6 +78,27 @@ fn resolve_backend(
     }
 }
 
+fn active_cap_badge(
+    is_linux: bool,
+    limiter_str: &str,
+    resolved: ResolvedBackend,
+    active_cap: Option<u32>,
+) -> Option<Pill> {
+    ((is_linux || cfg!(target_os = "windows")) && active_cap.is_some()).then(|| {
+        let text: SharedString = if cfg!(target_os = "windows") {
+            SharedString::new_static("RTSS")
+        } else if limiter_str == "auto" {
+            t_args(
+                "settings.frame_rate.using_auto",
+                &[("limiter", resolved.label())],
+            )
+        } else {
+            SharedString::new_static(resolved.label())
+        };
+        Pill::tonal(text, PillTone::Primary).mono()
+    })
+}
+
 impl SettingsForm {
     /// Persist a frame-rate cap change (`None` = Off, `Some(fps)` = On + cap)
     /// and mirror it to a running MangoHud-limited session when applicable.
@@ -94,19 +115,25 @@ impl SettingsForm {
             }
             None => self.write("enableDXVKFpsLimit", Value::Bool(false), window, cx),
         }
-        if cfg!(target_os = "linux")
-            && let FormTarget::Game(id) = self.target.clone()
-        {
+        if cfg!(any(target_os = "linux", target_os = "windows")) {
             let b = backend(cx);
-            irori_ui::state::run_infallible(cx, async move {
-                if let Some(mut state) = b.mangohud(&id).await
-                    && state.limits
-                {
-                    state.fps_limit = cap;
-                    let _ = b.set_mangohud(&id, state).await;
+            match self.target.clone() {
+                FormTarget::Game(id) => {
+                    irori_ui::state::run_infallible(cx, async move {
+                        if let Some(mut state) = b.mangohud(&id).await
+                            && state.limits
+                        {
+                            state.fps_limit = cap;
+                            let _ = b.set_mangohud(&id, state).await;
+                        }
+                    })
+                    .detach();
                 }
-            })
-            .detach();
+                FormTarget::Defaults => {
+                    b.schedule_global_mangohud_live(Some(cap), None);
+                }
+                FormTarget::App => {}
+            }
         }
     }
 
@@ -129,6 +156,11 @@ impl SettingsForm {
                 });
                 for path in GROUP_PATHS {
                     self.errors.remove(path);
+                }
+                if cfg!(any(target_os = "linux", target_os = "windows"))
+                    && matches!(self.target, FormTarget::Defaults)
+                {
+                    backend(cx).schedule_global_mangohud_live(Some(None), None);
                 }
                 self.reload(window, cx);
             }
@@ -262,17 +294,7 @@ impl SettingsForm {
             .displays
             .as_deref()
             .and_then(|d| crate::displays::hint_text("DXVKFpsCap", d));
-        let active_badge = (is_linux && active_cap.is_some()).then(|| {
-            let text: SharedString = if limiter_str == "auto" {
-                t_args(
-                    "settings.frame_rate.using_auto",
-                    &[("limiter", resolved.label())],
-                )
-            } else {
-                SharedString::new_static(resolved.label())
-            };
-            Pill::tonal(text, PillTone::Primary).mono()
-        });
+        let active_badge = active_cap_badge(is_linux, limiter_str, resolved, active_cap);
         let reset_btn = (any_overridden || any_changed_default).then(|| {
             reset_icon_btn(
                 "fr-reset-all",

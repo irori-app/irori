@@ -976,3 +976,59 @@ fn three_shortcut_conflict_checks_csv_logging_when_enabled(cx: &mut TestAppConte
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn rtss_panel_renders_global_tab_and_persists_settings(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    let (handle, panel) = open_hud(cx, HudPanelScope::Global, Some(HudBackend::Rtss));
+    cx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| {
+            // Collapsed Off state renders cleanly with compact RTSS card.
+            p.set_global_mode(GlobalHudMode::Off, window, cx);
+            assert!(!p.is_editing_profile());
+            assert!(p.display.steam_snippet.is_none());
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+
+        panel.update(cx, |p, cx| {
+            p.set_global_mode(GlobalHudMode::IroriProfile, window, cx);
+            assert!(p.is_editing_profile());
+            p.set_tab_by_id("rtss", cx);
+            assert_eq!(p.active_tab, super::HudTab::Rtss);
+            p.edit_rtss(window, cx, |r| {
+                r.detection_level = irori_core::RtssDetectionLevel::High;
+                r.stealth_mode = true;
+                r.auto_update = false;
+            });
+            let saved = irori_ui::backend(cx).settings.app().hud.rtss.clone();
+            assert_eq!(saved.detection_level, irori_core::RtssDetectionLevel::High);
+            assert!(saved.stealth_mode);
+            assert!(!saved.auto_update);
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+
+    // Per-game scope hides the RTSS tab and falls back to Metrics.
+    let (g_handle, g_panel) = open_hud(
+        cx,
+        HudPanelScope::PerGame {
+            id: irori_core::GameId::new(irori_core::Runner::Steam, "rtss-game"),
+            is_native_linux: false,
+            is_steam: true,
+        },
+        Some(HudBackend::Rtss),
+    );
+    cx.update_window(g_handle, |_, window, cx| {
+        g_panel.update(cx, |p, cx| {
+            p.set_tab_by_id("rtss", cx);
+            assert_eq!(p.active_tab, super::HudTab::Metrics);
+            assert!(p.display.steam_snippet.is_none());
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+}

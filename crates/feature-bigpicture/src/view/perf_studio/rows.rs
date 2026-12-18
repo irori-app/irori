@@ -166,7 +166,71 @@ fn pct_stepper(pct: u32, fill: f32) -> RowControl {
     }
 }
 
+fn rtss_pacing_label(pacing: irori_core::RtssFramePacing) -> SharedString {
+    t(match pacing {
+        irori_core::RtssFramePacing::Async => "bigpicture.perf.rtss_pacing_default",
+        irori_core::RtssFramePacing::FrontEdge => "bigpicture.perf.rtss_pacing_smoother",
+        irori_core::RtssFramePacing::BackEdge => "bigpicture.perf.rtss_pacing_lower_latency",
+        irori_core::RtssFramePacing::Reflex => "bigpicture.perf.rtss_pacing_reflex",
+    })
+}
+
 impl BigPictureView {
+    fn hud_enabled_row_control(&self, snap: &PerfSnapshot) -> RowControl {
+        let rtss = self.perf_studio.as_ref().map(|s| &s.rtss_status);
+        if cfg!(target_os = "windows")
+            && !snap.hud_enabled
+            && rtss.is_some_and(|r| r.elevation_blocked)
+        {
+            RowControl::DisabledToggle {
+                on: false,
+                reason: t("bigpicture.perf.rtss_uac_conflict"),
+            }
+        } else if cfg!(target_os = "windows")
+            && !snap.hud_enabled
+            && rtss.is_some_and(|r| !r.installed)
+        {
+            RowControl::DisabledToggle {
+                on: false,
+                reason: t("bigpicture.perf.rtss_missing"),
+            }
+        } else {
+            gated_toggle(
+                !cfg!(target_os = "linux") || has_mangohud_bin(),
+                snap.hud_enabled,
+                "bigpicture.perf.mangohud_missing",
+            )
+        }
+    }
+
+    fn opti_install_row_meta(&self) -> (SharedString, RowControl) {
+        let st = self.perf_studio.as_ref();
+        let installed = st.is_some_and(|s| s.optiscaler_installed == Some(true));
+        let enabled = st.is_some_and(|s| s.optiscaler_enabled == Some(true));
+        let version = st.and_then(|s| s.optiscaler_version.clone());
+        let manual = st.is_some_and(|s| {
+            s.optiscaler_unmanaged == Some(irori_services::ExistingDllKind::Optiscaler)
+        });
+        let label = if installed {
+            if enabled {
+                version.unwrap_or_else(|| t("bigpicture.perf.installed"))
+            } else {
+                t("bigpicture.toggle.off")
+            }
+        } else if manual {
+            t("bigpicture.perf.opti_manual")
+        } else {
+            t("bigpicture.perf.install")
+        };
+        (
+            "OptiScaler".into(),
+            RowControl::Action {
+                label,
+                installed: installed && enabled,
+            },
+        )
+    }
+
     pub(crate) fn perf_row_meta(
         &self,
         row: &PerfRow,
@@ -200,14 +264,14 @@ impl BigPictureView {
                     installed: false,
                 },
             ),
-            PerfRow::HudEnabled => (
-                t("bigpicture.perf.hud"),
-                gated_toggle(
-                    !cfg!(target_os = "linux") || has_mangohud_bin(),
-                    snap.hud_enabled,
-                    "bigpicture.perf.mangohud_missing",
-                ),
+            PerfRow::RtssInstall => (
+                t("bigpicture.perf.rtss_install"),
+                RowControl::Action {
+                    label: t("bigpicture.perf.install"),
+                    installed: st.is_some_and(|s| s.rtss_status.installed),
+                },
             ),
+            PerfRow::HudEnabled => (t("bigpicture.perf.hud"), self.hud_enabled_row_control(snap)),
             PerfRow::HudCustomize => {
                 let count = super::hud_customizer::active_hud_metric_count(p);
                 (
@@ -246,6 +310,14 @@ impl BigPictureView {
                     irori_core::FpsLimitMethod::Early => "bigpicture.perf.fps_method_early",
                     irori_core::FpsLimitMethod::Late => "bigpicture.perf.fps_method_late",
                 })),
+            ),
+            PerfRow::RtssFramePacing => (
+                t("bigpicture.perf.fps_method"),
+                stepper(rtss_pacing_label(snap.rtss_frame_pacing)),
+            ),
+            PerfRow::RtssMaxPrecision => (
+                t("bigpicture.perf.rtss_max_precision"),
+                RowControl::Toggle(snap.rtss_max_precision),
             ),
             PerfRow::Vsync => ("VSync".into(), stepper(vsync_label(p.vsync))),
             PerfRow::FontScale => (
@@ -326,32 +398,7 @@ impl BigPictureView {
                     "bigpicture.perf.gamescope_missing",
                 ),
             ),
-            PerfRow::OptiInstall => {
-                let installed = st.is_some_and(|s| s.optiscaler_installed == Some(true));
-                let enabled = st.is_some_and(|s| s.optiscaler_enabled == Some(true));
-                let version = st.and_then(|s| s.optiscaler_version.clone());
-                let manual = st.is_some_and(|s| {
-                    s.optiscaler_unmanaged == Some(irori_services::ExistingDllKind::Optiscaler)
-                });
-                let label = if installed {
-                    if enabled {
-                        version.unwrap_or_else(|| t("bigpicture.perf.installed"))
-                    } else {
-                        t("bigpicture.toggle.off")
-                    }
-                } else if manual {
-                    t("bigpicture.perf.opti_manual")
-                } else {
-                    t("bigpicture.perf.install")
-                };
-                (
-                    "OptiScaler".into(),
-                    RowControl::Action {
-                        label,
-                        installed: installed && enabled,
-                    },
-                )
-            }
+            PerfRow::OptiInstall => self.opti_install_row_meta(),
             PerfRow::GamescopeUpscale => {
                 let label = if !snap.gamescope.enable_upscaling
                     || snap.gamescope.upscale_method.trim().is_empty()

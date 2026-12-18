@@ -148,6 +148,7 @@ pub(crate) enum PerfRow {
     SteamApply,
 
     // HUD tab
+    RtssInstall,
     HudEnabled,
     HudPreset,
     HudPosition,
@@ -155,6 +156,8 @@ pub(crate) enum PerfRow {
     HudOrientation,
     FpsLimit,
     FpsLimitMethod,
+    RtssFramePacing,
+    RtssMaxPrecision,
     Vsync,
     FontScale,
     BgAlpha,
@@ -282,6 +285,8 @@ pub(crate) struct PerfStudioState {
     pub(crate) scroll: ScrollHandle,
     pub(crate) vkbasalt_status: VkBasaltStatus,
     pub(crate) frame_gen_status: FrameGenToolStatus,
+    pub(crate) rtss_status: irori_services::rtss::RtssStatusSnapshot,
+    pub(crate) has_nvidia_gpu: bool,
     /// Whether Mesa's `VK_LAYER_MESA_anti_lag` Vulkan layer manifest exists on this Linux host.
     pub(crate) mesa_anti_lag_available: bool,
     /// Whether Feral GameMode's `gamemoderun` binary exists on `$PATH` on this Linux host.
@@ -324,6 +329,11 @@ impl PerfStudioState {
             scroll: ScrollHandle::new(),
             vkbasalt_status: VkBasaltStatus::default(),
             frame_gen_status: FrameGenToolStatus::default(),
+            rtss_status: irori_services::rtss::RtssStatusSnapshot {
+                installed: cfg!(test),
+                ..Default::default()
+            },
+            has_nvidia_gpu: false,
             mesa_anti_lag_available: has_mesa_anti_lag_layer(),
             gamemode_available: irori_ui::perf::perf_probes::cached_has_gamemode_bin(),
             busy_label: None,

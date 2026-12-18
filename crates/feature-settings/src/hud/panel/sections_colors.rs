@@ -322,6 +322,7 @@ impl HudPanel {
                     cx.listener(move |this, _, w, cx| {
                         this.edit_mangohud(w, cx, |p| p.set_fps_color_thresholds(a, b));
                     }),
+                    cx,
                 )
             }))
             .child(reset_icon_btn(
@@ -412,6 +413,7 @@ impl HudPanel {
                     }
                     this.edit_mangohud(w, cx, |p| p.palette = palette);
                 }),
+                cx,
             )
             .flex_1()
             .min_w(rems(9.5))
