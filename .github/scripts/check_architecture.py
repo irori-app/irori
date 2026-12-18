@@ -65,9 +65,13 @@ LAYER_3_DOMAIN = frozenset({
     "crates/web-downloads",
 })
 LAYER_4_SERVICES = frozenset({"crates/services"})
+LAYER_5_UI_KIT = frozenset({"crates/ui-kit"})
 LAYER_5_UI = frozenset({"crates/ui"})
 LAYER_5_STANDALONE = frozenset({"crates/session", "crates/sign-in"})
 LAYER_5_SHELL = frozenset({"crates/irori"})
+
+# Pure UI primitives crate may only depend on `gpui-kit` at runtime/build time.
+ALLOWED_UI_KIT_DEPS = frozenset({"gpui-kit"})
 
 # Tracked cross-feature exception scheduled for removal in Phase 2.
 ALLOWED_CROSS_FEATURE_DEPS: dict[str, frozenset[str]] = {
@@ -169,7 +173,7 @@ def check_five_layer_dag(
     ui_pkgs = {
         pkgs[r]
         for r in pkgs
-        if r in LAYER_5_UI | feature_rels | LAYER_5_STANDALONE | LAYER_5_SHELL
+        if r in LAYER_5_UI_KIT | LAYER_5_UI | feature_rels | LAYER_5_STANDALONE | LAYER_5_SHELL
     }
     known_fixed = (
         LAYER_1_ZERO
@@ -177,6 +181,7 @@ def check_five_layer_dag(
         | LAYER_2_PROTOCOL
         | LAYER_3_DOMAIN
         | LAYER_4_SERVICES
+        | LAYER_5_UI_KIT
         | LAYER_5_UI
         | LAYER_5_STANDALONE
         | LAYER_5_SHELL
@@ -230,6 +235,16 @@ def check_five_layer_dag(
             if bad:
                 problems.append(
                     f"{rel}/Cargo.toml: feature crates must stay independent (found: {', '.join(sorted(bad))})"
+                )
+        elif rel in LAYER_5_UI_KIT:
+            if wd:
+                problems.append(
+                    f"{rel}/Cargo.toml: pure UI kit crate must have zero workspace deps (found: {', '.join(sorted(wd))})"
+                )
+            bad_ext = (deps_map.get(rel, set()) - active_pkgs) - ALLOWED_UI_KIT_DEPS
+            if bad_ext:
+                problems.append(
+                    f"{rel}/Cargo.toml: pure UI kit crate may only depend on {', '.join(sorted(ALLOWED_UI_KIT_DEPS))} (found: {', '.join(sorted(bad_ext))})"
                 )
         elif rel in LAYER_5_STANDALONE and wd:
             problems.append(
@@ -385,7 +400,7 @@ def check_view_io_ratchet(root: Path, problems: list[str]) -> None:
     for child in sorted(crates_dir.iterdir()):
         if not child.is_dir():
             continue
-        if child.name != "ui" and not child.name.startswith("feature-"):
+        if child.name not in ("ui", "ui-kit") and not child.name.startswith("feature-"):
             continue
         src_dir = child / "src"
         if not src_dir.is_dir():

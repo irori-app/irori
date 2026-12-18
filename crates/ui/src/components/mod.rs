@@ -1,28 +1,25 @@
 //! Domain-aware components shared by feature crates.
+//!
+//! Pure, backend-free primitives live in [`irori_ui_kit::components`] and are
+//! re-exported here to preserve existing `irori_ui::components::*` imports.
 
-pub mod action_button;
 mod backdrop;
 mod brand;
-mod capsule_tabs;
 mod clip;
 pub mod color_wheel;
 mod cover;
-pub mod dialog_helpers;
-mod drag;
-mod empty;
 pub mod fomod;
-pub mod form_controls;
 pub mod match_dialog;
-pub mod modal_shell;
-mod page;
-pub mod pill;
-pub mod section_card;
-pub mod setting_row;
 mod status;
-pub mod status_card;
 mod store_badge;
 mod store_logo;
 mod system_logo;
+
+pub use irori_ui_kit::components::{
+    action_button, dialog_helpers, form_controls, modal_shell, pill, section_card, setting_row,
+    status_card,
+};
+use irori_ui_kit::components::{capsule_tabs, drag, empty, page};
 
 pub use action_button::{CapsuleBtn, CapsuleBtnVariant};
 pub use backdrop::{

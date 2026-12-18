@@ -163,6 +163,29 @@ class CheckArchitectureTests(unittest.TestCase):
             joined = "\n".join(check_repo(root))
             self.assertIn("now has 0 direct IO calls", joined)
 
+    def test_enforces_pure_ui_kit_isolation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "core", "irori-core")
+            _write_crate(root, "ui-kit", "irori-ui-kit", '[dependencies]\ngpui-kit = "0.8.0"')
+            self.assertEqual(check_repo(root), [])
+
+            _write_crate(
+                root,
+                "ui-kit",
+                "irori-ui-kit",
+                '[dependencies]\ngpui-kit = "0.8.0"\nirori-core = { path = "../core" }\ntokio = "1"\n',
+            )
+            _write(
+                root / "crates/ui-kit/src/bad.rs",
+                'pub fn f() { let _ = std::fs::metadata("x"); }\n',
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("pure UI kit crate must have zero workspace deps", joined)
+            self.assertIn("pure UI kit crate may only depend on gpui-kit", joined)
+            self.assertIn("crates/ui-kit/src/bad.rs: introduces 1 direct std::fs/Command/reqwest", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

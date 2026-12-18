@@ -24,7 +24,7 @@ Canonical entry rulebook for humans and AI coding agents working on Irori (`Rust
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Crate map (active and excluded vendored crates), dependency DAG, or UI/EventBus flow |
 | [SECURITY.md](SECURITY.md) | External hosts, local sockets, `unsafe_code`, `irori-secrets`, or `fs_guard` |
 | [fuzz/README.md](fuzz/README.md) | Fuzz targets under `fuzz/fuzz_targets/` and `fuzz/Cargo.toml` |
-| [.agents/skills/irori-gpui-ui/SKILL.md](.agents/skills/irori-gpui-ui/SKILL.md) | GPUI views, theming, `crates/ui/src/components/`, viewports, focus zones, UI copy, or 19-locale i18n |
+| [.agents/skills/irori-gpui-ui/SKILL.md](.agents/skills/irori-gpui-ui/SKILL.md) | GPUI views, theming, `crates/ui-kit/` and `crates/ui/src/components/`, viewports, focus zones, UI copy, or 19-locale i18n |
 | [.agents/skills/irori-headless-state/SKILL.md](.agents/skills/irori-headless-state/SKILL.md) | Async dispatch, 0% idle CPU, caches, `models(cx)`, headless state extraction, or offline tests |
 | [.agents/skills/irori-store-protocol/SKILL.md](.agents/skills/irori-store-protocol/SKILL.md) | Store adapters, protocol clients, `irori_core::http`, persistence, runtime/sandbox, or Linux/macOS invariants |
 
@@ -44,7 +44,8 @@ Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
    `crates/services` (`irori-services`) has zero compile-time `crates/store-*` deps
    (`DynStore = Arc<dyn Store>`). `MultiAccountStore` wrapping lives only in
    `crates/irori/src/stores.rs`.
-5. UI bridge, features, and binaries: `crates/ui` (`irori-ui`),
+5. UI primitives, bridge, features, and binaries: `crates/ui-kit` (`irori-ui-kit`, `gpui-kit` only,
+   zero workspace deps), `crates/ui` (`irori-ui`, re-exports `irori-ui-kit`),
    `crates/feature-{library,game,manage,settings,bigpicture}`, shell `crates/irori` (`irori`), and
    helper `crates/sign-in` (`irori-sign-in`, zero workspace deps). Feature crates stay independent
    except `irori-settings` reading `irori_bigpicture::{gamepad,overlay::support}`; cross-feature

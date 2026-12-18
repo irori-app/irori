@@ -54,7 +54,7 @@ struct FocusZonesGlobal {
 
 impl Global for FocusZonesGlobal {}
 
-pub(crate) fn install(cx: &mut App) {
+pub fn install(cx: &mut App) {
     ensure_global(cx);
 }
 
