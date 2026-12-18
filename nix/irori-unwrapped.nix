@@ -42,7 +42,7 @@
   yt-dlp,
   zenity,
   zstd,
-  withWebLogin ? true, # If false, Xbox login does not work
+  withWebLogin ? true, # Linux only: if false, Xbox login does not work
 }:
 
 let
@@ -125,9 +125,10 @@ rustPlatform.buildRustPackage {
       from package import macos_info
       info = macos_info(sys.argv[1])
       info["CFBundleIconFile"] = "irori.icns"
-      plistlib.dump(info, open(sys.argv[2], "wb"))
+      with open(sys.argv[2], "wb") as f:
+          plistlib.dump(info, f)
       ' ${version} $app/Contents/Info.plist
-      makeWrapper $app/Contents/MacOS/irori $out/bin/irori
+      ln -s ../Applications/Irori.app/Contents/MacOS/irori $out/bin/irori
     '';
 
   # Upstream CI runs the test suite; `nix develop` has what it needs
@@ -189,7 +190,7 @@ rustPlatform.buildRustPackage {
     "--package=irori"
   ]
   ++ lib.optionals isLinux [ "--package=irori-session" ]
-  ++ lib.optionals withWebLogin [ "--package=irori-sign-in" ];
+  ++ lib.optionals (withWebLogin && isLinux) [ "--package=irori-sign-in" ];
 
   dontWrapGApps = true;
 

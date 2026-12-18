@@ -2,7 +2,8 @@
 """Classify whether a pull request or push requires Rust/packaging CI.
 
 Outputs ``code_changed=true|false``, ``packaging_changed=true|false``,
-``nix_changed=true|false``, and ``nix_lint_changed=true|false`` to
+``nix_changed=true|false``, ``nix_macos_changed=true|false``, and
+``nix_lint_changed=true|false`` to
 ``$GITHUB_OUTPUT`` (and stdout) so ``.github/workflows/ci.yml`` can skip heavy
 native Rust builds on docs, skills, issue template, PR script, website, and
 Nix-only changes while still reporting every required Ruleset check green, only
@@ -81,12 +82,16 @@ NIX_INPUT_EXACT = frozenset({
     "Cargo.lock",
     "rust-toolchain.toml",
     "packaging/irori.desktop",
-    "packaging/irori.icns",
     "packaging/irori.svg",
     "packaging/irori-symbolic.svg",
     "packaging/linux/app.irori.Irori.metainfo.xml",
-    "packaging/package.py",
     ".github/workflows/release.yml",
+})
+
+# Repo files read only by the macOS Nix flake build.
+NIX_MACOS_INPUT_EXACT = frozenset({
+    "packaging/irori.icns",
+    "packaging/package.py",
 })
 
 NIX_LINT_EXACT = frozenset({
@@ -152,6 +157,14 @@ def is_nix_path(raw_path: str) -> bool:
     return path.startswith("crates/") and path.endswith("/Cargo.toml")
 
 
+def is_nix_macos_path(raw_path: str) -> bool:
+    """Return True for paths that trigger the macOS Nix build on pull requests."""
+    path = _normalize_path(raw_path)
+    if path is None:
+        return True
+    return is_nix_only_path(path) or path in NIX_MACOS_INPUT_EXACT
+
+
 def needs_code_ci(changed_paths: Iterable[str]) -> bool:
     """Return True unless every changed path is a verified docs/governance or Nix-only path."""
     paths = [p.strip() for p in changed_paths if p.strip()]
@@ -167,6 +180,14 @@ def needs_nix_ci(changed_paths: Iterable[str]) -> bool:
     if not paths:
         return True
     return any(is_nix_path(p) for p in paths)
+
+
+def needs_nix_macos_ci(changed_paths: Iterable[str]) -> bool:
+    """Return True when any changed path touches flake files or macOS packaging inputs."""
+    paths = [p.strip() for p in changed_paths if p.strip()]
+    if not paths:
+        return True
+    return any(is_nix_macos_path(p) for p in paths)
 
 
 def needs_nix_lint(changed_paths: Iterable[str]) -> bool:
@@ -217,6 +238,7 @@ def main(argv: list[str]) -> int:
         changed = True
         packaging_changed = True
         nix_changed = True
+        nix_macos_changed = True
         nix_lint_changed = True
     else:
         try:
@@ -224,6 +246,7 @@ def main(argv: list[str]) -> int:
             changed = needs_code_ci(paths)
             packaging_changed = needs_packaging_ci(paths)
             nix_changed = needs_nix_ci(paths)
+            nix_macos_changed = needs_nix_macos_ci(paths)
             nix_lint_changed = needs_nix_lint(paths)
             if changed:
                 cargo_scope_args, affected = compute_cargo_scope(
@@ -244,6 +267,7 @@ def main(argv: list[str]) -> int:
             changed = True
             packaging_changed = True
             nix_changed = True
+            nix_macos_changed = True
             nix_lint_changed = True
             cargo_scope_args = "--workspace"
             has_lib_targets = True
@@ -252,12 +276,14 @@ def main(argv: list[str]) -> int:
     pkg_val = "true" if packaging_changed else "false"
     lib_val = "true" if has_lib_targets else "false"
     nix_val = "true" if nix_changed else "false"
+    nix_macos_val = "true" if nix_macos_changed else "false"
     nix_lint_val = "true" if nix_lint_changed else "false"
     print(f"code_changed={code_val}")
     print(f"packaging_changed={pkg_val}")
     print(f"cargo_scope_args={cargo_scope_args}")
     print(f"has_lib_targets={lib_val}")
     print(f"nix_changed={nix_val}")
+    print(f"nix_macos_changed={nix_macos_val}")
     print(f"nix_lint_changed={nix_lint_val}")
     github_output = os.environ.get("GITHUB_OUTPUT")
     if github_output:
@@ -267,6 +293,7 @@ def main(argv: list[str]) -> int:
             fh.write(f"cargo_scope_args={cargo_scope_args}\n")
             fh.write(f"has_lib_targets={lib_val}\n")
             fh.write(f"nix_changed={nix_val}\n")
+            fh.write(f"nix_macos_changed={nix_macos_val}\n")
             fh.write(f"nix_lint_changed={nix_lint_val}\n")
     return 0
 

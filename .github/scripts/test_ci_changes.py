@@ -13,11 +13,13 @@ from ci_changes import (
     ZERO_SHA,
     is_docs_only_path,
     is_nix_lint_path,
+    is_nix_macos_path,
     is_nix_path,
     is_packaging_path,
     needs_code_ci,
     needs_nix_ci,
     needs_nix_lint,
+    needs_nix_macos_ci,
     needs_packaging_ci,
 )
 
@@ -117,11 +119,9 @@ class CiChangesTests(unittest.TestCase):
             "crates/irori/Cargo.toml",
             "crates/store-zoom/Cargo.toml",
             "packaging/irori.desktop",
-            "packaging/irori.icns",
             "packaging/irori.svg",
             "packaging/irori-symbolic.svg",
             "packaging/linux/app.irori.Irori.metainfo.xml",
-            "packaging/package.py",
             ".github/workflows/release.yml",
         ]:
             with self.subTest(path=path):
@@ -134,10 +134,35 @@ class CiChangesTests(unittest.TestCase):
                 ".config/nextest.toml",
                 ".github/workflows/deals-feed.yml",
                 "scripts/build_deals_feed.py",
+                "packaging/package.py",
+                "packaging/irori.icns",
                 "README.md",
                 "nixos.md",
             ])
         )
+
+    def test_nix_macos_detection_covers_flake_and_macos_packaging(self):
+        for path in [
+            "flake.nix",
+            "flake.lock",
+            "nix/irori-unwrapped.nix",
+            "packaging/irori.icns",
+            "packaging/package.py",
+        ]:
+            with self.subTest(path=path):
+                self.assertTrue(is_nix_macos_path(path))
+                self.assertTrue(needs_nix_macos_ci([path]))
+        self.assertFalse(
+            needs_nix_macos_ci([
+                "Cargo.toml",
+                "Cargo.lock",
+                "rust-toolchain.toml",
+                "packaging/irori.desktop",
+                "crates/core/src/lib.rs",
+            ])
+        )
+        self.assertTrue(needs_nix_macos_ci([]))
+        self.assertTrue(is_nix_macos_path("../outside"))
 
     def test_nix_lint_runs_only_for_nix_files_and_lock(self):
         for path in [
@@ -195,6 +220,7 @@ class CiChangesTests(unittest.TestCase):
                     "cargo_scope_args=--workspace",
                     "has_lib_targets=true",
                     "nix_changed=false",
+                    "nix_macos_changed=false",
                     "nix_lint_changed=false",
                 ],
             )
@@ -218,6 +244,7 @@ class CiChangesTests(unittest.TestCase):
                     "cargo_scope_args=--workspace",
                     "has_lib_targets=true",
                     "nix_changed=true",
+                    "nix_macos_changed=true",
                     "nix_lint_changed=true",
                 ],
             )
@@ -246,7 +273,8 @@ class CiChangesTests(unittest.TestCase):
             self.assertIn("-p irori", lines[2])
             self.assertEqual(lines[3], "has_lib_targets=true")
             self.assertEqual(lines[4], "nix_changed=false")
-            self.assertEqual(lines[5], "nix_lint_changed=false")
+            self.assertEqual(lines[5], "nix_macos_changed=false")
+            self.assertEqual(lines[6], "nix_lint_changed=false")
 
     def test_pr_event_binary_only_crate_marks_no_lib_targets(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -272,6 +300,7 @@ class CiChangesTests(unittest.TestCase):
                     "cargo_scope_args=-p irori",
                     "has_lib_targets=false",
                     "nix_changed=false",
+                    "nix_macos_changed=false",
                     "nix_lint_changed=false",
                 ],
             )
