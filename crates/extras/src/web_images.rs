@@ -29,20 +29,27 @@ const BROWSER_UA: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:136.0) Gecko/201001
 /// upstream search engines.
 static SEARCH_LOCK: Lazy<tokio::sync::Mutex<()>> = Lazy::new(|| tokio::sync::Mutex::new(()));
 
+#[expect(clippy::expect_used, reason = "valid whitespace regex")]
 static RE_WHITESPACE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"\s+").expect("valid whitespace regex"));
+#[expect(clippy::expect_used, reason = "valid google image regex")]
 static RE_GOOGLE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r#"\["(https://encrypted-[^,]+?)",\d+,\d+\],\["(http.+?)",(\d+),(\d+)\]"#)
         .expect("valid google image regex")
 });
+#[expect(clippy::expect_used, reason = "valid bing tag regex")]
 static RE_BING_TAG: Lazy<Regex> =
     Lazy::new(|| Regex::new(r#"<a\s[^>]*class="iusc"[^>]*>"#).expect("valid bing tag regex"));
+#[expect(clippy::expect_used, reason = "valid bing attr regex")]
 static RE_BING_ATTR: Lazy<Regex> =
     Lazy::new(|| Regex::new(r#"\sm="([^"]*)""#).expect("valid bing attr regex"));
+#[expect(clippy::expect_used, reason = "valid hex entity regex")]
 static RE_HEX_ENTITY: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"&#x([0-9a-fA-F]+);").expect("valid hex entity regex"));
+#[expect(clippy::expect_used, reason = "valid dec entity regex")]
 static RE_DEC_ENTITY: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"&#([0-9]+);").expect("valid dec entity regex"));
+#[expect(clippy::expect_used, reason = "valid vqd regex")]
 static RE_VQD: Lazy<[Regex; 4]> = Lazy::new(|| {
     [
         Regex::new(r#"vqd="([\d-]+)""#).expect("valid vqd regex"),

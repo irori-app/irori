@@ -43,6 +43,7 @@ impl PeerMonitor {
                 return Err(io::Error::other("synthetic poll failure"));
             }
         }
+        #[expect(clippy::expect_used, reason = "enabled peer monitor always holds fd")]
         let fd = self.fd.as_ref().expect("enabled peer monitor");
         let mut fds = [PollFd::new(fd.as_fd(), PollFlags::empty())];
         match poll(&mut fds, PollTimeout::ZERO) {

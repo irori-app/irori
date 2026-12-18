@@ -54,7 +54,7 @@ Always-on rules:
 
 - Never link WebKitGTK or GTK3 into `irori` on Linux (`irori-sign-in` runs out-of-process on Linux), and never embed a web engine in the main window.
 - Keep `[lints] workspace = true` on every active first-party crate (`unsafe_code = "deny"`,
-  `unwrap_used = "deny"`, `undocumented_unsafe_blocks = "deny"`,
+  `unwrap_used = "deny"`, `expect_used = "deny"`, `undocumented_unsafe_blocks = "deny"`,
   `allow_attributes_without_reason = "deny"`, `dbg_macro = "deny"`, `todo = "deny"`,
   `unimplemented = "deny"`). Restrict `unsafe` (with `// SAFETY:` and explicit `#[expect(unsafe_code, reason = "...")]`)
   to the 6 OS FFI crates (`crates/{core,feature-bigpicture,irori,services,sign-in,ui}`).

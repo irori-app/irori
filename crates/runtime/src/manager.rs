@@ -367,11 +367,13 @@ pub(crate) struct GhRelease {
     pub(crate) assets: Vec<GhAsset>,
 }
 
+#[expect(clippy::expect_used, reason = "valid regex")]
 static ARM_ASSET: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"-(aarch64|arm64)\.tar\.(gz|xz|zst|bz2)$").expect("valid regex"));
 /// Proton-Wineland's baseline x86-64 build (`proton-wineland-<version>-x86_64.tar.xz`).
 /// Its `_v3` build needs a newer CPU and its `_wow64` build drops 32-bit
 /// libraries, so neither is a safe default.
+#[expect(clippy::expect_used, reason = "valid regex")]
 static WINELAND_ASSET: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"^proton-wineland-[0-9A-Za-z.+_-]+?-(x86_64|arm64|aarch64)\.tar\.xz$")
         .expect("valid regex")

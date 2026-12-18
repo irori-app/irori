@@ -100,6 +100,7 @@ pub(crate) mod proto {
 }
 
 /// The key Amazon signs manifests with.
+#[expect(clippy::expect_used, reason = "valid Amazon key")]
 pub(crate) fn amazon_key() -> RsaPublicKey {
     RsaPublicKey::from_public_key_pem(AMAZON_KEY).expect("valid Amazon key")
 }

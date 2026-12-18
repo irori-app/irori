@@ -69,6 +69,7 @@ async fn get_page(url: &str, referer: Option<&'static str>) -> Result<Option<Str
     Ok(Some(resp.text().await?))
 }
 
+#[expect(clippy::expect_used, reason = "static regex is valid")]
 static NEXT_DATA: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r#"(?s)<script id="__NEXT_DATA__" type="application/json">(.*?)</script>"#)
         .expect("static regex is valid")
@@ -105,6 +106,7 @@ pub fn parse_hltb_page(html: &str) -> Option<HowLongToBeat> {
     })
 }
 
+#[expect(clippy::expect_used, reason = "static regex is valid")]
 static GOG_TIME: Lazy<[Regex; 3]> = Lazy::new(|| {
     ["Main", r"Main \+ Sides", "Completionist"].map(|label| {
         Regex::new(&format!(
@@ -113,6 +115,7 @@ static GOG_TIME: Lazy<[Regex; 3]> = Lazy::new(|| {
         .expect("static regex is valid")
     })
 });
+#[expect(clippy::expect_used, reason = "static regex is valid")]
 static GOG_ID: Lazy<Regex> = Lazy::new(|| {
     Regex::new(
         r#"<a target="_blank" href="https://howlongtobeat.com/game/(\d+)">HowLongToBeat</a>"#,

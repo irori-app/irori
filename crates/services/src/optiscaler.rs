@@ -457,6 +457,7 @@ impl Backend {
         });
 
         if same_channel_and_dir {
+            #[expect(clippy::expect_used, reason = "checked is_some_and")]
             let prev = previous.expect("checked is_some_and");
             let prev_overrides = prev.overrides.clone();
             let options = OptiscalerReconfigureOptions {

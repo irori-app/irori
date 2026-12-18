@@ -242,6 +242,7 @@ fn needs(rows: &[Requirement]) -> (Option<String>, Vec<Need>) {
                 let Some(kind) = part_of(label) else {
                     continue;
                 };
+                #[expect(clippy::expect_used, reason = "just pushed")]
                 let slot = match out.iter_mut().find(|(k, _, _)| *k == kind) {
                     Some(slot) => slot,
                     None => {
@@ -260,6 +261,7 @@ fn needs(rows: &[Requirement]) -> (Option<String>, Vec<Need>) {
     (system, out)
 }
 
+#[expect(clippy::expect_used, reason = "regex")]
 static AMOUNT: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"(?i)(\d+(?:[.,]\d+)?)\s*(tb|gb|gib|go|гб|g|mb|mib|mo|мб)\b").expect("regex")
 });
@@ -485,6 +487,7 @@ pub fn is_software_gpu(name: &str) -> bool {
 /// Strip noisy Vulkan/Mesa driver tags (`(RADV GFX1201)`, `(ANV ...)`, etc.)
 /// for cleaner display while preserving the GPU marketing model name.
 pub fn clean_gpu_name(raw: &str) -> String {
+    #[expect(clippy::expect_used, reason = "regex")]
     static DRIVER_SUFFIX: Lazy<Regex> = Lazy::new(|| {
         Regex::new(r"\s*\((?:RADV|ANV|NVK|LLVM|Mesa|Intel open-source|AMD open-source)[^)]*\)\s*$")
             .expect("regex")
@@ -604,12 +607,16 @@ pub fn gpu_score(name: &str) -> Option<u32> {
 /// Ryzen by tier and generation, older families low; `None` for one this
 /// can't place (Apple's, other makers').
 pub fn cpu_score(name: &str) -> Option<u32> {
+    #[expect(clippy::expect_used, reason = "regex")]
     static CORE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\bi([3579])\s*(\d{4,5})").expect("regex"));
+    #[expect(clippy::expect_used, reason = "regex")]
     static ULTRA: Lazy<Regex> = Lazy::new(|| {
         Regex::new(r"\bcore\s+(?:tm\s+)?ultra\s+([579])(?:\s+(\d)(\d{2}))?").expect("regex")
     });
+    #[expect(clippy::expect_used, reason = "regex")]
     static CORE_SERIES: Lazy<Regex> =
         Lazy::new(|| Regex::new(r"\bcore\s+(?:tm\s+)?([357])\s+(\d{3})\b").expect("regex"));
+    #[expect(clippy::expect_used, reason = "regex")]
     static RYZEN: Lazy<Regex> = Lazy::new(|| {
         Regex::new(r"\bryzen\s*(?:ai\s*)?([3579])\s*(?:pro\s*)?(\d)(\d{2,3})").expect("regex")
     });

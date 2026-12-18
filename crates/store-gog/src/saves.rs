@@ -83,7 +83,9 @@ fn normalize(p: PathBuf) -> PathBuf {
 
 /// Expand GOG's `<?VAR?>` variables and Windows `%VARS%` to a host path.
 pub fn resolve_location(location: &str, install_path: &Path, dirs: &PrefixDirs) -> PathBuf {
+    #[expect(clippy::expect_used, reason = "valid regex")]
     static GOG_VAR: Lazy<Regex> = Lazy::new(|| Regex::new(r"<\?(\w+)\?>").expect("valid regex"));
+    #[expect(clippy::expect_used, reason = "valid regex")]
     static WIN_VAR: Lazy<Regex> = Lazy::new(|| Regex::new(r"%(\w+)%").expect("valid regex"));
     let install = install_path.to_string_lossy();
     let with_gog = GOG_VAR.replace_all(location, |c: &regex::Captures| match &c[1] {
@@ -143,6 +145,7 @@ fn resolve_native_location(location: &str, install: &Path) -> PathBuf {
     ] {
         text = text.replace(&format!("<?{name}?>"), &value.to_string_lossy());
     }
+    #[expect(clippy::expect_used, reason = "valid regex")]
     static VAR: Lazy<Regex> = Lazy::new(|| {
         Regex::new(r"(?i)%(LOCALAPPDATA|APPDATA|USERPROFILE|PROGRAMDATA|PUBLIC|WINDIR|SYSTEMROOT)%")
             .expect("valid regex")

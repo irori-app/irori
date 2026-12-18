@@ -129,6 +129,7 @@ fn due(
         BackupSchedule::Weekly => chrono::Duration::days(7),
     };
     let since = |t: Option<&str>| t.and_then(parse).map(|t| now.signed_duration_since(t));
+    #[expect(clippy::expect_used, reason = "an hour fits")]
     let retry = chrono::Duration::from_std(RETRY).expect("an hour fits");
     if since(last_try).is_some_and(|d| d < retry && d >= chrono::Duration::zero()) {
         return false;

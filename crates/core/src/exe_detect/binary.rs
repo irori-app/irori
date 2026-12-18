@@ -140,6 +140,7 @@ const IGNORED_DIRS: &[&str] = &[
     "screenshots",
 ];
 
+#[expect(clippy::expect_used, reason = "valid regex")]
 static ITCH_MANIFEST_PATH: Lazy<Regex> =
     Lazy::new(|| Regex::new(r#"(?m)^\s*path\s*=\s*["']([^"']+)["']"#).expect("valid regex"));
 

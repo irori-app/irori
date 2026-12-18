@@ -277,7 +277,9 @@ fn sanitize_markdown_raw_html(text: &str) -> Cow<'_, str> {
             continue;
         }
 
-        let ch = text[i..].chars().next().expect("non-empty slice");
+        let Some(ch) = text[i..].chars().next() else {
+            break;
+        };
         out.push(ch);
         i += ch.len_utf8();
     }
@@ -288,6 +290,7 @@ fn sanitize_markdown_raw_html(text: &str) -> Cow<'_, str> {
 /// `text` with every link that is not a web address emptied. Store text comes
 /// from publishers, and the text view opens links with the system, which runs
 /// whatever handles `file:`, a network share or a custom scheme.
+#[expect(clippy::expect_used, reason = "compile-time invariant")]
 pub(super) fn web_links_only(text: &str) -> String {
     static LINK: Lazy<Regex> = Lazy::new(|| {
         Regex::new(

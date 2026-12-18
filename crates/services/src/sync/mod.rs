@@ -544,6 +544,7 @@ impl Backend {
             result = Some(merged);
             apply
         });
+        #[expect(clippy::expect_used, reason = "the update ran")]
         let merged = result.expect("the update ran");
         if merged.sessions_added > 0 {
             sessions::replace_all(&merged.sessions)?;

@@ -378,6 +378,10 @@ impl HashTreeLayout {
     ///
     /// Add one to get the number of levels in the hash tree.
     #[inline]
+    #[expect(
+        clippy::expect_used,
+        reason = "level 0 must contain at least one hash entry"
+    )]
     pub fn top_level(&self) -> u8 {
         [self.level0, self.level1, self.level2, self.level3]
             .into_iter()

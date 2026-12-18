@@ -370,6 +370,7 @@ pub fn configure(config: &str, title: &str, plan: &Plan) -> anyhow::Result<Strin
     if !restore.is_mapping() {
         *restore = Value::Mapping(Mapping::new());
     }
+    #[expect(clippy::expect_used, reason = "a mapping")]
     let restore = restore.as_mapping_mut().expect("a mapping");
     let toggled = restore
         .entry("toggledPaths".into())
@@ -377,6 +378,7 @@ pub fn configure(config: &str, title: &str, plan: &Plan) -> anyhow::Result<Strin
     if !toggled.is_mapping() {
         *toggled = Value::Mapping(Mapping::new());
     }
+    #[expect(clippy::expect_used, reason = "a mapping")]
     let toggled = toggled.as_mapping_mut().expect("a mapping");
     let game = toggled
         .entry(title.into())
@@ -384,6 +386,7 @@ pub fn configure(config: &str, title: &str, plan: &Plan) -> anyhow::Result<Strin
     if !game.is_mapping() {
         *game = Value::Mapping(Mapping::new());
     }
+    #[expect(clippy::expect_used, reason = "a mapping")]
     let game = game.as_mapping_mut().expect("a mapping");
     for path in plan.toggled_off() {
         game.insert(path.into(), false.into());

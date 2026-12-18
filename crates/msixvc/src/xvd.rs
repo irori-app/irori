@@ -402,7 +402,9 @@ impl XvdFile {
                 && file.offset < section.section_offset + section.section_length
         });
         let ciphers = if !file.keep_encrypted && section.is_some() {
+            #[expect(clippy::expect_used, reason = "32-byte key split")]
             let tweak_key: [u8; 16] = key[..16].try_into().expect("32-byte key split");
+            #[expect(clippy::expect_used, reason = "32-byte key split")]
             let data_key: [u8; 16] = key[16..].try_into().expect("32-byte key split");
             Some((
                 Aes128Enc::new((&tweak_key).into()),
