@@ -38,8 +38,10 @@ fn platform_display_name(sys: &systems::System) -> SharedString {
 
 fn platform_logo_box(id: &str) -> (Rems, Rems) {
     match id {
-        "psx" | "dreamcast" | "switch" | "switch2" | "xbox" | "gamegear" | "pce" | "dos"
-        | "win3x" | "scummvm" => (rems(5.25), rems(3.5)),
+        "psx" | "dreamcast" | "switch" | "switch2" | "xbox" | "gamegear" | "pce" | "pcecd"
+        | "dos" | "win3x" | "scummvm" | "3do" | "wonderswan" | "neogeocd" => {
+            (rems(5.25), rems(3.5))
+        }
         _ => (rems(9.5), rems(3.25)),
     }
 }
