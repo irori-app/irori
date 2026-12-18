@@ -57,7 +57,10 @@ impl SelectItem for HudOption {
     }
 }
 
-pub(super) use chips::{choice_button, info_button, locked_metric_chip, metric_chip, palette_dots};
+pub(super) use chips::{
+    active_accent_variant, choice_button, info_button, locked_metric_chip, metric_chip,
+    palette_dots,
+};
 pub(super) use colors::COLOR_SLOTS;
 pub(crate) use colors::ColorSlot;
 
@@ -132,6 +135,20 @@ fn format_user_mangohud_config_path() -> String {
     path.display().to_string()
 }
 
+pub(super) fn color_pair_hex(slot: ColorSlot, colors: &ThemeHudColors) -> Option<String> {
+    match slot {
+        ColorSlot::Background => Some(sanitize_hex6(
+            ColorSlot::Text.get(colors),
+            ColorSlot::Text.fallback(),
+        )),
+        ColorSlot::Text => Some(sanitize_hex6(
+            ColorSlot::Background.get(colors),
+            ColorSlot::Background.fallback(),
+        )),
+        _ => None,
+    }
+}
+
 /// Legacy HUD toggle for `scope`: `showMangohud` on Linux, `showFps` on macOS.
 pub(super) fn legacy_hud_toggle(scope: &HudPanelScope, hud_backend: HudBackend, cx: &App) -> bool {
     let settings = &backend(cx).settings;
@@ -148,7 +165,7 @@ pub(super) fn legacy_hud_toggle(scope: &HudPanelScope, hud_backend: HudBackend, 
     match hud_backend {
         HudBackend::MangoHud => show_mangohud,
         HudBackend::MetalHud => show_fps,
-        HudBackend::Unsupported => false,
+        HudBackend::Rtss | HudBackend::Unsupported => false,
     }
 }
 
@@ -472,10 +489,11 @@ pub(super) fn build_cached_display(inputs: DisplayInputs<'_>, cx: &App) -> Cache
         &[("path", user_config_path.as_str())],
     );
 
-    let steam_snippet = if matches!(
-        scope,
-        HudPanelScope::Global | HudPanelScope::PerGame { is_steam: true, .. }
-    ) {
+    let steam_snippet = if hud_backend != HudBackend::Rtss
+        && matches!(
+            scope,
+            HudPanelScope::Global | HudPanelScope::PerGame { is_steam: true, .. }
+        ) {
         let steam_scope = match scope {
             HudPanelScope::PerGame { id, .. } => {
                 irori_services::steam_launch_compose::SteamLaunchScope::PerGame(id.clone())
@@ -519,31 +537,47 @@ pub(super) fn build_cached_display(inputs: DisplayInputs<'_>, cx: &App) -> Cache
     });
 
     let p = &profile;
-    let show_wine = !matches!(
-        scope,
-        HudPanelScope::PerGame {
-            is_native_linux: true,
-            ..
-        }
-    );
+    let is_rtss = hud_backend == HudBackend::Rtss;
+    let show_wine = !is_rtss
+        && !matches!(
+            scope,
+            HudPanelScope::PerGame {
+                is_native_linux: true,
+                ..
+            }
+        );
     let mut runtime_flags = Vec::with_capacity(10);
     runtime_flags.extend_from_slice(&[
         p.resolution,
         p.refresh_rate,
-        p.fsr,
         p.hdr,
-        p.gamemode,
         p.throttling_status,
         p.gamepad_battery,
     ]);
-    if show_wine || p.wine {
-        runtime_flags.push(p.wine);
-    }
-    if show_wine || p.winesync {
-        runtime_flags.push(p.winesync);
+    if !is_rtss {
+        runtime_flags.push(p.fsr);
+        runtime_flags.push(p.gamemode);
+        if show_wine || p.wine {
+            runtime_flags.push(p.wine);
+        }
+        if show_wine || p.winesync {
+            runtime_flags.push(p.winesync);
+        }
     }
     if env.has_battery || p.device_battery {
         runtime_flags.push(p.device_battery);
+    }
+    let mut fps_flags = vec![
+        p.fps,
+        p.fps_avg,
+        p.fps_1_low,
+        p.fps_0_1_low,
+        p.frametime,
+        p.frame_timing,
+        p.histogram,
+    ];
+    if !is_rtss {
+        fps_flags.push(p.present_mode);
     }
     let counts = [
         tally(&[
@@ -565,16 +599,7 @@ pub(super) fn build_cached_display(inputs: DisplayInputs<'_>, cx: &App) -> Cache
             p.cpu_power,
             p.ram,
         ]),
-        tally(&[
-            p.fps,
-            p.fps_avg,
-            p.fps_1_low,
-            p.fps_0_1_low,
-            p.frametime,
-            p.frame_timing,
-            p.histogram,
-            p.present_mode,
-        ]),
+        tally(&fps_flags),
         tally(&runtime_flags),
     ];
     let band_count_badges = std::array::from_fn(|ix| {

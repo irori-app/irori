@@ -39,8 +39,11 @@ impl HudPanel {
     pub(super) fn render_steam_launch_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         // Per-game Steam Launch Options live in the unified sidebar sync card
         // and `Launch -> Steam Launch Options` panel; keep this bar only on the
-        // Global `Settings -> FPS overlay` page.
-        if !matches!(self.scope, HudPanelScope::Global) {
+        // Global `Settings -> FPS overlay` page (Linux/macOS only; RTSS hooks
+        // Steam games automatically without Steam Launch Options).
+        if self.backend == irori_core::HudBackend::Rtss
+            || !matches!(self.scope, HudPanelScope::Global)
+        {
             return None;
         }
         let snippet = self.display.steam_snippet.clone()?;
@@ -193,7 +196,10 @@ impl HudPanel {
     }
 
     pub(super) fn render_steam_empty_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.is_steam() || self.display.steam_snippet.is_some() {
+        if self.backend == irori_core::HudBackend::Rtss
+            || !self.is_steam()
+            || self.display.steam_snippet.is_some()
+        {
             return None;
         }
         let row = field_row(

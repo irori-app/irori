@@ -59,8 +59,9 @@ impl HudPanel {
         };
         let border = hairline_color(cx);
         let p = self.active_mangohud();
+        let is_rtss = self.backend == irori_core::HudBackend::Rtss;
         let font_def = (p.font_scale - 1.0).abs() < 0.01;
-        let corner_def = p.round_corners == 8;
+        let corner_def = is_rtss || p.round_corners == 8;
         let bg_def = (p.background_alpha - 0.5).abs() < 0.01;
         let alpha_def = (p.alpha - 1.0).abs() < 0.01;
         let layout_def =
@@ -127,6 +128,7 @@ impl HudPanel {
                         p.mark_custom();
                     });
                 }),
+                cx,
             ))
             .child(metric_chip(
                 "hud-layout-no-margin",
@@ -136,6 +138,7 @@ impl HudPanel {
                 cx.listener(|this, _, window, cx| {
                     this.edit_mangohud(window, cx, |p| p.hud_no_margin = !p.hud_no_margin);
                 }),
+                cx,
             ));
 
         let pos_orient_row = h_flex()
@@ -229,18 +232,20 @@ impl HudPanel {
                         }),
                         cx,
                     ))
-                    .child(compact_slider_cell(
-                        self.labels.round_corners_label.clone(),
-                        self.display.round_corners.clone(),
-                        &self.round_corners_slider,
-                        corner_def,
-                        "hud-slider-reset-round-corners",
-                        rst_tip.clone(),
-                        cx.listener(|this, _, w, cx| {
-                            this.edit_mangohud(w, cx, |p| p.round_corners = 8)
-                        }),
-                        cx,
-                    )),
+                    .when(!is_rtss, |row| {
+                        row.child(compact_slider_cell(
+                            self.labels.round_corners_label.clone(),
+                            self.display.round_corners.clone(),
+                            &self.round_corners_slider,
+                            corner_def,
+                            "hud-slider-reset-round-corners",
+                            rst_tip.clone(),
+                            cx.listener(|this, _, w, cx| {
+                                this.edit_mangohud(w, cx, |p| p.round_corners = 8)
+                            }),
+                            cx,
+                        ))
+                    }),
             )
             .child(
                 h_flex()

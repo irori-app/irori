@@ -9,6 +9,53 @@ use irori_ui::i18n::t_args;
 use crate::view::BigPictureView;
 
 impl BigPictureView {
+    pub(crate) fn install_perf_rtss(&mut self, cx: &mut Context<Self>) {
+        let Some(st) = self.perf_studio.as_mut() else {
+            return;
+        };
+        if st.busy_label.is_some() {
+            return;
+        }
+        st.busy_label = Some(t_args("bigpicture.perf.installing", &[("name", "RTSS")]));
+        st.status_msg = None;
+        let b = irori_ui::backend(cx);
+        let task = b.clone().spawn(async move {
+            let res = b
+                .install_or_update_rtss(
+                    CancellationToken::new(),
+                    irori_core::install::ignore_progress(),
+                )
+                .await;
+            let status = b.rtss_status();
+            (res, status)
+        });
+        st._install_task = Some(cx.spawn(async move |this, cx| {
+            let Ok((res, status)) = task.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if let Some(st) = this.perf_studio.as_mut() {
+                    st.busy_label = None;
+                    st.rtss_status = status;
+                    let msg = match res {
+                        Ok(ver) => (
+                            t_args(
+                                "bigpicture.perf.installed_ok",
+                                &[("name", "RTSS"), ("ver", ver.as_str())],
+                            ),
+                            false,
+                        ),
+                        Err(err) => (SharedString::from(format!("{err:#}")), true),
+                    };
+                    st.status_msg = Some(msg.clone());
+                    st.pending_toast = Some(msg);
+                    cx.notify();
+                }
+            });
+        }));
+        cx.notify();
+    }
+
     pub(crate) fn install_perf_fg_tool(
         &mut self,
         kind: FrameGenInstallKind,

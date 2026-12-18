@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{App, Context, Focusable as _, PathPromptOptions, Window};
+use gpui_kit::{App, Context, Focusable as _, PathPromptOptions, SharedString, Window};
 use irori_core::hud::sanitize_hex6;
 use irori_core::{
     GameHudMode, GameHudSettings, GlobalHudMode, HudBackend, HudColorPalette, HudOrientation,
@@ -22,13 +22,122 @@ use irori_ui::theme::theme_hud_colors;
 use crate::hud::color_wheel::ColorWheelLabels;
 
 use super::helpers::{
-    COLOR_SLOTS, ColorSlot, DisplayInputs, build_cached_display, build_gpu_options,
-    gpu_selection_key, hud_conf_name, legacy_hud_toggle, read_hud_settings, resolve_hud_for_scope,
+    COLOR_SLOTS, ColorSlot, DisplayInputs, build_cached_display, build_gpu_options, color_pair_hex,
+    effective_global_mode, gpu_selection_key, hud_conf_name, legacy_hud_toggle, read_hud_settings,
+    resolve_hud_for_scope,
 };
 use super::labels::HudLabels;
-use super::{HudPanel, HudPanelScope, color_pair_hex};
+use super::{HudPanel, HudPanelScope, HudTab};
 
 impl HudPanel {
+    pub(super) fn is_steam(&self) -> bool {
+        matches!(self.scope, HudPanelScope::PerGame { is_steam: true, .. })
+    }
+
+    pub(super) fn is_third_party_launcher(&self) -> bool {
+        matches!(
+            self.scope,
+            HudPanelScope::PerGame { ref id, .. } if id.runner == irori_core::Runner::Launchers
+        )
+    }
+
+    pub(super) fn scope_notice(&self) -> Option<(&'static str, &SharedString)> {
+        match self.scope {
+            HudPanelScope::PerGame { .. } if self.is_third_party_launcher() => Some((
+                "hud-launcher-restart-notice",
+                &self.labels.launcher_restart_notice,
+            )),
+            HudPanelScope::Global | HudPanelScope::PerGame { .. } => None,
+        }
+    }
+
+    pub(super) fn show_opengl_compat(&self) -> bool {
+        self.backend == HudBackend::MangoHud
+            && matches!(
+                self.scope,
+                HudPanelScope::PerGame {
+                    ref id,
+                    is_steam: false,
+                    ..
+                } if id.runner != irori_core::Runner::Launchers
+            )
+    }
+
+    pub(super) fn is_editing_profile(&self) -> bool {
+        match &self.scope {
+            HudPanelScope::Global => self.effective_global_mode() == GlobalHudMode::IroriProfile,
+            HudPanelScope::PerGame { .. } => match self.game.mode {
+                GameHudMode::Custom => true,
+                GameHudMode::Disabled => false,
+                GameHudMode::InheritGlobal => {
+                    self.effective_global_mode() != GlobalHudMode::MangoHudUserConfig
+                }
+            },
+        }
+    }
+
+    /// Effective global HUD mode for the active backend, including the legacy toggle.
+    pub(super) fn effective_global_mode(&self) -> GlobalHudMode {
+        effective_global_mode(&self.global, self.legacy_on, self.backend)
+    }
+
+    pub(super) fn active_mangohud(&self) -> &MangoHudProfile {
+        match &self.scope {
+            HudPanelScope::Global => &self.global.mangohud,
+            HudPanelScope::PerGame { .. } if self.game.mode == GameHudMode::Custom => self
+                .game
+                .custom_mangohud
+                .as_ref()
+                .unwrap_or(&self.global.mangohud),
+            HudPanelScope::PerGame { .. } => &self.global.mangohud,
+        }
+    }
+
+    pub(super) fn active_metal(&self) -> &MetalHudSettings {
+        match &self.scope {
+            HudPanelScope::Global => &self.global.metal,
+            HudPanelScope::PerGame { .. } if self.game.mode == GameHudMode::Custom => self
+                .game
+                .custom_metal
+                .as_ref()
+                .unwrap_or(&self.global.metal),
+            HudPanelScope::PerGame { .. } => &self.global.metal,
+        }
+    }
+
+    /// Switch the active HUD subtab by route id (`"metrics"`, `"layout"`,
+    /// `"appearance"`, `"rtss"`).
+    pub(crate) fn set_tab_by_id(&mut self, id: &str, cx: &mut Context<Self>) {
+        let next = match id {
+            "layout" => HudTab::Layout,
+            "appearance" | "colors" => HudTab::Appearance,
+            "rtss"
+                if self.backend == HudBackend::Rtss
+                    && matches!(self.scope, HudPanelScope::Global) =>
+            {
+                HudTab::Rtss
+            }
+            _ => HudTab::Metrics,
+        };
+        if next != HudTab::Appearance {
+            self.open_color_slot = None;
+        }
+        if self.active_tab != next {
+            self.active_tab = next;
+            cx.notify();
+        }
+    }
+
+    /// Switch an inherited per-game HUD to Custom by cloning the current global
+    /// profile first so the first intentional edit preserves every other option.
+    pub(super) fn ensure_per_game_custom(&mut self) {
+        if self.game.mode == GameHudMode::InheritGlobal {
+            self.game.mode = GameHudMode::Custom;
+            self.game.restore_from_global(&self.global);
+        } else {
+            self.game.ensure_custom_from(&self.global);
+        }
+    }
     pub(super) fn persist_current(&mut self, cx: &mut Context<Self>) {
         self.persist_current_with_updates(None, None, cx);
     }
@@ -119,6 +228,23 @@ impl HudPanel {
         no_display_update: Option<bool>,
         cx: &App,
     ) {
+        if self.backend == HudBackend::Rtss {
+            match &self.scope {
+                HudPanelScope::Global => {
+                    backend(cx).schedule_global_mangohud_live(fps_limit_update, no_display_update);
+                }
+                HudPanelScope::PerGame { id, .. } => {
+                    let profile = self.active_mangohud().clone();
+                    backend(cx).schedule_game_mangohud_live(
+                        id.clone(),
+                        profile,
+                        fps_limit_update,
+                        no_display_update,
+                    );
+                }
+            }
+            return;
+        }
         if self.backend != HudBackend::MangoHud {
             return;
         }
@@ -138,6 +264,10 @@ impl HudPanel {
     }
 
     pub(super) fn sync_global_mangohud_if_active(&self, cx: &App) {
+        if self.backend == HudBackend::Rtss {
+            backend(cx).schedule_global_mangohud_live(None, None);
+            return;
+        }
         if self.backend != HudBackend::MangoHud {
             return;
         }
@@ -246,9 +376,9 @@ impl HudPanel {
         }
     }
 
-    /// Whether a live HUD preview test is active.
+    /// Whether a live HUD preview test or RTSS operation is active.
     pub(crate) fn has_active_work(&self, cx: &gpui_kit::App) -> bool {
-        self.preview.read(cx).has_active_work()
+        self.preview.read(cx).has_active_work() || self.rtss.has_active_work()
     }
 
     pub(super) fn on_color_popover_change(
@@ -470,6 +600,8 @@ impl HudPanel {
         let profile = self.active_mangohud().clone();
 
         self.shortcut
+            .update(cx, |s, cx| s.set_combo(profile.toggle_hud.clone(), cx));
+        self.quick_shortcut
             .update(cx, |s, cx| s.set_combo(profile.toggle_hud.clone(), cx));
         self.preset_shortcut
             .update(cx, |s, cx| s.set_combo(profile.toggle_preset.clone(), cx));

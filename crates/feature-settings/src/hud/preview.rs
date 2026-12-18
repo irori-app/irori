@@ -176,7 +176,7 @@ impl HudPreview {
         let theme_stamp = (theme.background, theme.foreground, theme.primary);
         let theme_colors = theme_hud_colors(theme);
         let labels = PreviewLabels::load();
-        let cache = build_cache(&profile, &metal, &env, &theme_colors);
+        let cache = build_cache(backend, &profile, &metal, &env, &theme_colors);
         let (_, inspecting_badge) = compute_cycle_display(&profile, None, &labels);
         Self {
             backend,
@@ -296,7 +296,13 @@ impl HudPreview {
         let (_, inspecting_badge) =
             compute_cycle_display(&self.profile, self.inspect_preset, &self.labels);
         self.inspecting_badge = inspecting_badge;
-        self.cache = build_cache(&effective, &self.metal, &self.env, &theme_colors);
+        self.cache = build_cache(
+            self.backend,
+            &effective,
+            &self.metal,
+            &self.env,
+            &theme_colors,
+        );
     }
 
     /// Close the open `vkcube` window. The background task still reaps the
@@ -419,7 +425,7 @@ impl Render for HudPreview {
         }
         let theme = cx.theme();
         let current_stamp = (theme.background, theme.foreground, theme.primary);
-        if self.backend == HudBackend::MangoHud
+        if self.backend.uses_rich_profile()
             && self.profile.palette == HudColorPalette::SyncIroriTheme
             && current_stamp != self.theme_stamp
         {
@@ -429,8 +435,9 @@ impl Render for HudPreview {
         let theme = cx.theme();
         let muted_fg = theme.muted_foreground;
         let stage_border = gpui_kit::hsla(0., 0., 1., 0.08);
-        let is_mangohud = self.backend == HudBackend::MangoHud;
-        let can_test_vkcube = is_mangohud && self.env.vkcube_bin_path.is_some();
+        let is_rich = self.backend.uses_rich_profile();
+        let can_test_vkcube =
+            self.backend == HudBackend::MangoHud && self.env.vkcube_bin_path.is_some();
         let is_running = self.running.is_some();
 
         let scene_group = capsule_choice(
@@ -485,11 +492,11 @@ impl Render for HudPreview {
                             .flex_shrink_0()
                             .child(self.labels.title.clone()),
                     )
-                    .when(is_mangohud && self.cache.no_display, |row| {
+                    .when(is_rich && self.cache.no_display, |row| {
                         row.child(neutral_pill_tag(self.labels.hidden_badge.clone(), cx))
                     })
                     .when_some(
-                        is_mangohud.then(|| self.inspecting_badge.clone()).flatten(),
+                        is_rich.then(|| self.inspecting_badge.clone()).flatten(),
                         |row, badge| row.child(neutral_pill_tag(badge, cx)),
                     )
                     .when(self.backend == HudBackend::MetalHud, |row| {
@@ -551,7 +558,7 @@ impl Render for HudPreview {
             .overflow_hidden();
 
         stage = match self.backend {
-            HudBackend::MangoHud if self.cache.is_empty => {
+            HudBackend::MangoHud | HudBackend::Rtss if self.cache.is_empty => {
                 stage.p_3().justify_center().items_center().child(
                     div()
                         .text_sm()
@@ -559,7 +566,7 @@ impl Render for HudPreview {
                         .child(self.labels.empty.clone()),
                 )
             }
-            HudBackend::MangoHud => {
+            HudBackend::MangoHud | HudBackend::Rtss => {
                 let padded = if self.cache.hud_no_margin {
                     stage.p_0()
                 } else {

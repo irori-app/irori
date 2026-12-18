@@ -195,6 +195,26 @@ impl Paths {
         self.data.join("logs")
     }
 
+    /// Directory holding Irori's managed Windows RTSS portable installation.
+    pub fn rtss_dir(&self) -> PathBuf {
+        self.tools_dir().join("rtss")
+    }
+
+    /// Machine-local RTSS install/update state file (excluded from cloud sync).
+    pub fn rtss_install_state_file(&self) -> PathBuf {
+        self.state_dir().join("rtss-install.json")
+    }
+
+    /// Crash-recovery marker file recording a managed `RTSS.exe` session PID.
+    pub fn rtss_session_marker_file(&self) -> PathBuf {
+        self.state_dir().join("rtss-session.json")
+    }
+
+    /// Default directory for Windows RTSS benchmark CSV logs.
+    pub fn benchmarks_dir(&self) -> PathBuf {
+        self.data.join("benchmarks")
+    }
+
     /// Directory holding Irori-generated MangoHud configuration files.
     pub fn mangohud_dir(&self) -> PathBuf {
         self.data.join("mangohud")

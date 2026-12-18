@@ -10,6 +10,7 @@ fn preview_cache_reflects_fps_limit_superscript_units_and_metrics() {
     };
     let theme = irori_core::ThemeHudColors::default();
     let cache = build_cache(
+        HudBackend::MangoHud,
         &profile,
         &MetalHudSettings::default(),
         &LinuxHudEnv::default(),
@@ -29,6 +30,7 @@ fn preview_cache_reflects_fps_limit_superscript_units_and_metrics() {
     profile.fps_avg = true;
     profile.fps_1_low = true;
     let cache = build_cache(
+        HudBackend::MangoHud,
         &profile,
         &MetalHudSettings::default(),
         &LinuxHudEnv::default(),
@@ -68,6 +70,7 @@ fn preview_reports_empty_when_every_metric_is_off() {
     profile.fps_use_label = true;
     let theme = irori_core::ThemeHudColors::default();
     let cache = build_cache(
+        HudBackend::MangoHud,
         &profile,
         &MetalHudSettings::default(),
         &LinuxHudEnv::default(),
@@ -77,6 +80,7 @@ fn preview_reports_empty_when_every_metric_is_off() {
 
     profile.fps = true;
     let cache = build_cache(
+        HudBackend::MangoHud,
         &profile,
         &MetalHudSettings::default(),
         &LinuxHudEnv::default(),
@@ -92,6 +96,7 @@ fn preview_places_vram_temp_and_mem_clock_on_vram_block() {
     profile.gpu_mem_temp = true;
     profile.gpu_mem_clock = true;
     let cache = build_cache(
+        HudBackend::MangoHud,
         &profile,
         &MetalHudSettings::default(),
         &LinuxHudEnv::default(),
@@ -120,6 +125,7 @@ fn preview_clamps_font_scale_for_live_display() {
         ..Default::default()
     };
     let small = build_cache(
+        HudBackend::MangoHud,
         &profile,
         &MetalHudSettings::default(),
         &LinuxHudEnv::default(),
@@ -129,6 +135,7 @@ fn preview_clamps_font_scale_for_live_display() {
 
     profile.font_scale = 1.4;
     let medium = build_cache(
+        HudBackend::MangoHud,
         &profile,
         &MetalHudSettings::default(),
         &LinuxHudEnv::default(),
@@ -138,6 +145,7 @@ fn preview_clamps_font_scale_for_live_display() {
 
     profile.font_scale = 2.0;
     let large = build_cache(
+        HudBackend::MangoHud,
         &profile,
         &MetalHudSettings::default(),
         &LinuxHudEnv::default(),
@@ -165,7 +173,13 @@ fn preview_truncates_long_gpu_and_cpu_labels_identically_in_vertical_and_horizon
         ..Default::default()
     };
     let theme = ThemeHudColors::default();
-    let cache = build_cache(&profile, &MetalHudSettings::default(), &env, &theme);
+    let cache = build_cache(
+        HudBackend::MangoHud,
+        &profile,
+        &MetalHudSettings::default(),
+        &env,
+        &theme,
+    );
     assert_eq!(cache.grid_rows[0].label.as_ref(), "RX 6600...");
     assert_eq!(cache.horizontal_segments[0].label.as_ref(), "RX 6600...");
     assert!(
@@ -183,7 +197,13 @@ fn preview_truncates_long_gpu_and_cpu_labels_identically_in_vertical_and_horizon
 
     profile.gpu_label_override = "RX 6600 - TEST TEST TEST".into();
     profile.cpu_label_override = "Ryzen 7 7800X3D".into();
-    let override_cache = build_cache(&profile, &MetalHudSettings::default(), &env, &theme);
+    let override_cache = build_cache(
+        HudBackend::MangoHud,
+        &profile,
+        &MetalHudSettings::default(),
+        &env,
+        &theme,
+    );
     assert_eq!(override_cache.grid_rows[0].label.as_ref(), "RX 6600...");
     assert_eq!(
         override_cache.horizontal_segments[0].label.as_ref(),
@@ -201,4 +221,33 @@ fn preview_truncates_long_gpu_and_cpu_labels_identically_in_vertical_and_horizon
             .iter()
             .any(|s| s.label.as_ref() == "Ryzen 7...")
     );
+}
+
+#[test]
+fn preview_hides_linux_only_items_and_uses_d3d12_on_rtss() {
+    let profile = MangoHudProfile::from_preset(HudPreset::FullDiagnostics);
+    let cache = build_cache(
+        HudBackend::Rtss,
+        &profile,
+        &MetalHudSettings::default(),
+        &LinuxHudEnv::default(),
+        &ThemeHudColors::default(),
+    );
+    assert!(cache.grid_rows.iter().any(|r| r.label.as_ref() == "D3D12"));
+    assert!(!cache.grid_rows.iter().any(|r| r.label.as_ref() == "VULKAN"));
+    assert!(!cache.grid_rows.iter().any(|r| {
+        r.col2
+            .as_ref()
+            .is_some_and(|c| c.value.as_ref() == "Mailbox")
+            || r.col3
+                .as_ref()
+                .is_some_and(|c| c.value.as_ref() == "Mailbox")
+    }));
+    for forbidden in ["Proton 9.0", "NTSYNC", "FSR ON", "GAMEMODE ON"] {
+        assert!(
+            !cache.extras.iter().any(|e| e.value.as_ref() == forbidden),
+            "Windows RTSS preview must not show Linux item {forbidden}"
+        );
+    }
+    assert!(cache.extras.iter().any(|e| e.value.as_ref() == "HDR ON"));
 }

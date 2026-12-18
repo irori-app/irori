@@ -196,6 +196,7 @@ impl HudPanel {
                         }
                         this.edit_mangohud(w, cx, |p| p.palette = palette);
                     }),
+                    cx,
                 )
                 .flex_1()
                 .min_w(rems(9.5))
@@ -474,6 +475,7 @@ impl HudPanel {
                                                 p.set_fps_color_thresholds(30, 60)
                                             })
                                         }),
+                                        cx,
                                     ))
                                     .child(choice_button(
                                         "hud-fps-threshold-60-120",
@@ -484,6 +486,7 @@ impl HudPanel {
                                                 p.set_fps_color_thresholds(60, 120)
                                             })
                                         }),
+                                        cx,
                                     ))
                                     .child(
                                         Button::new("hud-fps-threshold-reset")

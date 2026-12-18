@@ -15,6 +15,30 @@ use super::helpers::{info_button, locked_metric_chip, metric_chip};
 use super::{HudPanel, HudPanelScope};
 
 impl HudPanel {
+    fn metric_toggle(
+        &self,
+        id: &'static str,
+        label: SharedString,
+        help: SharedString,
+        active: bool,
+        toggle: fn(&mut irori_core::MangoHudProfile),
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        metric_chip(
+            id,
+            label,
+            help,
+            active,
+            cx.listener(move |this, _, window, cx| {
+                this.edit_mangohud(window, cx, |p| {
+                    toggle(p);
+                    p.mark_custom();
+                });
+            }),
+            cx,
+        )
+    }
+
     pub(super) fn render_metrics_tab(&self, wide: bool, cx: &mut Context<Self>) -> AnyElement {
         let (muted_fg, mono_font) = {
             let theme = cx.theme();
@@ -22,16 +46,31 @@ impl HudPanel {
         };
         let border = hairline_color(cx);
         let p = self.active_mangohud();
+        let is_rtss = self.backend == irori_core::HudBackend::Rtss;
         let gpu_locked = p.gpu_stats_locked();
         let cpu_locked = p.cpu_stats_locked();
-        let show_wine = !matches!(
-            self.scope,
-            HudPanelScope::PerGame {
-                is_native_linux: true,
-                ..
-            }
-        );
+        let show_wine = !is_rtss
+            && !matches!(
+                self.scope,
+                HudPanelScope::PerGame {
+                    is_native_linux: true,
+                    ..
+                }
+            );
         let show_device_battery = self.env.has_battery || p.device_battery;
+        let hwinfo_suffix = is_rtss.then(|| irori_ui::i18n::t("settings.hud.rtss.hwinfo_tip"));
+        let cpu_temp_help = match &hwinfo_suffix {
+            Some(note) => {
+                SharedString::from(format!("{}\n{}", self.labels.metric_cpu_temp_help, note))
+            }
+            None => self.labels.metric_cpu_temp_help.clone(),
+        };
+        let cpu_power_help = match &hwinfo_suffix {
+            Some(note) => {
+                SharedString::from(format!("{}\n{}", self.labels.metric_cpu_power_help, note))
+            }
+            None => self.labels.metric_cpu_power_help.clone(),
+        };
 
         let gpu_chips = h_flex()
             .flex_wrap()
@@ -55,104 +94,72 @@ impl HudPanel {
                             p.mark_custom();
                         });
                     }),
+                    cx,
                 )
-                .into_any_element()
             })
-            .child(metric_chip(
+            .child(self.metric_toggle(
                 "hud-metric-vram",
                 self.labels.metric_vram.clone(),
                 self.labels.metric_vram_help.clone(),
                 p.vram,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.vram = !p.vram;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.vram = !p.vram,
+                cx,
             ))
-            .child(metric_chip(
+            .child(self.metric_toggle(
                 "hud-metric-gpu-temp",
                 self.labels.metric_gpu_temp.clone(),
                 self.labels.metric_gpu_temp_help.clone(),
                 p.gpu_temp,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.gpu_temp = !p.gpu_temp;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.gpu_temp = !p.gpu_temp,
+                cx,
             ))
-            .child(metric_chip(
+            .child(self.metric_toggle(
                 "hud-metric-gpu-junction",
                 self.labels.metric_gpu_junction_temp.clone(),
                 self.labels.metric_gpu_junction_temp_help.clone(),
                 p.gpu_junction_temp,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.gpu_junction_temp = !p.gpu_junction_temp;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.gpu_junction_temp = !p.gpu_junction_temp,
+                cx,
             ))
-            .child(metric_chip(
+            .child(self.metric_toggle(
                 "hud-metric-gpu-mem-temp",
                 self.labels.metric_gpu_mem_temp.clone(),
                 self.labels.metric_gpu_mem_temp_help.clone(),
                 p.gpu_mem_temp,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.gpu_mem_temp = !p.gpu_mem_temp;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.gpu_mem_temp = !p.gpu_mem_temp,
+                cx,
             ))
-            .child(metric_chip(
+            .child(self.metric_toggle(
                 "hud-metric-gpu-clock",
                 self.labels.metric_gpu_core_clock.clone(),
                 self.labels.metric_gpu_core_clock_help.clone(),
                 p.gpu_core_clock,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.gpu_core_clock = !p.gpu_core_clock;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.gpu_core_clock = !p.gpu_core_clock,
+                cx,
             ))
-            .child(metric_chip(
+            .child(self.metric_toggle(
                 "hud-metric-gpu-mem-clock",
                 self.labels.metric_gpu_mem_clock.clone(),
                 self.labels.metric_gpu_mem_clock_help.clone(),
                 p.gpu_mem_clock,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.gpu_mem_clock = !p.gpu_mem_clock;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.gpu_mem_clock = !p.gpu_mem_clock,
+                cx,
             ))
-            .child(metric_chip(
+            .child(self.metric_toggle(
                 "hud-metric-gpu-power",
                 self.labels.metric_gpu_power.clone(),
                 self.labels.metric_gpu_power_help.clone(),
                 p.gpu_power,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.gpu_power = !p.gpu_power;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.gpu_power = !p.gpu_power,
+                cx,
             ))
-            .child(metric_chip(
+            .child(self.metric_toggle(
                 "hud-metric-gpu-fan",
                 self.labels.metric_gpu_fan.clone(),
                 self.labels.metric_gpu_fan_help.clone(),
                 p.gpu_fan,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.gpu_fan = !p.gpu_fan;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.gpu_fan = !p.gpu_fan,
+                cx,
             ));
 
         let cpu_chips = h_flex()
@@ -177,262 +184,204 @@ impl HudPanel {
                             p.mark_custom();
                         });
                     }),
+                    cx,
                 )
-                .into_any_element()
             })
-            .child(metric_chip(
+            .child(self.metric_toggle(
                 "hud-metric-core-load",
                 self.labels.metric_core_load.clone(),
                 self.labels.metric_core_load_help.clone(),
                 p.core_load,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.core_load = !p.core_load;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.core_load = !p.core_load,
+                cx,
             ))
-            .child(metric_chip(
+            .child(self.metric_toggle(
                 "hud-metric-cpu-temp",
                 self.labels.metric_cpu_temp.clone(),
-                self.labels.metric_cpu_temp_help.clone(),
+                cpu_temp_help,
                 p.cpu_temp,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.cpu_temp = !p.cpu_temp;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.cpu_temp = !p.cpu_temp,
+                cx,
             ))
-            .child(metric_chip(
+            .child(self.metric_toggle(
                 "hud-metric-cpu-mhz",
                 self.labels.metric_cpu_mhz.clone(),
                 self.labels.metric_cpu_mhz_help.clone(),
                 p.cpu_mhz,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.cpu_mhz = !p.cpu_mhz;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.cpu_mhz = !p.cpu_mhz,
+                cx,
             ))
-            .child(metric_chip(
+            .child(self.metric_toggle(
                 "hud-metric-cpu-power",
                 self.labels.metric_cpu_power.clone(),
-                self.labels.metric_cpu_power_help.clone(),
+                cpu_power_help,
                 p.cpu_power,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.cpu_power = !p.cpu_power;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.cpu_power = !p.cpu_power,
+                cx,
             ))
-            .child(metric_chip(
+            .child(self.metric_toggle(
                 "hud-metric-ram",
                 self.labels.metric_ram.clone(),
                 self.labels.metric_ram_help.clone(),
                 p.ram,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.ram = !p.ram;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.ram = !p.ram,
+                cx,
             ));
 
         let fps_chips = h_flex()
             .flex_wrap()
             .gap_1p5()
-            .child(metric_chip(
+            .child(self.metric_toggle(
                 "hud-metric-fps",
                 self.labels.metric_fps.clone(),
                 self.labels.metric_fps_help.clone(),
                 p.fps,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.fps = !p.fps;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.fps = !p.fps,
+                cx,
             ))
-            .child(metric_chip(
+            .child(self.metric_toggle(
                 "hud-metric-fps-avg",
                 self.labels.metric_fps_avg.clone(),
                 self.labels.metric_fps_avg_help.clone(),
                 p.fps_avg,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.fps_avg = !p.fps_avg;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.fps_avg = !p.fps_avg,
+                cx,
             ))
-            .child(metric_chip(
+            .child(self.metric_toggle(
                 "hud-metric-fps-1-low",
                 self.labels.metric_fps_1_low.clone(),
                 self.labels.metric_fps_1_low_help.clone(),
                 p.fps_1_low,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.fps_1_low = !p.fps_1_low;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.fps_1_low = !p.fps_1_low,
+                cx,
             ))
-            .child(metric_chip(
+            .child(self.metric_toggle(
                 "hud-metric-fps-0-1-low",
                 self.labels.metric_fps_0_1_low.clone(),
                 self.labels.metric_fps_0_1_low_help.clone(),
                 p.fps_0_1_low,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.fps_0_1_low = !p.fps_0_1_low;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.fps_0_1_low = !p.fps_0_1_low,
+                cx,
             ))
-            .child(metric_chip(
+            .child(self.metric_toggle(
                 "hud-metric-frametime",
                 self.labels.metric_frametime.clone(),
                 self.labels.metric_frametime_help.clone(),
                 p.frametime,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.frametime = !p.frametime;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.frametime = !p.frametime,
+                cx,
             ))
-            .child(metric_chip(
+            .child(self.metric_toggle(
                 "hud-metric-frame-timing",
                 self.labels.metric_frame_timing.clone(),
                 self.labels.metric_frame_timing_help.clone(),
                 p.frame_timing,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.frame_timing = !p.frame_timing;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.frame_timing = !p.frame_timing,
+                cx,
             ))
-            .child(metric_chip(
+            .child(self.metric_toggle(
                 "hud-metric-histogram",
                 self.labels.metric_histogram.clone(),
                 self.labels.metric_histogram_help.clone(),
                 p.histogram,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.histogram = !p.histogram;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.histogram = !p.histogram,
+                cx,
             ))
-            .child(metric_chip(
-                "hud-metric-present-mode",
-                self.labels.metric_present_mode.clone(),
-                self.labels.metric_present_mode_help.clone(),
-                p.present_mode,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.present_mode = !p.present_mode;
-                        p.mark_custom();
-                    });
-                }),
-            ));
+            .when(!is_rtss, |row| {
+                row.child(self.metric_toggle(
+                    "hud-metric-present-mode",
+                    self.labels.metric_present_mode.clone(),
+                    self.labels.metric_present_mode_help.clone(),
+                    p.present_mode,
+                    |p| p.present_mode = !p.present_mode,
+                    cx,
+                ))
+            });
 
         let runtime_main_chips = h_flex()
             .flex_wrap()
             .gap_1p5()
-            .child(metric_chip(
+            .child(self.metric_toggle(
                 "hud-metric-resolution",
                 self.labels.metric_resolution.clone(),
                 self.labels.metric_resolution_help.clone(),
                 p.resolution,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.resolution = !p.resolution;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.resolution = !p.resolution,
+                cx,
             ))
-            .child(metric_chip(
-                "hud-metric-gamemode",
-                self.labels.metric_gamemode.clone(),
-                self.labels.metric_gamemode_help.clone(),
-                p.gamemode,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.gamemode = !p.gamemode;
-                        p.mark_custom();
-                    });
-                }),
-            ))
-            .child(metric_chip(
+            .when(is_rtss, |row| {
+                row.child(self.metric_toggle(
+                    "hud-metric-refresh-rate",
+                    self.labels.metric_refresh_rate.clone(),
+                    self.labels.metric_refresh_rate_help.clone(),
+                    p.refresh_rate,
+                    |p| p.refresh_rate = !p.refresh_rate,
+                    cx,
+                ))
+                .child(self.metric_toggle(
+                    "hud-metric-hdr",
+                    self.labels.metric_hdr.clone(),
+                    self.labels.metric_hdr_help.clone(),
+                    p.hdr,
+                    |p| p.hdr = !p.hdr,
+                    cx,
+                ))
+            })
+            .when(!is_rtss, |row| {
+                row.child(self.metric_toggle(
+                    "hud-metric-gamemode",
+                    self.labels.metric_gamemode.clone(),
+                    self.labels.metric_gamemode_help.clone(),
+                    p.gamemode,
+                    |p| p.gamemode = !p.gamemode,
+                    cx,
+                ))
+            })
+            .child(self.metric_toggle(
                 "hud-metric-throttling",
                 self.labels.metric_throttling_status.clone(),
                 self.labels.metric_throttling_status_help.clone(),
                 p.throttling_status,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.throttling_status = !p.throttling_status;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.throttling_status = !p.throttling_status,
+                cx,
             ))
-            .when(show_wine || p.wine, |row| {
-                row.child(metric_chip(
+            .when(!is_rtss && (show_wine || p.wine), |row| {
+                row.child(self.metric_toggle(
                     "hud-metric-wine",
                     self.labels.metric_wine.clone(),
                     self.labels.metric_wine_help.clone(),
                     p.wine,
-                    cx.listener(|this, _, window, cx| {
-                        this.edit_mangohud(window, cx, |p| {
-                            p.wine = !p.wine;
-                            p.mark_custom();
-                        });
-                    }),
+                    |p| p.wine = !p.wine,
+                    cx,
                 ))
             })
-            .when(show_wine || p.winesync, |row| {
-                row.child(metric_chip(
+            .when(!is_rtss && (show_wine || p.winesync), |row| {
+                row.child(self.metric_toggle(
                     "hud-metric-winesync",
                     self.labels.metric_winesync.clone(),
                     self.labels.metric_winesync_help.clone(),
                     p.winesync,
-                    cx.listener(|this, _, window, cx| {
-                        this.edit_mangohud(window, cx, |p| {
-                            p.winesync = !p.winesync;
-                            p.mark_custom();
-                        });
-                    }),
+                    |p| p.winesync = !p.winesync,
+                    cx,
                 ))
             })
             .when(show_device_battery, |row| {
-                row.child(metric_chip(
+                row.child(self.metric_toggle(
                     "hud-metric-device-battery",
                     self.labels.metric_device_battery.clone(),
                     self.labels.metric_device_battery_help.clone(),
                     p.device_battery,
-                    cx.listener(|this, _, window, cx| {
-                        this.edit_mangohud(window, cx, |p| {
-                            p.device_battery = !p.device_battery;
-                            p.mark_custom();
-                        });
-                    }),
+                    |p| p.device_battery = !p.device_battery,
+                    cx,
                 ))
             })
-            .child(metric_chip(
+            .child(self.metric_toggle(
                 "hud-metric-battery",
                 self.labels.metric_gamepad_battery.clone(),
                 self.labels.metric_gamepad_battery_help.clone(),
                 p.gamepad_battery,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.gamepad_battery = !p.gamepad_battery;
-                        p.mark_custom();
-                    });
-                }),
+                |p| p.gamepad_battery = !p.gamepad_battery,
+                cx,
             ));
 
         let gamescope_footer = v_flex()
@@ -460,41 +409,29 @@ impl HudPanel {
                 h_flex()
                     .flex_wrap()
                     .gap_1p5()
-                    .child(metric_chip(
+                    .child(self.metric_toggle(
                         "hud-metric-refresh-rate",
                         self.labels.metric_refresh_rate.clone(),
                         self.labels.metric_refresh_rate_help.clone(),
                         p.refresh_rate,
-                        cx.listener(|this, _, window, cx| {
-                            this.edit_mangohud(window, cx, |p| {
-                                p.refresh_rate = !p.refresh_rate;
-                                p.mark_custom();
-                            });
-                        }),
+                        |p| p.refresh_rate = !p.refresh_rate,
+                        cx,
                     ))
-                    .child(metric_chip(
+                    .child(self.metric_toggle(
                         "hud-metric-fsr",
                         self.labels.metric_fsr.clone(),
                         self.labels.metric_fsr_help.clone(),
                         p.fsr,
-                        cx.listener(|this, _, window, cx| {
-                            this.edit_mangohud(window, cx, |p| {
-                                p.fsr = !p.fsr;
-                                p.mark_custom();
-                            });
-                        }),
+                        |p| p.fsr = !p.fsr,
+                        cx,
                     ))
-                    .child(metric_chip(
+                    .child(self.metric_toggle(
                         "hud-metric-hdr",
                         self.labels.metric_hdr.clone(),
                         self.labels.metric_hdr_help.clone(),
                         p.hdr,
-                        cx.listener(|this, _, window, cx| {
-                            this.edit_mangohud(window, cx, |p| {
-                                p.hdr = !p.hdr;
-                                p.mark_custom();
-                            });
-                        }),
+                        |p| p.hdr = !p.hdr,
+                        cx,
                     )),
             );
 
@@ -617,7 +554,7 @@ impl HudPanel {
                 p.mark_custom();
             }
         };
-        let set_fps = |p: &mut irori_core::MangoHudProfile, on: bool| {
+        let set_fps = move |p: &mut irori_core::MangoHudProfile, on: bool| {
             let before = p.custom_snapshot();
             p.fps = on;
             p.fps_avg = on;
@@ -626,7 +563,9 @@ impl HudPanel {
             p.frametime = on;
             p.frame_timing = on;
             p.histogram = on;
-            p.present_mode = on;
+            if !is_rtss {
+                p.present_mode = on;
+            }
             if p.custom_snapshot() != before {
                 p.mark_custom();
             }
@@ -635,13 +574,15 @@ impl HudPanel {
             let before = p.custom_snapshot();
             p.resolution = on;
             p.refresh_rate = on;
-            if show_wine || !on {
-                p.wine = on;
-                p.winesync = on;
+            if !is_rtss {
+                if show_wine || !on {
+                    p.wine = on;
+                    p.winesync = on;
+                }
+                p.fsr = on;
+                p.gamemode = on;
             }
-            p.fsr = on;
             p.hdr = on;
-            p.gamemode = on;
             p.throttling_status = on;
             if show_device_battery || !on {
                 p.device_battery = on;
@@ -717,7 +658,7 @@ impl HudPanel {
                 this.edit_mangohud(window, cx, |p| set_runtime(p, false));
             })),
             runtime_main_chips,
-            Some(gamescope_footer),
+            (!is_rtss).then_some(gamescope_footer),
         );
 
         if wide {

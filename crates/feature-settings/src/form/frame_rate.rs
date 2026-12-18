@@ -107,19 +107,25 @@ impl SettingsForm {
                 self.write("enableDXVKFpsLimit", Value::Bool(false), window, cx);
             }
         }
-        if cfg!(target_os = "linux")
-            && let FormTarget::Game(id) = self.target.clone()
-        {
+        if cfg!(any(target_os = "linux", target_os = "windows")) {
             let b = backend(cx);
-            irori_ui::state::run_infallible(cx, async move {
-                if let Some(mut state) = b.mangohud(&id).await
-                    && state.limits
-                {
-                    state.fps_limit = cap;
-                    let _ = b.set_mangohud(&id, state).await;
+            match self.target.clone() {
+                FormTarget::Game(id) => {
+                    irori_ui::state::run_infallible(cx, async move {
+                        if let Some(mut state) = b.mangohud(&id).await
+                            && state.limits
+                        {
+                            state.fps_limit = cap;
+                            let _ = b.set_mangohud(&id, state).await;
+                        }
+                    })
+                    .detach();
                 }
-            })
-            .detach();
+                FormTarget::Defaults => {
+                    b.schedule_global_mangohud_live(Some(cap), None);
+                }
+                FormTarget::App => {}
+            }
         }
     }
 
@@ -143,6 +149,11 @@ impl SettingsForm {
                 });
                 for path in GROUP_PATHS {
                     self.errors.remove(path);
+                }
+                if cfg!(any(target_os = "linux", target_os = "windows"))
+                    && matches!(self.target, FormTarget::Defaults)
+                {
+                    backend(cx).schedule_global_mangohud_live(Some(None), None);
                 }
                 self.reload(window, cx);
             }
@@ -303,28 +314,31 @@ impl SettingsForm {
             .as_deref()
             .and_then(|d| crate::displays::hint_text("DXVKFpsCap", d));
 
-        let active_badge = (is_linux && active_cap.is_some()).then(|| {
-            let text: SharedString = if limiter_str == "auto" {
-                t_args(
-                    "settings.frame_rate.using_auto",
-                    &[("limiter", resolved.label())],
-                )
-            } else {
-                SharedString::new_static(resolved.label())
-            };
-            div()
-                .px_2()
-                .py_0p5()
-                .rounded_full()
-                .bg(accent_bg)
-                .border_1()
-                .border_color(accent_border)
-                .font_family(mono_font.clone())
-                .text_xs()
-                .font_medium()
-                .text_color(accent)
-                .child(text)
-        });
+        let active_badge = ((is_linux || cfg!(target_os = "windows")) && active_cap.is_some())
+            .then(|| {
+                let text: SharedString = if cfg!(target_os = "windows") {
+                    SharedString::new_static("RTSS")
+                } else if limiter_str == "auto" {
+                    t_args(
+                        "settings.frame_rate.using_auto",
+                        &[("limiter", resolved.label())],
+                    )
+                } else {
+                    SharedString::new_static(resolved.label())
+                };
+                div()
+                    .px_2()
+                    .py_0p5()
+                    .rounded_full()
+                    .bg(accent_bg)
+                    .border_1()
+                    .border_color(accent_border)
+                    .font_family(mono_font.clone())
+                    .text_xs()
+                    .font_medium()
+                    .text_color(accent)
+                    .child(text)
+            });
 
         let reset_btn = (any_overridden || any_changed_default).then(|| {
             Button::new("fr-reset-all")

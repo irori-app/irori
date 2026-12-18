@@ -39,6 +39,7 @@ impl BigPictureView {
         self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
         match row {
             PerfRow::SteamApply => self.trigger_perf_steam_apply(false, cx),
+            PerfRow::RtssInstall => self.install_perf_rtss(cx),
             PerfRow::HudEnabled => {
                 let currently_on = self.perf_snapshot(cx).hud_enabled;
                 if cfg!(target_os = "linux") && !has_mangohud_bin() && !currently_on {
@@ -46,6 +47,22 @@ impl BigPictureView {
                     if let Some(st) = self.perf_studio.as_mut() {
                         st.pending_toast =
                             Some((irori_ui::i18n::t("bigpicture.perf.mangohud_missing"), true));
+                    }
+                    cx.notify();
+                } else if cfg!(target_os = "windows")
+                    && !currently_on
+                    && self.perf_studio.as_ref().is_some_and(|s| {
+                        s.rtss_status.elevation_blocked || !s.rtss_status.installed
+                    })
+                {
+                    self.emit_cue(crate::nav_sound::Cue::Bump, cx);
+                    if let Some(st) = self.perf_studio.as_mut() {
+                        let key = if st.rtss_status.elevation_blocked {
+                            "bigpicture.perf.rtss_uac_conflict"
+                        } else {
+                            "bigpicture.perf.rtss_missing"
+                        };
+                        st.pending_toast = Some((irori_ui::i18n::t(key), true));
                     }
                     cx.notify();
                 } else {
@@ -104,6 +121,28 @@ impl BigPictureView {
                     irori_core::FpsLimitMethod::Late => irori_core::FpsLimitMethod::Early,
                 };
                 self.set_unified_fps_limit_method(next, cx);
+            }
+            PerfRow::RtssFramePacing => {
+                let snap = self.perf_snapshot(cx);
+                let has_nv = self.perf_studio.as_ref().is_some_and(|s| s.has_nvidia_gpu);
+                let next = snap.rtss_frame_pacing.step(step, has_nv);
+                self.set_rtss_limiter(
+                    irori_core::RtssLimiterOptions {
+                        pacing: next,
+                        max_precision: snap.rtss_max_precision,
+                    },
+                    cx,
+                );
+            }
+            PerfRow::RtssMaxPrecision => {
+                let snap = self.perf_snapshot(cx);
+                self.set_rtss_limiter(
+                    irori_core::RtssLimiterOptions {
+                        pacing: snap.rtss_frame_pacing,
+                        max_precision: !snap.rtss_max_precision,
+                    },
+                    cx,
+                );
             }
             PerfRow::Vsync => {
                 self.mutate_hud_profile(

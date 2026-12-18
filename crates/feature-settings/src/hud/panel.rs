@@ -11,10 +11,13 @@ mod labels;
 mod missing_banner;
 mod position_grid;
 mod render;
+mod rtss_banner;
 mod sections;
 mod sections_colors;
+mod sections_fps_cap;
 mod sections_layout;
 mod sections_metrics;
+mod sections_rtss;
 mod sections_steam;
 mod state;
 #[cfg(test)]
@@ -28,7 +31,7 @@ use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window, div, rems,
+    ParentElement as _, Render, Styled as _, Subscription, Task, Window, div, rems,
 };
 use irori_core::hud::{
     DEFAULT_FPS_COLOR_HIGH, DEFAULT_FPS_COLOR_LOW, DEFAULT_TOGGLE_HUD, DEFAULT_TOGGLE_LOGGING,
@@ -37,7 +40,6 @@ use irori_core::hud::{
 };
 use irori_core::{
     GameHudMode, GameHudSettings, GameId, GlobalHudMode, GlobalHudSettings, HudBackend,
-    MangoHudProfile, MetalHudSettings, ThemeHudColors,
 };
 use irori_runtime::hud::hardware_linux::{
     LinuxHudEnv, cached_linux_hud_env_effective, default_gpu_short_label,
@@ -57,25 +59,12 @@ use crate::widgets::muted;
 pub(super) use self::helpers::ColorSlot;
 use self::helpers::{
     COLOR_SLOTS, CachedDisplay, DisplayInputs, HudOption, build_cached_display, build_gpu_options,
-    effective_global_mode, effective_mangohud_profile, effective_metal_settings, gpu_selection_key,
+    color_pair_hex, effective_mangohud_profile, effective_metal_settings, gpu_selection_key,
     legacy_hud_toggle, parse_gpu_selection_key, read_hud_settings, slider_event_value,
 };
 use self::labels::HudLabels;
 use self::missing_banner::MangoHudInstallState;
-
-fn color_pair_hex(slot: ColorSlot, colors: &ThemeHudColors) -> Option<String> {
-    match slot {
-        ColorSlot::Background => Some(sanitize_hex6(
-            ColorSlot::Text.get(colors),
-            ColorSlot::Text.fallback(),
-        )),
-        ColorSlot::Text => Some(sanitize_hex6(
-            ColorSlot::Background.get(colors),
-            ColorSlot::Background.fallback(),
-        )),
-        _ => None,
-    }
-}
+use self::rtss_banner::{RtssPanelState, windows_env_to_hud_env};
 
 /// Emitted when the user clicks the `FPS cap` shortcut chip inside per-game
 /// [`HudPanel`], asking the host view to switch in-place to `Performance` and
@@ -102,6 +91,7 @@ enum HudTab {
     Metrics,
     Layout,
     Appearance,
+    Rtss,
 }
 
 /// Complete Performance HUD configuration panel for Global or Per-Game settings.
@@ -119,6 +109,7 @@ pub struct HudPanel {
     mangohud_install_state: MangoHudInstallState,
     mangohud_copied: bool,
     mangohud_copy_reset: Option<Task<()>>,
+    rtss: RtssPanelState,
     /// Legacy `showMangohud` (Linux) or `showFps` (macOS) toggle, which
     /// counts as "On" while the global mode is Off.
     legacy_on: bool,
@@ -129,11 +120,13 @@ pub struct HudPanel {
 
     preview: Entity<HudPreview>,
     shortcut: Entity<ShortcutRecorder>,
+    quick_shortcut: Entity<ShortcutRecorder>,
     preset_shortcut: Entity<ShortcutRecorder>,
     logging_shortcut: Entity<ShortcutRecorder>,
     gpu_select: Entity<SelectState<Vec<HudOption>>>,
     gpu_label_input: Entity<InputState>,
     cpu_label_input: Entity<InputState>,
+    fps_cap_input: Entity<InputState>,
     fps_threshold_low_input: Entity<InputState>,
     fps_threshold_high_input: Entity<InputState>,
     round_corners_slider: Entity<SliderState>,
@@ -161,11 +154,14 @@ impl HudPanel {
         let active_profile = effective_mangohud_profile(&scope, &global, &game);
         let active_metal = effective_metal_settings(&scope, &global, &game);
         let labels = HudLabels::load();
-        let cached_env = if hud_backend == HudBackend::MangoHud {
-            cached_linux_hud_env_effective()
-        } else {
-            None
+        let cached_env = match hud_backend {
+            HudBackend::MangoHud => cached_linux_hud_env_effective(),
+            HudBackend::Rtss => Some(windows_env_to_hud_env(
+                &irori_ui::backend(cx).windows_hud_env(),
+            )),
+            _ => None,
         };
+        let rtss = RtssPanelState::new(hud_backend, cx);
         let env_loaded = hud_backend != HudBackend::MangoHud || cached_env.is_some();
         let env = cached_env.unwrap_or_default();
         let mangohud_missing_now =
@@ -201,6 +197,23 @@ impl HudPanel {
                         this.edit_mangohud(window, cx, |p| {
                             p.toggle_hud = combo.to_string();
                         });
+                    });
+                },
+                window,
+                cx,
+            )
+        });
+
+        let weak_quick = cx.entity().downgrade();
+        let quick_shortcut = cx.new(|cx| {
+            ShortcutRecorder::with_options(
+                "hud-quick-shortcut",
+                DEFAULT_TOGGLE_HUD,
+                active_profile.toggle_hud.clone(),
+                false,
+                move |combo, window, cx| {
+                    let _ = weak_quick.update(cx, |this, cx| {
+                        this.edit_mangohud(window, cx, |p| p.toggle_hud = combo.to_string());
                     });
                 },
                 window,
@@ -269,6 +282,26 @@ impl HudPanel {
         let cpu_label_input = cx.new(|cx| {
             let mut s = InputState::new(window, cx).placeholder(cpu_placeholder);
             s.set_value(active_profile.cpu_label_override.clone(), window, cx);
+            s
+        });
+
+        let initial_fps_cap = {
+            let b = irori_ui::backend(cx);
+            let gs = match &scope {
+                HudPanelScope::PerGame { id, .. } => b.settings.game(id),
+                HudPanelScope::Global => b.settings.app().game.clone(),
+            };
+            if gs.enable_dxvk_fps_limit {
+                irori_runtime::frame_limit::parse_fps(&gs.dxvk_fps_cap)
+                    .map(|v| v.to_string())
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            }
+        };
+        let fps_cap_input = cx.new(|cx| {
+            let mut s = InputState::new(window, cx).placeholder("FPS");
+            s.set_value(initial_fps_cap, window, cx);
             s
         });
 
@@ -411,6 +444,36 @@ impl HudPanel {
 
         let cpu_label_input_ref = cpu_label_input.clone();
         let _ = cpu_label_input_ref;
+
+        subscriptions.push(cx.subscribe_in(
+            &fps_cap_input,
+            window,
+            |this, state, event: &InputEvent, window, cx| {
+                if this.syncing_controls {
+                    return;
+                }
+                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                    let raw = state.read(cx).value().trim().to_string();
+                    let next = if raw.is_empty() || raw == "0" {
+                        None
+                    } else {
+                        irori_runtime::frame_limit::parse_fps(&raw)
+                    };
+                    if next.is_some() || raw.is_empty() || raw == "0" {
+                        this.apply_rtss_fps_cap(next, window, cx);
+                    } else {
+                        let cur = this
+                            .read_rtss_fps_cap(cx)
+                            .0
+                            .map(|v| v.to_string())
+                            .unwrap_or_default();
+                        this.syncing_controls = true;
+                        state.update(cx, |s, cx| s.set_value(cur, window, cx));
+                        this.syncing_controls = false;
+                    }
+                }
+            },
+        ));
 
         subscriptions.push(cx.subscribe_in(
             &fps_threshold_low_input,
@@ -601,6 +664,7 @@ impl HudPanel {
             mangohud_install_state: MangoHudInstallState::Idle,
             mangohud_copied: false,
             mangohud_copy_reset: None,
+            rtss,
             legacy_on,
             labels,
             display,
@@ -608,11 +672,13 @@ impl HudPanel {
             theme_stamp,
             preview,
             shortcut,
+            quick_shortcut,
             preset_shortcut,
             logging_shortcut,
             gpu_select,
             gpu_label_input,
             cpu_label_input,
+            fps_cap_input,
             fps_threshold_low_input,
             fps_threshold_high_input,
             round_corners_slider,
@@ -689,112 +755,9 @@ impl HudPanel {
         self
     }
 
-    fn is_steam(&self) -> bool {
-        matches!(self.scope, HudPanelScope::PerGame { is_steam: true, .. })
-    }
-
-    fn is_third_party_launcher(&self) -> bool {
-        matches!(
-            self.scope,
-            HudPanelScope::PerGame { ref id, .. } if id.runner == irori_core::Runner::Launchers
-        )
-    }
-
-    fn scope_notice(&self) -> Option<(&'static str, &SharedString)> {
-        match self.scope {
-            HudPanelScope::PerGame { .. } if self.is_third_party_launcher() => Some((
-                "hud-launcher-restart-notice",
-                &self.labels.launcher_restart_notice,
-            )),
-            HudPanelScope::Global | HudPanelScope::PerGame { .. } => None,
-        }
-    }
-
-    fn show_opengl_compat(&self) -> bool {
-        self.backend == HudBackend::MangoHud
-            && matches!(
-                self.scope,
-                HudPanelScope::PerGame {
-                    ref id,
-                    is_steam: false,
-                    ..
-                } if id.runner != irori_core::Runner::Launchers
-            )
-    }
-
-    fn is_editing_profile(&self) -> bool {
-        match &self.scope {
-            HudPanelScope::Global => self.effective_global_mode() == GlobalHudMode::IroriProfile,
-            HudPanelScope::PerGame { .. } => match self.game.mode {
-                GameHudMode::Custom => true,
-                GameHudMode::Disabled => false,
-                GameHudMode::InheritGlobal => {
-                    self.effective_global_mode() != GlobalHudMode::MangoHudUserConfig
-                }
-            },
-        }
-    }
-
-    /// Effective global HUD mode for the active backend, including the legacy toggle.
-    pub(super) fn effective_global_mode(&self) -> GlobalHudMode {
-        effective_global_mode(&self.global, self.legacy_on, self.backend)
-    }
-
     /// Whether the global mode counts as active, including the legacy toggle.
     #[cfg(test)]
     fn global_on(&self) -> bool {
         self.effective_global_mode() != GlobalHudMode::Off
-    }
-
-    fn active_mangohud(&self) -> &MangoHudProfile {
-        match &self.scope {
-            HudPanelScope::Global => &self.global.mangohud,
-            HudPanelScope::PerGame { .. } if self.game.mode == GameHudMode::Custom => self
-                .game
-                .custom_mangohud
-                .as_ref()
-                .unwrap_or(&self.global.mangohud),
-            HudPanelScope::PerGame { .. } => &self.global.mangohud,
-        }
-    }
-
-    fn active_metal(&self) -> &MetalHudSettings {
-        match &self.scope {
-            HudPanelScope::Global => &self.global.metal,
-            HudPanelScope::PerGame { .. } if self.game.mode == GameHudMode::Custom => self
-                .game
-                .custom_metal
-                .as_ref()
-                .unwrap_or(&self.global.metal),
-            HudPanelScope::PerGame { .. } => &self.global.metal,
-        }
-    }
-
-    /// Switch the active HUD subtab by route id (`"metrics"`, `"layout"`,
-    /// `"appearance"`).
-    pub(crate) fn set_tab_by_id(&mut self, id: &str, cx: &mut Context<Self>) {
-        let next = match id {
-            "layout" => HudTab::Layout,
-            "appearance" | "colors" => HudTab::Appearance,
-            _ => HudTab::Metrics,
-        };
-        if next != HudTab::Appearance {
-            self.open_color_slot = None;
-        }
-        if self.active_tab != next {
-            self.active_tab = next;
-            cx.notify();
-        }
-    }
-
-    /// Switch an inherited per-game HUD to Custom by cloning the current global
-    /// profile first so the first intentional edit preserves every other option.
-    fn ensure_per_game_custom(&mut self) {
-        if self.game.mode == GameHudMode::InheritGlobal {
-            self.game.mode = GameHudMode::Custom;
-            self.game.restore_from_global(&self.global);
-        } else {
-            self.game.ensure_custom_from(&self.global);
-        }
     }
 }

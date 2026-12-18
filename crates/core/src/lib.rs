@@ -60,7 +60,8 @@ pub use hud::{
     CustomPresetSnapshot, FpsLimitMethod, GameHudMode, GameHudSettings, GlobalHudMode,
     GlobalHudSettings, GpuSelection, HardwareVendor, HudBackend, HudColorPalette, HudOrientation,
     HudPosition, HudPreset, HudVsync, MangoHudProfile, MetalHudAlignment, MetalHudSettings,
-    ModifierSide, ResolvedHud, ThemeHudColors,
+    ModifierSide, ResolvedHud, RtssDetectionLevel, RtssFramePacing, RtssLimiterOptions,
+    RtssLocalState, RtssSessionMarker, RtssSettings, RtssSource, ThemeHudColors,
 };
 pub use install::*;
 pub use launch::*;

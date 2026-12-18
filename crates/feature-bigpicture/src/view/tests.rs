@@ -3906,16 +3906,18 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
         cx.dispatch_action(handle, gamepad::Back);
     }
 
-    // HUD customizer exposes 28 rows in Vertical and hides Position (27 rows) in Horizontal.
+    // HUD customizer exposes 28 rows on Linux/macOS (23 on Windows, hiding
+    // Linux-only Wine/GameMode/FSR/PresentMode rows) and hides Position in Horizontal.
     let vertical_rows = super::perf_studio::hud_customizer::HudCustomRow::visible(
         irori_core::HudOrientation::Vertical,
     );
     let horizontal_rows = super::perf_studio::hud_customizer::HudCustomRow::visible(
         irori_core::HudOrientation::Horizontal,
     );
-    assert_eq!(vertical_rows.len(), 28);
+    let expected_vertical = if cfg!(target_os = "windows") { 23 } else { 28 };
+    assert_eq!(vertical_rows.len(), expected_vertical);
     assert!(vertical_rows.contains(&super::perf_studio::hud_customizer::HudCustomRow::Position));
-    assert_eq!(horizontal_rows.len(), 27);
+    assert_eq!(horizontal_rows.len(), expected_vertical - 1);
     assert!(!horizontal_rows.contains(&super::perf_studio::hud_customizer::HudCustomRow::Position));
     view.update(cx, |v, cx| {
         v.open_hud_customizer(cx);

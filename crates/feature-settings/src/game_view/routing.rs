@@ -164,6 +164,11 @@ impl GameSettingsView {
     }
 
     pub(super) fn display_perf_tabs(&self, cx: &Context<Self>) -> Vec<SubTab> {
+        // On Windows, RTSS frame limiting lives inside `FPS overlay` and
+        // Windows GPU options live inside `Launch`.
+        if cfg!(windows) {
+            return Vec::new();
+        }
         GAME_DISPLAY_PERF_TABS
             .iter()
             .copied()
@@ -530,6 +535,9 @@ impl GameSettingsView {
                 Some("hud") => (GameSection::PerformanceHud, None),
                 Some("optiscaler") => (GameSection::OptiScaler, None),
                 Some("replay") => (GameSection::Replay, None),
+                _ if cfg!(windows) && matches!(spec.path, "enableDXVKFpsLimit" | "DXVKFpsCap") => {
+                    (GameSection::PerformanceHud, None)
+                }
                 _ => (GameSection::DisplayPerformance, Some("display-gpu")),
             },
             FieldSection::CloudSaves => (GameSection::CloudSaves, None),

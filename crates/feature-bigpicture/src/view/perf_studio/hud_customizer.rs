@@ -97,7 +97,24 @@ impl HudCustomRow {
     pub(crate) fn visible(orientation: HudOrientation) -> Vec<Self> {
         Self::ALL
             .into_iter()
-            .filter(|row| !(orientation == HudOrientation::Horizontal && *row == Self::Position))
+            .filter(|row| {
+                if orientation == HudOrientation::Horizontal && *row == Self::Position {
+                    return false;
+                }
+                if cfg!(target_os = "windows")
+                    && matches!(
+                        row,
+                        Self::WineProton
+                            | Self::WineSync
+                            | Self::PresentMode
+                            | Self::Fsr
+                            | Self::GameModeStatus
+                    )
+                {
+                    return false;
+                }
+                true
+            })
             .collect()
     }
 

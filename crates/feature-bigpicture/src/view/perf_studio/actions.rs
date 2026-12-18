@@ -24,6 +24,8 @@ use crate::view::{BigPictureView, OptionsTab, Overlay};
 pub(crate) struct PerfSnapshot {
     pub(crate) hud_enabled: bool,
     pub(crate) hud_profile: MangoHudProfile,
+    pub(crate) rtss_frame_pacing: irori_core::RtssFramePacing,
+    pub(crate) rtss_max_precision: bool,
     pub(crate) lsfg: LsfgSettings,
     pub(crate) afmf: AfmfSettings,
     pub(crate) vkbasalt: VkBasaltSettings,
@@ -86,6 +88,15 @@ impl BigPictureView {
                 .map(|o| o.apply(&app.game))
         });
         let mut state = PerfStudioState::new(tab, scope, candidate.clone(), initial_game_settings);
+        #[cfg(not(test))]
+        if cfg!(target_os = "windows") {
+            state.rtss_status = backend.rtss_status();
+            state.has_nvidia_gpu = backend
+                .windows_hud_env()
+                .gpus
+                .iter()
+                .any(|g| g.vendor == irori_core::HardwareVendor::Nvidia);
+        }
         let load_game_id = candidate.map(|(id, _)| id);
         let b = backend.clone();
         let task = backend.spawn(async move {
@@ -174,6 +185,8 @@ impl BigPictureView {
                 PerfSnapshot {
                     hud_enabled,
                     hud_profile,
+                    rtss_frame_pacing: gs.rtss_frame_pacing,
+                    rtss_max_precision: gs.rtss_max_precision,
                     lsfg: gs.lsfg.clone(),
                     afmf: gs.afmf.clone(),
                     vkbasalt: gs.vkbasalt.clone(),
@@ -193,9 +206,22 @@ impl BigPictureView {
             None => {
                 let mut hud_profile = app.hud.mangohud.clone();
                 app.hud.hydrate_profile(&mut hud_profile);
+                if app.game.enable_dxvk_fps_limit
+                    && let Some(cap) = app
+                        .game
+                        .dxvk_fps_cap
+                        .trim()
+                        .parse::<u32>()
+                        .ok()
+                        .filter(|&n| n > 0)
+                {
+                    hud_profile.fps_limit = Some(cap);
+                }
                 PerfSnapshot {
                     hud_enabled: app.hud.mode == GlobalHudMode::IroriProfile,
                     hud_profile,
+                    rtss_frame_pacing: app.game.rtss_frame_pacing,
+                    rtss_max_precision: app.game.rtss_max_precision,
                     lsfg: app.game.lsfg.clone(),
                     afmf: app.game.afmf.clone(),
                     vkbasalt: app.game.vkbasalt.clone(),
@@ -227,17 +253,28 @@ impl BigPictureView {
         }
         match st.tab {
             PerfTab::Hud => {
+                if cfg!(target_os = "windows") && !st.rtss_status.installed {
+                    rows.push(PerfRow::RtssInstall);
+                }
                 rows.push(PerfRow::HudEnabled);
+                let has_rtss_cap = cfg!(target_os = "windows")
+                    && snap.hud_profile.fps_limit.is_some_and(|v| v > 0);
                 if !snap.hud_enabled {
                     rows.push(PerfRow::FpsLimit);
+                    if has_rtss_cap {
+                        rows.extend([PerfRow::RtssFramePacing, PerfRow::RtssMaxPrecision]);
+                    }
                 } else {
                     rows.push(PerfRow::HudPreset);
                     if snap.hud_profile.orientation != irori_core::HudOrientation::Horizontal {
                         rows.push(PerfRow::HudPosition);
                     }
                     rows.extend([PerfRow::HudOrientation, PerfRow::FpsLimit]);
-                    // VSync requires swapchain init at launch; hide while a game is running.
-                    if !has_running {
+                    if has_rtss_cap {
+                        rows.extend([PerfRow::RtssFramePacing, PerfRow::RtssMaxPrecision]);
+                    }
+                    // VSync requires swapchain init at launch (MangoHud on Linux).
+                    if cfg!(target_os = "linux") && !has_running {
                         rows.push(PerfRow::Vsync);
                     }
                     rows.extend([
@@ -355,6 +392,10 @@ impl BigPictureView {
                 {
                     rows.push(PerfRow::FpsLimitMethod);
                 }
+                if cfg!(target_os = "windows") && snap.hud_profile.fps_limit.is_some_and(|v| v > 0)
+                {
+                    rows.extend([PerfRow::RtssFramePacing, PerfRow::RtssMaxPrecision]);
+                }
                 if cfg!(target_os = "linux") && !has_running && has_mangohud_bin() {
                     rows.push(PerfRow::Vsync);
                 }
@@ -371,7 +412,10 @@ impl BigPictureView {
                 }
 
                 // 3. Performance HUD (Preset + dedicated 2-column Customize HUD modal)
-                if cfg!(target_os = "linux") {
+                if cfg!(any(target_os = "linux", target_os = "windows")) {
+                    if cfg!(target_os = "windows") && !st.rtss_status.installed {
+                        rows.push(PerfRow::RtssInstall);
+                    }
                     rows.push(PerfRow::HudEnabled);
                     if snap.hud_enabled {
                         rows.extend([PerfRow::HudPreset, PerfRow::HudCustomize]);

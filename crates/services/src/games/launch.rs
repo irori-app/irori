@@ -423,6 +423,10 @@ impl Backend {
                 .abandon_launch(id, &store, &game.title, &log_file, mods)
                 .await);
         }
+        // Start RTSS synchronously before spawning the game on Windows so the
+        // hook is registered before the game initializes Direct3D/Vulkan.
+        self.prepare_rtss_for_launch(id, &game.title, &app, &settings, sandbox.is_some())
+            .await;
         let SpawnedGame {
             pid,
             mut child,
@@ -443,6 +447,13 @@ impl Backend {
         {
             Ok(started) => started,
             Err(e) => {
+                if cfg!(target_os = "windows") {
+                    let rtss = self.rtss.clone();
+                    let id_rtss = id.clone();
+                    let _ = self
+                        .spawn_blocking(move || rtss.end_session(&id_rtss))
+                        .await;
+                }
                 if mods {
                     self.restore_mods(id, &game.title).await;
                 }
@@ -490,6 +501,7 @@ impl Backend {
                 background: Default::default(),
             },
         );
+        self.rtss.set_session_pid(id, pid);
         // For client-owned launches (such as Steam starting silently), keep
         // `Launching` until the game's watch observes an actual game process.
         let defer_playing = plan.watch.is_some() && child.is_watchable();
@@ -689,6 +701,13 @@ impl Backend {
         crate::running::forget(&id);
         // MangoHud's file for the session; the next launch writes another.
         irori_runtime::mangohud::remove_session(&id);
+        if cfg!(target_os = "windows") {
+            let rtss = self.rtss.clone();
+            let id_rtss = id.clone();
+            let _ = self
+                .spawn_blocking(move || rtss.end_session(&id_rtss))
+                .await;
+        }
         let removed = self.running.lock().remove(&id);
         let seconds = if record_session {
             removed

@@ -158,6 +158,95 @@ pub fn set_modifier_side(combo: &str, side: ModifierSide) -> String {
         .join("+")
 }
 
+/// Windows virtual-key chord parsed from an Irori shortcut combo string
+/// (e.g. `"Shift_R+F12"` -> modifiers `[VK_RSHIFT]`, main key `VK_F12`).
+///
+/// Using raw virtual-key codes with `GetAsyncKeyState` distinguishes left vs
+/// right modifiers (`VK_LSHIFT`/`VK_RSHIFT`), works inside exclusive
+/// fullscreen / Raw Input games, and never installs global keyboard hooks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Win32KeyCombo {
+    pub modifier_vks: Vec<u16>,
+    pub key_vk: u16,
+}
+
+/// Convert a MangoHud/Irori shortcut string (e.g. `"Shift_R+F12"`,
+/// `"Control_L+Alt_L+Insert"`, `"F10"`) into Win32 virtual-key codes.
+pub fn keysym_combo_to_win32(combo: &str) -> Option<Win32KeyCombo> {
+    const VK_LSHIFT: u16 = 0xA0;
+    const VK_RSHIFT: u16 = 0xA1;
+    const VK_LCONTROL: u16 = 0xA2;
+    const VK_RCONTROL: u16 = 0xA3;
+    const VK_LMENU: u16 = 0xA4;
+    const VK_RMENU: u16 = 0xA5;
+
+    let mut modifiers = Vec::with_capacity(3);
+    let mut main_vk: Option<u16> = None;
+
+    for raw in combo.split('+') {
+        let tok = raw.trim();
+        if tok.is_empty() {
+            continue;
+        }
+        match tok {
+            "Shift_L" => modifiers.push(VK_LSHIFT),
+            "Shift_R" => modifiers.push(VK_RSHIFT),
+            "Control_L" => modifiers.push(VK_LCONTROL),
+            "Control_R" => modifiers.push(VK_RCONTROL),
+            "Alt_L" => modifiers.push(VK_LMENU),
+            "Alt_R" => modifiers.push(VK_RMENU),
+            other => {
+                if main_vk.is_some() {
+                    return None;
+                }
+                main_vk = Some(keysym_to_win32_vk(other)?);
+            }
+        }
+    }
+
+    Some(Win32KeyCombo {
+        modifier_vks: modifiers,
+        key_vk: main_vk?,
+    })
+}
+
+fn keysym_to_win32_vk(sym: &str) -> Option<u16> {
+    let lower = sym.trim().to_ascii_lowercase();
+    if let Some(num) = lower.strip_prefix('f')
+        && let Ok(n) = num.parse::<u16>()
+        && (1..=24).contains(&n)
+    {
+        return Some(0x70 + (n - 1)); // VK_F1..VK_F24
+    }
+    match lower.as_str() {
+        "insert" => Some(0x2D),
+        "home" => Some(0x24),
+        "end" => Some(0x23),
+        "delete" => Some(0x2E),
+        "prior" | "pageup" | "page_up" => Some(0x21),
+        "next" | "pagedown" | "page_down" => Some(0x22),
+        "pause" => Some(0x13),
+        "scroll_lock" | "scrolllock" => Some(0x91),
+        "tab" => Some(0x09),
+        "space" => Some(0x20),
+        "grave" | "`" => Some(0xC0),
+        "backslash" | "\\" => Some(0xDC),
+        "minus" | "-" => Some(0xBD),
+        "equal" | "=" => Some(0xBB),
+        s if s.len() == 1 => {
+            let b = s.as_bytes()[0];
+            if b.is_ascii_lowercase() {
+                Some(u16::from(b.to_ascii_uppercase()))
+            } else if b.is_ascii_digit() {
+                Some(u16::from(b))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,5 +336,28 @@ mod tests {
         assert_eq!(plain, "F10");
         assert!(!combo_has_modifiers(&plain));
         assert_eq!(combo_modifier_side(&plain), None);
+    }
+
+    #[test]
+    fn maps_keysym_combos_to_win32_virtual_keys() {
+        let hud = keysym_combo_to_win32("Shift_R+F12").unwrap();
+        assert_eq!(hud.modifier_vks, vec![0xA1]);
+        assert_eq!(hud.key_vk, 0x7B);
+
+        let log = keysym_combo_to_win32("Shift_L+F2").unwrap();
+        assert_eq!(log.modifier_vks, vec![0xA0]);
+        assert_eq!(log.key_vk, 0x71);
+
+        let multi = keysym_combo_to_win32("Control_L+Alt_R+Insert").unwrap();
+        assert_eq!(multi.modifier_vks, vec![0xA2, 0xA5]);
+        assert_eq!(multi.key_vk, 0x2D);
+
+        let letter = keysym_combo_to_win32("h").unwrap();
+        assert!(letter.modifier_vks.is_empty());
+        assert_eq!(letter.key_vk, u16::from(b'H'));
+
+        assert!(keysym_combo_to_win32("").is_none());
+        assert!(keysym_combo_to_win32("Shift_L").is_none());
+        assert!(keysym_combo_to_win32("F1+F2").is_none());
     }
 }

@@ -207,7 +207,9 @@ impl SettingsView {
             }
             return true;
         }
-        if path == crate::search_catalog::HUD_ENABLED_PATH {
+        if path == crate::search_catalog::HUD_ENABLED_PATH
+            || (cfg!(windows) && matches!(path, "enableDXVKFpsLimit" | "DXVKFpsCap"))
+        {
             if !SettingsSection::PerformanceHud.supported_on_host() {
                 return false;
             }

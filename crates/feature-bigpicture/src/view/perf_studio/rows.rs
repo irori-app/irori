@@ -68,14 +68,42 @@ impl BigPictureView {
                     installed: false,
                 },
             ),
+            PerfRow::RtssInstall => (
+                t("bigpicture.perf.rtss_install"),
+                RowControl::Action {
+                    label: t("bigpicture.perf.install"),
+                    installed: self
+                        .perf_studio
+                        .as_ref()
+                        .is_some_and(|s| s.rtss_status.installed),
+                },
+            ),
             PerfRow::HudEnabled => {
-                let ctrl = if !cfg!(target_os = "linux") || has_mangohud_bin() || snap.hud_enabled {
-                    RowControl::Toggle(snap.hud_enabled)
-                } else {
+                let rtss = self.perf_studio.as_ref().map(|s| &s.rtss_status);
+                let ctrl = if cfg!(target_os = "linux") && !has_mangohud_bin() && !snap.hud_enabled
+                {
                     RowControl::DisabledToggle {
                         on: false,
                         reason: t("bigpicture.perf.mangohud_missing"),
                     }
+                } else if cfg!(target_os = "windows")
+                    && !snap.hud_enabled
+                    && rtss.is_some_and(|r| r.elevation_blocked)
+                {
+                    RowControl::DisabledToggle {
+                        on: false,
+                        reason: t("bigpicture.perf.rtss_uac_conflict"),
+                    }
+                } else if cfg!(target_os = "windows")
+                    && !snap.hud_enabled
+                    && rtss.is_some_and(|r| !r.installed)
+                {
+                    RowControl::DisabledToggle {
+                        on: false,
+                        reason: t("bigpicture.perf.rtss_missing"),
+                    }
+                } else {
+                    RowControl::Toggle(snap.hud_enabled)
                 };
                 (t("bigpicture.perf.hud"), ctrl)
             }
@@ -157,6 +185,26 @@ impl BigPictureView {
                     }),
                     fill: None,
                 },
+            ),
+            PerfRow::RtssFramePacing => (
+                t("bigpicture.perf.fps_method"),
+                RowControl::Stepper {
+                    label: t(match snap.rtss_frame_pacing {
+                        irori_core::RtssFramePacing::Async => "bigpicture.perf.rtss_pacing_default",
+                        irori_core::RtssFramePacing::FrontEdge => {
+                            "bigpicture.perf.rtss_pacing_smoother"
+                        }
+                        irori_core::RtssFramePacing::BackEdge => {
+                            "bigpicture.perf.rtss_pacing_lower_latency"
+                        }
+                        irori_core::RtssFramePacing::Reflex => "bigpicture.perf.rtss_pacing_reflex",
+                    }),
+                    fill: None,
+                },
+            ),
+            PerfRow::RtssMaxPrecision => (
+                t("bigpicture.perf.rtss_max_precision"),
+                RowControl::Toggle(snap.rtss_max_precision),
             ),
             PerfRow::Vsync => (
                 "VSync".into(),

@@ -48,11 +48,12 @@ impl Render for HudPanel {
                     .child(this.render_hardware_section(cx))
                     .children(this.render_opengl_section(cx))
                     .into_any_element(),
+                HudTab::Rtss => this.render_rtss_tab(cx),
             };
 
         if self.pinned_preview {
             return match self.backend {
-                HudBackend::MangoHud if editing && split_studio => {
+                HudBackend::MangoHud | HudBackend::Rtss if editing && split_studio => {
                     let tab_body = render_mangohud_tab_body(self, bento_wide, cx);
                     v_flex()
                         .size_full()
@@ -60,6 +61,7 @@ impl Render for HudPanel {
                         .min_h_0()
                         .gap_2()
                         .children(self.render_missing_mangohud(cx))
+                        .children(self.render_rtss_banner(cx))
                         .children(self.render_scope_notice(cx))
                         .children(self.render_steam_empty_notice(cx))
                         .child(
@@ -84,6 +86,7 @@ impl Render for HudPanel {
                                                 .gap_2p5()
                                                 .child(self.preview.clone())
                                                 .child(self.render_top_quick_card(cx))
+                                                .children(self.render_rtss_fps_cap_card(cx))
                                                 .children(self.render_steam_launch_bar(cx)),
                                         ),
                                 )
@@ -107,7 +110,7 @@ impl Render for HudPanel {
                         )
                         .into_any_element()
                 }
-                HudBackend::MangoHud if editing => {
+                HudBackend::MangoHud | HudBackend::Rtss if editing => {
                     let tab_body = render_mangohud_tab_body(self, false, cx);
                     div()
                         .id("hud-panel-scroll")
@@ -121,17 +124,19 @@ impl Render for HudPanel {
                                 .pb_8()
                                 .gap_2p5()
                                 .children(self.render_missing_mangohud(cx))
+                                .children(self.render_rtss_banner(cx))
                                 .children(self.render_scope_notice(cx))
                                 .children(self.render_steam_empty_notice(cx))
                                 .child(self.preview.clone())
                                 .child(self.render_top_quick_card(cx))
+                                .children(self.render_rtss_fps_cap_card(cx))
                                 .children(self.render_steam_launch_bar(cx))
                                 .child(self.render_tab_bar(cx))
                                 .child(tab_body),
                         )
                         .into_any_element()
                 }
-                HudBackend::MangoHud => div()
+                HudBackend::MangoHud | HudBackend::Rtss => div()
                     .id("hud-panel-scroll")
                     .size_full()
                     .min_h_0()
@@ -143,11 +148,14 @@ impl Render for HudPanel {
                             .pb_8()
                             .gap_2()
                             .children(self.render_missing_mangohud(cx))
+                            .children(self.render_rtss_banner(cx))
                             .children(self.render_scope_notice(cx))
                             .children(self.render_steam_empty_notice(cx))
                             .when(steam_preview, |v| v.child(self.preview.clone()))
                             .children(self.render_steam_launch_bar(cx))
                             .child(self.render_mode_section(cx))
+                            .children(self.render_rtss_fps_cap_card(cx))
+                            .children(self.render_rtss_collapsed_card(cx))
                             .children(self.render_opengl_section(cx)),
                     )
                     .into_any_element(),
@@ -175,10 +183,11 @@ impl Render for HudPanel {
         }
 
         match self.backend {
-            HudBackend::MangoHud => v_flex()
+            HudBackend::MangoHud | HudBackend::Rtss => v_flex()
                 .w_full()
                 .gap_2()
                 .children(self.render_missing_mangohud(cx))
+                .children(self.render_rtss_banner(cx))
                 .children(self.render_scope_notice(cx))
                 .children(self.render_steam_empty_notice(cx))
                 .when(!editing, |v| {
@@ -186,6 +195,8 @@ impl Render for HudPanel {
                         .when(steam_preview, |v| v.child(self.preview.clone()))
                         .children(self.render_steam_launch_bar(cx))
                         .child(self.render_mode_section(cx))
+                        .children(self.render_rtss_fps_cap_card(cx))
+                        .children(self.render_rtss_collapsed_card(cx))
                         .children(self.render_opengl_section(cx))
                 })
                 .when(editing && split_studio, |v| {
@@ -203,6 +214,7 @@ impl Render for HudPanel {
                                     .gap_2p5()
                                     .child(self.preview.clone())
                                     .child(self.render_top_quick_card(cx))
+                                    .children(self.render_rtss_fps_cap_card(cx))
                                     .children(self.render_steam_launch_bar(cx)),
                             )
                             .child(
@@ -219,6 +231,7 @@ impl Render for HudPanel {
                     let tab_body = render_mangohud_tab_body(self, false, cx);
                     v.child(self.preview.clone())
                         .child(self.render_top_quick_card(cx))
+                        .children(self.render_rtss_fps_cap_card(cx))
                         .children(self.render_steam_launch_bar(cx))
                         .child(self.render_tab_bar(cx))
                         .child(tab_body)

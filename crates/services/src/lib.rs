@@ -80,6 +80,7 @@ pub mod related;
 pub mod renodx;
 pub mod replay;
 pub mod reshade;
+pub mod rtss;
 mod running;
 pub mod save_snapshots;
 pub mod screen;
@@ -301,6 +302,8 @@ pub struct Inner {
     prefix_locks: Mutex<std::collections::HashMap<std::path::PathBuf, Arc<tokio::sync::Mutex<()>>>>,
     /// Per-config serialization and debounced coalescing for live MangoHud updates.
     mangohud_sync: mangohud::LiveSyncCoordinator,
+    /// Windows RTSS Performance HUD & FPS limiter supervisor.
+    rtss: Arc<rtss::RtssService>,
     /// Games currently running [`Backend::prepare_game`], notified when done so
     /// a `Play` click can wait and launch automatically ("Start when ready").
     preparing: Mutex<std::collections::HashMap<irori_core::GameId, Arc<Notify>>>,
@@ -499,6 +502,7 @@ impl Backend {
             running: Mutex::new(BTreeMap::new()),
             prefix_locks: Mutex::new(std::collections::HashMap::new()),
             mangohud_sync: mangohud::LiveSyncCoordinator::default(),
+            rtss: Arc::new(rtss::RtssService::new()),
             preparing: Mutex::new(std::collections::HashMap::new()),
             last_prepare_reports: Mutex::new(std::collections::HashMap::new()),
             open_sessions: tokio::sync::watch::Sender::new(0),
@@ -553,6 +557,8 @@ impl Backend {
                 .set_firewall_reconcile(Arc::new(move |action| {
                     b.reconcile_sandbox_firewall_async(action);
                 }));
+            backend.rtss.reconcile_on_startup();
+            backend.spawn_rtss_auto_update_if_due();
         }
         backend.spawn_background_tasks(interactive);
         if interactive && !isolated {
@@ -736,6 +742,7 @@ impl Backend {
         self.cancel_torrent_preview();
         self.pause_web_downloads_for_shutdown();
         self.aria2.shutdown().await;
+        self.rtss.shutdown();
     }
 
     /// Reconcile the dynamic bandwidth budget across `SharedRateLimiter` (`depot`)

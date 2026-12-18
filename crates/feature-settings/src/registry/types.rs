@@ -497,6 +497,7 @@ impl FieldSpec {
             return true;
         }
         if self.path.starts_with("gamescope.")
+            || self.path.starts_with("iroriLsfg.")
             || matches!(
                 self.path,
                 "useGameMode"
@@ -505,6 +506,8 @@ impl FieldSpec {
                     | "iroriFpsLimiter"
                     | "iroriFpsLimitMethod"
                     | "iroriVsync"
+                    | "iroriNvidiaReflex"
+                    | "iroriSmoothMotion"
                     | "nvidiaPrime"
                     | "enableFsync"
                     | "iroriNtsync"
@@ -543,17 +546,19 @@ impl FieldSpec {
         host != HostPlatform::Windows
             || (self.section != FieldSection::Wine
                 && self.path != "iroriCompatToolsPath"
-                && self.path != "defaultWinePrefixDir"
-                && !matches!(self.path, "enableDXVKFpsLimit" | "DXVKFpsCap"))
+                && self.path != "defaultWinePrefixDir")
     }
 
     /// Whether the field applies to a Steam game. On Linux, Performance,
     /// Gamescope, Frame Rate/VSync, GameMode, GPU selection, and Proton
     /// Display/Upscaler options are composed into Steam Launch Options
     /// alongside MangoHud, Frame Generation, vkBasalt, ReShade, OptiScaler,
-    /// and Mods. Wine runner/prefix settings and Irori's process log stay
-    /// exclusive to non-Steam games.
+    /// and Mods. On Windows, RTSS frame rate limits apply automatically to
+    /// Steam games too. Wine runner/prefix settings and Irori's process log
+    /// stay exclusive to non-Steam games.
     pub fn applies_to_steam(&self) -> bool {
+        let windows_steam_perf =
+            cfg!(target_os = "windows") && matches!(self.path, "enableDXVKFpsLimit" | "DXVKFpsCap");
         let linux_steam_perf = cfg!(target_os = "linux")
             && (self.path.starts_with("gamescope.")
                 || matches!(
@@ -576,7 +581,8 @@ impl FieldSpec {
                         | "iroriFsr4Upgrade"
                         | "iroriXessUpgrade"
                 ));
-        linux_steam_perf
+        windows_steam_perf
+            || linux_steam_perf
             || self.path.starts_with("iroriReplay.")
             || matches!(
                 self.path,

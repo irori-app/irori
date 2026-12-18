@@ -3,8 +3,8 @@
 use gpui_kit::{Hsla, SharedString, rgb};
 use irori_core::hud::{sanitize_hex6, sanitize_hud_label, truncate_hud_label};
 use irori_core::{
-    HardwareVendor, HudOrientation, HudPosition, HudPreset, MangoHudProfile, MetalHudAlignment,
-    MetalHudSettings, ThemeHudColors,
+    HardwareVendor, HudBackend, HudOrientation, HudPosition, HudPreset, MangoHudProfile,
+    MetalHudAlignment, MetalHudSettings, ThemeHudColors,
 };
 use irori_runtime::hud::hardware_linux::{
     LinuxHudEnv, default_gpu_short_label, default_gpu_vendor,
@@ -203,11 +203,13 @@ pub(super) fn fps_value_color(
 }
 
 pub(super) fn build_cache(
+    backend: HudBackend,
     profile: &MangoHudProfile,
     metal: &MetalHudSettings,
     env: &LinuxHudEnv,
     theme_colors: &ThemeHudColors,
 ) -> CachedPreview {
+    let is_rtss = backend == HudBackend::Rtss;
     let gpu_vendor = default_gpu_vendor(&profile.gpu_selection, &env.gpus);
     let cpu_vendor = env.cpu_vendor;
     let palette = resolve_preview_palette(profile, gpu_vendor, cpu_vendor, theme_colors);
@@ -471,8 +473,8 @@ pub(super) fn build_cache(
         });
     }
 
-    // FPS & Frametime block (keeps `VULKAN` API name on the left by default with small `FPS` next to numbers).
-    if profile.fps || profile.frametime || profile.present_mode {
+    // FPS & Frametime block (keeps graphics API name on the left by default with small `FPS` next to numbers).
+    if profile.fps || profile.frametime || (!is_rtss && profile.present_mode) {
         let mut cells = Vec::new();
         if profile.fps {
             cells.push(PreviewCell::with_unit(
@@ -488,7 +490,7 @@ pub(super) fn build_cache(
                 palette.text,
             ));
         }
-        if profile.present_mode {
+        if !is_rtss && profile.present_mode {
             cells.push(PreviewCell::plain(
                 SharedString::new_static("Mailbox"),
                 palette.text,
@@ -496,6 +498,8 @@ pub(super) fn build_cache(
         }
         let row_label = if profile.fps_use_label {
             SharedString::new_static("FPS")
+        } else if is_rtss {
+            SharedString::new_static("D3D12")
         } else {
             SharedString::new_static("VULKAN")
         };
@@ -586,19 +590,19 @@ pub(super) fn build_cache(
             palette.text,
         ));
     }
-    if profile.wine {
+    if !is_rtss && profile.wine {
         extras.push(PreviewCell::plain(
             SharedString::new_static("Proton 9.0"),
             palette.accent,
         ));
     }
-    if profile.winesync {
+    if !is_rtss && profile.winesync {
         extras.push(PreviewCell::plain(
             SharedString::new_static("NTSYNC"),
             palette.accent,
         ));
     }
-    if profile.fsr {
+    if !is_rtss && profile.fsr {
         extras.push(PreviewCell::plain(
             SharedString::new_static("FSR ON"),
             palette.gpu,
@@ -610,7 +614,7 @@ pub(super) fn build_cache(
             palette.accent,
         ));
     }
-    if profile.gamemode {
+    if !is_rtss && profile.gamemode {
         extras.push(PreviewCell::plain(
             SharedString::new_static("GAMEMODE ON"),
             palette.gpu,
