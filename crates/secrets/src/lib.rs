@@ -44,6 +44,7 @@ enum Mode {
 
 static MODE: OnceLock<Mode> = OnceLock::new();
 static UNREADABLE: AtomicBool = AtomicBool::new(false);
+static DEFER_PROMPT: AtomicBool = AtomicBool::new(false);
 
 fn storage() -> file::Storage<'static> {
     match MODE.get() {
@@ -51,6 +52,19 @@ fn storage() -> file::Storage<'static> {
         Some(Mode::Skipped) => file::Storage::Skipped,
         None => file::Storage::Plain,
     }
+}
+
+/// Defer interactive keyring unlock prompts during boot (used by Linux
+/// standalone `--session` autologin so `gcr-prompter` never freezes input over
+/// gamescope on startup). Sealed reads fail fast when locked until
+/// [`retry_unlock`] is triggered explicitly by the user.
+pub fn defer_interactive_unlock() {
+    DEFER_PROMPT.store(true, Ordering::Relaxed);
+}
+
+/// Whether interactive keyring unlock prompts are currently deferred.
+pub fn interactive_unlock_deferred() -> bool {
+    DEFER_PROMPT.load(Ordering::Relaxed)
 }
 
 /// Encrypt secrets with a key from the system keyring from now on. Nothing
@@ -115,6 +129,7 @@ pub fn retry_unlock() -> bool {
         None => true,
     };
     if unlocked {
+        DEFER_PROMPT.store(false, Ordering::Relaxed);
         UNREADABLE.store(false, Ordering::Relaxed);
     }
     unlocked

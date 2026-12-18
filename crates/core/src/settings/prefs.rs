@@ -170,10 +170,11 @@ pub enum OverlayChordAction {
     Screenshot,
     Clip,
     Moment,
+    Osk,
 }
 
 impl OverlayChordAction {
-    pub const ALL: [Self; 3] = [Self::Screenshot, Self::Clip, Self::Moment];
+    pub const ALL: [Self; 4] = [Self::Screenshot, Self::Clip, Self::Moment, Self::Osk];
 
     /// Stable key in [`OverlayPrefs::chords`].
     pub const fn key(self) -> &'static str {
@@ -181,6 +182,7 @@ impl OverlayChordAction {
             Self::Screenshot => "screenshot",
             Self::Clip => "clip",
             Self::Moment => "moment",
+            Self::Osk => "osk",
         }
     }
 
@@ -190,6 +192,7 @@ impl OverlayChordAction {
             Self::Screenshot => "right_shoulder",
             Self::Clip => "west",
             Self::Moment => "north",
+            Self::Osk => "left_shoulder",
         }
     }
 }
@@ -290,7 +293,7 @@ impl OverlayPrefs {
         let enabled = match action {
             OverlayChordAction::Screenshot => self.screenshot_chord,
             OverlayChordAction::Moment => self.moment_chord,
-            OverlayChordAction::Clip => true,
+            OverlayChordAction::Clip | OverlayChordAction::Osk => true,
         };
         if !enabled {
             return None;
@@ -311,7 +314,7 @@ impl OverlayPrefs {
             None => match action {
                 OverlayChordAction::Screenshot => self.screenshot_chord = false,
                 OverlayChordAction::Moment => self.moment_chord = false,
-                OverlayChordAction::Clip => {
+                OverlayChordAction::Clip | OverlayChordAction::Osk => {
                     self.chords
                         .insert(action.key().to_owned(), CHORD_NONE.to_owned());
                 }
@@ -341,7 +344,7 @@ impl OverlayPrefs {
         match action {
             OverlayChordAction::Screenshot => self.screenshot_chord = true,
             OverlayChordAction::Moment => self.moment_chord = true,
-            OverlayChordAction::Clip => {}
+            OverlayChordAction::Clip | OverlayChordAction::Osk => {}
         }
         if btn == action.default_button() {
             self.chords.remove(action.key());

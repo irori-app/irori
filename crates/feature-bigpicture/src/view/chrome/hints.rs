@@ -192,7 +192,157 @@ impl BigPictureView {
                     Some(PickerKind::RestoreConfirm { .. }) => vec![select(), cancel()],
                     _ => vec![choose(), select(), cancel()],
                 },
-                Overlay::Menu { .. } => vec![select(), switch_tab(), close()],
+                Overlay::DisplaySheet => {
+                    let mut out = vec![select(), one(Alt, "bigpicture.bluetooth.refresh")];
+                    let show_end_session = (irori_core::platform::in_gamescope_session()
+                        || self.system_hub.display_saved_next_session)
+                        && self.power.contains(&irori_services::PowerAction::LogOut);
+                    if show_end_session {
+                        out.push(one(Search, "bigpicture.menu.log_out"));
+                    }
+                    out.push(back());
+                    out
+                }
+                Overlay::WifiSheet => {
+                    if self.system_hub.wifi_prompt_ssid.is_some() {
+                        return vec![
+                            select(),
+                            one(Alt, "bigpicture.osk.backspace"),
+                            one(Search, "bigpicture.osk.space"),
+                            one(
+                                Menu,
+                                if self.system_hub.wifi_show_password {
+                                    "bigpicture.wifi.hide_password"
+                                } else {
+                                    "bigpicture.wifi.show_password"
+                                },
+                            ),
+                            cancel(),
+                        ];
+                    }
+                    if self.system_hub.confirm_forget_wifi.is_some() {
+                        return vec![one(Confirm, "bigpicture.wifi.forget"), cancel()];
+                    }
+                    let nets = &self.system_hub.wifi.networks;
+                    let focused =
+                        nets.get(self.system_hub.sheet_ix.min(nets.len().saturating_sub(1)));
+                    let mut out = Vec::new();
+                    if let Some(net) = focused {
+                        out.push(one(
+                            Confirm,
+                            if net.connected {
+                                "bigpicture.wifi.disconnect"
+                            } else {
+                                "bigpicture.wifi.connect"
+                            },
+                        ));
+                        if net.known {
+                            out.push(one(Alt, "bigpicture.wifi.forget"));
+                        }
+                    } else {
+                        out.push(select());
+                    }
+                    out.push(one(NextPage, "bigpicture.wifi.scan"));
+                    out.push(one(
+                        Search,
+                        if self.system_hub.wifi.enabled {
+                            "bigpicture.wifi.turn_off"
+                        } else {
+                            "bigpicture.wifi.turn_on"
+                        },
+                    ));
+                    out.push(back());
+                    out
+                }
+                Overlay::BluetoothSheet => {
+                    if let Some(ref confirm) = self.system_hub.bt_confirm {
+                        let key = match confirm {
+                            super::super::system_hub::BtConfirm::Disconnect { .. } => {
+                                "bigpicture.bluetooth.disconnect"
+                            }
+                            super::super::system_hub::BtConfirm::Remove { .. } => {
+                                "bigpicture.bluetooth.remove"
+                            }
+                            super::super::system_hub::BtConfirm::TurnOff => {
+                                "bigpicture.bluetooth.turn_off"
+                            }
+                        };
+                        return vec![one(Confirm, key), cancel()];
+                    }
+                    let bt = &self.system_hub.bluetooth;
+                    let inline = bt.can_manage_inline;
+                    let total = bt.devices.len() + usize::from(!inline);
+                    let focused_dev = bt
+                        .devices
+                        .get(self.system_hub.sheet_ix.min(total.saturating_sub(1)));
+                    let confirm_key = match focused_dev {
+                        Some(dev) if inline && dev.connected => "bigpicture.bluetooth.disconnect",
+                        Some(dev) if inline && dev.paired => "bigpicture.bluetooth.connect",
+                        Some(_) if inline => "bigpicture.bluetooth.pair",
+                        _ => "bigpicture.hint.select",
+                    };
+                    let mut out = vec![one(Confirm, confirm_key)];
+                    if inline && focused_dev.is_some_and(|d| d.paired) {
+                        out.push(one(Alt, "bigpicture.bluetooth.remove"));
+                    }
+                    out.push(one(
+                        NextPage,
+                        if !inline {
+                            "bigpicture.bluetooth.refresh"
+                        } else if self.system_hub.bt_scanning {
+                            "bigpicture.bluetooth.stop_scan"
+                        } else {
+                            "bigpicture.bluetooth.scan"
+                        },
+                    ));
+                    if inline {
+                        out.push(one(
+                            Search,
+                            if bt.powered {
+                                "bigpicture.bluetooth.turn_off"
+                            } else {
+                                "bigpicture.bluetooth.turn_on"
+                            },
+                        ));
+                    }
+                    out.push(back());
+                    out
+                }
+                Overlay::GameOsk => vec![
+                    select(),
+                    one(Alt, "bigpicture.osk.backspace"),
+                    one(Search, "bigpicture.osk.space"),
+                    one(
+                        Menu,
+                        if self.system_hub.game_osk_press_enter {
+                            "bigpicture.game_osk.press_enter_on"
+                        } else {
+                            "bigpicture.game_osk.press_enter_off"
+                        },
+                    ),
+                    close(),
+                ],
+                Overlay::Menu { ix } => {
+                    let rows = self.quick_rows(cx);
+                    let focused_row = rows.get((*ix).min(rows.len().saturating_sub(1)));
+                    if let Some(crate::quick_access::QuickRow::OpenWindowRow(win)) = focused_row
+                        && self.system_hub.confirm_close_window.as_ref() == Some(&win.id)
+                    {
+                        return vec![one(Confirm, "bigpicture.hint.close"), cancel()];
+                    }
+                    let mut out = vec![select()];
+                    if focused_row.is_some_and(|r| r.has_value()) {
+                        out.push(pair(Left, Right, "bigpicture.hint.change"));
+                    }
+                    if matches!(
+                        focused_row,
+                        Some(crate::quick_access::QuickRow::OpenWindowRow(_))
+                    ) {
+                        out.push(one(Alt, "bigpicture.quick.close_window"));
+                    }
+                    out.extend([switch_tab(), close()]);
+                    out
+                }
             };
         }
         if let Some(editor) = &self.look.editor {
@@ -207,12 +357,11 @@ impl BigPictureView {
             return out;
         }
         if models(cx).library.read(cx).snapshot.games.is_empty() {
-            return vec![
-                choose(),
-                select(),
-                one(Menu, "bigpicture.hint.menu"),
-                one(Back, "bigpicture.hint.exit"),
-            ];
+            let mut out = vec![choose(), select(), one(Menu, "bigpicture.hint.menu")];
+            if !irori_core::platform::in_standalone_session() {
+                out.push(one(Back, "bigpicture.hint.exit"));
+            }
+            return out;
         }
         let mut out = Vec::new();
         if let Some(page) = &self.page {
@@ -297,18 +446,16 @@ impl BigPictureView {
                 main_hint(&mut out, self.tab_game().map(|g| &**g));
             }
         }
-        out.extend([
-            one(Search, "bigpicture.hint.search"),
-            match self.tab {
-                Tab::Home if on_shelf_rail => back(),
-                Tab::Home if !self.home_search.query.is_empty() => {
-                    one(Back, "bigpicture.osk.clear")
-                }
-                Tab::Home => one(Back, "bigpicture.hint.exit"),
-                Tab::Library => back(),
-            },
-            one(Menu, "bigpicture.hint.menu"),
-        ]);
+        out.push(one(Search, "bigpicture.hint.search"));
+        match self.tab {
+            Tab::Home if on_shelf_rail => out.push(back()),
+            Tab::Home if !self.home_search.query.is_empty() => {
+                out.push(one(Back, "bigpicture.osk.clear"));
+            }
+            Tab::Home => {}
+            Tab::Library => out.push(back()),
+        }
+        out.push(one(Menu, "bigpicture.hint.menu"));
         out
     }
 

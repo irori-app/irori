@@ -1663,7 +1663,7 @@ fn unified_four_tab_sidebar_navigates_with_controller(cx: &mut TestAppContext) {
         assert_eq!(v.overlay, None);
     });
 
-    // Menu opens the same unified sidebar; shoulders switch through all 4 tabs.
+    // Menu opens the same unified sidebar; shoulders switch through all 5 tabs.
     cx.dispatch_action(handle, gamepad::Menu);
     cx.read(|cx| {
         let v = view.read(cx);
@@ -1674,6 +1674,7 @@ fn unified_four_tab_sidebar_navigates_with_controller(cx: &mut TestAppContext) {
         crate::quick_access::QuickTab::Performance,
         crate::quick_access::QuickTab::Audio,
         crate::quick_access::QuickTab::Controllers,
+        crate::quick_access::QuickTab::System,
         crate::quick_access::QuickTab::Menu,
     ] {
         cx.dispatch_action(handle, gamepad::NextPage);
@@ -1691,11 +1692,25 @@ fn unified_four_tab_sidebar_navigates_with_controller(cx: &mut TestAppContext) {
                         .any(|r| matches!(r, crate::quick_access::QuickRow::Menu(_)))
                 );
             }
+            if expected == crate::quick_access::QuickTab::System {
+                let rows = view.read(cx).quick_rows(cx);
+                assert!(rows.contains(&crate::quick_access::QuickRow::OpenWifi));
+                assert!(rows.contains(&crate::quick_access::QuickRow::OpenBluetooth));
+                assert!(rows.contains(&crate::quick_access::QuickRow::OpenDisplay));
+                assert!(rows.contains(&crate::quick_access::QuickRow::OfflineMode));
+            }
         });
         draw(cx);
     }
 
-    // Menu tab toggles offline mode via controller.
+    // System tab toggles offline mode via controller (LB from Menu wraps to System).
+    cx.dispatch_action(handle, gamepad::PrevPage);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).quick_tab,
+            crate::quick_access::QuickTab::System
+        );
+    });
     let offline_ix = cx.read(|cx| {
         view.read(cx)
             .quick_rows(cx)
@@ -4148,4 +4163,100 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
         assert_eq!(picker.ix, 0, "Cancel must be focused by default");
     });
     draw(cx);
+}
+
+#[gpui_kit::test]
+fn back_on_home_never_exits_big_picture_and_system_sheets_and_game_osk_render(
+    cx: &mut TestAppContext,
+) {
+    let (handle, view) = open(cx);
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        })
+        .unwrap();
+    };
+
+    // Pressing Back on Home while idle stays on Route::BigPicture (never exits).
+    cx.update(|cx| irori_ui::nav::navigate(irori_ui::Route::BigPicture, cx));
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| {
+        assert_eq!(
+            irori_ui::nav::navigator(cx).read(cx).current(),
+            &irori_ui::Route::BigPicture
+        );
+        assert_eq!(view.read(cx).tab, Tab::Home);
+    });
+
+    // Open Display, Wi-Fi, and Bluetooth sheets from System tab and verify Back returns to System.
+    view.update(cx, |v, cx| v.open_display_sheet(cx));
+    cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::DisplaySheet)));
+    draw(cx);
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| {
+        assert_eq!(view.read(cx).overlay, Some(Overlay::Menu { ix: 0 }));
+        assert_eq!(
+            view.read(cx).quick_tab,
+            crate::quick_access::QuickTab::System
+        );
+    });
+
+    view.update(cx, |v, cx| v.open_wifi_sheet(cx));
+    cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::WifiSheet)));
+    draw(cx);
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).quick_tab,
+            crate::quick_access::QuickTab::System
+        )
+    });
+
+    view.update(cx, |v, cx| v.open_bluetooth_sheet(cx));
+    cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::BluetoothSheet)));
+    draw(cx);
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).quick_tab,
+            crate::quick_access::QuickTab::System
+        )
+    });
+
+    // Compose & Send in-game OSK types characters, toggles Press Enter, and closes on Back.
+    view.update(cx, |v, cx| v.open_game_osk_modal(cx));
+    cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::GameOsk)));
+    cx.dispatch_action(handle, gamepad::Confirm); // 'q'
+    cx.dispatch_action(handle, gamepad::Menu); // toggle Press Enter off
+    draw(cx);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert_eq!(v.system_hub.game_osk_buffer, "q");
+        assert!(!v.system_hub.game_osk_press_enter);
+    });
+    // Repeat compose OSK chord request toggles the open GameOsk closed instead of wiping text.
+    cx.update(crate::overlay::request_compose_osk);
+    draw(cx);
+    cx.read(|cx| assert_eq!(view.read(cx).overlay, None));
+
+    // Wi-Fi password OSK: pressing Up from row 0 must stay on the prompt without submitting.
+    view.update(cx, |v, cx| {
+        v.open_wifi_sheet(cx);
+        v.system_hub.wifi_prompt_ssid = Some("HomeFiber_5G".into());
+        v.system_hub.wifi_osk = Some(crate::osk::OskState::for_password());
+        cx.notify();
+    });
+    cx.dispatch_action(handle, gamepad::Up);
+    draw(cx);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert_eq!(
+            v.system_hub.wifi_prompt_ssid.as_deref(),
+            Some("HomeFiber_5G")
+        );
+        assert!(v.system_hub.wifi_connecting.is_none());
+    });
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| assert_eq!(view.read(cx).system_hub.wifi_prompt_ssid, None));
 }

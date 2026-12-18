@@ -30,6 +30,8 @@ mod macos;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
+pub use windows::move_window_to_display;
+#[cfg(windows)]
 pub(crate) use windows::sdr_white_scale;
 
 use std::sync::Arc;
@@ -369,6 +371,17 @@ pub async fn probe() -> DisplayReport {
     }
 }
 
+/// Outcome of applying a preferred display choice from Big Picture's System tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DisplayApplyOutcome {
+    /// Applied immediately to the active session/window.
+    AppliedLive,
+    /// Saved to `session.conf` (`IRORI_SESSION_OUTPUT`); takes effect on the
+    /// next `irori-session` start (used under `gamescope` where the DRM output
+    /// is fixed at compositor launch).
+    SavedForNextSession,
+}
+
 impl Backend {
     /// The displays, read once and kept until `refresh` asks again (a
     /// display plugged in, a mode changed).
@@ -380,6 +393,110 @@ impl Backend {
         let report = Arc::new(probe().await);
         *guard = Some(report.clone());
         report
+    }
+
+    /// Persist `preferred` (`connector` or display id; `None` = Auto) into
+    /// `BigPicturePrefs` and (on Linux) mirror the connector into `session.conf`
+    /// while applying live output switching on Sway / KWin when available.
+    pub async fn apply_preferred_display(
+        &self,
+        preferred: Option<String>,
+        linux_connector: Option<String>,
+    ) -> anyhow::Result<DisplayApplyOutcome> {
+        let pref_clone = preferred.clone();
+        self.settings.update_app(move |app| {
+            app.big_picture.preferred_display = pref_clone;
+        });
+
+        #[cfg(target_os = "linux")]
+        {
+            let conn_clone = linux_connector.clone();
+            let _ = self
+                .spawn_blocking(move || {
+                    irori_core::session_config::write_session_output(conn_clone.as_deref())
+                })
+                .await;
+
+            if self.isolated {
+                return Ok(DisplayApplyOutcome::AppliedLive);
+            }
+
+            if irori_core::platform::in_gamescope_session() {
+                return Ok(DisplayApplyOutcome::SavedForNextSession);
+            }
+
+            if let Some(conn) = linux_connector
+                .as_deref()
+                .filter(|c| irori_core::session_config::is_valid_output_name(c))
+            {
+                if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some()
+                    && let Some(hyprctl) = irori_core::host::find_program("hyprctl").await
+                {
+                    let spec = irori_core::host::command(
+                        irori_core::process::CommandSpec::new(&hyprctl).args([
+                            "dispatch",
+                            "movewindow",
+                            &format!("mon:{conn}"),
+                        ]),
+                    );
+                    if irori_core::process::run(&spec, Default::default())
+                        .await
+                        .is_ok_and(|o| o.success())
+                    {
+                        return Ok(DisplayApplyOutcome::AppliedLive);
+                    }
+                }
+
+                if std::env::var_os("SWAYSOCK").is_some()
+                    && let Some(swaymsg) = irori_core::host::find_program("swaymsg").await
+                {
+                    let move_spec = irori_core::host::command(
+                        irori_core::process::CommandSpec::new(&swaymsg).args([
+                            "move",
+                            "container",
+                            "to",
+                            "output",
+                            conn,
+                        ]),
+                    );
+                    let _ = irori_core::process::run(&move_spec, Default::default()).await;
+                    let focus_spec = irori_core::host::command(
+                        irori_core::process::CommandSpec::new(&swaymsg)
+                            .args(["focus", "output", conn]),
+                    );
+                    let _ = irori_core::process::run(&focus_spec, Default::default()).await;
+                    return Ok(DisplayApplyOutcome::AppliedLive);
+                }
+
+                let is_kde = std::env::var("XDG_CURRENT_DESKTOP")
+                    .ok()
+                    .is_some_and(|v| v.split(':').any(|p| p.eq_ignore_ascii_case("kde")));
+                if is_kde
+                    && let Some(kscreen) = irori_core::host::find_program("kscreen-doctor").await
+                {
+                    let spec = irori_core::host::command(
+                        irori_core::process::CommandSpec::new(kscreen)
+                            .arg(format!("output.{conn}.primary")),
+                    );
+                    let _ = irori_core::process::run(&spec, Default::default()).await;
+                    return Ok(DisplayApplyOutcome::AppliedLive);
+                }
+            }
+            Ok(DisplayApplyOutcome::SavedForNextSession)
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = linux_connector;
+            if self.isolated {
+                return Ok(DisplayApplyOutcome::AppliedLive);
+            }
+            Ok(DisplayApplyOutcome::SavedForNextSession)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            let _ = linux_connector;
+            Ok(DisplayApplyOutcome::AppliedLive)
+        }
     }
 }
 

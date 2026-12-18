@@ -1172,7 +1172,7 @@ fn quick_access_and_overlay_media_controls_and_a11y(cx: &mut TestAppContext) {
         assert_eq!(r_sel, Some(true));
     });
 
-    // Open Quick Access and step through all 4 tabs with LB/RB, drawing each.
+    // Open Quick Access and step through all 5 tabs with LB/RB, drawing each.
     cx.dispatch_action(handle, gamepad::Menu);
     draw_window(cx, handle);
     cx.read(|cx| {
@@ -1183,6 +1183,7 @@ fn quick_access_and_overlay_media_controls_and_a11y(cx: &mut TestAppContext) {
         QuickTab::Performance,
         QuickTab::Audio,
         QuickTab::Controllers,
+        QuickTab::System,
         QuickTab::Menu,
     ] {
         cx.dispatch_action(handle, gamepad::NextPage);

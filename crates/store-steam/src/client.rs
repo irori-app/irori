@@ -240,7 +240,14 @@ pub(crate) async fn launch_commands(
     args: &[String],
     silent: bool,
 ) -> Vec<HandoverCommand> {
-    launch_commands_with(steam_program(steam_dir).await, app_id, args, silent)
+    let standalone_linux =
+        cfg!(target_os = "linux") && irori_core::platform::in_standalone_session();
+    launch_commands_with(
+        steam_program(steam_dir).await,
+        app_id,
+        args,
+        silent || standalone_linux,
+    )
 }
 
 /// [`launch_commands`], given Steam's program when found.

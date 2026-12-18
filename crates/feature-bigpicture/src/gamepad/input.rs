@@ -873,6 +873,8 @@ pub enum Chord {
     VolumeDown,
     /// Guide + Y (Triangle): mark the moment in the journal.
     MarkMoment,
+    /// Guide + LB (L1): toggle the in-game On-Screen Keyboard (Live Overlay or Compose & Send).
+    Osk,
 }
 
 /// Which Guide + button chords are active (`iroriOverlay`'s custom chord
@@ -886,6 +888,9 @@ pub struct Chords {
     pub screenshot: Option<PadButton>,
     /// Mark a moment in the journal (requires the overlay to be on and available).
     pub moment: Option<PadButton>,
+    /// Toggle the in-game On-Screen Keyboard (active on all platforms unless
+    /// explicitly turned off via `chords["osk"] = "none"`).
+    pub osk: Option<PadButton>,
     /// `(volume_up, volume_down)` button pair (requires the overlay to be on and available).
     pub volume: Option<(PadButton, PadButton)>,
 }
@@ -896,6 +901,7 @@ impl Default for Chords {
             clip: Some(PadButton::West),
             screenshot: None,
             moment: None,
+            osk: Some(PadButton::LeftShoulder),
             volume: None,
         }
     }
@@ -926,6 +932,7 @@ impl Chords {
                 .then(|| button_for(OverlayChordAction::Screenshot))
                 .flatten(),
             moment: on.then(|| button_for(OverlayChordAction::Moment)).flatten(),
+            osk: button_for(OverlayChordAction::Osk),
             volume,
         }
     }
@@ -942,6 +949,9 @@ impl Chord {
         }
         if chords.moment == Some(button) {
             return Some(Chord::MarkMoment);
+        }
+        if chords.osk == Some(button) {
+            return Some(Chord::Osk);
         }
         if let Some((up, down)) = chords.volume {
             if button == up {
