@@ -566,7 +566,7 @@ pub fn install(cx: &mut App) {
 /// Guide chords) should run now: this system needs it, the chord preference is
 /// enabled, and a game Irori started is running.
 // Only Windows reads XInput; the rule is tested everywhere.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 fn back_start_wanted(prefs: &irori_core::settings::OverlayPrefs, game_running: bool) -> bool {
     let support = crate::overlay::support::Support::current();
     support.available && support.back_start && prefs.back_start && game_running

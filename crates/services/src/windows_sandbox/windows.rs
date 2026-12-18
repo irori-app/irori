@@ -1,6 +1,11 @@
 //! Win32 account provisioning, named-pipe credential handoff, Winlogon sign-in
 //! hiding, and elevated `--sandbox-helper` entry point.
 
+#![cfg_attr(
+    windows,
+    expect(unsafe_code, reason = "Win32 AppContainer sandbox and Job Object FFI")
+)]
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering, compiler_fence};

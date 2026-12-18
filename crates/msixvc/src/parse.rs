@@ -230,7 +230,10 @@ impl<'a, Size: ArrayLength> BytesReader<'a, Size> {
     }
 
     #[inline]
-    #[expect(clippy::type_complexity)]
+    #[expect(
+        clippy::type_complexity,
+        reason = "internal type kept inline to avoid single-use alias noise"
+    )]
     pub fn try_read<T>(self) -> Result<(T::Output, AdvancedReader<'a, Size, T::Size>), T::Error>
     where
         T: BinaryTryParse,

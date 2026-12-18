@@ -488,7 +488,10 @@ impl BigPictureView {
 
     /// A shelf: its heading over a strip of covers `tile` wide that glides
     /// to keep the focused cover leading.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     pub(super) fn render_strip(
         &self,
         row_ix: usize,
@@ -529,7 +532,10 @@ impl BigPictureView {
 
     /// A shelf's covers in a strip that glides to keep the focused one
     /// leading; only the covers in view and a few beside them are built.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     pub(super) fn render_strip_covers(
         &self,
         row_ix: usize,

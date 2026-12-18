@@ -26,7 +26,7 @@ pub const RATE: u32 = 44_100;
 
 /// Minimum spacing between tick sounds on platforms that spawn a CLI player
 /// (macOS / Linux) so fast initial reel spins never pile up processes.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(windows, allow(dead_code, reason = "used only on non-Windows targets"))]
 const CLI_TICK_GAP: Duration = Duration::from_millis(55);
 
 /// Sound cues played by the Surprise Me slot reel.
@@ -189,7 +189,7 @@ static CLI_THROTTLE: Lazy<CliThrottle> = Lazy::new(CliThrottle::default);
 
 /// Whether a cue should play on CLI-backed platforms (macOS/Linux) given the
 /// previous tick timestamp and whether a player process is still running.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(windows, allow(dead_code, reason = "used only on non-Windows targets"))]
 pub fn should_play_cli(
     cue: ShuffleSfx,
     now: Instant,
@@ -242,6 +242,7 @@ async fn play_file(path: &Path) {
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
     // SAFETY: `wide` is NUL-terminated and outlives the `PlaySoundW` call;
     // `SND_ASYNC` copies the path before returning.
+    #[expect(unsafe_code, reason = "OS audio playback FFI")]
     unsafe {
         let _ = PlaySoundW(
             PCWSTR::from_raw(wide.as_ptr()),
@@ -259,6 +260,7 @@ pub fn stop_shuffle_sfx() {
         use windows::core::PCWSTR;
         // SAFETY: Passing NULL stops any asynchronous waveform sound started
         // by this process.
+        #[expect(unsafe_code, reason = "OS audio playback FFI")]
         unsafe {
             let _ = PlaySoundW(PCWSTR::null(), None, SND_FLAGS(0));
         }

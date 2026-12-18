@@ -170,7 +170,7 @@ pub fn identify_folder_among(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, reason = "unit test helper or assertion")]
 mod tests {
     use super::*;
 

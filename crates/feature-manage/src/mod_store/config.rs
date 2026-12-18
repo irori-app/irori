@@ -276,8 +276,9 @@ impl ModStoreSection {
         let hover = hover_wash(cx);
         let active_fg = legible(c.primary, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
         let running = self.is_selected_running(cx);
-        let vp_w: f32 = window.viewport_size().width.into();
-        let vp_h: f32 = window.viewport_size().height.into();
+        let vis = irori_ui::style::visible_size(window);
+        let vp_w: f32 = vis.width.into();
+        let vp_h: f32 = vis.height.into();
         let use_sidebar = self.config_files.len() > 1 && vp_w >= 1120.0;
 
         if self.config_files.is_empty() {

@@ -1,3 +1,7 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 future-size-threshold = 12288
+disallowed-methods = [
+    { path = "reqwest::Client::new", reason = "Use irori_core::http::{client,builder} so TLS (ring), timeouts, and User-Agent stay consistent." },
+    { path = "gpui::Window::viewport_size", reason = "Use irori_ui::style::{visible_size,visible_bounds} to subtract Linux CSD shadows." },
+]

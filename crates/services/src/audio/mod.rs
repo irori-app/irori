@@ -191,7 +191,10 @@ pub const PER_GAME: bool = !cfg!(target_os = "macos");
 #[derive(Debug, Clone)]
 pub(crate) struct GameProcess {
     // macOS has no per-program volume, so it reads no field.
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    #[cfg_attr(
+        target_os = "macos",
+        allow(dead_code, reason = "used only under the complementary cfg target")
+    )]
     pub pid: u32,
     /// Additional live PIDs discovered by external watchers (`SteamGameWatch`,
     /// `FolderWatch`, launcher handoffs).
@@ -199,7 +202,7 @@ pub(crate) struct GameProcess {
     /// Unix time a second before the session started: a process started
     /// earlier is another program that reused one of the game's ids.
     // Only Windows needs it; Linux has the process group.
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
     pub since: u64,
     /// What the started program left running when it handed over and
     /// exited, which keeps track of steps that exited since.
@@ -550,7 +553,7 @@ pub fn level_percent(level: f32) -> u32 {
 /// through processes that exited too, started at `since` or later, so a
 /// process id another program reused doesn't count.
 // Used on Windows; the selection itself is tested everywhere.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 pub(crate) fn session_pids(table: &[Proc], root: u32, since: u64) -> HashSet<u32> {
     let mut known: HashMap<u32, Option<u64>> = [(root, None)].into();
     let mut pids: HashSet<u32> = crate::follow::descendants(table, &mut known, since)
@@ -567,7 +570,10 @@ pub(crate) fn session_pids(table: &[Proc], root: u32, since: u64) -> HashSet<u32
 /// muted:false`). `None` when the output has no volume (`missing value`,
 /// as for some digital outputs).
 // Used on macOS; the parser is tested everywhere.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "used only on macOS")
+)]
 pub(crate) fn parse_volume_settings(text: &str) -> Option<Volume> {
     let mut percent = None;
     let mut muted = false;
@@ -590,7 +596,10 @@ pub(crate) fn parse_volume_settings(text: &str) -> Option<Volume> {
 /// The microphone's input level in `osascript`'s `get volume settings`;
 /// `None` without an input (`missing value`).
 // Used on macOS; the parser is tested everywhere.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "used only on macOS")
+)]
 pub(crate) fn parse_input_volume(text: &str) -> Option<u32> {
     text.trim().split(',').find_map(|part| {
         let (key, value) = part.split_once(':')?;

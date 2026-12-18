@@ -109,6 +109,7 @@ fn isolate_mangohud_env() {
         irori_core::process::save_host_mangohud(orig);
         // SAFETY: Called at the very beginning of `main()` on the main thread
         // before any secondary threads (Tokio, GPUI, tracing, IPC) are spawned.
+        #[expect(unsafe_code, reason = "OS startup/environment FFI call")]
         unsafe {
             std::env::remove_var("MANGOHUD");
         }
@@ -142,6 +143,7 @@ fn isolate_appimage_portable_xdg() {
         if !inside_home && !is_portable_cfg {
             // SAFETY: Called at the very beginning of `main()` on the main thread
             // before any secondary threads (Tokio, GPUI, tracing, IPC) are spawned.
+            #[expect(unsafe_code, reason = "OS startup/environment FFI call")]
             unsafe {
                 std::env::set_var(var, portable_home.join(sub));
             }
@@ -433,6 +435,7 @@ fn main() -> Result<()> {
 fn limit_malloc_arenas() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     // SAFETY: mallopt only adjusts allocator tunables; called before other threads allocate.
+    #[expect(unsafe_code, reason = "OS startup/environment FFI call")]
     unsafe {
         libc::mallopt(libc::M_ARENA_MAX, 2);
     }

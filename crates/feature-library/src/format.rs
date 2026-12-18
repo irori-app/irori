@@ -160,7 +160,10 @@ pub fn sort_value(
 
 /// [`sort_value`] reading enriched release dates and review scores from `library`.
 // Mirrors `sort_value`'s existing signature plus the snapshot reference.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)]
 pub fn sort_value_in(
     library: &irori_services::LibrarySnapshot,
     sort: irori_services::LibrarySort,
@@ -222,7 +225,10 @@ fn sort_value_with(input: SortInput<'_>) -> Option<(gpui_kit::assets::IconName, 
         )
         .map(|when| (IconName::CalendarClock, relative_time(when, now))),
         // Orders added later show nothing until they say what to show.
-        #[allow(unreachable_patterns)]
+        #[allow(
+            unreachable_patterns,
+            reason = "explicit fallback arm kept for clarity"
+        )]
         _ => None,
     }
 }

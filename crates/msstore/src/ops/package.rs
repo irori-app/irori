@@ -72,6 +72,7 @@ pub async fn get_packages(
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
 mod credential_tests {
     use super::*;
     #[tokio::test]

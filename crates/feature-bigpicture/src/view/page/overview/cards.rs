@@ -353,9 +353,10 @@ impl BigPictureView {
         let url = shots.get(ix.min(shots.len().saturating_sub(1)))?;
         let total = shots.len();
         let shown_ix = ix.min(total - 1);
-        let width_px = (f32::from(window.viewport_size().width) * window.scale_factor())
-            .round()
-            .max(1920.0) as u32;
+        let width_px = (f32::from(irori_ui::style::visible_size(window).width)
+            * window.scale_factor())
+        .round()
+        .max(1920.0) as u32;
         let media: AnyElement = match art_image(url, width_px, false, cx) {
             ArtImage::Ready(img) => img
                 .image_cache(&self.image_cache)

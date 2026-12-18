@@ -1,5 +1,7 @@
 //! Windows: `ExitWindowsEx` and `SetSuspendState`.
 
+#![cfg_attr(windows, expect(unsafe_code, reason = "Win32 power management FFI"))]
+
 use super::*;
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, LUID};
 use windows_sys::Win32::Security::{

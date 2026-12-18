@@ -375,7 +375,10 @@ impl RecompStore {
         Ok(Outcome::Done)
     }
 
-    #[allow(clippy::too_many_arguments)] // shared finalization for online and offline installs
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )] // shared finalization for online and offline installs
     pub(crate) async fn finalize_install(
         &self,
         app: &str,
@@ -547,7 +550,10 @@ impl RecompStore {
         .await
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     pub(crate) async fn unpack_asset(
         &self,
         app: &str,

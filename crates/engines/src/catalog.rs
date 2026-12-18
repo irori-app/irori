@@ -411,6 +411,7 @@ fn bump_meta(meta_path: &Path, mut meta: HttpCacheMeta) {
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
 mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};

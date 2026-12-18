@@ -1631,7 +1631,10 @@ pub async fn install(
 ///   the affected companion files and surgically patches `OptiScaler.ini`.
 /// - Changing `shortcut_key` patches `[Menu] ShortcutKey` in `OptiScaler.ini`
 ///   in-place with zero network requests.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)]
 pub async fn reconfigure(
     journal_path: PathBuf,
     manifest: Manifest,
@@ -1658,7 +1661,10 @@ pub async fn reconfigure(
 
 /// Like [`reconfigure`], with explicit overwrite confirmation and global
 /// shortcut-key fallback options.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)]
 pub async fn reconfigure_with(
     journal_path: PathBuf,
     mut manifest: Manifest,
@@ -1823,7 +1829,10 @@ pub async fn reconfigure_with(
     .context("The OptiScaler reconfiguration stopped")?
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)]
 fn apply_reconfigure_companions(
     dir: &Path,
     cache: &Path,

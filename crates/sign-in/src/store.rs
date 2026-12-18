@@ -362,7 +362,10 @@ fn toolbar_html(labels: &Map<String, Value>) -> String {
 
 /// A data store identifier for `profile`, the same on every run.
 // Only macOS names data stores, but the tests check it everywhere.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "used only on macOS")
+)]
 fn store_identifier(profile: &std::path::Path) -> [u8; 16] {
     // FNV-1a, twice with different offsets: stable across builds, unlike
     // the standard library's hasher.

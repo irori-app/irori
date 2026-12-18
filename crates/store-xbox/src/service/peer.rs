@@ -114,6 +114,6 @@ pub(super) async fn run_request(
 }
 
 #[cfg(all(test, target_os = "linux"))]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, reason = "unit test helper or assertion")]
 #[path = "peer_tests.rs"]
 mod tests;

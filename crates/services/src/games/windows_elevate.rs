@@ -1,5 +1,10 @@
 //! Windows UAC elevation fallback for installers, elevated games, and elevated Stop.
 
+#![cfg_attr(
+    windows,
+    expect(unsafe_code, reason = "Win32 ShellExecuteExW elevation FFI")
+)]
+
 #[cfg(windows)]
 use std::os::windows::process::ExitStatusExt as _;
 #[cfg(windows)]

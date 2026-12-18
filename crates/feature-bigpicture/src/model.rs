@@ -1064,7 +1064,7 @@ pub(crate) fn menu_items(
 /// the entire display) and one-click `QuitIrori` is omitted when `LogOut`
 /// is offered so closing the session always passes through confirmation and
 /// running-game save sync.
-#[allow(clippy::too_many_arguments)] // Mirrors `menu_items` plus the explicit test flag.
+#[allow(clippy::too_many_arguments, reason = "mirrors menu_items")]
 pub(crate) fn menu_items_in(
     has_downloads: bool,
     paused: bool,

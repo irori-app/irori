@@ -1,6 +1,11 @@
 //! Windows: the game's visible top-level windows, raised with
 //! `SetForegroundWindow` (see the parent module).
 
+#![cfg_attr(
+    windows,
+    expect(unsafe_code, reason = "Win32 window enumeration and foreground FFI")
+)]
+
 use std::collections::HashSet;
 
 use anyhow::{Context as _, Result};

@@ -583,7 +583,10 @@ impl Backend {
         Ok(InstallOutcome::Installed { name })
     }
 
-    #[allow(clippy::too_many_arguments)] // one install's parts, used once
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )] // one install's parts, used once
     async fn add_fomod(
         &self,
         id: &GameId,

@@ -3,6 +3,11 @@
 //! (`ISimpleAudioVolume`, what the volume mixer shows per program) on every
 //! active output. COM objects stay on the blocking thread that made them.
 
+#![cfg_attr(
+    windows,
+    expect(unsafe_code, reason = "Win32 WASAPI COM audio device FFI")
+)]
+
 use super::*;
 use anyhow::{Context as _, bail};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;

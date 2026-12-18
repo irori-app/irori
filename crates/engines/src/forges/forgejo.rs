@@ -44,7 +44,10 @@ pub(crate) fn api_url(host: &str, repo: &str) -> Result<String> {
     Ok(format!("{origin}/api/v1/repos/{repo}/releases?limit=50"))
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)]
 pub(crate) async fn fetch(
     engine_id: &str,
     host_cfg: &str,

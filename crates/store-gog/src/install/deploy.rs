@@ -137,7 +137,10 @@ impl GogStore {
     }
 
     /// Plan a content-system deployment into `dir`.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     async fn plan_content(
         &self,
         app_name: &str,
@@ -454,7 +457,10 @@ impl GogStore {
     }
 
     /// Plan and run a deployment; errors become [`Outcome::Error`].
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     pub(super) async fn deploy(
         &self,
         app_name: &str,

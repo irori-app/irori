@@ -11,7 +11,7 @@ use irori_services::{ReleasesSnapshot, StoreReleaseItem};
 
 /// Platform filter enum for Releases filtering (UI dropdown removed; kept for data model & tests).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[allow(dead_code)]
+#[allow(dead_code, reason = "retained for platform or model parity")]
 pub(crate) enum PlatformFilter {
     #[default]
     All,

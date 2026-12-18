@@ -11,6 +11,14 @@
 //! AppKit posts a notification when either changes, on the main thread, so
 //! nothing of Irori's runs between changes.
 
+#![cfg_attr(
+    target_os = "macos",
+    expect(
+        unsafe_code,
+        reason = "macOS AppKit NSNotificationCenter and NSColor FFI"
+    )
+)]
+
 use std::cell::Cell;
 use std::ptr::NonNull;
 

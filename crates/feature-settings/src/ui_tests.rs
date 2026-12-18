@@ -2500,7 +2500,9 @@ fn logs_hub_viewer_and_viewport_expand_to_nonzero_height(cx: &mut TestAppContext
     }
 
     let viewport_h = vcx
-        .update_window(handle, |_, window, _| window.viewport_size().height)
+        .update_window(handle, |_, window, _| {
+            irori_ui::style::visible_size(window).height
+        })
         .unwrap();
     assert!(
         vcx.debug_bounds("log-verdict").is_some(),

@@ -335,7 +335,10 @@ fn missing_ranges(reused: &[bool]) -> Vec<std::ops::Range<usize>> {
 }
 
 // Ported as Xodus has it: a transfer needs every one of these.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)]
 pub(super) async fn transfer(
     xvd: &XvdFile,
     client: &reqwest::Client,

@@ -67,7 +67,10 @@ fn platform_tls_config() -> Option<rustls::ClientConfig> {
     CONFIG
         .get_or_init(|| {
             // Keep ring until an intentional migration to aws-lc-rs is planned.
-            #[allow(deprecated)]
+            #[allow(
+                deprecated,
+                reason = "upstream API retained until next major dependency bump"
+            )]
             let provider = Arc::new(rustls::crypto::ring::default_provider());
             match rustls::ClientConfig::builder_with_provider(provider)
                 .with_safe_default_protocol_versions()
@@ -295,6 +298,10 @@ fn build_or_fallback(label: &str, built: reqwest::Result<reqwest::Client>) -> re
         Ok(client) => client,
         Err(err) => {
             tracing::warn!("building {label} failed ({err}); falling back to default client");
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "last-resort fallback inside irori_core::http when ClientBuilder fails"
+            )]
             reqwest::Client::new()
         }
     }

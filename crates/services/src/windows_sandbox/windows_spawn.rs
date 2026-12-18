@@ -3,6 +3,11 @@
 //! I/O completion port (`JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO`) for zero-polling
 //! process-tree exit tracking.
 
+#![cfg_attr(
+    windows,
+    expect(unsafe_code, reason = "Win32 CreateProcessW and attribute list FFI")
+)]
+
 use std::os::windows::process::ExitStatusExt as _;
 use std::path::Path;
 use std::process::ExitStatus;

@@ -307,7 +307,7 @@ impl DealsSection {
                     .and_then(|sel| self.cached.visible_products.iter().find(|p| p.id == sel))
                     .or_else(|| self.cached.visible_products.first())
                     .cloned();
-                let window_w: f32 = window.viewport_size().width.into();
+                let window_w: f32 = irori_ui::style::visible_size(window).width.into();
                 let show_side = selected.is_some() && window_w >= SIDE_PANEL_MIN_PX;
                 let has_chips = self.filters.chip_count() > 0;
                 let cols = card_grid_columns(

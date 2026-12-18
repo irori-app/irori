@@ -201,7 +201,10 @@ pub fn find_rom_candidates_with_extras(
     out
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)]
 fn scan_candidates(
     root: &Path,
     dir: &Path,

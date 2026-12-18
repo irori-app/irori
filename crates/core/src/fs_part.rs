@@ -210,6 +210,7 @@ pub fn set_sparse_if_supported(file: &std::fs::File) -> bool {
 
     let handle: HANDLE = file.as_raw_handle();
     let mut bytes_returned: u32 = 0;
+    #[expect(unsafe_code, reason = "Win32 DeviceIoControl FSCTL_SET_SPARSE FFI")]
     // SAFETY: `handle` is borrowed from a live `std::fs::File` for the duration
     // of this synchronous call; `FSCTL_SET_SPARSE` requires no input/output
     // buffers when passed null pointers with zero lengths, `bytes_returned` is

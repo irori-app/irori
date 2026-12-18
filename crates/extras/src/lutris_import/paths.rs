@@ -264,7 +264,7 @@ pub(crate) fn ini_value(text: &str, section: &str, key: &str) -> Option<String> 
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, reason = "unit test helper or assertion")]
 mod tests {
     use super::*;
 
