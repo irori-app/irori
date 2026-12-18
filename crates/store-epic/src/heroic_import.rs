@@ -339,7 +339,7 @@ impl crate::EpicStore {
                 if p.exists() {
                     let to = backup.join(name);
                     if to.is_dir() {
-                        std::fs::remove_dir_all(&to)?;
+                        irori_core::fs_guard::remove_dir_all(&to)?;
                     }
                     std::fs::rename(&p, &to)?;
                 }

@@ -238,7 +238,7 @@ fn prune(folder: &Path, keep: usize) -> Result<usize> {
         let art = art_dir(&path);
         if art.is_dir() {
             // Only the art folder Irori made beside its own backup.
-            std::fs::remove_dir_all(&art)
+            irori_core::fs_guard::remove_dir_all(&art)
                 .with_context(|| format!("Cannot remove {}", art.display()))?;
         }
         removed += 1;

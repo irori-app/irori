@@ -316,10 +316,12 @@ impl GogStore {
     }
 
     async fn remove_dir(path: PathBuf) -> Result<()> {
-        irori_core::task::spawn_blocking(move || match std::fs::remove_dir_all(&path) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(e).with_context(|| format!("Could not delete {}", path.display())),
+        irori_core::task::spawn_blocking(move || {
+            match irori_core::fs_guard::remove_dir_all(&path) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(e).with_context(|| format!("Could not delete {}", path.display())),
+            }
         })
         .await?
     }

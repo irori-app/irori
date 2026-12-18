@@ -378,7 +378,7 @@ async fn the_preview_of_a_build_started_without_wine_matches_its_launch() {
     assert!(preview.without_wine && preview.runner.is_empty());
     assert_eq!(preview.env, launch.env.into_iter().collect::<Vec<_>>());
     assert_eq!(preview.wrappers, launch.wrappers);
-    std::fs::remove_dir_all(&dir).unwrap();
+    irori_core::fs_guard::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

@@ -519,7 +519,7 @@ pub async fn stage(
 /// Remove the stage folder: only ever Irori's own `.irori-update`.
 async fn clear_stage(root: &Path) {
     if root.file_name().is_some_and(|n| n == STAGE_DIR) {
-        let _ = tokio::fs::remove_dir_all(root).await;
+        let _ = irori_core::fs_guard::remove_dir_all_async(root).await;
     }
 }
 
@@ -534,7 +534,7 @@ pub fn discard_stage(stage: &Path) {
             _ => return,
         }
     };
-    let _ = std::fs::remove_dir_all(root);
+    let _ = irori_core::fs_guard::remove_dir_all(root);
 }
 
 /// Take what `layout` replaces out of the downloaded `archive` into `stage`.
@@ -711,7 +711,7 @@ fn old_path(target: &Path) -> PathBuf {
 
 fn remove_any(path: &Path) -> std::io::Result<()> {
     match std::fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(path),
+        Ok(meta) if meta.is_dir() => irori_core::fs_guard::remove_dir_all(path),
         Ok(_) => std::fs::remove_file(path),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),

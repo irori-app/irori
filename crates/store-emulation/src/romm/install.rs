@@ -419,7 +419,7 @@ async fn install_into_own_folder(
         let old = owned_dir.clone();
         irori_core::task::spawn_blocking(move || {
             fs_guard::ensure_deletable(&old, &app)?;
-            std::fs::remove_dir_all(&old)
+            irori_core::fs_guard::remove_dir_all(&old)
                 .with_context(|| format!("replacing existing {}", old.display()))
         })
         .await
@@ -531,7 +531,7 @@ async fn download_multi_files(
 }
 
 async fn cleanup_dir_best_effort(dir: &Path) {
-    if let Err(err) = tokio::fs::remove_dir_all(dir).await
+    if let Err(err) = irori_core::fs_guard::remove_dir_all_async(dir).await
         && err.kind() != std::io::ErrorKind::NotFound
     {
         tracing::warn!("cleaning temporary directory {}: {err}", dir.display());

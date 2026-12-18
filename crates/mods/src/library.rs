@@ -176,7 +176,8 @@ impl ModLibrary {
             return Ok(());
         }
         fs_guard::ensure_deletable(&dir, app)?;
-        std::fs::remove_dir_all(&dir).with_context(|| format!("removing {}", dir.display()))
+        irori_core::fs_guard::remove_dir_all(&dir)
+            .with_context(|| format!("removing {}", dir.display()))
     }
 
     /// The enabled mods in load order, then the files the game wrote.
@@ -230,7 +231,7 @@ impl Staging {
 impl Drop for Staging {
     fn drop(&mut self) {
         // Only this install's own fresh folder under `.staging`.
-        if let Err(e) = std::fs::remove_dir_all(&self.dir)
+        if let Err(e) = irori_core::fs_guard::remove_dir_all(&self.dir)
             && e.kind() != std::io::ErrorKind::NotFound
         {
             tracing::warn!("removing {}: {e}", self.dir.display());

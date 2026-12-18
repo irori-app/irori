@@ -156,8 +156,8 @@ pub fn remove_dir_protected(dir: &Path, app: &AppSettings) -> Result<()> {
     if !dir.exists() {
         return Ok(());
     }
-    fs_guard::ensure_deletable(dir, app)?;
-    std::fs::remove_dir_all(dir).with_context(|| format!("Could not delete {}", dir.display()))
+    fs_guard::remove_guarded_dir_all(dir, app)
+        .with_context(|| format!("Could not delete {}", dir.display()))
 }
 
 /// Async wrapper around [`remove_dir_protected`] on the shared blocking pool.
@@ -180,7 +180,7 @@ pub fn discard_dir_protected(dir: &Path, app: &AppSettings) {
         tracing::warn!("refusing to discard {}: {e:#}", dir.display());
         return;
     }
-    if let Err(e) = std::fs::remove_dir_all(dir)
+    if let Err(e) = fs_guard::remove_dir_all(dir)
         && e.kind() != std::io::ErrorKind::NotFound
     {
         tracing::warn!("discarding {}: {e}", dir.display());

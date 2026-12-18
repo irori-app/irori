@@ -444,7 +444,7 @@ impl Store for ZoomStore {
                     _ => {}
                 }
             }
-            let _ = std::fs::remove_dir_all(layout.files_cache_dir());
+            let _ = irori_core::fs_guard::remove_dir_all(layout.files_cache_dir());
             Ok(())
         })
         .await
@@ -461,7 +461,7 @@ impl Store for ZoomStore {
         let api = self.api()?;
         if full {
             let dir = self.layout().files_cache_dir();
-            let _ = tokio::fs::remove_dir_all(dir).await;
+            let _ = irori_core::fs_guard::remove_dir_all_async(dir).await;
         }
         let games = match self.fetch_library(&api).await {
             Ok(g) => g,

@@ -186,7 +186,7 @@ impl AmazonStore {
         }
         let Some(manifest) = self.installed_manifest(app_name) else {
             irori_core::fs_guard::ensure_deletable(dir, &(self.settings)())?;
-            return tokio::fs::remove_dir_all(dir)
+            return irori_core::fs_guard::remove_dir_all_async(dir)
                 .await
                 .with_context(|| format!("Could not delete {}", dir.display()));
         };

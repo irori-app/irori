@@ -43,7 +43,7 @@ fn ambient_round_trips_through_disk() {
     }
     assert_eq!(image::open(&image).unwrap().width(), AMBIENT_WIDTH);
     assert_eq!(read_ambient(&image, &rgb), Some(made));
-    std::fs::remove_dir_all(&dir).unwrap();
+    irori_core::fs_guard::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -64,7 +64,7 @@ fn ambient_written_before_the_tonal_range_is_made_again() {
     std::fs::write(&image, b"jpeg").unwrap();
     std::fs::write(&rgb, "c83c1e").unwrap();
     assert_eq!(read_ambient(&image, &rgb), None);
-    std::fs::remove_dir_all(&dir).unwrap();
+    irori_core::fs_guard::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -427,7 +427,7 @@ fn resizes_and_keeps_alpha() {
     let jpg = dir.join("out.jpg");
     resize(&src, 200, false, &jpg).unwrap();
     assert!(!image::open(&jpg).unwrap().color().has_alpha());
-    std::fs::remove_dir_all(&dir).unwrap();
+    irori_core::fs_guard::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -442,7 +442,7 @@ fn resizes_gif_thumbnails() {
     resize(&src, 160, false, &out).unwrap();
     let img = image::open(&out).unwrap();
     assert_eq!((img.width(), img.height()), (160, 80));
-    std::fs::remove_dir_all(&dir).unwrap();
+    irori_core::fs_guard::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -494,13 +494,13 @@ fn passthrough_copies_matching_small_jpeg_and_rejects_oversized_or_other_formats
     let out_bad = dir.join("bad.jpg");
     assert!(!try_passthrough(&bad, 480, false, &out_bad).unwrap());
 
-    std::fs::remove_dir_all(&dir).unwrap();
+    irori_core::fs_guard::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn larger_cached_thumb_downscales_without_touching_orig() {
     let dir = std::env::temp_dir().join(format!("irori-art-downscale-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = irori_core::fs_guard::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
 
     let key = "deadbeef";
@@ -529,7 +529,7 @@ fn larger_cached_thumb_downscales_without_touching_orig() {
     let decoded = image::open(&out_960).unwrap();
     assert_eq!((decoded.width(), decoded.height()), (960, 540));
 
-    std::fs::remove_dir_all(&dir).unwrap();
+    irori_core::fs_guard::remove_dir_all(&dir).unwrap();
 }
 
 #[gpui_kit::test]

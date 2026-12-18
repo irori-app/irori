@@ -261,7 +261,7 @@ impl SettingsService {
     pub fn reset_all_games(&self) {
         let ids: Vec<GameId> = self.overrides.write().drain().map(|(id, _)| id).collect();
         let dir = Paths::get().config.join("games");
-        if let Err(e) = std::fs::remove_dir_all(&dir)
+        if let Err(e) = irori_core::fs_guard::remove_dir_all(&dir)
             && e.kind() != std::io::ErrorKind::NotFound
         {
             tracing::error!("resetting game settings: {e}");

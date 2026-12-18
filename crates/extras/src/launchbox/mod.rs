@@ -413,7 +413,7 @@ impl Index {
         irori_core::task::spawn_blocking(move || -> Result<()> {
             let systems = dir.join("systems");
             if systems.exists() {
-                std::fs::remove_dir_all(&systems)
+                irori_core::fs_guard::remove_dir_all(&systems)
                     .with_context(|| format!("Could not delete {}", systems.display()))?;
             }
             for name in [

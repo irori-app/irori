@@ -453,7 +453,7 @@ impl Backend {
             let dir = lib.written_dir();
             if dir.exists() {
                 irori_core::fs_guard::ensure_deletable(&dir, &app)?;
-                std::fs::remove_dir_all(&dir)
+                irori_core::fs_guard::remove_dir_all(&dir)
                     .with_context(|| format!("removing {}", dir.display()))?;
             }
             Ok(())

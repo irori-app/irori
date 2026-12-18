@@ -522,7 +522,7 @@ async fn renaming_windows_app_preserves_prefix_when_volume_unmounted() {
         .unwrap();
 
     // Simulate external drive unmounted: both prefixes root and executable disappear.
-    std::fs::remove_dir_all(root.join("unmounted")).unwrap();
+    irori_core::fs_guard::remove_dir_all(root.join("unmounted")).unwrap();
 
     let mut edited = store.app(&id.app_name).unwrap();
     edited.title = "Freelancer".into();

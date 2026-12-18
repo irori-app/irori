@@ -682,7 +682,7 @@ pub async fn gmg_discounts(currency: Option<&str>) -> Result<Vec<CatalogProduct>
 /// Delete cached discounts data so a manual reload fetches fresh store prices.
 pub async fn clear_cache() {
     let dir = util::cache_dir("discounts");
-    if let Err(e) = tokio::fs::remove_dir_all(&dir).await
+    if let Err(e) = irori_core::fs_guard::remove_dir_all_async(&dir).await
         && e.kind() != std::io::ErrorKind::NotFound
     {
         tracing::debug!("clearing discounts cache: {e}");

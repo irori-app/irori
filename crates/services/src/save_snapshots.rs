@@ -203,7 +203,7 @@ fn take_in(dir: &Path, saves: &str, reason: &str, keep: u32) -> Result<Option<Sa
         id = format!("{stamp}-{n}");
     }
     let partial = dir.join(format!(".{id}.partial"));
-    let _ = std::fs::remove_dir_all(&partial);
+    let _ = irori_core::fs_guard::remove_dir_all(&partial);
     let snapshot = SaveSnapshot {
         id: id.clone(),
         created,
@@ -239,7 +239,7 @@ fn take_in(dir: &Path, saves: &str, reason: &str, keep: u32) -> Result<Option<Sa
 fn prune(dir: &Path, keep: u32) {
     for old in list_in(dir).into_iter().skip(keep as usize) {
         let path = dir.join(&old.id);
-        if let Err(e) = std::fs::remove_dir_all(&path) {
+        if let Err(e) = irori_core::fs_guard::remove_dir_all(&path) {
             tracing::warn!("removing save snapshot {}: {e}", path.display());
         }
     }

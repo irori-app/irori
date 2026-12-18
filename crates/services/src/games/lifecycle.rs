@@ -403,7 +403,7 @@ pub(super) async fn remove_prefix_dir(prefix: &Path, app: &irori_core::AppSettin
         return Ok(());
     }
     irori_core::fs_guard::ensure_deletable(prefix, app)?;
-    tokio::fs::remove_dir_all(prefix)
+    irori_core::fs_guard::remove_dir_all_async(prefix)
         .await
         .with_context(|| format!("Could not delete {}", prefix.display()))
 }

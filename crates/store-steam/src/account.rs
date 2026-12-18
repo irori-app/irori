@@ -345,7 +345,7 @@ impl AccountFiles {
             self.config_root.join("accounts").join(slot),
             self.cache_root.join("accounts").join(slot),
         ] {
-            if let Err(e) = std::fs::remove_dir_all(&dir)
+            if let Err(e) = irori_core::fs_guard::remove_dir_all(&dir)
                 && e.kind() != std::io::ErrorKind::NotFound
             {
                 tracing::warn!("removing {}: {e}", dir.display());

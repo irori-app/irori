@@ -158,7 +158,7 @@ fn isolate_paths() -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!("irori-library-ui-{}", std::process::id()));
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        let _ = std::fs::remove_dir_all(&root);
+        let _ = irori_core::fs_guard::remove_dir_all(&root);
         Paths::init(Paths::under(&root));
     });
     root
@@ -169,7 +169,7 @@ fn isolate_paths() -> std::path::PathBuf {
 fn start_with_games(cx: &mut TestAppContext, games: Vec<Arc<GameInfo>>) -> TestBackend {
     let guard = UI_TEST_LOCK.lock();
     let root = isolate_paths();
-    let _ = std::fs::remove_dir_all(&root);
+    let _ = irori_core::fs_guard::remove_dir_all(&root);
     cx.executor().allow_parking();
     let expected = games.len();
     let store: DynStore = Arc::new(MemoryStore { games });
@@ -858,7 +858,7 @@ fn removing_several_games_reports_the_ones_that_failed() {
     use crate::view::remove::{plan_removal, remove_games};
     let _guard = UI_TEST_LOCK.lock();
     let root = isolate_paths();
-    let _ = std::fs::remove_dir_all(&root);
+    let _ = irori_core::fs_guard::remove_dir_all(&root);
     let added = RemovableStore::new(Runner::Sideload, &["notes", "tool"], "");
     let roms = RemovableStore::new(Runner::Emulation, &["zelda", "mario"], "mario");
     let stores: Vec<DynStore> = vec![MemoryStore::new(), added.clone(), roms.clone()];
@@ -1176,14 +1176,14 @@ fn editing_sideload_executable_reconciles_install_folder_live_and_on_save(cx: &m
     struct TempDirGuard(std::path::PathBuf);
     impl Drop for TempDirGuard {
         fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
+            let _ = irori_core::fs_guard::remove_dir_all(&self.0);
         }
     }
 
     let backend = start(cx);
     let root =
         std::env::temp_dir().join(format!("irori-sideload-edit-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let _ = irori_core::fs_guard::remove_dir_all(&root);
     let tmp = TempDirGuard(root.clone());
     let old_dir = tmp.0.join("old-dir");
     let new_dir = tmp.0.join("new-dir");
@@ -3206,7 +3206,7 @@ fn sideload_dialog_create_prefix_renders_followup_actions_and_freezes_prefix_on_
 
     // Applying a created prefix switches to the 1-click Open folder and Find executable actions.
     let root = std::env::temp_dir().join(format!("irori-prefix-ui-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let _ = irori_core::fs_guard::remove_dir_all(&root);
     let prefix = root.join("Prefixes/Portable Quest");
     let drive_c = prefix.join("drive_c");
     let games_dir = drive_c.join("Games/Portable Quest");
@@ -3214,7 +3214,7 @@ fn sideload_dialog_create_prefix_renders_followup_actions_and_freezes_prefix_on_
     struct Cleanup(std::path::PathBuf);
     impl Drop for Cleanup {
         fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
+            let _ = irori_core::fs_guard::remove_dir_all(&self.0);
         }
     }
     let _cleanup = Cleanup(root);

@@ -79,7 +79,7 @@ async fn remove_dir_if_safe(dir: &Path, app: &AppSettings) {
     let (dir, app) = (dir.to_path_buf(), app.clone());
     let _ = irori_core::task::spawn_blocking(move || {
         if dir.exists() && irori_core::fs_guard::ensure_deletable(&dir, &app).is_ok() {
-            let _ = std::fs::remove_dir_all(&dir);
+            let _ = irori_core::fs_guard::remove_dir_all(&dir);
         }
     })
     .await;
@@ -159,7 +159,7 @@ pub(crate) async fn try_innoextract_with_program(
             return Ok(false);
         };
         if dst.exists() && irori_core::fs_guard::ensure_deletable(&dst, &app_cfg).is_ok() {
-            let _ = std::fs::remove_dir_all(&dst);
+            let _ = irori_core::fs_guard::remove_dir_all(&dst);
         }
         move_dir_contents(&content, &dst)?;
         Ok(true)

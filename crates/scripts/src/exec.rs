@@ -613,14 +613,14 @@ impl Runner<'_> {
             let (l, d, s) = (loc.to_string(), dst.clone(), staging.clone());
             self.with_fs(move |fs| {
                 fs.mkdir(&d, &l)?;
-                let _ = std::fs::remove_dir_all(&s);
+                let _ = irori_core::fs_guard::remove_dir_all(&s);
                 fs.mkdir(&s, &l)
             })
             .await?;
             let result = self.unpack(&archive, &staging, e.format.clone()).await;
             if let Err(err) = result {
                 let s = staging.clone();
-                let _ = spawn_blocking(move || std::fs::remove_dir_all(s)).await;
+                let _ = spawn_blocking(move || irori_core::fs_guard::remove_dir_all(s)).await;
                 return Err(err.context(format!(
                     "{loc}: could not extract {}",
                     archive
@@ -640,7 +640,7 @@ impl Runner<'_> {
                     let entry = entry?;
                     fs.move_tree(&entry.path(), &d.join(entry.file_name()), &l)?;
                 }
-                let _ = std::fs::remove_dir_all(&staging);
+                let _ = irori_core::fs_guard::remove_dir_all(&staging);
                 Ok(())
             })
             .await?;

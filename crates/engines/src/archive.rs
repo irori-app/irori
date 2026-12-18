@@ -189,7 +189,7 @@ mod tests {
                 "{links:?}"
             );
             assert!(!dir.path().join("deep/er/evil").exists());
-            std::fs::remove_dir_all(dir.path().join("deep")).unwrap();
+            irori_core::fs_guard::remove_dir_all(dir.path().join("deep")).unwrap();
         }
     }
 

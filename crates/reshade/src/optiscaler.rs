@@ -1208,7 +1208,7 @@ impl StagingDir {
 
 impl Drop for StagingDir {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = irori_core::fs_guard::remove_dir_all(&self.0);
     }
 }
 

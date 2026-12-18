@@ -442,7 +442,7 @@ pub fn unlink_byod_in_install(install_dir: &Path, state: &ByodState) {
             }
             LinkKind::Copy => {
                 if target.is_dir() {
-                    let _ = std::fs::remove_dir_all(&target);
+                    let _ = irori_core::fs_guard::remove_dir_all(&target);
                 } else {
                     let _ = std::fs::remove_file(&target);
                 }
@@ -492,13 +492,13 @@ pub fn safe_uninstall(
             preserve_user_files(install_dir, install_dir, &release_set, &preserved)?;
         }
 
-        std::fs::remove_dir_all(install_dir)
+        irori_core::fs_guard::remove_dir_all(install_dir)
             .with_context(|| format!("could not delete {}", install_dir.display()))?;
     }
 
     if remove_user_data && app_data_dir.exists() {
         fs_guard::ensure_deletable(app_data_dir, app)?;
-        std::fs::remove_dir_all(app_data_dir)
+        irori_core::fs_guard::remove_dir_all(app_data_dir)
             .with_context(|| format!("could not delete {}", app_data_dir.display()))?;
     }
     Ok(())
@@ -554,7 +554,7 @@ pub fn restore_preserved(app_data_dir: &Path, install_dir: &Path) -> Result<usiz
     }
     let mut restored = 0;
     restore_walk(&preserved, &preserved, install_dir, &mut restored)?;
-    let _ = std::fs::remove_dir_all(&preserved);
+    let _ = irori_core::fs_guard::remove_dir_all(&preserved);
     Ok(restored)
 }
 
