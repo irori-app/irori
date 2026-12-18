@@ -38,12 +38,15 @@ const CARD_GAP_REM: f32 = 1.;
 /// Columns a [`card_grid`] uses before its width is known.
 const DEFAULT_COLUMNS: u16 = 3;
 
-/// Run a synchronous queue/settings mutation of the backend on its blocking
-/// pool (they persist state files), never on the UI thread.
+/// Run a synchronous queue/settings mutation of the backend in strict FIFO
+/// order on its blocking pool (they persist state files), never on the UI
+/// thread.
 pub(crate) fn backend_op(cx: &App, f: impl FnOnce(&Backend) + Send + 'static) {
     let b = backend(cx);
     let worker = b.clone();
-    drop(b.spawn_blocking(move || f(&worker)));
+    irori_ui::state::enqueue(cx, async move {
+        let _ = b.spawn_blocking(move || f(&worker)).await;
+    });
 }
 
 /// Show an operation failure: what failed, and the error the backend gave.

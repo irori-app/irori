@@ -1477,6 +1477,19 @@ fn accounts_page_caps_available_grid_columns_on_ultrawide(cx: &mut TestAppContex
     );
 }
 
+fn wait_for_settings_model(
+    vcx: &mut VisualTestContext,
+    msg: &str,
+    pred: impl Fn(&irori_core::AppSettings) -> bool,
+) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !vcx.update(|_, cx| pred(&irori_ui::models(cx).settings.read(cx).app)) {
+        assert!(std::time::Instant::now() < deadline, "{msg}");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        vcx.run_until_parked();
+    }
+}
+
 #[gpui_kit::test]
 fn connected_stores_rail_orders_by_priority_and_resets(cx: &mut TestAppContext) {
     setup_with(cx, || {
@@ -1494,6 +1507,23 @@ fn connected_stores_rail_orders_by_priority_and_resets(cx: &mut TestAppContext) 
             .settings
             .update_app(|s| s.ui.reset_store_priority());
     });
+    let reset_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !cx.read(|cx| {
+        irori_ui::models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ui
+            .store_priority
+            .is_empty()
+    }) {
+        assert!(
+            std::time::Instant::now() < reset_deadline,
+            "resetting store_priority updates SettingsModel"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        cx.run_until_parked();
+    }
     let options = cx.update(|cx| WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
@@ -1541,24 +1571,11 @@ fn connected_stores_rail_orders_by_priority_and_resets(cx: &mut TestAppContext) 
             this.drop_connected_store(Runner::Nile, Runner::Legendary, cx);
         });
     });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while vcx.update(|_, cx| {
-        irori_ui::backend(cx)
-            .settings
-            .app()
-            .ui
-            .store_priority
-            .first()
-            .copied()
-    }) != Some(Runner::Nile)
-    {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "dropping a connected store saves ui.store_priority"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        vcx.run_until_parked();
-    }
+    wait_for_settings_model(
+        &mut vcx,
+        "dropping a connected store saves ui.store_priority and updates SettingsModel",
+        |app| app.ui.store_priority.first().copied() == Some(Runner::Nile),
+    );
     settle(&mut vcx);
 
     let nile_after = vcx.debug_bounds("account-nile").expect("amazon row");
@@ -1573,22 +1590,11 @@ fn connected_stores_rail_orders_by_priority_and_resets(cx: &mut TestAppContext) 
 
     // Clicking Reset restores default Runner::ALL order and clears custom priority.
     click(&mut vcx, "stores-priority-reset");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while !vcx.update(|_, cx| {
-        irori_ui::backend(cx)
-            .settings
-            .app()
-            .ui
-            .store_priority
-            .is_empty()
-    }) {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "clicking Reset clears ui.store_priority"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        vcx.run_until_parked();
-    }
+    wait_for_settings_model(
+        &mut vcx,
+        "clicking Reset clears ui.store_priority and updates SettingsModel",
+        |app| app.ui.store_priority.is_empty(),
+    );
     settle(&mut vcx);
 
     let epic_reset = vcx.debug_bounds("account-legendary").expect("epic row");
@@ -1639,17 +1645,13 @@ fn accounts_opt_in_stores_show_turn_off_and_xbox_shows_region(cx: &mut TestAppCo
     // Toggle Xbox (not Zoom) so parallel Accounts tests that expect Zoom
     // enabled under the shared test settings directory cannot race.
     click(&mut vcx, "turn-off-xbox");
-    // Wait for SettingsService + EventBus propagation on the Tokio backend,
+    // Wait for SettingsService + EventBus propagation into SettingsModel,
     // then redraw so debug_bounds reflects the post-update AccountsView.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while vcx.update(|_, cx| irori_ui::backend(cx).settings.app().xbox) {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "clicking Turn off disables the opt-in store"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        vcx.run_until_parked();
-    }
+    wait_for_settings_model(
+        &mut vcx,
+        "clicking Turn off disables the opt-in store",
+        |app| !app.xbox,
+    );
     for _ in 0..3 {
         vcx.update(|window, cx| {
             window.refresh();
@@ -4416,15 +4418,40 @@ fn steam_detail_toggles_silent_launch_setting(cx: &mut TestAppContext) {
         vcx.debug_bounds("steam-silent-launch-switch").is_some(),
         "Stores > Steam renders the silent launch switch"
     );
+    wait_for_settings_model(
+        &mut vcx,
+        "initial steam_silent_launch propagates to SettingsModel",
+        |app| app.steam_silent_launch,
+    );
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
     assert!(cx.update(|cx| irori_ui::backend(cx).settings.app().steam_silent_launch));
 
     click(&mut vcx, "steam-silent-launch-switch");
+    wait_for_settings_model(
+        &mut vcx,
+        "clicking the switch disables steam_silent_launch",
+        |app| !app.steam_silent_launch,
+    );
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
     assert!(
         !cx.update(|cx| irori_ui::backend(cx).settings.app().steam_silent_launch),
         "clicking the switch disables steam_silent_launch"
     );
 
     click(&mut vcx, "steam-silent-launch-switch");
+    wait_for_settings_model(
+        &mut vcx,
+        "clicking the switch again re-enables steam_silent_launch",
+        |app| app.steam_silent_launch,
+    );
     assert!(
         cx.update(|cx| irori_ui::backend(cx).settings.app().steam_silent_launch),
         "clicking the switch again re-enables steam_silent_launch"
