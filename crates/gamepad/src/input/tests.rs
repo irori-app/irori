@@ -392,6 +392,7 @@ fn chords_follow_the_overlay_settings() {
         clip: Some(PadButton::West),
         screenshot: Some(PadButton::RightShoulder),
         moment: Some(PadButton::North),
+        osk: None,
         volume: Some((PadButton::DPadUp, PadButton::DPadDown)),
     };
     assert_eq!(Chord::of(PadButton::West, off), Some(Chord::Clip));
@@ -419,6 +420,7 @@ fn chords_follow_the_overlay_settings() {
         clip: Some(PadButton::West),
         screenshot: Some(PadButton::RightShoulder),
         moment: Some(PadButton::North),
+        osk: Some(PadButton::LeftShoulder),
         volume: None,
     };
     assert_eq!(Chords::from_prefs(&prefs, true), shots);

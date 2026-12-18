@@ -92,6 +92,8 @@ fn osk_key_spec(
             g(GamepadInput::Search),
             None,
         ),
+        OskKey::Enter => (t("bigpicture.osk.enter"), None, None, w(5.0, 6.2)),
+        OskKey::Escape => (t("bigpicture.osk.esc"), None, None, w(5.0, 6.2)),
         OskKey::Clear => (t("bigpicture.osk.clear"), None, None, w(4.8, 5.8)),
         OskKey::ToggleLayer => (
             t(match layer {
@@ -364,7 +366,7 @@ impl BigPictureView {
                 cx.notify();
             }
             OskOutcome::Moved => cx.notify(),
-            OskOutcome::None => {}
+            OskOutcome::SpecialKey(_) | OskOutcome::None => {}
         }
     }
 

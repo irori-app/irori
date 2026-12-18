@@ -17,13 +17,32 @@ use crate::view::BigPictureView;
 use crate::view::perf_studio::{FrameGenMethod, active_frame_gen_method};
 use crate::view::row_helpers::label_only;
 
+/// Semantic tone for a two-line door row's status dot (only two colored
+/// meanings: primary for active, amber/yellow for locked logins).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DotTone {
+    Muted,
+    Active,
+    Warn,
+}
+
+impl DotTone {
+    fn from_active(active: bool) -> Self {
+        if active { Self::Active } else { Self::Muted }
+    }
+}
+
 /// Right-hand visual control rendered on a two-column Quick Access row.
 pub(super) enum QuickAccessory {
     None,
     Chevron,
     Toggle(bool),
     Stepper(SharedString),
-    DoorValue { value: SharedString, active: bool },
+    DoorValue {
+        value: SharedString,
+        tone: DotTone,
+        action_label: Option<SharedString>,
+    },
     VolumeBar(u32),
 }
 
@@ -67,7 +86,11 @@ fn door(
         id,
         icon,
         label_only(key, "value"),
-        QuickAccessory::DoorValue { value, active },
+        QuickAccessory::DoorValue {
+            value,
+            tone: DotTone::from_active(active),
+            action_label: None,
+        },
     )
 }
 
@@ -392,6 +415,160 @@ impl BigPictureView {
                     &[("title", self.game_title_or_id(id).as_str())],
                 ),
             ),
+            QuickRow::OpenWindowRow(win) => {
+                let label = if !win.title.is_empty() {
+                    SharedString::from(win.title.clone())
+                } else {
+                    SharedString::from(win.app.clone())
+                };
+                spec(
+                    format!("bp-qa-win-{}", win.id.element_key()),
+                    I::AppWindow,
+                    label,
+                    A::Chevron,
+                )
+            }
+            QuickRow::OpenGameOsk => spec(
+                "bp-qa-game-osk",
+                I::Keyboard,
+                t("bigpicture.quick.keyboard"),
+                A::Chevron,
+            ),
+            QuickRow::SaveClip => spec(
+                "bp-qa-save-clip",
+                I::Clapperboard,
+                t("bigpicture.quick.save_clip"),
+                A::None,
+            ),
+            QuickRow::MarkMoment => spec(
+                "bp-qa-mark-moment",
+                I::Bookmark,
+                t("bigpicture.quick.mark_moment"),
+                A::None,
+            ),
+            QuickRow::UnlockKeyring => RowSpec {
+                loading: self.system_hub.unlocking_keyring,
+                ..spec(
+                    "bp-qa-unlock-keyring",
+                    I::KeyRound,
+                    t("bigpicture.system.saved_logins"),
+                    A::DoorValue {
+                        value: t("bigpicture.system.keyring_locked_desc"),
+                        tone: DotTone::Warn,
+                        action_label: Some(t("bigpicture.system.unlock")),
+                    },
+                )
+            },
+            QuickRow::Brightness => spec(
+                "bp-qa-brightness",
+                I::Sun,
+                t("bigpicture.system.brightness"),
+                A::VolumeBar(u32::from(self.system_hub.brightness.unwrap_or(100))),
+            ),
+            QuickRow::OpenWifi => {
+                let wifi = &self.system_hub.wifi;
+                let (value, active) = if !wifi.available {
+                    (t("bigpicture.wifi.unavailable_short"), false)
+                } else if !wifi.enabled {
+                    (t("bigpicture.toggle.off"), false)
+                } else if let Some(ssid) = &wifi.active_ssid {
+                    (SharedString::from(ssid.clone()), true)
+                } else if wifi.redacted_ssids {
+                    (t("bigpicture.wifi.connected"), true)
+                } else {
+                    (t("bigpicture.wifi.not_connected"), false)
+                };
+                spec(
+                    "bp-qa-wifi",
+                    if wifi.enabled { I::Wifi } else { I::WifiOff },
+                    t("bigpicture.wifi.title"),
+                    A::DoorValue {
+                        value,
+                        tone: DotTone::from_active(active),
+                        action_label: None,
+                    },
+                )
+            }
+            QuickRow::OpenBluetooth => {
+                let bt = &self.system_hub.bluetooth;
+                let connected = bt.devices.iter().filter(|d| d.connected).count();
+                let (value, active) = if self.system_hub.bluetooth_loaded && !bt.available {
+                    (t("bigpicture.bluetooth.unavailable_short"), false)
+                } else if self.system_hub.bluetooth_loaded && !bt.powered {
+                    (t("bigpicture.toggle.off"), false)
+                } else if connected == 0 {
+                    (t("bigpicture.bluetooth.none_connected"), false)
+                } else if connected == 1 {
+                    let name = bt
+                        .devices
+                        .iter()
+                        .find(|d| d.connected)
+                        .map(|d| SharedString::from(d.name.clone()))
+                        .unwrap_or_else(|| t("bigpicture.bluetooth.connected"));
+                    (name, true)
+                } else {
+                    (
+                        t_args(
+                            "bigpicture.bluetooth.connected_count",
+                            &[("count", &connected.to_string())],
+                        ),
+                        true,
+                    )
+                };
+                spec(
+                    "bp-qa-bluetooth",
+                    if !self.system_hub.bluetooth_loaded || bt.powered {
+                        I::Bluetooth
+                    } else {
+                        I::BluetoothOff
+                    },
+                    t("bigpicture.bluetooth.title"),
+                    A::DoorValue {
+                        value,
+                        tone: DotTone::from_active(active),
+                        action_label: None,
+                    },
+                )
+            }
+            QuickRow::OpenDisplay => {
+                let pref = settings.big_picture.preferred_display.as_deref();
+                let gpui_displays = cx.displays();
+                let (value, active) = match pref {
+                    Some(p) => {
+                        let label = self
+                            .system_hub
+                            .displays
+                            .iter()
+                            .enumerate()
+                            .find(|(idx, d)| {
+                                d.connector.eq_ignore_ascii_case(p)
+                                    || d.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(p))
+                                    || gpui_displays
+                                        .get(*idx)
+                                        .and_then(|gd| gd.uuid().ok())
+                                        .is_some_and(|u| u.to_string().eq_ignore_ascii_case(p))
+                                    || format!("index:{idx}").eq_ignore_ascii_case(p)
+                            })
+                            .map(|(_, d)| {
+                                let name = d.label();
+                                if name.is_empty() { p.to_string() } else { name }
+                            })
+                            .unwrap_or_else(|| p.to_string());
+                        (SharedString::from(label), true)
+                    }
+                    None => (t("bigpicture.display.auto"), false),
+                };
+                spec(
+                    "bp-qa-display",
+                    I::Monitor,
+                    t("bigpicture.display.title"),
+                    A::DoorValue {
+                        value,
+                        tone: DotTone::from_active(active),
+                        action_label: None,
+                    },
+                )
+            }
             QuickRow::ToggleDownloads => {
                 let dl = models(cx).downloads.read(cx);
                 let paused = dl.queue.paused || dl.web.paused;

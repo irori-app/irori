@@ -47,6 +47,9 @@ finish-args:
   - --talk-name=org.freedesktop.secrets
   # Big Picture power menu and sleep detection
   - --system-talk-name=org.freedesktop.login1
+  # Big Picture's Wi-Fi and Bluetooth panels (System tab)
+  - --system-talk-name=org.freedesktop.NetworkManager
+  - --system-talk-name=org.bluez
   # Big Picture log out across GNOME/MATE/Cinnamon, Plasma, and Xfce
   - --talk-name=org.gnome.SessionManager
   - --talk-name=org.kde.Shutdown

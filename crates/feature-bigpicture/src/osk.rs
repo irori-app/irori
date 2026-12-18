@@ -20,6 +20,8 @@ pub(crate) enum OskKey {
     Shift,
     Backspace,
     Space,
+    Enter,
+    Escape,
     Clear,
     ToggleLayer,
     Done,
@@ -56,9 +58,16 @@ const SYMBOL_1: [OskKey; 10] = key_row(["-", "/", ":", ";", "(", ")", "&", "@", 
 const SYMBOL_2: [OskKey; 9] = key_row(["LAYER", ".", "!", "?", "'", "[", "]", "#", "CLEAR"]);
 const ACTION_ROW: [OskKey; 2] = [OskKey::Space, OskKey::Done];
 
+const IN_GAME_ACTION_ROW: [OskKey; 4] =
+    [OskKey::Space, OskKey::Enter, OskKey::Escape, OskKey::Done];
+
 const ALPHA_ROWS: &[&[OskKey]] = &[&ALPHA_0, &ALPHA_1, &ALPHA_2, &ACTION_ROW];
 const ACCENT_ROWS: &[&[OskKey]] = &[&ACCENT_0, &ACCENT_1, &ACCENT_2, &ACTION_ROW];
 const SYMBOL_ROWS: &[&[OskKey]] = &[&SYMBOL_0, &SYMBOL_1, &SYMBOL_2, &ACTION_ROW];
+
+const ALPHA_GAME_ROWS: &[&[OskKey]] = &[&ALPHA_0, &ALPHA_1, &ALPHA_2, &IN_GAME_ACTION_ROW];
+const SYMBOL_GAME_ROWS: &[&[OskKey]] = &[&SYMBOL_0, &SYMBOL_1, &SYMBOL_2, &IN_GAME_ACTION_ROW];
+const ACCENT_GAME_ROWS: &[&[OskKey]] = &[&ACCENT_0, &ACCENT_1, &ACCENT_2, &IN_GAME_ACTION_ROW];
 
 /// Result of handling one controller input or key press on the OSK.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +75,7 @@ pub(crate) enum OskOutcome {
     QueryChanged,
     LayerChanged,
     Moved,
+    SpecialKey(OskKey),
     CloseToGrid,
     None,
 }
@@ -76,14 +86,45 @@ pub(crate) struct OskState {
     pub(crate) layer: OskLayer,
     pub(crate) row: usize,
     pub(crate) col: usize,
+    /// When true, exposes `Enter` and `Escape` keys on the action row.
+    pub(crate) in_game: bool,
+    /// When true, pressing `Up` from row 0 stays on row 0 instead of returning
+    /// `CloseToGrid` (used for modal password entry and in-game typing).
+    pub(crate) keep_open_on_top_up: bool,
 }
 
 impl OskState {
+    /// Construct an OSK configured for in-game typing (`Space`, `Enter`, `Esc`, `Done`).
+    pub(crate) fn for_in_game() -> Self {
+        Self {
+            in_game: true,
+            keep_open_on_top_up: true,
+            ..Self::default()
+        }
+    }
+
+    /// Construct an OSK configured for modal passphrase/text entry where `Up`
+    /// from row 0 must never submit or dismiss the dialog.
+    pub(crate) fn for_password() -> Self {
+        Self {
+            keep_open_on_top_up: true,
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn rows(&self) -> &'static [&'static [OskKey]] {
-        match self.layer {
-            OskLayer::Alpha | OskLayer::Upper => ALPHA_ROWS,
-            OskLayer::Symbols => SYMBOL_ROWS,
-            OskLayer::Accents => ACCENT_ROWS,
+        if self.in_game {
+            match self.layer {
+                OskLayer::Alpha | OskLayer::Upper => ALPHA_GAME_ROWS,
+                OskLayer::Symbols => SYMBOL_GAME_ROWS,
+                OskLayer::Accents => ACCENT_GAME_ROWS,
+            }
+        } else {
+            match self.layer {
+                OskLayer::Alpha | OskLayer::Upper => ALPHA_ROWS,
+                OskLayer::Symbols => SYMBOL_ROWS,
+                OskLayer::Accents => ACCENT_ROWS,
+            }
         }
     }
 
@@ -127,6 +168,7 @@ impl OskState {
                 query.push(' ');
                 OskOutcome::QueryChanged
             }
+            OskKey::Enter | OskKey::Escape => OskOutcome::SpecialKey(key),
             OskKey::Clear if !query.is_empty() => {
                 query.clear();
                 OskOutcome::QueryChanged
@@ -153,7 +195,11 @@ impl OskState {
             GamepadInput::Up | GamepadInput::Down => {
                 let next_row = if input == GamepadInput::Up {
                     let Some(r) = self.row.checked_sub(1) else {
-                        return OskOutcome::CloseToGrid;
+                        return if self.in_game || self.keep_open_on_top_up {
+                            OskOutcome::None
+                        } else {
+                            OskOutcome::CloseToGrid
+                        };
                     };
                     r
                 } else if self.row + 1 < rows.len() {
@@ -287,6 +333,8 @@ mod tests {
             layer: OskLayer::Alpha,
             row: 2,
             col: 8,
+            in_game: false,
+            keep_open_on_top_up: false,
         };
         let mut q = String::new();
         assert_eq!(
@@ -335,5 +383,35 @@ mod tests {
             OskOutcome::LayerChanged
         );
         assert_eq!(osk.layer, OskLayer::Alpha);
+    }
+
+    #[test]
+    fn in_game_osk_exposes_enter_and_escape_and_stays_open_on_top_row_up() {
+        let mut osk = OskState::for_in_game();
+        let mut q = String::new();
+        assert_eq!(osk.handle_input(GamepadInput::Up, &mut q), OskOutcome::None);
+        assert_eq!(
+            osk.activate_key(OskKey::Enter, &mut q),
+            OskOutcome::SpecialKey(OskKey::Enter)
+        );
+        assert_eq!(
+            osk.activate_key(OskKey::Escape, &mut q),
+            OskOutcome::SpecialKey(OskKey::Escape)
+        );
+        let action_row = osk.rows()[3];
+        assert!(action_row.contains(&OskKey::Enter));
+        assert!(action_row.contains(&OskKey::Escape));
+
+        // Password modal OSK also stays open on Up from row 0 and only submits on Done.
+        let mut pw_osk = OskState::for_password();
+        let mut pw = String::new();
+        assert_eq!(
+            pw_osk.handle_input(GamepadInput::Up, &mut pw),
+            OskOutcome::None
+        );
+        assert_eq!(
+            pw_osk.activate_key(OskKey::Done, &mut pw),
+            OskOutcome::CloseToGrid
+        );
     }
 }

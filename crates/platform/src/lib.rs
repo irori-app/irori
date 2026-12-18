@@ -6,6 +6,7 @@
 
 pub mod audio;
 pub mod bluetooth;
+pub mod brightness;
 pub mod capture;
 pub mod displays;
 pub mod follow;
@@ -18,7 +19,9 @@ pub mod now_playing;
 pub mod power;
 pub mod screen;
 pub mod shortcuts;
+pub mod text_inject;
 pub mod trash;
+pub mod wifi;
 pub mod windows_elevate;
 
 /// The user cancelled a launch while it was being prepared (or declined a

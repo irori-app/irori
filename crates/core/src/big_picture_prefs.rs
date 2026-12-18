@@ -30,6 +30,11 @@ pub struct BigPicturePrefs {
     pub startup_intro: StartupIntroMode,
     /// The full-screen splash while a game launches from Play (`launchSplash`).
     pub launch_splash: LaunchSplashLayout,
+    /// Preferred monitor/output identifier for Big Picture and `irori-session`
+    /// (`preferredDisplay`: connector name like `"DP-1"` on Linux, display UUID
+    /// or device name on Windows/macOS; `None` = follow primary/auto).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferred_display: Option<String>,
 }
 
 impl Default for BigPicturePrefs {
@@ -44,6 +49,7 @@ impl Default for BigPicturePrefs {
             pause_playtime_when_minimized: true,
             startup_intro: StartupIntroMode::VoiceAndChime,
             launch_splash: LaunchSplashLayout::Centred,
+            preferred_display: None,
         }
     }
 }
@@ -189,13 +195,14 @@ mod tests {
         assert!(prefs.pause_playtime_when_minimized);
 
         let custom: BigPicturePrefs = serde_json::from_str(
-            r#"{"muteBackgroundGame":false,"backgroundFpsCap":15,"pausePlaytimeWhenMinimized":false,"startupIntro":"chime_only"}"#,
+            r#"{"muteBackgroundGame":false,"backgroundFpsCap":15,"pausePlaytimeWhenMinimized":false,"startupIntro":"chime_only","preferredDisplay":"DP-1"}"#,
         )
         .unwrap();
         assert!(!custom.mute_background_game);
         assert_eq!(custom.background_fps_cap, 15);
         assert!(!custom.pause_playtime_when_minimized);
         assert_eq!(custom.startup_intro, StartupIntroMode::ChimeOnly);
+        assert_eq!(custom.preferred_display.as_deref(), Some("DP-1"));
 
         let fallback: BigPicturePrefs =
             serde_json::from_str(r#"{"startupIntro":"future_mode"}"#).unwrap();

@@ -83,17 +83,32 @@ impl PowerMenuItem {
 }
 
 pub(crate) fn build_power_menu_items(offered: &[PowerAction]) -> Vec<PowerMenuItem> {
-    build_power_menu_items_in(offered, irori_core::platform::in_standalone_session())
+    build_power_menu_items_in(
+        offered,
+        irori_core::platform::in_standalone_session(),
+        irori_core::platform::in_steam_game_mode(),
+    )
 }
 
-fn build_power_menu_items_in(offered: &[PowerAction], standalone: bool) -> Vec<PowerMenuItem> {
-    let mut items: Vec<_> = POWER_ORDER
-        .into_iter()
-        .filter(|a| offered.contains(a))
-        .map(PowerMenuItem::System)
-        .collect();
-    items.extend([PowerMenuItem::MinimizeIrori, PowerMenuItem::ExitBigPicture]);
-    if !standalone || !offered.contains(&PowerAction::LogOut) {
+fn build_power_menu_items_in(
+    offered: &[PowerAction],
+    standalone: bool,
+    steam_game_mode: bool,
+) -> Vec<PowerMenuItem> {
+    let mut items: Vec<_> = if steam_game_mode {
+        Vec::new()
+    } else {
+        POWER_ORDER
+            .into_iter()
+            .filter(|a| offered.contains(a))
+            .map(PowerMenuItem::System)
+            .collect()
+    };
+    if !standalone && !steam_game_mode {
+        items.push(PowerMenuItem::MinimizeIrori);
+    }
+    items.push(PowerMenuItem::ExitBigPicture);
+    if steam_game_mode || !standalone || !offered.contains(&PowerAction::LogOut) {
         items.push(PowerMenuItem::QuitIrori);
     }
     items.push(PowerMenuItem::Cancel);
@@ -509,5 +524,46 @@ mod tests {
         assert_eq!(step_power_focus(&items, 3, GamepadInput::Down), 7);
         assert_eq!(step_power_focus(&items, 6, GamepadInput::Down), 7);
         assert_eq!(step_power_focus(&items, 7, GamepadInput::Up), 3);
+    }
+
+    #[test]
+    fn standalone_power_menu_hides_minimize_and_quit_when_log_out_available() {
+        let items = build_power_menu_items_in(
+            &[
+                PowerAction::Sleep,
+                PowerAction::PowerOff,
+                PowerAction::Restart,
+                PowerAction::LogOut,
+            ],
+            true,
+            false,
+        );
+        assert!(!items.contains(&PowerMenuItem::MinimizeIrori));
+        assert!(!items.contains(&PowerMenuItem::QuitIrori));
+        assert!(items.contains(&PowerMenuItem::System(PowerAction::LogOut)));
+        assert!(items.contains(&PowerMenuItem::ExitBigPicture));
+        assert!(items.contains(&PowerMenuItem::Cancel));
+    }
+
+    #[test]
+    fn steam_game_mode_power_menu_hides_system_column_and_minimize() {
+        let items = build_power_menu_items_in(
+            &[
+                PowerAction::Sleep,
+                PowerAction::PowerOff,
+                PowerAction::Restart,
+                PowerAction::LogOut,
+            ],
+            false,
+            true,
+        );
+        assert_eq!(
+            items,
+            vec![
+                PowerMenuItem::ExitBigPicture,
+                PowerMenuItem::QuitIrori,
+                PowerMenuItem::Cancel,
+            ]
+        );
     }
 }

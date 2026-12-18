@@ -234,6 +234,14 @@ Opt-in Windows game sandboxing ([`crates/windows-sandbox/src/`](crates/windows-s
 - One-click Linux package-manager updates ([`crates/app-update/src/app_update/terminal.rs`](crates/app-update/src/app_update/terminal.rs)) only launch static commands (`pacman`, `apt`, `dnf`, `zypper`, or `flatpak update`) inside your visible system terminal (via `flatpak-spawn --host` inside Flatpak) so authentication prompts and package conflicts stay transparent and interactive.
 - On macOS, downloaded Wine runtimes and DXMT builtin libraries ([`crates/runtime/src/sikarugir.rs`](crates/runtime/src/sikarugir.rs)) clear `com.apple.quarantine` on the extracted staging folder via `/usr/bin/xattr` and verify Mach-O binaries and shared libraries via `/usr/bin/codesign --verify`, applying an ad-hoc signature (`--force --sign -`) only to unsigned files without altering validly signed binaries.
 
+### Linux System Bus and Backlight Access
+
+Big Picture's `System` tab ([`crates/services/src/wifi/`](crates/services/src/wifi/), [`crates/services/src/bluetooth/`](crates/services/src/bluetooth/), [`crates/services/src/brightness.rs`](crates/services/src/brightness.rs)) queries host hardware only on demand while the drawer or sheet is open (no background polling):
+
+- `org.freedesktop.NetworkManager` (declared as `--system-talk-name=org.freedesktop.NetworkManager` in [`packaging/flatpak/app.irori.Irori.yml`](packaging/flatpak/app.irori.Irori.yml)): lists, scans, toggles, connects, disconnects, and forgets Wi-Fi networks in Big Picture. Passphrases are never logged and are cleared when closing the prompt.
+- `org.bluez` (declared as `--system-talk-name=org.bluez` in [`packaging/flatpak/app.irori.Irori.yml`](packaging/flatpak/app.irori.Irori.yml)): lists devices and battery levels, runs on-demand discovery (stopped automatically when closing the sheet), toggles adapter power, pairs, connects, disconnects, and removes Bluetooth devices.
+- `/sys/class/backlight/*/{type,brightness,max_brightness}` (read-only) and `org.freedesktop.login1.Session.SetBrightness` on `/org/freedesktop/login1/session/auto`: reads and adjusts built-in panel brightness (clamped to a 5% floor) without root privileges. Reuses the existing `org.freedesktop.login1` Flatpak permission.
+
 ## Network and Privacy Policy
 
 > [!NOTE]

@@ -226,6 +226,12 @@ fn main() -> Result<()> {
     irori_core::relocation::relocate_current();
     limit_malloc_arenas();
     irori_secrets::use_os_keyring();
+    if irori_core::platform::in_standalone_session() {
+        // Defer interactive Secret Service unlock dialogs on standalone
+        // autologin boot so gcr-prompter cannot freeze input over gamescope.
+        // The user can unlock on demand from Quick Access -> System.
+        irori_secrets::defer_interactive_unlock();
+    }
 
     let backend = Backend::start(stores::build)?;
     stores::install_sideload_bridge(&backend);
@@ -533,9 +539,15 @@ fn open_main_window(app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     {
         return;
     }
-    let prefs = models(cx).settings.read(cx).app.ui.clone();
+    let app_settings = models(cx).settings.read(cx).app.clone();
     let route = shell::initial_route(cx);
-    let (bounds, display_id) = placement::open_bounds(&prefs, cx);
+    let preferred_display = (route == Route::BigPicture
+        || irori_core::platform::in_standalone_session()
+        || app_settings.start_in_console_mode)
+        .then(|| app_settings.big_picture.preferred_display.as_deref())
+        .flatten();
+    let (bounds, display_id) =
+        placement::open_bounds_with_preferred(&app_settings.ui, preferred_display, cx);
     let options = WindowOptions {
         window_bounds: Some(bounds),
         display_id,

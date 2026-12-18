@@ -60,7 +60,7 @@ fn game_pids(game: &GameProcess) -> HashSet<u32> {
 }
 
 /// Run a compositor's tool (on the host inside the Flatpak); its output.
-async fn tool(name: &str, args: &[&str]) -> Result<String> {
+pub(super) async fn tool(name: &str, args: &[&str]) -> Result<String> {
     let program = irori_core::host::find_program(name)
         .await
         .with_context(|| format!("{name} isn't installed"))?;
@@ -429,6 +429,18 @@ pub(super) async fn minimize(game: GameProcess) -> Result<Minimized> {
         return Ok(Minimized::NoWindow);
     }
     Ok(Minimized::Unsupported)
+}
+
+pub(super) async fn list_open() -> Vec<super::OpenWindow> {
+    super::open_linux::list_open().await
+}
+
+pub(super) async fn focus_open(id: &super::WindowRef) -> Result<()> {
+    super::open_linux::focus_open(id).await
+}
+
+pub(super) async fn close_open(id: &super::WindowRef) -> Result<()> {
+    super::open_linux::close_open(id).await
 }
 
 #[cfg(test)]

@@ -585,3 +585,68 @@ fn opens_frozen_pre_migration_sealed_v1_envelope() {
         Some(json!({"token": "frozen-v1-secret", "account": "alice"}))
     );
 }
+
+struct LockedUntilPrompt {
+    key: String,
+    unlocked: AtomicBool,
+    prompt_calls: AtomicUsize,
+}
+
+impl Keyring for LockedUntilPrompt {
+    fn get(&self) -> Result<Option<String>> {
+        self.get_with_prompt(true)
+    }
+
+    fn set(&self, _key: &str) -> Result<()> {
+        Ok(())
+    }
+
+    fn get_with_prompt(&self, allow_prompt: bool) -> Result<Option<String>> {
+        if self.unlocked.load(Ordering::SeqCst) {
+            return Ok(Some(self.key.clone()));
+        }
+        if !allow_prompt {
+            bail!("locked and interactive unlock deferred");
+        }
+        self.prompt_calls.fetch_add(1, Ordering::SeqCst);
+        self.unlocked.store(true, Ordering::SeqCst);
+        Ok(Some(self.key.clone()))
+    }
+}
+
+#[test]
+fn deferred_interactive_unlock_fails_without_prompt_and_retry_unlocks() {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD;
+
+    let key = STANDARD.encode([0x42u8; 32]);
+    let mock = Arc::new(LockedUntilPrompt {
+        key,
+        unlocked: AtomicBool::new(false),
+        prompt_calls: AtomicUsize::new(0),
+    });
+
+    struct Wrapper(Arc<LockedUntilPrompt>);
+    impl Keyring for Wrapper {
+        fn get(&self) -> Result<Option<String>> {
+            self.0.get()
+        }
+        fn set(&self, key: &str) -> Result<()> {
+            self.0.set(key)
+        }
+        fn get_with_prompt(&self, allow_prompt: bool) -> Result<Option<String>> {
+            self.0.get_with_prompt(allow_prompt)
+        }
+    }
+
+    let v = Vault::new(Box::new(Wrapper(mock.clone())), WAIT);
+
+    // Boot-time read with allow_prompt = false fails without prompting.
+    assert!(v.cipher_for_read_with_prompt(false).is_none());
+    assert_eq!(mock.prompt_calls.load(Ordering::SeqCst), 0);
+
+    // Explicit user retry re-enables interactive prompt and succeeds.
+    assert!(v.retry_for_read().is_some());
+    assert_eq!(mock.prompt_calls.load(Ordering::SeqCst), 1);
+    assert!(mock.unlocked.load(Ordering::SeqCst));
+}

@@ -180,6 +180,7 @@ fn pack_chords(chords: Chords) -> u64 {
         | (encode_pad_button(chords.moment) << 16)
         | (encode_pad_button(vol_up) << 24)
         | (encode_pad_button(vol_down) << 32)
+        | (encode_pad_button(chords.osk) << 40)
 }
 
 fn unpack_chords(bits: u64) -> Chords {
@@ -187,10 +188,12 @@ fn unpack_chords(bits: u64) -> Chords {
     let screenshot = decode_pad_button((bits >> 8) & 0xFF);
     let moment = decode_pad_button((bits >> 16) & 0xFF);
     let volume = decode_pad_button((bits >> 24) & 0xFF).zip(decode_pad_button((bits >> 32) & 0xFF));
+    let osk = decode_pad_button((bits >> 40) & 0xFF);
     Chords {
         clip,
         screenshot,
         moment,
+        osk,
         volume,
     }
 }

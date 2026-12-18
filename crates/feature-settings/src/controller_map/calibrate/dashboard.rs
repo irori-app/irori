@@ -108,6 +108,9 @@ impl ButtonMapPanel {
         has_pad: bool,
         cx: &Context<Self>,
     ) -> AnyElement {
+        if !has_pad {
+            return div().into_any_element();
+        }
         let (c, mono, now) = (
             UiColors::of(cx),
             cx.theme().mono_font_family.clone(),
@@ -133,9 +136,7 @@ impl ButtonMapPanel {
             )
         });
         let hz = snap.polling_hz;
-        let val: SharedString = if !has_pad {
-            t("settings.controller_map.cal.no_pad")
-        } else if hz == 0 {
+        let val: SharedString = if hz == 0 {
             t("settings.controller_map.cal.polling_idle")
         } else {
             format!("{hz} Hz · {:.1} ms", 1000.0 / f32::from(hz)).into()
