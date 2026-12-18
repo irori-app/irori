@@ -237,5 +237,5 @@ pub(crate) fn new_id(name: &str) -> String {
     let slug = slug.trim_end_matches('-');
     let slug = if slug.is_empty() { "mod" } else { slug };
     let suffix = uuid::Uuid::new_v4().simple().to_string();
-    format!("{slug}-{}", &suffix[..6])
+    format!("{slug}-{}", suffix.get(..6).unwrap_or(&suffix))
 }

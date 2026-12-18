@@ -173,11 +173,8 @@ pub(super) fn has_wireless_24ghz_marker(text: &str) -> bool {
 pub(super) fn detect_connection_kind(probe: &ConnectionProbe<'_>) -> ConnectionKind {
     // SDL GUID starts with 16-bit little-endian Linux bustype ("0500" = BT, "0300" = USB).
     let guid_bus = probe.sdl_guid.and_then(|g| {
-        if g.len() < 4 {
-            return None;
-        }
-        let lo = u8::from_str_radix(&g[0..2], 16).ok()?;
-        let hi = u8::from_str_radix(&g[2..4], 16).ok()?;
+        let lo = u8::from_str_radix(g.get(0..2)?, 16).ok()?;
+        let hi = u8::from_str_radix(g.get(2..4)?, 16).ok()?;
         Some(u16::from_le_bytes([lo, hi]))
     });
     let effective_bus = probe.bus_type.or(guid_bus);

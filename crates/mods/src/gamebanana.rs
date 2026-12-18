@@ -140,8 +140,10 @@ pub(crate) fn title_candidates(title: &str) -> Vec<String> {
             let trimmed = rest.trim_end_matches(|c: char| {
                 c.is_whitespace() || matches!(c, ':' | '-' | '–' | '—')
             });
-            if trimmed.len() >= 3 {
-                let candidate = cleaned[..trimmed.len()].trim().to_string();
+            if trimmed.len() >= 3
+                && let Some(prefix) = cleaned.get(..trimmed.len())
+            {
+                let candidate = prefix.trim().to_string();
                 if !candidate.is_empty() && !out.iter().any(|x| x.eq_ignore_ascii_case(&candidate))
                 {
                     out.push(candidate);
@@ -274,10 +276,8 @@ fn fold(s: &str) -> String {
 
 fn trailing_number(s: &str) -> Option<&str> {
     let trimmed = s.trim_end();
-    let idx = trimmed
-        .rfind(|c: char| !c.is_ascii_digit())
-        .map_or(0, |i| i + 1);
-    let digits = &trimmed[idx..];
+    let prefix = trimmed.trim_end_matches(|c: char| c.is_ascii_digit());
+    let digits = trimmed.strip_prefix(prefix).unwrap_or_default();
     (!digits.is_empty()).then_some(digits)
 }
 

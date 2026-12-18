@@ -369,17 +369,16 @@ mod tests {
         for file in files {
             let content = fs::read_to_string(&file).expect("read source file");
             let mut rest = content.as_str();
-            while let Some(idx) = rest.find("IconName::") {
-                let after = &rest[idx + "IconName::".len()..];
+            while let Some((_, after)) = rest.split_once("IconName::") {
                 let ident_len = after
                     .bytes()
                     .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
                     .count();
-                let ident = &after[..ident_len];
+                let ident = after.get(..ident_len).unwrap_or_default();
                 if ident.starts_with(|c: char| c.is_ascii_uppercase()) && ident != "ALL" {
                     referenced.insert(ident.to_owned());
                 }
-                rest = &after[ident_len..];
+                rest = after.get(ident_len..).unwrap_or_default();
             }
         }
 

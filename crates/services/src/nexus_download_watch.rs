@@ -97,15 +97,16 @@ pub(crate) fn filename_matches(
     if !cand_ext.eq_ignore_ascii_case(exp_ext) || cand_stem.len() <= exp_stem.len() {
         return false;
     }
-    let prefix = &cand_stem[..exp_stem.len()];
+    let Some((prefix, rest)) = cand_stem.split_at_checked(exp_stem.len()) else {
+        return false;
+    };
     if !prefix.eq_ignore_ascii_case(exp_stem) {
         return false;
     }
-    let rest = cand_stem[exp_stem.len()..].trim();
-    rest.starts_with('(')
-        && rest.ends_with(')')
-        && rest.len() >= 3
-        && rest[1..rest.len() - 1].bytes().all(|b| b.is_ascii_digit())
+    let rest = rest.trim();
+    rest.strip_prefix('(')
+        .and_then(|s| s.strip_suffix(')'))
+        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
 }
 
 fn size_matches(actual: u64, expected: u64) -> bool {

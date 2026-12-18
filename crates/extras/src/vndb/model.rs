@@ -243,20 +243,19 @@ pub fn plain_text(description: &str) -> String {
     let mut out = String::with_capacity(description.len());
     let mut rest = description;
     let mut spoilers = 0usize;
-    while let Some(open) = rest.find('[') {
-        let (before, tag_start) = rest.split_at(open);
+    while let Some((before, after_open)) = rest.split_once('[') {
         if spoilers == 0 {
             out.push_str(before);
         }
-        let Some(close) = tag_start.find(']') else {
+        let Some((raw_tag, after)) = after_open.split_once(']') else {
             if spoilers == 0 {
-                out.push_str(tag_start);
+                out.push('[');
+                out.push_str(after_open);
             }
             rest = "";
             break;
         };
-        let tag = tag_start[1..close].to_ascii_lowercase();
-        let after = &tag_start[close + 1..];
+        let tag = raw_tag.to_ascii_lowercase();
         match tag.as_str() {
             "spoiler" => spoilers += 1,
             "/spoiler" => spoilers = spoilers.saturating_sub(1),
@@ -268,7 +267,7 @@ pub fn plain_text(description: &str) -> String {
                 if spoilers == 0 {
                     out.push('[');
                 }
-                rest = &tag_start[1..];
+                rest = after_open;
                 continue;
             }
         }

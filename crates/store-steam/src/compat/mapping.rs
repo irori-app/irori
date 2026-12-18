@@ -87,9 +87,9 @@ pub(super) struct Splice {
 impl Splice {
     pub(super) fn apply(&self, text: &str) -> String {
         let mut out = String::with_capacity(text.len() + self.with.len());
-        out.push_str(&text[..self.start]);
+        out.push_str(text.get(..self.start).unwrap_or_default());
         out.push_str(&self.with);
-        out.push_str(&text[self.end..]);
+        out.push_str(text.get(self.end..).unwrap_or_default());
         out
     }
 }
@@ -215,12 +215,17 @@ fn set_name(
 pub(super) fn remove_entry(text: &str, entry: &Node) -> Splice {
     let mut start = entry.key_start;
     let mut end = entry.end();
-    let line_start = text[..start].rfind('\n').map_or(0, |i| i + 1);
-    let rest = &text[end..];
+    let line_start = text
+        .get(..start)
+        .and_then(|head| head.rfind('\n'))
+        .map_or(0, |i| i + 1);
+    let rest = text.get(end..).unwrap_or_default();
     let line_end = rest.find('\n').map(|i| end + i + 1);
-    if text[line_start..start].trim().is_empty()
+    if text
+        .get(line_start..start)
+        .is_some_and(|s| s.trim().is_empty())
         && let Some(line_end) = line_end
-        && text[end..line_end].trim().is_empty()
+        && text.get(end..line_end).is_some_and(|s| s.trim().is_empty())
     {
         start = line_start;
         end = line_end;
@@ -241,8 +246,14 @@ pub(super) fn insert_before_close(
     depth: usize,
     nl: &str,
 ) -> Splice {
-    let line_start = text[..close].rfind('\n').map_or(0, |i| i + 1);
-    if text[line_start..close].trim().is_empty() {
+    let line_start = text
+        .get(..close)
+        .and_then(|head| head.rfind('\n'))
+        .map_or(0, |i| i + 1);
+    if text
+        .get(line_start..close)
+        .is_some_and(|s| s.trim().is_empty())
+    {
         Splice {
             start: line_start,
             end: line_start,
@@ -419,14 +430,15 @@ fn tokenize(text: &str) -> Result<Vec<(Tok, usize, usize)>> {
                 i += 1;
                 let mut s = String::new();
                 loop {
-                    let Some(ch) = text[i..].chars().next() else {
+                    let Some(ch) = text.get(i..).and_then(|rest| rest.chars().next()) else {
                         bail!("a quoted string never ends");
                     };
                     i += ch.len_utf8();
                     match ch {
                         '"' => break,
                         '\\' => {
-                            let Some(next) = text[i..].chars().next() else {
+                            let Some(next) = text.get(i..).and_then(|rest| rest.chars().next())
+                            else {
                                 bail!("a quoted string never ends");
                             };
                             i += next.len_utf8();
@@ -443,7 +455,7 @@ fn tokenize(text: &str) -> Result<Vec<(Tok, usize, usize)>> {
             }
             b'[' => {
                 // A conditional such as `[$WIN32]` after a value.
-                let Some(len) = text[i..].find(']') else {
+                let Some(len) = text.get(i..).and_then(|rest| rest.find(']')) else {
                     bail!("a condition never ends");
                 };
                 i += len + 1;
@@ -456,7 +468,11 @@ fn tokenize(text: &str) -> Result<Vec<(Tok, usize, usize)>> {
                 {
                     i += 1;
                 }
-                out.push((Tok::Str(text[start..i].to_string()), start, i));
+                out.push((
+                    Tok::Str(text.get(start..i).unwrap_or_default().to_string()),
+                    start,
+                    i,
+                ));
             }
         }
     }
@@ -591,7 +607,11 @@ mod tests {
     fn creates_the_mapping_when_steam_has_none() {
         let config = "\"InstallConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"SurveyDate\"\t\t\"2024-01-01\"\n\t\t\t}\n\t\t}\n\t}\n}\n";
         let out = set_compat_tool(config, "620", Some("proton_9")).unwrap();
-        assert!(out.starts_with(&config[..config.find("\t\t\t}").unwrap()]));
+        assert!(
+            config
+                .split_once("\t\t\t}")
+                .is_some_and(|(head, _)| out.starts_with(head))
+        );
         assert!(out.contains(
             "\t\t\t\t\"CompatToolMapping\"\n\t\t\t\t{\n\t\t\t\t\t\"620\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"name\"\t\t\"proton_9\"\n"
         ));
@@ -640,7 +660,7 @@ mod tests {
 
     #[test]
     fn refuses_damaged_files_and_bad_input() {
-        let truncated = &CONFIG[..CONFIG.len() / 2];
+        let truncated = CONFIG.get(..CONFIG.len() / 2).unwrap_or_default();
         assert!(set_compat_tool(truncated, "620", Some("proton_9")).is_err());
         assert!(set_compat_tool("\"Other\" { }", "620", Some("proton_9")).is_err());
         assert!(set_compat_tool("", "620", Some("proton_9")).is_err());

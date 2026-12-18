@@ -641,9 +641,9 @@ pub fn cpu_score(name: &str) -> Option<u32> {
         let tier: u32 = c[1].parse().ok()?;
         let number = &c[2];
         let generation: u32 = if number.len() == 5 {
-            number[..2].parse().ok()?
+            number.get(..2)?.parse().ok()?
         } else {
-            number[..1].parse().ok()?
+            number.get(..1)?.parse().ok()?
         };
         return Some(generation * 10 + tier_value(tier));
     }

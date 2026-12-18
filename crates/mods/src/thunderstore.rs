@@ -346,8 +346,10 @@ pub fn route(
         let prefix = format!("{}/", loader.root_folder.to_ascii_lowercase());
         return lower
             .starts_with(&prefix)
-            .then(|| rel[prefix.len()..].to_string())
-            .filter(|r| !r.is_empty());
+            .then(|| rel.get(prefix.len()..))
+            .flatten()
+            .filter(|r| !r.is_empty())
+            .map(str::to_string);
     }
     if !rel.contains('/') && PACKAGE_META.contains(&lower.as_str()) {
         return None;
@@ -364,8 +366,11 @@ pub fn route(
         let route = rule.route.to_ascii_lowercase();
         let last = route.rsplit('/').next().unwrap_or(&route);
         for prefix in [format!("{route}/"), format!("{last}/")] {
-            if lower.starts_with(&prefix) && lower.len() > prefix.len() {
-                return Some(place(rule, &rel[prefix.len()..]));
+            if lower.starts_with(&prefix)
+                && let Some(rest) = rel.get(prefix.len()..)
+                && !rest.is_empty()
+            {
+                return Some(place(rule, rest));
             }
         }
     }

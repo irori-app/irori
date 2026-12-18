@@ -50,16 +50,18 @@ fn machine_id() -> String {
         .find_map(|p| std::fs::read_to_string(p).ok())
         .map(|s| s.trim().to_lowercase())
         .filter(|s| s.len() == 32 && s.chars().all(|c| c.is_ascii_hexdigit()));
-    match raw {
-        Some(h) => format!(
-            "{}-{}-{}-{}-{}",
-            &h[..8],
-            &h[8..12],
-            &h[12..16],
-            &h[16..20],
-            &h[20..]
-        ),
-        None => "00000000-0000-4000-8000-0000656d6265".into(),
+    if let Some(h) = raw
+        && let (Some(a), Some(b), Some(c), Some(d), Some(e)) = (
+            h.get(..8),
+            h.get(8..12),
+            h.get(12..16),
+            h.get(16..20),
+            h.get(20..),
+        )
+    {
+        format!("{a}-{b}-{c}-{d}-{e}")
+    } else {
+        "00000000-0000-4000-8000-0000656d6265".into()
     }
 }
 

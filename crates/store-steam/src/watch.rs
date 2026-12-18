@@ -332,7 +332,7 @@ fn path_matches_install_prefix(candidate: &str, install_path: &str) -> bool {
         && n.len() >= 2
         && n.as_bytes()[0].is_ascii_alphabetic()
         && n.as_bytes()[1] == b':'
-        && let Some(rest) = n[2..].strip_prefix(tail_no_drive)
+        && let Some(rest) = n.get(2..).and_then(|s| s.strip_prefix(tail_no_drive))
         && matches_tail(rest)
     {
         return true;

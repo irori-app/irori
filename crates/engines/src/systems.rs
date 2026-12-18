@@ -376,7 +376,8 @@ fn has_suffix_ext(name: &str, ext: &str) -> bool {
     let Some(tail) = name.get(split..) else {
         return false;
     };
-    tail.as_bytes()[0] == b'.' && tail[1..].eq_ignore_ascii_case(ext)
+    tail.strip_prefix('.')
+        .is_some_and(|rest| rest.eq_ignore_ascii_case(ext))
 }
 
 /// Whether `name` has a compound archive suffix (`.tar.gz`, `.tar.xz`,

@@ -49,12 +49,10 @@ pub fn parse_args(line: &str) -> Result<Vec<String>> {
     let args = irori_core::process::split_args(line);
     for arg in &args {
         let mut rest = arg.as_str();
-        while let Some(open) = rest.find('{') {
-            let after = &rest[open + 1..];
-            let close = after.find('}').with_context(|| {
+        while let Some((_, after)) = rest.split_once('{') {
+            let (name, tail) = after.split_once('}').with_context(|| {
                 format!("“{arg}” opens a placeholder with {{ but never closes it")
             })?;
-            let name = &after[..close];
             ensure!(
                 PLACEHOLDERS.contains(&name),
                 "{{{name}}} is not a placeholder Irori fills in; use {}",
@@ -64,7 +62,7 @@ pub fn parse_args(line: &str) -> Result<Vec<String>> {
                     .collect::<Vec<_>>()
                     .join(", ")
             );
-            rest = &after[close + 1..];
+            rest = tail;
         }
     }
     Ok(args)

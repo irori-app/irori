@@ -13,14 +13,12 @@ static TEST: Catalogs = Catalogs::json(&[
 fn placeholders(text: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let mut rest = text;
-    while let Some(start) = rest.find('{') {
-        rest = &rest[start + 1..];
-        if let Some(end) = rest.find('}') {
-            let name = &rest[..end];
+    while let Some((_, after_open)) = rest.split_once('{') {
+        if let Some((name, after_close)) = after_open.split_once('}') {
             if !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
                 out.insert(name.to_string());
             }
-            rest = &rest[end + 1..];
+            rest = after_close;
         } else {
             break;
         }

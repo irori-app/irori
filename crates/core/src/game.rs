@@ -279,23 +279,24 @@ fn natural(text: &str) -> String {
             let end = rest
                 .find(|c: char| !c.is_ascii_digit())
                 .unwrap_or(rest.len());
-            push_number(&mut out, rest[..end].trim_start_matches('0'));
-            rest = &rest[end..];
+            let (digits, tail) = rest.split_at_checked(end).unwrap_or((rest, ""));
+            push_number(&mut out, digits.trim_start_matches('0'));
+            rest = tail;
             word_index += 1;
         } else if c.is_alphanumeric() {
             let end = rest
                 .find(|c: char| !c.is_alphanumeric())
                 .unwrap_or(rest.len());
-            let word = &rest[..end];
+            let (word, tail) = rest.split_at_checked(end).unwrap_or((rest, ""));
             match roman(word, word_index) {
                 Some(n) => push_number(&mut out, &n.to_string()),
                 None => out.push_str(word),
             }
-            rest = &rest[end..];
+            rest = tail;
             word_index += 1;
         } else {
             out.push(c);
-            rest = &rest[c.len_utf8()..];
+            rest = rest.get(c.len_utf8()..).unwrap_or("");
         }
     }
     out

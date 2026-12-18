@@ -98,8 +98,12 @@ pub(crate) fn scan(text: &str, known: &dyn Fn(&str) -> bool) -> Vec<Piece> {
     };
     while i < b.len() {
         if b[i] != b'$' {
-            let next = text[i..].find('$').map_or(b.len(), |p| i + p);
-            lit.push_str(&text[i..next]);
+            let tail = text.get(i..).unwrap_or_default();
+            let (chunk, next) = match tail.split_once('$') {
+                Some((before, _)) => (before, i + before.len()),
+                None => (tail, b.len()),
+            };
+            lit.push_str(chunk);
             i = next;
             continue;
         }
@@ -109,12 +113,14 @@ pub(crate) fn scan(text: &str, known: &dyn Fn(&str) -> bool) -> Vec<Piece> {
                 i += 2;
             }
             Some(b'{') => {
-                let braced = text[i + 2..].find('}').and_then(|end| {
-                    let name = &text[i + 2..i + 2 + end];
-                    let ok = name.as_bytes().first().is_some_and(|&c| ident_start(c))
-                        && name.bytes().all(|c| ident_char(c) || c == b'-');
-                    ok.then(|| (name.replace('-', "_"), i + 3 + end))
-                });
+                let braced =
+                    text.get(i + 2..)
+                        .and_then(|s| s.split_once('}'))
+                        .and_then(|(name, _)| {
+                            let ok = name.as_bytes().first().is_some_and(|&c| ident_start(c))
+                                && name.bytes().all(|c| ident_char(c) || c == b'-');
+                            ok.then(|| (name.replace('-', "_"), i + 3 + name.len()))
+                        });
                 match braced {
                     Some((name, next)) => {
                         flush(&mut lit, &mut out);
@@ -140,12 +146,17 @@ pub(crate) fn scan(text: &str, known: &dyn Fn(&str) -> bool) -> Vec<Piece> {
                     while k < b.len() && ident_char(b[k]) {
                         k += 1;
                     }
-                    if known(&text[start..k].replace('-', "_")) {
+                    if text
+                        .get(start..k)
+                        .is_some_and(|s| known(&s.replace('-', "_")))
+                    {
                         best = k;
                     }
                 }
                 flush(&mut lit, &mut out);
-                out.push(Piece::Var(text[start..best].replace('-', "_")));
+                out.push(Piece::Var(
+                    text.get(start..best).unwrap_or_default().replace('-', "_"),
+                ));
                 i = best;
             }
             _ => {

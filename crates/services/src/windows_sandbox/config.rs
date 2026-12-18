@@ -390,10 +390,9 @@ pub(crate) fn windows_drive_and_path(path: &Path) -> Option<(String, String)> {
         && bytes[0].is_ascii_alphabetic()
         && bytes[1] == b':'
         && matches!(bytes[2], b'\\' | b'/')
+        && let Some((drive, rest)) = clean.split_at_checked(2)
     {
-        let drive = clean[..2].to_ascii_uppercase();
-        let rest = clean[2..].replace('/', r"\");
-        return Some((drive, rest));
+        return Some((drive.to_ascii_uppercase(), rest.replace('/', r"\")));
     }
     None
 }

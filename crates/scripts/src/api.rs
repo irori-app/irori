@@ -124,10 +124,8 @@ impl LutrisClient {
         url.query_pairs_mut()
             .append_pair("search", &query)
             .append_pair("with-installers", "True");
-        let key = format!(
-            "search-{}",
-            &hex::encode(Sha256::digest(query.as_bytes()))[..16]
-        );
+        let digest = hex::encode(Sha256::digest(query.as_bytes()));
+        let key = format!("search-{}", digest.get(..16).unwrap_or(&digest));
         let body = self.get_cached(&key, url.as_str()).await?;
         Ok(results(&body).iter().filter_map(game_result).collect())
     }

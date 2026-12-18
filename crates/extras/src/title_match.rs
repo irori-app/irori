@@ -172,7 +172,7 @@ fn has_subtitle_mark_after(raw: &str, prefix_words: usize) -> bool {
         let alnum = ch.is_alphanumeric();
         if alnum && !in_word {
             if let Some(start) = boundary_start {
-                return is_subtitle_separator(&cleaned[start..idx]);
+                return is_subtitle_separator(cleaned.get(start..idx).unwrap_or(""));
             }
             in_word = true;
             count += 1;

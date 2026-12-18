@@ -230,12 +230,12 @@ fn replace_ignore_case(text: &str, from: &str, to: &str) -> String {
     let needle = from.to_ascii_lowercase();
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
-    while let Some(found) = lower[at..].find(&needle) {
-        out.push_str(&text[at..at + found]);
+    while let Some(found) = lower.get(at..).and_then(|s| s.find(&needle)) {
+        out.push_str(text.get(at..at + found).unwrap_or(""));
         out.push_str(to);
         at += found + needle.len();
     }
-    out.push_str(&text[at..]);
+    out.push_str(text.get(at..).unwrap_or(""));
     out
 }
 
@@ -313,8 +313,8 @@ pub fn command_program(command: &str) -> Option<PathBuf> {
     let program = match command.strip_prefix('"') {
         Some(rest) => rest.split('"').next()?,
         None => command
-            .find(" --")
-            .map_or(command, |at| &command[..at])
+            .split_once(" --")
+            .map_or(command, |(head, _)| head)
             .trim(),
     };
     (!program.is_empty()).then(|| PathBuf::from(program))

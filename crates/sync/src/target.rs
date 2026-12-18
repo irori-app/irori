@@ -505,24 +505,25 @@ fn decode(segment: &str) -> String {
 pub fn hrefs(xml: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = xml;
-    while let Some(open) = rest.find('<') {
-        rest = &rest[open + 1..];
-        let Some(close) = rest.find('>') else { break };
-        let tag = &rest[..close];
-        rest = &rest[close + 1..];
+    while let Some((_, after_open)) = rest.split_once('<') {
+        let Some((tag, after_close)) = after_open.split_once('>') else {
+            break;
+        };
+        rest = after_close;
         let name = tag.split_whitespace().next().unwrap_or("");
         let local = name.rsplit(':').next().unwrap_or(name);
         if !local.eq_ignore_ascii_case("href") || tag.ends_with('/') {
             continue;
         }
         let end = rest.find('<').unwrap_or(rest.len());
-        let text = rest[..end].trim();
+        let (raw_text, tail) = rest.split_at_checked(end).unwrap_or((rest, ""));
+        let text = raw_text.trim();
         out.push(
             text.replace("&amp;", "&")
                 .replace("&lt;", "<")
                 .replace("&gt;", ">"),
         );
-        rest = &rest[end..];
+        rest = tail;
     }
     out
 }

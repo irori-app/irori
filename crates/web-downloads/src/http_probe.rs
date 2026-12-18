@@ -116,9 +116,10 @@ pub fn prepare_enqueued_source(
                     }
                     None => (None, None, 0, None),
                 };
-            let inferred_title = display_name
-                .or(preview_title)
-                .unwrap_or_else(|| format!("Torrent {}", &info_hash[..8.min(info_hash.len())]));
+            let inferred_title = display_name.or(preview_title).unwrap_or_else(|| {
+                let short: String = info_hash.chars().take(8).collect();
+                format!("Torrent {short}")
+            });
             Ok(PreparedSource {
                 kind: WebDownloadKind::Magnet,
                 source: uri,

@@ -330,7 +330,7 @@ impl CorrelationVector {
         bytes[15] &= 0xF0;
         let base = STANDARD.encode(bytes);
         Self {
-            base: base[..22].to_string(),
+            base: base.get(..22).unwrap_or(&base).to_string(),
             counter: 0,
         }
     }

@@ -191,7 +191,7 @@ fn has_word(haystack: &str, needle: &str) -> bool {
     let bytes = haystack.as_bytes();
     let n = needle.len();
     let mut offset = 0;
-    while let Some(pos) = haystack[offset..].find(needle) {
+    while let Some(pos) = haystack.get(offset..).and_then(|s| s.find(needle)) {
         let start = offset + pos;
         let end = start + n;
         let left_ok = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
@@ -218,20 +218,20 @@ fn parse_tracing_line(line: &str) -> Option<(&str, &str, LineLevel, &str, &str)>
         return None;
     }
     let ts_end = line.find(char::is_whitespace)?;
-    let ts_full = &line[..ts_end];
+    let ts_full = line.get(..ts_end)?;
     if !ts_full.ends_with('Z') && !ts_full.contains('+') {
         return None;
     }
     let ts_short = ts_full.get(11..19)?;
-    let rest = line[ts_end..].trim_start();
+    let rest = line.get(ts_end..)?.trim_start();
     let lvl_end = rest.find(char::is_whitespace)?;
-    let level = match &rest[..lvl_end] {
+    let level = match rest.get(..lvl_end)? {
         "ERROR" => LineLevel::Error,
         "WARN" => LineLevel::Warning,
         "INFO" | "DEBUG" | "TRACE" => LineLevel::Info,
         _ => return None,
     };
-    let after_lvl = rest[lvl_end..].trim_start();
+    let after_lvl = rest.get(lvl_end..)?.trim_start();
     let (module, message) = split_tracing_target(after_lvl)?;
     if module.is_empty() || module.contains(char::is_whitespace) {
         return None;
@@ -248,7 +248,7 @@ fn split_tracing_target(s: &str) -> Option<(&str, &str)> {
                 i += 2;
                 continue;
             }
-            return Some((&s[..i], &s[i + 1..]));
+            return Some((s.get(..i)?, s.get(i + 1..)?));
         }
         if bytes[i].is_ascii_whitespace() {
             return None;
@@ -327,8 +327,8 @@ pub fn decode_tail(bytes: &[u8], started_mid_file: bool) -> String {
     if !started_mid_file {
         return text.into_owned();
     }
-    match text.find('\n') {
-        Some(i) => text[i + 1..].to_string(),
+    match text.split_once('\n') {
+        Some((_, rest)) => rest.to_string(),
         None => text.into_owned(),
     }
 }
@@ -641,16 +641,13 @@ pub fn extract_launch_summary(lines: &[ParsedLine]) -> LaunchSummary {
             let v = rest.trim();
             return (!v.is_empty()).then(|| SharedString::from(v.to_string()));
         }
-        if let Some(at) = raw.find("\"wineVersion\"") {
-            let tail = &raw[at..];
-            if let Some(n_at) = tail.find("\"name\":\"") {
-                let after = &tail[n_at + 8..];
-                if let Some(end) = after.find('"') {
-                    let name = after[..end].trim();
-                    if !name.is_empty() {
-                        return Some(SharedString::from(name.to_string()));
-                    }
-                }
+        if let Some((_, tail)) = raw.split_once("\"wineVersion\"")
+            && let Some((_, after)) = tail.split_once("\"name\":\"")
+            && let Some((name, _)) = after.split_once('"')
+        {
+            let name = name.trim();
+            if !name.is_empty() {
+                return Some(SharedString::from(name.to_string()));
             }
         }
         None

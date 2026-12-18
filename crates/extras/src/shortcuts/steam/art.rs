@@ -237,7 +237,7 @@ mod tests {
         let hex = "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000b494441541895636000020000050001d69f16cd0000000049454e44ae426082";
         let expected: Vec<u8> = (0..hex.len())
             .step_by(2)
-            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .map(|i| u8::from_str_radix(hex.get(i..i + 2).unwrap_or(""), 16).unwrap())
             .collect();
         assert_eq!(TRANSPARENT_PNG.to_vec(), expected);
         assert!(image::load_from_memory(&TRANSPARENT_PNG).is_ok());

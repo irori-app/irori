@@ -68,7 +68,7 @@ pub fn find_highlight_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
     }
     let mut ranges = Vec::new();
     let mut start = 0;
-    while let Some(pos) = lower[start..].find(&q) {
+    while let Some(pos) = lower.get(start..).and_then(|s| s.find(&q)) {
         let from = start + pos;
         let to = from + q.len();
         if text.is_char_boundary(from) && text.is_char_boundary(to) {

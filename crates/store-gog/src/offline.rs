@@ -175,11 +175,11 @@ pub fn match_file_name<'a>(file_name: &str, titles: &'a [(String, String)]) -> O
         .filter_map(|(app, title)| {
             let s = slug(title);
             let fits = !s.is_empty()
-                && stem.starts_with(&s)
-                && stem[s.len()..]
-                    .chars()
-                    .next()
-                    .is_none_or(|c| matches!(c, '_' | '.' | '-'));
+                && stem.strip_prefix(&s).is_some_and(|rest| {
+                    rest.chars()
+                        .next()
+                        .is_none_or(|c| matches!(c, '_' | '.' | '-'))
+                });
             fits.then_some((s.len(), app.as_str()))
         })
         .max_by_key(|(len, _)| *len)
@@ -189,11 +189,8 @@ pub fn match_file_name<'a>(file_name: &str, titles: &'a [(String, String)]) -> O
 /// A GOG product id in installer metadata: `goggame-<id>.info` in a Linux
 /// installer's file list, or the number `innoextract --gog-game-id` prints.
 fn product_id_in(text: &str) -> Option<String> {
-    if let Some(at) = text.find("goggame-") {
-        let id: String = text[at + 8..]
-            .chars()
-            .take_while(char::is_ascii_digit)
-            .collect();
+    if let Some((_, tail)) = text.split_once("goggame-") {
+        let id: String = tail.chars().take_while(char::is_ascii_digit).collect();
         if !id.is_empty() {
             return Some(id);
         }

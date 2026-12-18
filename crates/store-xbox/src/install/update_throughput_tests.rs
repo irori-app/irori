@@ -94,7 +94,9 @@ async fn streaming_update_pipeline_checkpoint_failure_is_not_retried() {
     let body = vec![37; length];
     fs::write(&source, &body).unwrap();
     let digest = irori_msixvc::streaming::resume_digest(&body[..PAGE_SIZE]);
-    let hash = std::array::from_fn(|n| u8::from_str_radix(&digest[n * 2..n * 2 + 2], 16).unwrap());
+    let hash = std::array::from_fn(|n| {
+        u8::from_str_radix(digest.get(n * 2..n * 2 + 2).unwrap(), 16).unwrap()
+    });
     let file = SegmentFile {
         offset: 0,
         length: length as u64,
@@ -151,7 +153,9 @@ async fn streaming_update_pipeline_pause_keeps_lookahead_out_of_progress_and_res
     let body = vec![37; length];
     fs::write(&source, &body).unwrap();
     let digest = irori_msixvc::streaming::resume_digest(&body[..PAGE_SIZE]);
-    let hash = std::array::from_fn(|n| u8::from_str_radix(&digest[n * 2..n * 2 + 2], 16).unwrap());
+    let hash = std::array::from_fn(|n| {
+        u8::from_str_radix(digest.get(n * 2..n * 2 + 2).unwrap(), 16).unwrap()
+    });
     let file = SegmentFile {
         offset: 0,
         length: length as u64,
@@ -282,7 +286,7 @@ async fn streaming_update_reused_disk_benchmark() {
         disk.write_all(&page).unwrap();
         let digest = irori_msixvc::streaming::resume_digest(&page);
         hashes.push(std::array::from_fn(|n| {
-            u8::from_str_radix(&digest[n * 2..n * 2 + 2], 16).unwrap()
+            u8::from_str_radix(digest.get(n * 2..n * 2 + 2).unwrap(), 16).unwrap()
         }));
     }
     disk.flush().unwrap();

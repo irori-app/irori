@@ -131,7 +131,10 @@ pub fn decrypt_soap_encrypted_data<T: serde::de::DeserializeOwned>(
         .reference
         .uri;
 
-    let nonce = nonces.get(&id[1..]).ok_or(rst::RSTError::MissingNonce)?;
+    let nonce = id
+        .get(1..)
+        .and_then(|key| nonces.get(key))
+        .ok_or(rst::RSTError::MissingNonce)?;
     let nonce = BASE64_STANDARD.decode(nonce)?;
     let key = signature.hmac_key(&nonce).ok_or(rst::RSTError::HmacKey)?;
     let cipher_value = BASE64_STANDARD.decode(encrypted_data.cipher_data.cipher_value)?;

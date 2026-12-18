@@ -166,7 +166,9 @@ async fn streaming_update_reuses_complete_ciphertext_tail_on_initial_and_resumed
             .chunks_exact(PAGE_SIZE)
             .map(|page| {
                 let digest = irori_msixvc::streaming::resume_digest(page);
-                std::array::from_fn(|i| u8::from_str_radix(&digest[i * 2..i * 2 + 2], 16).unwrap())
+                std::array::from_fn(|i| {
+                    u8::from_str_radix(digest.get(i * 2..i * 2 + 2).unwrap(), 16).unwrap()
+                })
             })
             .collect();
         let file = SegmentFile {
@@ -272,7 +274,9 @@ async fn streaming_update_reuses_relocated_pages_and_downloads_modified_or_corru
         .concat();
         let hash = |page: &[u8]| {
             let h = irori_msixvc::streaming::resume_digest(page);
-            std::array::from_fn(|i| u8::from_str_radix(&h[i * 2..i * 2 + 2], 16).unwrap())
+            std::array::from_fn(|i| {
+                u8::from_str_radix(h.get(i * 2..i * 2 + 2).unwrap(), 16).unwrap()
+            })
         };
         let old = SegmentFile {
             offset: 0,

@@ -78,7 +78,9 @@ pub(super) fn changelog_excerpt(text: &str, budget: usize) -> (&str, bool) {
     }
     let html = looks_like_html(text);
     let heading_at = |i: usize| {
-        let rest = &text[i..];
+        let Some(rest) = text.get(i..) else {
+            return false;
+        };
         if html {
             let b = rest.as_bytes();
             b.len() > 3
@@ -94,8 +96,8 @@ pub(super) fn changelog_excerpt(text: &str, budget: usize) -> (&str, bool) {
         .map(|(i, _)| i)
         .skip_while(|i| *i < budget)
         .find(|i| heading_at(*i));
-    match cut {
-        Some(i) => (&text[..i], true),
+    match cut.and_then(|i| text.get(..i)) {
+        Some(prefix) => (prefix, true),
         None => (text, false),
     }
 }

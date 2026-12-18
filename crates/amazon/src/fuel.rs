@@ -171,9 +171,9 @@ fn strip_leading_comments(mut s: &str) -> &str {
     loop {
         s = s.trim_start();
         if let Some(rest) = s.strip_prefix("//") {
-            s = rest.find('\n').map(|i| &rest[i..]).unwrap_or("");
+            s = rest.split_once('\n').map_or("", |(_, tail)| tail);
         } else if let Some(rest) = s.strip_prefix("/*") {
-            s = rest.find("*/").map(|i| &rest[i + 2..]).unwrap_or("");
+            s = rest.split_once("*/").map_or("", |(_, tail)| tail);
         } else {
             return s;
         }

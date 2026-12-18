@@ -189,7 +189,7 @@ fn clip(text: &str, max: usize) -> String {
     while !text.is_char_boundary(end) {
         end -= 1;
     }
-    text[..end].to_string()
+    text.get(..end).unwrap_or("").to_string()
 }
 
 /// The sessions Discord could show, latest last. The latest one is shown;

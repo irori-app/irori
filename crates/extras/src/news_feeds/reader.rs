@@ -232,11 +232,11 @@ fn extract_best_container<'a>(html: &'a str, target: &str) -> Option<&'a str> {
     let mut stack: Vec<usize> = Vec::new();
 
     while i < len {
-        let Some(rel) = html[i..].find('<') else {
+        let Some(rel) = html.get(i..).and_then(|s| s.find('<')) else {
             break;
         };
         let tag_start = i + rel;
-        let rest = &html[tag_start..];
+        let rest = html.get(tag_start..).unwrap_or("");
         if rest.starts_with("<!--") {
             i = rest.find("-->").map_or(len, |e| tag_start + e + 3);
             continue;
@@ -244,7 +244,7 @@ fn extract_best_container<'a>(html: &'a str, target: &str) -> Option<&'a str> {
         let Some(tag_end) = find_tag_end(html, tag_start) else {
             break;
         };
-        let raw_tag = &html[tag_start + 1..tag_end];
+        let raw_tag = html.get(tag_start + 1..tag_end).unwrap_or("");
         let next_i = tag_end + 1;
 
         if let Some((closing, name, _, self_closing)) = parse_tag_head(raw_tag) {
@@ -256,7 +256,7 @@ fn extract_best_container<'a>(html: &'a str, target: &str) -> Option<&'a str> {
                 if !closing && !self_closing {
                     stack.push(next_i);
                 } else if closing && let Some(content_start) = stack.pop() {
-                    let fragment = &html[content_start..tag_start];
+                    let fragment = html.get(content_start..tag_start).unwrap_or("");
                     let score = strip_tags_plain(fragment).len();
                     if best.is_none_or(|(_, best_score)| score > best_score) {
                         best = Some((fragment, score));
@@ -293,18 +293,18 @@ fn scrub_html_fragment(html: &str, base_url: Option<&str>) -> String {
     let mut media_count: usize = 0;
 
     while i < len {
-        let Some(rel) = html[i..].find('<') else {
+        let Some(rel) = html.get(i..).and_then(|s| s.find('<')) else {
             if skipping.is_none() && in_video.is_none() {
-                out.push_str(&html[i..]);
+                out.push_str(html.get(i..).unwrap_or(""));
             }
             break;
         };
         let tag_start = i + rel;
         if skipping.is_none() && in_video.is_none() && tag_start > i {
-            out.push_str(&html[i..tag_start]);
+            out.push_str(html.get(i..tag_start).unwrap_or(""));
         }
 
-        let rest = &html[tag_start..];
+        let rest = html.get(tag_start..).unwrap_or("");
         if rest.starts_with("<!--") {
             i = rest.find("-->").map_or(len, |e| tag_start + e + 3);
             continue;
@@ -316,12 +316,12 @@ fn scrub_html_fragment(html: &str, base_url: Option<&str>) -> String {
             }
             break;
         };
-        let raw_tag = &html[tag_start + 1..tag_end];
+        let raw_tag = html.get(tag_start + 1..tag_end).unwrap_or("");
         let next_i = tag_end + 1;
 
         let Some((closing, name, attrs, self_closing)) = parse_tag_head(raw_tag) else {
             if skipping.is_none() && in_video.is_none() {
-                out.push_str(&html[tag_start..next_i]);
+                out.push_str(html.get(tag_start..next_i).unwrap_or(""));
             }
             i = next_i;
             continue;
@@ -380,7 +380,7 @@ fn scrub_html_fragment(html: &str, base_url: Option<&str>) -> String {
 
         if closing {
             if !is_always_skipped_container(&name) && name != "video" {
-                out.push_str(&html[tag_start..next_i]);
+                out.push_str(html.get(tag_start..next_i).unwrap_or(""));
             }
             i = next_i;
             continue;
@@ -450,7 +450,7 @@ fn scrub_html_fragment(html: &str, base_url: Option<&str>) -> String {
             continue;
         }
 
-        out.push_str(&html[tag_start..next_i]);
+        out.push_str(html.get(tag_start..next_i).unwrap_or(""));
         i = next_i;
     }
 
@@ -496,12 +496,11 @@ fn parse_tag_head(raw: &str) -> Option<(bool, String, &str, bool)> {
     let name_end = rest
         .find(|c: char| c.is_ascii_whitespace() || c == '/')
         .unwrap_or(rest.len());
-    let name = &rest[..name_end];
+    let (name, mut attrs) = rest.split_at_checked(name_end)?;
     if name.is_empty() || !name.bytes().next().is_some_and(|b| b.is_ascii_alphabetic()) {
         return None;
     }
     let self_closing = !closing && trimmed.ends_with('/');
-    let mut attrs = &rest[name_end..];
     if self_closing && let Some(stripped) = attrs.strip_suffix('/') {
         attrs = stripped;
     }
@@ -509,17 +508,15 @@ fn parse_tag_head(raw: &str) -> Option<(bool, String, &str, bool)> {
 }
 
 fn skip_until_close(html: &str, start: usize, tag_name: &str) -> usize {
-    let lower = html[start..].to_ascii_lowercase();
+    let lower = html.get(start..).unwrap_or("").to_ascii_lowercase();
     let needle = format!("</{tag_name}");
     let mut offset = 0;
-    while let Some(pos) = lower[offset..].find(&needle) {
-        let abs = offset + pos;
-        let after = abs + needle.len();
-        if let Some(gt) = lower[after..].find('>') {
-            let between = lower[after..after + gt].trim();
-            if between.is_empty() {
-                return start + after + gt + 1;
-            }
+    while let Some(pos) = lower.get(offset..).and_then(|s| s.find(&needle)) {
+        let after = offset + pos + needle.len();
+        if let Some((between, _)) = lower.get(after..).and_then(|s| s.split_once('>'))
+            && between.trim().is_empty()
+        {
+            return start + after + between.len() + 1;
         }
         offset = after;
     }
@@ -1290,7 +1287,7 @@ fn parse_attrs(raw: &str) -> Vec<(String, String)> {
             i += 1;
             continue;
         }
-        let key = raw[key_start..i].to_ascii_lowercase();
+        let key = raw.get(key_start..i).unwrap_or("").to_ascii_lowercase();
         while i < len && bytes[i].is_ascii_whitespace() {
             i += 1;
         }
@@ -1307,7 +1304,7 @@ fn parse_attrs(raw: &str) -> Vec<(String, String)> {
                 while i < len && bytes[i] != quote {
                     i += 1;
                 }
-                val = decode_entities(&raw[val_start..i]);
+                val = decode_entities(raw.get(val_start..i).unwrap_or(""));
                 if i < len {
                     i += 1;
                 }
@@ -1316,7 +1313,7 @@ fn parse_attrs(raw: &str) -> Vec<(String, String)> {
                 while i < len && !bytes[i].is_ascii_whitespace() {
                     i += 1;
                 }
-                val = decode_entities(&raw[val_start..i]);
+                val = decode_entities(raw.get(val_start..i).unwrap_or(""));
             }
         }
         out.push((key, val));
@@ -1491,7 +1488,7 @@ fn strip_trailing_rss_teaser_impl(html: &str, article_url: Option<&str>) -> (Str
         else {
             break;
         };
-        let block = &trimmed[open_start..];
+        let (before, block) = trimmed.split_at_checked(open_start).unwrap_or(("", ""));
         let block_lower = block.to_ascii_lowercase();
         if block_lower.contains("<img")
             || block_lower.contains("<video")
@@ -1499,7 +1496,7 @@ fn strip_trailing_rss_teaser_impl(html: &str, article_url: Option<&str>) -> (Str
         {
             break;
         }
-        let inner = &trimmed[open_tag_end + 1..close_start];
+        let inner = trimmed.get(open_tag_end + 1..close_start).unwrap_or("");
         let block_plain = strip_tags_plain(inner);
         let has_self_link = article_key
             .as_deref()
@@ -1509,8 +1506,8 @@ fn strip_trailing_rss_teaser_impl(html: &str, article_url: Option<&str>) -> (Str
             || (has_self_link && is_self_link_teaser_text(&block_plain))
         {
             found_teaser = true;
-            if !strip_tags_plain(&trimmed[..open_start]).is_empty() {
-                current = trimmed[..open_start].trim_end().to_string();
+            if !strip_tags_plain(before).is_empty() {
+                current = before.trim_end().to_string();
                 continue;
             }
             break;
@@ -1524,8 +1521,11 @@ fn strip_trailing_rss_teaser_impl(html: &str, article_url: Option<&str>) -> (Str
                 && let Some((a_open_rel, a_tag_end_rel)) =
                     find_matching_open_tag(inner_trimmed, a_close_rel, "a")
             {
-                let anchor = &inner_trimmed[a_open_rel..];
-                let a_plain = strip_tags_plain(&inner_trimmed[a_tag_end_rel + 1..a_close_rel]);
+                let anchor = inner_trimmed.get(a_open_rel..).unwrap_or("");
+                let a_inner = inner_trimmed
+                    .get(a_tag_end_rel + 1..a_close_rel)
+                    .unwrap_or("");
+                let a_plain = strip_tags_plain(a_inner);
                 let a_self_link = article_key
                     .as_deref()
                     .is_some_and(|key| block_links_to_article(anchor, base.as_ref(), key));
@@ -1533,14 +1533,11 @@ fn strip_trailing_rss_teaser_impl(html: &str, article_url: Option<&str>) -> (Str
                     || (a_self_link && is_inline_self_teaser_text(&a_plain))
                 {
                     found_teaser = true;
-                    let kept_inner = inner_trimmed[..a_open_rel].trim_end();
+                    let kept_inner = inner_trimmed.get(..a_open_rel).unwrap_or("").trim_end();
                     if !strip_tags_plain(kept_inner).is_empty() {
-                        let open_tag = &trimmed[open_start..=open_tag_end];
-                        let close_tag = &trimmed[close_start..];
-                        current = format!(
-                            "{}{open_tag}{kept_inner}{close_tag}",
-                            &trimmed[..open_start]
-                        );
+                        let open_tag = trimmed.get(open_start..=open_tag_end).unwrap_or("");
+                        let close_tag = trimmed.get(close_start..).unwrap_or("");
+                        current = format!("{before}{open_tag}{kept_inner}{close_tag}");
                     }
                 }
             }
@@ -1599,14 +1596,14 @@ fn block_links_to_article(fragment: &str, base: Option<&Url>, article_key: &str)
     let len = fragment.len();
     let mut i = 0;
     while i < len {
-        let Some(rel) = fragment[i..].find('<') else {
+        let Some(rel) = fragment.get(i..).and_then(|s| s.find('<')) else {
             break;
         };
         let tag_start = i + rel;
         let Some(tag_end) = find_tag_end(fragment, tag_start) else {
             break;
         };
-        let raw_tag = &fragment[tag_start + 1..tag_end];
+        let raw_tag = fragment.get(tag_start + 1..tag_end).unwrap_or("");
         let next_i = tag_end + 1;
         if let Some((false, name, attrs, _)) = parse_tag_head(raw_tag)
             && name == "a"
@@ -1626,17 +1623,16 @@ fn block_links_to_article(fragment: &str, base: Option<&Url>, article_key: &str)
 fn trim_trailing_void_breaks(mut s: &str) -> &str {
     loop {
         s = s.trim_end();
-        if !s.ends_with('>') {
-            return s;
-        }
-        let Some(open) = s.rfind('<') else {
+        let Some(without_gt) = s.strip_suffix('>') else {
             return s;
         };
-        let raw_tag = &s[open + 1..s.len() - 1];
+        let Some((before, raw_tag)) = without_gt.rsplit_once('<') else {
+            return s;
+        };
         if let Some((false, name, _, _)) = parse_tag_head(raw_tag)
             && matches!(name.as_str(), "br" | "hr")
         {
-            s = &s[..open];
+            s = before;
             continue;
         }
         return s;
@@ -1644,11 +1640,9 @@ fn trim_trailing_void_breaks(mut s: &str) -> &str {
 }
 
 fn parse_trailing_close_tag(s: &str) -> Option<(usize, &'static str)> {
-    if !s.ends_with('>') {
-        return None;
-    }
-    let close_start = s.rfind("</")?;
-    let name = s[close_start + 2..s.len() - 1].trim().to_ascii_lowercase();
+    let without_gt = s.strip_suffix('>')?;
+    let (before, raw_name) = without_gt.rsplit_once("</")?;
+    let name = raw_name.trim().to_ascii_lowercase();
     let tag = match name.as_str() {
         "p" => "p",
         "div" => "div",
@@ -1656,21 +1650,21 @@ fn parse_trailing_close_tag(s: &str) -> Option<(usize, &'static str)> {
         "a" => "a",
         _ => return None,
     };
-    Some((close_start, tag))
+    Some((before.len(), tag))
 }
 
 fn find_matching_open_tag(html: &str, close_start: usize, target: &str) -> Option<(usize, usize)> {
-    let prefix = &html[..close_start];
+    let prefix = html.get(..close_start)?;
     let len = prefix.len();
     let mut i = 0;
     let mut stack: Vec<(usize, usize)> = Vec::new();
 
     while i < len {
-        let Some(rel) = prefix[i..].find('<') else {
+        let Some(rel) = prefix.get(i..).and_then(|s| s.find('<')) else {
             break;
         };
         let tag_start = i + rel;
-        let rest = &prefix[tag_start..];
+        let rest = prefix.get(tag_start..).unwrap_or("");
         if rest.starts_with("<!--") {
             i = rest.find("-->").map_or(len, |e| tag_start + e + 3);
             continue;
@@ -1678,7 +1672,7 @@ fn find_matching_open_tag(html: &str, close_start: usize, target: &str) -> Optio
         let Some(tag_end) = find_tag_end(prefix, tag_start) else {
             break;
         };
-        let raw_tag = &prefix[tag_start + 1..tag_end];
+        let raw_tag = prefix.get(tag_start + 1..tag_end).unwrap_or("");
         let next_i = tag_end + 1;
         if let Some((closing, name, _, self_closing)) = parse_tag_head(raw_tag)
             && name == target

@@ -486,8 +486,7 @@ fn is_ignored_inno_path(path: &str) -> bool {
 }
 
 fn windows_parent_dir(path: &str) -> Option<&str> {
-    let idx = path.rfind(['\\', '/'])?;
-    let parent = &path[..idx];
+    let (parent, _) = path.rsplit_once(['\\', '/'])?;
     // Reject bare drive roots like `C:` or `Z:`.
     if parent.len() <= 2 && parent.ends_with(':') {
         return None;

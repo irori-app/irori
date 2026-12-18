@@ -180,7 +180,7 @@ fn template_args<'a>(text: &'a str, name: &str) -> Vec<Vec<&'a str>> {
     let bytes = text.as_bytes();
     let mut all = Vec::new();
     let mut from = 0;
-    while let Some(at) = text[from..].find(&open) {
+    while let Some(at) = text.get(from..).and_then(|s| s.find(&open)) {
         let start = from + at + open.len();
         let (mut depth, mut i, mut arg) = (0usize, start, start);
         let mut args = Vec::new();
@@ -192,7 +192,7 @@ fn template_args<'a>(text: &'a str, name: &str) -> Vec<Vec<&'a str>> {
                     continue;
                 }
                 (b'}', b'}') if depth == 0 => {
-                    args.push(&text[arg..i]);
+                    args.push(text.get(arg..i).unwrap_or(""));
                     break;
                 }
                 (b'}', b'}') => {
@@ -201,7 +201,7 @@ fn template_args<'a>(text: &'a str, name: &str) -> Vec<Vec<&'a str>> {
                     continue;
                 }
                 (b'|', _) if depth == 0 => {
-                    args.push(&text[arg..i]);
+                    args.push(text.get(arg..i).unwrap_or(""));
                     arg = i + 1;
                 }
                 _ => {}

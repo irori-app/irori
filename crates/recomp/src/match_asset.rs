@@ -149,7 +149,7 @@ fn is_ignored_extra(low: &str) -> bool {
 
 fn contains_word(haystack: &str, needle: &str) -> bool {
     let mut start = 0;
-    while let Some(pos) = haystack[start..].find(needle) {
+    while let Some(pos) = haystack.get(start..).and_then(|s| s.find(needle)) {
         let idx = start + pos;
         let before_ok = idx == 0 || !haystack.as_bytes()[idx - 1].is_ascii_alphanumeric();
         let end = idx + needle.len();

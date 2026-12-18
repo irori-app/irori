@@ -41,10 +41,12 @@ fn de_u64<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
 
 /// `ab/cd/abcdef…`: where content-addressed files live on GOG's CDN.
 pub fn galaxy_path(hash: &str) -> String {
-    if hash.contains('/') || hash.len() < 4 {
-        hash.to_string()
-    } else {
-        format!("{}/{}/{hash}", &hash[0..2], &hash[2..4])
+    if hash.contains('/') {
+        return hash.to_string();
+    }
+    match (hash.get(0..2), hash.get(2..4)) {
+        (Some(a), Some(b)) => format!("{a}/{b}/{hash}"),
+        _ => hash.to_string(),
     }
 }
 

@@ -420,7 +420,7 @@ fn time_in_name(name: &str) -> Option<NaiveDateTime> {
         if digits.len() != 14 {
             return None;
         }
-        let n = |range: std::ops::Range<usize>| digits[range].parse::<u32>().ok();
+        let n = |range: std::ops::Range<usize>| digits.get(range)?.parse::<u32>().ok();
         let year = i32::try_from(n(0..4)?).ok()?;
         if !(2000..2100).contains(&year) {
             return None;

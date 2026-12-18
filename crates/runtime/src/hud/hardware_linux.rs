@@ -518,7 +518,7 @@ pub fn lookup_pci_names_from_reader<R: BufRead>(
 
 fn split_first_ws(s: &str) -> Option<(&str, &str)> {
     let idx = s.find(char::is_whitespace)?;
-    Some((&s[..idx], &s[idx..]))
+    s.split_at_checked(idx)
 }
 
 #[cfg(target_os = "linux")]

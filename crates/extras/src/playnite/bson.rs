@@ -133,7 +133,7 @@ impl Guid {
         let hex: String = groups.concat();
         let mut be = [0u8; 16];
         for (i, b) in be.iter_mut().enumerate() {
-            *b = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok()?;
+            *b = u8::from_str_radix(hex.get(i * 2..i * 2 + 2)?, 16).ok()?;
         }
         let mut bytes = be;
         bytes[0..4].reverse();

@@ -266,9 +266,9 @@ pub fn parse(bytes: &[u8]) -> Result<ModuleConfig> {
 fn strip_declaration(text: &str) -> &str {
     let trimmed = text.trim_start_matches('\u{feff}').trim_start();
     if trimmed.starts_with("<?xml")
-        && let Some(end) = trimmed.find("?>")
+        && let Some((_, rest)) = trimmed.split_once("?>")
     {
-        return &trimmed[end + 2..];
+        return rest;
     }
     trimmed
 }

@@ -76,10 +76,12 @@ pub fn resolve_save_path(loc: &SaveLocation<'_>) -> Result<PathBuf> {
                 }
                 vars.insert("{roaming}".into(), appdata);
                 let lower = template.to_lowercase();
-                if let Some(i) = lower.find("locallow/") {
-                    template = format!("{{locallow}}/{}", &template[i + 9..]);
-                } else if let Some(i) = lower.find("roaming/") {
-                    template = format!("{{roaming}}/{}", &template[i + 8..]);
+                if let Some(tail) = lower.find("locallow/").and_then(|i| template.get(i + 9..)) {
+                    template = format!("{{locallow}}/{tail}");
+                } else if let Some(tail) =
+                    lower.find("roaming/").and_then(|i| template.get(i + 8..))
+                {
+                    template = format!("{{roaming}}/{tail}");
                 }
             }
         }

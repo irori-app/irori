@@ -94,7 +94,7 @@ fn split_shell_words(line: &str) -> Vec<Word<'_>> {
             }
         }
         out.push(Word {
-            raw: &line[start..i],
+            raw: line.get(start..i).unwrap_or(""),
         });
     }
     out
