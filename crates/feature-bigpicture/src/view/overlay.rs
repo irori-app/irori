@@ -42,7 +42,10 @@ impl BigPictureView {
         Self::overlay_row(id, icon, label, focused, false, false, c, on_click, cx)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     pub(crate) fn overlay_row(
         id: SharedString,
         icon: IconName,
@@ -123,7 +126,10 @@ impl BigPictureView {
 
     /// A question before a destructive command: Cancel (choice 0) or the
     /// command (choice 1), centred over a scrim.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     fn confirm_dialog(
         id: &'static str,
         title: SharedString,
@@ -327,7 +333,10 @@ impl BigPictureView {
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     pub(super) fn handle_exe_picker_input(
         &mut self,
         input: GamepadInput,

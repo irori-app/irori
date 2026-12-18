@@ -368,7 +368,7 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let state = self.intro.as_ref()?;
-        let vh = f32::from(window.viewport_size().height).max(480.0);
+        let vh = f32::from(irori_ui::style::visible_size(window).height).max(480.0);
         let rem_px = f32::from(window.rem_size()).max(12.0);
         // Console sweet-spot (~26% of screen height, 230..345 px): prominent without
         // magnifying individual pixel-art blocks too far on 1440p/4K displays.

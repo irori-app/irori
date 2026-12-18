@@ -110,7 +110,10 @@ impl Focusable for ExePickerDialog {
 }
 
 impl ExePickerDialog {
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     fn new(
         id: GameId,
         title: String,

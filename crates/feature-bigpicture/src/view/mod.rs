@@ -828,7 +828,7 @@ impl BigPictureView {
         subscriptions.push(log_filter_subscription);
 
         // Big Picture's own interface size, for TVs and ultrawides, while it shows.
-        let initial_h = f32::from(window.viewport_size().height).max(720.0);
+        let initial_h = f32::from(irori_ui::style::visible_size(window).height).max(720.0);
         let initial_zoom = m.settings.read(cx).app.ui.big_picture_zoom_for(initial_h);
         irori_ui::theme::set_zoom(Some(initial_zoom), cx);
         cx.on_release(|_, cx| irori_ui::theme::set_zoom(None, cx))
@@ -1263,7 +1263,7 @@ impl BigPictureView {
     }
 
     fn sync_zoom(&mut self, window: &Window, cx: &mut App) {
-        let h = f32::from(window.viewport_size().height);
+        let h = f32::from(irori_ui::style::visible_size(window).height);
         if h <= 0.0 {
             return;
         }

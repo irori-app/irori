@@ -147,7 +147,10 @@ fn from_portal(color: ashpd::desktop::Color) -> Option<Rgba> {
 
 /// An opaque colour from 8-bit channels, as Windows gives them.
 // Here rather than in `windows` so its tests run on every system.
-#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+#[cfg_attr(
+    not(any(target_os = "windows", test)),
+    allow(dead_code, reason = "used only on Windows")
+)]
 pub(crate) fn from_rgb8(r: u8, g: u8, b: u8) -> Rgba {
     let channel = |c: u8| f32::from(c) / 255.0;
     Rgba {
@@ -161,7 +164,10 @@ pub(crate) fn from_rgb8(r: u8, g: u8, b: u8) -> Rgba {
 /// An opaque colour from components that should be in 0..=1, as macOS gives
 /// them. Extended-range sRGB can stray past either end; NaN can't be a colour.
 // Here rather than in `macos` so its tests run on every system.
-#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+#[cfg_attr(
+    not(any(target_os = "macos", test)),
+    allow(dead_code, reason = "used only on macOS")
+)]
 pub(crate) fn from_unit(r: f64, g: f64, b: f64) -> Option<Rgba> {
     let channels = [r, g, b];
     if channels.iter().any(|c| c.is_nan()) {

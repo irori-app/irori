@@ -549,7 +549,10 @@ impl ItchStore {
     /// Remove a folder this pipeline created and failed to fill.
     /// Put the downloaded upload into `target`: unpack an archive, copy out
     /// a disk image, run a Windows setup program, or copy the file in.
-    #[allow(clippy::too_many_arguments)] // one step of the pipeline, with its context
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )] // one step of the pipeline, with its context
     async fn unpack(
         &self,
         app: &str,

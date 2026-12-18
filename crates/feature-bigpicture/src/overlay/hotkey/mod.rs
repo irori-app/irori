@@ -24,9 +24,13 @@ use super::support::Support;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Key {
     pub(crate) id: u32,
-    #[cfg_attr(not(windows), allow(dead_code))] // Read on Windows only.
+    #[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
+    // Read on Windows only.
     pub(crate) windows_key: u32,
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))] // Read on macOS only.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        allow(dead_code, reason = "used only on macOS")
+    )] // Read on macOS only.
     pub(crate) mac_key: u32,
     /// Control and Shift (the overlay) or Control and Alt (the launcher).
     pub(crate) alt: bool,
@@ -59,7 +63,9 @@ pub const QUICK_LAUNCH_LABEL: &str = if cfg!(target_os = "macos") {
 };
 
 /// A global shortcut the shell holds; dropping it gives the keys back.
-pub struct GlobalShortcut(#[allow(dead_code)] platform::Registration); // Held for its drop.
+pub struct GlobalShortcut(
+    #[allow(dead_code, reason = "held for its Drop implementation")] platform::Registration,
+); // Held for its drop.
 
 /// Take Ctrl+Alt+K (⌃⌥K) for the whole desktop: each press sends to
 /// `pressed`. Fails when another program has it. Call on the main thread.

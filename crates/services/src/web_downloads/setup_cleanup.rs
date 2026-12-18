@@ -211,7 +211,10 @@ async fn dir_has_entries(dir: &Path) -> bool {
     entries.next_entry().await.ok().flatten().is_some()
 }
 
-#[allow(clippy::too_many_arguments)] // keeps setup/runtime logs and prefix context explicit without a one-off struct
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)] // keeps setup/runtime logs and prefix context explicit without a one-off struct
 async fn run_setup_process(
     backend: &Backend,
     item: &WebDownload,

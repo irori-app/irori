@@ -251,7 +251,10 @@ mod tests {
 
         let panic_task = run_on(rt.handle(), async {
             panic!("backend panic");
-            #[allow(unreachable_code)]
+            #[allow(
+                unreachable_code,
+                reason = "branch kept for platform/control-flow exhaustiveness"
+            )]
             Ok::<(), anyhow::Error>(())
         });
         let panic_err = futures::executor::block_on(panic_task).unwrap_err();
@@ -272,7 +275,10 @@ mod tests {
 
         let panic_task = run_infallible_on(rt.handle(), async {
             panic!("infallible panic");
-            #[allow(unreachable_code)]
+            #[allow(
+                unreachable_code,
+                reason = "branch kept for platform/control-flow exhaustiveness"
+            )]
             123u32
         });
         assert_eq!(futures::executor::block_on(panic_task), None);

@@ -13,6 +13,11 @@
 //! so `[anon:mimalloc]` never faults THPs without calling `PR_SET_THP_DISABLE`
 //! (which Linux would inherit into launched games).
 
+#![allow(
+    unsafe_code,
+    reason = "mimalloc allocator configuration and OS memory management FFI"
+)]
+
 #[cfg(feature = "mimalloc")]
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;

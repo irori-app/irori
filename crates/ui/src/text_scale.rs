@@ -17,7 +17,7 @@ pub(crate) type Changes = mpsc::UnboundedReceiver<f32>;
 // Only Linux and Windows have a text size to read.
 #[cfg_attr(
     not(any(target_os = "linux", target_os = "windows", test)),
-    allow(dead_code)
+    allow(dead_code, reason = "used only on Linux")
 )]
 const RANGE: std::ops::RangeInclusive<f64> = 0.5..=3.0;
 
@@ -26,7 +26,7 @@ const RANGE: std::ops::RangeInclusive<f64> = 0.5..=3.0;
 // Only Linux and Windows have a text size to read.
 #[cfg_attr(
     not(any(target_os = "linux", target_os = "windows", test)),
-    allow(dead_code)
+    allow(dead_code, reason = "used only on Linux")
 )]
 pub(crate) fn factor(value: Option<f64>) -> f32 {
     value
@@ -35,7 +35,10 @@ pub(crate) fn factor(value: Option<f64>) -> f32 {
 }
 
 /// `GDK_DPI_SCALE`, which GTK applications take as their text scale.
-#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+#[cfg_attr(
+    not(any(target_os = "linux", test)),
+    allow(dead_code, reason = "used only on Linux")
+)]
 fn from_env(value: Option<&str>) -> Option<f64> {
     value?.trim().parse().ok()
 }

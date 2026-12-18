@@ -444,6 +444,7 @@ impl StoreApi {
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
 pub(crate) mod tests {
     use super::*;
     use irori_depot::test_server::{Resp, TestServer};

@@ -1,3 +1,5 @@
+#![expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
+
 use super::*;
 #[test]
 fn streaming_update_completed_never_skips_zero_length_or_oversized_replacements() {

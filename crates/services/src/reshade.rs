@@ -278,7 +278,10 @@ impl Backend {
 
     /// [`Self::install_reshade`] with the game's operation already taken;
     /// `addon` asks for the build with add-on support.
-    #[allow(clippy::too_many_arguments)] // Two callers; a struct would only rename them.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )] // Two callers; a struct would only rename them.
     pub(crate) async fn install_reshade_build(
         &self,
         id: &GameId,

@@ -266,6 +266,7 @@ pub async fn read_installer(http: &reqwest::Client, url: &str) -> Result<Install
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
 pub(crate) mod tests {
     use std::io::Write as _;
 

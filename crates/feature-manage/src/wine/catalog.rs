@@ -75,7 +75,7 @@ impl WineManagerView {
                 let c = UiColors::of(cx);
                 let (hover, radius) = (hover_wash(cx), rems(0.6));
                 let rem = window.rem_size();
-                let max_h = (window.viewport_size().height - rem * 12.)
+                let max_h = (irori_ui::style::visible_size(window).height - rem * 12.)
                     .max(rem * 14.)
                     .min(rem * 36.);
                 let list = v_flex()

@@ -60,7 +60,10 @@ pub struct TrayMenuIcons {
     pub library: TrayIconBitmap,
     pub settings: TrayIconBitmap,
     pub big_picture: TrayIconBitmap,
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        allow(dead_code, reason = "used only on Linux")
+    )]
     pub save_clip: TrayIconBitmap,
     pub favorites: TrayIconBitmap,
     pub exit: TrayIconBitmap,

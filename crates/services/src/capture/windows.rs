@@ -11,6 +11,8 @@
 //! Irori's process is per-monitor DPI aware (GPUI makes it so), so the
 //! monitor's rectangle is in real pixels.
 
+#![cfg_attr(windows, expect(unsafe_code, reason = "Win32 screen capture FFI"))]
+
 use super::*;
 use anyhow::{Context as _, bail};
 use windows::Win32::Foundation::HMODULE;

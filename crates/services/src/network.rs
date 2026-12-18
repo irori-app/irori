@@ -139,15 +139,18 @@ fn connectivity_hint()
         // and an import of it would stop Irori from starting on older systems.
         let library: Vec<u16> = "iphlpapi.dll\0".encode_utf16().collect();
         // SAFETY: `library` is a NUL-terminated wide string that outlives the call.
+        #[expect(unsafe_code, reason = "OS network connectivity probe FFI")]
         let module = unsafe { LoadLibraryW(library.as_ptr()) };
         if module.is_null() {
             return None;
         }
+        #[expect(unsafe_code, reason = "OS network connectivity probe FFI")]
         // SAFETY: `module` is a live loaded library and the export name is NUL-terminated.
         let Some(symbol) =
             (unsafe { GetProcAddress(module, c"GetNetworkConnectivityHint".as_ptr().cast()) })
         else {
             // SAFETY: `module` was returned by `LoadLibraryW` above and is not kept.
+            #[expect(unsafe_code, reason = "OS network connectivity probe FFI")]
             unsafe {
                 FreeLibrary(module);
             }
@@ -156,13 +159,16 @@ fn connectivity_hint()
         // Keep `module` loaded once for the lifetime of the process so the cached
         // function pointer remains valid without leaking refcounts on every call.
         // SAFETY: the export has this signature, from its Windows SDK declaration.
+        #[expect(unsafe_code, reason = "OS network connectivity probe FFI")]
         let get_hint: GetHint = unsafe { std::mem::transmute(symbol) };
         Some(get_hint)
     }))?;
 
     // SAFETY: an all-zero hint is a valid value of this plain C struct.
+    #[expect(unsafe_code, reason = "OS network connectivity probe FFI")]
     let mut hint: NL_NETWORK_CONNECTIVITY_HINT = unsafe { std::mem::zeroed() };
     // SAFETY: `hint` is a live, writable struct of the type the call fills in.
+    #[expect(unsafe_code, reason = "OS network connectivity probe FFI")]
     if unsafe { get_hint(&mut hint) } != 0 {
         return None;
     }
@@ -227,6 +233,7 @@ mod macos {
     }
 
     #[link(name = "SystemConfiguration", kind = "framework")]
+    #[expect(unsafe_code, reason = "OS network connectivity probe FFI")]
     unsafe extern "C" {
         fn SCNetworkReachabilityCreateWithAddress(
             allocator: *const c_void,
@@ -236,6 +243,7 @@ mod macos {
     }
 
     #[link(name = "CoreFoundation", kind = "framework")]
+    #[expect(unsafe_code, reason = "OS network connectivity probe FFI")]
     unsafe extern "C" {
         fn CFRelease(object: *const c_void);
     }
@@ -247,6 +255,7 @@ mod macos {
             if !self.0.is_null() {
                 // SAFETY: `self.0` was returned by `SCNetworkReachabilityCreateWithAddress`
                 // and is released once on drop.
+                #[expect(unsafe_code, reason = "OS network connectivity probe FFI")]
                 unsafe {
                     CFRelease(self.0);
                 }
@@ -266,6 +275,7 @@ mod macos {
         };
         // SAFETY: `zero` is a valid IPv4 `sockaddr_in` for `0.0.0.0`, and a null
         // allocator selects the default CoreFoundation allocator.
+        #[expect(unsafe_code, reason = "OS network connectivity probe FFI")]
         let raw = unsafe { SCNetworkReachabilityCreateWithAddress(std::ptr::null(), &zero) };
         if raw.is_null() {
             return None;
@@ -273,6 +283,7 @@ mod macos {
         let target = ReachabilityRef(raw);
         let mut flags: u32 = 0;
         // SAFETY: `target.0` is a live `SCNetworkReachabilityRef` and `flags` is writable.
+        #[expect(unsafe_code, reason = "OS network connectivity probe FFI")]
         let ok = unsafe { SCNetworkReachabilityGetFlags(target.0, &mut flags) } != 0;
         if !ok {
             return None;

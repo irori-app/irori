@@ -110,7 +110,8 @@ enum ProgressEvent {
     },
     /// Bytes downloaded and bytes reused from installed files.
     Traffic {
-        #[allow(dead_code)] // Tests assert it; progress needs only `reused`.
+        #[allow(dead_code, reason = "retained for platform or model parity")]
+        // Tests assert it; progress needs only `reused`.
         network: u64,
         reused: u64,
     },

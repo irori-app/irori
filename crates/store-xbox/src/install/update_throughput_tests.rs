@@ -1,4 +1,6 @@
 //! Isolated update throughput contracts. Only synthetic files and loopback HTTP.
+#![expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
+
 use super::*;
 use std::sync::{
     Arc,

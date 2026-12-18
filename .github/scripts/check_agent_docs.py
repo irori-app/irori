@@ -241,11 +241,13 @@ def load_workspace_info(root: Path, problems: list[str]) -> WorkspaceInfo:
         return WorkspaceInfo([], {}, {}, set())
 
     workspace = manifest.get("workspace", {})
-    ws_forbids_unsafe = (
-        isinstance(workspace.get("lints"), dict)
+    ws_unsafe_level = (
+        workspace["lints"]["rust"].get("unsafe_code")
+        if isinstance(workspace.get("lints"), dict)
         and isinstance(workspace["lints"].get("rust"), dict)
-        and workspace["lints"]["rust"].get("unsafe_code") == "forbid"
+        else None
     )
+    ws_forbids_unsafe = ws_unsafe_level in ("forbid", "deny")
     member_patterns = workspace.get("members", [])
     excluded = {Path(p).as_posix().rstrip("/") for p in workspace.get("exclude", [])}
 
@@ -309,8 +311,32 @@ def load_workspace_info(root: Path, problems: list[str]) -> WorkspaceInfo:
                     isinstance(crate_lints.get("rust"), dict)
                     and crate_lints["rust"].get("unsafe_code") == "forbid"
                 )
-                if inherits_ws or explicit_forbid:
+                if explicit_forbid:
                     forbid_unsafe_dirs.add(rel)
+                elif inherits_ws:
+                    has_override = False
+                    if ws_unsafe_level == "deny":
+                        src_dir = crate_dir / "src"
+                        if src_dir.is_dir():
+                            for rs_file in src_dir.rglob("*.rs"):
+                                try:
+                                    rs_text = rs_file.read_text(encoding="utf-8")
+                                except OSError:
+                                    continue
+                                if re.search(
+                                    r"#!?\[[^\]]*(?:allow|expect)\(\s*unsafe_code\b",
+                                    rs_text,
+                                ):
+                                    has_override = True
+                                    break
+                    if not has_override:
+                        forbid_unsafe_dirs.add(rel)
+            if ws_unsafe_level == "deny" and (
+                not isinstance(crate_lints, dict) or crate_lints.get("workspace") is not True
+            ):
+                problems.append(
+                    f"{rel}/Cargo.toml: active workspace crate must inherit `[lints] workspace = true` when root Cargo.toml sets unsafe_code = \"deny\""
+                )
 
     if not active_members:
         problems.append("Cargo.toml: no active workspace crates discovered")

@@ -122,7 +122,10 @@ pub struct PinVerifier {
 impl PinVerifier {
     pub fn new(pin: Option<String>) -> Arc<Self> {
         // Keep ring until an intentional migration to aws-lc-rs is planned.
-        #[allow(deprecated)]
+        #[allow(
+            deprecated,
+            reason = "upstream API retained until next major dependency bump"
+        )]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         Arc::new(Self {
             pin,

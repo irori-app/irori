@@ -60,7 +60,10 @@ impl ZoomStore {
         .await
     }
 
-    #[allow(clippy::too_many_arguments)] // offline install entry with its request fields
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )] // offline install entry with its request fields
     async fn run_offline_install(
         &self,
         app: &str,
@@ -97,7 +100,10 @@ impl ZoomStore {
         }
     }
 
-    #[allow(clippy::too_many_arguments)] // offline install pipeline step
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )] // offline install pipeline step
     async fn offline_install(
         &self,
         app: &str,

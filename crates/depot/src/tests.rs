@@ -1,5 +1,7 @@
 //! End-to-end tests of the engine against an in-process HTTP server.
 
+#![expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
+
 use std::io::Write as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

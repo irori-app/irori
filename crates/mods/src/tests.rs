@@ -1,3 +1,5 @@
+#![expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
+
 use std::collections::{BTreeMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};

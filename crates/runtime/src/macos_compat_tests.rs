@@ -1,5 +1,8 @@
 //! Offline tests for macOS Wine-Staging, Sikarugir `WS12`, DXMT, and MetalFX.
-#![allow(clippy::field_reassign_with_default)]
+#![allow(
+    clippy::field_reassign_with_default,
+    reason = "test fixture sets selected fields after Default::default"
+)]
 
 use std::fs;
 use std::path::{Path, PathBuf};

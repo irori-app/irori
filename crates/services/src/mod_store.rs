@@ -646,7 +646,10 @@ impl Backend {
     /// Install an archive captured directly by Irori's in-app Nexus companion
     /// window (`irori-sign-in --store --download-dir`). Works even without a
     /// Nexus Personal API key, and deletes the temporary staged archive afterward.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     pub async fn install_nexus_downloaded_archive(
         &self,
         id: &GameId,

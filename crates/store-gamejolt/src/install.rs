@@ -569,7 +569,10 @@ impl GameJoltStore {
         .await?
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     async fn unpack(
         &self,
         app: &str,

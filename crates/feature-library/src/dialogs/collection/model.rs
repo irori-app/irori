@@ -63,7 +63,10 @@ pub(crate) fn extract_terms(category: &SmartCategory) -> Vec<String> {
 /// Build a [`SmartCategory`] from `base`, replacing its name, colour, icon,
 /// sidebar pin state, tag/genre rules, manually included games, and manually
 /// excluded games while preserving any unknown fields and `leave_out` rows.
-#[allow(clippy::too_many_arguments)] // Pure builder mirroring CollectionDialog fields.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)] // Pure builder mirroring CollectionDialog fields.
 pub(crate) fn build_collection_category(
     base: &SmartCategory,
     name: String,

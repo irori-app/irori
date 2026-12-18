@@ -106,6 +106,7 @@ fn windows_monitor_off() -> Result<()> {
     };
     // SAFETY: a broadcast message with plain integer arguments; posting
     // (unlike sending) never waits on another program's window.
+    #[expect(unsafe_code, reason = "Win32 PostMessageW display power FFI")]
     let ok = unsafe { PostMessageW(HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER as usize, 2) };
     anyhow::ensure!(ok != 0, "Windows didn't take the request");
     Ok(())

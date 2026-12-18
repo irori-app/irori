@@ -289,6 +289,7 @@ async fn sound(path: &Path) {
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
     // SAFETY: `wide` is a NUL-terminated path that outlives the call;
     // SND_ASYNC copies what it needs before returning.
+    #[expect(unsafe_code, reason = "OS audio playback FFI")]
     unsafe {
         PlaySoundW(
             wide.as_ptr(),
@@ -491,6 +492,7 @@ async fn play_intro_cancellable(path: &Path, cancel: tokio::sync::oneshot::Recei
 fn stop_windows_sound() {
     use windows_sys::Win32::Media::Audio::PlaySoundW;
     // SAFETY: Passing NULL stops any currently playing asynchronous waveform sound.
+    #[expect(unsafe_code, reason = "OS audio playback FFI")]
     unsafe {
         PlaySoundW(std::ptr::null(), std::ptr::null_mut(), 0);
     }

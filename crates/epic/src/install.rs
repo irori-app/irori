@@ -248,6 +248,7 @@ impl irori_depot::UrlSigner for ChunkSigner {
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
 mod tests {
     use std::collections::BTreeSet;
 

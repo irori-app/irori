@@ -47,7 +47,7 @@ mod platform {
 
 /// Turn GDI's rows of blue, green, red and unused bytes into RGBA, opaque.
 // Used on Windows; tested everywhere.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 pub(crate) fn bgrx_to_rgba(pixels: &mut [u8]) {
     for px in pixels.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
@@ -58,7 +58,10 @@ pub(crate) fn bgrx_to_rgba(pixels: &mut [u8]) {
 /// Whether `XDG_CURRENT_DESKTOP` names a KDE Plasma session (colon-separated
 /// list, case-insensitive).
 // Used on Linux; tested everywhere.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(dead_code, reason = "used only on Linux")
+)]
 pub(crate) fn is_kde_desktop(xdg_current_desktop: Option<&str>) -> bool {
     xdg_current_desktop.is_some_and(|raw| {
         raw.split(':')
@@ -77,7 +80,10 @@ pub(crate) fn is_kde_desktop(xdg_current_desktop: Option<&str>) -> bool {
 /// - `18` (`Format_RGBA8888_Premultiplied`): `R, G, B, A`
 /// - `26` (`Format_RGBX8888`): `R, G, B, X`
 // Used on Linux; tested everywhere.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(dead_code, reason = "used only on Linux")
+)]
 pub(crate) fn kwin_qimage_to_rgba(
     raw: &[u8],
     width: u32,
@@ -130,7 +136,7 @@ pub(crate) fn kwin_qimage_to_rgba(
 
 /// An IEEE 754 half-precision float's bits as an `f32`.
 // Used on Windows; tested everywhere.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 pub(crate) fn half_to_f32(bits: u16) -> f32 {
     let sign = if bits & 0x8000 != 0 { -1.0 } else { 1.0 };
     let exponent = i32::from((bits >> 10) & 0x1f);
@@ -185,7 +191,7 @@ fn srgb_byte(linear: f32) -> u8 {
 /// SDR games come out as they look, and HDR highlights roll off toward
 /// white instead of clipping.
 // Used on Windows; tested everywhere.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 pub(crate) fn tone_map_scrgb(rows: &[u8], white: f32) -> Vec<u8> {
     let white = if white.is_finite() && white > 0.0 {
         white
@@ -343,7 +349,10 @@ impl Backend {
 /// Move what the portal wrote to `target`; it stays where it is when it
 /// can't be moved (another disk and no copy either). Only the Linux portal
 /// writes elsewhere, so on other systems only the tests call it.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(dead_code, reason = "used only on Linux")
+)]
 fn settle(from: &Path, target: &Path) -> PathBuf {
     if from == target {
         return target.to_path_buf();

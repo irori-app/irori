@@ -1,4 +1,6 @@
 //! Synthetic credentials only. Never initializes Secret Service or uses a real account.
+#![expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
+
 use super::{
     backend::MemoryBackend,
     manager::TokenManager,

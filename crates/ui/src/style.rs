@@ -290,10 +290,12 @@ where
 /// (Linux), where nothing may be laid out or drawn. Size layouts and
 /// window-covering overlays to this, not to `Window::viewport_size`.
 pub fn visible_bounds(window: &gpui_kit::Window) -> Bounds<Pixels> {
-    inside(
-        window.viewport_size(),
-        gpui_kit::component::window_paddings(window),
-    )
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "visible_bounds subtracts Linux CSD paddings from raw viewport_size"
+    )]
+    let viewport = window.viewport_size();
+    inside(viewport, gpui_kit::component::window_paddings(window))
 }
 
 /// The size of [`visible_bounds`].

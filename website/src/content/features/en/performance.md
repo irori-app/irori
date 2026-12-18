@@ -73,6 +73,6 @@ Process watching uses event-driven OS primitives (`pidfd_open` and `poll` on Lin
 
 ## Hardened architecture and zero telemetry
 
-Across Irori’s workspace, first-party crates enforce `unsafe_code = "forbid"` by default (scoping unsafe blocks strictly to platform and FFI crates), bare `.unwrap()` is denied in production code, parser paths run under `cargo-fuzz` harnesses, and tagged releases ship with an attached SBOM.
+Across Irori’s workspace, every active first-party crate inherits `unsafe_code = "deny"` and `undocumented_unsafe_blocks = "deny"` by default (scoping audited unsafe blocks strictly to six platform and FFI crates), bare `.unwrap()` is denied in production code, parser paths run under `cargo-fuzz` harnesses, and tagged releases ship with an attached SBOM.
 
 Irori sends zero telemetry, analytics or remote crash reports, and supports live switching across all 19 interface languages without restarting.

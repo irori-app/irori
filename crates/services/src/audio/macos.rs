@@ -3,6 +3,11 @@
 //! settings (Standard Additions, which need no permission). macOS has no
 //! per-program volume, so a game's own can't be read or changed.
 
+#![cfg_attr(
+    target_os = "macos",
+    expect(unsafe_code, reason = "macOS CoreAudio FFI")
+)]
+
 use super::*;
 use anyhow::{Context as _, bail};
 use irori_core::process::{self, CommandSpec, RunOptions};

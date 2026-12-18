@@ -87,7 +87,10 @@ impl BigPictureView {
     }
 
     /// Stop `running`, wait briefly for it to exit cleanly, then launch `next`.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     pub(crate) fn switch_running_game_and_launch(
         &mut self,
         running: GameId,

@@ -2,6 +2,7 @@
 //! `irori-sandbox`, plus unprivileged state tracking in
 //! `<data>/state/sandbox-firewall.json` and legacy `netsh` rule cleanup.
 
+#![cfg_attr(windows, expect(unsafe_code, reason = "Win32 firewall FFI"))]
 use std::collections::BTreeSet;
 use std::path::Path;
 

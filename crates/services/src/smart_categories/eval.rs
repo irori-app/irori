@@ -46,7 +46,7 @@ impl Truth {
     }
 
     /// The opposite; unknown stays unknown.
-    #[allow(clippy::should_implement_trait)] // Kleene's "not", not `!` on bools.
+    #[allow(clippy::should_implement_trait, reason = "Kleene not, not ! on bools")]
     pub fn not(self) -> Self {
         match self {
             Truth::Yes => Truth::No,

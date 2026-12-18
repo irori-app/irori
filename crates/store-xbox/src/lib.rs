@@ -18,10 +18,16 @@
 //!   service the runtime talks to ([`service`]), then Proton.
 
 // `clippy::chunks_exact_to_as_chunks` was introduced after Rust 1.95.
-#![allow(unknown_lints)]
+#![allow(
+    unknown_lints,
+    reason = "lint compatibility across Rust and Clippy versions"
+)]
 // The streaming installer ported from Xodus walks fixed-size pages with
 // `chunks_exact`; `as_chunks` would change every loop for no behaviour change.
-#![allow(clippy::chunks_exact_to_as_chunks)]
+#![allow(
+    clippy::chunks_exact_to_as_chunks,
+    reason = "lint compatibility across Rust and Clippy versions"
+)]
 // Microsoft Store games play on Linux only: Windows has the Xbox app and
 // macOS no runtime for them. Elsewhere this crate is empty, so the Unix
 // file identity checks and socket service never need a port.

@@ -300,6 +300,7 @@ async fn test_github_token_at(endpoint: &str, override_token: Option<&str>) -> R
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
 mod tests {
     use super::*;
     use crate::github_releases::tests::{TestResp, spawn_server};

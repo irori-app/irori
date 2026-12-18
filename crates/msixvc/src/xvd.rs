@@ -910,7 +910,10 @@ impl XvdFile {
     }
 
     // Ported as Xodus has it: a transfer needs every one of these.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     pub async fn download_file_http<Writer, Progress, Checkpoint>(
         &self,
         client: &reqwest::Client,
@@ -944,7 +947,10 @@ impl XvdFile {
     }
 
     // Ported as Xodus has it: a transfer needs every one of these.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     async fn download_segment_http<Writer, Progress, Checkpoint>(
         sections: &[EncryptedSectionInfo],
         client: &reqwest::Client,

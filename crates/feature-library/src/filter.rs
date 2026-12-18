@@ -1202,7 +1202,7 @@ pub fn apply_in(
 
 /// Apply the criteria to a library snapshot, including achievement filters
 /// evaluated against `achievements`.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "matches apply_in")]
 pub fn apply_in_with_achievements(
     filter: &ViewFilter,
     stores: &[Runner],
@@ -1440,7 +1440,7 @@ impl FilteredGames {
     /// `user`, `categories`, `updates` and `missing` are compared by
     /// identity: a new `Arc` is published for every change.
     #[cfg(test)]
-    #[allow(clippy::too_many_arguments)] // One input per argument, all compared.
+    #[allow(clippy::too_many_arguments, reason = "one input per arg, all compared")]
     pub fn get_in(
         &mut self,
         filter: &ViewFilter,
@@ -1462,7 +1462,7 @@ impl FilteredGames {
 
     /// Current list for these inputs including achievement filters, recomputed
     /// only when one changed.
-    #[allow(clippy::too_many_arguments)] // One input per argument, all compared.
+    #[allow(clippy::too_many_arguments, reason = "one input per arg, all compared")]
     pub fn get_in_with_achievements(
         &mut self,
         filter: &ViewFilter,

@@ -351,7 +351,10 @@ impl Ctx {
 
     /// The request of [`Self::stream_once`], appending to the `have` bytes
     /// of `part`.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     async fn stream_body(
         &self,
         url: &str,
@@ -503,6 +506,7 @@ impl Ctx {
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
 mod recycle_tests {
     use std::sync::Arc;
     use std::sync::atomic::Ordering::Relaxed;
@@ -589,6 +593,7 @@ mod recycle_tests {
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
 mod oversize_tests {
     use std::sync::Arc;
     use tokio_util::sync::CancellationToken;

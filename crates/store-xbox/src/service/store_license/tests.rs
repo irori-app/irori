@@ -1,3 +1,5 @@
+#![expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
+
 use super::*;
 use irori_depot::test_server::{Resp, TestServer};
 

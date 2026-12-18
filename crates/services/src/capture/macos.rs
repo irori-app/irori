@@ -1,6 +1,14 @@
 //! macOS: `screencapture` of the main display, with the Screen Recording
 //! permission.
 
+#![cfg_attr(
+    target_os = "macos",
+    expect(
+        unsafe_code,
+        reason = "macOS CoreGraphics screen capture permission FFI"
+    )
+)]
+
 use super::*;
 use anyhow::bail;
 use irori_core::process::{self, CommandSpec, RunOptions};

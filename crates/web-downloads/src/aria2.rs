@@ -215,7 +215,10 @@ async fn read_saved_torrent_from_dir(dir: &Path) -> Result<TorrentPreview> {
 /// Run a BitTorrent download (`.torrent` bytes or `magnet:` URI) to completion,
 /// handling `followedBy` GID transitions and immediate zero-seeding removal on
 /// `aria2.onBtDownloadComplete` / `complete`.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)]
 pub async fn run_bt_download_with_client(
     client: &Aria2Client,
     torrent_bytes: Option<&[u8]>,

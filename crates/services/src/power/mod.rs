@@ -126,7 +126,10 @@ pub fn offered(permissions: &[(PowerAction, Permission)]) -> Vec<PowerAction> {
 
 /// The AppleScript that takes `action` on macOS.
 // Used on macOS; the table is tested everywhere.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "used only on macOS")
+)]
 pub(crate) fn apple_script(action: PowerAction) -> &'static str {
     match action {
         PowerAction::PowerOff => "tell application \"System Events\" to shut down",

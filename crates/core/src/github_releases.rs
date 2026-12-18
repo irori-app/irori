@@ -356,7 +356,10 @@ pub async fn fetch_guarded_json(
 
 /// Like [`fetch_guarded_json`], with explicit feed URL, state path, and GitHub
 /// flag so offline unit tests can exercise the full flow against a local server.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)]
 pub async fn fetch_guarded_json_with(
     api_url: &str,
     feed_override: Option<&str>,

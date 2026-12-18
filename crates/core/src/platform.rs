@@ -145,6 +145,7 @@ fn read_registry_string(
     // and `value_wide` are NUL-terminated UTF-16 strings alive for this call;
     // `pvData` is null so `RegGetValueW` only writes the required byte count
     // into the aligned `bytes` out-pointer.
+    #[expect(unsafe_code, reason = "Win32 OS version query FFI")]
     let status = unsafe {
         RegGetValueW(
             root,
@@ -165,6 +166,7 @@ fn read_registry_string(
     // SAFETY: `buf` is a writable UTF-16 buffer of `buf_bytes` bytes;
     // `subkey_wide` and `value_wide` remain valid NUL-terminated UTF-16 strings
     // for the duration of this synchronous Win32 call.
+    #[expect(unsafe_code, reason = "Win32 OS version query FFI")]
     let status = unsafe {
         RegGetValueW(
             root,

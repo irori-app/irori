@@ -471,7 +471,10 @@ mod popups {
             let closing = window.clone();
             view.connect_close(move |_| {
                 // SAFETY: The window only hosts this page, which asked to close.
-                unsafe { closing.destroy() };
+                #[expect(unsafe_code, reason = "WebKitGTK/GTK window destroy FFI")]
+                unsafe {
+                    closing.destroy()
+                };
             });
             let shown = window.clone();
             view.connect_ready_to_show(move |_| shown.show_all());

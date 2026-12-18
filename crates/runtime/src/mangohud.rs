@@ -456,7 +456,10 @@ fn sync_session_inner(
 /// Like [`prepare`], and when `inject_timing` is true (HUD hidden/off), also
 /// injects `fps_limit_method` and `vsync`/`gl_vsync` overrides into the
 /// generated session file.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)]
 pub fn prepare_with_timing(
     id: &GameId,
     vars: &mut EnvMap,
