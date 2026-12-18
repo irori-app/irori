@@ -2,7 +2,7 @@
 //!
 //! Pure helpers live in [`irori_ui_kit::style`] and are re-exported here;
 //! `SidebarPalette` (depends on [`crate::glass`]) and `reduce_motion` (depends
-//! on [`crate::models`]) stay in `irori-ui`.
+//! on [`mod@crate::models`]) stay in `irori-ui`.
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{App, Hsla};
