@@ -226,7 +226,14 @@ async fn install_single_file(
     dest_dir: &Path,
     ctx: &OpContext,
 ) -> Result<Option<InstalledLayout>> {
-    let raw_name = if !romm.fs_name.trim().is_empty() {
+    let nested_name = if needs_nested_file_name(romm) {
+        nested_file_name(client, romm.rom_id, ctx).await
+    } else {
+        None
+    };
+    let raw_name = if let Some(name) = nested_name.as_deref() {
+        name
+    } else if !romm.fs_name.trim().is_empty() {
         romm.fs_name.as_str()
     } else {
         entry.title.as_str()
@@ -280,6 +287,30 @@ async fn install_single_file(
         installed_files: vec![final_path],
         owned_dir: None,
     }))
+}
+
+/// Whether `fs_name` may be a folder name rather than the file RomM serves:
+/// RomM flagged a nested single file, or the catalog predates that flag and
+/// the name has no extension.
+fn needs_nested_file_name(romm: &RommMeta) -> bool {
+    romm.nested_single || Path::new(romm.fs_name.trim()).extension().is_none()
+}
+
+/// Name of the one file RomM serves for a ROM kept inside a folder. Falls
+/// back to `fs_name` (returns `None`) when the detail request fails or the
+/// ROM lists other than exactly one file.
+async fn nested_file_name(client: &Client, rom_id: u64, ctx: &OpContext) -> Option<String> {
+    (ctx.step)("Fetching ROM file list from RomM");
+    match client.rom_detail(rom_id).await {
+        Ok(detail) => match detail.files.as_slice() {
+            [file] if !file.file_name.trim().is_empty() => Some(file.file_name.clone()),
+            _ => None,
+        },
+        Err(err) => {
+            tracing::warn!("reading the file name of RomM ROM {rom_id} failed: {err:#}");
+            None
+        }
+    }
 }
 
 /// Where the files of a game installed into its own folder come from.
