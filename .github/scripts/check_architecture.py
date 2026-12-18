@@ -9,12 +9,13 @@ Runs in ``.github/workflows/pr-rules.yml`` (both directly and via
 Checks performed:
 1. Five-layer workspace dependency DAG across all active crates in ``Cargo.toml``.
 2. Linux platform invariants: D-Bus crates (``zbus``, ``ashpd``, ``ksni``) must
-   disable default features and never enable the ``tokio`` backend; ``crates/irori``
-   must never link ``webkit2gtk`` or ``gtk`` directly.
+   disable default features and never enable the ``tokio`` backend, including
+   ``workspace = true`` entries resolved through ``[workspace.dependencies]``;
+   ``crates/irori`` must never link ``webkit2gtk`` or ``gtk`` directly.
 3. Orphan ``en.json`` localization key detection across the 7 UI crates (with
    explicit allowlist for verified dynamic ``format!`` prefixes).
-4. Sync IO / subprocess / HTTP ratchet (``std::fs::``, ``Command::new``,
-   ``reqwest::``) on production files in ``crates/ui/src/`` and
+4. Sync IO / subprocess / HTTP ratchet (``std::fs`` paths and imports,
+   ``Command::new``, ``reqwest::``) on production code in ``crates/ui/src/`` and
    ``crates/feature-*/src/`` backed by ``.github/scripts/view_io_baseline.json``.
 """
 
@@ -97,7 +98,14 @@ DYNAMIC_I18N_PREFIXES = (
     "manage.engines.option.",
 )
 
-DISALLOWED_VIEW_IO_PATTERNS = ("std::fs::", "Command::new", "reqwest::")
+DISALLOWED_VIEW_IO_PATTERNS = (
+    # `std::fs::read(...)` and `use std::fs;` (so `fs::read` cannot slip past).
+    re.compile(r"\bstd::fs\b"),
+    # `use std::{fs, io};`
+    re.compile(r"\buse\s+std::\{[^}]*\bfs\b"),
+    re.compile(r"\bCommand::new\b"),
+    re.compile(r"\breqwest::"),
+)
 STRING_LITERAL_RE = re.compile(r'"([a-z][a-z0-9_.-]+)"')
 MOD_TESTS_RE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{")
 
@@ -264,8 +272,36 @@ def _iter_dep_specs(manifest: dict):
                 yield sec, key, spec
 
 
+def _resolve_dep_spec(key: str, spec, ws_deps: dict):
+    """Return ``(package, default_features, features)`` for a dependency entry.
+
+    ``workspace = true`` entries inherit ``package`` and ``default-features``
+    from ``[workspace.dependencies]`` (Cargo ignores a member's attempt to
+    turn default features back off) and add the member's ``features`` on top.
+    """
+    if isinstance(spec, str):
+        return key, True, []
+    if not isinstance(spec, dict):
+        return key, True, []
+    member_features = list(spec.get("features") or [])
+    if spec.get("workspace") is True:
+        ws_spec = ws_deps.get(key, {})
+        if isinstance(ws_spec, str):
+            ws_spec = {"version": ws_spec}
+        if not isinstance(ws_spec, dict):
+            ws_spec = {}
+        spec = ws_spec
+        member_features = [*(ws_spec.get("features") or []), *member_features]
+    package = spec.get("package", key)
+    default_features = spec.get("default-features", spec.get("default_features", True))
+    return package, default_features, member_features
+
+
 def check_linux_invariants(
-    manifests: dict[str, dict], deps_map: dict[str, set[str]], problems: list[str]
+    manifests: dict[str, dict],
+    deps_map: dict[str, set[str]],
+    problems: list[str],
+    root_toml: dict | None = None,
 ) -> None:
     """Ensure D-Bus crates use async-io without tokio and irori avoids WebKitGTK/GTK3."""
     irori_deps = deps_map.get("crates/irori", set())
@@ -275,25 +311,15 @@ def check_linux_invariants(
             f"crates/irori/Cargo.toml: must never depend directly on {', '.join(sorted(bad_irori))} (keep WebKitGTK isolated in crates/sign-in)"
         )
 
+    ws_deps = (root_toml or {}).get("workspace", {}).get("dependencies", {}) or {}
     for rel, manifest in sorted(manifests.items()):
         for _, key, spec in _iter_dep_specs(manifest):
-            pkg_name = spec.get("package", key) if isinstance(spec, dict) else key
+            pkg_name, default_features, features = _resolve_dep_spec(key, spec, ws_deps)
             if pkg_name not in DBUS_ASYNC_IO_CRATES:
                 continue
-            if isinstance(spec, str):
-                problems.append(
-                    f"{rel}/Cargo.toml: `{pkg_name}` must specify `default-features = false` with `async-io` (never tokio backend)"
-                )
-                continue
-            if not isinstance(spec, dict):
-                continue
-            if spec.get("workspace") is True:
-                continue
-            default_features = spec.get("default-features", spec.get("default_features", True))
-            features = spec.get("features") or []
             if default_features is not False:
                 problems.append(
-                    f"{rel}/Cargo.toml: `{pkg_name}` must set `default-features = false` to avoid pulling zbus's tokio backend"
+                    f"{rel}/Cargo.toml: `{pkg_name}` must specify `default-features = false` with `async-io`, never the tokio backend (set it in `[workspace.dependencies]` when using `workspace = true`)"
                 )
             if "tokio" in features:
                 problems.append(
@@ -357,25 +383,36 @@ def _is_test_path(rel: str) -> bool:
 
 
 def _count_prod_view_io(rs_file: Path) -> int:
+    """Count disallowed IO lines outside ``#[cfg(test)] mod ... { }`` bodies.
+
+    Test module bodies are skipped by brace depth, so production code after a
+    test module still counts. A lone ``{`` or ``}`` inside a string literal in
+    a test module can misalign the depth; split such tests into ``tests.rs``.
+    """
     try:
         lines = rs_file.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return 0
-    cfg_test_start = None
-    for idx, line in enumerate(lines):
-        if line.strip().startswith("#[cfg(test)]") and any(
-            MOD_TESTS_RE.match(lines[j]) for j in range(idx + 1, min(len(lines), idx + 5))
-        ):
-            cfg_test_start = idx
-            break
     count = 0
-    for idx, line in enumerate(lines):
-        if cfg_test_start is not None and idx >= cfg_test_start:
-            break
+    cfg_test_pending = False
+    skip_depth = 0
+    for line in lines:
         code = line.split("//", 1)[0]
-        for pat in DISALLOWED_VIEW_IO_PATTERNS:
-            if pat in code:
-                count += 1
+        stripped = code.strip()
+        if skip_depth > 0:
+            skip_depth += code.count("{") - code.count("}")
+            continue
+        if stripped.startswith("#[cfg(test)]"):
+            cfg_test_pending = True
+            continue
+        if cfg_test_pending:
+            if MOD_TESTS_RE.match(code):
+                cfg_test_pending = False
+                skip_depth = max(code.count("{") - code.count("}"), 0)
+                continue
+            if stripped and not stripped.startswith("#["):
+                cfg_test_pending = False
+        count += sum(1 for pat in DISALLOWED_VIEW_IO_PATTERNS if pat.search(code))
     return count
 
 
@@ -444,7 +481,7 @@ def check_repo(root: Path) -> list[str]:
         for p in root_toml.get("workspace", {}).get("exclude", [])
     }
     check_five_layer_dag(pkgs, deps_map, problems)
-    check_linux_invariants(manifests, deps_map, problems)
+    check_linux_invariants(manifests, deps_map, problems, root_toml)
     check_orphan_i18n_keys(root, excluded, problems)
     check_view_io_ratchet(root, problems)
     return problems

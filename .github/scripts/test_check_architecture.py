@@ -17,11 +17,11 @@ def _write(path: Path, content: str) -> None:
     path.write_text(content, encoding="utf-8")
 
 
-def _write_root(root: Path, exclude: list[str] | None = None) -> None:
+def _write_root(root: Path, exclude: list[str] | None = None, extra: str = "") -> None:
     excl = json.dumps(exclude or [])
     _write(
         root / "Cargo.toml",
-        f'[workspace]\nresolver = "2"\nmembers = ["crates/*"]\nexclude = {excl}\n',
+        f'[workspace]\nresolver = "2"\nmembers = ["crates/*"]\nexclude = {excl}\n{extra}',
     )
 
 
@@ -109,6 +109,44 @@ class CheckArchitectureTests(unittest.TestCase):
             self.assertIn("must not enable the `tokio` feature", joined)
             self.assertIn("must specify `default-features = false`", joined)
 
+    def test_linux_invariants_resolve_workspace_dependencies(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            safe_ws = (
+                "\n[workspace.dependencies]\n"
+                'zbus = { version = "5", default-features = false, features = ["async-io"] }\n'
+            )
+            _write_root(root, extra=safe_ws)
+            _write_crate(root, "irori", "irori", "[dependencies]\nzbus = { workspace = true }\n")
+            self.assertEqual(check_repo(root), [])
+
+            # A member cannot add the tokio backend on top of a safe workspace entry.
+            _write_crate(
+                root,
+                "irori",
+                "irori",
+                '[dependencies]\nzbus = { workspace = true, features = ["tokio"] }\n',
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("`zbus` must not enable the `tokio` feature", joined)
+            self.assertNotIn("must specify `default-features = false`", joined)
+
+            # A workspace entry with default features (or tokio) fails through `workspace = true`.
+            _write_root(
+                root,
+                extra='\n[workspace.dependencies]\nzbus = "5"\nashpd = { version = "0.13", features = ["tokio"] }\n',
+            )
+            _write_crate(
+                root,
+                "services",
+                "irori-services",
+                "[dependencies]\nzbus = { workspace = true }\nashpd = { workspace = true, default-features = false }\n",
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("crates/services/Cargo.toml: `zbus` must specify `default-features = false`", joined)
+            self.assertIn("crates/services/Cargo.toml: `ashpd` must specify `default-features = false`", joined)
+            self.assertIn("crates/services/Cargo.toml: `ashpd` must not enable the `tokio` feature", joined)
+
     def test_detects_orphan_i18n_keys_and_allows_dynamic_prefixes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -162,6 +200,48 @@ class CheckArchitectureTests(unittest.TestCase):
             _write(root / "crates/ui/src/legacy.rs", "pub fn f() {}\n")
             joined = "\n".join(check_repo(root))
             self.assertIn("now has 0 direct IO calls", joined)
+
+    def test_view_io_ratchet_counts_std_fs_imports(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "feature-game", "irori-game")
+            _write(
+                root / "crates/feature-game/src/plain.rs",
+                "use std::fs;\npub fn f() { let _ = fs::read(\"a\"); }\n",
+            )
+            _write(
+                root / "crates/feature-game/src/grouped.rs",
+                "use std::{fs, io};\npub fn g() -> io::Result<Vec<u8>> { fs::read(\"a\") }\n",
+            )
+            _write(
+                root / "crates/feature-game/src/async_only.rs",
+                "pub async fn h() { let _ = tokio::fs::read(\"a\").await; }\n",
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("crates/feature-game/src/plain.rs: introduces 1 direct", joined)
+            self.assertIn("crates/feature-game/src/grouped.rs: introduces 1 direct", joined)
+            self.assertNotIn("async_only.rs", joined)
+
+    def test_view_io_ratchet_counts_code_after_test_module(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "ui", "irori-ui")
+            _write(
+                root / "crates/ui/src/mixed.rs",
+                "pub fn a() {}\n"
+                "#[cfg(test)]\n"
+                "mod tests {\n"
+                "    #[test]\n"
+                "    fn t() {\n"
+                "        let _ = std::fs::metadata(\"/tmp\");\n"
+                "    }\n"
+                "}\n"
+                "pub fn b() { let _ = std::fs::metadata(\"/tmp\"); }\n",
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("crates/ui/src/mixed.rs: introduces 1 direct", joined)
 
     def test_enforces_pure_ui_kit_isolation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
