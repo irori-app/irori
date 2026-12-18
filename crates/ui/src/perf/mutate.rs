@@ -7,6 +7,7 @@ use gpui_kit::App;
 use irori_core::{FpsLimitMethod, GameHudMode, GameSettings, GlobalHudMode, MangoHudProfile};
 use irori_runtime::perf_domain::mirror_custom_presets;
 
+use crate::state::enqueue;
 use crate::{BackendTask, backend, models, run};
 
 use super::snapshot::PerfScope;
@@ -75,12 +76,10 @@ pub fn set_unified_fps_limit(
                 .clone()
                 .unwrap_or_else(|| global_hud.mangohud.clone());
             let no_display = hud_disabled.then_some(true);
-            run(cx, async move {
+            enqueue(cx, async move {
                 b.settings.set_game(&id, &effective);
                 b.schedule_game_mangohud_live(id, profile, Some(cap), no_display);
-                Ok::<_, anyhow::Error>(())
-            })
-            .detach();
+            });
         }
     }
 }
@@ -129,12 +128,10 @@ pub fn set_unified_fps_limit_method(
                 .clone()
                 .unwrap_or_else(|| global_hud.mangohud.clone());
             let no_display = hud_disabled.then_some(true);
-            run(cx, async move {
+            enqueue(cx, async move {
                 b.settings.set_game(&id, &effective);
                 b.schedule_game_mangohud_live(id, profile, None, no_display);
-                Ok::<_, anyhow::Error>(())
-            })
-            .detach();
+            });
         }
     }
 }
@@ -154,12 +151,10 @@ pub fn mutate_hud_enabled(
             } else {
                 GlobalHudMode::Off
             };
-            run(cx, async move {
+            enqueue(cx, async move {
                 b.settings.update_app(|app| app.hud.mode = next_mode);
                 b.schedule_global_mangohud_live(None, Some(!enable));
-                Ok::<_, anyhow::Error>(())
-            })
-            .detach();
+            });
         }
         Some(id) => {
             let global_hud = models(cx).settings.read(cx).app.hud.clone();
@@ -176,12 +171,10 @@ pub fn mutate_hud_enabled(
                 .custom_mangohud
                 .clone()
                 .unwrap_or_else(|| global_hud.mangohud.clone());
-            run(cx, async move {
+            enqueue(cx, async move {
                 b.settings.set_game(&id, &effective);
                 b.schedule_game_mangohud_live(id, profile, None, Some(!enable));
-                Ok::<_, anyhow::Error>(())
-            })
-            .detach();
+            });
         }
     }
 }
@@ -200,7 +193,7 @@ pub fn mutate_hud_profile(
     let b = backend(cx);
     match scope.game_id().cloned() {
         None => {
-            run(cx, async move {
+            enqueue(cx, async move {
                 let mut next_fps = None;
                 b.settings.update_app(|app| {
                     let global_copy = app.hud.clone();
@@ -216,9 +209,7 @@ pub fn mutate_hud_profile(
                 });
                 let fps_update = if sync_fps_limit { next_fps } else { None };
                 b.schedule_global_mangohud_live(fps_update, no_display_update);
-                Ok::<_, anyhow::Error>(())
-            })
-            .detach();
+            });
         }
         Some(id) => {
             let mut global_hud = models(cx).settings.read(cx).app.hud.clone();
@@ -248,7 +239,7 @@ pub fn mutate_hud_profile(
             let effective_no_display = no_display_update.or_else(|| hud_disabled.then_some(true));
             let next_custom_v = global_hud.custom_preset.clone();
             let next_custom_h = global_hud.custom_horizontal_preset.clone();
-            run(cx, async move {
+            enqueue(cx, async move {
                 if sync_global_customs {
                     b.settings.update_app(|app| {
                         app.hud.custom_preset = next_custom_v;
@@ -259,9 +250,7 @@ pub fn mutate_hud_profile(
                 }
                 b.settings.set_game(&id, &effective);
                 b.schedule_game_mangohud_live(id, profile, fps_update, effective_no_display);
-                Ok::<_, anyhow::Error>(())
-            })
-            .detach();
+            });
         }
     }
 }
@@ -278,11 +267,9 @@ pub fn mutate_optiscaler_game(
     let restart_needed = !b.running_games().is_empty();
     let optiscaler_sync_task = match scope.game_id().cloned() {
         None => {
-            run(cx, async move {
+            enqueue(cx, async move {
                 b.settings.update_app(|app| f(&mut app.game));
-                Ok::<_, anyhow::Error>(())
-            })
-            .detach();
+            });
             None
         }
         Some(id) => {
@@ -291,12 +278,16 @@ pub fn mutate_optiscaler_game(
             let effective = gs.clone();
             let opti = effective.optiscaler.clone();
             let fsr4_up = effective.fsr4_upgrade;
-            Some(run(cx, async move {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            enqueue(cx, async move {
                 b.settings.set_game(&id, &effective);
-                Ok(b.sync_installed_optiscaler_defaults(&id, &opti, fsr4_up)
+                let synced = b
+                    .sync_installed_optiscaler_defaults(&id, &opti, fsr4_up)
                     .await
-                    .unwrap_or(false))
-            }))
+                    .unwrap_or(false);
+                let _ = tx.send(synced);
+            });
+            Some(run(cx, async move { Ok(rx.await.unwrap_or(false)) }))
         }
     };
     PerfMutationEffects {
@@ -318,29 +309,25 @@ pub fn mutate_game_perf(
     let restart_needed = is_vulkan_layer && !b.running_games().is_empty();
     match scope.game_id().cloned() {
         None => {
-            run(cx, async move {
+            enqueue(cx, async move {
                 b.settings.update_app(|app| f(&mut app.game));
                 if sync_vkbasalt {
                     let vk = b.settings.app().game.vkbasalt.clone();
                     let _ = b.sync_vkbasalt_config(None, vk).await;
                 }
-                Ok::<_, anyhow::Error>(())
-            })
-            .detach();
+            });
         }
         Some(id) => {
             let gs = game_cache.get_or_insert_with(|| b.settings.game(&id));
             f(gs);
             let effective = gs.clone();
             let vk = effective.vkbasalt.clone();
-            run(cx, async move {
+            enqueue(cx, async move {
                 b.settings.set_game(&id, &effective);
                 if sync_vkbasalt {
                     let _ = b.sync_vkbasalt_config(Some(&id), vk).await;
                 }
-                Ok::<_, anyhow::Error>(())
-            })
-            .detach();
+            });
         }
     }
     PerfMutationEffects {

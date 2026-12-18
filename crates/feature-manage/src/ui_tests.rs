@@ -1494,6 +1494,23 @@ fn connected_stores_rail_orders_by_priority_and_resets(cx: &mut TestAppContext) 
             .settings
             .update_app(|s| s.ui.reset_store_priority());
     });
+    let reset_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !cx.read(|cx| {
+        irori_ui::models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ui
+            .store_priority
+            .is_empty()
+    }) {
+        assert!(
+            std::time::Instant::now() < reset_deadline,
+            "resetting store_priority updates SettingsModel"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        cx.run_until_parked();
+    }
     let options = cx.update(|cx| WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
@@ -1543,9 +1560,10 @@ fn connected_stores_rail_orders_by_priority_and_resets(cx: &mut TestAppContext) 
     });
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while vcx.update(|_, cx| {
-        irori_ui::backend(cx)
+        irori_ui::models(cx)
             .settings
-            .app()
+            .read(cx)
+            .app
             .ui
             .store_priority
             .first()
@@ -1554,7 +1572,7 @@ fn connected_stores_rail_orders_by_priority_and_resets(cx: &mut TestAppContext) 
     {
         assert!(
             std::time::Instant::now() < deadline,
-            "dropping a connected store saves ui.store_priority"
+            "dropping a connected store saves ui.store_priority and updates SettingsModel"
         );
         std::thread::sleep(std::time::Duration::from_millis(10));
         vcx.run_until_parked();
@@ -1575,16 +1593,17 @@ fn connected_stores_rail_orders_by_priority_and_resets(cx: &mut TestAppContext) 
     click(&mut vcx, "stores-priority-reset");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while !vcx.update(|_, cx| {
-        irori_ui::backend(cx)
+        irori_ui::models(cx)
             .settings
-            .app()
+            .read(cx)
+            .app
             .ui
             .store_priority
             .is_empty()
     }) {
         assert!(
             std::time::Instant::now() < deadline,
-            "clicking Reset clears ui.store_priority"
+            "clicking Reset clears ui.store_priority and updates SettingsModel"
         );
         std::thread::sleep(std::time::Duration::from_millis(10));
         vcx.run_until_parked();

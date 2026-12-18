@@ -400,11 +400,9 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) {
         let b = irori_ui::backend(cx);
-        irori_ui::run(cx, async move {
+        irori_ui::state::enqueue(cx, async move {
             b.settings.update_app(mutate);
-            Ok::<_, anyhow::Error>(())
-        })
-        .detach();
+        });
         cx.notify();
     }
 }
