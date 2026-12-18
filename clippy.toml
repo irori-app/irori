@@ -4,6 +4,6 @@ future-size-threshold = 12288
 disallowed-methods = [
     { path = "reqwest::Client::new", reason = "Use irori_core::http::{client,builder} so TLS (ring), timeouts, and User-Agent stay consistent." },
     { path = "gpui::Window::viewport_size", reason = "Use irori_ui::style::{visible_size,visible_bounds} to subtract Linux CSD shadows." },
-    { path = "std::fs::remove_dir_all", reason = "Use irori_core::fs_guard::{remove_guarded_dir_all,remove_temp_dir_all,remove_dir_all} so recursive deletes are always path-checked." },
-    { path = "tokio::fs::remove_dir_all", reason = "Use irori_core::fs_guard::{remove_guarded_dir_all_async,remove_temp_dir_all_async,remove_dir_all_async} so recursive deletes are always path-checked." },
+    { path = "std::fs::remove_dir_all", reason = "Use irori_core::fs_guard::{remove_guarded_dir_all,remove_dir_all} so recursive deletes are always path-checked." },
+    { path = "tokio::fs::remove_dir_all", reason = "Use irori_core::fs_guard::remove_dir_all_async so recursive deletes are always path-checked." },
 ]
