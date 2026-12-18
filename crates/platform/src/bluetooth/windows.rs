@@ -1,6 +1,11 @@
 //! Windows Bluetooth backend via `Win32_Devices_Bluetooth` paired device
 //! enumeration + 1-click launch of `ms-settings:bluetooth`.
 
+#![cfg_attr(
+    windows,
+    expect(unsafe_code, reason = "Win32 Bluetooth device enumeration FFI")
+)]
+
 use std::ptr;
 
 use anyhow::{Context as _, Result, bail};

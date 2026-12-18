@@ -677,10 +677,6 @@ mod linux {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "unit test cleanup in zero-dependency crate without irori-core"
-)]
 mod tests {
     use super::*;
 
@@ -694,6 +690,10 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "unit test cleanup in zero-dependency crate without irori-core"
+    )]
     fn session_conf_loads_before_environment_d_and_reads_steam_pid() {
         let dir =
             std::env::temp_dir().join(format!("irori-session-main-test-{}", std::process::id()));
