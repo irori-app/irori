@@ -37,6 +37,7 @@ impl ModStoreSection {
             || self.downloading_card_id.is_some();
         let is_downloading = self.downloading_card_id.as_deref() == Some(card.id.as_str());
         let is_free_nexus = matches!(card.action, ModStoreAction::NexusBrowser { .. });
+        let is_workshop = matches!(card.action, ModStoreAction::SteamWorkshopSubscribe { .. });
 
         let game_title = self
             .selected_game_title()
@@ -108,13 +109,31 @@ impl ModStoreSection {
                     .into_any_element()
             }
         } else if card.installed_mod_id.is_some() {
-            ui::tonal_badge(
-                t("manage.mod_store.installed_badge"),
-                c.success,
-                Some(IconName::Check),
-                cx,
-            )
-            .into_any_element()
+            if is_workshop {
+                let c_unsub = card.clone();
+                CapsuleBtn {
+                    loading: is_downloading,
+                    disabled: self.is_selected_running(cx) || self.downloading_card_id.is_some(),
+                    ..cap_btn(
+                        "mod-detail-unsubscribe",
+                        CapsuleBtnVariant::Outline,
+                        Some(IconName::Trash),
+                        t("manage.mod_store.workshop.unsubscribe"),
+                        cx.listener(move |this, _, w, cx| {
+                            this.unsubscribe_workshop_card(c_unsub.clone(), w, cx);
+                        }),
+                    )
+                }
+                .into_any_element()
+            } else {
+                ui::tonal_badge(
+                    t("manage.mod_store.installed_badge"),
+                    c.success,
+                    Some(IconName::Check),
+                    cx,
+                )
+                .into_any_element()
+            }
         } else {
             let c_dl = card.clone();
             CapsuleBtn {
@@ -135,26 +154,29 @@ impl ModStoreSection {
             .into_any_element()
         };
 
-        let open_folder_btn = card.installed_mod_id.clone().map(|mid| {
-            let gid = self.selected_game.clone();
-            tonal_secondary_btn(
-                "mod-detail-open-folder",
-                IconName::FolderOpen,
-                t("manage.mod_store.config.open_folder"),
-                0.85,
-                cx,
-            )
-            .border_color(c.hairline)
-            .on_click(move |_, w, cx| {
-                if let Some(game_id) = &gid {
-                    match backend(cx).mod_folder_path(game_id, &mid) {
-                        Ok(path) => cx.open_with_system(&path),
-                        Err(e) => ui::push_error_toast(&e, w, cx),
+        let open_folder_btn = (!is_workshop)
+            .then(|| card.installed_mod_id.clone())
+            .flatten()
+            .map(|mid| {
+                let gid = self.selected_game.clone();
+                tonal_secondary_btn(
+                    "mod-detail-open-folder",
+                    IconName::FolderOpen,
+                    t("manage.mod_store.config.open_folder"),
+                    0.85,
+                    cx,
+                )
+                .border_color(c.hairline)
+                .on_click(move |_, w, cx| {
+                    if let Some(game_id) = &gid {
+                        match backend(cx).mod_folder_path(game_id, &mid) {
+                            Ok(path) => cx.open_with_system(&path),
+                            Err(e) => ui::push_error_toast(&e, w, cx),
+                        }
                     }
-                }
-            })
-            .into_any_element()
-        });
+                })
+                .into_any_element()
+            });
 
         let size_text = loaded
             .and_then(|d| d.size_bytes)

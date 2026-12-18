@@ -868,16 +868,10 @@
   "manage.mod_store.workshop.browse": "Răsfoiește",
   "manage.mod_store.workshop.empty_browse": "Niciun element Steam Workshop nu se potrivește căutării tale.",
   "manage.mod_store.workshop.empty_subscribed": "Nu există încă elemente Steam Workshop abonate pentru acest joc.",
-  "manage.mod_store.workshop.loading": "Se încarcă elementele Steam Workshop…",
   "manage.mod_store.workshop.refresh": "Reîmprospătează",
   "manage.mod_store.workshop.retry": "Încearcă din nou",
-  "manage.mod_store.workshop.search_placeholder": "Caută în Steam Workshop…",
-  "manage.mod_store.workshop.subscribe_failed": "Nu s-a putut abona la elementul Workshop",
-  "manage.mod_store.workshop.subscribe_install": "Abonează-te și instalează",
   "manage.mod_store.workshop.subscribed": "Abonat",
-  "manage.mod_store.workshop.subscribed_notice": "Abonat și instalat: {name}.",
   "manage.mod_store.workshop.unsubscribe": "Dezabonează-te",
-  "manage.mod_store.workshop.unsubscribe_failed": "Nu s-a putut dezabona de la elementul Workshop",
   "manage.mod_store.workshop.unsubscribed_notice": "Dezabonat de la {name}.",
   "manage.news.action.install": "Instalează",
   "manage.news.action.play": "Joacă",
@@ -1742,5 +1736,8 @@
   "manage.steam_collections.remove_title": "Elimină elementele importate din Steam",
   "manage.steam_collections.select_all": "Toate",
   "manage.steam_collections.select_none": "Niciuna",
-  "manage.steam_collections.selected_count": "{count} selectate"
+  "manage.steam_collections.selected_count": "{count} selectate",
+  "manage.mod_store.workshop.aurelia_title": "Steam Workshop requires Aurelia",
+  "manage.mod_store.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
+  "manage.mod_store.workshop.enable_aurelia": "Enable Aurelia"
 }

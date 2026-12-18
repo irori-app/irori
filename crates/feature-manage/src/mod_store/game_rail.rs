@@ -36,22 +36,14 @@ impl ModStoreSection {
         let this = entity.read(cx);
         let c = UiColors::of(cx);
         let installed_count = this.mods_view.as_ref().map_or(0, |v| v.list.mods.len());
-        let show_workshop = this
-            .selected_game
-            .as_ref()
-            .is_some_and(|id| backend(cx).supports_steam_workshop(id, false));
-        let effective_view = if this.sub_view == ModStoreSubView::Workshop && !show_workshop {
-            ModStoreSubView::Catalog
-        } else {
-            this.sub_view
-        };
+        let effective_view = this.sub_view;
         let nexus_connected = this.nexus_user.is_some();
         let nexus_label = match &this.nexus_user {
             Some(u) => t_args("manage.mod_store.nexus.badge", &[("user", u.name.as_str())]),
             None => t("manage.mod_store.nexus.connect_short"),
         };
 
-        let mut tabs = vec![
+        let tabs = [
             (
                 "mod-store-sub-tab-catalog",
                 ModStoreSubView::Catalog,
@@ -74,14 +66,6 @@ impl ModStoreSection {
                 t("manage.mod_store.tab.config"),
             ),
         ];
-        if show_workshop {
-            tabs.push((
-                "mod-store-sub-tab-workshop",
-                ModStoreSubView::Workshop,
-                IconName::Puzzle,
-                t("manage.mod_store.tab.workshop"),
-            ));
-        }
 
         let track = segmented_track(cx)
             .id("mod-store-sub-tabs")
@@ -179,10 +163,6 @@ impl ModStoreSection {
         let prev = std::mem::replace(&mut self.sub_view, target);
         match prev {
             ModStoreSubView::Config => self.clear_config_state(),
-            ModStoreSubView::Workshop => {
-                self.workshop.update(cx, |w, cx| w.clear_cache(cx));
-                self.clear_catalog_images(window, cx);
-            }
             ModStoreSubView::Catalog => self.clear_catalog_images(window, cx),
             ModStoreSubView::Installed => {}
         }
@@ -201,10 +181,6 @@ impl ModStoreSection {
                 }
             }
             ModStoreSubView::Config => self.load_configs(window, cx),
-            ModStoreSubView::Workshop => {
-                self.workshop
-                    .update(cx, |ws, cx| ws.ensure_loaded(window, cx));
-            }
             ModStoreSubView::Catalog => {}
         }
         cx.notify();

@@ -689,7 +689,7 @@ impl ShuffleDialog {
         let playtime_text = crate::format::playtime(minutes);
         let compat_pill = self
             .compat
-            .map(|badge| render_cover_pill(badge, c.secondary.opacity(0.85), cx));
+            .and_then(|badge| render_cover_pill(badge, c.secondary.opacity(0.85), cx));
         let has_stats = score.is_some()
             || hltb_hours.is_some()
             || loading_hltb

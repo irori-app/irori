@@ -68,8 +68,26 @@ impl ModStoreSection {
         let running = self.is_selected_running(cx);
         let is_downloading = self.downloading_card_id.as_deref() == Some(item.id.as_str());
         let disabled = running || self.downloading_card_id.is_some();
+        let is_workshop = matches!(item.action, ModStoreAction::SteamWorkshopSubscribe { .. });
         let card_for_dl = item.clone();
 
+        if item.installed_mod_id.is_some() && is_workshop {
+            return CapsuleBtn {
+                loading: is_downloading,
+                disabled,
+                ..cap_btn_xs(
+                    ElementId::Name(format!("{id_prefix}-unsub-{ix}").into()),
+                    CapsuleBtnVariant::Outline,
+                    Some(IconName::Trash),
+                    t("manage.mod_store.workshop.unsubscribe"),
+                    cx.listener(move |this, _, w, cx| {
+                        cx.stop_propagation();
+                        this.unsubscribe_workshop_card(card_for_dl.clone(), w, cx);
+                    }),
+                )
+            }
+            .into_any_element();
+        }
         if item.installed_mod_id.is_some() && !item.has_update {
             return ui::tonal_badge(
                 t("manage.mod_store.installed_badge"),

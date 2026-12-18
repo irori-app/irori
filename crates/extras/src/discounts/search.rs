@@ -15,6 +15,8 @@ use crate::util;
 
 const STEAM_FEATURED_URL: &str = "https://store.steampowered.com/api/featuredcategories";
 const STEAM_QUERY_URL: &str = "https://api.steampowered.com/IStoreQueryService/Query/v1/";
+const STEAM_SUGGEST_URL: &str =
+    "https://api.steampowered.com/IStoreQueryService/SearchSuggestions/v1/";
 const STEAM_WISHLIST_URL: &str = "https://api.steampowered.com/IWishlistService/GetWishlist/v1/";
 const STEAM_ASSETS_BASE: &str = "https://shared.fastly.steamstatic.com/store_item_assets";
 const STEAM_SEARCH_URL: &str = "https://store.steampowered.com/api/storesearch/";
@@ -158,6 +160,8 @@ struct SteamQueryBody {
 struct SteamQueryItem {
     #[serde(default)]
     appid: u64,
+    #[serde(rename = "type", default)]
+    item_type: Option<u32>,
     #[serde(default)]
     name: String,
     best_purchase_option: Option<SteamQueryPurchaseOption>,
@@ -239,19 +243,37 @@ pub fn parse_steam_query_discounts(
     bytes: &[u8],
     default_currency: &str,
 ) -> Result<Vec<CatalogProduct>> {
+    parse_steam_query_items(bytes, default_currency, true)
+}
+
+/// Parse Steam `IStoreQueryService/SearchSuggestions/v1/` JSON response into
+/// catalog products, preserving hashed CDN header URLs and base-game vs DLC
+/// types (`0` = base game, `1` = demo skipped, `4` = DLC).
+pub fn parse_steam_search_suggestions(
+    bytes: &[u8],
+    default_currency: &str,
+) -> Result<Vec<CatalogProduct>> {
+    parse_steam_query_items(bytes, default_currency, false)
+}
+
+fn parse_steam_query_items(
+    bytes: &[u8],
+    default_currency: &str,
+    discounts_only: bool,
+) -> Result<Vec<CatalogProduct>> {
     let parsed: SteamQueryResponse =
         serde_json::from_slice(bytes).context("parsing Steam IStoreQueryService")?;
     let items = parsed.response.map(|r| r.store_items).unwrap_or_default();
     let currency = default_currency.to_uppercase();
     let mut out = Vec::new();
     for item in items {
-        if item.appid == 0 || item.name.trim().is_empty() {
+        if item.appid == 0 || item.name.trim().is_empty() || item.item_type == Some(1) {
             continue;
         }
         let Some(opt) = item.best_purchase_option else {
             continue;
         };
-        if opt.discount_pct == 0 {
+        if discounts_only && opt.discount_pct == 0 {
             continue;
         }
         let Some(final_cents) = opt.final_price_in_cents else {
@@ -276,6 +298,12 @@ pub fn parse_steam_query_discounts(
             .and_then(|s| s.percent_positive)
             .and_then(|p| u8::try_from(p.min(100)).ok());
         let review_count = summary.and_then(|s| u32::try_from(s.review_count).ok());
+        let is_dlc = item.item_type == Some(4);
+        let discount = if opt.discount_pct > 0 {
+            format!("-{}%", opt.discount_pct)
+        } else {
+            String::new()
+        };
         out.push(CatalogProduct {
             id: format!("steam-{app_id}"),
             title: item.name,
@@ -291,7 +319,7 @@ pub fn parse_steam_query_discounts(
                 } else {
                     String::new()
                 },
-                discount: format!("-{}%", opt.discount_pct),
+                discount,
                 final_money: Some(Money {
                     amount: format!("{final_amt:.2}"),
                     currency: currency.clone(),
@@ -301,12 +329,17 @@ pub fn parse_steam_query_discounts(
                     currency: currency.clone(),
                 }),
             },
-            product_type: "game".into(),
+            product_type: if is_dlc { "dlc".into() } else { "game".into() },
+            is_dlc,
             store_link: format!("https://store.steampowered.com/app/{app_id}/"),
             operating_systems: os,
             steam_review_pct: review_pct,
             steam_review_count: review_count,
-            drm_label: Some("Steam · Direct".into()),
+            drm_label: Some(if is_dlc {
+                "Steam · DLC".into()
+            } else {
+                "Steam · Direct".into()
+            }),
             ..Default::default()
         });
     }
@@ -459,9 +492,22 @@ pub fn parse_steam_search(bytes: &[u8], default_currency: &str) -> Result<Vec<Ca
             0
         };
         let app_id = item.id.to_string();
-        let cover = format!(
-            "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg"
-        );
+        // Newer Steam apps use hashed asset directories, so unhashed `header.jpg`
+        // returns 404. Prefer `tiny_image` when it already carries a hash folder.
+        let has_hashed_tiny = item.tiny_image.as_deref().is_some_and(|u| {
+            let needle = format!("/steam/apps/{app_id}/");
+            u.split_once(&needle)
+                .and_then(|(_, rest)| rest.split('/').next())
+                .is_some_and(|seg| seg.len() >= 32 && seg.bytes().all(|b| b.is_ascii_hexdigit()))
+        });
+        let cover = if has_hashed_tiny {
+            item.tiny_image
+        } else {
+            Some(format!(
+                "{STEAM_ASSETS_BASE}/steam/apps/{app_id}/header.jpg"
+            ))
+            .or(item.tiny_image)
+        };
         let os = item
             .platforms
             .as_ref()
@@ -474,7 +520,7 @@ pub fn parse_steam_search(bytes: &[u8], default_currency: &str) -> Result<Vec<Ca
             store_name: None,
             steam_app_id: Some(app_id.clone()),
             deal_rating: None,
-            cover_horizontal: Some(cover).or(item.tiny_image),
+            cover_horizontal: cover,
             price: CatalogPrice {
                 r#final: format_money(final_amt, &currency),
                 base: if p.initial > final_cents {
@@ -505,8 +551,53 @@ pub fn parse_steam_search(bytes: &[u8], default_currency: &str) -> Result<Vec<Ca
     Ok(dedupe(out))
 }
 
+async fn fetch_steam_search_suggestions(
+    query: &str,
+    region: &DealsRegion,
+) -> Result<Vec<CatalogProduct>> {
+    let input = serde_json::json!({
+        "search_term": query.trim(),
+        "max_results": 20,
+        "context": {
+            "language": "english",
+            "country_code": region.store_country,
+            "steam_realm": 1
+        },
+        "data_request": {
+            "include_basic_info": true,
+            "include_assets": true,
+            "include_platforms": true,
+            "include_reviews": true
+        }
+    });
+    let url = format!(
+        "{STEAM_SUGGEST_URL}?input_json={}",
+        util::encode_component(&input.to_string())
+    );
+    let resp = irori_core::http::client()
+        .get(&url)
+        .header(reqwest::header::USER_AGENT, user_agent())
+        .timeout(Duration::from_secs(12))
+        .send()
+        .await?
+        .error_for_status()?;
+    let bytes = resp.bytes().await?;
+    parse_steam_search_suggestions(&bytes, region.currency_code)
+}
+
 /// Live regional search on Steam Store.
+/// Prefers `IStoreQueryService/SearchSuggestions/v1/` (returns hashed CDN
+/// header URLs and exact base-game vs DLC item types) and falls back to
+/// `/api/storesearch/` on request failure.
 pub async fn steam_search(query: &str, region: &DealsRegion) -> Result<Vec<CatalogProduct>> {
+    match fetch_steam_search_suggestions(query, region).await {
+        Ok(items) => return Ok(items),
+        Err(e) => {
+            tracing::warn!(
+                "Steam SearchSuggestions failed ({e:#}); falling back to /api/storesearch"
+            );
+        }
+    }
     let url = format!(
         "{STEAM_SEARCH_URL}?term={}&l=english&cc={}",
         util::encode_component(query.trim()),

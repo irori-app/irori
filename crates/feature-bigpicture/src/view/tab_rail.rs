@@ -20,7 +20,7 @@ use crate::view::row_helpers::{bp_chip, bp_h_box, bp_muted_xs, bp_tag, bp_tint, 
 pub(crate) struct TabRailItem {
     pub(crate) id: SharedString,
     pub(crate) label: SharedString,
-    pub(crate) icon: Option<IconName>,
+    pub(crate) icon: Option<Icon>,
     pub(crate) badge: Option<SharedString>,
     pub(crate) active: bool,
     pub(crate) on_click: RowClickFn,
@@ -83,7 +83,7 @@ pub(crate) fn render_tab_rail(
                         .hover(|s| s.bg(c.foreground.opacity(0.08)).text_color(c.foreground))
                 })
                 .when_some(item.icon, |d, ic| {
-                    d.child(Icon::new(ic).xsmall().text_color(if active {
+                    d.child(ic.xsmall().text_color(if active {
                         c.primary
                     } else {
                         c.muted_foreground

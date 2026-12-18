@@ -46,6 +46,12 @@ pub(super) fn install_outcome_summary(names: &[String], fallback: &str) -> Share
 }
 
 pub(super) fn sync_card_installed(card: &mut ModStoreCard, view: Option<&ModsView>) {
+    if matches!(
+        card.action,
+        irori_services::ModStoreAction::SteamWorkshopSubscribe { .. }
+    ) {
+        return;
+    }
     let found = view.and_then(|v| {
         v.list
             .find_source(&super::catalog::store_mod_source(&card.action))

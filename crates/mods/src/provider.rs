@@ -124,6 +124,7 @@ pub struct StoreSearchPage {
     pub thunderstore_community: Option<String>,
     pub gamebanana_game_id: Option<u64>,
     pub nexus_domain: Option<String>,
+    pub workshop_next_cursor: Option<String>,
     pub warnings: Vec<String>,
 }
 

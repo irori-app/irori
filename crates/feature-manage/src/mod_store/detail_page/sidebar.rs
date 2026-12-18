@@ -12,7 +12,7 @@ use gpui_kit::{
     AnyElement, Context, ElementId, IntoElement as _, ParentElement as _, SharedString,
     Styled as _, div,
 };
-use irori_services::{ModDependencyRef, ModStoreCard, StoreModProviderKind};
+use irori_services::{ModDependencyRef, ModStoreAction, ModStoreCard, StoreModProviderKind};
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
@@ -39,7 +39,9 @@ impl ModStoreSection {
 
         let mut sections: Vec<AnyElement> = Vec::new();
 
-        if let Some(mod_id) = card.installed_mod_id.clone() {
+        let is_workshop = matches!(card.action, ModStoreAction::SteamWorkshopSubscribe { .. });
+
+        if !is_workshop && let Some(mod_id) = card.installed_mod_id.clone() {
             let enabled = self
                 .mods_view
                 .as_ref()

@@ -959,6 +959,7 @@ fn pass2_mod_store_filters_cards_nexus_connect_and_dep_remove_modal(cx: &mut Tes
                     thunderstore_community: Some("repo".into()),
                     gamebanana_game_id: None,
                     nexus_domain: None,
+                    workshop_next_cursor: None,
                     warnings: Vec::new(),
                 },
                 cx,

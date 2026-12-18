@@ -1083,5 +1083,8 @@
   "game.windows_file.uri_failed": "‘{link}’ 링크를 열 수 없습니다",
   "game.windows_file.uri_no_games": "Wine 접두사를 찾지 못했습니다. Windows 게임을 설치하거나 게임 추가로 추가하면 해당 접두사에서 링크를 열 수 있습니다.",
   "game.windows_file.uri_started": "{prefix}에서 “{link}”을(를) 열었습니다",
-  "game.windows_file.uri_title": "링크 열기"
+  "game.windows_file.uri_title": "링크 열기",
+  "game.mods.workshop.aurelia_title": "Steam Workshop requires Aurelia",
+  "game.mods.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
+  "game.mods.workshop.enable_aurelia": "Enable Aurelia"
 }

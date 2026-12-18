@@ -2,6 +2,7 @@
 //! from Thunderstore, GameBanana, and Nexus Mods, manage profiles & load order,
 //! resolve per-file conflicts, and visually edit mod config files.
 
+mod actions;
 mod catalog;
 mod config;
 mod detail_page;
@@ -16,7 +17,6 @@ mod nexus_window;
 pub use nexus_window::open_nexus_companion;
 mod scope;
 mod ui;
-mod workshop;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -34,7 +34,7 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
     Styled as _, Subscription, Task, UniformListScrollHandle, Window, div,
 };
-use irori_core::{Event, GameId, GameInfo};
+use irori_core::{AureliaAuthRequired, AureliaUnavailable, Event, GameId, GameInfo, Runner};
 use irori_services::{
     Backend, ModConfigDocument, ModConfigFileSummary, ModStoreCard, ModStoreSearchPage, ModsView,
     StoreModProviderKind, StoreModSort, StoreModUpdateInfo, StoreNexusUser,
@@ -56,14 +56,24 @@ pub(super) enum ModStoreSubView {
     Catalog,
     Installed,
     Config,
-    Workshop,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum WorkshopScope {
+    #[default]
+    Browse,
+    Subscribed,
 }
 
 pub(super) enum CatalogLoad {
     Idle,
     Loading,
     Ready(ModStoreSearchPage),
-    Failed(SharedString),
+    AureliaUnavailable,
+    Failed {
+        message: SharedString,
+        auth_required: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -85,6 +95,9 @@ pub(crate) struct ModStoreSection {
     sub_view: ModStoreSubView,
     view_mode: CatalogViewMode,
     provider: StoreModProviderKind,
+    workshop_scope: WorkshopScope,
+    workshop_next_cursor: Option<String>,
+    aurelia_enabled: bool,
     sort: StoreModSort,
     selected_category: Option<String>,
     page: u32,
@@ -120,7 +133,6 @@ pub(crate) struct ModStoreSection {
     rail_scroll: UniformListScrollHandle,
     images: Entity<LruImageCache>,
     rail_images: Entity<LruImageCache>,
-    workshop: Entity<workshop::WorkshopTab>,
     mod_counts_gen: u64,
     catalog_gen: u64,
     detail_gen: u64,
@@ -176,8 +188,29 @@ impl ModStoreSection {
 
         let m = models(cx).clone();
         let art = art_store(cx);
+        let aurelia_enabled = m.settings.read(cx).app.steam_use_aurelia;
         let subs = vec![
             cx.observe(&art, |_, _, cx| cx.notify()),
+            cx.observe_in(&m.settings, window, |this, settings, window, cx| {
+                let enabled = settings.read(cx).app.steam_use_aurelia;
+                if enabled != this.aurelia_enabled {
+                    this.aurelia_enabled = enabled;
+                    let is_steam = this
+                        .selected_game
+                        .as_ref()
+                        .is_some_and(|id| id.runner == Runner::Steam);
+                    if is_steam
+                        && matches!(
+                            this.provider,
+                            StoreModProviderKind::All | StoreModProviderKind::SteamWorkshop
+                        )
+                    {
+                        this.load_catalog(1, false, window, cx);
+                    } else {
+                        cx.notify();
+                    }
+                }
+            }),
             cx.subscribe(&game_filter_input, |this, state, e: &InputEvent, cx| {
                 if matches!(e, InputEvent::Change) {
                     let q = state.read(cx).value().to_string();
@@ -269,8 +302,6 @@ impl ModStoreSection {
             }
         });
 
-        let workshop_game = selected_game.clone();
-        let workshop = cx.new(|cx| workshop::WorkshopTab::new(workshop_game, window, cx));
         let mut this = Self {
             scope: initial_scope,
             games,
@@ -283,6 +314,9 @@ impl ModStoreSection {
             sub_view: ModStoreSubView::Catalog,
             view_mode: CatalogViewMode::Grid,
             provider: StoreModProviderKind::All,
+            workshop_scope: WorkshopScope::Browse,
+            workshop_next_cursor: None,
+            aurelia_enabled,
             sort: StoreModSort::Popular,
             selected_category: None,
             page: 1,
@@ -317,7 +351,6 @@ impl ModStoreSection {
             rail_scroll: UniformListScrollHandle::new(),
             images: LruImageCache::with_budget(48, STORES_IMAGE_BUDGET_BYTES, cx),
             rail_images: LruImageCache::with_budget(24, 3 * 1024 * 1024, cx),
-            workshop,
             mod_counts_gen: 0,
             catalog_gen: 0,
             detail_gen: 0,
@@ -348,7 +381,6 @@ impl ModStoreSection {
         self.clear_catalog_images(window, cx);
         self.rail_images
             .update(cx, |images, cx| images.clear(Some(window), cx));
-        self.workshop.update(cx, |w, cx| w.clear_cache(cx));
         self.clear_config_state();
     }
 
@@ -395,18 +427,11 @@ impl ModStoreSection {
         self.selected_category = None;
         self.mods_view = None;
         self._search_debounce = None;
-        let ws_open = self.sub_view == ModStoreSubView::Workshop;
-        if ws_open && !backend(cx).supports_steam_workshop(&id, false) {
-            self.sub_view = ModStoreSubView::Catalog;
+        self.workshop_next_cursor = None;
+        if self.provider == StoreModProviderKind::SteamWorkshop && id.runner != Runner::Steam {
+            self.provider = StoreModProviderKind::All;
+            self.workshop_scope = WorkshopScope::Browse;
         }
-        self.workshop.update(cx, |w, cx| {
-            w.set_game(
-                Some(id),
-                self.sub_view == ModStoreSubView::Workshop,
-                window,
-                cx,
-            )
-        });
         self.clear_catalog_images(window, cx);
         self.updates.clear();
         self.expanded_conflict_mod = None;
@@ -527,24 +552,54 @@ impl ModStoreSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.selected_game.is_none() {
+        let Some(id) = self.selected_game.as_ref() else {
             self.catalog = CatalogLoad::Idle;
+            cx.notify();
+            return;
+        };
+        let (provider, workshop_scope) = (self.provider, self.workshop_scope);
+        if provider == StoreModProviderKind::SteamWorkshop
+            && !backend(cx).supports_steam_workshop(id, false)
+        {
+            self.catalog_gen = self.catalog_gen.wrapping_add(1);
+            self.loading_more = false;
+            self.workshop_next_cursor = None;
+            self.catalog = CatalogLoad::AureliaUnavailable;
+            self.rebuild_catalog_cache();
             cx.notify();
             return;
         }
         self.catalog_gen = self.catalog_gen.wrapping_add(1);
         let generation = self.catalog_gen;
-        if append {
+        let workshop_cursor = if append {
             self.loading_more = true;
+            self.workshop_next_cursor.clone()
         } else {
             self.catalog = CatalogLoad::Loading;
+            self.workshop_next_cursor = None;
             self.rebuild_catalog_cache();
             self.page = 1;
-        }
+            None
+        };
         cx.notify();
-        let (query, provider, sort) = (self.query.clone(), self.provider, self.sort);
+        let (query, sort) = (self.query.clone(), self.sort);
         self.spawn_game_op(
-            move |b, id| async move { b.mod_store_search(&id, &query, provider, sort, page).await },
+            move |b, id| async move {
+                if provider == StoreModProviderKind::SteamWorkshop
+                    && workshop_scope == WorkshopScope::Subscribed
+                {
+                    return actions::fetch_workshop_subscribed_page(&b, &id, &query, sort).await;
+                }
+                b.mod_store_search(
+                    &id,
+                    &query,
+                    provider,
+                    sort,
+                    page,
+                    workshop_cursor.as_deref(),
+                )
+                .await
+            },
             move |this, res, _, cx| {
                 if this.catalog_gen != generation {
                     return;
@@ -553,6 +608,7 @@ impl ModStoreSection {
                 match res {
                     Ok(mut next) => {
                         this.page = page;
+                        this.workshop_next_cursor = next.workshop_next_cursor.clone();
                         if append
                             && let CatalogLoad::Ready(mut existing) =
                                 std::mem::replace(&mut this.catalog, CatalogLoad::Idle)
@@ -560,6 +616,7 @@ impl ModStoreSection {
                             existing.cards.append(&mut next.cards);
                             existing.has_more = next.has_more;
                             existing.total = next.total.max(existing.total);
+                            existing.workshop_next_cursor = next.workshop_next_cursor;
                             this.catalog = CatalogLoad::Ready(existing);
                         } else {
                             this.catalog = CatalogLoad::Ready(next);
@@ -567,7 +624,23 @@ impl ModStoreSection {
                         this.rebuild_catalog_cache();
                     }
                     Err(e) if !append => {
-                        this.catalog = CatalogLoad::Failed(SharedString::from(format!("{e:#}")));
+                        if provider == StoreModProviderKind::SteamWorkshop
+                            && AureliaUnavailable::is(&e)
+                        {
+                            this.catalog = CatalogLoad::AureliaUnavailable;
+                        } else {
+                            let auth_required = provider == StoreModProviderKind::SteamWorkshop
+                                && AureliaAuthRequired::of(&e).is_some();
+                            if auth_required
+                                && let Some(store) = crate::steam_library::steam_store(cx)
+                            {
+                                store.mark_aurelia_logged_out();
+                            }
+                            this.catalog = CatalogLoad::Failed {
+                                message: SharedString::from(format!("{e:#}")),
+                                auth_required,
+                            };
+                        }
                         this.rebuild_catalog_cache();
                     }
                     Err(_) => {}
@@ -689,12 +762,6 @@ impl Render for ModStoreSection {
                             .overflow_y_scrollbar()
                             .child(self.render_config_editor(window, cx)),
                     )
-                    .into_any_element(),
-                ModStoreSubView::Workshop => div()
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .child(self.workshop.clone())
                     .into_any_element(),
             }
         };

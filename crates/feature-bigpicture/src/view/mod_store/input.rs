@@ -266,6 +266,16 @@ impl BigPictureView {
                 if total == 0 {
                     if is_alt && tab != ModSourceTab::Installed {
                         self.cycle_mod_store_sort(cx);
+                    } else if !is_alt
+                        && tab == ModSourceTab::Workshop
+                        && self
+                            .mod_store
+                            .as_ref()
+                            .is_some_and(|ms| ms.aurelia_unavailable)
+                    {
+                        self.emit_cue(Cue::Confirm, cx);
+                        crate::exit_big_picture(cx);
+                        irori_ui::hooks::open_steam_store(window, cx);
                     }
                     return;
                 }

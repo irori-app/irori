@@ -24,7 +24,7 @@ use std::time::Duration;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{Context, ScrollStrategy, SharedString, Task, UniformListScrollHandle, Window};
-use irori_core::{GameId, GameInfo, Runner};
+use irori_core::{AureliaUnavailable, GameId, GameInfo, Runner};
 use irori_services::mod_store::{StoreModProviderKind, StoreModSort};
 use irori_ui::i18n::t_args;
 use irori_ui::models;
@@ -73,6 +73,7 @@ pub(crate) struct ModStoreState {
     pub loading: bool,
     pub busy_id: Option<String>,
     pub error: Option<SharedString>,
+    pub aurelia_unavailable: bool,
     pub detail: Option<ModDetailState>,
     pub confirm_remove: Option<InstalledModEntry>,
     pub confirm_remove_ix: usize,
@@ -387,15 +388,20 @@ impl BigPictureView {
                         ModSourceTab::Nexus => StoreModProviderKind::Nexus,
                         _ => StoreModProviderKind::All,
                     };
+                    let ws_cur = if append { cursor.as_deref() } else { None };
                     let res = b
-                        .mod_store_search(&id, &query, provider, sort, page)
+                        .mod_store_search(&id, &query, provider, sort, page, ws_cur)
                         .await?;
                     let items = res
                         .cards
                         .into_iter()
                         .map(|c| ModCardEntry::Store(Box::new(c)))
                         .collect();
-                    Ok(ReloadResult::Catalog(items, res.has_more, None))
+                    Ok(ReloadResult::Catalog(
+                        items,
+                        res.has_more,
+                        res.workshop_next_cursor,
+                    ))
                 }
             }
         });
@@ -417,11 +423,13 @@ impl BigPictureView {
                             ms.has_more = has_more;
                             ms.next_workshop_cursor = next_cursor;
                             ms.error = None;
+                            ms.aurelia_unavailable = false;
                         }
                         Ok(ReloadResult::Installed(items)) => {
                             ms.installed_items = items;
                             ms.ix = ms.ix.min(ms.right_item_count().saturating_sub(1));
                             ms.error = None;
+                            ms.aurelia_unavailable = false;
                             refresh_counts = true;
                         }
                         Err(e) => {
@@ -430,7 +438,13 @@ impl BigPictureView {
                                 ms.ix = 0;
                             }
                             ms.has_more = false;
-                            ms.error = Some(SharedString::from(format!("{e:#}")));
+                            if ms.tab == ModSourceTab::Workshop && AureliaUnavailable::is(&e) {
+                                ms.aurelia_unavailable = true;
+                                ms.error = None;
+                            } else {
+                                ms.aurelia_unavailable = false;
+                                ms.error = Some(SharedString::from(format!("{e:#}")));
+                            }
                         }
                     }
                     ms.loading = false;
@@ -447,6 +461,7 @@ impl BigPictureView {
             if !append {
                 ms.loading = true;
                 ms.error = None;
+                ms.aurelia_unavailable = false;
             }
             ms._task = Some(ui_task);
         }

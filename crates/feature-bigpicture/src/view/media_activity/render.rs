@@ -149,7 +149,7 @@ impl BigPictureView {
             .map(|tab| TabRailItem {
                 id: SharedString::from(format!("bp-activity-tab-{tab:?}")),
                 label: tab.label(),
-                icon: Some(tab.icon()),
+                icon: Some(tab.icon().into()),
                 badge: None,
                 active: st.tab == tab,
                 on_click: Box::new(cx.listener(move |this, _, window, cx| {

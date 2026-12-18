@@ -11,7 +11,7 @@ use gpui_kit::{
     SharedString, Styled as _, Subscription, Window, div, rems,
 };
 use irori_core::util::format_bytes;
-use irori_core::{AureliaAuthRequired, GameId};
+use irori_core::{AureliaAuthRequired, AureliaUnavailable, GameId};
 use irori_services::StoreModSort;
 use irori_services::workshop::{WorkshopCard, WorkshopPage};
 use irori_ui::backend;
@@ -61,6 +61,7 @@ enum LoadState {
     Idle,
     Loading,
     Ready(WorkshopPage),
+    AureliaUnavailable,
     Failed {
         message: SharedString,
         auth_required: bool,
@@ -112,6 +113,11 @@ impl WorkshopPanel {
     }
 
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !backend(cx).supports_steam_workshop(&self.id, false) {
+            self.state = LoadState::AureliaUnavailable;
+            cx.notify();
+            return;
+        }
         self.state = LoadState::Loading;
         cx.notify();
         let (b, id, scope, query) = (backend(cx), self.id.clone(), self.scope, self.query.clone());
@@ -135,6 +141,7 @@ impl WorkshopPanel {
         spawn_update(task, window, cx, |this, res, _| {
             this.state = match res {
                 Ok(page) => LoadState::Ready(page),
+                Err(e) if AureliaUnavailable::is(&e) => LoadState::AureliaUnavailable,
                 Err(e) => LoadState::Failed {
                     auth_required: AureliaAuthRequired::of(&e).is_some(),
                     message: format!("{e:#}").into(),
@@ -330,6 +337,44 @@ impl Render for WorkshopPanel {
             LoadState::Idle | LoadState::Loading => muted_sm(t("game.mods.workshop.loading"), cx)
                 .py_4()
                 .into_any_element(),
+            LoadState::AureliaUnavailable => {
+                let c = UiColors::of(cx);
+                return surface_box(cx)
+                    .w_full()
+                    .items_start()
+                    .gap_2p5()
+                    .p_5()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .child(Icon::new(IconName::Puzzle).small().text_color(c.primary))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .text_color(c.fg)
+                                    .child(t("game.mods.workshop.aurelia_title")),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(muted)
+                            .child(t("game.mods.workshop.aurelia_desc")),
+                    )
+                    .child(
+                        btn_primary(
+                            "game-workshop-enable-aurelia",
+                            t("game.mods.workshop.enable_aurelia"),
+                        )
+                        .icon(IconName::Settings)
+                        .on_click(|_, w, cx| {
+                            irori_ui::hooks::open_steam_store(w, cx);
+                        }),
+                    )
+                    .into_any_element();
+            }
             LoadState::Failed {
                 message: err,
                 auth_required,

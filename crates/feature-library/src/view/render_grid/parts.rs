@@ -195,13 +195,13 @@ pub(super) fn render_tile_footer_badges(
         playtime_text,
         width_rem,
     } = badges;
-    let has_foot_row = compat_badge.is_some() || playtime_text.is_some();
+    let cover_compat = compat_badge.filter(|b| b.tier.is_some());
+    let has_foot_row = cover_compat.is_some() || playtime_text.is_some();
     if top_tags.is_none() && foot_tags.is_none() && !has_foot_row {
         return None;
     }
-    let stack_foot = compat_badge.is_some() && playtime_text.is_some() && width_rem < 14.0;
     let fg = cx.theme().foreground;
-    let compact_compat = width_rem < 10.0;
+    let compact_compat = cover_compat.is_some() && playtime_text.is_some() && width_rem < 10.5;
 
     let foot_block = (foot_tags.is_some() || has_foot_row).then(|| {
         let mut col = v_flex()
@@ -211,26 +211,12 @@ pub(super) fn render_tile_footer_badges(
             .right_2()
             .gap_1()
             .children(foot_tags);
-        let compat_el = compat_badge.map(|badge| {
-            crate::compat_badges::render_cover_pill_sized(badge, scrim, compact_compat, cx)
-        });
-        let playtime_el =
-            playtime_text.map(|playtime| render_playtime_pill(playtime, key.clone(), scrim, fg));
-        if has_foot_row && stack_foot {
-            if let Some(el) = compat_el {
-                col = col.child(
-                    h_flex()
-                        .w_full()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .items_center()
-                        .child(el),
-                );
-            }
-            if let Some(el) = playtime_el {
-                col = col.child(h_flex().w_full().min_w_0().justify_end().child(el));
-            }
-        } else if has_foot_row {
+        if has_foot_row {
+            let compat_el = cover_compat.map(|badge| {
+                crate::compat_badges::render_cover_pill_sized(badge, scrim, compact_compat, cx)
+            });
+            let playtime_el = playtime_text
+                .map(|playtime| render_playtime_pill(playtime, key.clone(), scrim, fg));
             col = col.child(
                 h_flex()
                     .w_full()
@@ -238,17 +224,10 @@ pub(super) fn render_tile_footer_badges(
                     .items_center()
                     .gap_1()
                     .when_some(compat_el, |row, el| {
-                        row.child(div().min_w_0().overflow_hidden().child(el))
+                        row.child(div().min_w_0().flex_shrink_0().child(el))
                     })
                     .when_some(playtime_el, |row, el| {
-                        row.child(
-                            div()
-                                .ml_auto()
-                                .max_w_full()
-                                .min_w_0()
-                                .flex_shrink_0()
-                                .child(el),
-                        )
+                        row.child(div().ml_auto().max_w_full().min_w_0().child(el))
                     }),
             );
         }

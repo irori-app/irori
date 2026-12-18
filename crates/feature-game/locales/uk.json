@@ -1083,5 +1083,8 @@
   "game.windows_file.uri_failed": "Не вдалося відкрити «{link}»",
   "game.windows_file.uri_no_games": "Префіксів Wine не знайдено. Установіть гру для Windows або додайте її кнопкою «Додати гру», щоб відкривати посилання в її префіксі.",
   "game.windows_file.uri_started": "«{link}» відкрито в {prefix}",
-  "game.windows_file.uri_title": "Відкрити посилання"
+  "game.windows_file.uri_title": "Відкрити посилання",
+  "game.mods.workshop.aurelia_title": "Steam Workshop requires Aurelia",
+  "game.mods.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
+  "game.mods.workshop.enable_aurelia": "Enable Aurelia"
 }

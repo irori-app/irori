@@ -1,4 +1,6 @@
 //! Unified PC Mod Store backend service (`Stores > Mods` + Big Picture mods).
+mod config;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -7,7 +9,6 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail};
 use irori_core::process::CancellationToken;
 use irori_core::{GameId, GameInfo, Runner};
-use irori_mods::config_editor::{self, ConfigDocument, ConfigFileSummary, ConfigValue};
 use irori_mods::gamebanana;
 use irori_mods::nexus::{self, NxmLink};
 use irori_mods::profiles;
@@ -203,7 +204,8 @@ impl Backend {
         }
     }
 
-    /// Unified paginated search across Thunderstore, GameBanana, and Nexus Mods.
+    /// Unified paginated search across Thunderstore, GameBanana, Nexus Mods,
+    /// and (for Steam games when Aurelia is enabled) Steam Workshop.
     pub async fn mod_store_search(
         &self,
         id: &GameId,
@@ -211,13 +213,21 @@ impl Backend {
         provider: ModProviderKind,
         sort: ModSort,
         page: u32,
+        workshop_cursor: Option<&str>,
     ) -> Result<StoreSearchPage> {
         let game = self
             .game(id)
             .with_context(|| format!("{id} is not in the library"))?;
+        let page = page.max(1);
+
+        if provider == ModProviderKind::SteamWorkshop {
+            return self
+                .workshop_store_search(id, query, sort, page, workshop_cursor)
+                .await;
+        }
+
         let lib = ModLibrary::for_game(id);
         let list = lib.load().unwrap_or_default();
-        let page = page.max(1);
 
         let want_ts = matches!(
             provider,
@@ -225,6 +235,10 @@ impl Backend {
         );
         let want_gb = matches!(provider, ModProviderKind::All | ModProviderKind::GameBanana);
         let want_nx = matches!(provider, ModProviderKind::All | ModProviderKind::Nexus);
+        let ws_cursor_for_all = (provider == ModProviderKind::All
+            && self.supports_steam_workshop(id, false))
+        .then(|| crate::workshop::workshop_page_cursor(page, workshop_cursor))
+        .flatten();
 
         let ts_fut = async {
             if !want_ts {
@@ -325,11 +339,18 @@ impl Backend {
             }
         };
 
+        let ws_fut = async {
+            let cursor = ws_cursor_for_all?;
+            // In `All`, skip silently when Aurelia is disabled, missing, or logged out.
+            self.workshop_browse(id, query, sort, cursor).await.ok()
+        };
+
         let (
             (ts_comm, ts_res, ts_warn),
             (gb_id, gb_res, gb_warn),
             (nx_dom, nx_user, nx_res, nx_warn),
-        ) = tokio::join!(ts_fut, gb_fut, nx_fut);
+            ws_res,
+        ) = tokio::join!(ts_fut, gb_fut, nx_fut, ws_fut);
 
         let mut warnings = Vec::new();
         warnings.extend(ts_warn);
@@ -483,6 +504,18 @@ impl Backend {
             }
         }
 
+        let workshop_next_cursor = ws_res.and_then(|ws_page| {
+            let cur = ws_cursor_for_all.unwrap_or("*");
+            crate::workshop::append_workshop_page(
+                id,
+                cur,
+                ws_page,
+                &mut cards,
+                &mut total,
+                &mut has_more,
+            )
+        });
+
         match sort {
             ModSort::Popular | ModSort::Downloads => {
                 irori_core::util::sort_by_key(&mut cards, |c| std::cmp::Reverse(c.downloads));
@@ -502,6 +535,7 @@ impl Backend {
             thunderstore_community: ts_comm,
             gamebanana_game_id: gb_id,
             nexus_domain: nx_dom,
+            workshop_next_cursor,
             warnings,
         })
     }
@@ -979,56 +1013,6 @@ impl Backend {
     }
 
     // ---- Visual Mod Config Editor ----
-
-    pub async fn list_mod_configs(&self, id: &GameId) -> Result<Vec<ConfigFileSummary>> {
-        let game_dir = self.game(id).and_then(|g| g.install_path());
-        let lib = ModLibrary::for_game(id);
-        self.spawn_blocking(move || config_editor::list_config_files(&lib, game_dir.as_deref()))
-            .await
-            .map_err(Into::into)
-    }
-
-    pub async fn read_mod_config(&self, path: PathBuf, label: String) -> Result<ConfigDocument> {
-        self.spawn_blocking(move || config_editor::read_config(&path, label))
-            .await?
-    }
-
-    pub async fn save_mod_config_key(
-        &self,
-        path: PathBuf,
-        section: String,
-        key: String,
-        value: ConfigValue,
-    ) -> Result<()> {
-        self.spawn_blocking(move || config_editor::save_config_key(&path, &section, &key, &value))
-            .await?
-    }
-
-    pub async fn save_mod_config_raw(&self, path: PathBuf, raw_text: String) -> Result<()> {
-        self.spawn_blocking(move || config_editor::save_config_raw(&path, &raw_text))
-            .await?
-    }
-
-    pub async fn reset_mod_config_key(
-        &self,
-        path: PathBuf,
-        section: String,
-        key: String,
-    ) -> Result<bool> {
-        self.spawn_blocking(move || config_editor::reset_config_key(&path, &section, &key))
-            .await?
-    }
-
-    pub async fn reset_mod_config_file(&self, path: PathBuf) -> Result<bool> {
-        self.spawn_blocking(move || config_editor::reset_config_file(&path))
-            .await?
-    }
-
-    /// List relative files belonging to one installed mod (for per-file conflict exclusions).
-    pub async fn list_mod_files(&self, id: &GameId, mod_id: String) -> Result<Vec<String>> {
-        let lib = ModLibrary::for_game(id);
-        self.spawn_blocking(move || lib.index(&mod_id)).await?
-    }
 }
 
 /// Format a download count compactly for mod store cards (`12.4K`, `1.2M`).
