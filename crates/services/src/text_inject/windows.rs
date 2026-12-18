@@ -1,6 +1,8 @@
 //! Windows key injection via Win32 `SendInput` (`KEYEVENTF_UNICODE` + virtual
 //! keys for Backspace, Enter, Tab, Escape).
 
+#![cfg_attr(windows, expect(unsafe_code, reason = "Win32 SendInput keyboard FFI"))]
+
 use anyhow::{Context as _, Result, bail};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput,

@@ -1,6 +1,8 @@
 //! Windows native Wi-Fi backend using Win32 `WlanAPI` (`windows-sys`),
 //! locale-independent and subprocess-free.
 
+#![cfg_attr(windows, expect(unsafe_code, reason = "Win32 WlanAPI Wi-Fi FFI"))]
+
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt as _;
 use std::ptr;
@@ -45,6 +47,8 @@ impl WlanClient {
         if code != ERROR_SUCCESS || list_ptr.is_null() {
             return Ok(None);
         }
+        // SAFETY: `list_ptr` is non-null and holds `dwNumberOfItems` items
+        // populated by `WlanEnumInterfaces`.
         let result = unsafe {
             let count = (*list_ptr).dwNumberOfItems;
             if count == 0 {
@@ -197,8 +201,10 @@ pub(super) async fn set_enabled(enabled: bool) -> Result<()> {
             && !data_ptr.is_null()
             && (data_size as usize) >= std::mem::size_of::<WLAN_RADIO_STATE>()
         {
-            // SAFETY: `WlanQueryInterface` returned a valid `WLAN_RADIO_STATE`.
-            let n = unsafe { (*(data_ptr as *const WLAN_RADIO_STATE)).dwNumberOfPhys };
+            // SAFETY: `WlanQueryInterface` returned a valid `WLAN_RADIO_STATE`
+            // buffer which we free right after reading `dwNumberOfPhys`.
+            let n = unsafe { (*data_ptr.cast::<WLAN_RADIO_STATE>()).dwNumberOfPhys };
+            // SAFETY: freeing buffer allocated by `WlanQueryInterface`.
             unsafe { WlanFreeMemory(data_ptr) };
             n.clamp(1, 64)
         } else {

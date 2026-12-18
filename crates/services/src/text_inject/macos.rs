@@ -1,6 +1,11 @@
 //! macOS key injection via CoreGraphics `CGEventKeyboardSetUnicodeString` and
 //! `ApplicationServices` `AXIsProcessTrusted` (links only system frameworks).
 
+#![cfg_attr(
+    target_os = "macos",
+    expect(unsafe_code, reason = "macOS CoreGraphics and Accessibility FFI")
+)]
+
 use std::ffi::c_void;
 
 use anyhow::{Context as _, Result, bail};
